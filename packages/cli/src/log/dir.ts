@@ -5,6 +5,11 @@ import { LOG_HEAD } from './events';
 
 /** How many log files `pruneLogs` leaves when the config does not say (`logs.keep`). */
 export const DEFAULT_LOG_KEEP = 200;
+
+/** The number of logs to keep, whole: a fraction is cut down (0.5 is 0), a value that is not a finite number of 0 or more (-1, NaN, Infinity, none) is the default. */
+export function normaliseKeep(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_LOG_KEEP;
+}
 /** A log written to less than this long ago may still be open in another command: pruning leaves it alone. */
 export const PRUNE_MIN_AGE_MS = 60 * 60 * 1000;
 const LOG_SUFFIX = '.jsonl';
@@ -86,7 +91,7 @@ function isOldLog(path: string, nowMs: number): boolean {
  */
 export function pruneLogs(dir: string, keep: number, nowMs: number): string[] {
   const removed: string[] = [];
-  if (!Number.isFinite(keep) || keep <= 0) return removed;
+  if (!Number.isFinite(keep) || Math.floor(keep) <= 0) return removed;
   let names: string[];
   try {
     names = readdirSync(dir).filter(isLogFileName).sort();

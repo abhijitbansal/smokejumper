@@ -1,15 +1,18 @@
 import { closeSync, constants, openSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
-import { DEFAULT_LOG_KEEP, errorCode, prepareLogDir, pruneLogs } from './dir';
-import { logLine, type LogEvent } from './events';
+import { errorCode, normaliseKeep, prepareLogDir, pruneLogs } from './dir';
+import { boundEvent, logLine, type LogEvent } from './events';
 
 export interface RunLog {
   /** never throws; `end` and `truncated` are written by the log itself, so an event of those types is ignored */
   event(e: LogEvent): void;
   /** from now the file is <runId>.jsonl: makes and checks the folder, opens the file, writes what was held back, then appends each event as it comes */
   adopt(runId: string): void;
-  /** 0: write nothing (what was held back is dropped), make nothing and remove nothing */
+  /**
+   * 0: write nothing (what was held back is dropped), make nothing and remove nothing. A fraction is cut down (0.5 is 0); a value
+   * that is not a finite number of 0 or more is the default. Once the file is open, 0 stops the log for good: the file stays as it is.
+   */
   setKeep(keep: number): void;
   /** literal values no later line may hold; held-back events are turned into lines when written, so they are covered too */
   addSecrets(values: readonly string[]): void;
@@ -21,7 +24,10 @@ export interface RunLog {
 
 /** The most events held in memory before `adopt`; more are counted and one `truncated` line says how many. */
 export const MAX_HELD_EVENTS = 2000;
-/** The most lines written to one file besides the first `result`, `truncated` and `end`; the rest are dropped and counted. */
+/**
+ * The most lines written to one file besides the first `result`, `truncated` and `end`; the rest are dropped and counted. One
+ * `truncated` line (`dropped: 1`) is written where the first is dropped, and `end` writes the total when it is more than 1.
+ */
 export const MAX_LOG_EVENTS = 20000;
 
 const INVALID_ID = 'the run id is not valid';
@@ -43,14 +49,17 @@ export function openRunLog(input: {
   warn: (line: string) => void;
   platform: NodeJS.Platform;
   uid: number | undefined;
+  /** writes one line to the open file; `writeSync` when not given. A seam for a test: a real disk does not fail on demand. */
+  write?: (fd: number, text: string) => void;
 }): RunLog {
+  const write = input.write ?? ((fd: number, text: string): void => { writeSync(fd, text); });
   let startMs = 0;
   try {
     startMs = input.now();
   } catch {
     // a broken clock costs the duration of the `end` line, not the log
   }
-  let keep = input.keep ?? DEFAULT_LOG_KEEP;
+  let keep = normaliseKeep(input.keep);
   let secrets: string[] = [];
   /** events before the file exists, the mark of the ones that did not fit, and how many are held */
   let held: LogEvent[] = [];
@@ -68,7 +77,8 @@ export function openRunLog(input: {
   let droppedAfterCap = 0;
   let passes = 0;
 
-  const stopped = (): boolean => off || ended || keep === 0;
+  /** a file that was made and has no descriptor any more was stopped (`setKeep(0)` after `adopt`, a failure): it is not opened again */
+  const stopped = (): boolean => off || ended || keep === 0 || (file !== null && fd === null);
 
   function warnOnce(why: string): void {
     if (warned) return;
@@ -107,12 +117,14 @@ export function openRunLog(input: {
     if (!isFirstResult && e.event !== 'end' && e.event !== 'truncated') {
       if (written >= MAX_LOG_EVENTS) {
         droppedAfterCap += 1;
+        // the mark stands where the cut begins: a run that is killed before `end` still says its file stops short
+        if (droppedAfterCap === 1) writeLine({ event: 'truncated', dropped: 1 }, quiet);
         return;
       }
       written += 1;
     }
     try {
-      writeSync(fd, logLine(e, input.now(), secrets));
+      write(fd, logLine(e, input.now(), secrets));
     } catch (err) {
       fail(errorCode(err), quiet);
     }
@@ -186,10 +198,13 @@ export function openRunLog(input: {
   return {
     event(e) {
       guard(() => {
-        if (e.event === 'pass-end') passes += 1;
-        if (stopped() || e.event === 'end' || e.event === 'truncated') return;
-        if (fd !== null) writeLine(e, false);
-        else hold(e);
+        // only the named fields, each string cut: what is held in memory is bounded, and a wider object logs no more than its type
+        const bound = boundEvent(e);
+        if (bound === null) return;
+        if (bound.event === 'pass-end') passes += 1;
+        if (stopped() || bound.event === 'end' || bound.event === 'truncated') return;
+        if (fd !== null) writeLine(bound, false);
+        else hold(bound);
       });
     },
     adopt(runId) {
@@ -200,7 +215,7 @@ export function openRunLog(input: {
     },
     setKeep(value) {
       guard(() => {
-        keep = Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_LOG_KEEP;
+        keep = normaliseKeep(value);
         if (keep === 0) {
           held = [];
           closeQuietly();
@@ -224,7 +239,8 @@ export function openRunLog(input: {
         }
         // a log first opened here warns when it cannot be opened; one that was already open does not say a word
         if (!wasOpen && !open(input.newId, true)) return;
-        if (droppedAfterCap > 0) writeLine({ event: 'truncated', dropped: droppedAfterCap }, true);
+        // the mark written where the cut began says 1: this one is the total
+        if (droppedAfterCap > 1) writeLine({ event: 'truncated', dropped: droppedAfterCap }, true);
         writeLine({ event: 'end', exitCode, ms: Math.max(0, input.now() - startMs), passes }, true);
         closeQuietly();
         if (!off && input.dir !== null) pruneLogs(input.dir, keep, input.now());

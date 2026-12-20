@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, statSync, symlinkSync, uti
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { checkLogDir, DEFAULT_LOG_KEEP, isLogFileName, logDirFor, PRUNE_MIN_AGE_MS, prepareLogDir, pruneLogs } from '../src/log/dir';
+import { checkLogDir, DEFAULT_LOG_KEEP, isLogFileName, logDirFor, normaliseKeep, PRUNE_MIN_AGE_MS, prepareLogDir, pruneLogs } from '../src/log/dir';
 import { LOG_HEAD } from '../src/log/events';
 
 const POSIX = process.platform !== 'win32';
@@ -205,5 +205,22 @@ describe('pruneLogs', () => {
     expect(pruneLogs(dir, Number.NaN, NOW)).toEqual([]);
     expect(pruneLogs(join(dir, 'not-there'), 2, NOW)).toEqual([]);
     expect(existsSync(join(dir, `${ID[0]}.jsonl`))).toBe(true);
+  });
+
+  it('with a keep under 1 (0.5) removes nothing, the same as 0; keep 1 removes the rest (control)', async () => {
+    const dir = await makeTempDir('sj-prune-');
+    for (const id of ID) writeLog(dir, id, 2 * HOUR);
+    expect(pruneLogs(dir, 0.5, NOW)).toEqual([]);
+    expect(existsSync(join(dir, `${ID[0]}.jsonl`))).toBe(true);
+    expect(pruneLogs(dir, 1, NOW)).toHaveLength(ID.length - 1);
+  });
+});
+
+describe('normaliseKeep', () => {
+  it.each([
+    [0, 0], [0.5, 0], [1, 1], [3.9, 3], [200, 200],
+    [-1, DEFAULT_LOG_KEEP], [Number.NaN, DEFAULT_LOG_KEEP], [Number.POSITIVE_INFINITY, DEFAULT_LOG_KEEP], [undefined, DEFAULT_LOG_KEEP],
+  ])('%s is %s', (value, expected) => {
+    expect(normaliseKeep(value)).toBe(expected);
   });
 });
