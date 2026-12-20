@@ -6,7 +6,7 @@ import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, regularFilesIn } from '@smokejumper/spec';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, lfsPathsOf, regularFilesIn } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */
@@ -248,9 +248,10 @@ function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string
  * files inside them (`--untracked-files=no`). A third read, at the same time, looks for what the index hides from `status`
  * (`scanIndexFlags`); a file it hides makes the answer `index-flags`, whatever the count is. Submodules are read with
  * `--ignore-submodules=dirty`: the commit each one is at counts, and no git is started inside it (D346 (3b)). Every filter is off,
- * so a file a filter covers that reads modified in the work tree alone (` M`) cannot be compared: one `check-attr` call (`attrs`)
- * names those files, which are not counted but returned as `notCompared` (D346 (6)). A staged change, a deletion, a type change
- * and an untracked file need no filter, and count.
+ * so a git-lfs file (`filter=lfs`) that reads modified in the work tree alone (` M`) cannot be compared: one `check-attr` call
+ * (`attrs`) names those files, which are not counted but returned as `notCompared` (D346 (6)). A file of any other filter is hashed
+ * raw and counts, so a planted filter only adds to the count. A staged change, a deletion, a type change and an untracked file need
+ * no filter, and count.
  */
 async function countUncommitted(
   call: (args: string[]) => Promise<Call>,
@@ -284,7 +285,7 @@ async function countUncommitted(
   if (workTreeOnly.length === 0) return { changed: records.length, notCompared: 0 };
   const attributes = await attrs(workTreeOnly);
   if (attributes.kind !== 'ok') return reasonOfSilence(attributes, 'error') ?? 'error';
-  const filtered = new Set(filterDriverPathsOf(attributes.stdout));
+  const filtered = new Set(lfsPathsOf(attributes.stdout));
   const notCompared = workTreeOnly.filter((path) => filtered.has(path)).length;
   return { changed: records.length - notCompared, notCompared };
 }

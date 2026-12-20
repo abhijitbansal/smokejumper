@@ -195,23 +195,25 @@ function touch(file: string): void {
   utimesSync(file, time, time);
 }
 
-describe.skipIf(!POSIX)('a file that a git filter covers, in a checkout like the one `actions/checkout` with `lfs: true` makes', () => {
-  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.sjlfs.${key}=`]);
-  const WARNING = 'warning: 1 file uses a git filter (for example git-lfs) and was not compared; run without --changed to cover them\n';
+describe.skipIf(!POSIX)('a file that git-lfs covers, in a checkout like the one `actions/checkout` with `lfs: true` makes', () => {
+  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.lfs.${key}=`]);
+  // one text for `impact` and `run --changed`: `impact` has no --changed flag, and staging the file is what has it compared in both
+  const TEXT = '1 file uses git-lfs (filter=lfs) and was not compared; stage it (git add) to have it compared';
 
   /** The planted project with `assets/logo.bin` committed through a filter of the repository config, then given a new time stamp. */
   async function lfsProject(): Promise<string> {
     const dir = await plantedProject();
-    // `git lfs install --local` writes the filter to the repository config; `tr` stands for git-lfs
-    git(dir, 'config', 'filter.sjlfs.clean', 'tr a-z A-Z');
-    git(dir, 'config', 'filter.sjlfs.smudge', 'tr A-Z a-z');
-    writeFiles(dir, { '.gitattributes': '*.bin filter=sjlfs\n', 'assets/logo.bin': 'logo\n' });
+    // `git lfs install --local` writes the filter to the repository config; `tr` stands for git-lfs. `git` reads no global or system
+    // config, so a git-lfs installed on the machine does not change what the controls see.
+    git(dir, 'config', 'filter.lfs.clean', 'tr a-z A-Z');
+    git(dir, 'config', 'filter.lfs.smudge', 'tr A-Z a-z');
+    writeFiles(dir, { '.gitattributes': '*.bin filter=lfs\n', 'assets/logo.bin': 'logo\n' });
     git(dir, 'add', '.gitattributes', 'assets/logo.bin');
     git(dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'logo');
     // controls: plain git reads the touched file as unchanged, and with the filter off as changed, which alone would escalate
     touch(join(dir, 'assets/logo.bin'));
-    expect(execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', 'HEAD', '--', 'assets'], { cwd: dir, encoding: 'utf8' })).toBe('');
-    expect(execFileSync('git', ['--no-optional-locks', ...FILTER_OFF, 'diff', '--name-only', 'HEAD', '--', 'assets'], { cwd: dir, encoding: 'utf8' })).toBe('assets/logo.bin\n');
+    expect(git(dir, '--no-optional-locks', 'diff', '--name-only', 'HEAD', '--', 'assets')).toBe('');
+    expect(git(dir, '--no-optional-locks', ...FILTER_OFF, 'diff', '--name-only', 'HEAD', '--', 'assets')).toBe('assets/logo.bin\n');
     touch(join(dir, 'assets/logo.bin'));
     return dir;
   }
@@ -225,7 +227,7 @@ describe.skipIf(!POSIX)('a file that a git filter covers, in a checkout like the
 
     expect(result.targets.map((t) => t.spec.id)).toEqual(['cart']);
     expect(f.stderr()).not.toContain('impact: escalation');
-    expect(f.stderr().split(WARNING).length - 1).toBe(1);
+    expect(f.stderr().split(`warning: ${TEXT}\n`).length - 1).toBe(1);
   });
 
   it('`impact --json` leaves it out of changedFiles and lists the warning', async () => {
@@ -237,6 +239,16 @@ describe.skipIf(!POSIX)('a file that a git filter covers, in a checkout like the
     expect(result.affected).toEqual(['cart']);
     expect(result.escalated).toBe(false);
     expect(result.changedFiles.map((c) => c.path)).toEqual(['components/Cart.tsx']);
-    expect(result.warnings).toEqual(['1 file uses a git filter (for example git-lfs) and was not compared; run without --changed to cover them']);
+    expect(result.warnings).toEqual([TEXT]);
+  });
+
+  it('`impact` without --json lists the same text once among its warnings, and names no flag `impact` lacks', async () => {
+    const dir = await lfsProject();
+    const f = fakeIo(dir);
+
+    expect(await runImpact({ base: 'main' }, f.io)).toBe(0);
+    expect(f.stdout()).toContain('warnings: 1\n');
+    expect(f.stdout().split(TEXT).length - 1).toBe(1);
+    expect(f.stdout()).not.toContain('--changed');
   });
 });

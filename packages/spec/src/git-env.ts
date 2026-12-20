@@ -181,9 +181,11 @@ export function filterNamesOf(stdout: string): string[] {
 }
 
 /**
- * The call that tells which of the paths on its standard input (NUL separated, relative to the top of the work tree, where it runs)
- * a `filter` attribute covers. It reads the attribute files and starts no command. With every filter off, a file a filter covers
- * hashes to what git stored only by chance, so a path that reads modified in the work tree is not compared (D346 (6)).
+ * The call that tells the `filter` attribute of each path on its standard input (NUL separated, relative to the top of the work
+ * tree, where it runs). It reads the attribute files and starts no command. With every filter off, git hashes a file a filter covers
+ * raw: a git-lfs file (`filter=lfs`) then hashes to what git stored only by chance, so one that reads modified in the work tree is
+ * not compared; a file of any other filter is compared raw, so a filter a repository plants can only add changes (D346 (6), the
+ * owner's ruling of 2026-12-20).
  */
 export const FILTER_ATTR_ARGS: readonly string[] = ['check-attr', '-z', '--stdin', 'filter'];
 
@@ -201,15 +203,15 @@ export function regularFilesIn(top: string, paths: readonly string[]): string[] 
   });
 }
 
-/** The values `check-attr` gives a `filter` attribute that names no driver. */
-const NO_DRIVER = new Set(['unspecified', 'unset', 'set']);
+/** The filter git-lfs writes to `.gitattributes` (`git lfs track`): the one filter whose files are left out, not compared. */
+const LFS_FILTER = 'lfs';
 
-/** The paths, in the NUL separated `<path> filter <value>` answer of `FILTER_ATTR_ARGS`, whose filter attribute names a driver. */
-export function filterDriverPathsOf(stdout: string): string[] {
+/** The paths, in the NUL separated `<path> filter <value>` answer of `FILTER_ATTR_ARGS`, whose filter attribute is exactly `lfs`. */
+export function lfsPathsOf(stdout: string): string[] {
   const fields = stdout.split('\0');
   const paths: string[] = [];
   for (let i = 0; i + 2 < fields.length; i += 3) {
-    if (!NO_DRIVER.has(fields[i + 2] ?? '')) paths.push(fields[i] ?? '');
+    if (fields[i + 2] === LFS_FILTER) paths.push(fields[i] ?? '');
   }
   return paths;
 }

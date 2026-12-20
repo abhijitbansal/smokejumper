@@ -141,7 +141,7 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
     expect(existsSync(marker)).toBe(false);
   });
 
-  it('a filter of the repository is not run by the changed-file list, and the file it covers is named as not compared (control: a plain `git diff HEAD` hashes the edited file through it)', async () => {
+  it('a filter of the repository is not run by the changed-file list, and the edited file it covers is a change: it is not named lfs (control: a plain `git diff HEAD` hashes the edited file through it)', async () => {
     const dir = makeTempDir('sj-impact-filter-');
     initRepo(dir);
     writeFile(dir, '.gitattributes', '* filter=probe\n');
@@ -157,7 +157,7 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
 
-    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.txt'] });
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.txt', status: 'M' }], notCompared: [] });
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -257,10 +257,13 @@ describe.skipIf(!POSIX)('a filter named in the config of a submodule', () => {
 
 describe.skipIf(!POSIX)('a filter of any config', () => {
   // `tr` stands for git-lfs: the clean filter turns the file into what the repository stores, so an unedited file whose time stamp
-  // changed hashes to the stored blob only through the filter. Every filter is switched off, so such a file cannot be compared: it is
-  // left out of the change set and named in `notCompared` (D346 (6)). The bare name `tr` is looked up on PATH, as `git-lfs` is.
-  const UPPER = '[filter "upper"]\n\tclean = tr a-z A-Z\n\tsmudge = tr A-Z a-z\n';
-  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.upper.${key}=`]);
+  // changed hashes to the stored blob only through the filter. Every filter is switched off, so git hashes such a file raw. The
+  // owner's ruling of 2026-12-20 (D346 (6)): a file whose filter is named `lfs` is left out of the change set and named in
+  // `notCompared`; a file of any other filter is a change, so a filter a repository plants can only widen a run. The bare name `tr` is
+  // looked up on PATH, as `git-lfs` is. A control reads no system config (`GIT_CONFIG_NOSYSTEM`) and a global config of its own, so a
+  // git-lfs installed on the machine (whose `filter.lfs.process` would win over `clean`) does not change what it sees.
+  const driver = (name: string): string => `[filter "${name}"]\n\tclean = tr a-z A-Z\n\tsmudge = tr A-Z a-z\n`;
+  const filterOff = (name: string): string[] => ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.${name}.${key}=`]);
   let stamp = 0;
 
   /** A new time stamp on a file, with the content unchanged. */
@@ -272,9 +275,8 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
 
   /** The environment of a git that reads the global config of `home`, and nothing else the developer has. */
   function homeEnv(home: string, path = process.env.PATH): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: path, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0' };
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: path, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' };
     delete env.GIT_CONFIG_GLOBAL;
-    delete env.GIT_CONFIG_NOSYSTEM;
     return env;
   }
 
@@ -288,22 +290,22 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
   }
 
   /**
-   * A repository committed with the filter `upper` in the global config, or in the repository's own config when `local` is set:
-   * `a.bin` goes through the filter; `extra` is what else is committed (a planted program of a hostile clone is committed too).
-   * HOME is stubbed for the code under test.
+   * A repository committed with the filter `name` (`lfs` unless given) in the global config, or in the repository's own config when
+   * `local` is set: `a.bin` goes through the filter; `extra` is what else is committed (a planted program of a hostile clone is
+   * committed too). HOME is stubbed for the code under test.
    */
-  function filteredRepo(extra: Record<string, string> = {}, local = false): { home: string; dir: string } {
+  function filteredRepo(extra: Record<string, string> = {}, local = false, name = 'lfs'): { home: string; dir: string } {
     const home = makeTempDir('sj-impact-home-');
-    writeFile(home, '.gitconfig', local ? '' : UPPER);
+    writeFile(home, '.gitconfig', local ? '' : driver(name));
     vi.stubEnv('HOME', home);
     vi.stubEnv('XDG_CONFIG_HOME', join(home, 'xdg'));
     const dir = makeTempDir('sj-impact-filter-any-');
     initRepo(dir);
     if (local) {
-      git(dir, 'config', 'filter.upper.clean', 'tr a-z A-Z');
-      git(dir, 'config', 'filter.upper.smudge', 'tr A-Z a-z');
+      git(dir, 'config', `filter.${name}.clean`, 'tr a-z A-Z');
+      git(dir, 'config', `filter.${name}.smudge`, 'tr A-Z a-z');
     }
-    writeFile(dir, '.gitattributes', '*.bin filter=upper\n');
+    writeFile(dir, '.gitattributes', `*.bin filter=${name}\n`);
     writeFile(dir, 'a.bin', 'hello\n');
     for (const [rel, content] of Object.entries(extra)) writeFile(dir, rel, content);
     for (const rel of Object.keys(extra)) if (rel.endsWith('tr')) chmodSync(join(dir, rel), 0o755);
@@ -323,7 +325,7 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
     'a global filter named by a bare program name never runs a program the project plants on the PATH entry %s (controls: plain git runs it; under the PATH gitEnvFor gives, plain git with the filter on does not)',
     async (_name, plantAt, entryOf) => {
       const marker = join(makeTempDir('sj-impact-planted-'), 'ran');
-      const { home, dir } = filteredRepo({ [plantAt]: plantedTr(marker) });
+      const { home, dir } = filteredRepo({ [plantAt]: plantedTr(marker) }, false, 'upper');
       const path = `${entryOf(dir)}${delimiter}${process.env.PATH ?? ''}`;
       touch(join(dir, 'a.bin'));
       plainGit(homeEnv(home, path), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD');
@@ -337,7 +339,8 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
       touch(join(dir, 'a.bin'));
       vi.stubEnv('PATH', path);
 
-      expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.bin'] });
+      // `upper` is not lfs: the touched file, hashed raw, is a change
+      expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.bin', status: 'M' }], notCompared: [] });
       expect(existsSync(marker)).toBe(false);
     },
   );
@@ -373,26 +376,109 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
     rmSync(extensionRan);
     touch(join(dir, 'a.bin'));
 
-    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.bin'] });
+    // the stand-in's driver is not named lfs (an installed git-lfs would define that name): the touched file is a change
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.bin', status: 'M' }], notCompared: [] });
     expect([existsSync(lfsRan), existsSync(extensionRan)]).toEqual([false, false]);
   });
 
-  it('a filter of the repository config (the local scope `git lfs install --local` writes) leaves a touched file of a fresh checkout out, not changed (controls: plain git reads it clean, and with the filter off changed)', async () => {
+  it('lfs only: a filter named lfs in the repository config (the local scope `git lfs install --local` writes) leaves a touched file of a fresh checkout out, not changed (controls: plain git reads it clean, and with the filter off changed)', async () => {
     const { home, dir } = filteredRepo({}, true);
     touch(join(dir, 'a.bin'));
     expect(plainGit(homeEnv(home), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD')).toBe('');
-    expect(plainGit(homeEnv(home), dir, '--no-optional-locks', ...FILTER_OFF, 'diff', '--name-status', 'HEAD')).toBe('M\ta.bin\n');
+    expect(plainGit(homeEnv(home), dir, '--no-optional-locks', ...filterOff('lfs'), 'diff', '--name-status', 'HEAD')).toBe('M\ta.bin\n');
 
     expect(await getChangedFiles(dir, 'HEAD')).toEqual([]);
     expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.bin'] });
   });
 
-  it('a real edit beside a filtered file is the one change, and the filtered file is named as not compared', async () => {
+  it('another filter: the same fresh checkout with a filter not named lfs is a change, so the run is wider, never narrower (controls as above)', async () => {
+    const { home, dir } = filteredRepo({}, true, 'upper');
+    touch(join(dir, 'a.bin'));
+    expect(plainGit(homeEnv(home), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD')).toBe('');
+    expect(plainGit(homeEnv(home), dir, '--no-optional-locks', ...filterOff('upper'), 'diff', '--name-status', 'HEAD')).toBe('M\ta.bin\n');
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.bin', status: 'M' }], notCompared: [] });
+  });
+
+  it('mixed: an lfs file is named as not compared, and a file of another filter and a plain edit beside it are changes', async () => {
+    const { dir } = filteredRepo({ 'b.txt': 'one\n', 'c.dat': 'other\n', '.gitattributes': '*.bin filter=lfs\n*.dat filter=other\n' });
+    writeFile(dir, 'b.txt', 'edited, and longer\n');
+    writeFile(dir, 'c.dat', 'edited, and longer\n');
+    writeFile(dir, 'a.bin', 'edited, and longer\n');
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({
+      files: [
+        { path: 'b.txt', status: 'M' },
+        { path: 'c.dat', status: 'M' },
+      ],
+      notCompared: ['a.bin'],
+    });
+  });
+
+  it('a real edit beside an lfs file is the one change, and the lfs file is named as not compared', async () => {
     const { dir } = filteredRepo({ 'b.txt': 'one\n' });
     writeFile(dir, 'b.txt', 'edited, and longer\n');
     touch(join(dir, 'a.bin'));
 
     expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'b.txt', status: 'M' }], notCompared: ['a.bin'] });
+  });
+
+  it('control: the same edits with no .gitattributes are all changes, and nothing is named as not compared', async () => {
+    const dir = makeTempDir('sj-impact-filter-none-');
+    initRepo(dir);
+    writeFile(dir, 'a.bin', 'hello\n');
+    writeFile(dir, 'b.txt', 'one\n');
+    writeFile(dir, 'c.dat', 'other\n');
+    commitAll(dir, 'base');
+    for (const file of ['a.bin', 'b.txt', 'c.dat']) writeFile(dir, file, 'edited, and longer\n');
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({
+      files: [
+        { path: 'a.bin', status: 'M' },
+        { path: 'b.txt', status: 'M' },
+        { path: 'c.dat', status: 'M' },
+      ],
+      notCompared: [],
+    });
+  });
+
+  it('a hostile `* filter=x` committed by the repository, with its driver in the repository config, runs nothing and hides no edit: both edits are changes (control: plain git runs the driver)', async () => {
+    const dir = makeTempDir('sj-impact-filter-hostile-');
+    initRepo(dir);
+    writeFile(dir, '.gitattributes', '* filter=x\n');
+    writeFile(dir, 'a.txt', 'one\n');
+    writeFile(dir, 'b.txt', 'two\n');
+    commitAll(dir, 'base');
+    const { script, marker } = markerFilter();
+    git(dir, 'config', 'filter.x.clean', script);
+    // the same length, so only a hash tells the edit; a new time stamp makes git hash it
+    writeFile(dir, 'a.txt', 'eno\n');
+    writeFile(dir, 'b.txt', 'owt\n');
+    touch(join(dir, 'a.txt'));
+    touch(join(dir, 'b.txt'));
+    execFileSync('git', ['diff', 'HEAD'], { cwd: dir, stdio: 'ignore' });
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({
+      files: [
+        { path: 'a.txt', status: 'M' },
+        { path: 'b.txt', status: 'M' },
+      ],
+      notCompared: [],
+    });
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('a planted `* filter=lfs` with no driver still leaves a real work-tree edit out, and names it as not compared (the residual of the ruling, D346 (6))', async () => {
+    const dir = makeTempDir('sj-impact-filter-planted-lfs-');
+    initRepo(dir);
+    writeFile(dir, '.gitattributes', '* filter=lfs\n');
+    writeFile(dir, 'a.txt', 'one\n');
+    commitAll(dir, 'base');
+    writeFile(dir, 'a.txt', 'edited, and longer\n');
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.txt'] });
   });
 
   it('a staged change of a filtered file is compared, because the index and HEAD hold stored blobs', async () => {
@@ -442,7 +528,7 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
     writeFile(source, 'f.txt', 'one\n');
     commitAll(source, 'sub');
     const { home, dir } = filteredRepo();
-    writeFile(dir, '.gitattributes', '* filter=upper\n');
+    writeFile(dir, '.gitattributes', '* filter=lfs\n');
     git(dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'sub.bin');
     plainGit(homeEnv(home), dir, 'add', '-A');
     plainGit(homeEnv(home), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'add the submodule');

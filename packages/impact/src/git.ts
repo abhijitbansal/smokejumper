@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, regularFilesIn } from '@smokejumper/spec';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, lfsPathsOf, regularFilesIn } from '@smokejumper/spec';
 import type { ChangedFile } from './types';
 
 // Plumbing flags left out of error messages so they read like the command a person would type.
@@ -83,14 +83,14 @@ export function runGit(cwd: string, args: readonly string[], before: readonly st
 }
 
 /**
- * Of `paths` (repository-relative), the ones a `filter` attribute covers: one `check-attr` call, which starts no command. Empty
- * without a call when `paths` is.
+ * Of `paths` (repository-relative), the ones whose `filter` attribute is `lfs`: one `check-attr` call, which starts no command. A
+ * file of any other filter is compared raw and stays a change (D346 (6)). Empty without a call when `paths` is.
  */
-async function filteredPaths(gitRoot: string, paths: readonly string[], off: readonly string[]): Promise<Set<string>> {
+async function lfsPaths(gitRoot: string, paths: readonly string[], off: readonly string[]): Promise<Set<string>> {
   // only a regular file goes through a filter: a link or a submodule is compared without one
   const files = regularFilesIn(gitRoot, paths);
   if (files.length === 0) return new Set();
-  return new Set(filterDriverPathsOf(await runGit(gitRoot, FILTER_ATTR_ARGS, off, `${files.join('\0')}\0`)));
+  return new Set(lfsPathsOf(await runGit(gitRoot, FILTER_ATTR_ARGS, off, `${files.join('\0')}\0`)));
 }
 
 /**
@@ -163,8 +163,8 @@ export interface ChangeSet {
   /** Rename source -> rename target, as git detected them (repo-root-relative). */
   renames: Map<string, string>;
   /**
-   * Files a git filter covers that read modified in the work tree and nowhere else, left out of `files` because with every filter
-   * off they cannot be compared (D346 (6)); repo-root-relative, sorted.
+   * Files whose filter is git-lfs (`filter=lfs`) that read modified in the work tree and nowhere else, left out of `files` because
+   * with every filter off they cannot be compared (D346 (6)); repo-root-relative, sorted.
    */
   notCompared: string[];
 }
@@ -201,9 +201,9 @@ export async function collectChanges(
   const renames = new Map<string, string>();
   const staged = new Set(stagedOut.split('\0').filter((path) => path !== ''));
   const workTree = parseNameStatus(tracked, renames);
-  // A file a filter covers that reads modified only in the work tree is not compared: with the filter off, git hashed the raw file.
-  // A deletion, a type change, a staged change and an untracked file need no filter (D346 (6)).
-  const filtered = await filteredPaths(
+  // A git-lfs file that reads modified only in the work tree is not compared: with the filter off, git hashed the raw file. A file of
+  // another filter stays a change. A deletion, a type change, a staged change and an untracked file need no filter (D346 (6)).
+  const filtered = await lfsPaths(
     gitRoot,
     workTree.filter((entry) => entry.letter === 'M' && !staged.has(entry.path)).map((entry) => entry.path),
     off,

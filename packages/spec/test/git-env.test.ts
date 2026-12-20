@@ -5,7 +5,7 @@ import { mkdir, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { filterDriverPathsOf, filterNamesOf, findGit, gitEnvFor } from '../src/git-env';
+import { filterNamesOf, findGit, gitEnvFor, lfsPathsOf } from '../src/git-env';
 
 const POSIX = process.platform !== 'win32';
 
@@ -85,8 +85,9 @@ describe('filterNamesOf', () => {
   });
 });
 
-describe('filterDriverPathsOf', () => {
-  it('lists the paths whose filter attribute names a driver, and not those where it is unspecified, unset or set without a name', () => {
+describe('lfsPathsOf', () => {
+  // the owner's ruling of 2026-12-20 (D346 (6)): only a file whose filter is named `lfs` is left out; any other filter is compared raw
+  it('lists the paths whose filter attribute is exactly lfs, and no path of another filter, of no filter or of a look-alike name', () => {
     const answer = [
       ['a.bin', 'filter', 'lfs'],
       ['b.txt', 'filter', 'unspecified'],
@@ -94,14 +95,18 @@ describe('filterDriverPathsOf', () => {
       ['d.txt', 'filter', 'set'],
       ['name with\nnewline.bin', 'filter', 'lfs'],
       ['sub/e.psd', 'filter', 'a"b\\c'],
+      ['f.bin', 'filter', 'LFS'],
+      ['g.bin', 'filter', 'lfs2'],
+      ['h.bin', 'filter', ''],
+      ['i.bin', 'filter', 'x'],
     ]
       .map((triple) => `${triple.join('\0')}\0`)
       .join('');
 
-    expect(filterDriverPathsOf(answer)).toEqual(['a.bin', 'name with\nnewline.bin', 'sub/e.psd']);
+    expect(lfsPathsOf(answer)).toEqual(['a.bin', 'name with\nnewline.bin']);
   });
 
   it('lists nothing in an empty answer', () => {
-    expect(filterDriverPathsOf('')).toEqual([]);
+    expect(lfsPathsOf('')).toEqual([]);
   });
 });

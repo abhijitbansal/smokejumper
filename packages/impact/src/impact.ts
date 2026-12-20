@@ -216,10 +216,12 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       untrackedFrom: projectRoot,
       ...(opts.workingTree === undefined ? {} : { workingTree: opts.workingTree }),
     });
+    // one text for `impact` and `run --changed`: staging is what has such a file compared in both (D346 (6))
     const left = changes.notCompared.length;
     if (left > 0) {
+      const one = left === 1;
       warnings.push(
-        `${left} ${left === 1 ? 'file uses' : 'files use'} a git filter (for example git-lfs) and ${left === 1 ? 'was' : 'were'} not compared; run without --changed to cover them`,
+        `${left} ${one ? 'file uses' : 'files use'} git-lfs (filter=lfs) and ${one ? 'was' : 'were'} not compared; stage ${one ? 'it' : 'them'} (git add) to have ${one ? 'it' : 'them'} compared`,
       );
     }
     // The graph and the specs come from the checkout, so a head that is another commit diffs one tree and reads another.
