@@ -140,19 +140,22 @@ The run reads like a dispatch written by the person who went and looked: one pla
 
 The page has no radius, no shadow and no motion. Hierarchy comes from type size and weight, a double rule under the masthead, a one-pixel ink rule over each panel heading, tinted surface blocks (cards and callouts) and white space. It must not feel like a SaaS dashboard, a raw test-runner dump, an alarm everywhere, or something too clever to scan.
 
-It is one offline file: inline CSS, one inline script under a hash-pinned Content Security Policy, no network, no fonts or images fetched, and an icon that is a `data:` URL. Without the script every section stacks and the tab bar is an index. Light and dark are two sets of the same custom properties.
+It is one offline file: inline CSS, one inline script under a hash-pinned Content Security Policy, no network, no fonts or images fetched, and an icon that is a `data:` URL. Without the script every section stacks and the tab bar is an index. Day and Night are two sets of the same custom properties; the page is Day (D380).
 
 **Key Characteristics:**
 - Paper ground (`#f8f3ea`), near-black ink (`#1d1914`), a serif for words, a sans for figures, tabs, chips and tables.
 - Four problem levels, each a word, a shape and a colour together; never a colour alone.
 - Every tab starts with the legend of all four levels; every panel carries a hint.
 - Missing data is written as missing.
-- Light and dark by swapping custom properties, nothing else.
+- Day (the default) and Night by swapping custom properties, nothing else; a small switch in the masthead picks, and print is Day.
+- The address that was scanned is the large line of the masthead, with the run in one line of numbers under it.
 - One source for the look: `packages/report/src/html/theme.ts`. `css.ts` writes no colour literal.
 
 ## Colors
 
-The tokens are CSS custom properties `--sj-<name>` on `:root`, written from `theme.ts`; the dark scheme (`prefers-color-scheme: dark`) replaces the values and changes no rule. A test fails on a colour literal outside the theme. Every text colour is at least 4.5:1 against both the ground and the surface in both schemes (lowest measured 5.39, M3 light), and the focus ring at least 3:1.
+The tokens are CSS custom properties `--sj-<name>` on `:root`, written from `theme.ts`. The values named plainly in this section are **Day**, the default palette (`THEME.light`); the `-dark` values are **Night** (`THEME.dark`), and `:root[data-mode="night"]`, on screen only, replaces the values and changes no rule. The page element is written `data-mode="day"`; the one script, in the head, sets `night` before the body exists when the reader stored it (`localStorage` key `sj-report-mode`, values `day` and `night`, read and written inside `try`, since a `file:` page or a private window may refuse storage), so there is no flash of Day. Nothing follows the computer's `prefers-color-scheme`: Day is the default whatever the computer says (owner, 2026-12-20, D380). A test fails on a colour literal outside the theme.
+
+**Day measured.** Every text colour and every state colour is at least 4.5:1 against both the ground and the surface (lowest 5.39, `pass` on the surface), `bg` on `ink` 15.81, `bg` on `must` 6.16 (the inverted pairs of a flag, a problem mark and the pressed switch), the focus ring 15.81 on the ground and 14.34 on the surface. Night: lowest 6.88 (`ignored` on the surface), `bg` on `ink` 15.22, `bg` on `must` 8.95, focus 15.22 and 13.74. Every mark that carries meaning (level and verdict icons, the band's edge and marker, the border of a control) is one of those colours, so it is at least 3:1 (WCAG 1.4.11). The one colour under that is the hairline `line` (1.50 on the Day ground, 1.47 on the Night ground): it is a rule between rows and around cards, never the only carrier of a meaning, so it is decoration and not a 1.4.11 mark. Measured by `packages/report/test/theme.test.ts` for the tokens and, on the built page, by a walk of every text node and every SVG mark of the five reference reports on all seven tabs in both modes (the lowest computed ratio on the page was 5.79 in Day and 7.30 in Night, none below its bar); the axe colour-contrast rule runs on every tab in both modes in `report-dogfood.browser.test.ts`.
 
 ### Neutral
 - **Paper** (#f8f3ea, `--sj-bg`): the page. Dark: **Lamp Black** (#16130f).
@@ -200,7 +203,9 @@ Tabular figures on for the whole page. Body is 1rem / 1.45.
 
 ## Layout
 
-One centred column, max width 1100px, side padding 40px (16px at 720px and below). The masthead is centred: the brand, an italic run line (hidden at 720px and below), then a 3px double ink rule. The tab strip is centred under a 1px line (it scrolls sideways on a phone). Under the tabs, the legend of the four levels, then the active section.
+One centred column, max width 1100px, side padding 40px (16px at 720px and below). The masthead is centred: the brand, an italic run line (hidden at 720px and below), then a 3px double ink rule.
+
+**Masthead, 0.3.0 build (D380).** Directly under the title: the address that was scanned, a small caption and then the address in the large type of the masthead (24px, 18px on a phone), a link in a new tab when it is an `http` or `https` address and plain text otherwise, broken anywhere, cut to two lines with its whole text in its `title`, and `not recorded` when the report holds none; then one line of the run in numbers, in ink, with a dot between them: URLs visited, routes, screen sizes, checks, Must fix, Should fix (fixes, as the Findings tab counts them: one defect on 20 routes is one), how long it took, and when it started. At the right, the Night mode switch (a button with `aria-pressed`, hidden until the script runs, not printed), the verdict stamp and the run reference; on a phone they sit in one row under the stats, with the command left out (it is in Run details). The verdict and the first fix stay on the first screen at 1280x800 and 390x844, also with an address of about 750 characters (measured by `report-page.browser.test.ts`). The tab strip is centred under a 1px line (it scrolls sideways on a phone). Under the tabs, the legend of the four levels, then the active section.
 
 The Overview is a `stack`: the health block (headline, counts, the speed line and the AI line), the fix list (4 shown, then "Show N more on Findings"), the issues by kind and by route side by side from 720px, the secret callout, and then limits, AI status and run details in a row of three. On a Passed run with a leaked secret the callout is lifted above the fix list. Measured on the M3 mock, that puts its bottom at 736px on 1280x800 (inside the fold) and at 915px on 390x844 (outside it, 71px over); the phone rule below is what brings it to 828px (D320 (8)). Findings are `cards`, one per finding, in a grid of 22rem-wide columns. Performance is a `table` (the vitals as bordered cells, the slow rules and the tips below). Routes: problem routes first as rows with a width mark per screen size and a 180px thumbnail, clean routes folded.
 
@@ -210,7 +215,7 @@ Tables sit in a scroll box that scrolls sideways inside itself, so the page neve
 
 **Print:** every tab shows, stacked with its title; hints, the glossary, the tab strip and the copy buttons are hidden. A closed `<details>` hint does not print.
 
-**Dark:** `prefers-color-scheme: dark` swaps the custom properties; no other rule changes.
+**Night:** `data-mode="night"` on the page element swaps the custom properties; no other rule changes. **Print:** always Day, because the Night rule is inside `@media screen`.
 
 ## Elevation & Depth
 
@@ -255,7 +260,7 @@ Collapsed borders, 1px line rules, muted column heads (700, 0.8rem), figure face
 - **Do** take every colour from a custom property written from `theme.ts`; the dark scheme only swaps their values.
 - **Do** write missing data as `not measured` or `not recorded`.
 - **Do** set figures, tabs, chips and tables in the figure face and words in the serif.
-- **Do** keep the page one offline file: inline CSS, one inline script allowed by its sha256 in the CSP, `img-src 'self' file: data:`, no network.
+- **Do** keep the page one offline file: inline CSS, one inline script (in the head, so a stored Night is set before the first paint) allowed by its sha256 in the CSP, `img-src 'self' file: data:`, no network.
 - **Do** keep every section readable with no script, and every section visible in print.
 - **Do** escape all tested-page text, and link evidence only when `isRunPath` accepts its path.
 - **Do** put the verdict and the first fix above the fold at 1280x800 and at 390x844 (on a Passed run with a leaked secret, the verdict and the callout). Met by the M3 mock at 1280x800 (measured); at 390x844 it is met only with the phone rule of Layout (measured on a CSS probe of the mock, not on a built page; Task 15's fold test is the check).
