@@ -90,7 +90,22 @@ interface Listed {
   relFile: string;
   state: State;
   digest: string;
+  /** what `now:` and the JSON `before` say */
+  changes: RefreshChange[];
   acceptCommand?: string;
+}
+
+/**
+ * The changes of a proposal as shown. For a `pending` proposal `before` is the value the spec holds now, not the one in the
+ * file: a file edited by hand keeps its `base` and its digest checks only what the file says, so a false `before` would show a
+ * diff that is not the one `accept` applies. For a spec that is `pending` the two are the same in an honest file.
+ */
+function shownChanges(proposal: SpecProposal, spec: Spec | undefined, state: State): RefreshChange[] {
+  if (state !== 'pending' || spec === undefined) return proposal.changes;
+  return proposal.changes.map((change) => {
+    const before = redactDeep(plain(spec.frontmatter[change.field]));
+    return { field: change.field, ...(before === undefined ? {} : { before }), after: change.after };
+  }) as RefreshChange[];
 }
 
 function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string, Spec>): Listed[] {
@@ -104,17 +119,18 @@ function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string,
       relFile: spec?.relFile ?? proposal.relFile,
       state,
       digest,
+      changes: shownChanges(proposal, spec, state),
       ...(state === 'pending' ? { acceptCommand: `smokejumper spec accept ${shellQuote(dir)} ${shellQuote(proposal.specId)} --proposal ${digest}` } : {}),
     };
   });
 }
 
 function textOf(items: readonly Listed[]): string {
-  const blocks = items.map(({ proposal, relFile, state, acceptCommand }) => {
+  const blocks = items.map(({ proposal, relFile, state, changes, acceptCommand }) => {
     const head = `spec ${plainLine(proposal.specId)} (${plainLine(relFile)}): ${state} (${whyText(proposal)})`;
     if (state === 'accepted') return [head];
     if (state === 'stale') return [head, '  the spec changed since this proposal; review again'];
-    return [head, ...proposal.changes.flatMap(changeLines), `  accept: ${acceptCommand}`];
+    return [head, ...changes.flatMap(changeLines), `  accept: ${acceptCommand}`];
   });
   return blocks.map((lines) => `${lines.join('\n')}\n`).join('\n');
 }
@@ -166,7 +182,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
       items = listed(dir, file, project.specs);
     }
     if (options.json === true) {
-      const proposals = items.map(({ proposal, relFile, state, digest, acceptCommand }) => ({
+      const proposals = items.map(({ proposal, relFile, state, digest, changes, acceptCommand }) => ({
         specId: proposal.specId,
         relFile,
         status: proposal.status,
@@ -174,7 +190,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
         ...(proposal.yours === undefined ? {} : { yours: proposal.yours }),
         state,
         digest,
-        changes: proposal.changes,
+        changes,
         ...(acceptCommand === undefined ? {} : { acceptCommand }),
       }));
       io.out(`${JSON.stringify({ source: file.source, stamp: file.stamp, proposals }, null, 2)}\n`);

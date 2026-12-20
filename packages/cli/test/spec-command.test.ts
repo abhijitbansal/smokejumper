@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PageResult, Report } from '@smokejumper/core';
-import { legendText } from '@smokejumper/spec';
+import { legendText, loadSpecs } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { shellQuote } from '../src/commands/review-pack';
 import { runCli } from '../src/program';
@@ -44,7 +44,10 @@ about:
   status: draft
 `;
 
-const CONTACT_MD = '---\nroute: /contact\npurpose: How to reach us\nsummary: The contact page.\ncriticality: high\nstatus: approved\n---\nKeep me.\n';
+// `checks` and `budgets` are the user's: an accept of a purpose must leave both as they are
+const CHECKS_AND_BUDGETS =
+  'checks:\n  a11y:\n    ignore:\n      - pattern: color-contrast .promo-banner\n        reason: Brand colours, accepted in design review.\nbudgets: { lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 }\n';
+const CONTACT_MD = `---\nroute: /contact\npurpose: How to reach us\nsummary: The contact page.\ncriticality: high\n${CHECKS_AND_BUDGETS}status: approved\n---\nKeep me.\n`;
 
 const CONTACT_UPDATE = { specId: 'contact', purpose: 'How to reach the support team' };
 const ABOUT_UPDATE = { specId: 'about', purpose: 'About our company' };
@@ -147,6 +150,19 @@ describe('spec proposals', () => {
     expect(r.stdout).toMatch(new RegExp(`^${escapeRegExp(expected).replace(escapeRegExp(HEX64), HEX64)}$`));
   });
 
+  it('shows the value the spec holds now under now:, not the before of a proposal file that was edited', async () => {
+    const fx = await fixture([CONTACT_UPDATE]);
+    await editProposals(fx, (file) => {
+      ((file.proposals[0] as { changes: Array<{ before: string }> }).changes[0] as { before: string }).before = 'Nothing is wrong here';
+    });
+    const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain('    now:      `How to reach us`\n');
+    expect(r.stdout).not.toContain('Nothing is wrong here');
+    expect((await listJson(fx)).proposals[0]?.changes).toEqual([{ field: 'purpose', before: 'How to reach us', after: 'How to reach the support team' }]);
+  });
+
   it('shows a list change and a flow change in full, every item in a code span', async () => {
     const fx = await fixture([{ specId: 'pricing', invariants: ['Prices are in euros', 'No `tick` here'], flows: PRICING_UPDATE.flows }]);
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
@@ -177,12 +193,12 @@ describe('spec proposals', () => {
   });
 
   it.each([
-    ['pending', 'the spec is as it was proposed against', async (_fx: Fixture) => undefined],
-    ['accepted', 'the spec already holds every proposed value', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('How to reach us', 'How to reach the support team'))],
-    ['stale', 'the spec changed in another field', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('criticality: high', 'criticality: low'))],
-    ['stale', 'the spec has another purpose', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('How to reach us', 'Contact us'))],
-    ['stale', 'the spec file is gone', async (fx: Fixture) => rename(fx.mdPath, join(fx.cwd, 'elsewhere.md'))],
-  ])('a proposal is %s when %s', async (state, _when, change) => {
+    ['pending', 'the spec is as it was proposed against', async (_fx: Fixture) => undefined, true, false],
+    ['accepted', 'the spec already holds every proposed value', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('How to reach us', 'How to reach the support team')), false, false],
+    ['stale', 'the spec changed in another field', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('criticality: high', 'criticality: low')), false, true],
+    ['stale', 'the spec has another purpose', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('How to reach us', 'Contact us')), false, true],
+    ['stale', 'the spec file is gone', async (fx: Fixture) => rename(fx.mdPath, join(fx.cwd, 'elsewhere.md')), false, true],
+  ])('a proposal is %s when %s', async (state, _when, change, hasAcceptLine, saysReviewAgain) => {
     const fx = await fixture([CONTACT_UPDATE]);
     await change(fx);
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
@@ -190,9 +206,9 @@ describe('spec proposals', () => {
     expect(r.code).toBe(0);
     const [first] = r.stdout.split('\n');
     expect(first).toMatch(new RegExp(`^spec contact \\(${escapeRegExp(MD_REL)}\\): ${state} \\(approved spec\\)$`));
-    expect(r.stdout.includes('accept: smokejumper')).toBe(state === 'pending');
-    expect(r.stdout.includes('the spec changed since this proposal; review again')).toBe(state === 'stale');
-    expect((await listJson(fx)).proposals.map((p) => [p.specId, p.state, p.acceptCommand !== undefined])).toEqual([['contact', state, state === 'pending']]);
+    expect(r.stdout.includes('accept: smokejumper')).toBe(hasAcceptLine);
+    expect(r.stdout.includes('the spec changed since this proposal; review again')).toBe(saysReviewAgain);
+    expect((await listJson(fx)).proposals.map((p) => [p.specId, p.state, p.acceptCommand !== undefined])).toEqual([['contact', state, hasAcceptLine]]);
   });
 
   it('says why each one is a proposal: an approved spec, a field marked as yours, a flow change', async () => {
@@ -283,12 +299,20 @@ describe('spec proposals', () => {
 describe('spec accept', () => {
   it('applies the proposal to an approved spec, stamps reviewed, and keeps status approved and every other key', async () => {
     const fx = await fixture([CONTACT_UPDATE]);
+    const before = (await loadSpecs(join(fx.cwd, SPECS_REL), fx.cwd)).specs.find((s) => s.id === 'contact')?.frontmatter;
     const r = await accept(fx, 'contact', await digestOf(fx, 'contact'));
 
     expect(r).toEqual({ code: 0, stdout: `spec contact: accepted (${MD_REL})\n`, stderr: '' });
     expect(await read(fx.mdPath)).toBe(
-      `---\n${LEGEND}\nroute: /contact\npurpose: How to reach the support team # from: ai (claude-code, ${STARTED_DAY}, accepted)\nsummary: The contact page.\ncriticality: high\nstatus: approved\nreviewed:\n  at: ${STARTED_DAY}\n  model: claude-haiku-5-5\n  harness: claude-code\n---\nKeep me.\n`,
+      `---\n${LEGEND}\nroute: /contact\npurpose: How to reach the support team # from: ai (claude-code, ${STARTED_DAY}, accepted)\nsummary: The contact page.\ncriticality: high\n${CHECKS_AND_BUDGETS}status: approved\nreviewed:\n  at: ${STARTED_DAY}\n  model: claude-haiku-5-5\n  harness: claude-code\n---\nKeep me.\n`,
     );
+    // the user's own keys are equal as parsed values, and the positive control: they are not empty
+    const after = (await loadSpecs(join(fx.cwd, SPECS_REL), fx.cwd)).specs.find((s) => s.id === 'contact')?.frontmatter;
+    expect(before?.budgets).toEqual({ lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 });
+    expect(after?.budgets).toEqual(before?.budgets);
+    expect(after?.checks).toEqual(before?.checks);
+    expect(after?.checks.a11y?.ignore).toHaveLength(1);
+    expect(after?.status).toBe('approved');
   });
 
   it("applies a draft's proposal to a field marked as yours, keeps it marked as yours, and keeps status draft", async () => {
@@ -436,6 +460,8 @@ describe('spec accept', () => {
     expect(r.stdout).not.toContain(awsKey);
     expect(accepted.code).toBe(0);
     expect(await read(fx.mdPath)).not.toContain(awsKey);
+    // positive control: the value was written, masked
+    expect(await read(fx.mdPath)).toContain('purpose: Reach us with AKIA…REDACTED');
   });
 });
 
