@@ -44,21 +44,30 @@ function worsePage(page: PageDelta): PreviousPage {
   return { route: page.route, path: page.path, viewport: page.viewport, lcpMs: page.lcpMs, transferBytes: page.transferBytes, flags };
 }
 
+const UNREADABLE_REPORT = ': report.json could not be read';
+
 /**
- * Whether `listRuns` skipped a run older than this one because its report.json could not be read: the earlier run may be
- * that one, so the page says it could not be read and not that there is none. A warning starts with the ref of the run.
+ * Whether `listRuns` skipped a run older than this one, of the same group, because its report.json could not be read: the
+ * earlier run may be that one, so the page says it could not be read and not that there is none. A run whose report cannot be
+ * read has no site or command to match, so only its place tells: the same group folder, or no group for an unnamed run. A warning
+ * about a plan pack, or about a run of another group, is never about the earlier run. A warning starts with the ref of the run
+ * (`<id>` or `<group>/<id>`).
  */
-function skippedEarlier(warnings: readonly string[], currentId: string): boolean {
+function skippedEarlier(warnings: readonly string[], currentId: string, currentName: string | null): boolean {
   return warnings.some((text) => {
-    const id = (text.split(': ')[0] ?? '').split('/').pop() ?? '';
-    return RUN_ID_PATTERN.test(id) && id < currentId;
+    if (!text.endsWith(UNREADABLE_REPORT)) return false;
+    const ref = text.slice(0, -UNREADABLE_REPORT.length);
+    const slash = ref.lastIndexOf('/');
+    const id = ref.slice(slash + 1);
+    const name = slash === -1 ? null : ref.slice(0, slash);
+    return RUN_ID_PATTERN.test(id) && id < currentId && name === currentName;
   });
 }
 
 async function compareWith(place: RunPlace & { id: string }, report: Report, pages: readonly PageStats[]): Promise<PreviousRun> {
   const scan = await listRuns(place.runsDir, { limit: PREVIOUS_SCAN_LIMIT });
   const picked = pickCompareRun({ id: place.id, name: place.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL }, scan.runs);
-  if (picked === null) return { none: skippedEarlier(scan.warnings, place.id) ? 'unreadable' : 'no-earlier-run' };
+  if (picked === null) return { none: skippedEarlier(scan.warnings, place.id, place.name) ? 'unreadable' : 'no-earlier-run' };
   // listRuns and readReport both refuse a link, a file that is not a regular file, one over 20 MB and one outside the run
   const read = await readReport(picked.entry.dir);
   if ('error' in read) return { none: 'unreadable' };
@@ -84,6 +93,8 @@ async function compareWith(place: RunPlace & { id: string }, report: Report, pag
  */
 export async function previousRunFacts(place: RunPlace, report: Report, pages: readonly PageStats[]): Promise<PreviousRun> {
   if (place.id === null) return { none: 'outside-runs-dir' };
+  // a run with no measured page (`run --changed` that selected nothing, pages skipped or with no request log) would show every earlier page as missing
+  if (pages.length === 0) return { none: 'no-pages' };
   try {
     return redactDeep(await compareWith({ ...place, id: place.id }, report, pages));
   } catch {

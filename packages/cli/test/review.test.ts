@@ -1254,6 +1254,15 @@ describe('review --not-run records why no AI review ran (D315)', () => {
 
   it('the page it renders has the Performance section for the previous run: a run inside the runs directory with no earlier one says so, one outside says that (D337)', async () => {
     const { cwd, dir } = await notRunProject();
+    // no page of the run has a request log: nothing was measured, and the page says that and not "no earlier run"
+    await review(cwd, [dir, '--not-run', 'declined']);
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain(COPY.performance.previousNone['no-pages']);
+    // one measured page and no earlier run
+    const rep = (await stored(dir)) as Report;
+    rep.pages[0] = { ...(rep.pages[0] as PageResult), requestLog: 'requests/pricing@375.json' };
+    await writeFile(join(dir, 'report.json'), JSON.stringify(rep));
+    await mkdir(join(dir, 'requests'), { recursive: true });
+    await writeFile(join(dir, 'requests', 'pricing@375.json'), JSON.stringify([entry()]));
     await review(cwd, [dir, '--not-run', 'declined']);
     const inside = await readFile(join(dir, 'report.html'), 'utf8');
     expect(inside).toContain('data-part="perf-previous-none"');

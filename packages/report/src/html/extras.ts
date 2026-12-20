@@ -95,11 +95,13 @@ export interface PreviousPage {
   flags: Array<'regression-lcp' | 'regression-transfer'>;
 }
 
-export type PreviousNone = 'no-earlier-run' | 'outside-runs-dir' | 'unreadable';
+/** `no-pages`: no page of this run was measured (a `run --changed` that selected nothing, pages skipped or with no request log), so a comparison would only count the earlier run's pages as missing. */
+export type PreviousNone = 'no-earlier-run' | 'outside-runs-dir' | 'unreadable' | 'no-pages';
 
 /**
  * The change since the run `analyze` would compare with (D337). `worse` lists at most 20 pages, `worseTotal` counts them all;
- * `compared` is the pages both runs have, `newPages` those only this run has, `gonePages` those only the earlier one has.
+ * `compared` is the pages both runs have, `newPages` those only this run has, `gonePages` those only the earlier one has (a run
+ * that did not visit every page, such as `run --changed`, has the rest of the earlier run in `gonePages`: the copy says "not in this run").
  * Made when the page is rendered, from the runs on disk then; never a key of `report.json`.
  */
 export type PreviousRun =

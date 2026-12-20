@@ -178,8 +178,57 @@ describe('previousRunFacts: no comparison, and never an error', () => {
 
   it('a runs directory that does not exist gives { none: no-earlier-run }', async () => {
     const runsDir = join(await makeTempDir('sj-previous-'), 'no-such-runs');
-    const report = reportWith(CURRENT, specs);
-    expect(await previousRunFacts({ runsDir, id: CURRENT, name: null }, report, [])).toEqual({ none: 'no-earlier-run' });
+    const now = await addRun(join(await makeTempDir('sj-previous-'), 'runs'), CURRENT, specs);
+    expect(await previousRunFacts({ runsDir, id: CURRENT, name: null }, now.report, await pagesOf(now.dir, now.report))).toEqual({ none: 'no-earlier-run' });
+  });
+
+  it('a run with no measured page gives { none: no-pages }, however many pages the earlier run has', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ route: `/r${i}`, lcp: 1000 }));
+    const one = [{ route: '/r0', lcp: 1000 }];
+    const { place, report } = await twoRuns(many, one);
+    expect(await previousRunFacts(place, report, [])).toEqual({ none: 'no-pages' });
+    // control: the same earlier run and a page in this one is a comparison, with the other 39 pages "not in this run"
+    const { place: place2, report: report2, pages } = await twoRuns(many, one);
+    expect(await previousRunFacts(place2, report2, pages)).toMatchObject({ compared: 1, gonePages: 39 });
+  });
+
+  it('a run folder outside the runs directory still says so when the run has no page', async () => {
+    const { runsDir, report } = await twoRuns(specs, specs);
+    expect(await previousRunFacts({ runsDir, id: null, name: GROUP }, report, [])).toEqual({ none: 'outside-runs-dir' });
+  });
+
+  it('an older unreadable report.json of another group is not "the earlier run" (control: one of this group is)', async () => {
+    const runsDir = join(await makeTempDir('sj-previous-'), 'runs');
+    const now = await addRun(runsDir, `${GROUP}/${CURRENT}`, specs, { name: GROUP });
+    await mkdir(join(runsDir, 'other-group', EARLIER), { recursive: true });
+    await writeFile(join(runsDir, 'other-group', EARLIER, 'report.json'), 'not json');
+    const place = { runsDir, id: CURRENT, name: GROUP };
+    const pages = await pagesOf(now.dir, now.report);
+    expect(await previousRunFacts(place, now.report, pages)).toEqual({ none: 'no-earlier-run' });
+    await mkdir(join(runsDir, GROUP, EARLIER), { recursive: true });
+    await writeFile(join(runsDir, GROUP, EARLIER, 'report.json'), 'not json');
+    expect(await previousRunFacts(place, now.report, pages)).toEqual({ none: 'unreadable' });
+  });
+
+  it('an unnamed run is not told about an unreadable report.json inside a group folder, but is told about an unreadable unnamed one', async () => {
+    const runsDir = join(await makeTempDir('sj-previous-'), 'runs');
+    const now = await addRun(runsDir, CURRENT, specs);
+    await mkdir(join(runsDir, GROUP, EARLIER), { recursive: true });
+    await writeFile(join(runsDir, GROUP, EARLIER, 'report.json'), 'not json');
+    const place = { runsDir, id: CURRENT, name: null };
+    const pages = await pagesOf(now.dir, now.report);
+    expect(await previousRunFacts(place, now.report, pages)).toEqual({ none: 'no-earlier-run' });
+    await mkdir(join(runsDir, NEWER_EARLIER), { recursive: true });
+    await writeFile(join(runsDir, NEWER_EARLIER, 'report.json'), 'not json');
+    expect(await previousRunFacts(place, now.report, pages)).toEqual({ none: 'unreadable' });
+  });
+
+  it('an older plan pack that cannot be read is not "the earlier run"', async () => {
+    const runsDir = join(await makeTempDir('sj-previous-'), 'runs');
+    const now = await addRun(runsDir, `${GROUP}/${CURRENT}`, specs, { name: GROUP });
+    await mkdir(join(runsDir, GROUP, EARLIER, 'plan'), { recursive: true });
+    await writeFile(join(runsDir, GROUP, EARLIER, 'plan', 'pack.json'), 'not json');
+    expect(await previousRunFacts({ runsDir, id: CURRENT, name: GROUP }, now.report, await pagesOf(now.dir, now.report))).toEqual({ none: 'no-earlier-run' });
   });
 
   it('a run folder outside the runs directory (place.id null) gives { none: outside-runs-dir } even when an earlier run exists', async () => {

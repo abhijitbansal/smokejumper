@@ -833,7 +833,7 @@ describe('the Performance tab, the change since the previous run', () => {
     expect(textOf(previousOf({ ...previous, worseTotal: 20, worse: rows }))).not.toContain(COPY.performance.previousMore(0));
   });
 
-  it.each(['no-earlier-run', 'outside-runs-dir', 'unreadable'] as const)('{ none: %s } says why there is no comparison', (none) => {
+  it.each(['no-earlier-run', 'outside-runs-dir', 'unreadable', 'no-pages'] as const)('{ none: %s } says why there is no comparison', (none) => {
     const html = previousOf({ none });
     expect(dataValues(html, 'part')).toContain('perf-previous-none');
     expect(dataValues(html, 'part')).not.toContain('perf-previous');

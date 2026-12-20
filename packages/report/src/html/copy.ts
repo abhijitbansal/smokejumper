@@ -279,8 +279,9 @@ export const COPY = {
       `Compared with run ${ref}, the previous ${how === 'group' ? 'run of this group' : `${command} of this site`}`,
     previousSummary: ({ compared, worse, newPages, gonePages }: { compared: number; worse: number; newPages: number; gonePages: number }) => {
       const lead = `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
-      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} new.`;
-      const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} gone.`;
+      // "not in" and not "new" or "gone": a run that did not visit every page (`run --changed`) has the others of the earlier run left over
+      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} not in the earlier run.`;
+      const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} not in this run.`;
       return `${lead}${added}${removed}`;
     },
     previousMore: (n: number) => `and ${n} more that got slower or heavier than the limits`,
@@ -290,6 +291,7 @@ export const COPY = {
       'no-earlier-run': `No earlier run of this group or site is among the ${PREVIOUS_SCAN_LIMIT} newest runs.`,
       'outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
       unreadable: 'The earlier run could not be read.',
+      'no-pages': 'No page of this run was measured, so there is nothing to compare.',
     },
   },
 
