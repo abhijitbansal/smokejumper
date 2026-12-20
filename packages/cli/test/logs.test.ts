@@ -655,6 +655,72 @@ describe('smokejumper logs writes a table in pieces and keeps the columns of a n
     expect(r.pieces.length).toBeGreaterThan(10);
   });
 
+  describe('backpressure: the next piece waits until the reader has taken the last one', () => {
+    /** A reader that takes what is written only when asked to drain, and never lets a write start while a drain is under way. */
+    async function runSlowReader(args: string[], dir: string, withDrain: boolean) {
+      const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+      let waiting = 0;
+      let peakWaiting = 0;
+      let drains = 0;
+      let draining = false;
+      let writesWhileDraining = 0;
+      const io = {
+        ...f.io,
+        out: (t: string): void => {
+          if (draining) writesWhileDraining += 1;
+          waiting += t.length;
+          peakWaiting = Math.max(peakWaiting, waiting);
+          f.io.out(t);
+        },
+        ...(withDrain
+          ? {
+              drained: async (): Promise<void> => {
+                drains += 1;
+                draining = true;
+                // the reader takes its time: a macrotask later, everything that was waiting is gone
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                waiting = 0;
+                draining = false;
+              },
+            }
+          : {}),
+      };
+      const code = await programWith(registerLogs, io).run(['logs', ...args]);
+      return { code, out: f.stdout(), err: f.stderr(), peakWaiting, drains, writesWhileDraining };
+    }
+
+    const manyRows = async () => {
+      const wide = `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:01.000Z', event: 'pass-end', route: `/${WIDE}`, width: 375, kind: 'page', findings: 1, ms: 5 })}\n`;
+      return (await logFolder({ [SHOW_ID]: [wide, '{"event":"pass-end"}\n'.repeat(20_000)] })).dir;
+    };
+
+    it('logs show waits after each piece, so at most one piece is waiting, and prints the same text as without a reader that waits', async () => {
+      const dir = await manyRows();
+      const slow = await runSlowReader(['show'], dir, true);
+      const free = await runSlowReader(['show'], dir, false);
+      expect(slow.code).toBe(0);
+      expect(slow.writesWhileDraining).toBe(0);
+      // 20001 rows in pieces of 500 is 41 pieces after the head; each is waited for
+      expect(slow.drains).toBeGreaterThanOrEqual(41);
+      expect(slow.peakWaiting).toBeLessThan(200_000);
+      expect(slow.out).toBe(free.out);
+      // control: with no waiting, everything that was written is waiting at once, and it is far more than a piece
+      expect(free.peakWaiting).toBe(free.out.length);
+      expect(free.peakWaiting).toBeGreaterThan(1_000_000);
+    });
+
+    it('logs list waits after each piece too (a list of 1200 logs is three pieces)', async () => {
+      const files = Object.fromEntries(
+        Array.from({ length: 1200 }, (_, i) => [`20261219-${String(1000000 + i).slice(1)}-0001`, [raw0(0, { ...START, command: 'run' }), raw0(1, { event: 'end', exitCode: 0, ms: 800, passes: 1 })]]),
+      );
+      const { dir } = await logFolder(files);
+      const slow = await runSlowReader(['list', '--limit', '1000'], dir, true);
+      expect(slow.code).toBe(0);
+      expect(slow.writesWhileDraining).toBe(0);
+      expect(slow.drains).toBeGreaterThanOrEqual(2);
+    });
+  });
+
   it('a width and a finding count that are text print as - and a number prints as it is', async () => {
     const { dir } = await logFolder({
       [SHOW_ID]: [
