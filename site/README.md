@@ -7,7 +7,7 @@ The scroll-driven page that shows what smokejumper 0.3.0 does. A self-contained 
 Run them from this folder (`site/`).
 
 ```
-npm install --ignore-scripts
+npx -y pnpm@12.23.0 install --ignore-workspace
 npm run dev
 npm run build
 npm run preview
@@ -19,7 +19,7 @@ npm run check:commands
 - `npm run preview` serves `dist/` locally.
 - `npm run check:commands` checks that every `npx smokejumper ...` line on the page exists in `docs/cli.md` and `docs/review.md`.
 
-The repository uses pnpm elsewhere. To refresh this folder's lockfile use `npx -y pnpm@12.23.0 install --ignore-workspace` from here.
+The first line installs from the committed `pnpm-lock.yaml` and also refreshes it when `package.json` changes. The `playwright` dev dependency is only for taking screenshots of the built page with an external checker; the site itself does not use it.
 
 ## Where things are
 
