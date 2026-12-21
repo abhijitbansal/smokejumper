@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Command } from 'commander';
+import { ciIsSet } from '../env';
 import { openerFor, type Io } from '../io';
 import { setOutcome } from '../outcome';
 import { resolveRunArg } from './run-ref';
@@ -7,11 +8,6 @@ import { guarded, type GlobalOptions } from './shared';
 
 export interface ReportOptions extends GlobalOptions {
   print?: boolean;
-}
-
-export function ciIsSet(env: Io['env']): boolean {
-  const ci = env.CI;
-  return ci !== undefined && ci !== '' && ci !== '0' && ci.toLowerCase() !== 'false';
 }
 
 export async function runReport(runArg: string | undefined, options: ReportOptions, io: Io): Promise<number> {

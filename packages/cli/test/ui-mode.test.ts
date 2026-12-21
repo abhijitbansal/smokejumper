@@ -64,7 +64,7 @@ describe('uiMode: one row per rule', () => {
 });
 
 describe('lineWidth', () => {
-  // the last row: a window made narrower during a run; the live area then draws no frame (Task 10)
+  // the last row: a window made narrower during a run; the live area then draws no frame
   it.each([[undefined, 79], [40, 39], [100, 99], [400, 119], [20, 39]])('lineWidth(%s) is %s', (columns, width) => {
     expect(lineWidth(columns)).toBe(width);
   });

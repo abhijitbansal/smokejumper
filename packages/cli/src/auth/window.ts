@@ -3,7 +3,7 @@
 import { chromium, type Browser, type Page } from 'playwright';
 import { httpContextOptions, sendAccessTo, type StorageState } from '@smokejumper/core';
 import type { HttpOptions } from '@smokejumper/spec';
-import { ciIsSet } from '../commands/report';
+import { ciIsSet } from '../env';
 import type { Io } from '../io';
 import { NothingSaved } from './chrome-attach';
 

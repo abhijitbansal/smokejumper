@@ -1,4 +1,4 @@
-import { ciIsSet } from '../commands/report';
+import { ciIsSet, isSet } from '../env';
 
 /** How a command shows itself on stderr (D340). `plain` is the lines agents and CI read; `rich` adds colour and a live area. */
 export interface UiMode {
@@ -27,11 +27,6 @@ export interface UiModeInput {
   /** the terminal's size when the command starts; undefined: not known */
   columns?: number;
   rows?: number;
-}
-
-/** The rule `ciIsSet` has for `CI`: not empty and not `0` or `false`. */
-function isSet(value: string | undefined): boolean {
-  return value !== undefined && value !== '' && value !== '0' && value.toLowerCase() !== 'false';
 }
 
 function isNonEmpty(value: string | undefined): boolean {
