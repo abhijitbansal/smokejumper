@@ -187,20 +187,34 @@ export const PERF_LIMITS: Readonly<Record<string, readonly string[]>> = {
   'lazy-offscreen': ['perf.lazyImageMinKb'],
   'unused-js': ['perf.unusedJsPercent', 'perf.unusedJsMinKb'],
   'slow-load': ['perf.slowWarnMs', 'perf.slowFailMs'],
-  'slow-request': ['perf.slowWarnMs', 'perf.slowFailMs', 'perf.longRequests'],
+  // `slow-api` reports what `slow-request` does not, so a raised `perf.slowApiMs` can make a `slow-request` finding of the earlier run go too
+  'slow-request': ['perf.slowApiMs', 'perf.slowWarnMs', 'perf.slowFailMs', 'perf.longRequests'],
 };
 
+/** The setting that names the origins of an API: a request to one is looked at as a request of the page, so the list decides which requests are findings. */
+export const API_ORIGINS_SETTING = 'apiOrigins';
+/** The perf rules about a request that read it (`own` in the perf audits), and the checks about requests. */
+const API_ORIGIN_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request']);
+const API_ORIGIN_SOURCES: ReadonlySet<string> = new Set(['failed-requests', 'duplicate-requests']);
+
+/** The settings of the config that can make a finding go or come with no change of the app: the limits of its perf rule, and `apiOrigins` for a finding about a request. */
+function decidingSettings(f: FindingRec): readonly string[] {
+  const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
+  const about = API_ORIGIN_SOURCES.has(f.source) || (f.source === 'perf' && f.rule !== null && API_ORIGIN_RULES.has(f.rule));
+  return about ? [...limits, API_ORIGINS_SETTING] : limits;
+}
+
 /**
- * Whether a limit that can hide or show a perf finding differs between the runs. Only a setting that both runs recorded counts. A
- * budget rule has no setting: a spec carries the budget, which a report does not record, and a crawl applies none. So one run being a
- * crawl and the other not is what is known; a budget taken out of a spec between two runs of one kind leaves no trace.
+ * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, and `apiOrigins` for a
+ * finding about a request. Only a setting that both runs recorded counts. A budget rule has no setting: a spec carries the budget,
+ * which a report does not record, and a crawl applies none. So one run being a crawl and the other not is what is known; a budget
+ * taken out of a spec between two runs of one kind leaves no trace.
  */
 function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
-  if (f.source !== 'perf' || f.rule === null) return false;
-  if ((PERF_BUDGET_RULES as readonly string[]).includes(f.rule)) return a.crawl !== b.crawl;
+  if (f.source === 'perf' && f.rule !== null && (PERF_BUDGET_RULES as readonly string[]).includes(f.rule)) return a.crawl !== b.crawl;
   const [x, y] = [a.settings, b.settings];
   if (x === null || y === null) return false;
-  return (PERF_LIMITS[f.rule] ?? []).some((setting) => {
+  return decidingSettings(f).some((setting) => {
     const [then, now] = [x.get(setting), y.get(setting)];
     return then !== undefined && now !== undefined && then !== now;
   });

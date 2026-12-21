@@ -136,6 +136,17 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     ['slow-load with a raised perf.slowWarnMs', () => [run({ ...same, findings: [perf('slow-load', { measured: '' })], ...settings([['perf.slowWarnMs', '5000']]) }), run({ ...same, ...settings([['perf.slowWarnMs', '9000']]) })], 'not-compared'],
     ['slow-request with a longer list in perf.longRequests', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x' })], ...settings([['perf.longRequests', '[]']]) }), run({ ...same, ...settings([['perf.longRequests', '["/x"]']]) })], 'not-compared'],
     ['slow-api, which also reads the limits of slow-request', () => [run({ ...same, findings: [perf('slow-api', { measured: 'GET /x' })], ...settings([['perf.slowWarnMs', '5000']]) }), run({ ...same, ...settings([['perf.slowWarnMs', '500']]) })], 'not-compared'],
+    ['slow-request with a raised perf.slowApiMs: the lowest band of the request moves with it (F9a)', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x' })], ...settings([['perf.slowApiMs', '1000']]) }), run({ ...same, ...settings([['perf.slowApiMs', '9000']]) })], 'not-compared'],
+    ['a request that failed, with another list of apiOrigins: the origin of an API decides which requests are looked at (F9b)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['a duplicate request, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [F({ source: 'duplicate-requests' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['uncompressed-text, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [perf('uncompressed-text')], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['no-cache-static, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [perf('no-cache-static')], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['slow-api, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [perf('slow-api', { measured: 'GET /x' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['slow-request, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['large-js does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [perf('large-js')], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['a console finding does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [F({ source: 'console' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['the same apiOrigins in both runs: fixed (control)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['apiOrigins that only one run recorded does not count: fixed (control)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
     ['a budget rule when one run is a crawl and the other is not', () => [run({ ...same, findings: [perf('budget-lcp')] }), run({ ...same, crawl: true })], 'not-compared'],
     ['a budget rule when both runs are crawls: fixed (control)', () => [run({ ...same, crawl: true, findings: [perf('budget-lcp')] }), run({ ...same, crawl: true })], 'fixed'],
     ['a budget rule when neither is a crawl: fixed (control)', () => [run({ ...same, findings: [perf('budget-lcp')] }), run({ ...same })], 'fixed'],
@@ -154,6 +165,10 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     const then = run({ ...same, ...settings([['perf.largeJsKb', '900']]) });
     const now = run({ ...same, findings: [perf('large-js')], ...settings([['perf.largeJsKb', '300']]) });
     expect(compareRuns(then, now)).toMatchObject({ fresh: [], notCompared: 1 });
+  });
+
+  it('apiOrigins is a setting that a report records by value, so that it can be compared (F9b)', () => {
+    expect(CONFIG_REFERENCE.find((row) => row.path === 'apiOrigins')).toMatchObject({ report: 'value' });
   });
 
   it('every perf limit of the config is named for a rule, so that a new one is not forgotten', () => {
