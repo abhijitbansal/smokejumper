@@ -117,8 +117,8 @@
       "frame": "browser",
       "title": "smokejumper report",
       "url": "report.html",
-      "regions": { "verdict": [0.03, 0.32, 0.36, 0.19], "legend": [0.03, 0.283, 0.94, 0.032] },
-      "zoom": "legend",
+      "regions": { "verdict": [0.03, 0.27, 0.45, 0.28], "legend": [0.03, 0.283, 0.45, 0.032] },
+      "zoom": "verdict",
       "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "The report, rebuilt. Four levels: must fix, should fix, worth a look, ignored. Word, shape and colour together.",
       "on": [{ "at": "word:four", "do": "underline", "target": "region:legend" }],
@@ -161,7 +161,6 @@
       "zoom": "headline",
       "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "After every run, your agent's own model reviews the pages. It asks first, once. No answer is a no.",
-      "on": [{ "at": "word:asks", "do": "underline", "target": "region:headline" }],
       "cut": { "type": "wipe", "direction": "right" }
     },
     {
@@ -186,9 +185,9 @@
       "frame": "window",
       "title": "specs.yaml",
       "regions": { "legend": [0.04, 0.085, 0.58, 0.1], "ai": [0.07, 0.62, 0.62, 0.28] },
-      "zoom": "legend",
+      "zoom": "ai",
       "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
-      "say": "Specs explain themselves. A legend at the top, and a from mark after each field: you, plan, or the AI.",
+      "say": "Specs explain themselves. Every field carries a from mark: you, plan, or the AI.",
       "on": [{ "at": "word:mark", "do": "circle", "target": "region:ai" }],
       "cut": { "type": "slide", "direction": "right" }
     },
@@ -198,8 +197,8 @@
       "src": "assets/spec-legend.png",
       "frame": "window",
       "title": "specs.yaml",
-      "regions": { "ai": [0.07, 0.62, 0.62, 0.28] },
-      "zoom": "ai",
+      "regions": { "stamp": [0.07, 0.78, 0.7, 0.2] },
+      "zoom": "stamp",
       "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "The same review can refresh your specs. A draft is rewritten in place. An approved spec changes only when you say yes.",
       "cut": "cover"

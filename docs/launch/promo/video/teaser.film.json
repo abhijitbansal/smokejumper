@@ -171,15 +171,6 @@
       "on": [{ "at": "word:AI", "do": "circle", "target": "region:ai" }],
       "cut": { "type": "slide", "direction": "right" }
     },
-    {
-      "id": "logs",
-      "show": "list",
-      "title": "Every run, on record",
-      "style": "points",
-      "items": ["A log in ~/.smokejumper/logs", "The commit and branch", "Whether the tree was dirty"],
-      "say": "Every run writes a log in your home folder. It remembers the commit. And whether the tree was dirty.",
-      "cut": "cover"
-    },
     { "id": "next", "show": "statement", "kicker": "COMING IN 0.4.0", "say": "Next: every run you have ever *made*.", "cut": "flood" },
     { "id": "next2", "show": "statement", "kicker": "Planned. Not built yet.", "say": "Performance history. Trends. Any two runs, compared.", "cut": "punch" },
     { "id": "close", "show": "end", "say": "Smokejumper. Zero point three.", "ask": "npm i -D smokejumper", "mark": "smokejumper", "cut": "cover" }
