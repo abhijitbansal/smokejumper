@@ -917,7 +917,16 @@ describe('what limited the run', () => {
 
   it('counts the checks skipped for time', () => {
     const r = report([], { pages: [pass('/a', 375, vitals(1)), pass('/b', 375, vitals(null), { skipped: 'time' }), pass('/c', 375, vitals(null), { skipped: 'time' })] });
-    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.limitTime(2));
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.limitTime(2, 0));
+  });
+
+  it('calls a skipped user journey a user journey, not a check, as the run line does (F15)', () => {
+    const r = report([], { pages: [pass('/a', 375, vitals(null), { skipped: 'time' }), pass('/b', 375, vitals(null), { skipped: 'time', kind: 'flows' }), pass('/c', 375, vitals(null), { skipped: 'time', kind: 'flows' })] });
+    const text = textOf(limitsBlock(ctxOf(r)));
+    expect(text).toContain('1 check and 2 user journeys skipped because the time ran out.');
+    const onlyJourney = report([], { pages: [pass('/a', 375, vitals(null), { skipped: 'time', kind: 'flows' })] });
+    expect(textOf(limitsBlock(ctxOf(onlyJourney)))).toContain('1 user journey skipped because the time ran out.');
+    expect(textOf(limitsBlock(ctxOf(onlyJourney)))).not.toContain('check');
   });
 
   it('a warning text alone limits nothing', () => {

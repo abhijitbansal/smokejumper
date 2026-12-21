@@ -130,7 +130,9 @@ export const COPY = {
     kindHead: 'Kind',
     secretTitleMany: (n: number) => `${n} secrets exposed`,
     secretLinkMany: (n: number) => `See all ${n} on Findings`,
-    limitTime: (n: number) => `${plural(n, 'check')} skipped because the time ran out.`,
+    /** A check is a page pass; a journey pass is a user journey, as the run line says (F15). */
+    limitTime: (checks: number, journeys: number) =>
+      `${[checks > 0 ? plural(checks, 'check') : '', journeys > 0 ? plural(journeys, 'user journey') : ''].filter((part) => part !== '').join(' and ')} skipped because the time ran out.`,
     /** What kept a route from being checked, after a count: "2 needs a sign-in" reads "1 needs a sign-in, 1 did not load". */
     kindWord: {
       unreachable: 'did not load',

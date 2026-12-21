@@ -57,8 +57,9 @@ function limitItems(report: Report): Array<{ limit: string; text: string }> {
     const paths = safety.more > 0 ? [...safety.skippedPaths, `${safety.more} more`] : safety.skippedPaths;
     items.push({ limit: 'safety', text: COPY.overview.safety(paths) });
   }
-  const timed = report.pages.filter((p) => p.skipped === 'time').length;
-  if (timed > 0) items.push({ limit: 'time', text: COPY.overview.limitTime(timed) });
+  const timed = report.pages.filter((p) => p.skipped === 'time');
+  const journeys = timed.filter((p) => p.kind === 'flows').length;
+  if (timed.length > 0) items.push({ limit: 'time', text: COPY.overview.limitTime(timed.length - journeys, journeys) });
   return items;
 }
 
