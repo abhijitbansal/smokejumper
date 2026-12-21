@@ -53,7 +53,8 @@ export function withoutQuery(text: string): string {
  */
 export function storedAddress(text: string, scrub: (text: string) => string): string {
   const clean = withoutQuery(text);
-  const origin = /^https?:\/\/[^/]*/i.exec(clean)?.[0];
+  // a backslash ends the host as a slash does: the text may be typed `https://h.test\path`
+  const origin = /^https?:\/\/[^/\\]*/i.exec(clean)?.[0];
   return origin === undefined ? scrub(clean) : `${origin}${scrub(clean.slice(origin.length))}`;
 }
 

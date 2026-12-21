@@ -41,6 +41,8 @@ describe('the home folder in a stored text', () => {
     ['/Users/alice', 'file:///Users/alice/app', 'file://~/app'],
     ['/Users/alice', 'FILE:///Users/alice/app', 'FILE://~/app'],
     ['/Users/alice', '../../Users/alice/app', '../..~/app'],
+    ['/Users/alice', './../Users/alice/app', './..~/app'],
+    ['C:\\Users\\Alice', 'file:///C:/Users/Alice/proj', 'file:///~/proj'],
     ['/Users/alice', '--spec=../../Users/alice/p/a.md', '--spec=../..~/p/a.md'],
     ['/Users/alice', '//Users/alice/app', '/~/app'],
     ['/Users/alice', '-c/Users/alice/app', '-c~/app'],

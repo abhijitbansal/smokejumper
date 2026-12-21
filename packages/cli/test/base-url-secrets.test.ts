@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { buildRunReport } from '../src/commands/shared';
+import { storedAddress } from '../src/provenance/shown';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
@@ -22,6 +23,20 @@ async function storedBaseUrl(baseURL: string, headers: Record<string, string>): 
   );
   return report.run.baseURL;
 }
+
+describe('storedAddress', () => {
+  const scrub = (text: string): string => text.split('s3cret-passw0rd').join('REDACTED');
+
+  it.each([
+    ['a path with a slash', 'https://h.test/s3cret-passw0rd/x', 'https://h.test/REDACTED/x'],
+    ['a path typed with a backslash', 'https://h.test\\s3cret-passw0rd\\x', 'https://h.test\\REDACTED\\x'],
+    ['a host that holds the secret', 'https://s3cret-passw0rd.test/x', 'https://s3cret-passw0rd.test/x'],
+    ['an address in capitals', 'HTTPS://H.test/s3cret-passw0rd', 'HTTPS://H.test/REDACTED'],
+    ['a text that is no address', 'not an address s3cret-passw0rd', 'not an address REDACTED'],
+  ])('scrubs only what follows the host of %s', (_name, given, stored) => {
+    expect(storedAddress(given, scrub)).toBe(stored);
+  });
+});
 
 describe('run.baseURL with known secrets', () => {
   it('keeps a host that holds the user name of a Basic header', async () => {

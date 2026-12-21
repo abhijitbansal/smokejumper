@@ -36,8 +36,8 @@ const SEPARATORS = '/\\\\';
 const NAME_OR_SEPARATOR = new RegExp(`[${NAME_CHAR}${SEPARATORS}]`, 'u');
 // the forms in which an absolute path still stands as a path of its own when a separator or a name character comes before it (R11):
 // after `file://`, after `..` parts (`../../Users/me`), after `//` at the start of a text, and after a flag (`-c`) or an `@`
-const AFTER_FILE_SCHEME = /(?:^|[^-A-Za-z0-9._~%@+:])file:\/\/$/iu;
-const AFTER_PARENT_PARTS = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:\\.\\.[${SEPARATORS}])*\\.\\.$`, 'u');
+const AFTER_FILE_SCHEME = /(?:^|[^-A-Za-z0-9._~%@+:])file:\/\/\/?$/iu;
+const AFTER_PARENT_PARTS = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:\\.{1,2}[${SEPARATORS}])*\\.\\.$`, 'u');
 const AFTER_DOUBLE_SEPARATOR = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}:])[${SEPARATORS}]$`, 'u');
 const AFTER_FLAG_OR_AT = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:-[A-Za-z]|@)$`, 'u');
 
