@@ -54,7 +54,8 @@ interface TruncatedMark {
   dropped: number;
 }
 
-export function openRunLog(input: {
+/** What `openRunLog` is given. */
+interface RunLogInput {
   dir: string | null;
   why?: string;
   newId: () => string;
@@ -65,54 +66,64 @@ export function openRunLog(input: {
   uid: number | undefined;
   /** writes one line to the open file; `writeSync` when not given. A seam for a test: a real disk does not fail on demand. */
   write?: (fd: number, text: string) => void;
-}): RunLog {
-  const write = input.write ?? ((fd: number, text: string): void => { writeSync(fd, text); });
-  let startMs = 0;
-  try {
-    startMs = input.now();
-  } catch {
-    // a broken clock costs the duration of the `end` line, not the log
-  }
-  let keep = normaliseKeep(input.keep);
-  let secrets: string[] = [];
+}
+
+/** The state of one log and the steps that change it. `openRunLog` is the only way to make one, and it hands out the `RunLog` interface. */
+class FileRunLog implements RunLog {
+  private readonly write: (fd: number, text: string) => void;
+  private startMs = 0;
+  private keep: number;
+  private secrets: string[] = [];
   /** events before the file exists, the mark of the ones that did not fit, and how many are held */
-  let held: LogEvent[] = [];
-  let heldCount = 0;
-  let heldChars = 0;
-  let heldMark: TruncatedMark | null = null;
-  let heldResult = false;
-  let fd: number | null = null;
-  let file: string | null = null;
+  private held: LogEvent[] = [];
+  private heldCount = 0;
+  private heldChars = 0;
+  private heldMark: TruncatedMark | null = null;
+  private heldResult = false;
+  private fd: number | null = null;
+  private file: string | null = null;
   /** the first failure turns the log off for the rest of the command; `ended` after `end` */
-  let off = false;
-  let ended = false;
-  let warned = false;
-  let written = 0;
+  private off = false;
+  private ended = false;
+  private warned = false;
+  private written = 0;
   /** the bytes of the lines counted in `written` */
-  let bytes = 0;
-  let resultWritten = false;
+  private bytes = 0;
+  private resultWritten = false;
   /** the cut has begun (the line cap or the byte bound was passed): every later event is dropped and counted */
-  let capped = false;
-  let droppedAfterCap = 0;
-  let passes = 0;
+  private capped = false;
+  private droppedAfterCap = 0;
+  private passes = 0;
+
+  constructor(private readonly input: RunLogInput) {
+    this.write = input.write ?? ((fd: number, text: string): void => { writeSync(fd, text); });
+    try {
+      this.startMs = input.now();
+    } catch {
+      // a broken clock costs the duration of the `end` line, not the log
+    }
+    this.keep = normaliseKeep(input.keep);
+  }
 
   /** a file that was made and has no descriptor any more was stopped (`setKeep(0)` after `adopt`, a failure): it is not opened again */
-  const stopped = (): boolean => off || ended || keep === 0 || (file !== null && fd === null);
+  private stopped(): boolean {
+    return this.off || this.ended || this.keep === 0 || (this.file !== null && this.fd === null);
+  }
 
-  function warnOnce(why: string): void {
-    if (warned) return;
-    warned = true;
+  private warnOnce(why: string): void {
+    if (this.warned) return;
+    this.warned = true;
     try {
-      input.warn(`run log is off: ${why}`);
+      this.input.warn(`run log is off: ${why}`);
     } catch {
       // a printer that fails costs the line, never the command
     }
   }
 
-  function closeQuietly(): void {
-    if (fd === null) return;
-    const open = fd;
-    fd = null;
+  private closeQuietly(): void {
+    if (this.fd === null) return;
+    const open = this.fd;
+    this.fd = null;
     try {
       closeSync(open);
     } catch {
@@ -121,191 +132,208 @@ export function openRunLog(input: {
   }
 
   /** Forgets every held event and all that is counted about them: a later event is held as the first one. */
-  function forgetHeld(): void {
-    held = [];
-    heldCount = 0;
-    heldChars = 0;
-    heldMark = null;
-    heldResult = false;
+  private forgetHeld(): void {
+    this.held = [];
+    this.heldCount = 0;
+    this.heldChars = 0;
+    this.heldMark = null;
+    this.heldResult = false;
   }
 
   /** The log is off from now on. `quiet`: the command is ending and the last stderr line must stay as it is. */
-  function fail(why: string, quiet: boolean): void {
-    off = true;
-    forgetHeld();
-    closeQuietly();
-    if (!quiet) warnOnce(why);
+  private fail(why: string, quiet: boolean): void {
+    this.off = true;
+    this.forgetHeld();
+    this.closeQuietly();
+    if (!quiet) this.warnOnce(why);
   }
 
-  function writeLine(e: LogEvent, quiet: boolean): void {
-    if (fd === null || off) return;
+  private writeLine(e: LogEvent, quiet: boolean): void {
+    if (this.fd === null || this.off) return;
     // the log's own `end` and `truncated` and the first `result` go past the cap: one line each, and they say how the run ended
-    const isFirstResult = e.event === 'result' && !resultWritten;
-    if (isFirstResult) resultWritten = true;
+    const isFirstResult = e.event === 'result' && !this.resultWritten;
+    if (isFirstResult) this.resultWritten = true;
     const pastCap = isFirstResult || e.event === 'end' || e.event === 'truncated';
     // once one event is dropped every later one is, without a line being made for it: what is kept is a start, without gaps
-    if (!pastCap && (capped || written >= MAX_LOG_EVENTS)) {
-      drop(quiet);
+    if (!pastCap && (this.capped || this.written >= MAX_LOG_EVENTS)) {
+      this.drop(quiet);
       return;
     }
     try {
-      const text = logLine(e, input.now(), secrets);
+      const text = logLine(e, this.input.now(), this.secrets);
       if (!pastCap) {
         const size = Buffer.byteLength(text);
         // the reader refuses a file over its own bound: a line that would pass the writer's bound is dropped like one past the line cap
-        if (bytes + size > MAX_LOG_FILE_BYTES) {
-          drop(quiet);
+        if (this.bytes + size > MAX_LOG_FILE_BYTES) {
+          this.drop(quiet);
           return;
         }
-        written += 1;
-        bytes += size;
+        this.written += 1;
+        this.bytes += size;
       }
-      write(fd, text);
+      this.write(this.fd, text);
     } catch (err) {
-      fail(errorCode(err), quiet);
+      this.fail(errorCode(err), quiet);
     }
   }
 
   /** One event is left out. The first writes the marker, with no count: the total is not known yet, and `end` writes it once. */
-  function drop(quiet: boolean): void {
-    droppedAfterCap += 1;
-    if (capped) return;
-    capped = true;
+  private drop(quiet: boolean): void {
+    this.droppedAfterCap += 1;
+    if (this.capped) return;
+    this.capped = true;
     // the mark stands where the cut begins: a run that is killed before `end` still says its file stops short
-    writeLine({ event: 'truncated' }, quiet);
+    this.writeLine({ event: 'truncated' }, quiet);
   }
 
   /**
    * Makes and checks the folder, creates the file (never an existing one, never through a link) and writes what was held back.
    * A failure of the folder or the file is warned about; a failed write of the backlog is, unless the command is ending.
    */
-  function open(getId: () => string, atEnd: boolean): boolean {
-    if (input.dir === null) {
-      off = true;
-      forgetHeld();
-      if (input.why !== undefined) warnOnce(input.why);
+  private open(getId: () => string, atEnd: boolean): boolean {
+    const dir = this.input.dir;
+    if (dir === null) {
+      this.off = true;
+      this.forgetHeld();
+      if (this.input.why !== undefined) this.warnOnce(this.input.why);
       return false;
     }
     const id = getId();
     if (!RUN_ID_PATTERN.test(id)) {
-      fail(INVALID_ID, false);
+      this.fail(INVALID_ID, false);
       return false;
     }
-    const prepared = prepareLogDir(input.dir, input.platform, input.uid);
+    const prepared = prepareLogDir(dir, this.input.platform, this.input.uid);
     if (!prepared.ok) {
-      fail(prepared.why, false);
+      this.fail(prepared.why, false);
       return false;
     }
-    const path = join(input.dir, `${id}${FILE_SUFFIX}`);
+    const path = join(dir, `${id}${FILE_SUFFIX}`);
     try {
-      fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0), FILE_MODE);
+      this.fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0), FILE_MODE);
     } catch (e) {
-      fail(errorCode(e), false);
+      this.fail(errorCode(e), false);
       return false;
     }
-    file = path;
-    const backlog = held;
-    forgetHeld();
-    for (const e of backlog) writeLine(e, atEnd);
-    return !off;
+    this.file = path;
+    const backlog = this.held;
+    this.forgetHeld();
+    for (const e of backlog) this.writeLine(e, atEnd);
+    return !this.off;
   }
 
-  function hold(e: LogEvent): void {
+  private hold(e: LogEvent): void {
     // one `result` is held past the cap: it says how the run ended
-    if (e.event === 'result' && !heldResult) {
-      heldResult = true;
-      held.push(cutEvent(e));
+    if (e.event === 'result' && !this.heldResult) {
+      this.heldResult = true;
+      this.held.push(cutEvent(e));
       return;
     }
     // once one event is dropped every later one is: what is kept is a start, without gaps
-    if (heldMark === null && heldCount < MAX_HELD_EVENTS) {
+    if (this.heldMark === null && this.heldCount < MAX_HELD_EVENTS) {
       // a held event is bounded in size, not only in count: each string is cut and copied (the line cap comes later, after the secrets)
       const cut = cutEvent(e);
       const size = textSize(cut);
-      if (heldChars + size <= MAX_HELD_CHARS) {
-        heldCount += 1;
-        heldChars += size;
-        held.push(cut);
+      if (this.heldChars + size <= MAX_HELD_CHARS) {
+        this.heldCount += 1;
+        this.heldChars += size;
+        this.held.push(cut);
         return;
       }
     }
-    if (heldMark === null) {
-      heldMark = { event: 'truncated', dropped: 0 };
-      held.push(heldMark);
+    if (this.heldMark === null) {
+      this.heldMark = { event: 'truncated', dropped: 0 };
+      this.held.push(this.heldMark);
     }
-    heldMark.dropped += 1;
+    this.heldMark.dropped += 1;
   }
 
   /** A bug in the log is never the reason a command fails: the log goes off, quietly. */
-  function guard(run: () => void): void {
+  private guard(run: () => void): void {
     try {
       run();
     } catch {
-      off = true;
-      forgetHeld();
-      closeQuietly();
+      this.off = true;
+      this.forgetHeld();
+      this.closeQuietly();
     }
   }
 
+  event(e: LogEvent): void {
+    this.guard(() => {
+      // only the named fields: a wider object logs no more than its type, and an event of an unknown type is ignored
+      let picked: LogEvent | null;
+      try {
+        picked = pickEvent(e);
+      } catch {
+        // an event that cannot be read is dropped alone: the log goes on with the next one
+        return;
+      }
+      if (picked === null) return;
+      if (picked.event === 'pass-end') this.passes += 1;
+      if (this.stopped() || picked.event === 'end' || picked.event === 'truncated') return;
+      if (this.fd !== null) this.writeLine(picked, false);
+      else this.hold(picked);
+    });
+  }
+
+  adopt(runId: string): void {
+    this.guard(() => {
+      if (this.stopped() || this.file !== null) return;
+      this.open(() => runId, false);
+    });
+  }
+
+  setKeep(value: number): void {
+    this.guard(() => {
+      this.keep = normaliseKeep(value);
+      if (this.keep === 0) {
+        this.forgetHeld();
+        this.closeQuietly();
+      }
+    });
+  }
+
+  addSecrets(values: readonly string[]): void {
+    this.guard(() => {
+      this.secrets = [...new Set([...this.secrets, ...values.filter((v) => v !== '')])];
+    });
+  }
+
+  end(exitCode: number): void {
+    this.guard(() => {
+      if (this.ended) return;
+      const wasStopped = this.stopped();
+      const wasOpen = this.fd !== null;
+      this.ended = true;
+      if (wasStopped) {
+        this.closeQuietly();
+        return;
+      }
+      // a log first opened here warns when it cannot be opened; one that was already open does not say a word
+      if (!wasOpen && !this.open(this.input.newId, true)) return;
+      // the mark written where the cut began has no count: this line is the one total
+      if (this.droppedAfterCap > 0) this.writeLine({ event: 'truncated', dropped: this.droppedAfterCap }, true);
+      this.writeLine({ event: 'end', exitCode, ms: Math.max(0, this.input.now() - this.startMs), passes: this.passes }, true);
+      this.closeQuietly();
+      if (!this.off && this.input.dir !== null) pruneLogs(this.input.dir, this.keep, this.input.now());
+    });
+  }
+
+  path(): string | null {
+    return this.file;
+  }
+}
+
+export function openRunLog(input: RunLogInput): RunLog {
+  const log = new FileRunLog(input);
+  // plain functions, not methods: a caller may hand `log.event` on without its owner, as it could with the closures this replaced
   return {
-    event(e) {
-      guard(() => {
-        // only the named fields: a wider object logs no more than its type, and an event of an unknown type is ignored
-        let picked: LogEvent | null;
-        try {
-          picked = pickEvent(e);
-        } catch {
-          // an event that cannot be read is dropped alone: the log goes on with the next one
-          return;
-        }
-        if (picked === null) return;
-        if (picked.event === 'pass-end') passes += 1;
-        if (stopped() || picked.event === 'end' || picked.event === 'truncated') return;
-        if (fd !== null) writeLine(picked, false);
-        else hold(picked);
-      });
-    },
-    adopt(runId) {
-      guard(() => {
-        if (stopped() || file !== null) return;
-        open(() => runId, false);
-      });
-    },
-    setKeep(value) {
-      guard(() => {
-        keep = normaliseKeep(value);
-        if (keep === 0) {
-          forgetHeld();
-          closeQuietly();
-        }
-      });
-    },
-    addSecrets(values) {
-      guard(() => {
-        secrets = [...new Set([...secrets, ...values.filter((v) => v !== '')])];
-      });
-    },
-    end(exitCode) {
-      guard(() => {
-        if (ended) return;
-        const wasStopped = stopped();
-        const wasOpen = fd !== null;
-        ended = true;
-        if (wasStopped) {
-          closeQuietly();
-          return;
-        }
-        // a log first opened here warns when it cannot be opened; one that was already open does not say a word
-        if (!wasOpen && !open(input.newId, true)) return;
-        // the mark written where the cut began has no count: this line is the one total
-        if (droppedAfterCap > 0) writeLine({ event: 'truncated', dropped: droppedAfterCap }, true);
-        writeLine({ event: 'end', exitCode, ms: Math.max(0, input.now() - startMs), passes }, true);
-        closeQuietly();
-        if (!off && input.dir !== null) pruneLogs(input.dir, keep, input.now());
-      });
-    },
-    path() {
-      return file;
-    },
+    event: (e) => log.event(e),
+    adopt: (runId) => log.adopt(runId),
+    setKeep: (keep) => log.setKeep(keep),
+    addSecrets: (values) => log.addSecrets(values),
+    end: (exitCode) => log.end(exitCode),
+    path: () => log.path(),
   };
 }
