@@ -139,6 +139,30 @@ describe('createRunDir', () => {
     expect(second.runId).not.toBe(runId);
     expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${second.runId}\n`);
   });
+
+  // F16: a folder that holds no report (the model log of a plain `plan`) must not become what `report` and `review` take as the latest run
+  it('with pointer: false it makes the folder and leaves latest.txt as it was', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const first = await createRunDir(runsDir);
+    const quiet = await createRunDir(runsDir, undefined, { pointer: false });
+    expect(quiet.runId).not.toBe(first.runId);
+    expect((await stat(quiet.runDir)).isDirectory()).toBe(true);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${first.runId}\n`);
+  });
+
+  it('with pointer: false and no run before it writes no latest.txt at all', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const quiet = await createRunDir(runsDir, undefined, { pointer: false });
+    expect(await readdir(runsDir)).toEqual([quiet.runId]);
+  });
+
+  it('with pointer: false a named run leaves both latest.txt files as they were', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const first = await createRunDir(runsDir, 'pr-42');
+    await createRunDir(runsDir, 'pr-42', { pointer: false });
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${first.runId}\n`);
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${first.runId}\n`);
+  });
 });
 
 describe('createRunDir and symbolic links (a folder that may be a clone of somebody else\'s)', () => {

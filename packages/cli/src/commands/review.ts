@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -357,7 +358,7 @@ async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): 
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnswer`); exit 0, or 2 for an answer that is not accepted.
  */
-export async function runReview(runArg: string | undefined, options: ReviewOptions, callerIo: Io): Promise<number> {
+export async function runReview(runArg: string | undefined, options: ReviewOptions, callerIo: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'review', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
@@ -499,7 +500,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     for (const path of written.removed) io.err(removedAnswerWarning(path));
     io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
     return 0;
-  });
+  }, flags === undefined ? {} : { given: flags });
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
@@ -516,6 +517,6 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')
     .option('--tag <tag>', 'pack only the routes and invariants of the specs that carry this tag, and offer only those specs to refresh (repeat it for more: any of them)', collectTag)
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {
-      setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io));
+      setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io, givenFlags(cmd)));
     });
 }

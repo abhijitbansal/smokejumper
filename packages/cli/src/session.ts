@@ -4,6 +4,7 @@ import { newRunId, type RunEvent } from '@smokejumper/core';
 import type { ResolvedConfig } from '@smokejumper/spec';
 import { runHost } from './commands/run-name';
 import { guarded, type GlobalOptions } from './commands/shared';
+import type { GivenFlag } from './given-flags';
 import type { Io } from './io';
 import { logDirFor } from './log/dir';
 import { fromRunEvent } from './log/events';
@@ -48,6 +49,16 @@ export interface SessionDeps {
   ticker?: Ticker;
   /** where the rich layout writes (it is the terminal): by default the caller's `io.err` */
   out?: TtyOut;
+  /**
+   * The flags the user typed (`givenFlags` of the command the action received). Their names go to the log as `start.flags`, never a value.
+   * Left out, `start.flags` is empty: the options a command got cannot tell a typed `--no-model` from Commander's default.
+   */
+  given?: readonly GivenFlag[];
+}
+
+/** The long names of the options in `given`; an argument (`<url>`) is not an option and is left out. */
+function optionNames(given: readonly GivenFlag[]): string[] {
+  return given.map((g) => g.flag).filter((flag) => !flag.startsWith('<'));
 }
 
 /** The commands that print no run banner and no closing box, so a terminal gets a header and a result line from the session itself (D349). */
@@ -251,7 +262,7 @@ export async function withSession(
   log.event({
     event: 'start',
     command,
-    flags: Object.entries(opts).filter(([, value]) => value !== undefined).map(([name]) => name),
+    flags: optionNames(deps.given ?? []),
     tool: cliVersion(),
     node: process.version,
     os: { platform: io.platform, release: release(), arch: arch() },

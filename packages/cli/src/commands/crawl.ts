@@ -146,10 +146,16 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
 }
 
 export async function runCrawl(url: string, options: CrawlOptions, io: Io, flags?: readonly GivenFlag[]): Promise<number> {
-  return withSession(io, options, 'crawl', async (session) => {
-    const prepared = await prepareCrawl(url, options, session.io, session, flags);
-    return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
-  });
+  return withSession(
+    io,
+    options,
+    'crawl',
+    async (session) => {
+      const prepared = await prepareCrawl(url, options, session.io, session, flags);
+      return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
+    },
+    flags === undefined ? {} : { given: flags },
+  );
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {

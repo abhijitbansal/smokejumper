@@ -21,6 +21,7 @@ export {
   ownerOf,
   readMarks,
   withLegend,
+  writeEntryMarks,
   writeMarks,
   type FieldMark,
   type FieldSource,

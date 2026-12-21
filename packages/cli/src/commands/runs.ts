@@ -88,17 +88,20 @@ type Found = { kind: 'entry'; entry: RunEntry; value: unknown } | { kind: 'warni
 async function readRun(location: RunLocation): Promise<Found> {
   const report = await readJson(location.dir, 'report.json');
   if (report.state !== 'missing') {
-    const entry = report.state === 'ok' ? entryFromReport(location, report.value) : null;
-    return entry === null || report.state !== 'ok'
-      ? { kind: 'warning', text: `${location.ref}: report.json could not be read` }
-      : { kind: 'entry', entry, value: report.value };
+    const got = entryOfRead(report, (value) => entryFromReport(location, value));
+    return got === null ? { kind: 'warning', text: `${location.ref}: report.json could not be read` } : { kind: 'entry', ...got };
   }
   const pack = await readJson(location.dir, join('plan', 'pack.json'));
   if (pack.state === 'missing') return { kind: 'skip' };
-  const entry = pack.state === 'ok' ? entryFromPack(location, pack.value) : null;
-  return entry === null || pack.state !== 'ok'
-    ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` }
-    : { kind: 'entry', entry, value: pack.value };
+  const got = entryOfRead(pack, (value) => entryFromPack(location, value));
+  return got === null ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` } : { kind: 'entry', ...got };
+}
+
+/** The entry and the JSON it came from, or null when the file could not be read or holds no entry. */
+function entryOfRead(read: Read, make: (value: unknown) => RunEntry | null): { entry: RunEntry; value: unknown } | null {
+  if (read.state !== 'ok') return null;
+  const entry = make(read.value);
+  return entry === null ? null : { entry, value: read.value };
 }
 
 export interface ListRunsOptions {

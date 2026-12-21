@@ -277,6 +277,13 @@ export function runLogsShow(arg: string | undefined, options: LogsShowOptions, i
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
   const logs = program.command('logs').description('read the run logs in your home folder');
+  // `logs bogus` runs the default command `list` with an argument it does not take: say what the user typed, not `list` (F17)
+  logs.hook('preSubcommand', (_logs, sub) => {
+    const [typed] = logs.args;
+    if (sub.name() === 'list' && typed !== undefined && typed !== 'list') {
+      logs.error(`error: unknown command '${plainLine(typed)}'`, { exitCode: 2, code: 'commander.unknownCommand' });
+    }
+  });
   logs
     .command('list', { isDefault: true })
     .description('list the run logs, newest first')

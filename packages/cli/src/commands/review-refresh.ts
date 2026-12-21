@@ -1,3 +1,5 @@
+import { constants } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { hasHttpAccess, redactText } from '@smokejumper/core';
 import { applyEnvHeaders, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
@@ -171,11 +173,45 @@ function namedSpecs(ids: readonly string[]): string {
   return `spec ${named}${more > 0 ? `, and ${more} more` : ''}`;
 }
 
-/** What was in `spec-proposals.json` before a review ingest that another command wrote, each with the stamp of its own writer. */
-async function proposalsOfOtherCommands(dir: string): Promise<SpecProposal[]> {
+const MAX_KEPT_COPIES = 99;
+
+/**
+ * Copies the proposals file that could not be read to `spec-proposals.json.unreadable` (`-2`, `-3`, ... when that name is taken),
+ * so the ingest that replaces the file does not destroy it. `readRunFile` first: a link, a file that is not a regular file and
+ * one over 20 MB are not copied. The name of the copy, or null when it could not be made.
+ */
+async function keepUnreadable(dir: string): Promise<string | null> {
+  try {
+    await readRunFile(dir, PROPOSALS_FILE);
+  } catch {
+    return null;
+  }
+  for (let n = 1; n <= MAX_KEPT_COPIES; n += 1) {
+    const name = n === 1 ? `${PROPOSALS_FILE}.unreadable` : `${PROPOSALS_FILE}.unreadable-${n}`;
+    try {
+      await copyFile(join(dir, PROPOSALS_FILE), join(dir, name), constants.COPYFILE_EXCL);
+      return name;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * What was in `spec-proposals.json` before a review ingest that another command wrote, each with the stamp of its own writer.
+ * A file that is missing has nothing to keep. A file that is there and cannot be read (bad JSON, a hand edit that broke the
+ * schema, a permission) is still replaced, so the review is stored, but it is named in a warning and kept beside the new one (R10, D372).
+ */
+async function proposalsOfOtherCommands(dir: string, io: Io): Promise<SpecProposal[]> {
   const earlier = await readProposals(dir);
-  // a file that is missing or cannot be read has nothing to keep, and the ingest writes it as before
-  if ('error' in earlier) return [];
+  if ('error' in earlier) {
+    if (!earlier.error.startsWith(`no ${PROPOSALS_FILE} in`)) {
+      const kept = await keepUnreadable(dir);
+      io.err(`warning: ${PROPOSALS_FILE} could not be read (${plainLine(firstLine(earlier.error))}); this review replaced it; ${kept === null ? 'the old file could not be kept' : `the old file is kept as ${kept}`}\n`);
+    }
+    return [];
+  }
   return earlier.proposals.filter((p) => p.stamp !== undefined || earlier.source !== 'review').map((p) => ({ ...p, stamp: p.stamp ?? earlier.stamp }));
 }
 
@@ -211,7 +247,7 @@ function fitReviewProposals(kept: readonly SpecProposal[], fresh: readonly SpecP
 async function proposalsAfter(input: RefreshInput, stamp: RefreshStamp, items: readonly RefreshItem[]): Promise<string> {
   const fresh = proposalsFileOf(input.source, stamp, items);
   if (input.source !== 'review') return proposalsText(fresh);
-  const kept = await proposalsOfOtherCommands(input.dir);
+  const kept = await proposalsOfOtherCommands(input.dir, input.io);
   if (kept.length === 0) return proposalsText(fresh);
   const own = new Set(fresh.proposals.map((p) => p.specId));
   const replaced = kept.filter((p) => own.has(p.specId)).map((p) => p.specId);

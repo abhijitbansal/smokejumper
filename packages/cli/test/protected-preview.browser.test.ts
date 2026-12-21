@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -46,6 +47,8 @@ describe('protected previews through the CLI (D154)', () => {
     app = await startServer({
       routes: {
         '/clean': needsHeader(respond.html(CLEAN_PAGE)),
+        // a page with a finding (an image that answers 404), so that the run keeps a trace
+        '/broken': needsHeader(respond.html('<!doctype html><html lang="en"><head><title>t</title></head><body><main><h1>x</h1><img src="/missing.png" alt="x" width="10" height="10"></main></body></html>')),
         '/basic': (req, res) => {
           if (req.headers.authorization === BASIC) return respond.html(CLEAN_PAGE)(req, res);
           res.writeHead(401, { 'www-authenticate': 'Basic realm="p"' });
@@ -227,6 +230,20 @@ describe('protected previews through the CLI (D154)', () => {
       const r = await runCli(['crawl', `${app.url}/clean`, '--viewports', '1440', '--json'], { cwd });
       expect(r.code).toBe(0);
       expect(r.stdout + r.stderr).not.toContain(SECRET);
+    });
+
+    // F34: what a crawl with http.headers keeps. The value is in the trace's network log (a trace holds the requests as sent, docs/config.md) and in no other file of the run.
+    it('keeps the header value in the network log of a trace of a page with a finding, and in no other file of the run', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.ts': config(HEADERS) }, { linkCli: true });
+      const r = await runCli(['crawl', `${app.url}/broken`, '--viewports', '1440', '--json'], { cwd });
+      expect(r.code, r.stderr).not.toBe(2);
+      const { dir, report } = await latestRun(cwd);
+      const traces = report.findings.map((f: { evidence: { trace?: string } }) => f.evidence.trace).filter((t: string | undefined) => t !== undefined);
+      expect(traces.length, 'the page has a finding that is not suppressed, so a trace is kept').toBeGreaterThan(0);
+      const read = (name: string) => execFileSync('unzip', ['-p', join(dir, traces[0] as string), name], { maxBuffer: 1 << 26 }).toString();
+      expect(read('trace.network')).toContain(SECRET);
+      expect(read('trace.trace').split('\n').find((line) => line.includes('"context-options"')) ?? '').not.toContain(SECRET);
+      for (const file of await textFiles(dir)) expect(await readFile(file, 'utf8'), file).not.toContain(SECRET);
     });
 
     it('sends none of the project http values to a URL that is not the config baseURL (anonymous crawl, D152)', async () => {

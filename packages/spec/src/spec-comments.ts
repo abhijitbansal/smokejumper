@@ -129,6 +129,19 @@ function openTarget(text: string, kind: FileKind, file: string, id: string | und
       finish: (yamlText) => `${parts.head}${yamlText.replace(/\n/g, parts.eol)}${parts.rest}`,
     };
   }
+  const open = openCompact(text, file);
+  const { map, label } = compactEntry(open, id, file);
+  return { doc: open.doc, map, label, finish: (yamlText) => yamlText };
+}
+
+/** A compact specs file as a document: its root mapping, and the ids it has (for an error that names them). */
+interface Compact {
+  doc: Document;
+  root: YAMLMap;
+  ids: string[];
+}
+
+function openCompact(text: string, file: string): Compact {
   const doc = parseDocument(normalizeCompact(text), YAML_OPTIONS);
   const [firstError] = doc.errors;
   if (firstError) throw fail(file, `not a valid specs file: ${firstError.message.split('\n')[0]}`);
@@ -140,23 +153,31 @@ function openTarget(text: string, kind: FileKind, file: string, id: string | und
     if (typeof pair.key.value !== 'string') pair.key.value = source;
     ids.push(source);
   }
-  const target = doc.contents.items.find((pair) => keyText(pair) === id);
-  if (target === undefined) throw fail(file, `spec "${String(id)}" is not in this file; it has: ${ids.join(', ')}`);
+  return { doc, root: doc.contents, ids };
+}
+
+function compactEntry(open: Compact, id: string | undefined, file: string): { map: YAMLMap; label: string } {
+  const target = open.root.items.find((pair) => keyText(pair) === id);
+  if (target === undefined) throw fail(file, `spec "${String(id)}" is not in this file; it has: ${open.ids.join(', ')}`);
   if (!isMap(target.value)) throw fail(file, `spec "${String(id)}" must be a mapping`);
-  return { doc, map: target.value, label: String(id), finish: (yamlText) => yamlText };
+  return { map: target.value, label: String(id) };
+}
+
+/** The marks an entry map carries. A key with no mark is absent. */
+function marksOfMap(map: YAMLMap): SpecMarks {
+  const marks: SpecMarks = {};
+  for (const key of MARKED_KEYS) {
+    const pair = map.items.find((p) => keyText(p) === key);
+    const mark = resolveMark(nodeMarks(pair?.value));
+    if (mark !== undefined) marks[key] = mark;
+  }
+  return marks;
 }
 
 /** The marks of a `.md` spec's front matter, or of entry `id` of a compact file. A key with no mark is absent. Never throws: text that does not parse has no marks. */
 export function readMarks(text: string, kind: FileKind, id?: string): SpecMarks {
-  const marks: SpecMarks = {};
   try {
-    const { map } = openTarget(text, kind, '', id);
-    for (const key of MARKED_KEYS) {
-      const pair = map.items.find((p) => keyText(p) === key);
-      const mark = resolveMark(nodeMarks(pair?.value));
-      if (mark !== undefined) marks[key] = mark;
-    }
-    return marks;
+    return marksOfMap(openTarget(text, kind, '', id).map);
   } catch {
     return {};
   }
@@ -228,19 +249,48 @@ export function writeMarks(text: string, kind: FileKind, marks: SpecMarks, file:
   const todo = marksToWrite(marks, file);
   if (todo.length === 0) return text;
   const target = openTarget(text, kind, file, id);
-  for (const [key, , markLine] of todo) {
-    const pair = target.map.items.find((p) => keyText(p) === key);
-    if (pair === undefined || !isNode(pair.value)) throw fail(file, wasNotWritten(`${target.label} has no ${key}`));
-    setNodeMark(pair.value, markLine);
-  }
+  setMarks(target.map, todo, target.label, file);
   const next = target.finish(render(target.doc, file, target.label));
   checkCommentChange(text, next, kind, file);
-  const read = readMarks(next, kind, id);
+  checkRead(readMarks(next, kind, id), todo, target.label, file);
+  return next;
+}
+
+type MarksToWrite = ReturnType<typeof marksToWrite>;
+
+/** Sets each mark on its key of the entry map. @throws SpecRefreshError for a key the entry does not have. */
+function setMarks(map: YAMLMap, todo: MarksToWrite, label: string, file: string): void {
+  for (const [key, , markLine] of todo) {
+    const pair = map.items.find((p) => keyText(p) === key);
+    if (pair === undefined || !isNode(pair.value)) throw fail(file, wasNotWritten(`${label} has no ${key}`));
+    setNodeMark(pair.value, markLine);
+  }
+}
+
+/** @throws SpecRefreshError unless `read`, the marks of the written text, holds each mark of `todo` as it was meant. */
+function checkRead(read: SpecMarks, todo: MarksToWrite, label: string, file: string): void {
   for (const [key, mark] of todo) {
     const detail = mark.detail === undefined ? '' : cleanMarkDetail(mark.detail);
     const expected: FieldMark = detail === '' ? { source: mark.source } : { source: mark.source, detail };
-    if (!isDeepStrictEqual(read[key], expected)) throw fail(file, wasNotWritten(`the mark of ${key} of ${target.label} would not read back`));
+    if (!isDeepStrictEqual(read[key], expected)) throw fail(file, wasNotWritten(`the mark of ${key} of ${label} would not read back`));
   }
+}
+
+/**
+ * `writeMarks` for several entries of one compact file at once. The text is parsed, rendered, checked and read back once, whatever the number
+ * of entries, where `writeMarks` entry by entry does each of them once per entry over a file that grows (D385). The text it returns is the text
+ * that `writeMarks` entry by entry returns. An entry with no mark to write is left as it is. Nothing is returned when one entry cannot be marked.
+ * @throws SpecRefreshError as `writeMarks` does, for the first entry that fails.
+ */
+export function writeEntryMarks(text: string, entries: ReadonlyArray<{ id: string; marks: SpecMarks }>, file: string): string {
+  const planned = entries.map(({ id, marks }) => ({ id, todo: marksToWrite(marks, file) })).filter((e) => e.todo.length > 0);
+  if (planned.length === 0) return text;
+  const open = openCompact(text, file);
+  for (const { id, todo } of planned) setMarks(compactEntry(open, id, file).map, todo, id, file);
+  const next = render(open.doc, file, planned.length === 1 ? (planned[0] as { id: string }).id : 'the entries');
+  checkCommentChange(text, next, 'yaml', file);
+  const read = openCompact(next, file);
+  for (const { id, todo } of planned) checkRead(marksOfMap(compactEntry(read, id, file).map), todo, id, file);
   return next;
 }
 

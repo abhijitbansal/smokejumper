@@ -53,15 +53,24 @@ export async function flowsTarget(answerFile: string, stamp: RefreshStamp): Prom
 const MAX_LEFT_OUT_NAMED = 5;
 
 /**
- * What a proposals file can hold: at most `MAX_SPEC_UPDATES`, counting the proposals of an earlier answer that stay. `fresh` (in
- * the order of spec ids) are taken up to the room that is left; the others are `leftOut`. `all` is the file's list, sorted.
+ * What a proposals file can hold: at most `MAX_SPEC_UPDATES`, counting every proposal of an earlier answer. A fresh proposal for
+ * a spec that has an earlier one takes its place, so it needs no room and is always taken: an earlier proposal is never dropped
+ * for a fresh one that is then left out. A fresh proposal for any other spec (taken in the order of spec ids) needs a free
+ * place, and the ones that find none are `leftOut`. `taken` and `all` are sorted by spec id.
  */
 export function fitProposals(earlier: readonly SpecProposal[], fresh: readonly SpecProposal[]): { all: SpecProposal[]; taken: SpecProposal[]; leftOut: string[] } {
-  const added = new Set(fresh.map((p) => p.specId));
-  const kept = earlier.filter((p) => !added.has(p.specId));
-  const room = Math.max(0, MAX_SPEC_UPDATES - kept.length);
-  const taken = [...fresh].sort(bySpecId).slice(0, room);
-  return { all: [...kept, ...taken].sort(bySpecId), taken, leftOut: [...fresh].sort(bySpecId).slice(room).map((p) => p.specId) };
+  const earlierIds = new Set(earlier.map((p) => p.specId));
+  const sorted = [...fresh].sort(bySpecId);
+  const replacing = sorted.filter((p) => earlierIds.has(p.specId));
+  const added = sorted.filter((p) => !earlierIds.has(p.specId));
+  const room = Math.max(0, MAX_SPEC_UPDATES - earlier.length);
+  const taken = [...replacing, ...added.slice(0, room)].sort(bySpecId);
+  const replaced = new Set(replacing.map((p) => p.specId));
+  return {
+    all: [...earlier.filter((p) => !replaced.has(p.specId)), ...taken].sort(bySpecId),
+    taken,
+    leftOut: added.slice(room).map((p) => p.specId),
+  };
 }
 
 /** The sentence about the drafts whose flows did not fit: up to five named. */

@@ -118,6 +118,20 @@ describe('plan command', () => {
     expect(planPrompt).toContain('heading');
   });
 
+  // F16: the folder of llm.jsonl holds no report, so `latest` keeps naming the run before it
+  it('with a model it leaves latest.txt on the last run that has a report, so report with no run still finds it', async () => {
+    const seeded = '20261201-100000-abcd';
+    const cwd = await project({ [`.smokejumper/runs/${seeded}/report.html`]: '<!doctype html>', '.smokejumper/runs/latest.txt': `${seeded}\n` }, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const planned = await runCli(['plan', '/contact'], { cwd });
+    expect(planned.code).toBe(0);
+    const runsDir = join(cwd, '.smokejumper', 'runs');
+    expect((await readdir(runsDir)).sort()).toHaveLength(3); // the seeded run, the folder of llm.jsonl and latest.txt
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${seeded}\n`);
+    const reported = await runCli(['report', '--print'], { cwd });
+    expect(reported.code).toBe(0);
+    expect(reported.stdout).toBe(`${join(runsDir, seeded, 'report.html')}\n`);
+  });
+
   // Owner ruling of 2026-12-20: every flow change is a proposal, with no exception for the tool's own planner model (D372). A draft spec runs like
   // any other, and the model reads the same page text that may steer a flow to `Click Cancel subscription`.
   describe('the flows a model drafts are a proposal, never written into the draft (B1, D372)', () => {
@@ -191,6 +205,31 @@ describe('plan command', () => {
       expect(fake.requests).toHaveLength(2);
       expect(await readdir(await runDirOf(cwd))).toEqual(['llm.jsonl']);
       expect(r.stderr).not.toContain('proposal (flows)');
+    });
+
+    // R13: the advice `plan` itself gives (the unit test plan-left-out-advice.test.ts pins the text; this one pins that `plan` passes it)
+    it('names the flows it cannot keep when more than 200 drafts have one, and how to get them back', async () => {
+      const pages = Array.from({ length: 201 }, (_, i) => `/p${String(i).padStart(3, '0')}`);
+      const routes: Record<string, ReturnType<typeof respond.html>> = {
+        '/': respond.html(`<!doctype html><html lang="en"><head><title>Home</title></head><body><main><h1>Home</h1>${pages.map((p) => `<a href="${p}">${p}</a>`).join(' ')}</main></body></html>`),
+      };
+      for (const p of pages) routes[p] = respond.html(page('<p>A page</p>'));
+      const big = await startServer({ routes });
+      try {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${big.url}', viewports: [1440], crawl: { maxPages: 300 }, model: { baseURL: '${flowFake.baseURL}', name: 'claude-haiku-4-5' } });\n`,
+          },
+          { linkCli: true },
+        );
+        const r = await runCli(['plan', '--all'], { cwd });
+        expect(r.code).toBe(0);
+        // 202 pages are drafted (the home page and 201 more), so the 2 whose ids sort last do not fit in the 200 places
+        expect(r.stderr).toContain('the flows of 2 drafts were left out (spec p199, p200): they are not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)');
+        expect(JSON.parse(await readFile(join(await runDirOf(cwd), 'spec-proposals.json'), 'utf8')).proposals).toHaveLength(200);
+      } finally {
+        await big.close();
+      }
     });
 
     it('--no-model drafts a skeleton and makes no run folder (control)', async () => {

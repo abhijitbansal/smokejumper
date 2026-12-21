@@ -852,6 +852,32 @@ describe('smokejumper logs through the program', () => {
     expect(f.stdout()).toBe('');
   });
 
+  // F17: `logs bogus` runs the default command `list`, whose excess-argument error named `list`, a word the user did not type
+  it('an unknown word after logs is an unknown command, in the words of every other group (spec, skills)', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    expect(await runCli(['logs', 'bogus'], f.io)).toBe(2);
+    expect(f.stderr()).toBe(
+      "error: unknown command 'bogus'\naccepted options for logs: -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose\naccepted commands for logs: list, show\n",
+    );
+    expect(f.stdout()).toBe('');
+  });
+
+  it('a word after an explicit list is refused too and the logs are not listed', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    expect(await runCli(['logs', 'list', 'bogus'], f.io)).toBe(2);
+    expect(f.stderr()).toContain("error: too many arguments for 'list'. Expected 0 arguments but got 1: bogus.\n");
+    expect(f.stdout()).toBe('');
+  });
+
+  it('a bare logs still lists (control)', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    expect(await runCli(['logs'], f.io)).toBe(0);
+    expect(f.stdout()).toContain(SHOW_ID);
+  });
+
   it('writes no log of its own', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
     const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });

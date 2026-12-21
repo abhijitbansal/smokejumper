@@ -30,6 +30,8 @@ export function givenFlags(cmd: Command): GivenFlag[] {
       const key = option.attributeName();
       if (at.getOptionValueSource(key) !== 'cli') continue;
       const value: unknown = at.getOptionValue(key);
+      // `--compare <run>` and `--no-compare` share one value: it is `false` when the negated one was typed, and only that one is given
+      if (option.negate !== (value === false)) continue;
       const isSwitch = option.isBoolean() || option.negate;
       given.push({ flag: option.long ?? option.flags, value: isSwitch ? true : (value as string | string[]) });
     }

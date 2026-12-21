@@ -35,26 +35,32 @@ function flagConflict(options: BaselineOptions): string | null {
 }
 
 export async function runBaseline(options: BaselineOptions, io: Io, flags?: readonly GivenFlag[]): Promise<number> {
-  return withSession(io, options, 'baseline', async (session) => {
-    const conflict = flagConflict(options);
-    if (conflict !== null) {
-      session.io.err(`error: ${conflict}\n`);
-      return 2;
-    }
-    const prepared = options.crawl !== undefined
-      ? await prepareCrawl(options.crawl, options, session.io, session, flags)
-      : await prepareRun(options, session.io, session, flags);
-    if (typeof prepared === 'number') return prepared;
-    // an anonymous crawl is of another site, sees none of the specs' suppressions or sign-in state, and fingerprints do
-    // not name the origin: recording it would hide this project's own findings later (D213)
-    if (prepared.anonymous === true) {
-      session.io.err(
-        `error: baseline --crawl ${redactText(prepared.baseURL)} would record another site's findings in ${prepared.config.baseline.file}: the config's baseURL is ${redactText(prepared.projectOrigin ?? '')}. Pass --project to record them anyway\n`,
-      );
-      return 2;
-    }
-    return recordBaseline(prepared, { prune: options.prune === true });
-  });
+  return withSession(
+    io,
+    options,
+    'baseline',
+    async (session) => {
+      const conflict = flagConflict(options);
+      if (conflict !== null) {
+        session.io.err(`error: ${conflict}\n`);
+        return 2;
+      }
+      const prepared = options.crawl !== undefined
+        ? await prepareCrawl(options.crawl, options, session.io, session, flags)
+        : await prepareRun(options, session.io, session, flags);
+      if (typeof prepared === 'number') return prepared;
+      // an anonymous crawl is of another site, sees none of the specs' suppressions or sign-in state, and fingerprints do
+      // not name the origin: recording it would hide this project's own findings later (D213)
+      if (prepared.anonymous === true) {
+        session.io.err(
+          `error: baseline --crawl ${redactText(prepared.baseURL)} would record another site's findings in ${prepared.config.baseline.file}: the config's baseURL is ${redactText(prepared.projectOrigin ?? '')}. Pass --project to record them anyway\n`,
+        );
+        return 2;
+      }
+      return recordBaseline(prepared, { prune: options.prune === true });
+    },
+    flags === undefined ? {} : { given: flags },
+  );
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {

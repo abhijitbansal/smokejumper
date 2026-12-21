@@ -227,10 +227,16 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
 }
 
 export async function runRun(options: RunOptions, io: Io, flags?: readonly GivenFlag[]): Promise<number> {
-  return withSession(io, options, 'run', async (session) => {
-    const prepared = await prepareRun(options, session.io, session, flags);
-    return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
-  });
+  return withSession(
+    io,
+    options,
+    'run',
+    async (session) => {
+      const prepared = await prepareRun(options, session.io, session, flags);
+      return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
+    },
+    flags === undefined ? {} : { given: flags },
+  );
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {

@@ -1376,13 +1376,41 @@ describe('review --ingest keeps the proposals that another command wrote into th
     expect(r.stderr).not.toContain('left out (spec contact');
   });
 
-  it('a file that cannot be read is replaced, as before: there is nothing in it to keep (control)', async () => {
+  // R10: a file that holds proposals of another command and cannot be read is still replaced (the review must store its answer), but not in silence
+  it('a file that cannot be read is replaced, with a warning, and the old file is kept beside it', async () => {
     const fx = await withPack();
-    await writeFile(join(fx.dir, 'spec-proposals.json'), '{ not json');
+    const damaged = '{ "schemaVersion": 1, "proposals": [ a hand edit that broke the file';
+    await writeFile(join(fx.dir, 'spec-proposals.json'), damaged);
 
     const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
 
     expect(r.code).toBe(0);
     expect(await idsOf(fx)).toEqual(['contact']);
+    expect(r.stderr).toContain('warning: spec-proposals.json could not be read');
+    expect(r.stderr).toContain('this review replaced it; the old file is kept as spec-proposals.json.unreadable');
+    expect(await read(join(fx.dir, 'spec-proposals.json.unreadable'))).toBe(damaged);
+  });
+
+  it('a second unreadable file does not overwrite the copy of the first', async () => {
+    const fx = await withPack();
+    await writeFile(join(fx.dir, 'spec-proposals.json'), 'first damage');
+    await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+    await writeFile(join(fx.dir, 'spec-proposals.json'), 'second damage');
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'Another purpose' }]));
+
+    expect(r.stderr).toContain('the old file is kept as spec-proposals.json.unreadable-2');
+    expect(await read(join(fx.dir, 'spec-proposals.json.unreadable'))).toBe('first damage');
+    expect(await read(join(fx.dir, 'spec-proposals.json.unreadable-2'))).toBe('second damage');
+  });
+
+  it('a run with no proposals file says nothing and keeps nothing (control)', async () => {
+    const fx = await withPack();
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain('could not be read');
+    expect((await readdir(fx.dir)).filter((n) => n.startsWith('spec-proposals.json.'))).toEqual([]);
   });
 });

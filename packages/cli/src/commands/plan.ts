@@ -4,6 +4,7 @@ import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { firstLine, plainLine, redactTyped } from '../text';
@@ -39,6 +40,12 @@ export interface PlanOptions extends PlanFlags {
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Where the flows of a draft without a proposal are, as `plan` tells the user when `spec-proposals.json` is full: nowhere, and how to get them
+ * again. A model answer is not written to a file, and `plan` skips a route that a draft covers, so the way back is another draft or a refresh (R13).
+ */
+export const FLOWS_NOT_KEPT = 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)';
 
 /**
  * The routes `plan` is asked for. Without --pack there is at most one, as typed. With --pack they are the arguments, then the
@@ -121,7 +128,7 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
   return runPlanRefresh(io, setup, specs, named.name, session);
 }
 
-export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io): Promise<number> {
+export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'plan', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
@@ -172,7 +179,10 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
 
     await checkReachable(baseURL, config.http);
     if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
-    const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root })).runDir : '';
+    // this folder holds llm.jsonl and maybe spec-proposals.json, never a report: latest.txt keeps naming the last run that has one (F16)
+    const llmLogDir = modelAvailable(io, config, options)
+      ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root, pointer: false })).runDir
+      : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
 
@@ -236,10 +246,10 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       written,
       stamp: { at: todayUtc(), model: config.model.planner },
       target: { ok: true, runDir: llmLogDir, earlier: null },
-      left: 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)',
+      left: FLOWS_NOT_KEPT,
       io,
     });
-  });
+  }, flags === undefined ? {} : { given: flags });
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
@@ -263,6 +273,6 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
       ]),
     )
     .action(async (routes: string[], _opts: PlanOptions, cmd: Command) => {
-      setCode(await runPlan(routes, cmd.optsWithGlobals<PlanOptions>(), io));
+      setCode(await runPlan(routes, cmd.optsWithGlobals<PlanOptions>(), io, givenFlags(cmd)));
     });
 }
