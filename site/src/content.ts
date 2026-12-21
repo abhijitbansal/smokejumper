@@ -575,7 +575,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-perf': {
     id: 'report-perf',
     ratio: 1.6,
-    alt: 'The Performance tab: "Since the previous run" lists six page and screen-size results that got heavier, each with its transfer and the rise, and "Slow pages and requests" shows a page that took 12 s and fails the run, then one that took 7 s and only warns.',
+    alt: 'The Performance tab: "Since the previous run" says that of 120 checks in both runs 3 got slower or heavier than the limits, lists /perf/heavy-page on tablet, phone and desktop at 3.7 MB of transfer, up 2.6 MB, and says no page got faster; "Slow pages and requests" shows a page that took 12 s and fails the run, then a page and a request that took 7 s and only warn.',
     shows: 'The Performance tab of a run that has a previous run: slow loads over 5 s and 10 s and the change since the previous run.',
     src: './captures/report-perf.png',
   },
@@ -589,7 +589,7 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-run': {
     id: 'cli-run',
     ratio: 1.45,
-    alt: 'A recording of a crawl of the fixture shop in a 100-column terminal, sped up four times: the banner (smokejumper 0.3.0, the target URL, the git commit and branch), finished passes scrolling above, and the live progress bar with the passes now running.',
+    alt: 'A recording of a crawl of the fixture shop in a 100-column terminal, sped up four times: the banner (smokejumper 0.4.0, the target URL, the git commit and branch with one file not committed), finished passes scrolling above, the live progress bar with the passes now running, and at the end the summary box with the compare line and the next steps.',
     shows: 'A real terminal recording (video or still) of a crawl of the fixture shop: banner, finished passes, live progress bar. Dark terminal, 100 columns.',
     src: './captures/cli-run.mp4',
     kind: 'video',
@@ -598,7 +598,7 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-summary': {
     id: 'cli-summary',
     ratio: 1.45,
-    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, the git commit and the report link.',
+    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, the git commit, the line that compares with the previous run (1 new, 1 fixed, 27 still there), the next steps and the report link.',
     shows: 'The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, slowest pages, the report link.',
     src: './captures/cli-summary.png',
   },
