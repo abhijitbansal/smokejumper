@@ -150,7 +150,8 @@ describe('the config of the open Run setup', () => {
 
   it('heads the first list with words that are true for a setting that is set and for one that is not at its default', () => {
     const config = textOf(section(renderHtml(exampleReport()), 'config'));
-    expect(config).toContain('Settings set in the config or not at the default (3)');
+    expect(config).toContain('Settings with no fixed default, or not at the default (3)');
+    expect(config).not.toContain('set in the config'); // concurrency is `set` with the machine\'s own value: nobody set it in the config
     expect(config).not.toContain('differ from the default');
   });
 

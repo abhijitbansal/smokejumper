@@ -462,7 +462,8 @@ export const COPY = {
     partGitClean: (short: string) => `${short}, clean`,
     partGitUnchecked: (short: string) => `${short}, changes not checked`,
     heading: { git: 'Git status', config: 'Config', flags: 'Flags', env: 'Environment variables' },
-    gitNone: 'This report holds no git facts.',
+    /** `openRunFolder` of the CLI reads git for neither of the two crawls named here (`packages/cli/test/report-setup-copy.test.ts` holds the claim). */
+    gitNone: "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
     detached: 'none (detached HEAD)',
     clean: 'No uncommitted changes.',
     filesNotRecorded: 'This report says how many files were not committed, and not which.',
@@ -474,11 +475,13 @@ export const COPY = {
     },
     noRecord: 'This report holds no record of the config, the flags or the environment variables.',
     configFile: 'Config file',
-    /** A crawl of another site leaves the file name out on purpose, so "none" would be false there. */
-    noConfigFile: 'No config file is named in this report.',
-    differHeading: (n: number) => `Settings set in the config or not at the default (${n})`,
-    nothingDiffers: 'No setting is set in the config or differs from the default.',
-    stateKey: 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
+    /** A crawl of another site leaves the file name out on purpose, and a crawl with no config file has none, so "none" would be false for the first. */
+    noConfigFile:
+      "No config file is named in this report. A crawl of an address that is not the project's baseURL does not record it, and a crawl with no config file of its own has none to name.",
+    /** The first list holds the settings in the state `changed` and `set`; `set` is a value this run used that has no fixed default (the address, the machine's concurrency), set in the config or not. */
+    differHeading: (n: number) => `Settings with no fixed default, or not at the default (${n})`,
+    nothingDiffers: 'No setting differs from its default, and none is without a fixed default.',
+    stateKey: 'changed: not the default. set: the value this run used; it has no fixed default. default: not changed.',
     defaultsFold: (n: number) => `Every other setting (${n}), all at the default`,
     state: { default: 'default', changed: 'changed', set: 'set' },
     emptyValue: 'empty',
