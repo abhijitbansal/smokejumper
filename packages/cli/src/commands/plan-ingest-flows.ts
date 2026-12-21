@@ -6,7 +6,7 @@ import { shellQuote } from './review-pack';
 import { folderAmong, usageError, writeRunFiles } from './run-files';
 import { MAX_SPEC_UPDATES } from './spec-refresh-answer';
 import type { RefreshItem, RefreshStamp } from './spec-refresh-plan';
-import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
+import { bySpecId, PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
 import type { WrittenDraft } from './plan-write';
 
 /**
@@ -51,8 +51,6 @@ export async function flowsTarget(answerFile: string, stamp: RefreshStamp): Prom
 }
 
 const MAX_LEFT_OUT_NAMED = 5;
-
-const bySpecId = (a: SpecProposal, b: SpecProposal): number => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0);
 
 /**
  * What a proposals file can hold: at most `MAX_SPEC_UPDATES`, counting the proposals of an earlier answer that stay. `fresh` (in
