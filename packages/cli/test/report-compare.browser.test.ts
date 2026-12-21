@@ -7,6 +7,7 @@ import type { ReportExtras } from '@smokejumper/report';
 import { writeReportFixture } from './report-fixture';
 import { referenceReport } from './reference-fixture';
 import { busyRun, calmRun, compareOf, historyOf, pageReport, problem, runId, trend } from '../../report/test/compare-fixture';
+import { coverageOf, EXAMPLE } from '../../report/test/coverage-fixture';
 
 /**
  * The Compare tab, its history and the trends of report.html in a browser (v0.4, design section 4). These tests were written
@@ -340,6 +341,87 @@ describe('the trends and the faster pages on the Performance tab in a browser', 
       expect(await rows.count()).toBe(1);
       expect(await rows.first().getAttribute('data-faster-page')).toBe('/shop/route-7@375');
       expect(await rows.first().innerText()).toContain('/shop/route-7');
+    } finally {
+      await page.context().close();
+    }
+  });
+});
+
+/** A comparison that checked less (D419): the two links to it, paper, and a narrow screen with texts that have no space to break at. */
+describe('what was checked less, in a browser', () => {
+  const unbroken = `https://example.test/${'a'.repeat(160)}`;
+  const coverage = coverageOf(EXAMPLE, {
+    specs: [{ id: 'cart', route: unbroken, change: 'changed', more: 0, lines: [{ sign: '-', part: 'step', flow: 'checkout', text: unbroken }] }],
+    specsTotal: 1,
+  });
+  let browser: Browser;
+  let server: TestServer;
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    const covered = calmRun(3, { coverage, config: { total: 1, rows: [{ key: 'exclude', then: '0 entries', now: '1 entry', added: [unbroken], removed: [] }] } });
+    server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-cmp-less-'), pageReport(), { compare: compareOf([covered]) }) });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+  });
+
+  async function open(width: number, hash = '', height = 700): Promise<Page> {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    await page.goto(`${server.url}/report.html${hash}`);
+    return page;
+  }
+
+  it('opens the Compare tab from the line beside the verdict', async () => {
+    const page = await open(1280);
+    try {
+      await page.locator('[data-part="cov-line"] a').click();
+      await page.locator('[data-part="cmp-warn"]').waitFor(); // the script opens the tab on the address change, after the click
+      expect(await page.locator('#compare').isVisible()).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('stays on the Compare tab and brings the changes into view from the link of the marked block', async () => {
+    const page = await open(1280, '#compare', 260); // short, so the changes start below the fold
+    const heading = page.locator('[data-part="cmp-coverage"] h3');
+    // on screen and not under anything: the element at the middle of the heading is the heading
+    const painted = (): Promise<boolean> => heading.evaluate((h) => {
+      const box = h.getBoundingClientRect();
+      return document.elementFromPoint(box.left + 5, box.top + box.height / 2) === h;
+    });
+    try {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      expect(await painted()).toBe(false); // control: not on screen before the click
+      await page.locator('[data-part="cmp-warn"] a').click();
+      await expect.poll(painted).toBe(true);
+      expect(await page.locator('#compare').isVisible()).toBe(true);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it.each([320, 375])('has no sideways scroll at %i px, on the Overview or the Compare tab', async (width) => {
+    const page = await open(width);
+    const sideways = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    try {
+      expect(await sideways()).toBe(0);
+      await page.locator('[data-part="cov-line"] a').click();
+      await page.locator('.cmp-spec li').waitFor();
+      expect(await sideways()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('prints the marked block, the changes and the lines of each spec', async () => {
+    const page = await open(1280, '#compare');
+    try {
+      await page.emulateMedia({ media: 'print' });
+      for (const part of ['[data-part="cmp-warn"]', '[data-part="cmp-coverage"]', '.cmp-spec li']) expect(await page.locator(part).isVisible()).toBe(true);
     } finally {
       await page.context().close();
     }
