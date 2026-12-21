@@ -65,7 +65,6 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
     if (anomalies !== undefined) lines.push(anomalies);
     lines.push(...nextLines(opts.next ?? []));
     // the line before the path says what the copy shows; the path stays the end of its line, as the line that people copy
-    // the line before the path says what the copy shows; the path stays the end of its line, as the line that people copy
     if (opts.shareablePath !== undefined) lines.push(screensLine('copy', wasSignedIn(report)), `shareable copy: ${plainLine(opts.shareablePath)}`);
   }
   lines.push(`report: ${reportPath}`);

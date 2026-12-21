@@ -108,6 +108,9 @@ describe('shareCopyOf', () => {
     const copy = await copyOf(dir);
     expect(holds(copy.html).has(PROBLEM_LOG)).toBe(false);
     expect(holds(copy.html).has(BOXED)).toBe(true);
+    // a file that is there and could not be read is not "not in the run folder" (U10)
+    expect(copy.html).toMatch(/\d+ files? (?:was|were) left out because (?:it|they) could not be read\./);
+    expect(copy.html).not.toMatch(/2 files? (?:was|were) not in the run folder/);
   });
 
   it('holds no file that a link names outside the allowed folders, a model log included', async () => {
@@ -187,6 +190,7 @@ describe('shareCopyOf', () => {
     const whole = Buffer.byteLength((await copyOf(dir)).html);
     const at = await copyOf(dir, sample(), whole);
     expect(holds(at.html).size).toBe(8);
+    expect(at.held, 'the 7 files of the run, not the result drawn from memory').toBe(7);
     expect(Buffer.byteLength(at.html)).toBe(whole);
     const under = await copyOf(dir, sample(), whole - 1);
     expect(holds(under.html).size).toBeLessThan(8);
@@ -240,6 +244,7 @@ describe('shareCopyOf', () => {
     expect(copy.warning).toBe(
       `the shareable copy is ${sizeText(size, 'up')}, over the limit of 100 KB: the report page alone is that large, so it holds no pictures or logs`,
     );
+    expect(copy.held, 'a copy over the limit holds no file').toBe(0);
     expect(copy.html).toContain('This one file holds no pictures or logs.');
     expect(copy.html).toContain(`The file is ${sizeText(size, 'up')}, over the limit of 100 KB: the page alone is that large, so no pictures or logs were added.`);
     expect(copy.html).not.toContain('to keep the file under');
@@ -349,6 +354,18 @@ describe('withShareCopies', () => {
     await writeFile(join(dir, 'report.json'), renderJson(sample()));
     const files = await withShareCopies(dir, sample().run.id, [['report.html', renderHtml(sample())]]);
     expect(holds(new Map(files).get(NAME) as string).has('report.json')).toBe(true);
+  });
+
+  it('does not say the copy holds the pictures and logs when the redraw of the copy failed (U4)', async () => {
+    const dir = await runFolder();
+    await writeFile(join(dir, NAME), 'old');
+    const warnings: string[] = [];
+    const files = await withShareCopies(dir, sample().run.id, [['report.html', renderHtml(sample())], ['report.json', 'not json']], (text) => warnings.push(text));
+    const page = new Map(files).get('report.html') as string;
+    expect(warnings.join(' '), 'control: the copy failed').toContain('could not be added');
+    expect(holds(new Map(files).get(NAME) as string).size, 'control: it holds none').toBe(0);
+    expect(page).toContain('and it holds no pictures or logs');
+    expect(page).not.toContain('that holds the pictures and logs');
   });
 
   it('makes no copy where there is none, and then the page names none', async () => {

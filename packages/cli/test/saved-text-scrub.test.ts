@@ -1,0 +1,124 @@
+// What a run replaces in the request logs and the page text it saves (D416 8): the values of headers that are secrets, and the run's
+// credentials. Never an ordinary header value (`origin`, `x-env`, `cache-control`), which the page's own text and addresses also hold.
+import { describe, expect, it } from 'vitest';
+import { requestLogText, type PageResult, type RequestLogEntry } from '@smokejumper/core';
+import { resolveConfig } from '@smokejumper/spec';
+import { buildPageStats, parseRequestLog } from '../src/analyze/stats';
+import { savedTextScrubberOf } from '../src/provenance/run-setup';
+
+const config = (http: Record<string, unknown>) => resolveConfig({ baseURL: 'http://localhost:3100', http }, '/r', null);
+
+const entry = (over: Partial<RequestLogEntry>): RequestLogEntry => ({
+  method: 'GET',
+  url: 'http://localhost:3100/products',
+  status: 200,
+  resourceType: 'document',
+  phase: 'load',
+  ms: 20,
+  transferBytes: 1000,
+  contentType: 'application/json; charset=utf-8',
+  cacheControl: 'no-cache',
+  ...over,
+});
+
+const PAGE: PageResult = {
+  route: '/products',
+  url: 'http://localhost:3100/products',
+  viewport: 1440,
+  kind: 'page',
+  status: 200,
+  durationMs: 100,
+  metrics: { lcpMs: null, cls: null, inpMs: null, ttfbMs: null },
+  screenshot: 'screenshots/products@1440.png',
+  requestLog: 'requests/products@1440.json',
+};
+
+const ORDINARY = {
+  origin: 'http://localhost:3100',
+  'x-forwarded-host': 'localhost:3100',
+  referer: 'http://localhost:3100/products',
+  accept: 'application/json',
+  'content-type': 'application/json',
+  'cache-control': 'no-cache',
+  'user-agent': 'Mozilla/5.0 (smokejumper)',
+  'x-env': 'production',
+};
+
+describe('the scrubber of the saved request logs and page text', () => {
+  it('leaves a log whose headers are ordinary as it was, and the Network tab counts the same', () => {
+    const scrub = savedTextScrubberOf(config({ headers: ORDINARY }), {});
+    const log = [
+      entry({}),
+      entry({ url: 'http://localhost:3100/api/items?env=production', resourceType: 'fetch', status: 200 }),
+      entry({ url: 'http://localhost:3100/app.js', resourceType: 'script' }),
+    ];
+
+    const text = requestLogText(log, scrub);
+
+    expect(text).toBe(requestLogText(log));
+    const read = parseRequestLog(JSON.parse(text))!;
+    expect(read.entries).toEqual(log);
+    expect(buildPageStats(PAGE, read.entries, [])).toMatchObject({ requests: 3, transferBytes: 3000 });
+  });
+
+  it.each([
+    ['origin', 'http://localhost:3100', 'http://localhost:3100/docs'],
+    ['x-env', 'production', 'Our production line'],
+    ['cache-control', 'no-cache', 'no-cache'],
+    ['accept', 'application/json', 'application/json'],
+    ['referer', 'http://localhost:3100/products', 'http://localhost:3100/products'],
+  ])('does not replace the value of %s in a text', (name, value, text) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: value } }), {})(text)).toBe(text);
+  });
+
+  it('replaces the values of the headers whose name says they are secrets', () => {
+    const scrub = savedTextScrubberOf(
+      config({ headers: { authorization: 'Bearer abcdefgh-12345678', 'x-api-key': 'key-VALUE-98765432', 'x-auth-token': 'cookie-VALUE-1111','x-session-id': 'session-VALUE-2222' } }),
+      {},
+    );
+    const log = [entry({ url: 'http://localhost:3100/a?k=key-VALUE-98765432&s=session-VALUE-2222', failure: 'cookie-VALUE-1111 and abcdefgh-12345678' })];
+
+    const text = requestLogText(log, scrub);
+
+    for (const secret of ['abcdefgh-12345678', 'key-VALUE-98765432', 'cookie-VALUE-1111', 'session-VALUE-2222']) expect(text).not.toContain(secret);
+    expect(JSON.parse(text)[0].url).toBe('http://localhost:3100/a?k=REDACTED&s=REDACTED');
+  });
+
+  it('replaces the password of the credentials, and the secret headers of SMOKEJUMPER_HEADERS but not its origin', () => {
+    const scrub = savedTextScrubberOf(config({ credentials: { username: 'ana', password: 'hunter2-long-pass' } }), {
+      SMOKEJUMPER_HEADERS: 'Authorization: Bearer envsecret-123456\nOrigin: http://localhost:3100',
+    });
+
+    expect(scrub('p=hunter2-long-pass t=envsecret-123456 o=http://localhost:3100')).toBe('p=REDACTED t=REDACTED o=http://localhost:3100');
+  });
+
+  it('never replaces a value shorter than 8 characters', () => {
+    expect(savedTextScrubberOf(config({ headers: { 'x-api-key': 'short' } }), {})('a short key')).toBe('a short key');
+  });
+
+  it('replaces a value that holds regular expression and replacement characters as plain text', () => {
+    const value = '$&$1$`(a+)+.*[x]\\';
+    const scrub = savedTextScrubberOf(config({ headers: { 'x-api-key': value } }), {});
+
+    expect(scrub(`before ${value} after`)).toBe('before REDACTED after');
+  });
+
+  it('does not write the home folder as ~ in a text: a path of the app under /app, /root or a user folder stays', () => {
+    const scrub = savedTextScrubberOf(config({}), { HOME: '/app', USERPROFILE: '/Users/alice' });
+
+    expect(scrub('- /url: /app/settings\n- link "/app"\n/Users/alice/project/a.ts\nfile:///app/x')).toBe(
+      '- /url: /app/settings\n- link "/app"\n/Users/alice/project/a.ts\nfile:///app/x',
+    );
+  });
+
+  it('takes a long page text with many known-looking paths in well under a second', () => {
+    const scrub = savedTextScrubberOf(config({ headers: { 'x-api-key': 'key-VALUE-98765432' } }), { HOME: '/home/runner' });
+    const text = '../../../home/runner '.repeat(40_000);
+    const started = performance.now();
+
+    const out = scrub(text);
+
+    expect(out === text).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

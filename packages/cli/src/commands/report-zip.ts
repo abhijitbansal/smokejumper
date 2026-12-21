@@ -17,8 +17,8 @@ import { screensLine, wasSignedIn } from '../screens-note';
 import { compactJsonText, firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
 import { maskedBytes, MAX_MASKED_BYTES } from './masked-file';
-import { redrawExtras } from './report-extras';
-import { openRunFile, readReport, readRunBytes, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
+import { buildReportExtras, loadExtrasSources } from './report-extras';
+import { openRunFileAt, readReport, readRunBytesAt, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
 import type { RunLookup } from './run-ref';
 import { withShareCopies } from './share-copy';
 import type { GlobalOptions } from './shared';
@@ -151,7 +151,7 @@ const runName = (report: Report, runDir: string): string => [report.run.id, base
 /** One file of the folder as an entry: a picture or a trace streamed as it is, a text read at its turn and masked. */
 function entryOf(runDir: string, folder: string, file: Found): ZipEntry {
   const open = async (): Promise<Readable> =>
-    file.text ? Readable.from([maskedBytes(file.rel, await readRunBytes(runDir, file.rel, file.size))]) : streamOpened(await openRunFile(runDir, file.rel, file.size));
+    file.text ? Readable.from([maskedBytes(file.rel, await readRunBytesAt(runDir, file.rel, file.size))]) : streamOpened(await openRunFileAt(runDir, file.rel, file.size));
   return { name: `${folder}/${file.rel}`, mtime: file.mtime, from: { open } };
 }
 
@@ -224,8 +224,9 @@ async function redactedReportOf(runDir: string): Promise<{ report: Report; json:
 async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { report: Report; json: string }) {
   const { report, json } = own;
   const runDir = found.dir;
-  // the pages are drawn from the redacted report, as `compare` and `--live` draw them; the folder's own pages are never read
-  const page = renderHtml(report, await redrawExtras(io, options, found, report, () => undefined));
+  // the pages are drawn from the redacted report; the folder's own pages are never read. With no `place`, so with no Compare and no
+  // "previous run" facts: the findings and routes of the other runs of the folder are not the receiver's to see
+  const page = renderHtml(report, await buildReportExtras(runDir, report, await loadExtrasSources(io, options)));
   const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`));
   const contents = await zipContents(runDir, new Set(drawn.map(([name]) => name).concat(['report.html', 'report.json'])), options.withTraces === true);
   const memory = drawn.map(([name, text]) => ({ name, text, size: Buffer.byteLength(text) }));

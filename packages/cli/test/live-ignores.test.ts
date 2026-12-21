@@ -35,6 +35,7 @@ interface Reply {
   file?: string;
   saved?: number;
   removed?: number;
+  note?: string;
   ignored?: Array<{ finding: string; entry: string; scope: string; reason: string }>;
   error?: string;
 }
@@ -224,6 +225,16 @@ describe('findings that share one fingerprint, with many entries on it (S14)', (
 
     expect([r.status, r.body.removed, r.body.ignored]).toEqual([200, ENTRIES, []]);
     expect((await stored(run)).entries.map((e) => e.id)).toEqual(['0123456789ab']);
+    // U13: the page is told that more entries went than the one it named
+    expect(r.body.note).toBe(`${ENTRIES - 1} more entries were removed: they cover the same finding as the one you chose.`);
+  });
+
+  it('adds no note when the one entry that was named is the one removed', async () => {
+    const { write } = await live();
+    await write(save([[ID_A, false]]));
+    const r = await write({ action: 'undo', entries: [ID_A] });
+
+    expect([r.body.removed, r.body.note]).toEqual([1, undefined]);
   });
 
   it('shows a page entry and an everywhere entry for one finding as two items', async () => {

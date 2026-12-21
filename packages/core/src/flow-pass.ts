@@ -202,7 +202,7 @@ const noteThrown = (env: FlowPassEnv, checkId: string, phase: string, e: unknown
 async function startAttempt(env: FlowPassEnv): Promise<{ page: Page; recorder: RequestRecorder; sessions: Sessions }> {
   const { input, route, url, context } = env;
   const attemptPage = await context.newPage();
-  const attemptRecorder = recordRequests(attemptPage, () => env.phase.value);
+  const attemptRecorder = recordRequests(attemptPage, () => env.phase.value, input.scrub);
   const attemptSessions: Sessions = input.checks
     .filter((c) => c.listener)
     .map((plugin) => ({

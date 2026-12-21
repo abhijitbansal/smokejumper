@@ -23,6 +23,8 @@ export interface IgnoreState {
   ignored: Ignored[];
   saved?: number;
   removed?: number;
+  /** said after an undo that took back more entries than the page named */
+  note?: string;
 }
 
 /** An answer with its own words for the page: 400 for what was asked, 409 for a file that cannot be used. */
@@ -133,7 +135,9 @@ async function undo(input: IgnoresInput, ids: readonly string[]): Promise<Ignore
   const gone = entries.filter((e) => taken.has(same(e))).map((e) => e.id);
   const next = removeIgnoreEntries(file, gone).file;
   const path = await writeIgnoreFile(input.root, next);
-  return { file: path, removed: gone.length, ignored: ignoredOf(input.report.findings, next.entries) };
+  const more = gone.length - wanted.length;
+  const note = more > 0 ? `${more} more ${more === 1 ? 'entry was' : 'entries were'} removed: ${more === 1 ? 'it covers' : 'they cover'} the same finding as the one you chose.` : undefined;
+  return { file: path, removed: gone.length, ...(note === undefined ? {} : { note }), ignored: ignoredOf(input.report.findings, next.entries) };
 }
 
 /** A file that cannot be read or written is said in its own words, which name it; it is never overwritten. */

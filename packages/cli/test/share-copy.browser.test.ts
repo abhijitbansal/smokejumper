@@ -117,7 +117,7 @@ describe('the copy to send, alone in a folder', () => {
     }
   });
 
-  it('opens a request log as readable text, and saves what the copy holds: the log as the masked, indented JSON of the file', async () => {
+  it('opens a request log as readable text, and saves what the copy holds: the log as the masked JSON of the file, in its own layout', async () => {
     const { page, requests, errors, close } = await open({ hash: '#findings' });
     try {
       await logControl(page).click();
@@ -129,9 +129,10 @@ describe('the copy to send, alone in a folder', () => {
       expect(download.suggestedFilename()).toBe('products@375.json');
       const saved = join(await makeTempDir('sj-copy-saved-'), 'saved.json');
       await download.saveAs(saved);
-      // the copy masks a log when it adds it (S4), so it holds the JSON of the file with nothing to mask, indented, not its bytes
+      // the copy masks a log when it adds it (S4) and prints it in the layout it had (U6): a compact log with nothing to mask is saved
+      // compact, as it is on disk; the viewer indents it for the eye when it shows it
       const onDisk = (await readFile(join(files.run, LOG))).toString('utf8');
-      expect((await readFile(saved)).toString('utf8')).toBe(`${JSON.stringify(JSON.parse(onDisk), null, 2)}\n`);
+      expect((await readFile(saved)).toString('utf8')).toBe(onDisk);
       expect(requests).toEqual([]);
       expect(errors).toEqual([]);
     } finally {

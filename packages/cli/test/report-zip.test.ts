@@ -97,7 +97,17 @@ describe('report --zip', () => {
     await cli(cwd, ['--zip']);
 
     const text = (await filesIn(zip)).find((f) => f.name === inRun(rel))?.data.toString('utf8');
-    expect(text).toBe(rel.endsWith('.json') ? '{\n  "note": "/cb?token=REDACTED"\n}\n' : 'a note: /cb?token=REDACTED\n');
+    expect(text).toBe(rel.endsWith('.json') ? '{"note":"/cb?token=REDACTED"}' : 'a note: /cb?token=REDACTED\n');
+  });
+
+  it('draws its pages without the Compare of other runs of the same folder, which are not the receiver\'s to see (U14)', async () => {
+    const { cwd, zip } = await project();
+
+    await cli(cwd, ['--zip']);
+
+    const page = (await filesIn(zip)).find((f) => f.name === inRun('report.html'))?.data.toString('utf8') ?? '';
+    expect(page).toContain('This page was drawn without a comparison, so it shows no earlier run.');
+    expect(page).not.toContain('No earlier run of this group or address was found.');
   });
 
   it('never follows a symbolic link, to a file or to a folder', async () => {

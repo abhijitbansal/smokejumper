@@ -178,7 +178,7 @@ export const LIVE_PART = `
     var entries = lvCovering(row.shown.id).map(function (i) { return i.entry; });
     lvRun({ action: 'undo', entries: entries }, function (data) {
       lvTake(data);
-      lvTell(data.removed + ' ' + (data.removed === 1 ? LV_WORDS.removedOne : LV_WORDS.removedMany) + ' ' + data.file + '. ' + LV_WORDS.effect);
+      lvTell(data.removed + ' ' + (data.removed === 1 ? LV_WORDS.removedOne : LV_WORDS.removedMany) + ' ' + data.file + '. ' + (data.note ? data.note + ' ' : '') + LV_WORDS.effect);
       // the Undo button is gone now
       var open = card.querySelector('[data-ignore]:not([hidden]) [data-ig="open"]');
       (open || lvSay).focus();

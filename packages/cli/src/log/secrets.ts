@@ -122,6 +122,45 @@ export function headerSecrets(headers: Iterable<readonly [string, string]>): str
   return out;
 }
 
+/** Headers whose value is a secret by name, whatever else the name holds. */
+const SECRET_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie']);
+/** Parts of a header name that say its value is a secret. */
+const SECRET_NAME_PARTS = ['token', 'secret', 'key', 'auth', 'session', 'password', 'signature', 'api'];
+/** Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. */
+const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?|x-forwarded-.*)$/;
+
+/**
+ * Whether the value of the header `name` is a secret by what its name says (`authorization`, `cookie`, or a name that holds `token`,
+ * `secret`, `key`, `auth`, `session`, `password`, `signature` or `api`). An empty name (a line of `SMOKEJUMPER_HEADERS` that has no
+ * colon) is a value that is badly written, and a secret all the same.
+ */
+export function isSecretHeader(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  if (lower === '') return true;
+  if (SECRET_HEADERS.has(lower)) return true;
+  return !ORDINARY_HEADER.test(lower) && SECRET_NAME_PARTS.some((part) => lower.includes(part));
+}
+
+/**
+ * The values that a run replaces in the request logs and the page text it saves (D416 8): the values of the headers whose name says
+ * they are secrets (`isSecretHeader`) with the forms of `headerSecrets`, the password of `http.credentials` and the model key. Not
+ * the value of `origin`, `x-forwarded-host`, `accept` or any header whose name does not say so: those are ordinary words of an address,
+ * a header or a page, and replacing them would empty the log. It never throws.
+ */
+export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
+  const secretOnly = (headers: Iterable<readonly [string, string]>): string[] => headerSecrets([...headers].filter(([name]) => isSecretHeader(name)));
+  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, env[config.model.apiKeyEnv]];
+  const raw = env[HEADERS_ENV];
+  if (raw !== undefined && raw.trim() !== '') {
+    try {
+      values.push(...secretOnly(Object.entries(applyEnvHeaders(config, env).http.headers ?? {})));
+    } catch {
+      values.push(...secretOnly(looseHeaders(raw)));
+    }
+  }
+  return [...new Set(values.filter((v): v is string => typeof v === 'string' && v !== ''))];
+}
+
 /**
  * Every value that no log line may hold: the values of `config.http.headers` and of the headers the environment adds (a config
  * value they replace is still a secret), the values of each cookie of a `Cookie` header, the password of `http.credentials`, and the

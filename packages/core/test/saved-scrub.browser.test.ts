@@ -1,5 +1,6 @@
 // A text a run saves (a request log, the text of a page, the input of a judge) goes through the scrubber that the caller hands the run
-// (`scrub`: the CLI's known secrets and home folder), which `core` cannot build. Only what is written changes: the findings do not.
+// (`scrub`: the CLI's secret values; the test's own stands in for it and also takes out a path), which `core` cannot build. Only what is
+// written changes: the findings do not.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSpec } from '@smokejumper/spec';
@@ -17,7 +18,7 @@ const PAGE = `<!doctype html><html lang="en"><title>t</title><body><main><h1>Hel
 <a href="/@fs${HOME}/project/a.ts?ref=${KNOWN}">source</a>
 <script>fetch('/api/${KNOWN}/items'); fetch('/@fs${HOME}/project/b.ts');</script></main></body></html>`;
 
-/** What the CLI builds from the known secrets and the home folder: here only the two values of this file. */
+/** What the CLI builds from the secret values: here the two values of this file (the CLI does not replace a home folder). */
 const scrub = (text: string): string => text.replaceAll(KNOWN, 'REDACTED').replaceAll(HOME, '~');
 
 const problem: RawFinding = { checkId: 'overflow', severity: 'high', gating: true, message: 'm', target: 'clip:#a', selector: '#a' };
