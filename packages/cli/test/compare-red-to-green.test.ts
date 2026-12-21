@@ -63,7 +63,7 @@ const flowGreen = (flow: AskedSpec['flows'][number] | null): Report =>
 const basket = (): Told => ({ asked: [spec('basket', '/cart', { flows: [PAY] }), home], flows: [{ ...ran(PAY, 'passed'), specId: 'basket' }] });
 const checkout = (): Told => ({ ...asked({ flows: [{ ...PAY, id: 'checkout' }] }), flows: [ran({ ...PAY, id: 'checkout' }, 'passed')] });
 
-const list = (key: string, ...items: string[]) =>setting(key, items, { items });
+const list = (key: string, ...items: string[]) => setting(key, items, { items });
 const crawl = (more: Partial<Report['run']> = {}): Told => ({ run: { mode: 'crawl', command: 'crawl', ...more } });
 const excluded: Partial<Report['run']> = { excluded: { patterns: ['/cart'], paths: ['/cart'], more: 0 } };
 const reduced = (id: string, told: Told = {}): Report => passed(at('/'), { run: excluded, ...told }, id);
