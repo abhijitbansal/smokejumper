@@ -2132,6 +2132,8 @@ describe('the Run setup of report.html in a browser', () => {
   }
   const FOLD = 'details[data-part="run-setup"]';
   const SUMMARY = `${FOLD} > summary`;
+  /** The fold of defaults inside the screen fold: the print copy holds one too, and a strict locator may not match both. */
+  const DEFAULTS_SUMMARY = `${FOLD} details.rs-defaults > summary`;
   const isOpen = (page: Page): Promise<boolean> => page.locator(FOLD).evaluate((el) => (el as HTMLDetailsElement).open);
   const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   const heightOf = (page: Page, selector: string): Promise<number> => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().height);
@@ -2178,7 +2180,7 @@ describe('the Run setup of report.html in a browser', () => {
       const title = await page.locator(SUMMARY).getAttribute('title');
       const line = await page.locator('.rs-line').textContent();
       expect(title).toBe(line);
-      expect(title).toBe(`Run setup: crawl ${'r'.repeat(180)}/shop-42 · smokejumper.config.mts, 3 changed · 5aa3f21, 2 files not committed`);
+      expect(title).toBe(`Run setup: 2 settings changed · 5aa3f21, 2 files not committed · smokejumper.config.mts · crawl ${'r'.repeat(180)}/shop-42`);
     } finally {
       await page.context().close();
     }
@@ -2188,7 +2190,7 @@ describe('the Run setup of report.html in a browser', () => {
     const page = await open('full', width);
     try {
       await page.locator(SUMMARY).click();
-      await page.locator('details.rs-defaults > summary').click();
+      await page.locator(DEFAULTS_SUMMARY).click();
       expect(await isOpen(page)).toBe(true);
       expect(await page.locator(`${FOLD} .rs-settings li`).count()).toBe(200); // control: every setting is on the page, the fold of defaults included
       expect(await page.locator(`${FOLD} .rs-files li[data-status]`).count()).toBe(30);
@@ -2200,11 +2202,31 @@ describe('the Run setup of report.html in a browser', () => {
     }
   });
 
+  it('lines key, state and value up in three columns at 1280 px, whatever the width of the state word', async () => {
+    const page = await open('example', 1280);
+    try {
+      await page.locator(SUMMARY).click();
+      await page.locator(DEFAULTS_SUMMARY).click();
+      const lefts = (selector: string): Promise<number[]> => page.locator(`${FOLD} ${selector}`).evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+      for (const selector of ['.rs-settings .rs-key', '.rs-settings .rs-tag', '.rs-settings .rs-val']) {
+        const xs = await lefts(selector);
+        expect(xs.length, selector).toBeGreaterThan(10); // control: the changed and the default rows are both counted
+        expect(new Set(xs).size, selector).toBe(1);
+      }
+      // the three columns are different columns
+      const [key, tag, val] = await Promise.all(['.rs-key', '.rs-tag', '.rs-val'].map(async (s) => (await lefts(`.rs-settings li:first-child ${s}`))[0]!));
+      expect(key).toBeLessThan(tag!);
+      expect(tag).toBeLessThan(val!);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   it.each(WIDTHS)('does not scroll sideways when open with markup in every field, at %i px', async (width) => {
     const page = await open('hostile', width);
     try {
       await page.locator(SUMMARY).click();
-      await page.locator('details.rs-defaults > summary').click();
+      await page.locator(DEFAULTS_SUMMARY).click();
       expect(await page.locator(`${FOLD} .rs-body`).innerText()).toContain('<img src=x onerror=alert(1)>'); // control: the text is there, as text
       expect(await page.locator(`${FOLD} img`).count()).toBe(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
@@ -2217,7 +2239,7 @@ describe('the Run setup of report.html in a browser', () => {
     const page = await open('full', 1280);
     try {
       await page.locator(SUMMARY).click();
-      await page.locator('details.rs-defaults > summary').click();
+      await page.locator(DEFAULTS_SUMMARY).click();
       const words = await page.locator(`${FOLD} .rs-settings li`).evaluateAll((rows) => rows.map((row) => `${row.getAttribute('data-state')}:${row.querySelector('.rs-tag')?.textContent}`));
       expect(new Set(words)).toEqual(new Set(['default:default', 'changed:changed', 'set:set']));
       const colours = await page.locator(FOLD).evaluate((fold) => [...fold.querySelectorAll('*')].flatMap((el) => {
@@ -2308,7 +2330,7 @@ describe('the Run setup of report.html in a browser', () => {
   it('shows a report of 0.3 with the command, the run and its git facts only, and says that it holds no config', async () => {
     const page = await open('v03', 390);
     try {
-      expect(await page.locator('.rs-line').innerText()).toBe('Run setup: crawl shop-42 · 5aa3f21, 3 files not committed');
+      expect(await page.locator('.rs-line').innerText()).toBe('Run setup: 5aa3f21, 3 files not committed · crawl shop-42');
       await page.locator(SUMMARY).click();
       expect(await page.locator(`${FOLD} [data-rs="config"]`).innerText()).toContain('no record');
       expect(await sideways(page)).toBeLessThanOrEqual(0);
