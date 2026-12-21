@@ -1,6 +1,7 @@
 import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { removeFile, writeBytes } from './install';
+import { linkAbove } from './linked';
 import { normalizeLineEndings, sha256Hex } from './tree';
 
 /**
@@ -21,22 +22,28 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export type CommandBundle = ReadonlyMap<string, Buffer>;
 export type CommandOutcome = 'installed' | 'updated' | 'unchanged' | 'skipped' | 'removed' | 'kept';
 /** `edited`: the file changed since install wrote it. `not-ours`: it differs and no hash says we wrote it. */
-export type CommandSkip = 'edited' | 'not-ours' | 'linked' | 'not-a-file';
+export type CommandSkip = 'edited' | 'not-ours' | 'linked' | 'not-a-file' | 'folder-linked';
 export interface CommandResult {
   file: string;
   outcome: CommandOutcome;
   reason?: CommandSkip;
+  /** For `folder-linked`: the folder of the project that is a link, relative to the root. */
+  through?: string;
 }
-export type CommandState = 'current' | 'outdated' | 'modified' | 'missing' | 'obsolete';
+/** `linked`: `.claude` or `.claude/commands` is a link, so nothing was read. */
+export type CommandState = 'current' | 'outdated' | 'modified' | 'missing' | 'obsolete' | 'linked';
 export interface CommandStatus {
   file: string;
   state: CommandState;
+  through?: string;
 }
 export interface CommandInstallOptions {
   root: string;
   force: boolean;
   dryRun: boolean;
   version: string;
+  /** Folders of the project that are links (`linkedFolders`); under `.claude` or `.claude/commands` nothing is read or written. Absent for the home directory. */
+  linked?: ReadonlySet<string>;
 }
 
 const hashOf = (bytes: Buffer): string => sha256Hex(normalizeLineEndings(bytes));
@@ -143,10 +150,13 @@ async function retire(dir: string, file: string, recorded: string, dryRun: boole
  * Writes the bundled commands into `<root>/.claude/commands`. An unedited older copy is updated, an edited one skipped
  * (a file with no hash that differs counts as one, `not-ours`), a link never written through, and a file the marker names
  * that the bundle dropped is removed only when unedited. `force` replaces an edited file or a link, never removes one.
+ * When `.claude` or `.claude/commands` of the project is a link (`options.linked`), nothing is read, written or removed, `force` included.
  * A package with no command does nothing: a missing folder is not "no longer shipped". Writes nothing when `dryRun`.
  */
 export async function installCommands(bundle: CommandBundle, options: CommandInstallOptions): Promise<CommandResult[]> {
   if (bundle.size === 0) return [];
+  const through = linkAbove(options.linked, COMMANDS_FOLDER);
+  if (through !== null) return [...bundle.keys()].sort().map((file): CommandResult => ({ file, outcome: 'skipped', reason: 'folder-linked', through }));
   const dir = join(options.root, COMMANDS_FOLDER);
   const recorded = await readHashes(dir);
   const next = new Map(recorded);
@@ -167,9 +177,11 @@ export async function installCommands(bundle: CommandBundle, options: CommandIns
   return results.sort(byFile);
 }
 
-/** Where each bundled command stands, then the files the marker names that the bundle dropped and that still exist (`obsolete`). A link is read through. */
-export async function commandStatus(bundle: CommandBundle, options: { root: string }): Promise<CommandStatus[]> {
+/** Where each bundled command stands, then the files the marker names that the bundle dropped and that still exist (`obsolete`). A link to a file is read through; a linked folder of the project is not read. */
+export async function commandStatus(bundle: CommandBundle, options: { root: string; linked?: ReadonlySet<string> }): Promise<CommandStatus[]> {
   if (bundle.size === 0) return [];
+  const through = linkAbove(options.linked, COMMANDS_FOLDER);
+  if (through !== null) return [...bundle.keys()].sort().map((file): CommandStatus => ({ file, state: 'linked', through }));
   const dir = join(options.root, COMMANDS_FOLDER);
   const recorded = await readHashes(dir);
   const rows: CommandStatus[] = [];

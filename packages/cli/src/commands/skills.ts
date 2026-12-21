@@ -22,6 +22,7 @@ import {
   type SkillAgent,
   type SkillStatus,
 } from '../skills/install';
+import { linkedFolders } from '../skills/linked';
 import { projectRoot } from '../skills/root';
 import { bundledSkills, bundledSkillsDir, type SkillTree } from '../skills/tree';
 import { cliVersion } from '../version';
@@ -92,6 +93,7 @@ function installLine(result: InstallResult, path: string, dryRun: boolean): stri
     case 'unchanged':
       return `unchanged ${path}`;
     case 'skipped':
+      if (result.reason === 'folder-linked') return `skipped ${path} (${result.through} is a link; nothing read or written)`;
       if (result.reason === 'linked') return `skipped ${path} (a link to another folder; not written)`;
       if (result.modified.length === 0) return `skipped ${path} (not a folder; not written)`;
       return `skipped ${path} (modified; --force to replace): ${result.modified.join(', ')}`;
@@ -126,10 +128,12 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
     const dryRun = options.dryRun === true;
     const force = options.force === true;
 
-    const results = await installSkills(bundle, { root, agents, force, dryRun, version });
+    // Under a project, a folder that is a link is not written through (S1); in the home directory a link is the user's choice.
+    const linked = home === null ? await linkedFolders(root) : undefined;
+    const results = await installSkills(bundle, { root, agents, force, dryRun, version, linked });
     // The commands are for Claude Code only: `.claude/commands`.
-    const commandResults = agents.includes('claude') ? await installCommands(commands, { root, force, dryRun, version }) : [];
-    const obsolete = await obsoleteSkillDirs(bundle, root, agents);
+    const commandResults = agents.includes('claude') ? await installCommands(commands, { root, force, dryRun, version, linked }) : [];
+    const obsolete = await obsoleteSkillDirs(bundle, root, agents, linked);
     setOutcome(io, 'skills', { changed: countChanged(results, commandResults) });
     // Paths are relative to the project root, and absolute under the home directory.
     const base = home === null ? root : null;
@@ -185,10 +189,15 @@ interface CommandRows {
   rows: CommandStatus[];
 }
 
-async function commandRows(commands: CommandBundle, root: string, scope: 'project' | 'home'): Promise<CommandRows> {
-  const all = await commandStatus(commands, { root });
+async function commandRows(commands: CommandBundle, root: string, scope: 'project' | 'home', linked?: ReadonlySet<string>): Promise<CommandRows> {
+  const all = await commandStatus(commands, { root, linked });
   const rows = scope === 'home' ? all.filter((row) => row.state !== 'missing') : all;
   return { scope, folder: scope === 'home' ? join(root, COMMANDS_FOLDER) : COMMANDS_FOLDER, rows };
+}
+
+function statusLine(row: SkillStatus, path: string, version: string): string {
+  if (row.state === 'linked') return `linked ${path} (${row.through} is a link; not read)`;
+  return `${row.state} ${path}${row.state === 'outdated' ? versionDetail(row.installedVersion, version) : ''}`;
 }
 
 function statusJson(version: string, rows: StatusRow[], obsolete: string[], commands: CommandRows[]): string {
@@ -210,13 +219,14 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
   return guarded(io, async () => {
     const { cwd, version, bundle, commands } = await context(options, io, deps);
     const root = await projectRoot(cwd);
-    const rows: StatusRow[] = (await skillStatus(bundle, { root, agents: SKILL_AGENTS })).map((row) => ({
+    const linked = await linkedFolders(root);
+    const rows: StatusRow[] = (await skillStatus(bundle, { root, agents: SKILL_AGENTS, linked })).map((row) => ({
       row,
       scope: 'project',
       path: shown(row.dir, root),
     }));
-    const obsolete = (await obsoleteSkillDirs(bundle, root, SKILL_AGENTS)).map((dir) => shown(dir, root));
-    const commandGroups = [await commandRows(commands, root, 'project')];
+    const obsolete = (await obsoleteSkillDirs(bundle, root, SKILL_AGENTS, linked)).map((dir) => shown(dir, root));
+    const commandGroups = [await commandRows(commands, root, 'project', linked)];
 
     // A home copy is listed only when it exists, and never twice when the home directory is the project root.
     const home = homeOf(io).value;
@@ -235,7 +245,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
       return 0;
     }
     const lines = [
-      ...rows.map(({ row, path }) => `${row.state} ${path}${row.state === 'outdated' ? versionDetail(row.installedVersion, version) : ''}`),
+      ...rows.map(({ row, path }) => statusLine(row, path, version)),
       ...commandGroups.flatMap((group) => statusCommandLines(group.rows, group.folder)),
       ...obsolete.map(obsoleteLine),
     ];
