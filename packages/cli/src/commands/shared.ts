@@ -57,7 +57,7 @@ import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { shareCopyOf } from './share-copy';
-import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError,type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -114,15 +114,20 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
 /**
  * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials` never requests a logout or
  * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
- * the origin's root answers instead, and admission then refuses the start with its own message.
+ * the origin's root answers instead, and admission then refuses the start with its own message. A page that `exclude` names
+ * is not asked for either, with or without access (D412): the root, or else a page of the run (`pages`), answers for it.
+ * When all of them are left out, the root is asked.
  */
-export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = []): string {
-  const { origin, pathname } = new URL(url);
-  // a page that `exclude` names is not asked for by the reachability check either (D412), with or without access
-  if (matchesExcludeGlobs(leftOut, pathname)) return `${origin}/`;
-  if (!hasHttpAccess(config.http)) return url;
-  const skipped = isDestructivePath(pathname) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], pathname);
-  return skipped ? `${origin}/` : url;
+export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = [], pages: readonly string[] = []): string {
+  const { origin } = new URL(url);
+  const sends = hasHttpAccess(config.http);
+  const skipped = (path: string): boolean => sends && (isDestructivePath(path) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], path));
+  const mayAsk = (candidate: string): boolean => {
+    const at = new URL(candidate);
+    return at.origin === origin && !matchesExcludeGlobs(leftOut, at.pathname) && !skipped(at.pathname);
+  };
+  if (mayAsk(url)) return url;
+  return [`${origin}/`, ...pages].find(mayAsk) ?? `${origin}/`;
 }
 
 /** A free loopback port: bind port 0, read it, close. Another process could take it before Chromium does; the launch then fails and says so. */
@@ -452,7 +457,8 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   const blockedByHttp = hasHttpAccess(config.http);
   // an ignore file that cannot be used stops the command before a browser starts (D413)
   const ignores = await runIgnores(args);
-  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs), config.http);
+  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
+  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs, pages), config.http);
   return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores };
 }
 
