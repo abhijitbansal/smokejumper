@@ -59,7 +59,7 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .rs-summary dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .rs-summary dd{margin:0;overflow-wrap:anywhere}
 .rs-screens{display:flex;flex-wrap:wrap;gap:0 14px;list-style:none;margin:0;padding:0}
-.rs-screens li{white-space:nowrap}
+.rs-screens li{min-width:0;max-width:100%}
 .rs-change{margin:12px 0 0;font-size:14px;color:var(--muted)}
 .rs-change code{word-break:normal;overflow-wrap:anywhere}
 .rs-flag{white-space:nowrap}
