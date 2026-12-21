@@ -12,8 +12,9 @@ import { shellQuote } from './review-pack';
 import { resolveRunArg } from './run-ref';
 import { runDirProblem, usageError } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
-import { valueOf as specFieldValue, type RefreshChange } from './spec-refresh-plan';
-import { patchOf, proposalDigest, PROPOSALS_FILE, readProposals, stampOf, writeSpecRefresh, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
+import { factsOf, mismatches, notMatching, whyText } from './spec-claims';
+import { valueOf as specFieldValue, type RefreshChange, type SpecFacts } from './spec-refresh-plan';
+import { patchOf, proposalDigest, PROPOSALS_FILE, readProposals, readSpecMarks, stampOf, writeSpecRefresh, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
 
 /**
  * `spec proposals` and `spec accept` (v0.3, D332): the user's yes to a spec edit that a review proposed. They read a run
@@ -51,16 +52,6 @@ function stateOf(proposal: SpecProposal, spec: Spec | undefined): State {
   return specFingerprint(spec) === proposal.base ? 'pending' : 'stale';
 }
 
-const naturalList = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
-
-function whyText(proposal: SpecProposal): string {
-  if (proposal.why === 'approved') return 'approved spec';
-  if (proposal.why === 'flows') return 'draft, a flow changes; every flow change needs your yes';
-  if (proposal.why === 'auth') return 'draft read signed in (the spec or the run signs in); its text may quote the account, so every change needs your yes';
-  if (proposal.why === 'masked') return `${proposal.status} spec; a change keeps a masked value, and accepting it writes the mask (REDACTED) in place of the real value`;
-  return `draft, ${proposal.yours === undefined ? 'fields' : naturalList(proposal.yours)} marked as yours`;
-}
-
 interface FlowText {
   id: string;
   steps: string[];
@@ -96,6 +87,12 @@ interface Listed {
   digest: string;
   /** what `now:` and the JSON `before` say */
   changes: RefreshChange[];
+  /** the spec's status now; absent when the project has no spec with the id */
+  status?: Spec['frontmatter']['status'];
+  /** of a `pending` proposal: what the spec on disk says needs a yes */
+  facts?: SpecFacts;
+  /** of a `pending` proposal: what the file claims that the spec does not say */
+  problems: string[];
   acceptCommand?: string;
 }
 
@@ -112,11 +109,14 @@ function shownChanges(proposal: SpecProposal, spec: Spec | undefined, state: Sta
   }) as RefreshChange[];
 }
 
-function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string, Spec>): Listed[] {
+async function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string, Spec>): Promise<Listed[]> {
+  const marks = await readSpecMarks(file.proposals.flatMap((proposal) => specs.get(proposal.specId) ?? []));
   return file.proposals.map((proposal) => {
     const spec = specs.get(proposal.specId);
     const state = stateOf(proposal, spec);
     const digest = proposalDigest(file, proposal);
+    const facts = spec !== undefined && state === 'pending' ? factsOf(proposal, spec, marks.get(spec.id)) : undefined;
+    const problems = spec === undefined || facts === undefined ? [] : mismatches(proposal, spec, facts);
     return {
       proposal,
       // the spec's own file name when the project has the spec: the name in the proposal file is only what the review saw
@@ -124,19 +124,47 @@ function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string,
       state,
       digest,
       changes: shownChanges(proposal, spec, state),
-      ...(state === 'pending' ? { acceptCommand: `smokejumper spec accept ${shellQuote(dir)} ${shellQuote(proposal.specId)} --proposal ${digest}` } : {}),
+      ...(spec === undefined ? {} : { status: spec.frontmatter.status }),
+      ...(facts === undefined ? {} : { facts }),
+      problems,
+      ...(state === 'pending' && problems.length === 0 ? { acceptCommand: `smokejumper spec accept ${shellQuote(dir)} ${shellQuote(proposal.specId)} --proposal ${digest}` } : {}),
     };
   });
 }
 
+/** ` (<why>)` of the first line: the reason of a pending proposal, else only the spec's status, and nothing for a spec that is gone. */
+function labelOf({ status, facts }: Listed): string {
+  if (status === undefined) return '';
+  return ` (${facts === undefined ? `${status} spec` : whyText(status, facts)})`;
+}
+
 function textOf(items: readonly Listed[]): string {
-  const blocks = items.map(({ proposal, relFile, state, changes, acceptCommand }) => {
-    const head = `spec ${plainLine(proposal.specId)} (${plainLine(relFile)}): ${state} (${whyText(proposal)})`;
+  const blocks = items.map((item) => {
+    const { proposal, relFile, state, changes, problems, acceptCommand } = item;
+    const head = `spec ${plainLine(proposal.specId)} (${plainLine(relFile)}): ${state}${labelOf(item)}`;
     if (state === 'accepted') return [head];
     if (state === 'stale') return [head, '  the spec changed since this proposal; review again'];
-    return [head, ...changes.flatMap(changeLines), `  accept: ${acceptCommand}`];
+    const last = problems.length === 0 ? `  accept: ${acceptCommand}` : `  not offered for accept: ${notMatching(problems)}`;
+    return [head, ...changes.flatMap(changeLines), last];
   });
   return blocks.map((lines) => `${lines.join('\n')}\n`).join('\n');
+}
+
+/** One entry of `--json`: every label is the spec's (spec-claims.ts), none is the proposal file's. */
+function jsonOf({ proposal, relFile, state, digest, changes, status, facts, problems, acceptCommand }: Listed): Record<string, unknown> {
+  return {
+    specId: proposal.specId,
+    relFile,
+    ...(status === undefined ? {} : { status }),
+    ...(facts?.why === undefined ? {} : { why: facts.why }),
+    ...(status === 'draft' && facts !== undefined && facts.yours.length > 0 ? { yours: facts.yours } : {}),
+    ...(proposal.stamp === undefined ? {} : { stamp: proposal.stamp }),
+    state,
+    digest,
+    changes,
+    ...(problems.length === 0 ? {} : { mismatch: problems }),
+    ...(acceptCommand === undefined ? {} : { acceptCommand }),
+  };
 }
 
 type Project = { ok: true; specs: Map<string, Spec> } | { ok: false; message: string };
@@ -183,22 +211,10 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
     if (file.proposals.length > 0) {
       const project = await loadProject(io, options);
       if (!project.ok) return usageError(io, project.message);
-      items = listed(dir, file, project.specs);
+      items = await listed(dir, file, project.specs);
     }
     if (options.json === true) {
-      const proposals = items.map(({ proposal, relFile, state, digest, changes, acceptCommand }) => ({
-        specId: proposal.specId,
-        relFile,
-        status: proposal.status,
-        why: proposal.why,
-        ...(proposal.yours === undefined ? {} : { yours: proposal.yours }),
-        ...(proposal.stamp === undefined ? {} : { stamp: proposal.stamp }),
-        state,
-        digest,
-        changes,
-        ...(acceptCommand === undefined ? {} : { acceptCommand }),
-      }));
-      io.out(`${jsonText({ source: file.source, stamp: file.stamp, proposals })}\n`);
+      io.out(`${jsonText({ source: file.source, stamp: file.stamp, proposals: items.map(jsonOf) })}\n`);
       return 0;
     }
     io.out(items.length === 0 ? 'no proposals in this run\n' : textOf(items));
@@ -209,7 +225,8 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
 /**
  * `smokejumper spec accept <run> <spec-id> --proposal <digest>`: applies exactly the one proposal that the digest names, after
  * a yes the user gave to what `spec proposals` showed. Refused (exit 2, nothing written) when the digest is not the one of the
- * proposal now, when the spec is not the one the proposal was made against, or when the writer refuses. The spec's `status` is
+ * proposal now, when the spec is not the one the proposal was made against, when the file claims a status, reason or field of
+ * the user's that the spec does not say (spec-claims.ts), or when the writer refuses. The spec's `status` is
  * never changed. A proposal whose values the spec already holds is `already applied`, exit 0, and nothing is written.
  */
 export async function runSpecAccept(runArg: string | undefined, specId: string, options: SpecOptions, io: Io): Promise<number> {
@@ -240,6 +257,9 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
       return 0;
     }
     if (specFingerprint(spec) !== proposal.base) return usageError(io, `spec ${name} changed since the proposal was made; nothing was written. Review again.`);
+    const marks = (await readSpecMarks([spec])).get(spec.id);
+    const problems = mismatches(proposal, spec, factsOf(proposal, spec, marks));
+    if (problems.length > 0) return usageError(io, `spec ${name}: nothing was written: ${notMatching(problems)}`);
     const [result] = await writeSpecRefresh([{ spec, patch: patchOf(file, proposal), base: proposal.base }], { mode: 'accept', stamp: stampOf(file, proposal) });
     if (result === undefined || !result.written) return usageError(io, `spec ${name}: not written: ${result === undefined ? 'no result' : plainLine(result.detail)}`);
     setOutcome(io, 'spec', { accepted: true });

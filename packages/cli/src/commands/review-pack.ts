@@ -3,7 +3,7 @@ import { fingerprint, type Report } from '@smokejumper/core';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
-import { checkRunPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, type PathProblem } from './review-paths';
+import { checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 
@@ -17,6 +17,8 @@ export interface ReviewRoute {
   codeFindings: Array<{ severity: string; source: string; message: string }>;
   /** the other URLs of the route that `--variants` offers, after `url`; absent when the route has one */
   variants?: ReviewVariant[];
+  /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
+  unusableName?: true;
 }
 
 /** One more URL of a route, with its own screenshots and page text (same paths as a `ReviewRoute`). */
@@ -126,7 +128,7 @@ const LANDING_TARGETS = ['redirected-offsite', 'redirected-to-login', 'redirecte
 /** The longest code-check message the pack holds, in characters; a longer one is cut and ends with an ellipsis (D233). */
 const MAX_MESSAGE_CHARACTERS = 300;
 /** A page of the report as the pack uses it: paths already checked, with what was wrong with its screenshot path, if anything. */
-type CheckedPage = Page & { screenshotProblem?: PathProblem; landed?: true };
+type CheckedPage = Page & { screenshotProblem?: PathProblem; snapshotProblem?: PathProblem; landed?: true };
 
 /** A message of a code check, cut at `MAX_MESSAGE_CHARACTERS` characters (whole characters: an emoji is never split) with `…`. */
 function capMessage(message: string): string {
@@ -198,6 +200,7 @@ function whyNotReviewable(pages: CheckedPage[], widths: number[]): string {
   const atWidths = pages.filter((p) => widths.includes(p.viewport));
   if (atWidths.some((p) => p.screenshotProblem === UNSAFE_PATH)) return UNSAFE_PATH;
   if (atWidths.some((p) => p.screenshotProblem === OUTSIDE_PATH)) return OUTSIDE_PATH;
+  if (atWidths.some((p) => p.screenshotProblem === UNUSABLE_NAME)) return UNUSABLE_NAME;
   // the screenshot is of the login page or of a third party's page: a review of it would be a review of the wrong page
   if (atWidths.some((p) => p.landed === true && p.screenshot !== undefined)) return LANDED_ELSEWHERE;
   if (pages.some((p) => p.screenshot !== undefined)) return `no screenshot at the chosen widths (${widths.join(', ')})`;
@@ -273,14 +276,15 @@ function checkedPages(report: Report): CheckedPage[] {
     .filter((p) => p.kind === 'page')
     .map((p) => {
       const { screenshot, snapshot, ...rest } = p;
-      const shot = checkRunPath(screenshot);
-      const text = checkRunPath(snapshot);
+      const shot = checkNamedPath(screenshot, 'screenshot');
+      const text = checkNamedPath(snapshot, 'snapshot');
       return {
         ...rest,
         ...(snapshot === undefined && landed.has(`${p.route}\u0000${p.viewport}`) ? { landed: true as const } : {}),
         ...(shot !== undefined && 'path' in shot ? { screenshot: shot.path } : {}),
         ...(shot !== undefined && 'problem' in shot ? { screenshotProblem: shot.problem } : {}),
         ...(text !== undefined && 'path' in text ? { snapshot: text.path } : {}),
+        ...(text !== undefined && 'problem' in text ? { snapshotProblem: text.problem } : {}),
       };
     });
 }
@@ -309,11 +313,13 @@ function reviewableRoute(report: Report, route: string, shots: CheckedPage[], ro
       ...(snapshot === undefined ? {} : { snapshot }),
     };
   });
+  const unusable = routePages.some((p) => p.snapshotProblem === UNUSABLE_NAME || (widths.includes(p.viewport) && p.screenshotProblem === UNUSABLE_NAME));
   return {
     route,
     ...(first as ReviewVariant),
     codeFindings: report.findings.filter((f) => f.route === route).map((f) => ({ severity: f.severity, source: f.source, message: capMessage(f.message) })),
     ...(others.length > 0 ? { variants: others } : {}),
+    ...(unusable ? { unusableName: true as const } : {}),
   };
 }
 
@@ -469,7 +475,10 @@ function routeSection(pack: ReviewPack, route: ReviewRoute): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [`## ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, '- Screenshots (first viewport only):'];
   for (const [width, file] of Object.entries(route.screenshots)) lines.push(`  - ${width} px: ${abs(file)}`);
-  lines.push(route.snapshot === undefined ? '- Page text: none was saved for this route; review the screenshots only.' : `- Page text: ${abs(route.snapshot)}`);
+  // with a name left out, "none was saved" could be untrue
+  const noText = route.unusableName ? 'none is listed for this route' : 'none was saved for this route';
+  lines.push(route.snapshot === undefined ? `- Page text: ${noText}; review the screenshots only.` : `- Page text: ${abs(route.snapshot)}`);
+  if (route.unusableName) lines.push('- A file name report.json gives for this route was not usable: that file is not in this pack.');
   for (const variant of route.variants ?? []) {
     lines.push(`- Another URL of this route: ${siteValue(variant.url)}`, '  - Screenshots (first viewport only):');
     for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);

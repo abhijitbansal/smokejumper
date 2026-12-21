@@ -57,7 +57,8 @@
     }
   },
   "scripts": {
-    "prepack": "tsup"
+    "prepack": "tsup",
+    "prepublishOnly": "node scripts/prepublish-guard.mjs"
   },
   "dependencies": {
     "axe-core": "4.14.1",

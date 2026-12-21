@@ -46,9 +46,12 @@ export interface PageStats {
   path: string;
   viewport: number;
   specId?: string;
+  /** '' when the report's name for the log is not one the tool writes (`unusableName`): the pack then names no log */
   requestLog: string;
   screenshot?: string;
   screenshotFull?: string;
+  /** a file of the page has a name the tool does not write: it is not named here or in the pack */
+  unusableName?: true;
   requests: number;
   /** the sum over the entries that have a size; null when none has one */
   transferBytes: number | null;

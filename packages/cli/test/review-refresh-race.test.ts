@@ -40,7 +40,7 @@ describe('review --ingest when a field becomes the user\'s after the plan', () =
     const cwd = await makeTempDir('sj-review-race-');
     const dir = join(cwd, '.smokejumper', 'runs', RUN_ID);
     const base = richReport();
-    const page = { route: '/home', url: 'http://localhost:3100/home', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {}, screenshot: 'screenshots/home.png', snapshot: 'snapshots/home.yml' };
+    const page = { route: '/home', url: 'http://localhost:3100/home', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {}, screenshot: 'screenshots/home@375.png', snapshot: 'snapshots/home@375.yml' };
     await mkdir(join(dir, 'screenshots'), { recursive: true });
     await mkdir(join(dir, 'snapshots'), { recursive: true });
     await writeFile(join(dir, 'report.json'), JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, pages: [page], findings: [] }));

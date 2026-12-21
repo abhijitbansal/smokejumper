@@ -31,7 +31,7 @@ Publishing needs the owner. The name `smokejumper` is registered: `smokejumper@0
 
 Three things to know before you publish:
 
-- **Publish with pnpm, never npm.** In the repo, `exports["."].types` points at `src/index.ts`; `publishConfig.exports` replaces it with `dist/index.d.ts`. pnpm applies `publishConfig` when it packs or publishes. npm does not, so an `npm publish` would point the types at a file the package does not contain.
+- **Publish with pnpm, never npm.** In the repo, `exports["."].types` points at `src/index.ts`; `publishConfig.exports` replaces it with `dist/index.d.ts`. pnpm applies `publishConfig` when it packs or publishes. npm does not, so an `npm publish` would point the types at a file the package does not contain. The `prepublishOnly` script (`scripts/prepublish-guard.mjs`) stops a plain `npm publish` of `packages/cli` and names the right command. It runs before a publish only, never on an install or a pack, and `--ignore-scripts` skips it.
 - **Every pack builds.** The `prepack` script runs `tsup`, so `pack` and `publish` ship a fresh `dist/`, `skills/`, `commands/`, `LICENSE` and `README.md` even from a clean checkout. pnpm drops the script from the published manifest.
 - **The version is bundled.** `dist/cli.js` reads `package.json` at build time for `--version`, so build after `changeset version`, never before.
 

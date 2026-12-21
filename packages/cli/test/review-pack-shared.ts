@@ -1,4 +1,4 @@
-import { type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { routeSlug, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { richReport } from './report-fixture';
 
 export const RUN_DIR = '/runs/20261206-090000-abcd';
@@ -12,8 +12,9 @@ export function pg(route: string, viewport: number, over: Partial<PageResult> = 
     status: 200,
     durationMs: 100,
     metrics: {},
-    screenshot: `screenshots/${route.replace(/\//g, '_')}@${viewport}.png`,
-    snapshot: `snapshots/${route.replace(/\//g, '_')}@${viewport}.yml`,
+    // the name a run gives the file (`pageKey`): the pack names no other
+    screenshot: `screenshots/${routeSlug(route)}@${viewport}.png`,
+    snapshot: `snapshots/${routeSlug(route)}@${viewport}.yml`,
     ...over,
   };
 }

@@ -309,7 +309,7 @@ const LEGEND_KEY_LINES: Record<(typeof SPEC_KEY_ORDER)[number] | 'notes', string
   auth: "# auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.",
   viewports: '# viewports: widths to test, when not the config default. Yours; no refresh changes it.',
   sources: '# sources: code globs for the impact map. Filled by plan. A refresh never changes it.',
-  flows: '# flows: steps run on the page. Filled by plan or the AI review. A refresh may change them.',
+  flows: '# flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.',
   invariants: '# invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.',
   checks: '# checks: suppressions of findings for this page. Yours; no refresh changes it.',
   budgets: '# budgets: performance limits for this page. Yours; no refresh changes it.',
