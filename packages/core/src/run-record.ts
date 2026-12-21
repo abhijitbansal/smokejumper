@@ -21,6 +21,17 @@ export const MAX_RUN_TEXT_CHARS = 200;
 /** The two characters of `git status --porcelain`: index and work tree. */
 export const GIT_FILE_STATUS = /^[ MADRCUT?!]{2}$/;
 
+/** The limits of `run.asked` and of `run.config.settings[].items` (D419). */
+export const MAX_ASKED_SPECS = 300;
+export const MAX_ASKED_FLOWS = 30;
+export const MAX_ASKED_STEPS = 60;
+export const MAX_ASKED_INVARIANTS = 60;
+export const MAX_ASKED_IGNORES = 100;
+export const MAX_ASKED_TEXT_CHARS = 300;
+/** The most characters of all texts of `run.asked`; a spec past it keeps its id, route, status and digest only. */
+export const MAX_ASKED_TOTAL_CHARS = 500_000;
+export const MAX_SETTING_ITEMS = 200;
+
 const cut = (text: string): string => capText(text, MAX_RUN_TEXT_CHARS);
 
 export function boundedConfig(config: RunConfig): RunConfig {

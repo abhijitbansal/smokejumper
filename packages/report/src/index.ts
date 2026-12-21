@@ -6,10 +6,11 @@ export { isRunPath } from './html/parts';
 export type {
   NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
   PreviousDelta, PreviousNone, PreviousPage, PreviousRun,
-  CompareProblem, ProblemList, ComparePage, PageList, CompareNote, SizeSaid, SizesChanged, ComparedRun, HistoryPoint, PageTrend, CompareExtras,
+  CompareProblem, ProblemList, ComparePage, PageList, CompareNote, SizeSaid, SizesChanged, ComparedRun, CoverageEffect, CoverageKind, CoverageCause, CoverageChange, SpecLine, SpecDiff, SoftenedProblem, CoverageDiff, CheckedCounts, HistoryPoint, PageTrend, CompareExtras,
 } from './html/extras';
 export {
   PREVIOUS_SCAN_FOLDERS, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
+  COVERAGE_NAMES_MAX, COVERAGE_CHANGES_MAX, COVERAGE_SPECS_MAX, COVERAGE_LINES_MAX,
 } from './html/extras';
 export { escapeHtml } from './escape';
 export { requestOutcome, requestRaw, requestReason, type RequestFacts, type RequestOutcome, type RequestReason } from './request-reason';

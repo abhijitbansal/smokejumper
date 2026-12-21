@@ -511,6 +511,54 @@ export interface RunLooked {
 }
 
 /**
+ * One setting of `RunConfig`. `items`: the entries of a setting that is a list (`exclude`, `ignore`), each cut by itself, so that a
+ * comparison can say which entry came or went although `value` is one cut line; `moreItems` counts the entries past the limit. Both
+ * are absent for a setting that is no list or that is stored as a count, and in a report written before 0.4.0 (D419).
+ */
+export interface RunSetting {
+  key: string;
+  value: string;
+  state: 'default' | 'changed' | 'set';
+  default?: string;
+  items?: string[];
+  moreItems?: number;
+}
+
+/** A flow as its spec asks for it. */
+export interface AskedFlow {
+  id: string;
+  steps: string[];
+  expect?: string;
+}
+
+/**
+ * What one spec asked for when the run read it (D419): only what decides what is checked and how it is judged. `run`: `yes`, or why
+ * the spec did not run (`not-chosen` by `--spec`, `--tag` or `--changed`; `excluded` by `exclude`). `digest`: a SHA-256 of the whole
+ * masked content, so that a text that was cut still reads as changed. `cut`: the text was left out because the report holds enough
+ * of it; the digest still tells a change.
+ */
+export interface AskedSpec {
+  id: string;
+  route: string;
+  run: 'yes' | 'not-chosen' | 'excluded';
+  status: 'draft' | 'approved';
+  viewports?: number[];
+  flows: AskedFlow[];
+  invariants: string[];
+  /** the `ignore` and `allow` entries of the spec's `checks` */
+  ignores: Array<{ check: string; pattern: string; reason?: string }>;
+  budgets?: { lcpMs?: number; cls?: number; transferKb?: number; requests?: number };
+  digest: string;
+  cut?: true;
+}
+
+/** Every spec the run read, by id, also those it did not run; `more` counts the specs past the limit. */
+export interface RunAsked {
+  specs: AskedSpec[];
+  more: number;
+}
+
+/**
  * The config and the command line of a run as a report stores them (v0.4 design, section 3). The setting values are text, made
  * by the allowlist of `CONFIG_REFERENCE` (`report`) and `FLAG_REFERENCE`, then redacted and cut to 200 characters by `buildReport`.
  * `file` is the name of the config file, never its path; `null`: there was none. `env` holds the names of the environment
@@ -519,7 +567,7 @@ export interface RunLooked {
 export interface RunConfig {
   file: string | null;
   /** `default`: the default of the tool that made the run, as `value` is written; only on a `changed` setting, and absent in a report written before 0.4.0. */
-  settings: Array<{ key: string; value: string; state: 'default' | 'changed' | 'set'; default?: string }>;
+  settings: RunSetting[];
   flags: Array<{ name: string; value: string }>;
   env: string[];
 }
@@ -554,6 +602,8 @@ export interface ReportMeta {
   app?: RunApp;
   /** The config and flags snapshot; `buildReport` writes it as `run.config`. Absent when the caller made none. */
   config?: RunConfig;
+  /** What the specs asked for (D419), already scrubbed of the known secrets; `buildReport` cuts it and writes it as `run.asked`. Absent when the caller made none. */
+  asked?: RunAsked;
   /** The screens the run had (D411); `buildReport` writes those of the widths its pages have as `run.screens`. */
   screens?: readonly Screen[];
   impact?: ImpactSummary;
@@ -603,6 +653,8 @@ export interface Report {
     config?: RunConfig;
     /** What the run looked at, so a later comparison can tell "fixed" from "not looked for" (v0.4). Absent in a report written before 0.4.0. */
     looked?: RunLooked;
+    /** What the specs of the project asked for (D419). Absent for a crawl of another site, a run with no config, and in a report written before 0.4.0. */
+    asked?: RunAsked;
     /** The screen sizes of the run, narrowest first (D411). Absent in a report written before 0.4.0: read the widths from `pages`. */
     screens?: RunScreen[];
     /** The routes the run was told to leave out (D412). Absent when it was told of none, and in a report written before 0.4.0. */

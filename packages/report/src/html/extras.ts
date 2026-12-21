@@ -188,6 +188,96 @@ export interface SizesChanged {
   resized: Array<SizeSaid & { then: number; now: number }>;
 }
 
+/**
+ * What a change of coverage does (D419). `less`: this run looked at less; `softer`: it judged more softly; `narrowed`: specs were left
+ * out for this one call (`--spec`, `--tag`, `--changed`); `more` and `stricter`: the reverse of the first two. Only `less` and `softer` warn.
+ */
+export type CoverageEffect = 'less' | 'softer' | 'narrowed' | 'more' | 'stricter';
+
+/** What changed: a thing that is checked, or something that decides how it is judged. */
+export type CoverageKind =
+  | 'route' | 'size' | 'check' | 'rule' | 'spec' | 'flow' | 'step' | 'expect' | 'invariant'
+  | 'setting' | 'flag' | 'ignore' | 'budget' | 'status';
+
+/**
+ * Why it changed, as far as the two reports tell. `exclude`: left out by a glob; `spec-gone`: its spec was deleted; `not-chosen`: by
+ * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: not known.
+ */
+export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown';
+
+/**
+ * One change, structured, so that the page, the terminal and the Markdown say it with the same words. `subject` is what it is
+ * about: the spec id for a step, an expectation, an invariant, a budget, an ignore or a status (`flow` names the flow), the key for a
+ * setting, the flag for a flag; `''` for a kind whose `names` say it all (routes, sizes, checks, rules, specs). `count` is how many;
+ * `names` at most `COVERAGE_NAMES_MAX` of them. `then` and `now` are the two values of a setting, a budget or a status that has one.
+ */
+export interface CoverageChange {
+  effect: CoverageEffect;
+  kind: CoverageKind;
+  subject: string;
+  flow?: string;
+  /** the route of the spec that `subject` names */
+  route?: string;
+  count: number;
+  names: string[];
+  then?: string;
+  now?: string;
+  cause?: CoverageCause;
+}
+
+/** One line of a spec that was put in or taken out. */
+export interface SpecLine {
+  sign: '+' | '-';
+  part: 'flow' | 'step' | 'expect' | 'invariant' | 'ignore' | 'budget' | 'status' | 'size';
+  /** the flow of a step or an expectation */
+  flow?: string;
+  text: string;
+}
+
+/** A spec that differs between the two runs. `more`: lines past the limit; `notStored`: the text changed and a report does not hold it. */
+export interface SpecDiff {
+  id: string;
+  route: string;
+  change: 'added' | 'removed' | 'changed';
+  lines: SpecLine[];
+  more: number;
+  notStored?: true;
+}
+
+/** A problem that is still there and no longer fails the run. `setting`: a setting that decides it differs; `unknown`: the reports do not tell. */
+export interface SoftenedProblem extends CompareProblem {
+  because: 'baseline' | 'draft' | 'setting' | 'unknown';
+}
+
+/** The limits of the coverage data: the names of one change, the changes, the specs that differ and the lines of one. */
+export const COVERAGE_NAMES_MAX = 10;
+export const COVERAGE_CHANGES_MAX = 60;
+export const COVERAGE_SPECS_MAX = 30;
+export const COVERAGE_LINES_MAX = 40;
+
+/**
+ * What this run was asked to check and how it judged, against the earlier one (D419). `changes`: `less` first, then `softer`,
+ * `narrowed`, `more`, `stricter`. `totals` counts all changes by effect. `comparable`: the two runs are of one command and address and
+ * both finished; without it no headline is drawn. `specsRecorded`: which runs recorded their specs.
+ */
+export interface CoverageDiff {
+  changes: CoverageChange[];
+  totals: Record<CoverageEffect, number>;
+  comparable: boolean;
+  specsRecorded: { then: boolean; now: boolean };
+  specs: SpecDiff[];
+  specsTotal: number;
+  softened: { rows: SoftenedProblem[]; total: number };
+  ignoredNow: ProblemList;
+}
+
+/** What a run was asked to check, for the history: null where the run did not record its specs. */
+export interface CheckedCounts {
+  routes: number;
+  flows: number | null;
+  steps: number | null;
+}
+
 /** One earlier run, and what changed from it to this one. */
 export interface ComparedRun {
   ref: string;
@@ -216,7 +306,9 @@ export interface ComparedRun {
   faster: PageList;
   transferCompared: boolean;
   /** the settings that differ, at most `COMPARE_CONFIG_MAX` rows; null when one of the runs did not record its config */
-  config: { rows: Array<{ key: string; now: string; then: string }>; total: number } | null;
+  config: { rows: Array<{ key: string; now: string; then: string; added?: string[]; removed?: string[] }>; total: number } | null;
+  /** what this run checked less or judged more softly; absent when it could not be told */
+  coverage?: CoverageDiff;
   notes: CompareNote[];
   /** what the `viewports` note says; absent when the two runs used the same sizes */
   sizes?: SizesChanged;
@@ -231,6 +323,8 @@ export interface HistoryPoint {
   should: number;
   medianLcpMs: number | null;
   pages: number;
+  /** what the run was asked to check; absent in data made before D419 */
+  checked?: CheckedCounts;
   current: boolean;
 }
 

@@ -3,7 +3,7 @@ import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
 import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
-import { GIT_FILE_STATUS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS } from './run-record';
+import { GIT_FILE_STATUS, MAX_ASKED_FLOWS, MAX_ASKED_IGNORES, MAX_ASKED_INVARIANTS, MAX_ASKED_SPECS, MAX_ASKED_STEPS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS, MAX_SETTING_ITEMS } from './run-record';
 import { GIT_REASONS, type Report } from './types';
 
 /**
@@ -26,11 +26,25 @@ const runGit = z.object({
 
 const runConfig = z.object({
   file: z.string().nullable(),
-  settings: z.array(z.object({ key: z.string(), value: z.string(), state: z.enum(['default', 'changed', 'set']), default: z.string().optional() })).max(MAX_CONFIG_SETTINGS),
+  settings: z.array(z.object({ key: z.string(), value: z.string(), state: z.enum(['default', 'changed', 'set']), default: z.string().optional(), items: z.array(z.string()).max(MAX_SETTING_ITEMS).optional(), moreItems: z.number().int().min(1).optional() })).max(MAX_CONFIG_SETTINGS),
   flags: z.array(z.object({ name: z.string(), value: z.string() })).max(MAX_CONFIG_FLAGS),
   env: z.array(z.string()).max(MAX_CONFIG_ENV),
 });
 const runLooked = z.object({ checks: z.array(z.string()), rulesOff: z.array(z.string()) });
+const askedSpec = z.object({
+  id: z.string(),
+  route: z.string(),
+  run: z.enum(['yes', 'not-chosen', 'excluded']),
+  status: z.enum(['draft', 'approved']),
+  viewports: z.array(z.number()).max(MAX_RUN_SCREENS).optional(),
+  flows: z.array(z.object({ id: z.string(), steps: z.array(z.string()).max(MAX_ASKED_STEPS), expect: z.string().optional() })).max(MAX_ASKED_FLOWS),
+  invariants: z.array(z.string()).max(MAX_ASKED_INVARIANTS),
+  ignores: z.array(z.object({ check: z.string(), pattern: z.string(), reason: z.string().optional() })).max(MAX_ASKED_IGNORES),
+  budgets: z.object({ lcpMs: z.number().optional(), cls: z.number().optional(), transferKb: z.number().optional(), requests: z.number().optional() }).optional(),
+  digest: z.string(),
+  cut: z.literal(true).optional(),
+});
+const runAsked = z.object({ specs: z.array(askedSpec).max(MAX_ASKED_SPECS), more: z.number().int().min(0) });
 const runScreen = z.object({ name: z.string(), width: z.number().int().min(1), height: z.number().int().min(1) });
 const runExcluded = z.object({
   patterns: z.array(z.string()).max(MAX_EXCLUDED_PATTERNS),
@@ -207,6 +221,7 @@ export const ReportSchema = z.object({
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
     config: runConfig.optional(),
     looked: runLooked.optional(),
+    asked: runAsked.optional(),
     screens: z.array(runScreen).max(MAX_RUN_SCREENS).optional(),
     excluded: runExcluded.optional(),
     anonymous: z.literal(true).optional(),
