@@ -193,6 +193,18 @@ export const COPY = {
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
   },
 
+  /** The picture of a finding and what its caption says is on it (D410). */
+  picture: {
+    show: 'Show the picture',
+    showAt: (width: number) => `Show the picture at ${width} px`,
+    box: 'The box marks the element.',
+    edge: (width: number) => `The dashed line is the right edge of the ${width} px screen.`,
+    screen: (width: number) => `Screen width: ${width} px.`,
+    plain: (width: number | undefined) => `${width === undefined ? 'Nothing' : `Taken at ${width} px. Nothing`} is marked on this picture.`,
+    altBox: 'a box round the element',
+    altEdge: 'a dashed line at the right edge of the screen',
+  },
+
   a11y: {
     title: 'Accessibility',
     impact: {

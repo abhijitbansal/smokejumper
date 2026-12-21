@@ -101,6 +101,10 @@ const STRINGS: Record<string, string> = {
   'findings.routes': 'Routes',
   'findings.id': 'Id',
   'findings.status': 'Status',
+  'picture.show': 'Show the picture',
+  'picture.box': 'The box marks the element.',
+  'picture.altBox': 'a box round the element',
+  'picture.altEdge': 'a dashed line at the right edge of the screen',
   'findings.widthsAll': 'at every screen size',
 
   'a11y.title': 'Accessibility',
@@ -387,6 +391,11 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ],
   ['overview.notChecked', () => COPY.overview.notChecked(2, 'URL', '1 needs a sign-in'), '2 URLs could not be checked: 1 needs a sign-in.'],
 
+  ['picture.showAt', () => COPY.picture.showAt(768), 'Show the picture at 768 px'],
+  ['picture.edge', () => COPY.picture.edge(375), 'The dashed line is the right edge of the 375 px screen.'],
+  ['picture.screen', () => COPY.picture.screen(1440), 'Screen width: 1440 px.'],
+  ['picture.plain', () => COPY.picture.plain(375), 'Taken at 375 px. Nothing is marked on this picture.'],
+  ['picture.plain', () => COPY.picture.plain(undefined), 'Nothing is marked on this picture.'],
   ['findings.intro', () => COPY.findings.intro(29, 29), '29 findings. Each says what it is, where, why it matters and what to do.'],
   ['findings.intro', () => COPY.findings.intro(1, 1), '1 finding. Each says what it is, where, why it matters and what to do.'],
   ['findings.intro', () => COPY.findings.intro(20, 1), '20 findings, 1 fix. Each says what it is, where, why it matters and what to do.'],
