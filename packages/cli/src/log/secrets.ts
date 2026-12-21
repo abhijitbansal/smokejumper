@@ -3,16 +3,15 @@ import { applyEnvHeaders, type ResolvedConfig } from '@smokejumper/spec';
 const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
 
 /**
- * The values of a `SMOKEJUMPER_HEADERS` that `applyEnvHeaders` could not read: for each line that is not empty, the trimmed text
- * after its first `:`, or the whole trimmed line when it has none. A secret that is badly written is still a secret.
+ * The names and values of the lines of a `SMOKEJUMPER_HEADERS` that `applyEnvHeaders` could not read: for each line that is not empty,
+ * the trimmed text before its first `:` (the name, empty when there is no colon) and the trimmed text after it, or the whole trimmed
+ * line when it has none. A secret that is badly written is still a secret.
  */
-function looseHeaderValues(raw: string): string[] {
-  return raw
-    .split(/\r?\n/)
-    .map((line) => {
-      const colon = line.indexOf(':');
-      return (colon === -1 ? line : line.slice(colon + 1)).trim();
-    });
+function looseHeaders(raw: string): Array<[string, string]> {
+  return raw.split(/\r?\n/).map((line) => {
+    const colon = line.indexOf(':');
+    return colon === -1 ? ['', line.trim()] : [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+  });
 }
 
 /** The text of `value` percent-encoded as a URL component, or null when it cannot be (a lone surrogate) or does not change. */
@@ -26,15 +25,53 @@ function encodedForm(value: string): string | null {
 }
 
 /**
- * Each value of `values` and the other ways it shows up in a text: the part after its first word (the token of `Bearer x`, `Basic x`
- * or `token x`, which a branch name, a flag or a file name may hold alone) and the `encodeURIComponent` form of each (a password
- * in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a scheme word and a short token stay as they are.
+ * The scheme words of an `Authorization` style value: the first word of `Bearer x` is one and the part after it is the secret. A first
+ * word that is no scheme (`preview staging-main`) makes its second word an ordinary word, which a branch or a path may hold.
+ */
+const AUTH_SCHEMES = new Set(['bearer', 'basic', 'token', 'digest', 'apikey', 'api-key', 'negotiate', 'ntlm', 'oauth', 'jwt', 'hawk', 'mac', 'hoba', 'bot']);
+
+/** The scheme word and the part after it, when the first word of `value` is a known scheme. */
+function afterScheme(value: string): { scheme: string; rest: string } | null {
+  const match = /^(\S+)\s+(\S.*)$/s.exec(value.trim());
+  if (match === null || !AUTH_SCHEMES.has((match[1] as string).toLowerCase())) return null;
+  return { scheme: (match[1] as string).toLowerCase(), rest: match[2] as string };
+}
+
+/** The user and the password of the text of a `Basic` credential (base64 of `user:password`), or an empty list when it is no such text. */
+function basicParts(encoded: string): string[] {
+  const bytes = Buffer.from(encoded, 'base64');
+  const text = bytes.toString('utf8');
+  // text that is not UTF-8, or not base64 at all, does not survive the way back
+  if (Buffer.from(text, 'utf8').toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) return [];
+  const colon = text.indexOf(':');
+  if (colon === -1) return [];
+  return [text.slice(0, colon), text.slice(colon + 1)].filter((part) => part !== '');
+}
+
+/** The values of the cookies of a `Cookie` header value (`a=1; b="2"`), without the quotes that may hold them. */
+function cookieValues(value: string): string[] {
+  const out: string[] = [];
+  for (const cookie of value.split(';')) {
+    const equals = cookie.indexOf('=');
+    if (equals === -1) continue;
+    const text = cookie.slice(equals + 1).trim().replace(/^"(.*)"$/s, '$1');
+    if (text !== '') out.push(text);
+  }
+  return out;
+}
+
+/**
+ * Each value of `values` and the other ways it shows up in a text: after a scheme word (`Bearer`, `Basic`, `token`: the part after it,
+ * which a branch name, a flag or a file name may hold alone, and for `Basic` the user and the password inside it) and the
+ * `encodeURIComponent` form of each (a password in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
+ * scheme word and a short token stay as they are.
  */
 export function secretForms(values: readonly string[]): string[] {
   const forms = new Set<string>();
   for (const value of values) {
-    const afterScheme = /^\S+\s+(\S.*)$/s.exec(value.trim())?.[1];
-    for (const form of afterScheme === undefined ? [value] : [value, afterScheme]) {
+    const scheme = afterScheme(value);
+    const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicParts(scheme.rest) : [])];
+    for (const form of [value, ...derived]) {
       forms.add(form);
       const encoded = encodedForm(form);
       if (encoded !== null) forms.add(encoded);
@@ -44,21 +81,34 @@ export function secretForms(values: readonly string[]): string[] {
 }
 
 /**
+ * The values of headers (name and value), and for a `Cookie` header the value of each of its cookies as well: a session cookie
+ * is the secret, and a branch name or a file name may hold it alone.
+ */
+export function headerSecrets(headers: Iterable<readonly [string, string]>): string[] {
+  const out: string[] = [];
+  for (const [name, value] of headers) {
+    out.push(value);
+    if (name.toLowerCase() === 'cookie') out.push(...cookieValues(value));
+  }
+  return out;
+}
+
+/**
  * Every value that no log line may hold: the values of `config.http.headers` and of the headers the environment adds (a config
- * value they replace is still a secret), the password of `http.credentials`, and the value of the environment variable that
- * names the model key. Empty values are left out. It never throws: a malformed `SMOKEJUMPER_HEADERS` is a `ConfigError` for
- * the commands that read it, and no other command may get a new exit code from the log.
+ * value they replace is still a secret), the values of each cookie of a `Cookie` header, the password of `http.credentials`, and the
+ * value of the environment variable that names the model key. Empty values are left out. It never throws: a malformed
+ * `SMOKEJUMPER_HEADERS` is a `ConfigError` for the commands that read it, and no other command may get a new exit code from the log.
  */
 export function knownSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
-  const values: Array<string | undefined> = [...Object.values(config.http.headers ?? {}), config.http.credentials?.password];
+  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password];
   const key = env[config.model.apiKeyEnv];
   values.push(key);
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
     try {
-      values.push(...Object.values(applyEnvHeaders(config, env).http.headers ?? {}));
+      values.push(...headerSecrets(Object.entries(applyEnvHeaders(config, env).http.headers ?? {})));
     } catch {
-      values.push(...looseHeaderValues(raw));
+      values.push(...headerSecrets(looseHeaders(raw)));
     }
   }
   return [...new Set(values.filter((v): v is string => typeof v === 'string' && v !== ''))];
