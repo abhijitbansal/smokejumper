@@ -5,12 +5,41 @@ import { plainLine } from '../text';
 
 export const UNSAFE_PATH = 'unsafe path in report.json';
 export const OUTSIDE_PATH = 'screenshot path outside the run directory';
+export const UNUSABLE_NAME = 'file name in report.json not usable';
 
 // C0 controls (newline and ESC included) and DEL: a path that holds one could start a line of its own in pack.md
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
-export type PathProblem = typeof UNSAFE_PATH | typeof OUTSIDE_PATH;
+export type PathProblem = typeof UNSAFE_PATH | typeof OUTSIDE_PATH | typeof UNUSABLE_NAME;
 export type PathCheck = { path: string } | { problem: PathProblem } | undefined;
+
+/** The kinds of file of a run that a pack names to an agent. */
+export type RunFileKind = 'screenshot' | 'snapshot' | 'requestLog';
+
+/**
+ * The only names the tool writes for them: the folder of the kind, then the slug of the route with its URL hashes
+ * (`routeSlug`, `pageKey`, `keyFor`: lowercase letters, digits and `-`), `@<width>` and `-flows`, `-full` (a whole page);
+ * or `<spec id>-judge` for what the judge saw.
+ */
+const TOOL_FILE_NAMES: Record<RunFileKind, RegExp> = {
+  screenshot: /^screenshots\/[a-z0-9-]+(?:@\d+(?:-flows)?(?:-full)?|-judge)\.png$/,
+  snapshot: /^snapshots\/[a-z0-9-]+(?:@\d+(?:-flows)?|-judge)\.yml$/,
+  requestLog: /^requests\/[a-z0-9-]+@\d+(?:-flows)?\.json$/,
+};
+/** A file system takes no longer name, so the tool never wrote one. */
+const MAX_FILE_NAME_CHARACTERS = 255;
+
+/**
+ * A file of the run that a pack may **name**: inside the run (`checkRunPath`) and named as the tool names it. A path of
+ * report.json is text of a run folder and pack.md prints it outside any quoting, so a name of any other shape is left out.
+ * `own` is one more exact path that is the tool's: a `.md` spec is named by its file, so its judge files can hold any character.
+ */
+export function checkNamedPath(file: string | undefined, kind: RunFileKind, own?: string): PathCheck {
+  const checked = checkRunPath(file);
+  if (file === undefined || checked === undefined || 'problem' in checked || file === own) return checked;
+  const name = file.slice(file.indexOf('/') + 1);
+  return name.length <= MAX_FILE_NAME_CHARACTERS && TOOL_FILE_NAMES[kind].test(file) ? checked : { problem: UNUSABLE_NAME };
+}
 
 /**
  * A file of the run that the pack may name: a path inside the run directory, with no control character. A report is

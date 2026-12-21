@@ -22,7 +22,7 @@ export const entry = (over: Partial<RequestLogEntry> = {}): RequestLogEntry => (
   ...over,
 });
 
-const slugOf = (route: string): string => (route === '/' ? 'index' : route.slice(1).replace(/\//g, '_'));
+const slugOf = (route: string): string => (route === '/' ? 'index' : route.slice(1).replace(/\//g, '-'));
 
 /** A page pass of `route` at `viewport`: its request log is `requests/<slug>@<viewport>.json` and its LCP 900 ms. */
 export const pageOf = (route: string, viewport: number, over: Partial<PageResult> = {}): PageResult => ({

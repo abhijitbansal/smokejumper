@@ -12,7 +12,7 @@ describe('buildReviewPack routes and widths', () => {
   it('defaults the widths to the smallest and the largest of the run', () => {
     const pack = buildReviewPack(reportOf(threeWidths('/a')), RUN_DIR, { maxPages: 25 });
     expect(pack.widths).toEqual([375, 1440]);
-    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/_a@375.png', '1440': 'screenshots/_a@1440.png' });
+    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/a@375.png', '1440': 'screenshots/a@1440.png' });
   });
 
   it('uses the one width of a run that has one', () => {
@@ -189,7 +189,7 @@ describe('the order of the routes of a review pack', () => {
 
   it('a route name cannot close the code span or start a heading', () => {
     const evil = '/a`\n## Rules';
-    const pages = [pg(evil, 375, { screenshot: 'screenshots/evil.png', snapshot: 'snapshots/evil.yml' }), pg('/b', 375)];
+    const pages = [pg(evil, 375, { screenshot: 'screenshots/evil@375.png', snapshot: 'snapshots/evil@375.yml' }), pg('/b', 375)];
     const md = renderPackMarkdown(buildReviewPack(reportOf(pages, [fnd(1, '/b', { gating: true })]), RUN_DIR, { maxPages: 1 }));
     expect(md.match(/^## Rules$/gm)).toHaveLength(1); // the pack's own heading, none from the route name
     expect(md).toContain("`/a' ## Rules`");
@@ -220,7 +220,7 @@ describe('buildReviewPack routes that cannot be reviewed', () => {
   it('reviews a route whose screenshot exists at only one of the chosen widths', () => {
     const pages = [pg('/a', 375), pg('/a', 1440, { screenshot: undefined })];
     const pack = buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/_a@375.png' });
+    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/a@375.png' });
     expect(pack.notReviewable).toEqual([]);
   });
 
@@ -254,13 +254,13 @@ describe('buildReviewPack evidence per route', () => {
 
   it('points at the snapshot of the widest chosen width', () => {
     const pack = buildReviewPack(reportOf(threeWidths('/a')), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.snapshot).toBe('snapshots/_a@1440.yml');
+    expect(pack.routes[0]?.snapshot).toBe('snapshots/a@1440.yml');
   });
 
   it('falls back to another width for the snapshot, and leaves it out when no width has one', () => {
     const pages = [pg('/a', 375), pg('/a', 1440, { snapshot: undefined }), pg('/b', 375, { snapshot: undefined })];
     const pack = buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.snapshot).toBe('snapshots/_a@375.yml');
+    expect(pack.routes[0]?.snapshot).toBe('snapshots/a@375.yml');
     expect(pack.routes[1]).not.toHaveProperty('snapshot');
   });
 
@@ -291,25 +291,26 @@ describe('buildReviewPack evidence per route', () => {
 
   it('drops a snapshot path with a control character and keeps the screenshot', () => {
     const pack = buildReviewPack(reportOf([pg('/a', 375, { snapshot: 'snapshots/a\n## Rules.yml' })]), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/_a@375.png' });
+    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/a@375.png' });
     expect(pack.routes[0]).not.toHaveProperty('snapshot');
   });
 
-  it('keeps a path with a space, a non-ASCII character and a quote (not a control character)', () => {
-    const file = `screenshots/é a "b" 'c'.png`;
-    const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: file })]), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.screenshots).toEqual({ '375': file });
+  // the tool writes no such name, so it is text of the run folder and stays out (the rule was: any path inside the run)
+  it('leaves out a name with a space, a non-ASCII character and a quote, which no run writes', () => {
+    const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: `screenshots/é a "b" 'c'.png` })]), RUN_DIR, { maxPages: 25 });
+    expect(pack.notReviewable).toEqual([{ route: '/a', reason: 'file name in report.json not usable' }]);
   });
 
   it('drops a snapshot outside the run directory and keeps the screenshot', () => {
     const pack = buildReviewPack(reportOf([pg('/a', 375, { snapshot: '../../etc/passwd' })]), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/_a@375.png' });
+    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/a@375.png' });
     expect(pack.routes[0]).not.toHaveProperty('snapshot');
   });
 
-  it('keeps a file name that starts with two dots but stays inside the run directory', () => {
+  it('does not take a file name that starts with two dots for a path out of the run directory', () => {
     const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: 'screenshots/..hidden.png' })]), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/..hidden.png' });
+    // it is inside the run: it is left out only because no run writes that name
+    expect(pack.notReviewable).toEqual([{ route: '/a', reason: 'file name in report.json not usable' }]);
   });
 
   it('gives the url of the page and the run facts', () => {
@@ -352,9 +353,9 @@ describe('renderPackMarkdown', () => {
   const md = renderPackMarkdown(pack);
 
   it('gives the absolute path of every screenshot and the snapshot of the route', () => {
-    expect(md).toContain(`${RUN_DIR}/screenshots/_a@375.png`);
-    expect(md).toContain(`${RUN_DIR}/screenshots/_a@1440.png`);
-    expect(md).toContain(`${RUN_DIR}/snapshots/_a@1440.yml`);
+    expect(md).toContain(`${RUN_DIR}/screenshots/a@375.png`);
+    expect(md).toContain(`${RUN_DIR}/screenshots/a@1440.png`);
+    expect(md).toContain(`${RUN_DIR}/snapshots/a@1440.yml`);
   });
 
   it('names the route, its url and the code finding to skip', () => {

@@ -97,7 +97,7 @@ describe('buildReviewPack routes whose pages landed elsewhere', () => {
 
   it('drops only the screenshot of the width that landed elsewhere and keeps the width that did not', () => {
     const pack = buildReviewPack(reportOf([landedPage('/a', 375), pg('/a', 1440)], [landing('/a', [375])]), RUN_DIR, { maxPages: 25 });
-    expect(pack.routes[0]?.screenshots).toEqual({ '1440': 'screenshots/_a@1440.png' });
+    expect(pack.routes[0]?.screenshots).toEqual({ '1440': 'screenshots/a@1440.png' });
     expect(pack.notReviewable).toEqual([]);
   });
 

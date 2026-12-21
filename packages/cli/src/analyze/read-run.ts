@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { PageResult, Report } from '@smokejumper/core';
-import { checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun } from '../commands/review-paths';
+import { checkNamedPath, checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun, UNUSABLE_NAME } from '../commands/review-paths';
 import { buildPageStats, parseRequestLog, passId, type PageStatsOptions } from './stats';
 import type { AnalysisStats, PageStats } from './types';
 
@@ -59,22 +59,30 @@ async function readLogText(file: string): Promise<{ text: string } | { reason: s
 }
 
 /**
- * `page` with the screenshot paths the pack may name: one that `checkRunPath` refuses is left out, and so is one whose real
- * path lies outside the run (a symbolic link), with a warning, because the pack tells the agent to open the file.
+ * `page` with the paths the pack may name. A screenshot that `checkRunPath` refuses is left out, and so is one whose real
+ * path lies outside the run (a symbolic link), with a warning, because the pack tells the agent to open the file. A file
+ * whose name the tool does not write is left out too, the request log among them (its page is analyzed: the log was read
+ * through `locateLog`), and `unusableName` says so.
  */
-async function withSafeScreenshots(realRunDir: string, runDir: string, page: PageResult, warnings: string[]): Promise<PageResult> {
-  const { screenshot, screenshotFull, ...rest } = page;
-  const safe = async (file: string | undefined): Promise<string | undefined> => {
-    const checked = checkRunPath(file);
-    if (checked === undefined || !('path' in checked)) return undefined;
-    if (await resolvesOutsideRun(realRunDir, runDir, checked.path)) {
-      warnings.push(`${page.route} at ${page.viewport}: ${checked.path}: ${REASON.linkedOut}`);
-      return undefined;
-    }
-    return checked.path;
+async function withNamedPaths(realRunDir: string, runDir: string, page: PageResult, warnings: string[]): Promise<{ page: PageResult; unusableName: boolean }> {
+  const { screenshot, screenshotFull, requestLog, ...rest } = page;
+  let unusableName = false;
+  const named = (file: string | undefined, kind: 'screenshot' | 'requestLog'): string | undefined => {
+    const checked = checkNamedPath(file, kind);
+    if (checked === undefined) return undefined;
+    if ('path' in checked) return checked.path;
+    if (checked.problem === UNUSABLE_NAME) unusableName = true;
+    return undefined;
   };
-  const kept = { screenshot: await safe(screenshot), screenshotFull: await safe(screenshotFull) };
-  return { ...rest, ...(kept.screenshot === undefined ? {} : { screenshot: kept.screenshot }), ...(kept.screenshotFull === undefined ? {} : { screenshotFull: kept.screenshotFull }) };
+  const safe = async (file: string | undefined): Promise<string | undefined> => {
+    const path = named(file, 'screenshot');
+    if (path === undefined || !(await resolvesOutsideRun(realRunDir, runDir, path))) return path;
+    warnings.push(`${page.route} at ${page.viewport}: ${path}: ${REASON.linkedOut}`);
+    return undefined;
+  };
+  const kept = { screenshot: await safe(screenshot), screenshotFull: await safe(screenshotFull), requestLog: named(requestLog, 'requestLog') };
+  const paths = Object.fromEntries(Object.entries(kept).filter(([, path]) => path !== undefined));
+  return { page: { ...rest, ...paths }, unusableName };
 }
 
 /** What one read of a run keeps while it goes through the pages of the report. */
@@ -118,7 +126,9 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
   }
   if (parsed === null) return leave(REASON.notAList, page.requestLog);
   if (parsed.dropped > 0) run.warnings.push(`${where}: ${parsed.dropped} entries of ${page.requestLog} were not read`);
-  return buildPageStats(await withSafeScreenshots(run.realRunDir, run.dir, page, run.warnings), parsed.entries, run.report.findings, run.pageStats);
+  const named = await withNamedPaths(run.realRunDir, run.dir, page, run.warnings);
+  const stats = buildPageStats(named.page, parsed.entries, run.report.findings, run.pageStats);
+  return named.unusableName ? { ...stats, unusableName: true } : stats;
 }
 
 /**

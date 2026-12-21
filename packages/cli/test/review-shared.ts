@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { routeSlug, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
@@ -12,7 +12,8 @@ export const RUN_ID = '20261206-090000-abcd';
 export const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 export function pg(route: string, viewport: number, over: Partial<PageResult> = {}): PageResult {
-  const slug = route === '/' ? 'index' : route.slice(1).replace(/\//g, '_');
+  // the name a run gives the file (`pageKey`): a pack names no other
+  const slug = routeSlug(route);
   return {
     route,
     url: `http://localhost:3100${route}`,
