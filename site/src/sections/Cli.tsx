@@ -29,7 +29,7 @@ export function Cli() {
       <div className="wrap">
         <div className="row" data-reveal>
           <Eyebrow>{cli.kicker}</Eyebrow>
-          <Badge>{site.badge}</Badge>
+          <Badge>{site.badgeBefore}</Badge>
         </div>
         <div data-reveal style={stagger(1)}>
           <Headline head={cli.title} id="cli-title" className="display display--sec" />
@@ -58,6 +58,9 @@ export function Cli() {
         </div>
         <p className="note note--agents" data-reveal>
           {cli.agents}
+        </p>
+        <p className="note note--hints" data-reveal>
+          <span className="since">{cli.hints.since}</span> {cli.hints.body}
         </p>
 
         <div className="cli__more">

@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { nav, site } from '../content';
 import { scrollToTarget } from '../lib/engine';
 import { tryNav } from '../try-content';
+import { SectionsMenu } from './SectionsMenu';
 
 const go = (e: MouseEvent, href: string) => {
   e.preventDefault();
@@ -25,6 +26,7 @@ export function Nav() {
           </a>
         ))}
       </nav>
+      <SectionsMenu label={nav.menu} landmark="Sections" links={nav.links} onGo={go} />
       <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}

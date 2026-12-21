@@ -135,7 +135,7 @@ export function Safety() {
           <div className="safety__lead">
             <div className="row">
               <Eyebrow>{safety.kicker}</Eyebrow>
-              <Badge>{site.badge}</Badge>
+              <Badge>{site.badgeBefore}</Badge>
             </div>
             <Headline head={safety.title} id="safety-title" className="display display--sec" />
             <div className="bignum bignum--sm" aria-live="off">

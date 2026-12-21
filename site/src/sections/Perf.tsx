@@ -40,7 +40,7 @@ export function Perf() {
           <div ref={root} className="perf__body" data-state="ok">
             <div className="row">
               <Eyebrow>{perf.kicker}</Eyebrow>
-              <Badge>{site.badge}</Badge>
+              <Badge>{site.badgeBefore}</Badge>
             </div>
             <Headline head={perf.title} id="perf-title" className="display display--sec" />
             <p className="lede">{perf.body}</p>
