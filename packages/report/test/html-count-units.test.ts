@@ -27,6 +27,15 @@ describe('a slow time reads the same on the Overview and on the Performance tab 
   });
 });
 
+describe('the comparison with the previous run counts what the header counts (R4)', () => {
+  it('says checks (a page at a screen size), as the run line does, not pages', () => {
+    const extras = { previous: { ref: '20261203-100000-abcd', startedAt: '2026-12-03T10:00:00.000Z', how: 'group' as const, compared: 117, worseTotal: 0, worse: [], newPages: 1, gonePages: 0 } };
+    const text = textOf(tab(renderHtml(report([]), extras), 'performance'));
+    expect(text).toContain('Of 117 checks in both runs, no check got slower or heavier than the limits. 1 check is not in the earlier run.');
+    expect(text).not.toMatch(/pages? in both runs/);
+  });
+});
+
 describe('every count on the page says its unit', () => {
   it('the Findings intro counts the findings and says how many fixes they group into', () => {
     const text = textOf(tab(renderHtml(report(twenty())), 'findings'));

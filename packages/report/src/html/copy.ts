@@ -300,10 +300,10 @@ export const COPY = {
     previousSummary: ({ compared, worse, newPages, gonePages }: { compared: number; worse: number; newPages: number; gonePages: number }) => {
       const lead =
         compared === 0
-          ? 'No page is in both runs, so none could be compared.'
-          : `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
+          ? 'No check is in both runs, so none could be compared.'
+          : `Of ${plural(compared, 'check')} in both runs, ${worse === 0 ? 'no check' : worse} got slower or heavier than the limits.`;
       // "not in" and not "new" or "gone": a run that did not visit every page (`run --changed`) has the others of the earlier run left over
-      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} not in the earlier run.`;
+      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'check is' : 'checks are'} not in the earlier run.`;
       const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} not in this run.`;
       return `${lead}${added}${removed}`;
     },

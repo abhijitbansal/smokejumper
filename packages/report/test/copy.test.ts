@@ -521,22 +521,22 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   [
     'performance.previousSummary',
     () => COPY.performance.previousSummary({ compared: 42, worse: 3, newPages: 2, gonePages: 1 }),
-    'Of 42 pages in both runs, 3 got slower or heavier than the limits. 2 pages are not in the earlier run. 1 is not in this run.',
+    'Of 42 checks in both runs, 3 got slower or heavier than the limits. 2 checks are not in the earlier run. 1 is not in this run.',
   ],
   [
     'performance.previousSummary',
     () => COPY.performance.previousSummary({ compared: 3, worse: 0, newPages: 0, gonePages: 0 }),
-    'Of 3 pages in both runs, no page got slower or heavier than the limits.',
+    'Of 3 checks in both runs, no check got slower or heavier than the limits.',
   ],
   [
     'performance.previousSummary',
     () => COPY.performance.previousSummary({ compared: 1, worse: 1, newPages: 1, gonePages: 2 }),
-    'Of 1 page in both runs, 1 got slower or heavier than the limits. 1 page is not in the earlier run. 2 are not in this run.',
+    'Of 1 check in both runs, 1 got slower or heavier than the limits. 1 check is not in the earlier run. 2 are not in this run.',
   ],
   [
     'performance.previousSummary',
     () => COPY.performance.previousSummary({ compared: 0, worse: 0, newPages: 2, gonePages: 3 }),
-    'No page is in both runs, so none could be compared. 2 pages are not in the earlier run. 3 are not in this run.',
+    'No check is in both runs, so none could be compared. 2 checks are not in the earlier run. 3 are not in this run.',
   ],
   ['performance.previousMore', () => COPY.performance.previousMore(5), 'and 5 more that got slower or heavier than the limits'],
   ['performance.previousLcp', () => COPY.performance.previousLcp('2.1 s', '0.6 s'), 'LCP 2.1 s, up 0.6 s'],
