@@ -325,6 +325,9 @@ code {
   text-decoration: none;
   transform: translateY(-300%);
 }
+.skip:not(:focus-visible) {
+  clip-path: inset(50%);
+}
 .skip:focus-visible {
   transform: none;
 }
