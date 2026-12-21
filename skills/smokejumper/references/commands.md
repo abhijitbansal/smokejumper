@@ -47,6 +47,12 @@ Commands:
   analyze [options] [run]     compute network and performance statistics for a
                               run, compare them with an earlier run, and write a
                               pack for an agent to find anomalies
+  compare [options] [run]     compare a run with an earlier one, print what is
+                              new, fixed and slower, and draw the report again
+                              with that comparison first
+  history [options]           list the runs of the latest run's group (or site)
+                              over time, or one route with LCP, CLS, INP and
+                              transfer per screen size
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
   spec                        show or accept the spec edits that a review
@@ -379,6 +385,46 @@ Options:
   --ingest <file>  attach an agent's answer file to the run's report as an
                    advisory anomalies section (replaces an earlier one), instead
                    of computing statistics
+  -h, --help       display help for command
+```
+
+## compare
+
+No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.
+
+```text
+Usage: smokejumper compare [options] [run]
+
+compare a run with an earlier one, print what is new, fixed and slower, and draw
+the report again with that comparison first
+
+Arguments:
+  run           a run directory, a run id, <name>, <name>/<id>, or "latest"
+                (default)
+
+Options:
+  --with <run>  the run to compare with (default: the one the report would
+                pick); the older of the two is always "then"
+  --json        print the comparison as JSON on stdout
+  -h, --help    display help for command
+```
+
+## history
+
+Lists the runs of the latest run's group over time (`--limit <n>`, at most 200); `--route <route>` shows LCP, CLS, INP and transfer per screen size. It reads files only and never gates.
+
+```text
+Usage: smokejumper history [options]
+
+list the runs of the latest run's group (or site) over time, or one route with
+LCP, CLS, INP and transfer per screen size
+
+Options:
+  --route <route>  show LCP, CLS, INP and the transfer of this route for each
+                   screen size, run by run
+  --limit <n>      list at most this many runs, the latest included (default 20,
+                   at most 200)
+  --json           print the result as JSON on stdout
   -h, --help       display help for command
 ```
 
