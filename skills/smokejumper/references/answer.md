@@ -19,7 +19,7 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
       "suggestion": "Change \"Pricng\" to \"Pricing\"."
     }
   ],
-  "reviewed": [{ "route": "/pricing", "url": "https://example.com/pricing", "viewports": [375, 1440] }],
+  "reviewed": [{ "route": "/pricing", "url": "https://example.com/pricing", "viewports": [375, 1728] }],
   "judgments": [
     {
       "specId": "pricing",
