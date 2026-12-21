@@ -12,6 +12,7 @@ const SKIPPED: Record<NonNullable<CommandResult['reason']>, string> = {
   linked: 'a link; --force replaces the link, not its target',
   'not-a-file': 'not a file; not written',
   'folder-linked': 'a folder above is a link; nothing read or written',
+  'foreign-marker': 'not a smokejumper marker, so the commands are written without hashes; --force to replace',
 };
 
 /** `folder` is as shown to the user: relative to the project root, absolute under the home directory. */

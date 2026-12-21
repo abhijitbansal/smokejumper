@@ -1,5 +1,6 @@
 import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readPlainFile } from '../plain-file';
 import { removeFile, writeBytes } from './install';
 import { linkAbove } from './linked';
 import { normalizeLineEndings, sha256Hex } from './tree';
@@ -17,12 +18,15 @@ const SOURCE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 /** A name the marker may hold: the only files that install ever removes. Never a path. */
 const OURS = /^smokejumper-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** The largest marker that is read: it names a few files and a hash each. */
+const MARKER_MAX_BYTES = 64 * 1024;
 
 /** Installed file name (`smokejumper-qa.md`) to the bundled bytes. */
 export type CommandBundle = ReadonlyMap<string, Buffer>;
 export type CommandOutcome = 'installed' | 'updated' | 'unchanged' | 'skipped' | 'removed' | 'kept';
 /** `edited`: the file changed since install wrote it. `not-ours`: it differs and no hash says we wrote it. */
-export type CommandSkip = 'edited' | 'not-ours' | 'linked' | 'not-a-file' | 'folder-linked';
+/** `foreign-marker`: `.smokejumper.json` is not a marker of ours (a link, a file of the user's), so it was left. */
+export type CommandSkip = 'edited' | 'not-ours' | 'linked' | 'not-a-file' | 'folder-linked' | 'foreign-marker';
 export interface CommandResult {
   file: string;
   outcome: CommandOutcome;
@@ -70,21 +74,33 @@ export async function bundledCommands(sourceDir: string): Promise<Map<string, Bu
   return found;
 }
 
-/** The hash of each file the marker says install wrote. A name that is not `smokejumper-<name>.md` or a hash that is not sha256 is dropped. */
-async function readHashes(dir: string): Promise<Map<string, string>> {
+/**
+ * The marker of the folder: `none` when there is no file, `foreign` when `.smokejumper.json` is there and is not a marker of
+ * ours (a link, not a regular file, over the size limit, not JSON, or JSON with no `commands` object), else `ours` with the
+ * hash of each file it says install wrote. A name that is not `smokejumper-<name>.md` or a hash that is not sha256 is dropped.
+ */
+interface Marker {
+  kind: 'none' | 'foreign' | 'ours';
+  hashes: Map<string, string>;
+}
+
+async function readMarker(dir: string): Promise<Marker> {
   const hashes = new Map<string, string>();
+  const file = await readPlainFile(join(dir, COMMANDS_MARKER_FILE), MARKER_MAX_BYTES);
+  if (file.kind === 'missing') return { kind: 'none', hashes };
+  if (file.kind === 'refused') return { kind: 'foreign', hashes };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(join(dir, COMMANDS_MARKER_FILE), 'utf8'));
+    parsed = JSON.parse(file.text);
   } catch {
-    return hashes; // missing, unreadable or not JSON: no marker
+    return { kind: 'foreign', hashes };
   }
   const commands = (parsed as { commands?: unknown } | null)?.commands;
-  if (typeof commands !== 'object' || commands === null) return hashes;
-  for (const [file, hash] of Object.entries(commands)) {
-    if (OURS.test(file) && typeof hash === 'string' && SHA256.test(hash)) hashes.set(file, hash);
+  if (typeof commands !== 'object' || commands === null || Array.isArray(commands)) return { kind: 'foreign', hashes };
+  for (const [name, hash] of Object.entries(commands)) {
+    if (OURS.test(name) && typeof hash === 'string' && SHA256.test(hash)) hashes.set(name, hash);
   }
-  return hashes;
+  return { kind: 'ours', hashes };
 }
 
 /** What is at a path. A `link` carries the hash of the file it shows, or null when it shows no regular file. */
@@ -158,7 +174,8 @@ export async function installCommands(bundle: CommandBundle, options: CommandIns
   const through = linkAbove(options.linked, COMMANDS_FOLDER);
   if (through !== null) return [...bundle.keys()].sort().map((file): CommandResult => ({ file, outcome: 'skipped', reason: 'folder-linked', through }));
   const dir = join(options.root, COMMANDS_FOLDER);
-  const recorded = await readHashes(dir);
+  const found = await readMarker(dir);
+  const recorded = found.hashes;
   const next = new Map(recorded);
   const results: CommandResult[] = [];
   for (const [file, bytes] of bundle) {
@@ -173,8 +190,12 @@ export async function installCommands(bundle: CommandBundle, options: CommandIns
     next.delete(file);
     if (gone !== null) results.push(gone);
   }
-  if (!options.dryRun && !sameHashes(recorded, next)) await writeMarker(dir, next, options.version);
-  return results.sort(byFile);
+  results.sort(byFile);
+  if (sameHashes(recorded, next)) return results;
+  // A `.smokejumper.json` that is not ours is the user's: left, and said so, unless `force`.
+  if (found.kind === 'foreign' && !options.force) return [...results, { file: COMMANDS_MARKER_FILE, outcome: 'skipped', reason: 'foreign-marker' }];
+  if (!options.dryRun) await writeMarker(dir, next, options.version);
+  return results;
 }
 
 /** Where each bundled command stands, then the files the marker names that the bundle dropped and that still exist (`obsolete`). A link to a file is read through; a linked folder of the project is not read. */
@@ -183,7 +204,7 @@ export async function commandStatus(bundle: CommandBundle, options: { root: stri
   const through = linkAbove(options.linked, COMMANDS_FOLDER);
   if (through !== null) return [...bundle.keys()].sort().map((file): CommandStatus => ({ file, state: 'linked', through }));
   const dir = join(options.root, COMMANDS_FOLDER);
-  const recorded = await readHashes(dir);
+  const recorded = (await readMarker(dir)).hashes;
   const rows: CommandStatus[] = [];
   for (const [file, bytes] of bundle) {
     const seen = await observe(join(dir, file));
