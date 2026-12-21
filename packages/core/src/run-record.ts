@@ -26,7 +26,7 @@ const cut = (text: string): string => capText(text, MAX_RUN_TEXT_CHARS);
 export function boundedConfig(config: RunConfig): RunConfig {
   return {
     file: config.file === null ? null : cut(config.file),
-    settings: config.settings.slice(0, MAX_CONFIG_SETTINGS).map((s) => ({ key: cut(s.key), value: cut(s.value), state: s.state })),
+    settings: config.settings.slice(0, MAX_CONFIG_SETTINGS).map((s) => ({ key: cut(s.key), value: cut(s.value), state: s.state, ...(s.default === undefined ? {} : { default: cut(s.default) }) })),
     flags: config.flags.slice(0, MAX_CONFIG_FLAGS).map((f) => ({ name: cut(f.name), value: cut(f.value) })),
     env: config.env.slice(0, MAX_CONFIG_ENV).map(cut),
   };

@@ -123,7 +123,10 @@ function settingsOf(config: ResolvedConfig, scope: RunScope, ctx: Ctx): Setting[
     const raw = valueAt(config, row.path) ?? row.default;
     if (raw === undefined || (row.noDefault === true && isEmptyRecord(raw))) continue;
     const mode: Mode = scope === 'elsewhere' && row.elsewhere === 'count' ? 'count' : row.report;
-    out.push({ key: row.path, value: settingText(row, raw, mode, ctx), state: stateOf(row, raw, ctx) });
+    const state = stateOf(row, raw, ctx);
+    // the default is stored with a changed setting, so a page drawn later shows the default of the tool that made the run
+    const beside = state === 'changed' ? { default: settingText(row, row.default, mode, ctx) } : {};
+    out.push({ key: row.path, value: settingText(row, raw, mode, ctx), state, ...beside });
   }
   return out;
 }

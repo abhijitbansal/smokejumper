@@ -26,7 +26,7 @@ const runGit = z.object({
 
 const runConfig = z.object({
   file: z.string().nullable(),
-  settings: z.array(z.object({ key: z.string(), value: z.string(), state: z.enum(['default', 'changed', 'set']) })).max(MAX_CONFIG_SETTINGS),
+  settings: z.array(z.object({ key: z.string(), value: z.string(), state: z.enum(['default', 'changed', 'set']), default: z.string().optional() })).max(MAX_CONFIG_SETTINGS),
   flags: z.array(z.object({ name: z.string(), value: z.string() })).max(MAX_CONFIG_FLAGS),
   env: z.array(z.string()).max(MAX_CONFIG_ENV),
 });
