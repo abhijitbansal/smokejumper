@@ -64,8 +64,8 @@ function specWords(c: CoverageChange): string {
   const n = c.count;
   const start = `${plural(n, 'spec')} ${was(n)}`;
   if (c.effect === 'narrowed') return `${start} not chosen for this run`;
-  if (!isGone(c)) return `${start} added`;
   if (c.cause === 'spec-gone') return `${start} deleted`;
+  if (!isGone(c)) return `${start} added`;
   if (c.cause === 'not-chosen') return `${start} not chosen`;
   return `${start} left out${c.cause === 'exclude' ? ' by exclude' : ''}`;
 }

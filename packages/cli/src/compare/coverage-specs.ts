@@ -21,14 +21,18 @@ function pairsOf(then: RunAsked, now: RunAsked): Pair[] {
     .filter(([a, b]) => (a !== undefined || then.more === 0) && (b !== undefined || now.more === 0));
 }
 
-/** How a whole spec came or went; null when it ran in both runs or in neither. */
-function wholeOf([a, b]: Pair): Pick<CoverageChange, 'effect' | 'cause'> | null {
+/**
+ * How a whole spec came or went; null when it ran in both runs or in neither. Two crawls run no flow and find a route by its links,
+ * so a deleted spec that set no budget took nothing from them (`crawled`, D423).
+ */
+function wholeOf([a, b]: Pair, crawled: boolean): Pick<CoverageChange, 'effect' | 'cause'> | null {
   const [was, is] = [a?.run === 'yes', b?.run === 'yes'];
   if (was === is) return null;
   if (is) return { effect: 'more' };
   if (b?.run === 'not-chosen') return { effect: 'narrowed', cause: 'not-chosen' };
+  if (b !== undefined) return { effect: 'less', cause: 'exclude' };
   // a spec that the whole list of the later run does not hold was deleted
-  return { effect: 'less', cause: b === undefined ? 'spec-gone' : 'exclude' };
+  return { effect: crawled && a?.budgets === undefined ? 'neutral' : 'less', cause: 'spec-gone' };
 }
 
 /** A spec of one id that names another route now (D423). */
@@ -40,10 +44,10 @@ const movedChanges = (pairs: readonly Pair[]): CoverageChange[] =>
   }));
 
 /** The specs that came or went, one change for those of one effect and cause. */
-function wholeChanges(pairs: readonly Pair[]): CoverageChange[] {
+function wholeChanges(pairs: readonly Pair[], crawled: boolean): CoverageChange[] {
   const groups = new Map<string, { how: Pick<CoverageChange, 'effect' | 'cause'>; ids: string[] }>();
   for (const pair of pairs) {
-    const how = wholeOf(pair);
+    const how = wholeOf(pair, crawled);
     if (how === null) continue;
     const key = `${how.effect} ${how.cause ?? ''}`;
     const group = groups.get(key) ?? { how, ids: [] };
@@ -90,7 +94,7 @@ export function specChanges(then: RunRec, now: RunRec, moved: ReadonlySet<string
   const specRenames = renamed.map(([a, b]): CoverageChange => ({ ...renameOf(a.id, b.id), kind: 'spec', subject: b.id }));
   const changed = pairs.filter(differs).flatMap((pair) => diffOf(pair) ?? []);
   return {
-    changes: [...wholeChanges(stayed), ...movedChanges(pairs), ...specRenames, ...flowRenames([...ran, ...renamed]), ...inside],
+    changes: [...wholeChanges(stayed, then.crawl && now.crawl), ...movedChanges(pairs),...specRenames, ...flowRenames([...ran, ...renamed]), ...inside],
     specs: changed.slice(0, COVERAGE_SPECS_MAX),
     specsTotal: changed.length,
   };
