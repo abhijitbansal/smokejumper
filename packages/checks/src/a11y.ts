@@ -17,24 +17,70 @@ interface RuleResult {
   nodes: Array<{ selector: string; html: string; suppressedIdx: number }>;
 }
 
-async function runAxe(
-  arg: { tags: string[]; ignore: Array<{ rule: string; selector: string | null }> },
-): Promise<RuleResult[]> {
+// The functions down to `runAxe` run in the page (evalInPage sends them as source, D71): each refers to nothing but the
+// page's globals and the others, so it takes what it reads as a parameter.
+
+interface AxeNode {
+  target: Array<string | string[]>;
+  html: string;
+}
+interface AxeViolation {
+  id: string;
+  impact: string | null;
+  help: string;
+  helpUrl: string;
+  nodes: AxeNode[];
+}
+type IgnoreRule = { rule: string; selector: string | null };
+
+/** The element a plain selector of axe names, or null (a frame or shadow path is not a selector of this document). */
+function elementOf(first: string | string[] | undefined): Element | null {
+  if (typeof first !== 'string') return null;
+  try {
+    return document.querySelector(first);
+  } catch {
+    return null;
+  }
+}
+
+/** The index of the ignore rule that covers this violation on this element, or -1. */
+function ignoredBy(ignore: IgnoreRule[], ruleId: string, el: Element | null): number {
+  return ignore.findIndex((rule) => {
+    if (rule.rule !== ruleId) return false;
+    if (rule.selector === null) return true;
+    if (!el) return false;
+    try {
+      return el.closest(rule.selector) !== null;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * axe shortens each attribute value of a large element, and a shortened secret has no shape left to know it by: the
+ * element's own opening tag holds the values whole, so Node can mask them before it cuts. Only where the selector
+ * is the element's own: a frame or a shadow root gives a path, and `el` is then not the element
+ */
+function wholeHtml(n: AxeNode, el: Element | null): string {
+  if (!el || n.target.length !== 1 || el.outerHTML === n.html) return n.html;
+  const tag = document.implementation.createHTMLDocument('').importNode(el, false).outerHTML;
+  const closing = `</${el.localName}>`;
+  return tag.endsWith(closing) ? tag.slice(0, -closing.length) : tag;
+}
+
+function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResult['nodes'][number] {
+  const first = n.target[0];
+  const selector = typeof first === 'string' ? first : (first ?? []).join(' ');
+  const el = elementOf(first);
+  const suppressedIdx = ignoredBy(ignore, v.id, el);
+  // bounded for the way back only: what the finding shows is masked first and cut in Node
+  return { selector, html: wholeHtml(n, el).slice(0, 100_001), suppressedIdx };
+}
+
+async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<RuleResult[]> {
   const w = window as unknown as {
-    axe: {
-      run(
-        context: Document,
-        options: unknown,
-      ): Promise<{
-        violations: Array<{
-          id: string;
-          impact: string | null;
-          help: string;
-          helpUrl: string;
-          nodes: Array<{ target: Array<string | string[]>; html: string }>;
-        }>;
-      }>;
-    };
+    axe: { run(context: Document, options: unknown): Promise<{ violations: AxeViolation[] }> };
   };
   const res = await w.axe.run(document, { runOnly: { type: 'tag', values: arg.tags }, resultTypes: ['violations'] });
   return res.violations.map((v) => ({
@@ -42,41 +88,12 @@ async function runAxe(
     impact: v.impact,
     help: v.help,
     helpUrl: v.helpUrl,
-    nodes: v.nodes.map((n) => {
-      const first = n.target[0];
-      const selector = typeof first === 'string' ? first : (first ?? []).join(' ');
-      let el: Element | null = null;
-      if (typeof first === 'string') {
-        try {
-          el = document.querySelector(first);
-        } catch {
-          el = null;
-        }
-      }
-      const suppressedIdx = arg.ignore.findIndex((rule) => {
-        if (rule.rule !== v.id) return false;
-        if (rule.selector === null) return true;
-        if (!el) return false;
-        try {
-          return el.closest(rule.selector) !== null;
-        } catch {
-          return false;
-        }
-      });
-      // axe shortens each attribute value of a large element, and a shortened secret has no shape left to know it by: the
-      // element's own opening tag holds the values whole, so Node can mask them before it cuts. Only where the selector
-      // is the element's own: a frame or a shadow root gives a path, and `el` is then not the element
-      let html = n.html;
-      if (el && n.target.length === 1 && el.outerHTML !== n.html) {
-        const tag = document.implementation.createHTMLDocument('').importNode(el, false).outerHTML;
-        const closing = `</${el.localName}>`;
-        html = tag.endsWith(closing) ? tag.slice(0, -closing.length) : tag;
-      }
-      // bounded for the way back only: what the finding shows is masked first and cut in Node
-      return { selector, html: html.slice(0, 100_001), suppressedIdx };
-    }),
+    nodes: v.nodes.map((n) => nodeResult(v, n, arg.ignore)),
   }));
 }
+
+/** What `runAxe` calls, in the page, by name. */
+const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, nodeResult];
 
 const SEVERITY: Record<string, { severity: Severity; gating: boolean }> = {
   critical: { severity: 'critical', gating: true },
@@ -109,7 +126,7 @@ class A11ySession implements CheckSession {
     });
     try {
       this.results = await Promise.race([
-        evalInPage(page, runAxe, { tags: AXE_TAGS, ignore: this.rules }),
+        evalInPage(page, runAxe, { tags: AXE_TAGS, ignore: this.rules }, AXE_HELPERS),
         timeout,
       ]);
     } finally {
