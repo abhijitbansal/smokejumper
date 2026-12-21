@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, ReportSchema, type Report } from '@smokejumper/core';
+import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
 import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type ComparedRun } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import type { Io } from '../io';
@@ -131,9 +131,10 @@ async function readReportFile(file: string, fail: Fail): Promise<Report | number
  * The comparison the page of this report opens on, redacted, for the summary to say what the run checked less (D419). Only for the
  * `report.json` of a run in the runs folder of the project, whose earlier runs lie beside it; undefined for any other file and for
  * whatever cannot be read, so that the comment is posted either way and nothing is printed about it.
+ * Finding the runs folder loads the config, which runs it, so a file whose folder is not named like a run is left before that.
  */
 async function comparisonOf(report: Report, file: string, options: CommentOptions, io: Io): Promise<ComparedRun | undefined> {
-  if (basename(file) !== 'report.json') return undefined;
+  if (basename(file) !== 'report.json' || !RUN_ID_PATTERN.test(basename(dirname(file)))) return undefined;
   try {
     const found = await resolveRunArg(io, options, dirname(file), 'report.json');
     if (!found.ok || found.id === null) return undefined;

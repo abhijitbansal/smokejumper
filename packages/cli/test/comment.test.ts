@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -686,6 +687,21 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     expect(p.asked).toEqual([]);
     expect(r.body).toContain('## smokejumper: FAIL');
     expect(r.body).not.toContain('than the run before');
+  });
+
+  // loading a config runs it: a report.json that was downloaded or copied, with no draft, must not make `comment` run the repository's code
+  it.each<[string, string, boolean]>([
+    ['a report.json in a folder that is not named like a run', 'copy/report.json', false],
+    ['the report.json of a run', '', true],
+  ])('runs the config of the project only for a run folder: %s', async (_name, where, loads) => {
+    const p = await project();
+    const marker = join(p.cwd, 'config-loaded');
+    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, '');\nexport default { baseURL: 'http://localhost:3100' };\n`);
+    await mkdir(join(p.cwd, 'copy'), { recursive: true });
+    await copyFile(join(p.run, 'report.json'), join(p.cwd, 'copy', 'report.json'));
+    const r = await posted(p.cwd, where === '' ? join(p.run, 'report.json') : join(p.cwd, where), p.env, p.redraw);
+    expect(r.code).toBe(0);
+    expect(existsSync(marker)).toBe(loads);
   });
 
   it('posts the comment as before when the comparison cannot be built', async () => {
