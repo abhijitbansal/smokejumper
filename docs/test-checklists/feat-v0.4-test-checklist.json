@@ -17,7 +17,7 @@
       "title": "Try 0.4.0 on a real app before merging",
       "label": "Manual checks",
       "key": "smokejumper-feat-v0-4",
-      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The report has a Run setup fold (config, flags, git state) and a Compare tab, and `compare` and `history` work with any earlier run. Six slash commands for the skill. The follow-ups of 0.3.0, the split of long functions, the docs and the site.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder.\n\n**Already covered by automation:** typecheck and build, 11,799 unit tests and 1,269 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and three review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.",
+      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The report has a Run setup fold (config, flags, git state) and a Compare tab, and `compare` and `history` work with any earlier run. Six slash commands for the skill. The follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters.\n\n**Already covered by automation:** typecheck and build, 11,912 unit tests and 1,271 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and four review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.",
       "onFail": "Send back the item text, what you saw instead, the command you ran, and the path of report.html or a screenshot. For a CLI problem, add the output of `smokejumper logs show` for that run.",
       "groups": [
         {
@@ -44,6 +44,16 @@
               "expect": "It prints a version. It is 0.4.0. Not run by the agent in a real app: unverified.",
               "tags": [
                 "setup"
+              ]
+            },
+            {
+              "text": "Install it in a strict pnpm project",
+              "steps": [
+                "In a project with `strictPeerDependencies: true` in `pnpm-workspace.yaml`, run `pnpm add -D <repo>/packages/cli/smokejumper-0.4.0.tgz` after `npx -y pnpm@12.23.0 pack` in `<repo>/packages/cli`"
+              ],
+              "expect": "No `ERR_PNPM_PEER_DEP_ISSUES`. The agent tried 12 small projects on pnpm 9, 10 and 12, not a real one.",
+              "tags": [
+                "regression"
               ]
             }
           ]
@@ -231,6 +241,20 @@
                 "In Codex, type `$smokejumper crawl http://localhost:<port>`"
               ],
               "expect": "It does the crawl job of the skill. Unverified by the agent."
+            },
+            {
+              "text": "Ask about two runs",
+              "steps": [
+                "In an app with two runs, ask your agent `did my fix work, and did I break anything?`"
+              ],
+              "expect": "It answers from `smokejumper compare`, and calls a problem of a page that was not visited not checked, never fixed."
+            },
+            {
+              "text": "Set it up with no pnpm",
+              "steps": [
+                "In a pnpm project, on a computer with no pnpm, ask your agent to set up smokejumper"
+              ],
+              "expect": "It asks once, offers npm, says what npm writes, and installs nothing before your yes."
             }
           ]
         },
@@ -287,11 +311,11 @@
           "title": "The site",
           "items": [
             {
-              "text": "Look at both pages",
+              "text": "Look at the three pages",
               "steps": [
                 "Run `cd <repo>/site`, then `npm run build` and `npm run preview`",
                 "Read the Compare and history part and the Install part",
-                "Open the Try it page"
+                "Open the Try it page and the How it works page"
               ],
               "expect": "The words are yours to approve. The three new pictures show real output."
             },
@@ -311,6 +335,13 @@
                 "In a throwaway copy of an app, follow Leave the repo clean from the top"
               ],
               "expect": "Nothing you had before smokejumper is gone."
+            },
+            {
+              "text": "Read How it works as an engineer",
+              "steps": [
+                "Open How it works from the menu, and follow one crawl from the prerequisites to the files on disk"
+              ],
+              "expect": "The diagrams and the folder tree match what you know of the tool."
             }
           ]
         },

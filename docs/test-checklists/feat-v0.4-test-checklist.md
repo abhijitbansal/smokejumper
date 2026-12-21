@@ -5,11 +5,11 @@ Manual checks for feat/v0.4 that tests and headless browsers could not cover
 
 ## Try 0.4.0 on a real app before merging
 
-**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The report has a Run setup fold (config, flags, git state) and a Compare tab, and `compare` and `history` work with any earlier run. Six slash commands for the skill. The follow-ups of 0.3.0, the split of long functions, the docs and the site.
+**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The report has a Run setup fold (config, flags, git state) and a Compare tab, and `compare` and `history` work with any earlier run. Six slash commands for the skill. The follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing.
 
-**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder.
+**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters.
 
-**Already covered by automation:** typecheck and build, 11,799 unit tests and 1,269 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and three review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
+**Already covered by automation:** typecheck and build, 11,912 unit tests and 1,271 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and four review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
 
 ### Start here: the branch build
 
@@ -23,6 +23,9 @@ Manual checks for feat/v0.4 that tests and headless browsers could not cover
   1. In the app folder, run `npm i -D <repo>/packages/cli`
   2. Run `npx smokejumper --version`
   - You should see: It prints a version. It is 0.4.0. Not run by the agent in a real app: unverified.
+- [ ] Install it in a strict pnpm project `regression`
+  1. In a project with `strictPeerDependencies: true` in `pnpm-workspace.yaml`, run `pnpm add -D <repo>/packages/cli/smokejumper-0.4.0.tgz` after `npx -y pnpm@12.23.0 pack` in `<repo>/packages/cli`
+  - You should see: No `ERR_PNPM_PEER_DEP_ISSUES`. The agent tried 12 small projects on pnpm 9, 10 and 12, not a real one.
 
 ### From nothing to a comparison
 
@@ -108,6 +111,12 @@ No test can start a real agent session.
 - [ ] In Codex
   1. In Codex, type `$smokejumper crawl http://localhost:<port>`
   - You should see: It does the crawl job of the skill. Unverified by the agent.
+- [ ] Ask about two runs
+  1. In an app with two runs, ask your agent `did my fix work, and did I break anything?`
+  - You should see: It answers from `smokejumper compare`, and calls a problem of a page that was not visited not checked, never fixed.
+- [ ] Set it up with no pnpm
+  1. In a pnpm project, on a computer with no pnpm, ask your agent to set up smokejumper
+  - You should see: It asks once, offers npm, says what npm writes, and installs nothing before your yes.
 
 ### The terminal
 
@@ -129,10 +138,10 @@ No test can start a real agent session.
 
 ### The site
 
-- [ ] Look at both pages
+- [ ] Look at the three pages
   1. Run `cd <repo>/site`, then `npm run build` and `npm run preview`
   2. Read the Compare and history part and the Install part
-  3. Open the Try it page
+  3. Open the Try it page and the How it works page
   - You should see: The words are yours to approve. The three new pictures show real output.
 - [ ] On a phone `device`
   1. Open the preview at phone width or on a phone, and use the Sections menu
@@ -140,6 +149,9 @@ No test can start a real agent session.
 - [ ] The clean-up on the Try it page
   1. In a throwaway copy of an app, follow Leave the repo clean from the top
   - You should see: Nothing you had before smokejumper is gone.
+- [ ] Read How it works as an engineer
+  1. Open How it works from the menu, and follow one crawl from the prerequisites to the files on disk
+  - You should see: The diagrams and the folder tree match what you know of the tool.
 
 ### Before the release
 
