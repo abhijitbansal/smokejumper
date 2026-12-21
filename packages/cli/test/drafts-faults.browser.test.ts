@@ -3,6 +3,8 @@
  * and the other routes are still drafted. The report of the run is written after the drafts, so a throw or a wait with no
  * end here would lose it.
  */
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'playwright';
 import { resolveConfig } from '@smokejumper/spec';
@@ -22,6 +24,7 @@ beforeAll(async () => {
   site = await startServer({
     routes: {
       '/ok': respond.html(page('<p>fine</p>')),
+      '/echo': respond.html(page('<p>Key hunter2-long-value</p><button>Show hunter2-long-value</button>', '<script>document.title = "Key hunter2-long-value"</script>')),
       // a script sends the visitor on once the page has loaded: no probe of a redirect sees it
       '/moves': respond.html(page('<p>moving</p>', '<script>addEventListener("load", () => location.replace("/admin/landing"))</script>')),
       '/admin/landing': respond.html(page('<h1>Admin</h1><p>not for a draft</p>')),
@@ -62,6 +65,21 @@ describe('a new route whose page a script sends on to an excluded path', () => {
     expect(result.drafts.map((d) => d.route)).toEqual(['/moves']);
     expect(Object.values(result.texts).join('')).toContain('route: /moves');
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('a known secret that a new route gives back', () => {
+  it('is in no draft, in no text of the report and in no file of the run folder (D424)', async () => {
+    const runDir = await makeTempDir('sj-drafts-');
+    const config = resolveConfig({ baseURL: site.url }, runDir, null);
+    const scrub = (text: string): string => text.replaceAll('hunter2-long-value', 'REDACTED');
+
+    const result = await draftNewRoutes({ routes: ['/echo'], baseURL: site.url, config, browser, client: null, runDir, runRef: 'run', deadline: Date.now() + 60_000, scrub });
+
+    const written = await readFile(join(runDir, result.drafts[0]!.file), 'utf8');
+    // control: the draft holds the words of the page
+    expect(written).toContain('Key REDACTED');
+    expect([written, ...Object.values(result.texts)].filter((text) => text.includes('hunter2'))).toEqual([]);
   });
 });
 

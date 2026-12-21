@@ -19,9 +19,33 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
   const home = homePattern(homes);
   if (known.length === 0 && home === null) return (text) => text;
   return (text) => {
-    const clean = known.reduce((out, secret) => out.split(secret).join(REDACTED), text);
+    const whole = known.reduce((out, secret) => out.split(secret).join(REDACTED), text);
+    const clean = known.reduce(maskCutSecret, whole);
     return home === null ? clean : clean.replace(home, (match, ...rest: unknown[]) => (standsAlone(clean, rest[0] as number, match) ? '~' : match));
   };
+}
+
+/** What a text that was cut ends in: `...` (a message), `…` (a name, with or without the note of what was cut). */
+const CUT_MARKS = ['...', '…'] as const;
+
+/**
+ * `text` with the first part of `secret` masked where it stands right before a cut mark: a text that was cut inside the value no
+ * longer holds the whole of it (D424). A part of at least `MIN_SECRET_LENGTH` characters is one; the longest before a mark is taken.
+ */
+function maskCutSecret(text: string, secret: string): string {
+  const head = secret.slice(0, MIN_SECRET_LENGTH);
+  let out = '';
+  let done = 0;
+  for (let at = text.indexOf(head); at !== -1; at = text.indexOf(head, Math.max(at + 1, done))) {
+    let part = 0;
+    for (let length = head.length; length < secret.length && text[at + length - 1] === secret[length - 1]; length += 1) {
+      if (CUT_MARKS.some((mark) => text.startsWith(mark, at + length))) part = length;
+    }
+    if (part === 0) continue;
+    out += `${text.slice(done, at)}${REDACTED}`;
+    done = at + part;
+  }
+  return done === 0 ? text : `${out}${text.slice(done)}`;
 }
 
 /** A home directory shorter than 3 characters (`/`, `~`) would empty every path, so it is not one. */

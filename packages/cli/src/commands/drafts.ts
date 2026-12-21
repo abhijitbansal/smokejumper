@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
-import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
+import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, scrubDeep, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import { plainLine } from '../text';
@@ -79,6 +79,8 @@ interface NewRouteDrafts {
   deadline: number;
   /** how long each read of a new route's page may take; by default what a page pass gives its own */
   readMs?: number;
+  /** takes the run's known secrets out of what is read of a page and of the draft made from it (D424) */
+  scrub?: (text: string) => string;
 }
 
 /** The start of the `error` of a page the browser did not open at all. */
@@ -128,15 +130,18 @@ async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], exclude
   });
 }
 
-/** The draft of one page: the model's, or a skeleton without a model. */
+const asWritten = (text: string): string => text;
+
+/** The draft of one page: the model's, or a skeleton without a model. The page's words are masked before the draft cuts them. */
 function draftPageSpec(opts: NewRouteDrafts, { route, page }: VisitedRoute): Promise<DraftSpecResult> {
   const known = 'title' in page;
+  const scrub = opts.scrub ?? asWritten;
   return draftSpec({
     route,
     url: draftUrl(opts.baseURL, route),
-    title: known ? page.title : '',
-    ariaSnapshot: known ? page.ariaSnapshot : '',
-    links: known ? page.links : [],
+    title: known ? scrub(page.title) : '',
+    ariaSnapshot: known ? scrub(page.ariaSnapshot) : '',
+    links: known ? page.links.map(scrub) : [],
     ...(known && page.screenshot ? { screenshot: page.screenshot } : {}),
     client: opts.client,
     model: opts.config.model.planner,
@@ -182,12 +187,14 @@ export async function draftNewRoutes(opts: NewRouteDrafts): Promise<{ drafts: Re
     taken.add(name);
     try {
       // the flows the model drafted are not in the file a user copies: every flow change is a proposal (D372)
-      const text = runDraftText(opts.baseURL, route, { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } }, day, { model: opts.config.model.planner });
+      // a model may read a secret off the screenshot: what it wrote is masked too (D424)
+      const scrub = opts.scrub ?? asWritten;
+      const text = scrub(runDraftText(opts.baseURL, route, { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } }, day, { model: opts.config.model.planner }));
       await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
       await writeFile(join(opts.runDir, 'drafts', name), text);
       drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
       texts[`drafts/${name}`] = text;
-      withFlows.push({ name, text, flows: draft.frontmatter.flows });
+      withFlows.push({ name, text, flows: scrubDeep(draft.frontmatter.flows, scrub) });
     } catch (e) {
       warnings.push(`no draft for ${route}: it could not be written (${plainLine((e as NodeJS.ErrnoException).code ?? 'error')})`);
     }

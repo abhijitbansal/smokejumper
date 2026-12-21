@@ -293,7 +293,8 @@ export function clientFromConfig(
   const client = createModelClient({
     provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
     budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
-    logger: createLlmLogger(llmLog()),
+    // the log holds the page text that went to the model: the known secrets are taken out of the file, not out of the call
+    logger: createLlmLogger(llmLog(), savedTextScrubberOf(config, io.env)),
     baseURL: config.model.baseURL,
     pricing: config.model.pricing,
   });
@@ -582,6 +583,7 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   const draftClient = passes.ai ? passes.ai.client : made.client;
   const result = await draftInOwnBrowser(() => launchBrowser(io), {
     routes: args.changed.impact.newRoutes, baseURL: args.baseURL, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+    scrub: savedTextScrubberOf(config, io.env),
     // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
     deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
     // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
@@ -632,7 +634,8 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig },
     (text) => setup.log.warn(text),
   );
-  const built = buildReport(
+  const secrets = savedTextScrubberOf(config, io.env);
+  const report = buildReport(
     outcome,
     {
       ...(asked === undefined ? {} : { asked }),
@@ -661,9 +664,13 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
     },
-    { baseline: setup.baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
+    {
+      baseline: setup.baseline,
+      specs: args.specs,
+      ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}),
+      mask: (built) => scrubFound(built, secrets),
+    },
   );
-  const report = scrubFound(built, savedTextScrubberOf(config, io.env));
   // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
   return { ...report, run: { ...report.run, signedIn: ranSignedIn(report, args.specs) } };
 }
@@ -680,6 +687,18 @@ export interface RunReportResult {
   metLeftOut: readonly string[];
   /** the paths of `metLeftOut` that a redirect or a script took to a left-out page */
   metByRedirect: readonly string[];
+}
+
+/**
+ * The error that stopped a run, with the known secrets out of what is printed of it (D424): its message, and its stack for
+ * `--verbose`. The object stays the same, so `guarded` still knows its kind.
+ */
+function withoutSecrets(reason: unknown, scrub: (text: string) => string): unknown {
+  if (!(reason instanceof Error)) return reason;
+  const { stack } = reason;
+  reason.message = scrub(reason.message);
+  if (stack !== undefined) reason.stack = scrub(stack);
+  return reason;
 }
 
 /**
@@ -706,7 +725,10 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
   const extras = await buildReportExtras(runDir, scanned, { specs: args.specs, perf: config.perf, place, reads });
   // the caller reports the original error and exits 2
-  if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.user);
+  if (passes.crash) {
+    const reason = withoutSecrets(passes.crash.reason, savedTextScrubberOf(config, io.env));
+    return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, reason, extras, setup.user);
+  }
   const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
   if (warning !== undefined) setup.log.warn(warning);
   const metLeftOut = passes.outcome.excludedPaths ?? [];

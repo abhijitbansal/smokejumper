@@ -58,7 +58,7 @@ beforeEach(() => {
   vi.mocked(executeRun).mockReset();
 });
 
-async function setup(opts: ExecuteArgs['opts'] = {}, layout: 'rich' | 'plain' = 'plain') {
+async function setup(opts: ExecuteArgs['opts'] = {}, layout: 'rich' | 'plain' = 'plain', more: Record<string, unknown> = {}) {
   const project = await makeTempDir('sj-scan-wiring-');
   const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-scan-wiring-log-'), 'logs'), NO_COLOR: '1' });
   if (layout === 'rich') {
@@ -66,7 +66,7 @@ async function setup(opts: ExecuteArgs['opts'] = {}, layout: 'rich' | 'plain' = 
     fake.io.stderrColumns = () => 100;
     fake.io.stderrRows = () => 40;
   }
-  const config = resolveConfig({ baseURL, runIdHost: false }, project, null);
+  const config = resolveConfig({ baseURL, runIdHost: false, ...more }, project, null);
   const args = (io: typeof fake.io): ExecuteArgs => ({
     io, opts, config, mode: 'crawl', baseURL, reachableURL: baseURL, specs: [], targets: [],
     crawl: { startURL: baseURL, maxPages: 5, excludes: [], viewports: [375] },
@@ -170,6 +170,18 @@ describe('a finished run scans its own request logs', () => {
     expect(code).toBe(2);
     expect(fake.stderr()).toContain('the browser went away');
     expect((await report()).analysisStats).toMatchObject({ passes: 5, flags: 1 });
+  });
+
+  it('keeps a known secret of the crash text off the terminal and out of the partial report (D424)', async () => {
+    runnerThat(FIVE, new Error('lost at /data/hunter2-long-value/list'));
+    const run = await setup({ verbose: true }, 'plain', { http: { headers: { 'x-api-key': 'hunter2-long-value' } } });
+
+    const code = await withSession(run.fake.io, {}, 'crawl', (session) => executeAndReport({ ...run.args(session.io), session }), { ticker: { start: () => () => undefined } });
+
+    expect(code).toBe(2);
+    expect(run.fake.stderr()).toContain('lost at /data/REDACTED/list');
+    expect(run.fake.stderr()).not.toContain('hunter2');
+    expect((await run.report()).warnings).toContain('run stopped early: lost at /data/REDACTED/list');
   });
 
   it('baseline scans too, and says the line', async () => {
