@@ -62,8 +62,86 @@ const OWN_TAB = 'tab-of-the-read';
 const SESSION = 'session-of-the-read';
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
 
+/** What the fake keeps while a read goes on: the log, the options and where the tab is. */
+interface FakeState {
+  options: FakeChromeOptions;
+  log: FakeLog;
+  /** the origin the tab of the read is at */
+  at: string;
+  navigations: number;
+  failIf: (stage: FakeStage) => void;
+}
+
+/** The answers of the calls that set a tab up and have nothing to report. */
+function setupAnswers(failIf: (stage: FakeStage) => void): Record<string, () => CdpMessage> {
+  return {
+    'Network.enable': () => ({}),
+    'Network.setBypassServiceWorker': () => ({}),
+    'Fetch.enable': () => {
+      failIf('intercept');
+      return {};
+    },
+    'Fetch.fulfillRequest': () => {
+      failIf('fulfill');
+      return {};
+    },
+    'Page.enable': () => ({}),
+    'Page.setLifecycleEventsEnabled': () => ({}),
+  };
+}
+
+function answersOf(state: FakeState): Record<string, (params: CdpMessage) => CdpMessage | Promise<CdpMessage>> {
+  const { cookies = [], storage = {}, movedTo = {}, hangAt, loadsFrom } = state.options;
+  const { log, failIf } = state;
+  const open = (): CdpMessage => {
+    log.pagesOpened += 1;
+    return { targetId: OWN_TAB };
+  };
+
+  return {
+    'Target.createTarget': () => {
+      failIf('createTarget');
+      if (hangAt !== 'createTarget') return open();
+      return new Promise((resolve) => (log.openHeldTab = () => resolve(open())));
+    },
+    'Target.attachToTarget': () => {
+      failIf('attach');
+      return { sessionId: SESSION };
+    },
+    ...setupAnswers(failIf),
+    // every tab of the profile, so that code which closes "all the pages" would close the person's too
+    'Target.getTargets': () => ({ targetInfos: [{ targetId: USER_TAB, type: 'page' }] }),
+    'Page.navigate': async ({ url }) => {
+      failIf('navigate');
+      if (hangAt === 'navigate') await never();
+      log.visited.push(String(url));
+      state.at = new URL(String(url)).origin;
+      state.navigations += 1;
+      const loaderId = `load-${state.navigations}`;
+      queueMicrotask(() => log.emit('Page.lifecycleEvent', { name: 'load', loaderId }, loadsFrom));
+      return { loaderId };
+    },
+    'Runtime.evaluate': () => {
+      failIf('evaluate');
+      return { result: { value: { origin: movedTo[state.at] ?? state.at, entries: storage[state.at] ?? [] } } };
+    },
+    'Storage.getCookies': () => {
+      failIf('cookies');
+      return { cookies };
+    },
+    'Target.closeTarget': ({ targetId }) => {
+      failIf('closeTarget');
+      // over CDP nothing sent after the disconnect reaches Chrome: such a close does not happen
+      if (log.browserClosed > 0) throw new Error('the connection is closed');
+      if (targetId === USER_TAB) log.userTabClosed += 1;
+      else log.pagesClosed += 1;
+      return { success: true };
+    },
+  };
+}
+
 export function fakeChrome(options: FakeChromeOptions = {}): { connect: CdpConnect; log: FakeLog } {
-  const { cookies = [], storage = {}, movedTo = {}, failAt, failWith = 'the fake failed', hangAt, loadsFrom } = options;
+  const { failAt, failWith = 'the fake failed', hangAt } = options;
   const listeners = new Map<string, Array<(params: CdpMessage, sessionId?: string) => void>>();
   const log: FakeLog = {
     addresses: [],
@@ -81,65 +159,7 @@ export function fakeChrome(options: FakeChromeOptions = {}): { connect: CdpConne
   const failIf = (stage: FakeStage): void => {
     if (failAt === stage) throw new Error(failWith);
   };
-  let at = '';
-  let navigations = 0;
-
-  const open = (): CdpMessage => {
-    log.pagesOpened += 1;
-    return { targetId: OWN_TAB };
-  };
-
-  const answer: Record<string, (params: CdpMessage) => CdpMessage | Promise<CdpMessage>> = {
-    'Target.createTarget': () => {
-      failIf('createTarget');
-      if (hangAt !== 'createTarget') return open();
-      return new Promise((resolve) => (log.openHeldTab = () => resolve(open())));
-    },
-    'Target.attachToTarget': () => {
-      failIf('attach');
-      return { sessionId: SESSION };
-    },
-    'Network.enable': () => ({}),
-    'Network.setBypassServiceWorker': () => ({}),
-    'Fetch.enable': () => {
-      failIf('intercept');
-      return {};
-    },
-    'Fetch.fulfillRequest': () => {
-      failIf('fulfill');
-      return {};
-    },
-    // every tab of the profile, so that code which closes "all the pages" would close the person's too
-    'Target.getTargets': () => ({ targetInfos: [{ targetId: USER_TAB, type: 'page' }] }),
-    'Page.enable': () => ({}),
-    'Page.setLifecycleEventsEnabled': () => ({}),
-    'Page.navigate': async ({ url }) => {
-      failIf('navigate');
-      if (hangAt === 'navigate') await never();
-      log.visited.push(String(url));
-      at = new URL(String(url)).origin;
-      navigations += 1;
-      const loaderId = `load-${navigations}`;
-      queueMicrotask(() => log.emit('Page.lifecycleEvent', { name: 'load', loaderId }, loadsFrom));
-      return { loaderId };
-    },
-    'Runtime.evaluate': () => {
-      failIf('evaluate');
-      return { result: { value: { origin: movedTo[at] ?? at, entries: storage[at] ?? [] } } };
-    },
-    'Storage.getCookies': () => {
-      failIf('cookies');
-      return { cookies };
-    },
-    'Target.closeTarget': ({ targetId }) => {
-      failIf('closeTarget');
-      // over CDP nothing sent after the disconnect reaches Chrome: such a close does not happen
-      if (log.browserClosed > 0) throw new Error('the connection is closed');
-      if (targetId === USER_TAB) log.userTabClosed += 1;
-      else log.pagesClosed += 1;
-      return { success: true };
-    },
-  };
+  const answer = answersOf({ options, log, at: '', navigations: 0, failIf });
 
   const connection: CdpConnection = {
     send: async (method, params = {}, sessionId) => {
