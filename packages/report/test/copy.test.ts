@@ -252,6 +252,36 @@ const STRINGS: Record<string, string> = {
 
   // the Run setup fold under the masthead (v0.4)
   'setup.partNoConfig': 'no config file',
+  'setup.heading.git': 'Git status',
+  'setup.heading.config': 'Config',
+  'setup.heading.flags': 'Flags',
+  'setup.heading.env': 'Environment variables',
+  'setup.gitNone': 'This report holds no git facts.',
+  'setup.detached': 'none (detached HEAD)',
+  'setup.clean': 'No uncommitted changes.',
+  'setup.filesNotRecorded': 'This report says how many files were not committed, and not which.',
+  'setup.fileState.modified': 'modified',
+  'setup.fileState.typeChanged': 'type changed',
+  'setup.fileState.added': 'added',
+  'setup.fileState.deleted': 'deleted',
+  'setup.fileState.renamed': 'renamed',
+  'setup.fileState.copied': 'copied',
+  'setup.fileState.untracked': 'untracked',
+  'setup.fileState.ignored': 'ignored',
+  'setup.fileState.conflict': 'conflict',
+  'setup.fileState.unknown': 'unknown status',
+  'setup.noRecord': 'This report holds no record of the config, the flags or the environment variables.',
+  'setup.configFile': 'Config file',
+  'setup.noConfigFile': 'none: every setting is its default',
+  'setup.nothingDiffers': 'No setting differs from the default.',
+  'setup.stateKey': 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
+  'setup.state.default': 'default',
+  'setup.state.changed': 'changed',
+  'setup.state.set': 'set',
+  'setup.emptyValue': 'empty',
+  'setup.flagsNone': 'No flags were given.',
+  'setup.envNone': 'No environment variable changed the run.',
+  'setup.link': 'Uncommitted files, settings and flags: see Run setup',
 };
 
 /** Every function of COPY: its path, a call with the samples of copy.md, and the sentence it must give. */
@@ -635,6 +665,13 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['setup.partGit', () => COPY.setup.partGit('5aa3f21', null), '5aa3f21, files not committed'],
   ['setup.partGitClean', () => COPY.setup.partGitClean('5aa3f21'), '5aa3f21, clean'],
   ['setup.partGitUnchecked', () => COPY.setup.partGitUnchecked('5aa3f21'), '5aa3f21, changes not checked'],
+
+  // the open fold
+  ['setup.more', () => COPY.setup.more(412), 'and 412 more'],
+  ['setup.more', () => COPY.setup.more(1), 'and 1 more'],
+  ['setup.differHeading', () => COPY.setup.differHeading(3), 'Settings that differ from the default (3)'],
+  ['setup.differHeading', () => COPY.setup.differHeading(0), 'Settings that differ from the default (0)'],
+  ['setup.defaultsFold', () => COPY.setup.defaultsFold(153), 'Every other setting (153), all at the default'],
 ];
 
 /** Every path of COPY that holds a string or a function. */

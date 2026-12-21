@@ -7,7 +7,7 @@ import { analysisState, isSecretLeak, reviewedState, reviewState } from '../clas
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { notComparedCount, reviewSentence } from './overview-health';
+import { reviewSentence } from './overview-health';
 import { fmtCollected, fmtDuration, panel } from './parts';
 
 /** The callout for a key or token a visitor could read: one entry per fix, and a link to the first. Empty without one. */
@@ -99,20 +99,21 @@ function facts(report: Report): Fact[] {
   else if (git !== undefined) {
     list.push(['commit', label.commit, COPY.run.commit(git.commit.slice(0, 7), git.branch), git.commit]);
     if (git.branch !== null) list.push(['branch', label.branch, git.branch]);
-    if (git.dirty === true) list.push(['dirty', label.dirty, COPY.run.dirty(git.changedFiles)]);
-    else if (git.dirty === null) list.push(['dirty', label.dirty, COPY.run.dirtyUnknown(run.gitReason)]);
-    const left = notComparedCount(git.notCompared);
-    if (left > 0) list.push(['not-compared', label.notCompared, COPY.run.notCompared(left)]);
+    // the uncommitted files, with "dirty", "not checked" and "not compared", are in the Run setup under the masthead (run-setup-body.ts)
   }
   if (run.app !== undefined) list.push(['app-version', label.app, COPY.run.app(run.app.version, run.app.source)]);
   list.push(['tool', label.tool, COPY.run.tool(report.tool.version)]);
   return list;
 }
 
-/** The "Run details" block: when, how long, where, and what code the run was made on. */
+/**
+ * The "Run details" block: when, how long, where, and what code the run was made on, with one commit line. The rest of the git
+ * state is in the Run setup, and a link says so (finding 8: the git state is not told in three places).
+ */
 export function runDetails(ctx: PageCtx): string {
   const rows = facts(ctx.report)
     .map(([name, label, value, title]) => `<div data-fact="${name}"><dt>${e(label)}</dt><dd${title === undefined ? '' : ` title="${e(title)}"`}>${e(value)}</dd></div>`)
     .join('');
-  return `<div data-part="run-details">${panel(COPY.overview.detailsTitle, `<dl class="facts">${rows}</dl>`, { hint: COPY.hint.details })}</div>`;
+  const link = `<p data-part="run-setup-link"><a href="#run-setup">${e(COPY.setup.link)}</a></p>`;
+  return `<div data-part="run-details">${panel(COPY.overview.detailsTitle, `<dl class="facts">${rows}</dl>${link}`, { hint: COPY.hint.details })}</div>`;
 }

@@ -8,6 +8,7 @@ import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { runRef } from './parts';
+import { setupBody } from './run-setup-body';
 
 const SHORT_COMMIT = 7;
 
@@ -33,20 +34,12 @@ export function setupLine(report: Report): string {
   return COPY.setup.line(parts.filter((part): part is string => part !== undefined));
 }
 
-/** What the closed line has no room for. */
-function setupBody(ctx: PageCtx): string {
-  const { report } = ctx;
-  const command = report.run.command ?? report.run.mode;
-  return `<dl class="rs-run" data-part="run-setup-run"><div><dt>${e(COPY.shell.runReference)}</dt><dd><code>${e(runRef(report))}</code></dd></div><div><dt>${e(COPY.shell.command)}</dt><dd>${e(command)}</dd></div></dl>`;
-}
-
 /**
  * The fold, and a second copy of its body that only the printed page shows: a closed `<details>` does not print, and the page must
- * print the setup open with no script (`@media print` in the style swaps the two).
+ * print the setup open with no script (`@media print` in the style swaps the two). Nothing in the second copy has an id or a script hook.
  */
 export function runSetup(ctx: PageCtx): string {
   const line = e(setupLine(ctx.report));
-  const body = setupBody(ctx);
-  return `<details class="run-setup" data-part="run-setup" id="run-setup"><summary title="${line}"><span class="rs-line" data-part="run-setup-line">${line}</span></summary><div class="rs-body" data-part="run-setup-body">${body}</div></details>
-<div class="rs-print" data-part="run-setup-print">${body}</div>`;
+  return `<details class="run-setup" data-part="run-setup" id="run-setup"><summary title="${line}"><span class="rs-line" data-part="run-setup-line">${line}</span></summary><div class="rs-body" data-part="run-setup-body">${setupBody(ctx.report)}</div></details>
+<div class="rs-print" data-part="run-setup-print">${setupBody(ctx.report, true)}</div>`;
 }

@@ -22,6 +22,7 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  *                         A level or cat filter has no control: the status line names it. tag is the tag filter of the Routes tab:
  *                         it is compared with the tags of the page's controls, and a tag the page does not have is no filter.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
+ *   #run-setup            the Run setup fold under the masthead (it holds no tab) is opened; the tab is the first one
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
  *
@@ -429,7 +430,28 @@ ${ROUTES_PART}
     else if (tab.right > box.right - 32) nav.scrollLeft += tab.right - box.right + 32;
   }
 
-  window.addEventListener('hashchange', fromAddress);
+  // The Run setup is a closed fold under the masthead. An address that names it (#run-setup) and the link in Run details open it. The link
+  // does not change the address: a change would be read as a tab address and would clear the filters of the page.
+  var setupFold = document.getElementById('run-setup');
+  function openSetupFromAddress() {
+    if (setupFold && location.hash === '#run-setup') setupFold.open = true;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-part="run-setup-link"] a'), function (link) {
+    link.addEventListener('click', function (event) {
+      if (!setupFold || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      setupFold.open = true;
+      setupFold.scrollIntoView();
+      var summary = setupFold.querySelector('summary');
+      if (summary) summary.focus();
+    });
+  });
+
+  window.addEventListener('hashchange', function () {
+    fromAddress();
+    openSetupFromAddress();
+  });
+  openSetupFromAddress();
   render();
   if (state.target) state.target.scrollIntoView();
   }

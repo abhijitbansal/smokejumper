@@ -67,6 +67,30 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .rs-run dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .rs-run dd{margin:0;overflow-wrap:anywhere}
 .rs-run code{font:inherit;word-break:normal;overflow-wrap:anywhere}
+/* The open body. A value, a key and a path are text of the report and any length: each breaks anywhere and has min-width 0, so nothing widens the page; a state is a word in a box, never a colour. */
+.rs-body h2,.rs-print h2{margin:14px 0 6px;font-size:12px}
+.rs-sub{margin:12px 0 2px;font-size:14px;font-weight:600}
+.rs-note{margin:2px 0 8px;font-size:13px;color:var(--muted)}
+.rs-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0}
+.rs-facts div{display:contents}
+.rs-facts dt{color:var(--muted)}
+.rs-settings,.rs-flags,.rs-files,.rs-env{list-style:none;margin:6px 0 0;padding:0}
+.rs-settings li,.rs-flags li,.rs-files li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 0;border-bottom:1px solid var(--hair)}
+.rs-key{flex:1 1 11rem;min-width:0;font-weight:600;word-break:normal;overflow-wrap:anywhere}
+.rs-val,.rs-path{flex:2 1 11rem;min-width:0;word-break:break-all;overflow-wrap:anywhere}
+.rs-empty{flex:2 1 11rem;color:var(--muted)}
+.rs-tag{flex:none;padding:0 6px;border:1px solid var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.rs-st{flex:none;display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap}
+.rs-code{white-space:pre;font-weight:700}
+.rs-env{display:flex;flex-wrap:wrap;gap:4px 8px}
+.rs-env li{min-width:0;padding:1px 6px;border:1px solid var(--hair)}
+.rs-defaults{margin-top:10px}
+.rs-defaults>summary{cursor:pointer;font-weight:600}
+@media (max-width:720px){
+.rs-run{grid-template-columns:minmax(0,1fr)}
+.rs-facts{grid-template-columns:minmax(0,1fr);gap:0}
+.rs-facts dd{margin-bottom:6px}
+}
 .verdict{display:flex;align-items:center;gap:14px;margin:0;padding:10px 20px;border:3px solid var(--ink);color:var(--ink);font-weight:700}
 .verdict strong{font-size:46px;line-height:1;letter-spacing:.04em}
 .verdict span{font-size:15px;font-weight:600;line-height:1.3}

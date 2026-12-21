@@ -460,6 +460,30 @@ export const COPY = {
       files === null ? `${short}, files not committed` : `${short}, ${files === 1 ? '1 file' : `${files} files`} not committed`,
     partGitClean: (short: string) => `${short}, clean`,
     partGitUnchecked: (short: string) => `${short}, changes not checked`,
+    heading: { git: 'Git status', config: 'Config', flags: 'Flags', env: 'Environment variables' },
+    gitNone: 'This report holds no git facts.',
+    detached: 'none (detached HEAD)',
+    clean: 'No uncommitted changes.',
+    filesNotRecorded: 'This report says how many files were not committed, and not which.',
+    more: (n: number) => `and ${n} more`,
+    /** The word beside the two status characters of a file; a state is never told by a colour alone. */
+    fileState: {
+      modified: 'modified', typeChanged: 'type changed', added: 'added', deleted: 'deleted', renamed: 'renamed', copied: 'copied',
+      untracked: 'untracked', ignored: 'ignored', conflict: 'conflict', unknown: 'unknown status',
+    },
+    noRecord: 'This report holds no record of the config, the flags or the environment variables.',
+    configFile: 'Config file',
+    noConfigFile: 'none: every setting is its default',
+    differHeading: (n: number) => `Settings that differ from the default (${n})`,
+    nothingDiffers: 'No setting differs from the default.',
+    stateKey: 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
+    defaultsFold: (n: number) => `Every other setting (${n}), all at the default`,
+    state: { default: 'default', changed: 'changed', set: 'set' },
+    emptyValue: 'empty',
+    flagsNone: 'No flags were given.',
+    envNone: 'No environment variable changed the run.',
+    /** The link in Run details, which keeps one commit line and sends the rest of the git state here. */
+    link: 'Uncommitted files, settings and flags: see Run setup',
   },
 
   /** The "i" hint under the heading of each panel. */

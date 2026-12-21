@@ -8,11 +8,14 @@ import type { NetworkPage, ReportExtras, RouteSpecFacts } from '../src/html/extr
 import { flagBox } from '../src/html/parts';
 import { bandGeometry, fmtMetric, metricCells, referenceFor, refLabel, routesOf, valueAt, valueCells, worstOf, type Reference } from '../src/html/references';
 import { aiStatus, fixList, healthBlock, kindTable, limitsBlock, OVERVIEW_ROUTES, runDetails, secretCallout } from '../src/html/tab-overview';
+import { runSetup } from '../src/html/run-setup';
 import { THEME } from '../src/html/theme';
 import { dataValues, finding, PERF, report, tab, textOf } from './helpers';
 import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
 
 const ctxOf = (r: Report, extras: ReportExtras = {}) => buildCtx(r, extras);
+/** The Run setup fold without its printed copy, so a row is counted once. */
+const foldOf = (ctx: ReturnType<typeof ctxOf>): string => runSetup(ctx).split('<div class="rs-print"')[0]!;
 const overviewOf = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'overview');
 
 function pass(route: string, viewport: number, metrics: PageResult['metrics'], over: Partial<PageResult> = {}): PageResult {
@@ -547,30 +550,34 @@ describe('the AI line', () => {
 describe('the dirty mark and the run details (p6)', () => {
   const gitFacts = { commit: 'a1b2c3d4'.padEnd(40, '0'), branch: 'main', dirty: true, changedFiles: 3 };
 
-  it('a dirty run has the dirty mark in the health block and the commit, branch and dirty rows in the run details', () => {
+  // the "dirty" and "not compared" rows of Run details moved into the Run setup (html-run-setup-body.test.ts holds the rest of what that section shows); the mark of the health block stays
+  it('a dirty run has the dirty mark in the health block, the commit and branch rows in the run details and the dirty sentence in the Run setup', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: gitFacts, app: { version: '1.4.2', source: 'package.json' } } }));
     expect(partsOf(healthBlock(ctx))).toContain('dirty');
     expect(textOf(healthBlock(ctx))).toContain(COPY.run.dirty(3));
     const facts = dataValues(runDetails(ctx), 'fact');
-    for (const fact of ['commit', 'branch', 'dirty', 'app-version', 'tool']) expect(facts, fact).toContain(fact);
+    for (const fact of ['commit', 'branch', 'app-version', 'tool']) expect(facts, fact).toContain(fact);
+    expect(facts).not.toContain('dirty');
     expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', 'main'));
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.dirty(3));
   });
 
   it('puts the provenance rows in the order of the contract, after the sign-in row', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, crawlAuth: 'user', git: gitFacts, app: { version: '1.4.2', source: 'package.json' } } }));
-    expect(dataValues(runDetails(ctx), 'fact').slice(-6)).toEqual(['crawl-auth', 'commit', 'branch', 'dirty', 'app-version', 'tool']);
+    expect(dataValues(runDetails(ctx), 'fact').slice(-5)).toEqual(['crawl-auth', 'commit', 'branch', 'app-version', 'tool']);
   });
 
   it('the commit row holds the whole commit in a title', () => {
     expect(runDetails(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })))).toContain(`title="${gitFacts.commit}"`);
   });
 
-  it.each([1, 3])('a run with %i git-lfs files that were not compared says so in the health block and in a row after the dirty row', (count) => {
+  it.each([1, 3])('a run with %i git-lfs files that were not compared says so in the health block and in a row after the dirty row of the Run setup, and no longer in Run details', (count) => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, notCompared: count } } }));
     expect(partsOf(healthBlock(ctx))).toContain('not-compared');
     expect(textOf(healthBlock(ctx))).toContain(COPY.run.notCompared(count));
-    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.notCompared(count));
+    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('not-compared');
+    expect(dataValues(foldOf(ctx), 'rs-fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.notCompared(count));
   });
 
   it('the count words are 1 git-lfs file was and N git-lfs files were not compared', () => {
@@ -578,41 +585,48 @@ describe('the dirty mark and the run details (p6)', () => {
     expect(COPY.run.notCompared(3)).toBe('3 git-lfs files were not compared');
   });
 
-  it('a run whose every changed file is git-lfs (dirty: null, filters) has the not-compared row after the dirty row', () => {
+  it('a run whose every changed file is git-lfs (dirty: null, filters) has the not-compared row after the dirty row, in the Run setup', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null, notCompared: 2 }, gitReason: 'filters' } }));
-    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.notCompared(2));
+    expect(dataValues(foldOf(ctx), 'rs-fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.notCompared(2));
   });
 
   it.each([undefined, 0])('a run with notCompared %s shows no not-compared mark and no row (control)', (count) => {
     const git = count === undefined ? gitFacts : { ...gitFacts, notCompared: count };
     const ctx = ctxOf(report([], { run: { ...baseRun, git } }));
     expect(partsOf(healthBlock(ctx))).not.toContain('not-compared');
-    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('not-compared');
-    expect(textOf(runDetails(ctx))).not.toContain('not compared');
+    expect(dataValues(foldOf(ctx), 'rs-fact')).not.toContain('not-compared');
+    expect(textOf(runSetup(ctx))).not.toContain('not compared');
   });
 
-  it('a clean run has no dirty mark and no dirty row (control)', () => {
+  it('a clean run has no dirty mark, and the Run setup says that nothing is uncommitted (control)', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: false, changedFiles: 0 } } }));
     expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
-    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('dirty');
+    expect(textOf(runSetup(ctx))).toContain(COPY.setup.clean);
+    expect(textOf(runSetup(ctx))).not.toContain(COPY.run.dirty(0));
   });
 
-  it.each(['timeout', 'error', 'index-flags', 'filters'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so, and has no dirty mark', (reason) => {
+  it.each(['timeout', 'error', 'index-flags', 'filters'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so in the Run setup, and has no dirty mark', (reason) => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null }, gitReason: reason } }));
     expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
-    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['commit', 'branch', 'dirty', 'git-unknown'].includes(f))).toEqual(['commit', 'branch', 'dirty']);
-    const text = textOf(runDetails(ctx));
-    expect(text).toContain(COPY.run.commit('a1b2c3d', 'main'));
+    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['commit', 'branch', 'dirty', 'git-unknown'].includes(f))).toEqual(['commit', 'branch']);
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', 'main'));
+    const text = textOf(runSetup(ctx));
     expect(text).toContain(COPY.run.dirtyUnknown(reason));
     expect(text).not.toContain(COPY.run.dirty(null));
     expect(text).not.toMatch(/\b(null|undefined)\b/);
   });
 
-  it('a report that says dirty: null and gives no reason still has the row, with no placeholder in it', () => {
+  it('a report that says dirty: null and gives no reason still has the row in the Run setup, with no placeholder in it', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null } } }));
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.dirtyUnknown(undefined));
-    expect(textOf(runDetails(ctx))).not.toMatch(/\b(null|undefined)\b/);
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.dirtyUnknown(undefined));
+    expect(textOf(runSetup(ctx))).not.toMatch(/\b(null|undefined)\b/);
+  });
+
+  it('keeps one commit line and a link to the Run setup, which holds the rest of the git state', () => {
+    const html = runDetails(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })));
+    expect(html).toContain('<p data-part="run-setup-link"><a href="#run-setup">Uncommitted files, settings and flags: see Run setup</a></p>');
+    expect(dataValues(html, 'fact').filter((f) => ['commit', 'branch', 'dirty', 'not-compared'].includes(f))).toEqual(['commit', 'branch']);
   });
 
   it('a detached HEAD has a commit row and no branch row', () => {
