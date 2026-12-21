@@ -158,20 +158,26 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
 }
 
 /**
- * Whether the run left out, or may have left out, a page the finding was seen at or the page its broken link points to (D412):
- * that page was not asked for, so the finding's absence says nothing, even when another page of the route was loaded. When the
- * report does not say all that was left out, a page the run has no entry for may be one of them.
+ * Whether the run left out, or may have left out, one path the finding was seen at or the page its broken link points to. A page
+ * the run loaded was not left out, whatever a glob says of its path (a glob such as `/*` names `/` for a reader that is not exact).
+ * Any other path is left out when a glob names it, or when the report does not say all that was left out: a glob that is cut or not
+ * read, or (for a page, not for a link target, which has almost never an entry of its own) a list of paths that is cut.
  */
-function wasLeftOut(run: RunRec, f: FindingRec): boolean {
+function pathLeftOut(run: RunRec, f: FindingRec, path: string, isLink: boolean): boolean {
   const { excluded } = run;
   if (excluded === null) return false;
   const index = indexOf(run);
-  const seen = f.linkPath === null ? f.paths : [...f.paths, f.linkPath];
-  return seen.some((path) => {
-    const pathname = withoutSearch(path);
-    const named = excluded.paths.has(pathname) ? true : index.leftOutByGlob(pathname);
-    return named === true || ((named === undefined || excluded.partial) && !index.visited.has(pathname));
-  });
+  const pathname = withoutSearch(path);
+  if (index.visited.has(pathname)) return false;
+  if (excluded.paths.has(pathname)) return true;
+  const named = index.leftOutByGlob(withoutSearch(f.fullPaths.get(path) ?? path));
+  return named === true || named === undefined || (isLink ? !excluded.globsRead : excluded.partial);
+}
+
+/** Whether the run left out, or may have left out, a page the finding was seen at or the page its broken link points to (D412): the page was not asked for, so the finding's absence says nothing, even when another page of the route was loaded. */
+function wasLeftOut(run: RunRec, f: FindingRec): boolean {
+  if (run.excluded === null) return false;
+  return f.paths.some((path) => pathLeftOut(run, f, path, false)) || (f.linkPath !== null && pathLeftOut(run, f, f.linkPath, true));
 }
 
 /**

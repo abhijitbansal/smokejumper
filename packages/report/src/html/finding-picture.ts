@@ -51,13 +51,14 @@ const folded = (route: string, shown: Shown, label: string, sized: boolean): str
   `<details class="shot"><summary>${e(label)}</summary>${figure(route, shown, sized)}</details>`;
 
 /**
- * The pictures of one finding: the narrowest width first, the others one click away. `shot` is the screenshot of the page at
- * `width`, shown when the finding has no picture of its own. A layout finding is understood by looking at it, so its first
- * picture is there without a click.
+ * The pictures of one finding: the narrowest width first, the others one click away. `shots` are the screenshots of the page at
+ * each size of the finding, narrowest first, shown when the finding has no picture of its own: the size filter puts the picture of
+ * its size first, as it does for pictures with marks. A layout finding is understood by looking at it, so its first picture is
+ * there without a click.
  */
-export function picturesOf(f: Finding, width: number | undefined, shot: string | undefined): string {
+export function picturesOf(f: Finding, shots: ReadonlyArray<{ path: string | undefined; width: number | undefined }>): string {
   const marked = markedOf(f);
-  const plain = isRunPath(shot) ? [{ path: shot, width, box: false, edge: undefined }] : [];
+  const plain: Shown[] = shots.flatMap((shot) => (isRunPath(shot.path) ? [{ path: shot.path, width: shot.width, box: false, edge: undefined }] : []));
   const [first, ...others] = marked.length > 0 ? marked : plain;
   if (first === undefined) return '';
   const sized = others.length > 0;

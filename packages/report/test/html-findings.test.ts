@@ -426,8 +426,10 @@ describe('findingItem: the evidence', () => {
     const f = finding({ viewports: [1440, 375], evidence: { screenshot: 'screenshots/own@1440.png' } });
     const html = itemOf(f, runAt(THREE_WIDTHS, { 375: 'screenshots/a@375.png', 1440: 'screenshots/a@1440.png' }));
     expect(html).toContain('screenshots/a@375.png');
-    expect(html).not.toContain('screenshots/a@1440.png');
     expect(html).not.toContain('screenshots/own@1440.png');
+    // the page at its other size is offered folded (D410), the narrowest one is first and in the link
+    expect(html.indexOf('screenshots/a@375.png')).toBeLessThan(html.indexOf('screenshots/a@1440.png'));
+    expect(html).toContain('<summary>Show the picture at 1440 px</summary>');
   });
 
   it('with no page pass at that width the screenshot the finding itself names is shown', () => {
@@ -527,6 +529,16 @@ describe('findingItem: the evidence', () => {
       const html = itemOf(finding({ viewports: [375], evidence: { pictures: [bad, { ...bad, viewport: 768 }] } }));
       expect(captions(html)).toEqual(['The box marks the element. Screen width: 768 px.']);
       expect(html).not.toMatch(/<script>|<b>375|NaN/);
+    });
+
+    it('a finding with no marked picture that was seen at two sizes offers the page of each, folded and sized, so that the size filter can put its size first', () => {
+      const html = itemOf(finding({ source: 'console', viewports: [375, 1728] }), runAt([375, 1728]));
+      expect([...html.matchAll(/<figure data-w="(\d+)"><a href="([^"]*)"/g)].map((m) => [m[1], m[2]])).toEqual([['375', 'screenshots/p@375.png'], ['1728', 'screenshots/p@1728.png']]);
+      expect([...html.matchAll(/<details class="shot"><summary>([^<]*)<\/summary>/g)].map((m) => m[1])).toEqual(['Show the picture', 'Show the picture at 1728 px']);
+    });
+
+    it('a finding with no marked picture that was seen at one size has no size mark on its picture, as before', () => {
+      expect(itemOf(finding({ viewports: [375] }), runAt([375]))).not.toContain('data-w=');
     });
 
     it('a layout finding with no marked picture, as in an older report, shows the page open and claims no box', () => {

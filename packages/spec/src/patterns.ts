@@ -1,5 +1,6 @@
 import picomatch from 'picomatch';
 import { PERF_RULES } from './perf';
+import { matchTexts, REGEX_PATTERN } from './regex-limit';
 import { SECURITY_RULES } from './security';
 
 export const BLANKET_REASON =
@@ -62,15 +63,11 @@ export function matchesRequestPattern(
   return picomatch.isMatch(target, p.pathGlob, { dot: true });
 }
 
-const REGEX_PATTERN = /^\/(.+)\/([a-z]*)$/s;
-/** What a regular expression of a user reads of a text: a page decides how long a text is, and a slow expression takes longer the longer it is. */
-const MAX_REGEX_TEXT = 2000;
-
 export function matchesTextPattern(pattern: string, text: string): boolean {
   const m = REGEX_PATTERN.exec(pattern);
   if (m) {
     try {
-      return new RegExp(m[1] as string, m[2]).test(text.slice(0, MAX_REGEX_TEXT));
+      return new RegExp(m[1] as string, m[2]).test(text);
     } catch {
       return false;
     }
@@ -86,34 +83,43 @@ export function isBlanketGlob(glob: string): boolean {
   return BLANKET_GLOBS.has(glob.trim());
 }
 
-// Routes with nothing in common, in sets by shape (one segment, deeper, with a trailing slash): a glob that matches all of a set
-// names no route in particular, however it is written
+// What a rule of the config's `ignore` may match: a pattern or glob that matches this share of ordinary texts or routes, or more, hides
+// nearly the whole check, however it is written. The sets are a safeguard against a mistake, no guarantee: a rule can match fewer of
+// these and still match nearly everything of one app.
+const NEARLY_EVERY = 0.8;
+// The home page, then routes of one, two and three segments
 const PROBE_ROUTES = [
-  ['/a', '/Zq9-kw_7.x', '/0'],
-  ['/a/b/c', '/Zq9/kw_7.x/0/m-n/pq'],
-  ['/a/', '/Zq9/kw_7.x/'],
+  '/', '/pricing', '/about', '/login', '/checkout', '/products/shoes', '/blog/hello-world', '/docs/getting-started',
+  '/account/settings', '/admin/users/42', '/products/shoes/reviews', '/blog/2024/launch',
 ];
-// Texts as varied as what `match` reads (a message, a request, a selector, an odd one): a pattern that matches all of them matches anything
-const PROBE_TEXTS = ['TypeError: x is undefined', 'GET https://cdn.test/a.js?v=2', 'div.card > img', 'Zq7Wk9vBnM4x'];
-// a quantifier with no upper limit: `+`, `*`, `{2,}`, `{2,9}`
-const REPEAT = String.raw`(?:[+*]|\{\d+,\d*\})`;
-const NESTED_REPEAT = new RegExp(String.raw`\([^()]*${REPEAT}[^()]*\)${REPEAT}`);
+// What `match` reads: a console message, a failed request, an a11y message, a selector
+const PROBE_TEXTS = [
+  "TypeError: Cannot read properties of undefined (reading 'map')",
+  'Uncaught ReferenceError: analytics is not defined',
+  'Failed to load resource: the server responded with a status of 404 ()',
+  'ResizeObserver loop completed with undelivered notifications.',
+  'GET https://cdn.example.com/assets/app.3f9c1.js 404',
+  'POST https://api.example.com/v1/orders 500',
+  'Refused to connect to https://stats.example.com/collect because it violates the Content Security Policy',
+  'Elements must have sufficient color contrast',
+  'div.card > img',
+  '#root > main > section:nth-child(2)',
+  '.data-grid',
+  'a[href="/pricing"]',
+];
 
-/** Whether a route glob of an `ignore` rule of the config is every route (D413). */
-export function isEveryRoute(glob: string): boolean {
-  return isBlanketGlob(glob) || PROBE_ROUTES.some((routes) => routes.every((route) => matchesRouteGlobs([glob], route)));
+const isNearlyEvery = (hits: readonly boolean[]): boolean => hits.filter(Boolean).length >= hits.length * NEARLY_EVERY;
+
+/** Whether a route glob of an `ignore` rule of the config matches nearly every ordinary route (D413). */
+export function matchesNearlyEveryRoute(glob: string): boolean {
+  return isNearlyEvery(PROBE_ROUTES.map((route) => matchesRouteGlobs([glob], route)));
 }
 
-/** Whether a `match` of an `ignore` rule of the config matches anything (D413). */
-export function matchesAnyText(pattern: string): boolean {
-  return PROBE_TEXTS.every((text) => matchesTextPattern(pattern, text));
-}
-
-/** Whether a `/regular expression/` repeats a group that itself repeats, as `(a+)+` does: on a long text it can take minutes. */
-export function repeatsARepeat(pattern: string): boolean {
-  const source = REGEX_PATTERN.exec(pattern)?.[1];
-  // an escaped character and a character class are one character each
-  return source !== undefined && NESTED_REPEAT.test(source.replace(/\\./g, '_').replace(/\[[^\]]*\]/g, '_'));
+/** What a `match` of an `ignore` rule of the config does with ordinary texts (D413): it matches nearly all of them, or an expression is too slow even on these. */
+export function probeTexts(pattern: string): 'nearly-every' | 'too-slow' | null {
+  const { hits, timedOut } = matchTexts(pattern, PROBE_TEXTS);
+  if (timedOut) return 'too-slow';
+  return isNearlyEvery(hits) ? 'nearly-every' : null;
 }
 
 export function textPatternProblem(pattern: string): string | null {
@@ -172,6 +178,20 @@ export function securityPatternProblem(pattern: string): string | null {
  * `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
  */
 export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
+  const decoded = decodeUnreserved(pathname);
+  return matchesTrimmed(globs, pathname) || (decoded !== pathname && matchesTrimmed(globs, decoded));
+}
+
+/** The path with the escapes of unreserved characters (letters, digits, `-`, `.`, `_`, `~`) written as those characters, which a server reads the same: `/%61dmin` is `/admin`. */
+export function decodeUnreserved(pathname: string): string {
+  if (!pathname.includes('%')) return pathname;
+  return pathname.replace(/%([0-9a-f]{2})/gi, (escape, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /[A-Za-z0-9._~-]/.test(char) ? char : escape;
+  });
+}
+
+function matchesTrimmed(globs: readonly string[], pathname: string): boolean {
   const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
   const nocase = { nocase: true };
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));

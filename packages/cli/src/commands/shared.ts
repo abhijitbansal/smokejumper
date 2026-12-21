@@ -57,7 +57,7 @@ import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { shareCopyOf } from './share-copy';
-import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError,type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -576,6 +576,8 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   try {
     const result = await draftNewRoutes({
       routes: args.changed.impact.newRoutes, baseURL: args.baseURL, browser: draftBrowser, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+      // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
+      deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
       // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
       config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
     });
@@ -660,6 +662,8 @@ export interface RunReportResult {
   extras: ReportExtras;
   /** the paths the run itself left out (a redirect into an excluded page, a crawl's links), all of them: `report.run.excluded.paths` is cut */
   metLeftOut: readonly string[];
+  /** the paths of `metLeftOut` that a redirect or a script took to a left-out page */
+  metByRedirect: readonly string[];
 }
 
 /**
@@ -690,7 +694,8 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
   if (warning !== undefined) setup.log.warn(warning);
   const metLeftOut = passes.outcome.excludedPaths ?? [];
-  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras, metLeftOut };
+  const metByRedirect = passes.outcome.leftOutByRedirect ?? [];
+  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras, metLeftOut, metByRedirect };
 }
 
 export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
@@ -801,7 +806,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
-  const { report, runDir, runRef, extras, metLeftOut } = await buildRunReport(args, { useBaseline: false });
+  const { report, runDir, runRef, extras, metLeftOut, metByRedirect } = await buildRunReport(args, { useBaseline: false });
   setOutcome(args.io, 'baseline', { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
@@ -810,7 +815,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   }
   const visited = new Set(report.pages.map((p) => p.route));
   // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
-  const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut);
+  const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut, metByRedirect);
   const isLeftOut = leftOutRoute(args.exclusion, args.targets, allLeftOut, args.baseURL);
   const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with

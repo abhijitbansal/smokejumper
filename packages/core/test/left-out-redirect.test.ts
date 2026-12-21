@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { redirectIntoLeftOut } from '../src/left-out';
+import { PROBE_LIMIT_MS } from '../src/redirect-follow';
 
 /** The probe of a page before it is loaded, with `exclude` set (D412): which excluded page a redirect leads to, never requesting it. */
 let site: TestServer;
@@ -18,6 +19,23 @@ const headRefused: RouteHandler = (req, res) => {
   res.end();
 };
 
+/** Hops that each take 300 ms, to a path that is left out: only a limit of its own ends the probe early. */
+const SLOW_HOPS = 10;
+const chainOfSlowHops = (): Record<string, RouteHandler> =>
+  Object.fromEntries(Array.from({ length: SLOW_HOPS }, (_, i) => [`/s${i}`, respond.delay(300, respond.redirect(i === SLOW_HOPS - 1 ? '/admin/slow-end' : `/s${i + 1}`))]));
+
+/** A page that answers 405 to HEAD, and to a GET that asks for one byte at once; a full GET gets its headers and then no end. */
+const holdsItsBodyUnlessAskedForOneByte: RouteHandler = (req, res) => {
+  if (req.headers.range !== undefined) {
+    res.writeHead(206, { 'content-type': 'text/html', 'content-range': 'bytes 0-0/9' });
+    res.end('x');
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/html' });
+  res.write('x');
+  setTimeout(() => res.end(), 15_000).unref();
+};
+
 beforeAll(async () => {
   const routes: Record<string, RouteHandler> = {};
   site = await startServer({ routes });
@@ -25,6 +43,7 @@ beforeAll(async () => {
     routes: {
       '/back': respond.redirect(`${site.url}/admin/back`),
       '/admin/login': page,
+      '/logout': respond.redirect(`${site.url}/admin/back`),
     },
   });
   Object.assign(routes, chain(), {
@@ -37,6 +56,14 @@ beforeAll(async () => {
     '/signs-out': respond.redirect('/logout'),
     '/logout': respond.redirect('/admin/after'),
     '/plain': page,
+    '/via-logout': respond.redirect(`${elsewhere.url}/logout`),
+    '/to-encoded': respond.redirect('/%61dmin/x'),
+    ...chainOfSlowHops(),
+    '/a1': respond.redirect('/a2'),
+    'HEAD /a2': respond.status(405),
+    'GET /a2': respond.redirect('/admin/got2'),
+    'HEAD /stream': respond.status(405),
+    'GET /stream': holdsItsBodyUnlessAskedForOneByte,
   });
 });
 afterAll(async () => {
@@ -96,6 +123,37 @@ describe('redirectIntoLeftOut', () => {
 
   it.each(['/loop', '/broken', '/plain'])('says nothing of %s, which shows no excluded page', async (path) => {
     expect(await probe(path)).toBeUndefined();
+  });
+
+  it('stops before a logout path of another site, which a signed-in run never asks, and goes on to the excluded page behind it', async () => {
+    expect(await probe('/via-logout', { http: { headers: { 'x-bypass': 'h' } } })).toBe('/admin/back');
+    expect(asked(elsewhere)).toContain('/logout');
+  });
+
+  it('reads a redirect to a page that is written with an escape as the page it names', async () => {
+    expect(await probe('/to-encoded')).toBe('/%61dmin/x');
+    expect(asked(site)).not.toContain('/%61dmin/x');
+  });
+
+  it('starts the GET at the hop where the HEAD failed, and never asks the hops before it again', async () => {
+    expect(await probe('/a1')).toBe('/admin/got2');
+    expect(site.requests.map((q) => `${q.method} ${q.url}`)).toEqual(['HEAD /a1', 'HEAD /a2', 'GET /a2']);
+  });
+
+  it('reads the headers of that GET only: it asks for one byte, so a body that does not end does not hold the probe', async () => {
+    const started = Date.now();
+    expect(await probe('/stream')).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect(site.requests.find((q) => q.method === 'GET')?.headers.range).toBe('bytes=0-0');
+  });
+
+  it('has a limit of its own when it is given no deadline: 20 seconds', () => {
+    expect(PROBE_LIMIT_MS).toBe(20_000);
+  });
+
+  it('ends at that limit, and says nothing of what it did not reach', async () => {
+    expect(await probe('/s0', { limitMs: 700 })).toBeUndefined();
+    expect(asked(site)).not.toContain(`/s${SLOW_HOPS - 1}`);
   });
 
   it('asks nothing once the time of the run is used up', async () => {

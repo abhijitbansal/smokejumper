@@ -23,6 +23,7 @@ beforeAll(async () => {
       '/admin/landing': respond.html(page('<p>landing</p>')),
       '/moves': respond.html(page('<p>moving</p><script>location.replace("/admin/landing")</script>')),
       '/crawl': respond.html(page('<a href="/admin">admin</a> <a href="/reports">reports</a>')),
+      '/crawl-old': respond.html(page('<a href="/old">old</a> <img src="/crawl-gone.png" alt="">')),
     },
   });
 });
@@ -158,7 +159,7 @@ describe('run with exclude', () => {
 describe('crawl with exclude', () => {
   it('does not visit a path of the config or of --exclude, and names them', async () => {
     const cwd = await project("exclude: ['/admin']", {});
-    const r = await runCli(['crawl', `${site.url}/crawl`, '--viewports', '1440', '--exclude', '/reports'], { cwd });
+    const r = await runCli(['crawl', `${site.url}/crawl`, '--exclude', '/reports'], { cwd });
     expect(r.code).toBe(0);
     expect(requested()).toContain('/crawl');
     expect(requested()).not.toContain('/admin');
@@ -265,6 +266,23 @@ describe('after a route is left out', () => {
     expect(report.run.excluded.paths).not.toContain('/old');
     const routes = (JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string }> }).entries.map((e) => e.route);
     expect(routes).toContain('/old');
+  });
+
+  it('baseline --crawl --prune keeps the entries of a link that now redirects into a left-out page', async () => {
+    const cwd = await project('', {});
+    const first = await runCli(['baseline', '--crawl', `${site.url}/crawl-old`], { cwd });
+    expect(first.code).toBe(0);
+    const file = join(cwd, 'smokejumper', 'baseline.json');
+    const stored = JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string; fingerprint: string }> };
+    expect(stored.entries.length).toBeGreaterThan(0);
+    await writeFile(file, JSON.stringify({ ...stored, entries: [...stored.entries, { ...stored.entries[0], route: '/old', fingerprint: 'e'.repeat(64) }] }));
+    site.requests.length = 0;
+    const r = await runCli(['baseline', '--crawl', `${site.url}/crawl-old`, '--prune', '--exclude', '/admin/**'], { cwd });
+    expect(r.code).toBe(0);
+    expect(requested()).not.toContain('/admin/landing');
+    const routes = (JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string }> }).entries.map((e) => e.route);
+    expect(routes).toContain('/old');
+    expect((await latestRun(cwd)).report.run.excluded.paths).toEqual(['/admin/landing', '/old']);
   });
 
   it('a comparison counts its problems as not checked, never as fixed', async () => {

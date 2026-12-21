@@ -74,6 +74,8 @@ interface NewRouteDrafts {
   runDir: string;
   /** the run id, or `<name>/<id>`: how a warning names this run (never its absolute path) */
   runRef: string;
+  /** `Date.now()` at the end of the run's time budget: the probe of a redirect asks nothing after it */
+  deadline: number;
 }
 
 /** The routes a draft can be made of: not a dynamic one, and, with http access, not a logout, a delete or an excluded path (D304); each one left out is a warning. */
@@ -93,7 +95,7 @@ function concreteRoutes(opts: NewRouteDrafts, excludes: string[], warnings: stri
 
 /** The pages of the routes, visited; one that lands elsewhere is left out with a warning. */
 async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], excludes: string[], warnings: string[]): Promise<Array<{ route: string; page: Awaited<ReturnType<typeof visit>> }>> {
-  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes, opts.config.exclude) })));
+  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes, opts.config.exclude, opts.deadline) })));
   // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151); nor is
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   return visited.filter(({ route, page }) => {

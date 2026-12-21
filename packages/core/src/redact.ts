@@ -289,6 +289,9 @@ export function redactDeep<T>(value: T): T {
 }
 
 /** A copy of `value` with `capText` applied to every string over `max` characters (a shorter one is not cut, so it is left to its own redaction). */
+/** The most characters of a string a report keeps. */
+export const MAX_REPORT_STRING_CHARS = 10_000;
+
 export function capDeep<T>(value: T, max: number): T {
   return mapStrings(value, (text) => (text.length <= max ? text : capText(text, max)));
 }

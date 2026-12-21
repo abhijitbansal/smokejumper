@@ -49,11 +49,11 @@ describe('matchesTextPattern', () => {
     expect(matchesTextPattern('Loop', 'a loop b')).toBe(false);
     expect(matchesTextPattern('', 'anything')).toBe(false);
   });
-  it('runs a regex on the first 2,000 characters of a text only, and a plain text on all of it', () => {
-    const long = `${'x'.repeat(2000)}needle`;
-    expect(matchesTextPattern('/needle/', long)).toBe(false);
-    expect(matchesTextPattern('/needle/', `${'x'.repeat(1994)}needle`)).toBe(true);
-    expect(matchesTextPattern('needle', long)).toBe(true);
+  it('reads the whole of a long text, as 0.3 did: an anchored expression sees the end, and the end only', () => {
+    const long = `${'x'.repeat(2100)}needle`;
+    expect(matchesTextPattern('/needle$/', long)).toBe(true);
+    expect(matchesTextPattern('/needle/', long)).toBe(true);
+    expect(matchesTextPattern('/^x+$/', `${'x'.repeat(2000)} TypeError`)).toBe(false);
   });
 });
 
@@ -113,6 +113,18 @@ describe('matchesExcludeGlobs (an exclude names a page, with or without its trai
     expect(matchesExcludeGlobs(['**/logout*'], '/Account/Logout')).toBe(true);
     expect(matchesExcludeGlobs(['/Admin/**'], '/admin/users')).toBe(true);
     expect(matchesExcludeGlobs(['**/logout*'], '/account/login')).toBe(false);
+  });
+
+  it.each([
+    ['a letter that is written as an escape', ['/admin/**'], '/%61dmin/x', true],
+    ['an escape in a middle segment, in capitals', ['/admin/users'], '/admin/%75sers', true],
+    ['a hyphen, a dot and a digit written as escapes', ['/a-b.c/1'], '/a%2Db%2Ec/%31', true],
+    ['a built-in logout glob read through an escape', ['**/logout*'], '/%6cogout', true],
+    ['a slash that is written as an escape is no separator, so it names no deeper page', ['/admin/**'], '/%2Fadmin/x', false],
+    ['a path with an escape that is not excluded', ['/admin/**'], '/%61bout/x', false],
+    ['an escape that is no escape', ['/admin/**'], '/%zzadmin', false],
+  ] as const)('reads %s as the page it names, once as written and once with the unreserved characters decoded', (_name, globs, pathname, expected) => {
+    expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
   });
 
   it('leaves matchesPathGlobs as it was: the slash form is not the page without it', () => {

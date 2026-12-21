@@ -10,7 +10,7 @@ import { runJob, runFlowJob, type Job } from './run-jobs';
 import { runCrawl } from './run-crawl';
 import { pool, PoolFailure } from './run-pool';
 import { disposeProbes } from './run-probes';
-import { createSession, httpFor, keyFor, type RunSession } from './run-session';
+import { createSession, httpFor, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { RunDeps, RunOutcome, RunPlan } from './types';
 
 type Target = RunPlan['targets'][number];
@@ -84,7 +84,7 @@ function redirectsOf(s: RunSession): Redirects {
         const to = await asked.get(t)?.catch(() => undefined);
         if (to === undefined) continue;
         count++;
-        s.excludedByAdmission.add(maskPath(new URL(resolveSpecUrl(s.plan.baseURL, t.url)).pathname));
+        recordLeftOutByRedirect(s, maskPath(new URL(resolveSpecUrl(s.plan.baseURL, t.url)).pathname));
         s.warnings.push(`route ${t.spec.frontmatter.route} redirects to the excluded path ${maskPath(to)}; not checked`);
       }
       return count;
@@ -169,6 +169,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
   // every path is masked already (when each pass or admission recorded it); a path the safety list skipped is not also "excluded"
   const skippedPaths = [...new Set([...pages.flatMap((p) => p.skippedPaths ?? []), ...s.skippedByAdmission])].sort();
   const excludedPaths = [...s.excludedByAdmission].filter((p) => !skippedPaths.includes(p)).sort();
+  const byRedirect = excludedPaths.filter((p) => s.leftOutByRedirect.has(p));
   return {
     pages,
     findings: s.findings,
@@ -178,6 +179,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
     warnings,
     ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
     ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
+    ...(byRedirect.length > 0 ? { leftOutByRedirect: byRedirect } : {}),
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),

@@ -20,7 +20,7 @@ const reportOf = (findings: Raw[], ignore: { rules?: IgnoreRule[]; entries?: Ign
 
 /** The entry `smokejumper ignore` writes of a finding. */
 const entryOf = (f: Report['findings'][number], scope: 'page' | 'everywhere' = 'page'): IgnoreEntry => ({
-  id: f.id, scope, key: scope === 'page' ? f.fingerprint : (f.groupKey as string), check: f.source, route: f.route, message: f.message, reason: 'known', addedAt: '2026-12-21T09:00:00.000Z',
+  id: f.id, scope, key: scope === 'page' ? f.fingerprint : (f.groupKey as string), check: f.source, ...(typeof f.details?.ruleId === 'string' ? { rule: f.details.ruleId } : {}), route: f.route, message: f.message, reason: 'known', addedAt: '2026-12-21T09:00:00.000Z',
 });
 const first = (findings: Raw[]) => reportOf(findings).report.findings[0] as Report['findings'][number];
 
@@ -84,6 +84,50 @@ describe('an entry whose words are not those of the finding it names', () => {
     expect([report.findings[0]?.status, report.findings[0]?.gating]).toEqual(['new', true]);
     expect(report.warnings).toEqual([refusedWith(entry.id)]);
     expect(unused).toEqual([]);
+  });
+
+  it.each([
+    ['another rule, on one page', made({ rule: 'color-contrast' })],
+    ['another rule, everywhere', made({ rule: 'color-contrast' }, 'everywhere')],
+  ])('does not apply with %s, and says so', (_name, entry) => {
+    const { report } = reportOf([console_()], { entries: [entry] });
+    expect([report.findings[0]?.status, report.findings[0]?.gating]).toEqual(['new', true]);
+    expect(report.warnings).toEqual([refusedWith(entry.id)]);
+  });
+
+  it.each(['page', 'everywhere'] as const)('does not apply, with %s scope, when it names no rule and the finding has one', (scope) => {
+    const withRule = console_({ details: { ruleId: 'uncaught' } });
+    const entry = { ...entryOf(first([withRule]), scope), rule: undefined };
+    const { report } = reportOf([withRule], { entries: [entry] });
+    expect(report.findings[0]?.status).toBe('new');
+    expect(report.warnings).toEqual([refusedWith(entry.id)]);
+  });
+
+  it.each(['page', 'everywhere'] as const)('applies, with %s scope, when its rule is the finding\'s', (scope) => {
+    const withRule = console_({ details: { ruleId: 'uncaught' } });
+    const entry = { ...entryOf(first([withRule]), scope), rule: 'uncaught' };
+    const { report } = reportOf([withRule], { entries: [entry] });
+    expect([report.findings[0]?.status, report.warnings]).toEqual(['suppressed', []]);
+  });
+
+  it('applies when the message of the finding is not that of the entry: a message can change from run to run', () => {
+    const entry = made({ message: 'TypeError: another wording' });
+    expect(reportOf([console_()], { entries: [entry] }).report.findings[0]?.status).toBe('suppressed');
+  });
+
+  it('applies to a route over 10,000 characters, which the report holds cut', () => {
+    const route = `/long/${'r'.repeat(10_500)}`;
+    const reported = first([console_({ route })]);
+    expect(reported.route.length).toBeLessThan(route.length);
+    const { report } = reportOf([console_({ route })], { entries: [entryOf(reported)] });
+    expect([report.findings[0]?.status, report.warnings]).toEqual(['suppressed', []]);
+  });
+
+  it('applies to a route with a control or bidi character, as an earlier version stored it', () => {
+    const route = '/a\u202eb';
+    const entry = { ...entryOf(first([console_({ route })])), route };
+    const { report } = reportOf([console_({ route })], { entries: [entry] });
+    expect([report.findings[0]?.status, report.warnings]).toEqual(['suppressed', []]);
   });
 
   it('applies everywhere whatever route it was made on', () => {
@@ -159,6 +203,30 @@ describe('a rule of the config', () => {
 
   it('is named as unused when it matches nothing', () => {
     expect(reportOf([console_()], { rules: [rule({ match: 'bang' })] }).unused).toEqual(['config ignore[0] (check=console match=bang)']);
+  });
+});
+
+describe('a rule of the config with a regular expression that runs over the time limit', () => {
+  // a pattern of its own, since a pattern that runs over the limit is switched off for the rest of the process
+  const slow = '/(q|q)+r$/';
+  const rule = (over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
+
+  it('does not hang: that text counts as not matched, one warning names the rule, and the other rules still apply', () => {
+    const findings = [console_({ message: `${'q'.repeat(45)}!`, target: 'console:a' }), console_({ message: 'TypeError: boom at x', target: 'console:b' })];
+    const { report } = reportOf(findings, { rules: [rule({ match: slow }), rule({ match: 'boom at' })] });
+    expect(Object.fromEntries(report.findings.map((f) => [f.message.slice(0, 5), f.status]))).toEqual({ TypeE: 'suppressed', qqqqq: 'new' });
+    expect(report.warnings).toEqual(['ignore: config ignore[0] (check=console match=/(q|q)+r$/) took more than 250 ms on a text, so it is switched off']);
+  });
+
+  it('stays off for the next report of the process, and says so again', () => {
+    const { report } = reportOf([console_({ message: 'qqr' })], { rules: [rule({ match: slow })] });
+    expect(report.findings[0]?.status).toBe('new');
+    expect(report.warnings).toEqual(['ignore: config ignore[0] (check=console match=/(q|q)+r$/) took more than 250 ms on a text, so it is switched off']);
+  });
+
+  it('reads a long message to its end, as an expression of 0.3 did', () => {
+    const message = `${'x'.repeat(3000)} ends here`;
+    expect(reportOf([console_({ message })], { rules: [rule({ match: '/ends here$/' })] }).report.findings[0]?.status).toBe('suppressed');
   });
 });
 

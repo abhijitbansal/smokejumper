@@ -97,6 +97,8 @@ export async function visit(
   http?: HttpOptions,
   excludes: readonly string[] = [],
   leftOut: readonly string[] = [],
+  /** `Date.now()` after which the probe of a redirect asks nothing; a caller that has the time budget of a run passes its end */
+  deadline?: number,
 ): Promise<Crawled | { status: number | null; error?: string }> {
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
@@ -105,7 +107,7 @@ export async function visit(
     if (refused !== undefined) return { status: null, error: refused };
   } else if (leftOut.length > 0) {
     // a page that `exclude` names is not requested through a redirect either (D412)
-    const to = await redirectIntoLeftOut(url, { globs: leftOut, ...(http ? { http } : {}) });
+    const to = await redirectIntoLeftOut(url, { globs: leftOut, ...(http ? { http } : {}), ...(deadline !== undefined ? { deadline } : {}) });
     if (to !== undefined) return { status: null, error: redirectsIntoExcluded(to) };
   }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });

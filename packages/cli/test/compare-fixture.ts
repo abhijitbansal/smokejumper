@@ -36,6 +36,7 @@ export function finding(over: FindingOver = {}): FindingRec {
     // an origin that is not known counts as another one, so a finding of the fixture is about another origin unless a test says it is not
     otherOrigin: true,
     linkPath: null,
+    fullPaths: new Map(),
     ...over,
   };
 }

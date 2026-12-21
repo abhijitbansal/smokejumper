@@ -32,11 +32,18 @@ describe('ignore of the config', () => {
 describe('a route of an ignore rule', () => {
   const rule = (route: string) => ({ check: 'a11y', route, reason });
 
-  it.each(['/**/**', '/{,**}', '/{**,x}', '/!(q)/**', '/?(**)', '/***', '/!(zzz)', '/**?(x)', '/**/*', '/*/**', '/**/', '/+(*)'])('%s is every route, however it is written', (route) => {
-    expect(() => resolve({ ignore: [rule(route)] })).toThrow(`"${route}" is every route`);
+  it.each(['/**/**', '/{,**}', '/{**,x}', '/!(q)/**', '/?(**)', '/?*?/**', '/!(admin)/**', '/!(admin|login)/**'])('%s matches nearly every route, so it is refused', (route) => {
+    expect(() => resolve({ ignore: [rule(route)] })).toThrow(`"${route}" matches nearly every route`);
   });
 
-  it.each(['/', '/admin/**', '/legal/*', '/[lang]/about', '/[lang]', '/[...slug]', '/products/[id]', '/**/print', '/a*', '/*/settings'])('%s names some routes', (route) => {
+  it('says that a glob which is written as every route is every route', () => {
+    expect(() => resolve({ ignore: [rule('/**')] })).toThrow('"/**" is every route');
+  });
+
+  it.each([
+    '/', '/admin/**', '/legal/*', '/[lang]/about', '/[lang]', '/[...slug]', '/products/[id]', '/**/print', '/a*', '/*/settings',
+    '/*/*/**', '/*/**', '/**/*', '/??*/**', '/*/*/*/**',
+  ])('%s names some routes', (route) => {
     expect(resolve({ ignore: [rule(route)] }).ignore[0]?.route).toBe(route);
   });
 });
@@ -44,16 +51,22 @@ describe('a route of an ignore rule', () => {
 describe('a text of an ignore rule', () => {
   const rule = (match: string) => ({ check: 'console', match, reason });
 
-  it.each(['/./', '/.+/', '/[^]/', '/\\S/', '/(?=.)/', '/\\w/', '/[a-z]/i', '/.{4,}/'])('%s matches anything', (match) => {
-    expect(() => resolve({ ignore: [rule(match)] })).toThrow('blanket suppressions are not allowed');
-  });
+  it.each(['/./', '/.+/', '/[^]/', '/\\S/', '/(?=.)/', '/\\w/', '/[a-z]/i', '/.{4,}/', '/[aeiou]/i', '/[a-z]{3}/', '/.{15}/', '/^.{13}/', '/^[^Z]/', '/e|a|i/', '/ /', 'e', 'a'])(
+    '%s matches nearly every text the checks report, so it is refused',
+    (match) => {
+      expect(() => resolve({ ignore: [rule(match)] })).toThrow('matches nearly every text');
+    },
+  );
 
-  it.each(['ResizeObserver', '/ResizeObserver loop/', '/\\d{3}/', 'e', 'a', '/deprecated/i', '/error/i', '/(ab)+/', '/[+*]+/', '/(\\+)+/', '/v\\d+\\.\\d+/', '/(\\w+) failed/'])('%s is taken', (match) => {
+  it.each([
+    'ResizeObserver', '/ResizeObserver loop/', '/\\d{3}/', 'o', '/deprecated/i', '/error/i', '/(ab)+/', '/[+*]+/', '/(\\+)+/', '/v\\d+\\.\\d+/', '/(\\w+) failed/',
+    '/https:\\/\\/(\\w+\\.)*example\\.com/', '/(\\d+\\.)+\\d+/', '/(?:\\/[\\w-]+)+\\/static/', '/^(GET|POST) \\/api\\/(\\w+\\/)*status$/', '/chunk-([a-f0-9]+-)*vendor/', '/(a{1,3}){2,4}/',
+  ])('%s is taken', (match) => {
     expect(resolve({ ignore: [rule(match)] }).ignore[0]?.match).toBe(match);
   });
 
-  it.each(['/(a+)+$/', '/(\\d*)*x/', '/(?:a|b+){2,}/', '/^(\\w+\\s?)*$/', '/([a-z]+)*!/'])('%s can take very long, so it is refused with why', (match) => {
-    expect(() => resolve({ ignore: [rule(match)] })).toThrow('repeats a group that itself repeats, which can take very long');
+  it('refuses an expression that takes more than the time limit on a short text, and says so', () => {
+    expect(() => resolve({ ignore: [rule('/^(\\w+\\s?)*!$/')] })).toThrow('took too long');
   });
 });
 

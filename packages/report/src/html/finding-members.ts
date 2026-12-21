@@ -144,18 +144,23 @@ function passOf(passes: readonly PageResult[], url: string): PageResult | undefi
   return passes.find((p) => p.url === url) ?? (passes.length === 1 ? passes[0] : undefined);
 }
 
+/** The screenshot of the member's own route at `width`: the pass of its own URL. */
+const passAt = (ctx: PageCtx, f: Finding, width: number): PageResult | undefined => passOf(factsOf(ctx.report).passes.get(`${width} ${f.route}`) ?? [], f.url);
+
 /**
  * The screenshot of the member's own route at its smallest width, else the one the finding names. The full page of the same
  * pass is linked; a path outside the run is neither linked nor shown. The picture is the member's own where it has one
- * (`picturesOf`), else that screenshot.
+ * (`picturesOf`), else the screenshot of the page at each size of the finding, so that the size filter can put its size first.
  */
 function evidenceOf(ctx: PageCtx, f: Finding): string {
-  const smallest = f.viewports.length === 0 ? undefined : Math.min(...f.viewports);
-  const pass = smallest === undefined ? undefined : passOf(factsOf(ctx.report).passes.get(`${smallest} ${f.route}`) ?? [], f.url);
+  const widths = [...new Set(f.viewports)].sort((a, b) => a - b);
+  const smallest = widths[0];
+  const pass = smallest === undefined ? undefined : passAt(ctx, f, smallest);
   const passShot = pass?.screenshot;
   const shot = isRunPath(passShot) ? passShot : f.evidence.screenshot;
   const links = evidenceLinks({ ...f.evidence, screenshot: shot }, true, pass?.screenshotFull);
-  return `<div data-field="evidence">${links}${picturesOf(f, smallest, shot)}</div>`;
+  const shots = widths.map((width) => ({ width, path: width === smallest ? shot : passAt(ctx, f, width)?.screenshot }));
+  return `<div data-field="evidence">${links}${picturesOf(f, shots)}</div>`;
 }
 
 /** What shows this member: the axe fields, the files and the pictures. */

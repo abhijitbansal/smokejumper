@@ -2,7 +2,7 @@ import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
-import { capDeep, capText, redactDeep, redactText } from './redact';
+import { capDeep, capText, MAX_REPORT_STRING_CHARS, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedConfig, boundedGit } from './run-record';
 import { runScreensOf } from './viewport';
@@ -12,7 +12,6 @@ const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 
 /** The most URLs `findings[].urls` lists (D311); the schema holds the same bound. */
 const MAX_FINDING_URLS = 20;
 /** The most characters of one string of a report; what is over is cut and counted (`capText`). */
-export const MAX_REPORT_STRING_CHARS = 10_000;
 /**
  * The most characters of a branch name a report keeps (D346). The reader of git (`readRunGit`) already keeps 200 and adds
  * the note of `capText`, which is about 30 characters more; this bound lets that one pass unchanged and cuts a name that
@@ -311,7 +310,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
     ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
-    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths) } : {}),
+    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect) } : {}),
     ...(meta.anonymous === true ? { anonymous: true as const } : {}),
   };
 }

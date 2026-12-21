@@ -223,11 +223,11 @@ describe('the size of the report of a 300-route crawl with 10 full comparisons',
     expect(html.match(/<li data-trend=/g)).toHaveLength(TRENDS_MAX);
   });
 
-  it('adds about 1.6 MiB: the Compare tab of 10 full comparisons is under 1.2 MiB, the charts add about 320 KB and the pages of the cards about 330 KB, as measured (5,833,099 bytes in all, 2026-12-21, measured again after the live and copy fixes; 985 KiB for the tab)', () => {
+  it('adds about 1.6 MiB: the Compare tab of 10 full comparisons is under 1.2 MiB, the charts add about 320 KB and the pages of the cards about 330 KB, as measured (5,905,887 bytes in all, 985 KiB for the tab, 2026-12-21; the page of each size of a card without a marked picture added 72,972 bytes, 1.25 percent)', () => {
     expect(tabKb(html, 'compare')).toBeLessThan(1200);
     // of the whole, the Network tab at its worst (1,000 listed requests with the longest texts, D407) is about 2.2 MiB; the chart library
     // and its data (D415) are on a page with a comparison only; the blocks of the second and third page of each card of 3 pages (D414)
-    expect(bytes).toBeLessThan(5_860_000);
+    expect(bytes).toBeLessThan(5_950_000);
   });
 
   it('writes the same bytes for the same report and comparison', () => {
