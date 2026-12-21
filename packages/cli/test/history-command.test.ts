@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { HistoryPoint } from '@smokejumper/report';
+import { leftOutNote } from '../src/commands/history';
 import { runCli } from '../src/program';
 import { entry, pageOf, writeRun } from './analyze-fixture';
 import { fakeIo } from './fake-io';
@@ -40,6 +41,12 @@ describe('smokejumper history: the runs of the group over time', () => {
     const r = await history(cwd, ['--limit', '2']);
     expect(r.stdout.trimEnd().split('\n').slice(1).map((line) => line.split(/\s{2,}/)[0])).toEqual([refOf(5), `${refOf(9)} (latest)`]);
     expect(r.stderr).toBe('note: older runs are left out; raise --limit (at most 200)\n');
+  });
+
+  it('finding L8: the note says to raise --limit while it can be raised, and not at the largest limit', () => {
+    expect(leftOutNote(2)).toBe('note: older runs are left out; raise --limit (at most 200)\n');
+    expect(leftOutNote(199)).toBe('note: older runs are left out; raise --limit (at most 200)\n');
+    expect(leftOutNote(200)).toBe('note: older runs are left out; 200 is the most that history lists\n');
   });
 
   it.each(['0', '201', 'abc', '2.5', '-1', ''])('--limit %j is an error that names the range', async (value) => {

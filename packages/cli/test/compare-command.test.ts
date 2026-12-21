@@ -102,6 +102,16 @@ describe('smokejumper compare [run] --with <run>', () => {
     expect(r.stderr).toMatch(/^warning: .*downloaded.* is outside the runs directory/);
   });
 
+  it('finding L11: the warning says that an older compare.json of the run still applies to a later review or analyze', async () => {
+    const { cwd, dirs } = await writeDays(DAYS);
+    const outside = join(cwd, 'downloaded', id(2));
+    await mkdir(join(cwd, 'downloaded'), { recursive: true });
+    const { cp } = await import('node:fs/promises');
+    await cp(dirs.get(3) as string, outside, { recursive: true });
+    const r = await compare(cwd, ['--with', outside]);
+    expect(r.stderr).toContain(`so the choice was not kept in ${CHOICE_FILE}; a ${CHOICE_FILE} that is already there, if any, still applies to a later review or analyze, and without one they draw the page with the run they would pick`);
+  });
+
   it('the newer run is a folder outside the runs directory: drawn there, compared with a run of the directory, and the choice is not kept', async () => {
     const { cwd, dirs } = await writeDays(DAYS);
     const outside = join(cwd, 'downloaded', id(9));
