@@ -9,7 +9,10 @@ import {
 import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
 
 export interface DuplicateLogEntry {
+  /** when the request was sent, in ms: the browser's own time (see `sentTimes`), or when this process heard of it */
   t: number;
+  /** `t` is when this process heard of the request, which can be later than the browser sent it */
+  heardOnly?: boolean;
   method: string;
   url: string;
   bodyHash: string;
@@ -40,11 +43,24 @@ function median(values: number[]): number {
   return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
 }
 
-function isPolling(times: number[]): boolean {
-  if (times.length < 3) return false;
-  const gaps = times.slice(1).map((t, i) => t - (times[i] as number));
-  const m = median(gaps);
-  return m >= 200 && gaps.every((g) => Math.abs(g - m) <= m * 0.2);
+function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
+  if (entries.length < 3) return false;
+  const gaps = entries.slice(1).map((e, i) => ({ ms: e.t - (entries[i] as DuplicateLogEntry).t, late: e.heardOnly === true }));
+  const m = median(gaps.map((g) => g.ms));
+  // a request only heard of may have been sent earlier, so its gap may read long; a short gap still counts against polling
+  return m >= 200 && gaps.every((g) => m - g.ms <= m * 0.2 && (g.late || g.ms - m <= m * 0.2));
+}
+
+/**
+ * The log with the time the browser sent each request in place of the time this process heard of it. On a loaded computer the two
+ * are hundreds of ms apart and not evenly so: an even poll looked like a duplicate. A request with no answer has no browser time
+ * and keeps the time it was heard, moved by the smallest difference seen between the two clocks (a remote browser has its own).
+ */
+export function sentTimes(log: ReadonlyArray<DuplicateLogEntry & { sentAt?: number }>): DuplicateLogEntry[] {
+  const lags = log.flatMap((e) => (e.sentAt === undefined ? [] : [e.t - e.sentAt]));
+  if (lags.length === 0) return [...log];
+  const offset = lags.reduce((least, lag) => Math.min(least, lag));
+  return log.map(({ sentAt, ...e }) => (sentAt === undefined ? { ...e, t: e.t - offset, heardOnly: true } : { ...e, t: sentAt }));
 }
 
 export function findDuplicateRequests(
@@ -75,7 +91,7 @@ export function findDuplicateRequests(
     });
     if (kept.length < 2) continue;
     const times = kept.map((e) => e.t);
-    if (isPolling(times)) continue;
+    if (isPolling(kept)) continue;
     const close = times.some((t, i) => i > 0 && t - (times[i - 1] as number) <= opts.windowMs);
     if (!close) continue;
     const first = kept[0] as DuplicateLogEntry;
@@ -96,7 +112,7 @@ export function findDuplicateRequests(
 }
 
 class DuplicateRequestsSession implements CheckSession {
-  private readonly log: DuplicateLogEntry[] = [];
+  private readonly log: Array<DuplicateLogEntry & { sentAt?: number }> = [];
   constructor(private readonly ctx: CheckContext) {}
 
   /**
@@ -110,12 +126,12 @@ class DuplicateRequestsSession implements CheckSession {
   }
 
   async setup(page: Page): Promise<void> {
-    const entries = new Map<PwRequest, DuplicateLogEntry>();
+    const entries = new Map<PwRequest, DuplicateLogEntry & { sentAt?: number }>();
     page.on('request', (req) => {
       const type = req.resourceType();
       if (type !== 'fetch' && type !== 'xhr') return;
       if (!this.counts(req.url())) return;
-      const entry: DuplicateLogEntry = {
+      const entry: DuplicateLogEntry & { sentAt?: number } = {
         t: Date.now(),
         method: req.method(),
         url: req.url(),
@@ -128,7 +144,10 @@ class DuplicateRequestsSession implements CheckSession {
     });
     page.on('response', (res) => {
       const e = entries.get(res.request());
-      if (e) e.status = res.status();
+      if (!e) return;
+      e.status = res.status();
+      const sentAt = res.request().timing().startTime;
+      if (sentAt > 0) e.sentAt = Math.round(sentAt);
     });
     page.on('requestfailed', (req) => {
       const e = entries.get(req);
@@ -139,8 +158,9 @@ class DuplicateRequestsSession implements CheckSession {
   async collect(): Promise<void> {}
 
   async evaluate(): Promise<RawFinding[]> {
-    const t0 = this.log[0]?.t ?? 0;
-    return findDuplicateRequests(this.log, { windowMs: 1000, allow: [...this.ctx.suppressions] }).map((g): RawFinding => {
+    const log = sentTimes(this.log);
+    const t0 = log.reduce((first, e) => Math.min(first, e.t), Infinity);
+    return findDuplicateRequests(log, { windowMs: 1000, allow: [...this.ctx.suppressions] }).map((g): RawFinding => {
       const u = new URL(g.url);
       const own = u.origin === this.ctx.origin;
       const path = (own ? '' : u.origin) + u.pathname + u.search;
