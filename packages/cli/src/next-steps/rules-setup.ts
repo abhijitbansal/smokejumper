@@ -36,14 +36,14 @@ export const INIT_RULES: readonly Rule<'init'>[] = [
 export const AUTH_RULES: readonly Rule<'auth'>[] = [
   {
     id: 'auth-run',
-    when: (o) => o.saved,
+    when: (o) => o.saved && (o.specs ?? 0) > 0,
     reason: () => 'the sign-in is saved; run the specs that use it',
     command: () => words('run'),
   },
   {
     id: 'auth-crawl',
     when: (o) => o.saved && o.name !== null,
-    reason: () => 'or crawl the app signed in with it',
+    reason: (o) => ((o.specs ?? 0) > 0 ? 'or crawl the app signed in with it' : 'the sign-in is saved; crawl the app signed in with it'),
     command: (o) => words('crawl', ph('url'), '--auth', ext(o.name ?? '', 'name')),
   },
 ];
@@ -62,11 +62,31 @@ export const SKILLS_RULES: readonly Rule<'skills'>[] = [
   },
   {
     id: 'skills-update',
-    when: (o) => o.sub === 'status' && o.changed > 0,
-    reason: (o) => `${plural(o.changed, 'installed copy is', 'installed copies are')} not current`,
+    when: (o) => o.sub === 'status' && o.missing + o.outdated > 0,
+    reason: (o) => installReason(o.missing, o.outdated),
     command: () => words('skills', 'install'),
   },
+  {
+    // `skills install` leaves an edited copy as it is: only `--force` replaces it, so no command is offered (L3)
+    id: 'skills-edited',
+    when: (o) => o.sub === 'status' && o.edited > 0,
+    reason: (o) => `${plural(o.edited, 'installed copy was', 'installed copies were')} edited; skills install leaves ${o.edited === 1 ? 'it' : 'them'}, and --force replaces your edits`,
+  },
+  {
+    id: 'skills-update-home',
+    when: (o) => o.sub === 'status' && o.outdatedHome > 0,
+    reason: (o) => `${plural(o.outdatedHome, 'installed copy in your home folder is', 'installed copies in your home folder are')} older than this version`,
+    command: () => words('skills', 'install', '--global'),
+  },
 ];
+
+/** What `skills install` can fix, in one sentence: the copies that are not there apart from the ones that are old (L2). */
+function installReason(missing: number, outdated: number): string {
+  const absent = `${plural(missing, 'copy is', 'copies are')} not installed here`;
+  const old = `${plural(outdated, 'installed copy is', 'installed copies are')} older than this version`;
+  if (outdated === 0) return absent;
+  return missing === 0 ? old : `${absent}, and ${old}`;
+}
 
 const writesSpecs = (o: OutcomeOf<'plan'>): boolean => (o.mode === 'draft' || o.mode === 'ingest') && o.drafted > 0;
 

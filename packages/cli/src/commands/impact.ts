@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact, type ImpactResult } from '@smokejumper/impact';
-import { ConfigError, loadSpecs, type Framework, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { ConfigError, isDynamicRoute, loadSpecs, type Framework, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -112,7 +112,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
       return fail((e as Error).message);
     }
 
-    setOutcome(io, 'impact', { affected: result.affected.length, newRoutes: result.newRoutes.length, escalated: result.escalated });
+    setOutcome(io, 'impact', { affected: result.affected.length, newRoutes: result.newRoutes.length, newDynamic: result.newRoutes.filter(isDynamicRoute).length, escalated: result.escalated });
     printResult(result, options, config.framework, base, io);
     return 0;
   } catch (e) {

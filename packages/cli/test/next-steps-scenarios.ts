@@ -59,7 +59,10 @@ function runVariants(command: 'run' | 'crawl'): Variant[] {
     run('a passing run of another site', { ...PASSING, anonymous: true, specs: null }),
     run('a run that skipped passes for the time budget', { verdict: 'INCOMPLETE', skippedPasses: 4, budgetExhausted: true, specs: 3, url: 'http://localhost:3000' }),
     run('a run that ran out of model budget', { verdict: 'INCOMPLETE', skippedPasses: 0, budgetExhausted: true, specs: 3, url: 'http://localhost:3000' }),
-    run('an incomplete run with another cause', { verdict: 'INCOMPLETE', specs: 3, url: 'http://localhost:3000' }),
+    run('a run whose budget ran out with flows skipped', { verdict: 'INCOMPLETE', skippedPasses: 0, budgetExhausted: true, flowsSkipped: 2, specs: 3, url: 'http://localhost:3000' }),
+    run('a passing run with a new route that has a parameter', { ...PASSING, specs: 3, newRoutes: ['/products/[id]'] }),
+    run('a passing run with a new route that has a parameter and a plain one', { ...PASSING, specs: 3, newRoutes: ['/products/[id]', '/pricing'] }),
+    run('an incomplete run with another cause',{ verdict: 'INCOMPLETE', specs: 3, url: 'http://localhost:3000' }),
     run('a passing run with a draft for a new route', { ...PASSING, specs: 3, drafts: 1, newRoutes: ['/new'] }),
     run('a passing run with one new route and no draft', { ...PASSING, specs: 3, newRoutes: ['/new page'] }),
     run('a passing run with two new routes and no draft', { ...PASSING, specs: 3, newRoutes: ['/a', '/b'] }),
@@ -84,7 +87,8 @@ const initVariants = (): Variant[] => [
 ];
 
 const authVariants = (): Variant[] => [
-  v('auth: saved a sign-in', outcomeOf('auth', { saved: true, name: 'admin' })),
+  v('auth: saved a sign-in, the project has specs', outcomeOf('auth', { saved: true, name: 'admin', specs: 3 })),
+  v('auth: saved a sign-in, the project has no spec', outcomeOf('auth', { saved: true, name: 'admin', specs: 0 })),
   v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: 'o brien' })),
   v('auth: saved under a name with a quote', outcomeOf('auth', { saved: true, name: "o'brien" })),
   v('auth: saved under a name with a control character', outcomeOf('auth', { saved: true, name: 'a\nb' })),
@@ -94,6 +98,8 @@ const authVariants = (): Variant[] => [
 const impactVariants = (): Variant[] => [
   v('impact: specs affected', outcomeOf('impact', { affected: 2, newRoutes: 0 })),
   v('impact: a new route', outcomeOf('impact', { affected: 0, newRoutes: 1 })),
+  v('impact: new routes, one with a parameter', outcomeOf('impact', { affected: 0, newRoutes: 3, newDynamic: 1 })),
+  v('impact: a new route with a parameter', outcomeOf('impact', { affected: 0, newRoutes: 1, newDynamic: 1 })),
   v('impact: nothing affected', outcomeOf('impact', { affected: 0, newRoutes: 0 })),
 ];
 
@@ -137,7 +143,10 @@ const specVariants = (): Variant[] => [
 const skillsVariants = (): Variant[] => [
   v('skills install: copied files', outcomeOf('skills', { sub: 'install', changed: 2 }, { sub: 'install' })),
   v('skills install: nothing to copy', outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install' })),
-  v('skills status: a copy is not current', outcomeOf('skills', { sub: 'status', changed: 1 }, { sub: 'status' })),
+  v('skills status: nothing is installed', outcomeOf('skills', { sub: 'status', changed: 8, missing: 8 }, { sub: 'status' })),
+  v('skills status: a copy is old', outcomeOf('skills', { sub: 'status', changed: 1, outdated: 1 }, { sub: 'status' })),
+  v('skills status: a copy was edited', outcomeOf('skills', { sub: 'status', changed: 1, edited: 1 }, { sub: 'status' })),
+  v('skills status: a copy in the home folder is old', outcomeOf('skills', { sub: 'status', changed: 1, outdatedHome: 1 }, { sub: 'status' })),
   v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
 ];
 
@@ -158,7 +167,7 @@ export function variantsOf(command: CommandName): Variant[] {
     case 'routes':
       return routesVariants();
     case 'runs':
-      return [v('runs: none', outcomeOf('runs', { runs: 0 })), v('runs: one', outcomeOf('runs', { runs: 1 })), v('runs: several', outcomeOf('runs', { runs: 4 }))];
+      return [v('runs: none', outcomeOf('runs', { runs: 0 })), v('runs: one', outcomeOf('runs', { runs: 1 })), v('runs: several, the latest has an earlier run', outcomeOf('runs', { runs: 4, comparable: true })), v('runs: several, the latest has none', outcomeOf('runs', { runs: 4 }))];
     case 'review':
       return reviewVariants();
     case 'analyze':

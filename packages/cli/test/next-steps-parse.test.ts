@@ -61,10 +61,12 @@ describe('every hinted command is one the real program accepts (design 2)', () =
     const words = shellSplit(command);
     // a placeholder is a redirect to a shell, so the second opinion is asked only of a command that is all values
     const route = words[3];
-    if (route !== '<route>') expect(shWords(command)).toEqual(words);
-    // the route is one word, the original, or the placeholder; a quote, a backslash, a leading dash and control characters never get through
-    expect([value, '<route>']).toContain(route);
-    expect(route).toBe(NEVER_PRINTED_VALUES.has(value) ? '<route>' : value);
+    if (!route?.startsWith('<')) expect(shWords(command)).toEqual(words);
+    // the route is one word, the original, or the placeholder; a quote, a backslash, a leading dash and control characters never get through.
+    // A value with a `[` is a route with a parameter: the hint asks for a real path, and names no route (M8)
+    const placeholder = value.includes('[') ? '<path>' : '<route>';
+    expect([value, placeholder]).toContain(route);
+    expect(route).toBe(NEVER_PRINTED_VALUES.has(value) || value.includes('[') ? placeholder : value);
   });
 
   it.each(HOSTILE_VALUES)('carries the hostile folder %j as one --cwd value, or leaves it as a placeholder', async (value) => {
@@ -83,7 +85,7 @@ describe('every hinted command is one the real program accepts (design 2)', () =
     const route = command.split(' ').slice(3).join(' ');
     expect(command).not.toMatch(/['"`\\%!^&]/);
     // none of these is a plain word, so each is the placeholder (the words test holds the positive control: `/a-b` stays)
-    expect(route).toBe('<route>');
+    expect(route).toBe(value.includes('[') ? '<path>' : '<route>');
   });
 });
 

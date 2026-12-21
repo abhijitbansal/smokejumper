@@ -1,3 +1,5 @@
+import { isDynamicRoute } from '@smokejumper/spec';
+import { noSpecReason, planWords } from './new-routes';
 import { gave, plural, words, type OutcomeOf, type Rule } from './rule';
 import { ext, ph } from './words';
 
@@ -7,6 +9,9 @@ export const MANY_FINDINGS = 5;
 type Ran = OutcomeOf<'run' | 'crawl'>;
 
 const crawlUrl = (o: Ran) => ext(o.url ?? '', 'url');
+
+/** The new routes with no parameter in the path: the only ones a page can be drafted for (M8). */
+const plainRoutesOf = (o: Ran): string[] => o.newRoutes.filter((route) => !isDynamicRoute(route));
 
 /**
  * The rules of `run` and `crawl`, most useful first. A failing run says how to fix and compare, a passing one without specs offers
@@ -41,9 +46,15 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   },
   {
     id: 'run-incomplete-spend',
-    when: (o, c) => o.command === 'run' && o.verdict === 'INCOMPLETE' && o.budgetExhausted && o.skippedPasses === 0 && !gave(c, '--no-model'),
+    when: (o, c) => o.command === 'run' && o.verdict === 'INCOMPLETE' && o.budgetExhausted && o.skippedPasses === 0 && o.flowsSkipped === 0 && !gave(c, '--no-model'),
     reason: () => 'a budget ran out (budget.maxUsdPerRun or budget.maxMinutes); run with no model calls',
     command: () => words('run', '--no-model'),
+  },
+  {
+    // with no model a flow replays only from the action cache: a flow that did not run may have none, and would be skipped again (L4)
+    id: 'run-incomplete-flows',
+    when: (o) => o.command === 'run' && o.verdict === 'INCOMPLETE' && o.budgetExhausted && o.skippedPasses === 0 && o.flowsSkipped > 0,
+    reason: (o) => `${plural(o.flowsSkipped, 'flow was', 'flows were')} skipped, because a budget ran out; raise budget.maxUsdPerRun or budget.maxMinutes`,
   },
   {
     id: 'run-incomplete-report',
@@ -71,8 +82,8 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   {
     id: 'run-new-routes',
     when: (o, c) => o.drafts === 0 && o.newRoutes.length > 0 && !o.anonymous && c.hasConfig,
-    reason: (o) => `${plural(o.newRoutes.length, 'new route has', 'new routes have')} no spec`,
-    command: (o) => (o.newRoutes.length === 1 ? words('plan', ext(o.newRoutes[0] ?? '', 'route')) : words('plan', '--all')),
+    reason: (o) => noSpecReason(plainRoutesOf(o).length, o.newRoutes.length - plainRoutesOf(o).length),
+    command: (o) => planWords(plainRoutesOf(o).length, plainRoutesOf(o)[0]),
   },
   {
     id: 'run-pass-changed',

@@ -33,6 +33,7 @@ import { listenForInterrupt } from '../auth/interrupt';
 import { preflightLine, preflightSignIn } from '../auth/preflight';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
+import { specCountOf } from './spec-count';
 import {
   keptSentence,
   lostSentence,
@@ -175,7 +176,7 @@ async function save(
   const saved = checked.kind === 'ok' ? cutState(checked.state, origins) : state;
   if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
   await writeStorageState(target.statePath, saved);
-  setOutcome(io, 'auth', { saved: true });
+  setOutcome(io, 'auth', { saved: true, specs: await specCountOf(config) });
   io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
   return warnAfterSave(checked, target, origin, io);
 }

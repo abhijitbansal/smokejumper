@@ -28,6 +28,8 @@ export interface AuthFacts {
   name: string | null;
   /** a storage state file was written */
   saved: boolean;
+  /** how many specs the project holds; null when they were not read. `run` is offered after a sign-in only when there is one */
+  specs: number | null;
 }
 
 /** The result of a run, a crawl or a baseline that got as far as a report: what the report itself says. */
@@ -66,6 +68,8 @@ export interface RunHintFacts {
   budgetExhausted: boolean;
   /** findings the baseline file holds out of the gate in this run */
   baselined: number;
+  /** flows that did not run (the report's `flows.skipped`): for want of a model or of a budget, so `--no-model` may leave them without actions */
+  flowsSkipped: number;
 }
 
 export type RunFacts = RunReportFacts & RunHintFacts;
@@ -78,6 +82,8 @@ export interface BaselineFacts extends RunFacts {
 export interface ImpactFacts {
   affected: number | null;
   newRoutes: number;
+  /** how many of the new routes have a parameter in the path (`/products/[id]`): no page can be drafted from the pattern */
+  newDynamic: number;
   escalated: boolean;
 }
 
@@ -94,6 +100,8 @@ export interface ReportFacts {
 
 export interface RunsFacts {
   runs: number | null;
+  /** the latest run has an earlier run to compare with (`compare` with no argument would work) */
+  comparable: boolean;
 }
 
 export interface LogsFacts {
@@ -147,8 +155,16 @@ export interface CommentFacts {
 
 export interface SkillsFacts {
   sub: 'install' | 'status';
-  /** installed or updated copies (install), or copies that are not current (status) */
+  /** installed or updated copies (install), or copies that `status` found not current and that `install` can fix or skip (an obsolete file is neither) */
   changed: number;
+  /** status: copies of the project that are not installed (`skills install` writes them) */
+  missing: number;
+  /** status: copies of the project that are older than this version and not edited (`skills install` updates them) */
+  outdated: number;
+  /** status: copies, in the project or in the home folder, that differ from the bundled ones in a way that is not just older (`skills install` leaves them, `--force` replaces them) */
+  edited: number;
+  /** status: copies in the home folder that are older and not edited (`skills install --global` updates them) */
+  outdatedHome: number;
 }
 
 export interface FactsByCommand {
@@ -189,20 +205,20 @@ export type Outcome = {
 
 const emptyRun = (via: RunFacts['via']): RunFacts => ({
   verdict: null, findings: 0, gating: 0, warnings: 0, drafts: 0, newRoutes: [], runRef: null, reportPath: null, specs: null, anonymous: false,
-  via, url: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0,
+  via, url: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0, flowsSkipped: 0,
 });
 
 /** The facts of a command that did nothing yet. Each use takes a copy: `newRoutes` is the only array. */
 export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   init: { configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false },
-  auth: { sub: 'from-chrome', name: null, saved: false },
+  auth: { sub: 'from-chrome', name: null, saved: false, specs: null },
   crawl: emptyRun('crawl'),
-  impact: { affected: null, newRoutes: 0, escalated: false },
+  impact: { affected: null, newRoutes: 0, newDynamic: 0, escalated: false },
   routes: { routes: null, withoutSpec: null },
   run: emptyRun('run'),
   baseline: { ...emptyRun('run'), entries: null },
   report: { opened: false, reportPath: null },
-  runs: { runs: null },
+  runs: { runs: null, comparable: false },
   logs: { sub: 'list', logs: null },
   review: { mode: 'pack', runRef: null },
   analyze: { mode: 'pack', runRef: null },
@@ -211,7 +227,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   plan: { mode: 'draft', drafted: 0 },
   spec: { sub: 'proposals', proposals: null, accepted: false },
   comment: { action: null },
-  skills: { sub: 'install', changed: 0 },
+  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0 },
 };
 
 /**

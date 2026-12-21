@@ -1,7 +1,7 @@
 // `auth from-chrome` against a fake CDP connection. The real CDP browser is in auth-from-chrome.browser.test.ts.
 
 import { existsSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -488,7 +488,18 @@ describe('auth from-chrome outcome facts', () => {
     const code = await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f);
 
     expect(code).toBe(0);
-    expect(f.invocation.facts).toEqual({ name: 'user', saved: true });
+    expect(f.invocation.facts).toEqual({ name: 'user', saved: true, specs: 0 });
+  });
+
+  it('a saved sign-in counts the specs of the project, which the hint to run them needs (M10 b)', async () => {
+    const cwd = await project();
+    await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
+    await writeFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), 'about:\n  route: /about\n  purpose: Who we are\n  status: draft\n');
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+
+    expect(f.invocation.facts).toEqual({ name: 'user', saved: true, specs: 1 });
   });
 
   it('a Chrome with nothing of the kept origins saves nothing: the name is set and saved is not', async () => {
