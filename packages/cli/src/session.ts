@@ -183,59 +183,46 @@ function richTerminal(args: { out: TtyOut; ticker: Ticker; now: () => number; st
   };
 }
 
-/**
- * Does what `guarded` does (the same error lines, exit 2), and around it: opens the run log (which touches nothing yet), logs
- * `start`, and in `finally` logs `end` with the exit code (D344). Only the names of the options are logged, never a value.
- */
-export async function withSession(
-  io: Io,
-  opts: GlobalOptions & { json?: boolean },
-  command: (typeof LOGGED_COMMANDS)[number],
-  body: (session: Session) => Promise<number>,
-  deps: SessionDeps = {},
-): Promise<number> {
-  const now = deps.now ?? Date.now;
-  const startMs = now();
-  // the computer's name for the log's own file name: set by the command once it has a config (`useConfig`), for none before
-  let logHost: string | null = null;
+/** What the parts of one session share while it is set up: the computer's name for the log's file name, and where a line of the session goes. */
+interface SessionLines {
+  /** the computer's name for the log's own file name: set by the command once it has a config (`useConfig`), for none before */
+  logHost: string | null;
+  /** where a line of the session itself goes: the terminal's one stream once the rich layout has it */
+  write: (text: string) => void;
+}
+
+/** The run log of a session: opened (it touches nothing yet), with each warning and error text let through once. */
+function openSessionLog(io: Io, opts: GlobalOptions, deps: SessionDeps, now: () => number, startMs: number, lines: SessionLines): RunLog {
   const where = logDirFor(io.env, io.platform);
-  // where a line of the session itself goes: the terminal's one stream once the rich layout has it
-  let write = (text: string): void => io.err(text);
-  const log = logOnce(openRunLog({
+  return logOnce(openRunLog({
     dir: where.dir,
     ...('why' in where && where.why !== undefined ? { why: where.why } : {}),
-    newId: deps.newId ?? (() => newRunId(new Date(startMs), logHost)),
+    newId: deps.newId ?? (() => newRunId(new Date(startMs), lines.logHost)),
     now,
     // not printed with --quiet, and not logged: the log is what is off
     warn: (line) => {
-      if (opts.quiet !== true) write(`warning: ${line}\n`);
+      if (opts.quiet !== true) lines.write(`warning: ${line}\n`);
     },
     platform: io.platform,
     uid: io.uid,
   }));
-  const mode = uiMode({
-    env: io.env,
-    stderrIsTTY: io.stderrIsTTY === true,
-    platform: io.platform,
-    ...(opts.json === true ? { json: true } : {}),
-    ...(opts.quiet === true ? { quiet: true } : {}),
-    ...optionalSize('columns', io.stderrColumns?.()),
-    ...optionalSize('rows', io.stderrRows?.()),
+}
+
+/** The rich layout's terminal for a terminal that shows it, else null. */
+function terminalFor(io: Io, deps: SessionDeps, mode: UiMode, style: Style, now: () => number): Terminal | null {
+  if (mode.layout !== 'rich') return null;
+  return richTerminal({
+    out: deps.out ?? { write: (text) => io.err(text) },
+    ticker: deps.ticker ?? intervalTicker,
+    now,
+    style,
+    size: () => ({ ...optionalSize('columns', io.stderrColumns?.()), ...optionalSize('rows', io.stderrRows?.()) }),
   });
-  const style = styleFor(mode, () => io.stderrColumns?.());
-  const terminal =
-    mode.layout === 'rich'
-      ? richTerminal({
-          out: deps.out ?? { write: (text) => io.err(text) },
-          ticker: deps.ticker ?? intervalTicker,
-          now,
-          style,
-          size: () => ({ ...optionalSize('columns', io.stderrColumns?.()), ...optionalSize('rows', io.stderrRows?.()) }),
-        })
-      : null;
-  if (terminal !== null) write = terminal.emit;
-  const stderr = terminal !== null ? styledStderr(style, terminal.emit, terminal.raw) : { write: (text: string) => io.err(text), flush: () => {} };
-  const session: Session = {
+}
+
+/** The session a command's body gets: its `err` also logs, and its events go to the log first and then to the terminal. */
+function sessionOf(io: Io, log: RunLog, mode: UiMode, style: Style, terminal: Terminal | null, stderr: { write(text: string): void }, lines: SessionLines): Session {
+  return {
     io: {
       ...io,
       err: (text) => {
@@ -254,9 +241,40 @@ export async function withSession(
     banner: (input) => terminal?.banner(input),
     stopLive: () => terminal?.stop(),
     setRunHost: (host) => {
-      logHost = host;
+      lines.logHost = host;
     },
   };
+}
+
+/**
+ * Does what `guarded` does (the same error lines, exit 2), and around it: opens the run log (which touches nothing yet), logs
+ * `start`, and in `finally` logs `end` with the exit code (D344). Only the names of the options are logged, never a value.
+ */
+export async function withSession(
+  io: Io,
+  opts: GlobalOptions & { json?: boolean },
+  command: (typeof LOGGED_COMMANDS)[number],
+  body: (session: Session) => Promise<number>,
+  deps: SessionDeps = {},
+): Promise<number> {
+  const now = deps.now ?? Date.now;
+  const startMs = now();
+  const lines: SessionLines = { logHost: null, write: (text) => io.err(text) };
+  const log = openSessionLog(io, opts, deps, now, startMs, lines);
+  const mode = uiMode({
+    env: io.env,
+    stderrIsTTY: io.stderrIsTTY === true,
+    platform: io.platform,
+    ...(opts.json === true ? { json: true } : {}),
+    ...(opts.quiet === true ? { quiet: true } : {}),
+    ...optionalSize('columns', io.stderrColumns?.()),
+    ...optionalSize('rows', io.stderrRows?.()),
+  });
+  const style = styleFor(mode, () => io.stderrColumns?.());
+  const terminal = terminalFor(io, deps, mode, style, now);
+  if (terminal !== null) lines.write = terminal.emit;
+  const stderr = terminal !== null ? styledStderr(style, terminal.emit, terminal.raw) : { write: (text: string) => io.err(text), flush: () => {} };
+  const session = sessionOf(io, log, mode, style, terminal, stderr, lines);
   // the file that this command line runs as its config goes to the log when it is used, whatever `--quiet` hides on the terminal
   if (io.invocation !== undefined) io.invocation.onConfigFile = (file, found) => log.event({ event: 'config', dir: dirname(file), found });
   log.event({
