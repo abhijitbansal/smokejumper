@@ -49,7 +49,7 @@ describe('runHost', () => {
     it.each(['1', 'false', 'true', ' 0', '00', ' '])('%j is an error that lists the accepted values', (value) => {
       named();
       expect(() => runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: value })).toThrow(
-        `SMOKEJUMPER_RUN_ID_HOST "${value}": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config's runIdHost decides, default on)`,
+        `SMOKEJUMPER_RUN_ID_HOST "${value}": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config's runIdHost decides, default on)`,
       );
     });
 
@@ -115,7 +115,7 @@ describe('plan takes a run name only with --pack', () => {
   it('--run-id without --pack exits 2', async () => {
     const f = fakeIo(await makeTempDir('sj-name-'));
     expect(await runPlan([], { all: true, runId: 'pr-42' }, f.io)).toBe(2);
-    expect(f.stderr()).toBe('error: --run-id only applies together with --pack or --refresh: plan writes specs, and only a pack is a run\n');
+    expect(f.stderr()).toBe('error: --run-id only applies together with --pack or --refresh: plan writes specs, and only a pack or a refresh pack is a run\n');
   });
 
   it('SMOKEJUMPER_RUN_ID without --pack is ignored, even when it is not a valid name (control: the command goes on to its own error)', async () => {

@@ -149,8 +149,8 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
       return runPlanIngest(options.ingest, options, io, session);
     }
-    // only a pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack
-    if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack or --refresh: plan writes specs, and only a pack is a run');
+    // only a pack or a refresh pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack or --refresh
+    if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack or --refresh: plan writes specs, and only a pack or a refresh pack is a run');
     let runName: string | undefined;
     if (options.pack === true) {
       const named = runNameFrom(options, io.env);

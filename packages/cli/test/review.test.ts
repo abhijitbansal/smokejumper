@@ -1726,7 +1726,7 @@ describe('review writes its run log (D344)', () => {
 
   // N4 of the second security re-review: a typed directory used to swallow the ConfigError of a bad SMOKEJUMPER_RUN_ID_HOST (D374 (3))
   describe('a bad SMOKEJUMPER_RUN_ID_HOST (D374)', () => {
-    const MESSAGE = 'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config\'s runIdHost decides, default on)\n';
+    const MESSAGE = 'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n';
     const withEnv = async (args: (dir: string) => string[], env: Record<string, string>) => {
       const { cwd, dir } = await project();
       await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);

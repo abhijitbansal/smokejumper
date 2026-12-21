@@ -528,7 +528,7 @@ describe('the Performance tab, slow pages and requests', () => {
     expect(textOf(html)).toContain('GET /api/feed took 12.4 s');
   });
 
-  it('a run with no slow finding says no page or request took over 5 s, and has no row', () => {
+  it('a run with no slow finding says that no page or request was slow, with no number, and has no row', () => {
     const html = slowOf([advice('large-js')]);
     expect(textOf(html)).toContain(COPY.performance.slowNone(undefined));
     expect(dataValues(html, 'slow')).toEqual([]);

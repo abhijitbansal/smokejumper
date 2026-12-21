@@ -18,7 +18,7 @@ export function runIdHostEnv(env: Io['env']): { off: boolean } | { error: string
   const value = env[RUN_ID_HOST_ENV];
   if (value === undefined || value === '') return { off: false };
   if (value === '0') return { off: true };
-  return { error: `${RUN_ID_HOST_ENV} "${plainLine(value)}": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config's runIdHost decides, default on)` };
+  return { error: `${RUN_ID_HOST_ENV} "${plainLine(value)}": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config's runIdHost decides, default on)` };
 }
 
 /**

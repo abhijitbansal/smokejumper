@@ -37,7 +37,7 @@ function passSentence(ctx: PageCtx, routes: number): string {
   return COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
 }
 
-/** The sentence and the line under it of an incomplete run (exit 3): the crash that stopped it, or the cause the report records. */
+/** The sentence and the line under it of an incomplete run (exit 3, or exit 2 after a crash): the crash that stopped it, or the cause the report records. */
 interface IncompleteView {
   sentence: string;
   /** what the line under the sentence says; empty when the sentence already names the one cause */
@@ -47,7 +47,8 @@ interface IncompleteView {
 /**
  * An exit 3 run says what happened, from the data the report has: the budget ran out (the run did stop early), routes could not
  * be checked, a check threw on a page pass, a flow needs a model. The first of them is the sentence; the line under it lists every
- * cause when there are two or more, and always after a budget (which says what the budget was).
+ * cause when there are two or more, and always after a budget (which says what the budget was). An exit 2 run (a crash) has one
+ * cause, the crash message, and gets it first.
  */
 function incompleteView(report: Report, counts: ReturnType<typeof countRun>): IncompleteView {
   if (report.summary.exitCode === 2) return { sentence: COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes), cause: COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings') };

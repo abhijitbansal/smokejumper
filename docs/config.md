@@ -275,7 +275,14 @@ The numbers the audits of the `perf` check compare against (rule ids in [specs.m
 
 `slowWarnMs` and `slowFailMs` are the two limits of the `slow-load` and `slow-request` rules ([checks.md](checks.md#perf)); `slowFailMs` must be greater than `slowWarnMs`, or the config is an error.
 
-`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for; list the long-polling paths of your app here. It works for a crawl, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it. The `slow-api` tip (an own-origin API call over the API limit) still sees a listed path and a finished stream, by design; a tip never fails the run, and `checks.perf.ignore` with `slow-api` silences it for one spec. To accept one slow request on one page instead, use that spec's `checks.perf.ignore`, for example `slow-request /api/events*` ([specs.md](specs.md#perfignore-audit-ids)).
+`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for; list the long-polling paths of your app here. It works for a crawl, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
+
+Two rules look at a listed path differently, on purpose:
+
+- `slow-request` (the time rule) skips a listed path.
+- The `slow-api` tip (an own-origin API call over the API limit) still sees a listed path and a finished stream. A tip never fails the run. In a spec, `checks.perf.ignore` with `slow-api` silences it for that spec; a crawl has no spec, so the only way to quiet it there is a higher `slowApiMs`, which changes the limit for every call.
+
+To accept one slow request on one page instead, use that spec's `checks.perf.ignore`, for example `slow-request /api/events*` ([specs.md](specs.md#perfignore-audit-ids)).
 
 `gateBudgets` (boolean, default `false`) is not a threshold: it decides whether the findings of a spec's [`budgets`](specs.md#budgets) can fail a run. Off, a budget finding is `medium` and never gates. On, the budget findings of an `approved` spec gate (a draft spec's never do, and nothing gates with `--dev-server`). Turn it on knowing that the timing budgets (`lcpMs` and `cls`) are noisy: they depend on the machine and the network of the run and can fail a build that changed nothing. `transferKb` and `requests` are stable between runs of the same build.
 

@@ -198,7 +198,7 @@ describe('--run-id on the commands that make a run', () => {
       const r = await runCli(args, { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '1' } });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(
-        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config\'s runIdHost decides, default on)\n',
+        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n',
       );
       expect(await readdir(runsOf(cwd)).catch(() => [])).toEqual([]);
     });
