@@ -27,6 +27,9 @@ describe('executeRun', () => {
   };
 
   describe('crawl: where the start URL goes (D145)', () => {
+    // P16 (3): `http.headers` are a secret for the app under test. A chain of moves used to trust every origin it passed
+    // through, so an intermediate hop (here `www.`, or an `http` origin) was sent the header. One server answers for
+    // every host (the Host header tells them apart), and `localhost` and `www.localhost` both loop back.
     describe('http.headers go only to the origin the start URL finally lands on, plus the origin typed (P16 3)', () => {
       const bypass = { headers: { 'x-bypass': 's3cret' } };
       const hostOf = (r: { headers: { host?: string | undefined } }): string => r.headers.host ?? '';
@@ -288,9 +291,7 @@ describe('executeRun', () => {
       });
     });
 
-    // A saved sign-in is never sent to an origin the user did not type (spec 8.1). A downgrade from https to http would put
-    // every cookie without `Secure` in clear text on the wire, so the crawl stops at the hop instead of probing it (D323).
-
+    // Final review F27: the exclude test ran on the requested path only, so a redirect to `/logout` was visited.
     describe('a start URL or link that lands on an excluded path', () => {
       it('a start URL that redirects to an excluded path is an InfraError that names where it lands, never a crawl of it', async () => {
         await fresh();

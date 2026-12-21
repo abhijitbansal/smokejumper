@@ -252,8 +252,6 @@ describe('runPagePass', () => {
     }
   });
 
-  // D140 says a check that threw is incomplete; setup, metrics and warnings were not wrapped like collect and evaluate
-
   describe('the app version a page gives (D347)', () => {
     const noneHtml = readFileSync(join(pagesDir, 'app-version', 'none.html'));
     const withHeader = (value: string): RouteHandler => (_req, res) => {

@@ -33,6 +33,9 @@ describe('executeRun', () => {
   describe('signed-in safety: a pass with a saved sign-in never requests a destructive path', () => {
     const { SIGNED_IN, requestedPaths, homeSite, crawl } = signedInCrawl({ browser: () => browser, root: () => root, mkSpec, basePlan, fresh });
 
+    // An exclude glob is the user's never-visit list: a probe that carries the session stops before an excluded hop as it
+    // does before a destructive one, whether the hop is the landing (F1, also for the first probe) or in the middle of a
+    // chain (F2). A probe with no credentials keeps its 0.2 requests (D352).
     describe('an exclude glob stops a probe that carries the session before the hop (F1, F2, D352)', () => {
       const cookieHits = (site: TestServer, path: string) =>
         site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;

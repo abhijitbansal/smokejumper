@@ -250,6 +250,7 @@ describe('runPagePass', () => {
     await ctx.close();
   });
 
+  // D140 says a check that threw is incomplete; setup, metrics and warnings were not wrapped like collect and evaluate
   describe('a check that throws in setup, metrics or warnings', () => {
     const throwing = (id: CheckPlugin['id'], where: 'setup' | 'metrics' | 'warnings' | 'never', calls: string[] = []): CheckPlugin => ({
       id,

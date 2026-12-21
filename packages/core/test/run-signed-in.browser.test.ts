@@ -400,9 +400,5 @@ describe('executeRun', () => {
         }
       });
     });
-
-    // An exclude glob is the user's never-visit list: a probe that carries the session stops before an excluded hop as it
-    // does before a destructive one, whether the hop is the landing (F1, also for the first probe) or in the middle of a
-    // chain (F2). A probe with no credentials keeps its 0.2 requests (D352).
   });
 });

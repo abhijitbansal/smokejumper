@@ -282,10 +282,8 @@ describe('executeRun', () => {
       }
     });
 
-    // P16 (3): `http.headers` are a secret for the app under test. A chain of moves used to trust every origin it passed
-    // through, so an intermediate hop (here `www.`, or an `http` origin) was sent the header. One server answers for
-    // every host (the Host header tells them apart), and `localhost` and `www.localhost` both loop back.
-
+    // A saved sign-in is never sent to an origin the user did not type (spec 8.1). A downgrade from https to http would put
+    // every cookie without `Secure` in clear text on the wire, so the crawl stops at the hop instead of probing it (D323).
     describe('a saved sign-in is not sent to an origin reached by a downgrade from https to http', () => {
       const onWww = (r: { headers: { host?: string | undefined } }): boolean => (r.headers.host ?? '').startsWith('www.');
       /** a cookie that reaches `localhost` and its subdomains, with no `Secure` */
@@ -403,7 +401,5 @@ describe('executeRun', () => {
       );
       expect(outcome.warnings.some((w) => w.includes('crawl origin moved'))).toBe(false);
     });
-
-    // Final review F27: the exclude test ran on the requested path only, so a redirect to `/logout` was visited.
   });
 });
