@@ -41,6 +41,9 @@ Not verified, and listed below: the tab icon in Chrome and in Safari, print, dar
   1. Narrow the browser to about 390 px wide, or use the device toolbar
   2. Open each of the seven tabs
   - You should see: No tab scrolls sideways, the verdict and the first fix are on the first screen, and the tab strip scrolls with an arrow at its end.
+- [ ] A window between 900 and 1200 px wide
+  1. Open the report and drag the window from 1200 px down to 900 px and then to a phone width
+  - You should see: Every tab label stays on one line at every width, none breaks inside a word, and the strip scrolls sideways with its arrow whenever the tabs do not fit.
 - [ ] The dirty mark and the run details
   1. Edit one file in fixtures/buggy-shop without committing it and run again
   2. Open the Overview and read the line under the verdict, then the Run details block
