@@ -934,7 +934,7 @@ Puts the agent skills and the Claude Code commands that ship in the package into
 - `status --json` prints one JSON document and nothing else on stdout: `version` is the bundled version, `skills` has one entry per row, `obsolete` lists the paths, `commands` has one entry per command file:
 
   ```json
-  { "version": "0.4.0", "skills": [{ "skill": "smokejumper", "agent": "agents", "scope": "project", "path": ".agents/skills/smokejumper", "state": "missing", "installedVersion": null }], "obsolete": [], "commands": [{ "file": "smokejumper-qa.md", "scope": "project", "path": ".claude/commands/smokejumper-qa.md", "state": "missing" }] }
+  { "version": "0.3.0", "skills": [{ "skill": "smokejumper", "agent": "agents", "scope": "project", "path": ".agents/skills/smokejumper", "state": "missing", "installedVersion": null }], "obsolete": [], "commands": [{ "file": "smokejumper-qa.md", "scope": "project", "path": ".claude/commands/smokejumper-qa.md", "state": "missing" }] }
   ```
 
   `scope` is `project` or `home` (a `home` path is absolute), `agent` is `agents` or `claude`, `installedVersion` is the version in the marker file or `null`. A command `state` is `current`, `outdated`, `modified`, `missing` or `obsolete`; a home entry is listed only when it exists.

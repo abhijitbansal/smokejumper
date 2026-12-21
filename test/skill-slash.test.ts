@@ -136,6 +136,16 @@ describe('commands/', () => {
   });
 });
 
+describe('commands/ai-review.md: the job is the one review.md describes', () => {
+  const raw = readFileSync(join(root, 'commands', 'ai-review.md'), 'utf8');
+
+  it('starts the review from its first step, which runs the code checks, and picks no run by "latest" or "newest"', () => {
+    expect(raw).toContain('from its step 1');
+    expect(raw).toMatch(/runs the code checks first/);
+    expect(raw).not.toMatch(/\b(latest|newest)\b/i);
+  });
+});
+
 describe('SKILL.md: the jobs by first word', () => {
   const skill = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
   const section = skill.split('## Jobs by first word')[1]?.split('\n## ')[0] ?? '';
@@ -249,8 +259,14 @@ describe('references/qa-change.md: the questions come after impact (F24) and the
     const text = step2.join('\n');
     expect(text).toMatch(/If `affected` is empty and `newRoutes` is not, the change touches only routes with no spec: name them/);
     expect(text).toMatch(/`run --changed` has nothing to test/);
-    expect(text).toContain('(bootstrap-specs.md)');
-    expect(text).toMatch(/no review question is asked, since nothing is reviewed/);
+    expect(text).toMatch(/No review question is asked for this offer, since nothing is reviewed until a crawl runs/);
+  });
+
+  it('a crawl accepted in step 2 is asked about like a requested one, before it starts, and the drafting offer reuses the first-spec wording of step 7', () => {
+    const text = step2.join('\n');
+    expect(text).toMatch(/A crawl the user accepts here is asked about like a requested crawl: ask the review question before it starts/);
+    expect(text).toMatch(/drafting is offered with the words of the `newRoutes` offer in step 7/);
+    expect(text).not.toMatch(/offer to draft specs for them/);
   });
 
   it('a requested crawl skips routes --json and the first-spec question, so a missing config is not reported for it', () => {
