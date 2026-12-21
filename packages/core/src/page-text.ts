@@ -37,7 +37,8 @@ export function showHiddenCharacters(text: string): string {
  * The page text as a run saves it for a model to read: redacted, hidden characters shown, then cut at `maxChars` with a `[truncated]`
  * mark. The cut comes last: a cut first could split user info before its "@" and leave part of the password (D232).
  */
-export function savedPageText(snapshot: string, maxChars: number): string {
-  const text = showHiddenCharacters(redactText(snapshot));
+export function savedPageText(snapshot: string, maxChars: number, scrub: (text: string) => string = (text) => text): string {
+  // the caller's scrubber (the known secrets and the home folder of the run) first, as for every text of a report: then the shapes, then the cut
+  const text = showHiddenCharacters(redactText(scrub(snapshot)));
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n[truncated]` : text;
 }

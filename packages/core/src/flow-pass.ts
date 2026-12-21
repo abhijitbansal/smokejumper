@@ -16,7 +16,7 @@ import {
   suppressionsFor,
 } from './page-pass';
 import { bounded } from './page-pass-state';
-import { recordRequests, type RequestRecorder } from './request-log';
+import { recordRequests, requestLogText, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
 import type {
@@ -59,6 +59,8 @@ export interface FlowPassInput {
   guardDestructive?: boolean;
   runDir: string;
   key: string;
+  /** Applied to the strings of the request log and to the page text kept for the judge as they are saved (`RunDeps.scrubSaved`). */
+  scrub?: (text: string) => string;
   flows: FlowExecutor;
   judge?: Judge;
   /** Save the judge's input when no model verdict is made (`judgeInputs`, D236). */
@@ -306,7 +308,7 @@ async function saveInput(st: FlowPassState, reason: JudgeInput['reason']): Promi
   // a page on another origin is not the app: nothing is saved there, as the CLI judge sends nothing
   if (new URL(page.url()).origin !== new URL(input.baseURL).origin) return;
   try {
-    st.judgeInputs.push({ specId: spec.id, route: st.route, url: st.url, viewport: input.width, ...(await saveJudgeInput(page, spec.id, input.runDir)), reason });
+    st.judgeInputs.push({ specId: spec.id, route: st.route, url: st.url, viewport: input.width, ...(await saveJudgeInput(page, spec.id, input.runDir, input.scrub)), reason });
   } catch (e) {
     st.warnings.push(`judge input not saved for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
   }
@@ -520,7 +522,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const traceRel = `traces/${input.key}.zip`;
   const hasReal = raw.some((r) => r.suppressedBy === undefined);
   await st.recorder.settle();
-  await writeFile(join(input.runDir, requestLogRel), JSON.stringify(st.recorder.entries, null, 2) + '\n');
+  await writeFile(join(input.runDir, requestLogRel), requestLogText(st.recorder.entries, input.scrub));
   if (hasReal) await st.context.tracing.stop({ path: join(input.runDir, traceRel) });
   else await st.context.tracing.stop();
 

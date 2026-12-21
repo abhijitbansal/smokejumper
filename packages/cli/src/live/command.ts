@@ -6,8 +6,7 @@
 import { redactDeep, type Report } from '@smokejumper/core';
 import { renderLiveHtml, type ReportExtras } from '@smokejumper/report';
 import { listenForInterrupt } from '../auth/interrupt';
-import { buildReportExtras, loadExtrasSources } from '../commands/report-extras';
-import { placeOf } from '../commands/report-previous';
+import { redrawExtras } from '../commands/report-extras';
 import type { ReportOptions } from '../commands/report';
 import { readReport, usageError } from '../commands/run-files';
 import { resolveRunArg } from '../commands/run-ref';
@@ -57,8 +56,7 @@ async function sourceOf(io: Io, options: ReportOptions, runArg: string | undefin
   if (!config) return noConfigMessage(cwd, 'init', search);
   // the folder is input (D270): the page is drawn from the redacted report, and the ids are looked up in it
   const report = redactDeep(read.report);
-  const sources = { ...(await loadExtrasSources(io, options)), place: placeOf(found), onWarning: (text: string) => io.err(text) };
-  return { root: config.root, runDir: found.dir, report, runRef, extras: await buildReportExtras(found.dir, report, sources) };
+  return { root: config.root, runDir: found.dir, report, runRef, extras: await redrawExtras(io, options, found, report) };
 }
 
 /** Opens the browser as `report` does; the address is printed already, so a failure says no more than that. */

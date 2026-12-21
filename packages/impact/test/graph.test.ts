@@ -357,6 +357,19 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
     expect(importers(graph, root, 'lib/dollar.ts')).toEqual(['app/page.tsx']);
   });
 
+  it('resolves an asset through a paths alias to a file whose name holds $& or $$, which are not patterns of a replacement', () => {
+    const root = makeTempDir('sj-graph-dollar-star-');
+    writeFiles(root, {
+      'tsconfig.json': JSON.stringify({ compilerOptions: { moduleResolution: 'bundler', paths: { '@assets/*': ['./src/assets/*'] } } }),
+      'src/assets/a$&b.svg': '<svg/>\n',
+      'src/assets/c$$d.svg': '<svg/>\n',
+      'page.ts': "import '@assets/a$&b.svg';\nimport '@assets/c$$d.svg';\nexport {};\n",
+    });
+    const graph = buildImportGraph(root);
+    expect(importers(graph, root, 'src/assets/a$&b.svg')).toEqual(['page.ts']);
+    expect(importers(graph, root, 'src/assets/c$$d.svg')).toEqual(['page.ts']);
+  });
+
   describe('tsconfig references', () => {
     it('resolves paths declared in a referenced tsconfig', () => {
       const root = makeTempDir('sj-graph-refs-');

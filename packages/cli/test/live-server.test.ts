@@ -4,7 +4,7 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startLiveServer, type LiveServer } from '../src/live/server';
+import { MAX_BODY_BYTES, startLiveServer, type LiveServer } from '../src/live/server';
 import { ignoreText, liveRun, send, startLive, tokenOf, writeAsk, type Ask, type LiveRun } from './live-shared';
 
 let run: LiveRun;
@@ -22,6 +22,19 @@ beforeAll(async () => {
   token = await tokenOf(server);
 });
 afterAll(() => server.close());
+
+/** The status and the text of an answer to bytes sent as they are: no HTTP client sends two `Host` headers. */
+function rawHead(port: number, lines: string[]): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    let text = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => (text += chunk));
+    socket.on('close', () => resolve({ status: Number(/^HTTP\/1\.1 (\d{3})/.exec(text)?.[1] ?? 0), text }));
+    socket.on('error', reject);
+    socket.write(lines.join('\r\n'));
+  });
+}
 
 const get = (path: string, headers?: Ask['headers']) => send(server, { path, ...(headers === undefined ? {} : { headers }) });
 const at = (rest: string): string => `/${server.key}/${rest}`;
@@ -76,6 +89,25 @@ describe('a request is refused', () => {
     expect([r.status, r.body]).toEqual([404, 'Not found\n']);
   });
 
+  // S19: Node keeps the first of two Host headers, so the second was never looked at; HTTP says to answer such a request with 400
+  describe.each([
+    ['the right one first', (port: number) => [`127.0.0.1:${port}`, 'evil.example']],
+    ['the right one second', (port: number) => ['evil.example', `127.0.0.1:${port}`]],
+    ['the same twice', (port: number) => [`127.0.0.1:${port}`, `127.0.0.1:${port}`]],
+  ])('with two Host headers, %s', (_what, hosts) => {
+    it.each(['page', 'the writing address'])('with 400 for %s, and the page is not sent', async (target) => {
+      const path = target === 'page' ? `/${server.key}/` : `/${server.key}/api/ignores`;
+      const head = await rawHead(server.port, [`GET ${path} HTTP/1.1`, ...hosts(server.port).map((h) => `Host: ${h}`), `x-smokejumper-token: ${token}`, 'Connection: close', '', '']);
+      expect(head.status).toBe(400);
+      expect(head.text).not.toContain('<html');
+    });
+  });
+
+  it('with 200 for one Host header (control)', async () => {
+    const head = await rawHead(server.port, [`GET /${server.key}/ HTTP/1.1`, `Host: 127.0.0.1:${server.port}`, 'Connection: close', '', '']);
+    expect(head.status).toBe(200);
+  });
+
   it.each(['cross-site', 'same-site', 'anything'])('with 403 when the browser says Sec-Fetch-Site: %s', async (site) => {
     const r = await get(at(''), { 'sec-fetch-site': site });
     expect(r.status).toBe(403);
@@ -112,16 +144,28 @@ describe('a write is refused and changes nothing', () => {
     expect([r.status, await ignoreText(run)]).toEqual([status, null]);
   });
 
-  it('with a body over 64 KB, said by its length', async () => {
-    const body = JSON.stringify({ action: 'save', reason: 'x', ignore: [], pad: 'x'.repeat(65 * 1024) });
-    const r = await send(server, writeAsk(server, token, body));
+  const tooLong = (): string => JSON.stringify({ action: 'save', reason: 'x', ignore: [], pad: 'x'.repeat(MAX_BODY_BYTES + 1) });
+
+  it('with a body over the limit, said by its length, in words that name the limit', async () => {
+    const r = await send(server, writeAsk(server, token, tooLong()));
+    expect([r.status, await ignoreText(run)]).toEqual([413, null]);
+    expect((JSON.parse(r.body) as { error: string }).error).toBe(`The body is over ${Math.ceil(MAX_BODY_BYTES / 1024)} KB. Nothing was written`);
+  });
+
+  it('with a body over the limit that does not say its length', async () => {
+    const ask = writeAsk(server, token, tooLong());
+    const r = await send(server, { ...ask, headers: { ...ask.headers, 'content-length': undefined, 'transfer-encoding': 'chunked' } });
     expect([r.status, await ignoreText(run)]).toEqual([413, null]);
   });
 
-  it('with a body over 64 KB that does not say its length', async () => {
-    const ask = writeAsk(server, token, JSON.stringify({ action: 'save', reason: 'x', ignore: [], pad: 'x'.repeat(65 * 1024) }));
-    const r = await send(server, { ...ask, headers: { ...ask.headers, 'content-length': undefined, 'transfer-encoding': 'chunked' } });
-    expect([r.status, await ignoreText(run)]).toEqual([413, null]);
+  // S15: a save of every entry that the file takes is a request that the server reads (it is then refused by its ids, not by its size)
+  it.each([
+    ['a save of 2000 single pages', () => ({ action: 'save', reason: 'x', ignore: Array.from({ length: 2000 }, (_, n) => ({ id: n.toString(16).padStart(12, '0'), everywhere: false })) })],
+    ['a save of 2000 single pages with a reason of 200 characters that are all escaped', () => ({ action: 'save', reason: '"'.repeat(200), ignore: Array.from({ length: 2000 }, (_, n) => ({ id: n.toString(16).padStart(12, '0'), everywhere: false })) })],
+    ['an undo of 2000 entries', () => ({ action: 'undo', entries: Array.from({ length: 2000 }, (_, n) => n.toString(16).padStart(12, '0')) })],
+  ])('reads %s, and refuses it by its ids, not its size', async (_what, body) => {
+    const r = await send(server, writeAsk(server, token, body()));
+    expect([r.status, r.status === 413, await ignoreText(run)]).toEqual([400, false, null]);
   });
 
   it('when it is a read: GET of the writing address with a change in its query writes nothing', async () => {

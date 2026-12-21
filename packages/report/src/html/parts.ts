@@ -51,7 +51,13 @@ export function isRunPath(path: string | undefined): path is string {
   return !/\p{Surrogate}/u.test(path) && !path.split('/').includes('..');
 }
 
-/** Links to the evidence files; `showTraceHint` adds the command that opens a trace. A path outside the run gets no link. */
+/** Letters, digits and `/ . _ - @`, and no dash first: a path that a shell reads as one word that is no option, no glob, no substitution. */
+const COMMAND_PATH = /^[A-Za-z0-9/._@][A-Za-z0-9/._@-]*$/;
+
+/**
+ * Links to the evidence files; `showTraceHint` adds the command that opens a trace. A path outside the run gets no link, and a path
+ * of anything but plain characters gets no command: the command is pasted into a shell, and a stored report is input.
+ */
 export function evidenceLinks(ev: Evidence, showTraceHint = true, fullPage?: string): string {
   const links: string[] = [];
   if (isRunPath(ev.screenshot)) links.push(`<a href="${relativeHref(ev.screenshot)}">screenshot</a>`);
@@ -60,7 +66,7 @@ export function evidenceLinks(ev: Evidence, showTraceHint = true, fullPage?: str
   if (isRunPath(ev.requestLog)) links.push(`<a href="${relativeHref(ev.requestLog)}">all requests (JSON file)</a>`);
   if (ev.specFile) links.push(`<code>${e(ev.specFile)}${ev.specLine ? `:${e(ev.specLine)}` : ''}</code>`);
   // the trace path is relative to the run folder, so the command only works from there
-  const hint = isRunPath(ev.trace) && showTraceHint ? `<br><span class="muted">From the run folder (the one that holds report.html):</span><br><code>npx playwright show-trace ${e(ev.trace)}</code>` : '';
+  const hint = isRunPath(ev.trace) && COMMAND_PATH.test(ev.trace) && showTraceHint ? `<br><span class="muted">From the run folder (the one that holds report.html):</span><br><code>npx playwright show-trace ${e(ev.trace)}</code>` : '';
   return (links.join(' · ') || '<span class="muted">none</span>') + hint;
 }
 

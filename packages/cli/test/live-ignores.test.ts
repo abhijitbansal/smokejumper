@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { LiveServer } from '../src/live/server';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
-import { ID_PAGE, ID_SECRET, ignoreText, liveRun, SAVE_A, send, startLive, tokenOf, writeAsk, writeIgnore, type LiveRun } from './live-shared';
+import { ID_PAGE, ID_SECRET, ignoreText, liveReport, liveRun, SAVE_A, send, startLive, tokenOf, writeAsk, writeIgnore, type LiveRun } from './live-shared';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { finding } from '../../report/test/helpers';
 import { ID_A, ID_B } from '../../report/test/members-shared';
 
 const open: LiveServer[] = [];
@@ -191,6 +192,48 @@ describe('Undo', () => {
     const before = await ignoreText(run);
     const r = await write({ action: 'undo', entries: [id] });
     expect([r.status, r.body.error?.includes(id), await ignoreText(run)]).toEqual([400, true, before]);
+  });
+});
+
+describe('findings that share one fingerprint, with many entries on it (S14)', () => {
+  const FINDINGS = 40;
+  const ENTRIES = 30;
+  const FINGERPRINT = 'e'.repeat(64);
+  const hex = (n: number): string => n.toString(16).padStart(12, '0');
+  const entry = (n: number) => ({ id: hex(0x500 + n), scope: 'page', key: FINGERPRINT, check: 'failed-requests', message: 'm', reason: `reason ${n}`, addedAt: '2026-12-01T00:00:00.000Z' });
+  const crowded = (): Promise<LiveRun> =>
+    liveRun({ ...liveReport(), findings: Array.from({ length: FINDINGS }, (_, n) => finding({ id: hex(0x100 + n), fingerprint: FINGERPRINT, groupKey: hex(0x100 + n).padEnd(64, '1'), route: `/shop${n}`, selector: '.card' })) });
+
+  it('answers with one item for each finding and scope, not one for each entry', async () => {
+    const run = await crowded();
+    await writeIgnore(run, JSON.stringify({ version: 1, entries: Array.from({ length: ENTRIES }, (_, n) => entry(n)) }));
+    const { state } = await live(run);
+    const ignored = (await state()).body.ignored ?? [];
+
+    expect(ignored).toHaveLength(FINDINGS);
+    expect(new Set(ignored.map((i) => i.finding)).size).toBe(FINDINGS);
+    expect(ignored.every((i) => i.scope === 'page')).toBe(true);
+  });
+
+  it('takes back every entry that covers the finding with one undo, and counts them', async () => {
+    const run = await crowded();
+    await writeIgnore(run, JSON.stringify({ version: 1, entries: [...Array.from({ length: ENTRIES }, (_, n) => entry(n)), { ...entry(0), id: '0123456789ab', key: 'unrelated-key', reason: 'by hand' }] }));
+    const { write, state } = await live(run);
+    const shown = (await state()).body.ignored?.find((i) => i.finding === hex(0x100));
+    const r = await write({ action: 'undo', entries: [shown?.entry] });
+
+    expect([r.status, r.body.removed, r.body.ignored]).toEqual([200, ENTRIES, []]);
+    expect((await stored(run)).entries.map((e) => e.id)).toEqual(['0123456789ab']);
+  });
+
+  it('shows a page entry and an everywhere entry for one finding as two items', async () => {
+    const run = await crowded();
+    const wide = { ...entry(0), id: hex(0x900), scope: 'everywhere', key: hex(0x100).padEnd(64, '1') };
+    await writeIgnore(run, JSON.stringify({ version: 1, entries: [entry(1), entry(2), wide] }));
+    const { state } = await live(run);
+
+    const first = ((await state()).body.ignored ?? []).filter((i) => i.finding === hex(0x100)).map((i) => i.scope).sort();
+    expect(first).toEqual(['everywhere', 'page']);
   });
 });
 

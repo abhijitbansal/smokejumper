@@ -1,23 +1,35 @@
 /**
- * `report --zip` (D416): one zip of a run, to send. The folder is input: only the files and folders named here go in, and no
- * symbolic link is followed. Everything else is named as left out.
+ * `report --zip` (D416): one zip of a run, to send. The folder is input (D270): only the files and folders named here go in, no
+ * symbolic link is followed, every text file goes through the mask on the way in, and `report.html` and the copy are drawn again in
+ * memory from the redacted `report.json`, not taken from the folder. Nothing in the run folder is changed. Everything else is named
+ * as left out.
  */
-import { open, readdir, rename, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { link, lstat, open, readdir, rename, unlink } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
-import { redactText } from '@smokejumper/core';
+import { basename, dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { redactDeep, type Report } from '@smokejumper/core';
+import { renderHtml } from '@smokejumper/report';
+import { listenForInterrupt } from '../auth/interrupt';
 import type { Io } from '../io';
-import { firstLine, plainLine } from '../text';
+import { screensLine, wasSignedIn } from '../screens-note';
+import { compactJsonText, firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
-import { MAX_RUN_FILE_BYTES, readReport, runFileInfo, RunFileTooLarge, shareCopies } from './run-files';
+import { maskedBytes, MAX_MASKED_BYTES } from './masked-file';
+import { redrawExtras } from './report-extras';
+import { openRunFile, readReport, readRunBytes, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
+import type { RunLookup } from './run-ref';
+import { withShareCopies } from './share-copy';
+import type { GlobalOptions } from './shared';
 
-export interface ZipOptions {
+export interface ZipOptions extends GlobalOptions {
   zip: string | true;
   force?: boolean;
   withTraces?: boolean;
   json?: boolean;
-  quiet?: boolean;
-  cwd?: string;
+  /** stops the zip before the next file, as a Ctrl-C does; without it the command listens for the signals itself */
+  signal?: AbortSignal;
 }
 
 export interface ZipLimits {
@@ -28,7 +40,8 @@ export interface ZipLimits {
 /** A zip without zip64 holds 65,535 files and 4 GB; these leave room below both. */
 const LIMITS: ZipLimits = { maxFiles: 60_000, maxBytes: 2_000_000_000 };
 
-const TOP_FILES: ReadonlySet<string> = new Set(['report.html', 'report.json', 'summary.md', 'junit.xml', 'compare.json', 'spec-proposals.json']);
+/** The files of the run folder that are not drawn again; `report.html`, `report.json` and the copies are (see `runReportZip`). */
+const TOP_FILES: ReadonlySet<string> = new Set(['summary.md', 'junit.xml', 'compare.json', 'spec-proposals.json']);
 const FOLDERS: Readonly<Record<string, RegExp>> = {
   screenshots: /\.(?:png|jpe?g|webp)$/,
   requests: /\.json$/,
@@ -39,18 +52,25 @@ const FOLDERS: Readonly<Record<string, RegExp>> = {
   drafts: /\.(?:md|yaml|yml)$/,
 };
 const TRACES = { traces: /\.zip$/ };
-/** A name that no tool reads as a folder, a drive or a control sequence. */
-const PLAIN_NAME = /^[^\\/:\p{Cc}]+$/u;
+/** A picture or a trace goes in as it is: it is not text, and there is nothing in it for the mask to read. */
+const BINARY = /\.(?:png|jpe?g|webp|zip)$/i;
+/** A name that no tool reads as a folder, a drive or a control sequence, that Windows can write, and that does not read backwards. */
+const PLAIN_NAME = /^[^\\/:*?"<>|\p{Cc}\p{Cf}]+$/u;
+/** The device names of Windows: a file called so, with any extension, cannot be unpacked there. */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 const RUN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 
 const TRACE_WARNING =
   'warning: a browser trace holds the sign-in of the test session (cookies and authorization headers). Whoever gets this zip can use that session. Send it only to someone who may use that account.\n';
 
+type FoundRun = Extract<RunLookup, { ok: true }>;
+
 interface Found {
   rel: string;
-  path: string;
   size: number;
   mtime: Date;
+  /** a file that goes through the mask, and is read whole */
+  text: boolean;
 }
 
 interface Contents {
@@ -73,16 +93,18 @@ export function zipRefusal(files: ReadonlyArray<{ size: number }>, limits: ZipLi
 
 const nameOf = (entry: Dirent): string => (entry.isDirectory() ? `${entry.name}/` : entry.name);
 
-/** What a model or an agent wrote (draft specs, answer files) is not masked where it is written, so it is masked on the way in. */
-const WRITTEN_BY_A_MODEL = /^(?:drafts|analysis|review)\//;
+/** Whether a file of this name can be unpacked on every system and reads as it is written. */
+export function isPlainName(name: string): boolean {
+  return PLAIN_NAME.test(name) && !/[. ]$/.test(name) && !WINDOWS_DEVICE.test(name.split('.')[0] as string);
+}
 
 async function take(runDir: string, rel: string, contents: Contents): Promise<void> {
-  // a file that is masked is read whole, so it has the limit of such a file and is left out over it
-  const masked = WRITTEN_BY_A_MODEL.test(rel);
+  // a text file is read whole to be masked, and the mask searches only so much: a larger one is left out, by name, not cut
+  const text = !BINARY.test(rel);
   try {
-    contents.files.push({ rel, ...(await runFileInfo(runDir, rel, masked ? MAX_RUN_FILE_BYTES : LIMITS.maxBytes)) });
+    contents.files.push({ rel, text, ...(await runFileInfo(runDir, rel, text ? MAX_MASKED_BYTES : LIMITS.maxBytes)) });
   } catch (e) {
-    if (e instanceof RunFileTooLarge && !masked) throw new Error(`${rel} alone is larger than a zip here takes (${sizeText(LIMITS.maxBytes)})`);
+    if (e instanceof RunFileTooLarge && !text) throw new Error(`${rel} alone is larger than a zip here takes (${sizeText(LIMITS.maxBytes)})`);
     contents.leftOut.push(rel);
   }
 }
@@ -90,20 +112,20 @@ async function take(runDir: string, rel: string, contents: Contents): Promise<vo
 async function takeFolder(runDir: string, folder: string, allowed: RegExp, contents: Contents): Promise<void> {
   for (const entry of await readdir(join(runDir, folder), { withFileTypes: true })) {
     const rel = `${folder}/${entry.name}`;
-    if (entry.isFile() && PLAIN_NAME.test(entry.name) && allowed.test(entry.name)) await take(runDir, rel, contents);
+    if (entry.isFile() && isPlainName(entry.name) && allowed.test(entry.name)) await take(runDir, rel, contents);
     else contents.leftOut.push(`${folder}/${nameOf(entry)}`);
   }
 }
 
-/** The files of the run that go into a zip, and what stays out. */
-async function zipContents(runDir: string, runId: string, withTraces: boolean): Promise<Contents> {
+/** The files of the run that go into a zip from the folder, and what stays out. `drawn` are the names that are made in memory instead. */
+async function zipContents(runDir: string, drawn: ReadonlySet<string>, withTraces: boolean): Promise<Contents> {
   const folders: Readonly<Record<string, RegExp>> = withTraces ? { ...FOLDERS, ...TRACES } : FOLDERS;
-  const copies = new Set(await shareCopies(runDir, runId));
   const contents: Contents = { files: [], leftOut: [] };
   for (const entry of await readdir(runDir, { withFileTypes: true })) {
     const allowed = Object.hasOwn(folders, entry.name) ? folders[entry.name] : undefined;
+    if (drawn.has(entry.name)) continue;
     if (entry.isDirectory() && allowed !== undefined) await takeFolder(runDir, entry.name, allowed, contents);
-    else if (entry.isFile() && (TOP_FILES.has(entry.name) || copies.has(entry.name))) await take(runDir, entry.name, contents);
+    else if (entry.isFile() && TOP_FILES.has(entry.name)) await take(runDir, entry.name, contents);
     else contents.leftOut.push(nameOf(entry));
   }
   contents.leftOut.sort();
@@ -124,44 +146,58 @@ function readme(contents: Contents, copy: string | undefined, withTraces: boolea
 }
 
 /** The name of the folder inside the zip and of the default file: the run id, or the name of the run folder. */
-async function runName(runDir: string): Promise<string> {
-  const read = await readReport(runDir);
-  const names = ['error' in read ? undefined : read.report.run.id, basename(runDir)];
-  return names.find((name): name is string => name !== undefined && RUN_NAME.test(name)) ?? 'run';
+const runName = (report: Report, runDir: string): string => [report.run.id, basename(runDir)].find((name) => RUN_NAME.test(name)) ?? 'run';
+
+/** One file of the folder as an entry: a picture or a trace streamed as it is, a text read at its turn and masked. */
+function entryOf(runDir: string, folder: string, file: Found): ZipEntry {
+  const open = async (): Promise<Readable> =>
+    file.text ? Readable.from([maskedBytes(file.rel, await readRunBytes(runDir, file.rel, file.size))]) : streamOpened(await openRunFile(runDir, file.rel, file.size));
+  return { name: `${folder}/${file.rel}`, mtime: file.mtime, from: { open } };
 }
 
-/** The zip at `file`: a new file, or with `force` over an old one only when the new one is whole. */
-async function save(file: string, entries: readonly ZipEntry[], force: boolean): Promise<number> {
-  const target = force ? `${file}.${process.pid}.tmp` : file;
-  const handle = await open(target, 'wx');
+const memoryEntry = (folder: string, name: string, text: string): ZipEntry => ({ name: `${folder}/${name}`, mtime: new Date(), from: { content: Buffer.from(text) } });
+
+/** The zip is there already (and not written over, for want of `--force`). */
+class ZipExists extends Error {}
+
+/** Moves `temp` to `file` and never writes over what is there: a hard link that fails when the name is taken, else a rename after a look. */
+async function moveInto(temp: string, file: string): Promise<void> {
   try {
-    const bytes = await writeZip(handle, entries);
+    await link(temp, file);
+    return;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') throw new ZipExists();
+    // a file system with no hard links: the look and the rename are two steps, which is the best it can do
+    if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(code ?? '')) throw e;
+  }
+  if (await lstat(file).then(() => true, () => false)) throw new ZipExists();
+  await rename(temp, file);
+}
+
+/**
+ * The zip at `file`, made under a temporary name in the same folder and moved into place at the end, so the name never holds half a
+ * zip. Without `force` the move does not write over anything (a link at the name included); with it a rename replaces the name itself.
+ */
+async function save(file: string, entries: readonly ZipEntry[], force: boolean, signal: AbortSignal): Promise<number> {
+  const temp = join(dirname(file), `.smokejumper-zip-${randomUUID()}.tmp`);
+  const handle = await open(temp, 'wx');
+  try {
+    const bytes = await writeZip(handle, entries, signal);
     await handle.close();
-    if (force) await rename(target, file);
+    if (force) await rename(temp, file);
+    else await moveInto(temp, file);
     return bytes;
   } catch (e) {
     await handle.close().catch(() => undefined);
-    await unlink(target).catch(() => undefined);
     throw e;
+  } finally {
+    await unlink(temp).catch(() => undefined);
   }
 }
 
-const maskedText = (content: Buffer): Buffer => Buffer.from(redactText(content.toString('utf8')));
-
-function entryOf(folder: string, file: Found): ZipEntry {
-  const from = { path: file.path, ...(WRITTEN_BY_A_MODEL.test(file.rel) ? { change: maskedText } : {}) };
-  return { name: `${folder}/${file.rel}`, mtime: file.mtime, from };
-}
-
-async function entriesOf(runDir: string, name: string, contents: Contents, withTraces: boolean): Promise<ZipEntry[]> {
-  const [copy] = await shareCopies(runDir, name);
-  const files = contents.files.map((file) => entryOf(`smokejumper-${name}`, file));
-  const note: ZipEntry = { name: `smokejumper-${name}/README.txt`, mtime: new Date(), from: { content: readme(contents, copy, withTraces) } };
-  return [...files, note].sort((a, b) => (a.name < b.name ? -1 : 1));
-}
-
 function printResult(io: Io, options: ZipOptions, result: { file: string; bytes: number; files: number; leftOut: string[] }): void {
-  if (options.json) return io.out(`${JSON.stringify(result)}\n`);
+  if (options.json) return io.out(`${compactJsonText(result)}\n`);
   io.out(`zip: ${result.file}\n`);
   if (options.quiet) return;
   io.out(`size: ${sizeText(result.bytes)}, ${result.files} files\n`);
@@ -176,23 +212,54 @@ const refused = (io: Io, message: string): number => {
   return 2;
 };
 
-/** Writes the zip of the run in `runDir` and prints where it is. */
-export async function runReportZip(runDir: string, options: ZipOptions, io: Io): Promise<number> {
-  const name = await runName(runDir);
+/** The report of the folder, redacted, and its text; or why `report` would not read it. */
+async function redactedReportOf(runDir: string): Promise<{ report: Report; json: string } | string> {
+  const read = await readReport(runDir);
+  if ('error' in read) return read.error;
+  const parsed = reportFromValue(redactDeep(read.raw), join(runDir, 'report.json'));
+  return 'error' in parsed ? parsed.error : { report: parsed.report, json: `${JSON.stringify(parsed.raw, null, 2)}\n` };
+}
+
+/** What the zip holds and has to say, once the report is read. */
+async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { report: Report; json: string }) {
+  const { report, json } = own;
+  const runDir = found.dir;
+  // the pages are drawn from the redacted report, as `compare` and `--live` draw them; the folder's own pages are never read
+  const page = renderHtml(report, await redrawExtras(io, options, found, report, () => undefined));
+  const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`));
+  const contents = await zipContents(runDir, new Set(drawn.map(([name]) => name).concat(['report.html', 'report.json'])), options.withTraces === true);
+  const memory = drawn.map(([name, text]) => ({ name, text, size: Buffer.byteLength(text) }));
+  return { contents, memory, refusal: zipRefusal([...contents.files, ...memory], LIMITS) };
+}
+
+/** Writes the zip of the run in `found` and prints where it is. */
+export async function runReportZip(found: FoundRun, options: ZipOptions, io: Io): Promise<number> {
+  const runDir = found.dir;
+  const own = await redactedReportOf(runDir);
+  if (typeof own === 'string') return refused(io, own);
+  const name = runName(own.report, runDir);
   const file = resolve(io.cwd, options.cwd ?? '.', options.zip === true ? `smokejumper-${name}.zip` : options.zip);
   const withTraces = options.withTraces === true;
-  const contents = await zipContents(runDir, name, withTraces);
-  const tooBig = zipRefusal(contents.files, LIMITS);
-  if (tooBig !== null) return refused(io, `${tooBig}. Nothing was written.`);
-  const entries = await entriesOf(runDir, name, contents, withTraces);
+  const plan = await zipPlan(io, found, options, own);
+  if (plan.refusal !== null) return refused(io, `${plan.refusal}. Nothing was written.`);
+  const [copy] = await shareCopies(runDir, own.report.run.id);
+  const folder = `smokejumper-${name}`;
+  const note: ZipEntry = { name: `${folder}/README.txt`, mtime: new Date(), from: { content: readme(plan.contents, copy, withTraces) } };
+  const entries = [...plan.memory.map((m) => memoryEntry(folder, m.name, m.text)), ...plan.contents.files.map((f) => entryOf(runDir, folder, f)), note].sort((a, b) => (a.name < b.name ? -1 : 1));
   if (withTraces) io.err(TRACE_WARNING);
+  const interrupt = options.signal === undefined ? listenForInterrupt() : undefined;
+  const signal = options.signal ?? (interrupt as ReturnType<typeof listenForInterrupt>).signal;
   let bytes: number;
   try {
-    bytes = await save(file, entries, options.force === true);
+    bytes = await save(file, entries, options.force === true, signal);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return refused(io, `${plainLine(file)} is there already; add --force to write over it, or name another file: --zip <file>`);
+    if (signal.aborted) return refused(io, 'stopped by a signal; no zip was written');
+    if (e instanceof ZipExists) return refused(io, `${plainLine(file)} is there already; add --force to write over it, or name another file: --zip <file>`);
     return refused(io, `the zip could not be written: ${plainLine(firstLine((e as Error).message))}`);
+  } finally {
+    interrupt?.release();
   }
-  printResult(io, options, { file, bytes, files: entries.length, leftOut: contents.leftOut });
+  printResult(io, options, { file, bytes, files: entries.length, leftOut: plan.contents.leftOut });
+  io.err(`${screensLine('zip', wasSignedIn(own.report))}\n`);
   return 0;
 }

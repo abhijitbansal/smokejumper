@@ -1,6 +1,6 @@
 import type { Page, Request as PwRequest } from 'playwright';
 import { matchesPathGlobs } from '@smokejumper/spec';
-import { capText } from './redact';
+import { capText, scrubDeep } from './redact';
 
 /** The most characters of a URL or a header value that the log keeps: a page chooses both, and the log is one string. */
 const MAX_LOGGED_CHARS = 10_000;
@@ -59,6 +59,14 @@ export function isLongRequest(url: string, longRequests: readonly string[]): boo
   } catch {
     return false;
   }
+}
+
+/**
+ * The text of a request log file: two spaces, a newline at the end. With `scrub` (`RunDeps.scrubSaved`) each string of an entry is
+ * scrubbed first and the whole is written after, so a value is replaced before JSON escapes it. The entries in memory are not changed.
+ */
+export function requestLogText(entries: readonly RequestLogEntry[], scrub?: (text: string) => string): string {
+  return `${JSON.stringify(scrub ? scrubDeep(entries, scrub) : entries, null, 2)}\n`;
 }
 
 /** Every key a request log entry may hold, in the order the docs list them. */

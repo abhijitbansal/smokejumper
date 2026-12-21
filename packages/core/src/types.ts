@@ -355,6 +355,12 @@ export interface RunDeps {
   log: Logger;
   /** Called with each `RunEvent`. A listener that throws is ignored: it never stops a run (D341). */
   onEvent?: (event: RunEvent) => void;
+  /**
+   * Applied to every text the run saves in its folder that a page can fill (the strings of a request log, the text of a page, the
+   * input of a judge): the caller's known secrets and home folder, which `core` does not know. Only the files change: a finding,
+   * its fingerprint and what a check reads are made from the text as the page gave it.
+   */
+  scrubSaved?: (text: string) => string;
 }
 export interface PageResult {
   route: string;

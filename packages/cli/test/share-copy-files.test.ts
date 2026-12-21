@@ -3,8 +3,9 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
-import { renderHtml, renderJson } from '@smokejumper/report';
+import { renderHtml, renderJson, sizeText, SHARE_COPY_LIMIT_BYTES } from '@smokejumper/report';
 import { finding, report } from '../../report/test/helpers';
+import { MAX_MASKED_BYTES } from '../src/commands/masked-file';
 import { shareCopyOf, withShareCopies } from '../src/commands/share-copy';
 import { writeReportFiles } from '../src/commands/shared';
 import { tempProject } from './helpers';
@@ -46,11 +47,14 @@ async function put(dir: string, rel: string, content: Buffer | string): Promise<
   await writeFile(join(dir, rel), content);
 }
 
+/** A log as the run writes it (two spaces, a newline at the end): the mask prints JSON the same way, so a clean one comes out as it is. */
+const logText = (entries: unknown): string => `${JSON.stringify(entries, null, 2)}\n`;
+
 /** The run folder of `sample`, with its files. A log is one line of random text, so that it costs what a picture costs. */
 async function runFolder(): Promise<string> {
   const dir = await tempProject();
   for (const rel of [BOXED, PROBLEM_SHOT, CLEAN_SHOT, WHOLE]) await put(dir, rel, picture());
-  for (const rel of [PROBLEM_LOG, CLEAN_LOG]) await put(dir, rel, JSON.stringify([{ url: randomBytes(PICTURE_BYTES).toString('base64') }]));
+  for (const rel of [PROBLEM_LOG, CLEAN_LOG]) await put(dir, rel, logText([{ url: randomBytes(PICTURE_BYTES).toString('base64') }]));
   await put(dir, PAGE_TEXT, '- heading "About us"\n');
   await put(dir, 'traces/products@375.zip', 'TRACE-SECRET-cookie=1');
   return dir;
@@ -126,10 +130,39 @@ describe('shareCopyOf', () => {
 
   it('cannot be broken out of by the content of a file: the element holds base64 only', async () => {
     const dir = await runFolder();
-    await put(dir, PROBLEM_LOG, '["</script><script>alert(1)</script>"]');
+    await put(dir, PROBLEM_LOG, logText(['</script><script>alert(1)</script>']));
     const copy = await copyOf(dir);
     expect(copy.html).not.toContain('alert(1)');
-    expect(holds(copy.html).get(PROBLEM_LOG)?.toString('utf8')).toBe('["</script><script>alert(1)</script>"]');
+    expect(holds(copy.html).get(PROBLEM_LOG)?.toString('utf8')).toBe(logText(['</script><script>alert(1)</script>']));
+  });
+
+  it('masks a secret in a request log and in the text of a page, as it masks the report beside them', async () => {
+    const dir = await runFolder();
+    await put(dir, PROBLEM_LOG, logText([{ url: 'http://localhost:3100/api?access_token=PLANTEDSECRET1&page=2', note: 'Bearer abc.def.ghi' }]));
+    await put(dir, PAGE_TEXT, '- link "Sign in" /url: /cb?access_token=PLANTEDSECRET2\n');
+    const copy = await copyOf(dir);
+    const log = holds(copy.html).get(PROBLEM_LOG)?.toString('utf8') ?? '';
+    expect(log).toContain('access_token=REDACTED&page=2');
+    expect(log).not.toContain('PLANTEDSECRET1');
+    expect(holds(copy.html).get(PAGE_TEXT)?.toString('utf8')).toBe('- link "Sign in" /url: /cb?access_token=REDACTED\n');
+    expect(holds(copy.html).has(BOXED)).toBe(true); // control: the rest is there
+  });
+
+  it('masks a log whose text is not JSON, as text', async () => {
+    const dir = await runFolder();
+    await put(dir, PROBLEM_LOG, 'GET /x?password=PLANTEDSECRET3 not json\n');
+    const copy = await copyOf(dir);
+    expect(holds(copy.html).get(PROBLEM_LOG)?.toString('utf8')).not.toContain('PLANTEDSECRET3');
+  });
+
+  it('leaves out, by name, a log too large to check for secrets, and says so in the copy', async () => {
+    const dir = await runFolder();
+    await put(dir, PROBLEM_LOG, logText([{ url: 'x'.repeat(MAX_MASKED_BYTES + 1) }]));
+    const copy = await copyOf(dir);
+    expect(holds(copy.html).has(PROBLEM_LOG)).toBe(false);
+    expect(holds(copy.html).has(BOXED)).toBe(true); // control: the rest is there
+    expect(copy.html).toContain('1 file was left out because it is too large to check for secrets.');
+    expect(copy.html).not.toContain('not shown: too long to search');
   });
 
   it('says that the files were not in a run folder that was downloaded without them', async () => {
@@ -174,9 +207,42 @@ describe('shareCopyOf', () => {
       // whatever the limit, what is left out comes after everything that stays
       expect(held.sort(), `at ${limit} bytes`).toEqual(roles.slice(0, held.length).sort());
       kept.push(String(held.length));
-      if (held.length === 0) break;
     }
     expect([...new Set(kept)]).toEqual(['6', '5', '4', '3', '2', '1', '0']);
+  });
+
+  it('is within the limit at every limit, or says in a warning and in the copy how large it is when the page alone is over it', async () => {
+    const dir = await runFolder();
+    const whole = Buffer.byteLength((await copyOf(dir)).html);
+    let over = 0;
+    // the steps go on below the size of the page alone, where no file is left to leave out
+    for (let limit = whole; limit > 0; limit -= 10_000) {
+      const copy = await copyOf(dir, sample(), limit);
+      const size = Buffer.byteLength(copy.html);
+      if (size <= limit) {
+        expect(copy.warning, `at ${limit} bytes`).toBeUndefined();
+        continue;
+      }
+      over += 1;
+      expect(holds(copy.html).size, `at ${limit} bytes`).toBe(0);
+      expect(copy.warning, `at ${limit} bytes`).toContain(`the shareable copy is ${sizeText(size, 'up')}, over the limit of ${sizeText(limit, 'down')}`);
+      expect(copy.html, `at ${limit} bytes`).toContain(`The file is ${sizeText(size, 'up')}, over the limit of ${sizeText(limit, 'down')}`);
+    }
+    expect(over, 'control: some limit is under the page alone').toBeGreaterThan(0);
+  });
+
+  it('says the true size of a copy whose page alone is far over the limit, as the size of the file', async () => {
+    const run = sample();
+    const long = { ...run, warnings: Array.from({ length: 400 }, (_, i) => `warning number ${i} ${'padding '.repeat(40)}`) };
+    const copy = await copyOf(await runFolder(), long, 100_000);
+    const size = Buffer.byteLength(copy.html);
+    expect(size).toBeGreaterThan(100_000); // control: the page alone is over
+    expect(copy.warning).toBe(
+      `the shareable copy is ${sizeText(size, 'up')}, over the limit of 100 KB: the report page alone is that large, so it holds no pictures or logs`,
+    );
+    expect(copy.html).toContain('This one file holds no pictures or logs.');
+    expect(copy.html).toContain(`The file is ${sizeText(size, 'up')}, over the limit of 100 KB: the page alone is that large, so no pictures or logs were added.`);
+    expect(copy.html).not.toContain('to keep the file under');
   });
 
   it('never gives the room of a file that did not fit to a file that is left out before it', async () => {
@@ -194,8 +260,50 @@ describe('shareCopyOf', () => {
   it('says in the copy how many files the limit left out', async () => {
     const dir = await runFolder();
     const whole = Buffer.byteLength((await copyOf(dir)).html);
-    const copy = await copyOf(dir, sample(), whole - 1000);
-    expect(copy.html).toContain('1 picture was left out to keep the file under 25 MB.');
+    const limit = whole - 1000;
+    const copy = await copyOf(dir, sample(), limit);
+    expect(copy.html).toContain(`1 picture was left out to keep the file under ${sizeText(limit, 'down')}.`);
+    expect(copy.html).not.toContain('under 25 MB');
+  });
+
+});
+
+describe('shareCopyOf and the most it reads', () => {
+  /** A run of `count` pages, each with a request log of `bytes` bytes of one valid JSON text. */
+  async function manyLogs(count: number, bytes: number): Promise<{ dir: string; run: Report }> {
+    const dir = await tempProject();
+    const pages = Array.from({ length: count }, (_, i) => ({
+      route: `/p${i}`,
+      url: `http://localhost:3100/p${i}`,
+      viewport: 375,
+      kind: 'page' as const,
+      status: 200,
+      durationMs: 900,
+      metrics: { lcpMs: 120, cls: 0, inpMs: null, ttfbMs: 5 },
+      requestLog: `requests/p${i}@375.json`,
+    }));
+    for (const p of pages) await put(dir, p.requestLog, logText(['x'.repeat(bytes)]));
+    return { dir, run: report([], { pages }) };
+  }
+
+  it('reads files until the total is at the limit and leaves the rest out by name, as logs the copy does not read', async () => {
+    const { dir, run } = await manyLogs(8, 3_000_000);
+
+    const copy = await shareCopyOf(dir, renderHtml(run), run, renderJson(run), SHARE_COPY_LIMIT_BYTES, 10_000_000);
+
+    const held =[...holds(copy.html).keys()].filter((path) => path.startsWith('requests/'));
+    expect(held).toHaveLength(3); // three of 3 MB are 9 MB; a fourth would pass 10 MB
+    expect(copy.html).toContain('5 files were left out: the run holds more files than this copy reads.');
+    expect(copy.html).not.toContain('to keep the file under');
+  });
+
+  it('reads everything while the total is under the limit', async () => {
+    const { dir, run } = await manyLogs(4, 1_000_000);
+
+    const copy = await shareCopyOf(dir, renderHtml(run), run, renderJson(run), SHARE_COPY_LIMIT_BYTES, 10_000_000);
+
+    expect([...holds(copy.html).keys()].filter((path) => path.startsWith('requests/'))).toHaveLength(4);
+    expect(copy.html).not.toContain('left out: the run holds more files');
   });
 });
 
@@ -208,6 +316,7 @@ describe('writeReportFiles', () => {
     const page = await readFile(join(dir, 'report.html'), 'utf8');
     expect(holds(page).size).toBe(0);
     expect(page).toContain('send the file <code>smokejumper-20261203-120000-abcd.html</code>');
+    expect(page).toContain(`It is one file of ${sizeText(Buffer.byteLength(copy), 'up')} that holds the pictures and logs, and it shows the screens of your app`);
     expect(page).toContain(`href="${BOXED}"`); // the light page keeps its links
   });
 });
@@ -231,6 +340,7 @@ describe('withShareCopies', () => {
     expect(holds(copy).get('report.json')?.toString('utf8')).not.toContain('hunter2pw');
     expect(holds(copy).get('report.json')?.toString('utf8')).toContain('could not open http://REDACTED@localhost:3100/');
     expect(files.get('report.html')).toContain(`send the file <code>${NAME}</code>`);
+    expect(files.get('report.html')).toContain(`It is one file of ${sizeText(Buffer.byteLength(copy), 'up')} that holds`);
   });
 
   it('reads report.json from the folder when the redraw writes none', async () => {

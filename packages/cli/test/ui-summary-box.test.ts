@@ -18,6 +18,8 @@ const STYLE_60 = styleFor(PLAIN_UNICODE, () => 61);
 const RICH_STYLE_60 = styleFor(RICH_MODE, () => 61);
 const LONG_PATH = `/runs/${'abcd/'.repeat(15)}report-with-a-long-name.html`;
 const EDGE = '│';
+/** the line after the box that says what a copy shows */
+const NOTE = 'note: this copy shows the screens of your app. Look at it before you send it.';
 
 const finding = (over: Partial<Finding>): Finding => ({
   id: 'f00000000001', fingerprint: 'a'.repeat(64), source: 'overflow', severity: 'high', status: 'new', gating: true,
@@ -306,7 +308,7 @@ describe('renderSummaryBox', () => {
         'open /r/report.html',
         'copy /r/share.html',
       ]);
-      expect(lines.slice(boxOf(lines).length)).toEqual(['shareable copy: /r/share.html', 'report: /r/report.html']);
+      expect(lines.slice(boxOf(lines).length)).toEqual([NOTE, 'shareable copy: /r/share.html', 'report: /r/report.html']);
     });
 
     it('with verbose the warnings come after the box, and report: stays last', () => {
@@ -402,8 +404,49 @@ describe('renderSummaryBox', () => {
     it('the last line is always the literal report line, also with a shareable copy before it', () => {
       const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', shareablePath: '/r/share.html' }, STYLE_60);
 
-      expect(lines.slice(-2)).toEqual(['shareable copy: /r/share.html', 'report: /r/report.html']);
+      expect(lines.slice(-3)).toEqual([NOTE, 'shareable copy: /r/share.html', 'report: /r/report.html']);
       expect(rows(lines).slice(-2)).toEqual(['open /r/report.html', 'copy /r/share.html']);
+    });
+
+    describe('what the copy shows (S5)', () => {
+      const SIGNED_IN = 'warning: this run was signed in, so the copy shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.';
+      const at = (columns: number, report: Report = failing()): string[] =>
+        renderSummaryBox({ report, reportPath: LONG_PATH, shareablePath: `${LONG_PATH}.copy` }, styleFor(PLAIN_UNICODE, () => columns + 1));
+
+      it.each([80, 100])('says it whole, after the box and before the path, on a terminal of %i columns, and the box keeps its width', (columns) => {
+        const lines = at(columns);
+
+        expect(lines.slice(boxOf(lines).length)).toEqual([NOTE, `shareable copy: ${LONG_PATH}.copy`, `report: ${LONG_PATH}`]);
+        expect(boxOf(lines).every((l) => visibleWidth(l) === Math.min(columns, 100))).toBe(true);
+        expect(boxOf(lines).join('\n')).not.toContain('screens of your app'); // it is not a cut row of the box
+      });
+
+      it('says that the copy shows what a signed-in session saw, for a run that was signed in, without a cut', () => {
+        const base = failing();
+        const lines = at(80, { ...base, run: { ...base.run, httpAccess: true } });
+
+        expect(lines.slice(boxOf(lines).length)).toEqual([SIGNED_IN, `shareable copy: ${LONG_PATH}.copy`, `report: ${LONG_PATH}`]);
+        expect(lines.slice(boxOf(lines).length).join('\n')).not.toContain('…');
+      });
+
+      it('says nothing without a shareable copy (control)', () => {
+        const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html' }, STYLE_60);
+
+        expect(lines.join('\n')).not.toContain('screens of your app');
+      });
+
+      it('counts the rows of the note, which wraps on a narrow terminal, so that the next steps never push the verdict off the screen', () => {
+        const hints = [{ reason: 'see what changed', command: 'npx smokejumper compare' }];
+        const given = { report: failing(), reportPath: '/r/report.html', shareablePath: '/r/share.html' };
+        const lines = renderSummaryBox(given, STYLE_60).length;
+        const noteRows = Math.ceil(NOTE.length / 60); // the terminal is 61 columns wide: the note takes this many rows
+        expect(noteRows).toBeGreaterThan(1); // control: it does wrap here
+        // the output with the header and one hint is `lines + 2` lines, `noteRows - 1` rows more for the wrap, and one row stays free for the prompt
+        const enough = lines + 2 + (noteRows - 1) + 1;
+
+        expect(renderSummaryBox({ ...given, next: hints, rows: enough }, STYLE_60).join('\n')).toContain('Next');
+        expect(renderSummaryBox({ ...given, next: hints, rows: enough - 1 }, STYLE_60).join('\n')).not.toContain('Next');
+      });
     });
 
     it('has no copy line and no shareable line without a shareable copy', () => {
@@ -419,6 +462,7 @@ describe('renderSummaryBox', () => {
 
       expect(lines.at(-1)).toBe(`report: ${LONG_PATH}`);
       expect(lines.at(-2)).toBe(`shareable copy: ${LONG_PATH}.copy`);
+      expect(lines.at(-3)).toBe(NOTE);
       expect(open).toContain(`\u001b]8;;${pathToFileURL(LONG_PATH).href}\u001b\\`);
       expect(copy).toContain(`\u001b]8;;${pathToFileURL(`${LONG_PATH}.copy`).href}\u001b\\`);
       // the text shown is cut to the box, the target is not

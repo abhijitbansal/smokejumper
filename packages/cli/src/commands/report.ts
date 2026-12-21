@@ -48,7 +48,7 @@ export async function runReport(runArg: string | undefined, options: ReportOptio
     const file = join(run.dir, 'report.html');
     const opener = openerFor(io.platform);
     setOutcome(io, 'report', { reportPath: file });
-    if (options.zip !== undefined) return runReportZip(run.dir, { ...options, zip: options.zip }, io);
+    if (options.zip !== undefined) return runReportZip(run, { ...options, zip: options.zip }, io);
     if (options.print || ciIsSet(io.env) || !io.stdoutIsTTY || !opener) {
       io.out(`${file}\n`);
       return 0;

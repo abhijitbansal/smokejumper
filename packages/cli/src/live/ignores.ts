@@ -64,16 +64,33 @@ function byKey(entries: readonly IgnoreEntry[], scope: IgnoreEntry['scope']): Ma
   return found;
 }
 
-/** Which findings of the run the next run will ignore: matched as `applyIgnores` matches, and never one it would refuse. */
-function ignoredOf(findings: readonly Finding[], entries: readonly IgnoreEntry[]): Ignored[] {
+/** The entries that cover one finding in one scope, in the order of the file. */
+interface Cover {
+  finding: Finding;
+  entries: IgnoreEntry[];
+}
+
+/** Which entries cover which finding of the run: matched as `applyIgnores` matches, and never one it would refuse. */
+function coversOf(findings: readonly Finding[], entries: readonly IgnoreEntry[]): Cover[] {
   const page = byKey(entries, 'page');
   const everywhere = byKey(entries, 'everywhere');
   return findings.flatMap((finding) => {
-    const covering = [
-      ...(neverIgnored(finding, false) === null ? (page.get(finding.fingerprint) ?? []) : []),
-      ...(neverIgnored(finding, true) === null ? (everywhere.get(finding.groupKey ?? '') ?? []) : []),
+    const found = [
+      neverIgnored(finding, false) === null ? (page.get(finding.fingerprint) ?? []) : [],
+      neverIgnored(finding, true) === null ? (everywhere.get(finding.groupKey ?? '') ?? []) : [],
     ];
-    return covering.map((entry) => ({ finding: finding.id, entry: entry.id, scope: entry.scope, reason: redactText(entry.reason) }));
+    return found.filter((covering) => covering.length > 0).map((covering) => ({ finding, entries: covering }));
+  });
+}
+
+/**
+ * Which findings of the run the next run will ignore: one item for each finding and scope, whatever number of entries cover it, so
+ * the answer is never larger than the findings of the run times two. The entry it names is the first of them; undo takes back all.
+ */
+function ignoredOf(findings: readonly Finding[], entries: readonly IgnoreEntry[]): Ignored[] {
+  return coversOf(findings, entries).map(({ finding, entries: covering }) => {
+    const [first] = covering as [IgnoreEntry, ...IgnoreEntry[]];
+    return { finding: finding.id, entry: first.id, scope: first.scope, reason: redactText(first.reason) };
   });
 }
 
@@ -99,16 +116,24 @@ async function save(input: IgnoresInput, reason: string, ignore: ReadonlyArray<I
   return { file: path, saved: made.entries.length, ignored: ignoredOf(input.report.findings, next.entries) };
 }
 
-/** Only an entry that covers a finding of this run can be taken back here: a page cannot empty the file of what it does not show. */
+/**
+ * Only an entry that covers a finding of this run can be taken back here: a page cannot empty the file of what it does not show.
+ * An entry is taken back with every entry of its scope and key, which cover the same findings: else the finding stays ignored by
+ * an entry that the page did not show, and the page says it is not.
+ */
 async function undo(input: IgnoresInput, ids: readonly string[]): Promise<IgnoreState> {
   const file = await readIgnoreFile(input.root);
-  const shown = new Set(ignoredOf(input.report.findings, file?.entries ?? []).map((i) => i.entry));
+  const entries = file?.entries ?? [];
+  const covering = new Set(coversOf(input.report.findings, entries).flatMap((cover) => cover.entries.map((e) => e.id)));
   const wanted = [...new Set(ids)];
-  const unknown = wanted.filter((one) => !shown.has(one));
+  const unknown = wanted.filter((one) => !covering.has(one));
   if (unknown.length > 0) throw new LiveRefusal(400, `no entry for ${unknown.slice(0, 10).join(', ')} that covers a finding of this run; reload the page. Nothing was written`);
-  const next = removeIgnoreEntries(file, wanted).file;
+  const same = (e: IgnoreEntry): string => `${e.scope}\n${e.key}`;
+  const taken = new Set(entries.filter((e) => wanted.includes(e.id)).map(same));
+  const gone = entries.filter((e) => taken.has(same(e))).map((e) => e.id);
+  const next = removeIgnoreEntries(file, gone).file;
   const path = await writeIgnoreFile(input.root, next);
-  return { file: path, removed: wanted.length, ignored: ignoredOf(input.report.findings, next.entries) };
+  return { file: path, removed: gone.length, ignored: ignoredOf(input.report.findings, next.entries) };
 }
 
 /** A file that cannot be read or written is said in its own words, which name it; it is never overwritten. */

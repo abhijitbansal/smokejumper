@@ -1,7 +1,7 @@
 import type { Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { renderHtml } from '../src/html';
-import { linkedFiles, listedFiles, renderShareCopy, shareElement, shareKindOf, shareRankOf, withSendNote, type ShareParts } from '../src/html/share-copy';
+import { linkedFiles, listedFiles, renderShareCopy, shareElement, shareKindOf, shareRankOf, sizeText, withSendNote, type ShareParts } from '../src/html/share-copy';
 import { finding, report, textOf } from './helpers';
 
 const BOXED = 'screenshots/abc123def456-aaaaaaaa@375.png';
@@ -228,6 +228,33 @@ describe('renderShareCopy', () => {
     const page = renderHtml(run());
     expect(renderShareCopy(page, parts())).toBe(renderShareCopy(page, parts()));
   });
+
+  // a name from a downloaded report is data: `$&`, a backtick and `$'` are patterns of a replacement string, and made the name break out of its attribute
+  it.each([
+    ['screenshots/a$&b.png', 'screenshots/a$&amp;b.png'],
+    ['screenshots/a$`b.png', 'screenshots/a$`b.png'],
+    ["screenshots/a$'b.png", 'screenshots/a$&#39;b.png'],
+    ['screenshots/a$$b.png', 'screenshots/a$$b.png'],
+  ])('keeps the name %s whole, in one attribute, in a held picture', (path, escaped) => {
+    const page = renderHtml(report([finding({ evidence: { screenshot: path } })], { pages: [] }));
+    expect(page).toContain(`<img`); // control: the page has the picture
+
+    const copy = renderShareCopy(page, parts({ files: new Map([held(path)]) }));
+
+    const pictures = [...copy.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+    expect(pictures.filter((tag) => tag.includes('data-sc-img='))).toEqual([`<img loading="lazy" alt="Screenshot of /products at 375 px" data-sc-img="${escaped}">`]);
+    expect(pictures.filter((tag) => /\ssrc=/.test(tag))).toEqual([]);
+    expect(copy).toContain(`data-sc="${escaped}"><img`);
+  });
+
+  it('keeps such a name whole in a picture that no link holds', () => {
+    const path = 'screenshots/a$&b.png';
+    const page = '<main><img loading="lazy" alt="x" src="screenshots/a$&amp;b.png"></main>';
+
+    const copy = renderShareCopy(page, parts({ files: new Map([held(path)]) }));
+
+    expect(copy).toContain('<img loading="lazy" alt="x" data-sc-img="screenshots/a$&amp;b.png">');
+  });
 });
 
 describe('renderShareCopy and the command that opens a trace', () => {
@@ -243,12 +270,74 @@ describe('renderShareCopy and the command that opens a trace', () => {
   });
 });
 
+describe('sizeText', () => {
+  it.each([
+    [41_400_001, 'up', '41.5 MB'],
+    [25_000_000, 'down', '25 MB'],
+    [25_049_999, 'down', '25 MB'],
+    [25_100_000, 'up', '25.1 MB'],
+    [233_456, 'up', '234 KB'],
+    [233_456, 'down', '233 KB'],
+    [500, 'up', '1 KB'],
+    [999_999, 'up', '1 MB'],
+  ] as const)('writes %i bytes, rounded %s, as %s', (bytes, round, text) => expect(sizeText(bytes, round)).toBe(text));
+
+  it('never says a size that is smaller than the file when it rounds up, nor larger when it rounds down', () => {
+    for (const bytes of [1, 999, 1000, 1001, 999_000, 999_999, 1_000_000, 1_049_999, 1_050_000, 24_999_999, 41_400_001]) {
+      const value = (text: string): number => Number.parseFloat(text) * (text.endsWith('MB') ? 1_000_000 : 1000);
+      expect(value(sizeText(bytes, 'up')), `${bytes} up`).toBeGreaterThanOrEqual(bytes);
+      expect(value(sizeText(bytes, 'down')), `${bytes} down`).toBeLessThanOrEqual(bytes);
+    }
+  });
+});
+
+describe('renderShareCopy and the size it says', () => {
+  const note = (copy: string): string => textOf(/<div class="sc-note"[\s\S]*?<\/div>/.exec(copy)?.[0] ?? '');
+  const left = new Map<string, 'size'>([['screenshots/products@375-full.png', 'size'], ['requests/about@375.json', 'size']]);
+
+  it('names the limit it was made with, not a fixed one', () => {
+    const copy = renderShareCopy(renderHtml(run()), parts({ gone: left, limit: 5_000_000 }));
+    expect(note(copy)).toContain('1 picture and 1 log were left out to keep the file under 5 MB.');
+    expect(note(copy)).not.toContain('25 MB');
+  });
+
+  it('names the default limit when none is given', () => {
+    expect(note(renderShareCopy(renderHtml(run()), parts({ gone: left })))).toContain('to keep the file under 25 MB.');
+  });
+
+  it('says the size the file has, and that it holds nothing, when the page alone is over the limit', () => {
+    const copy = renderShareCopy(renderHtml(run()), parts({ gone: left, limit: 25_000_000, over: 41_400_001 }));
+    expect(note(copy)).toContain('This one file holds no pictures or logs.');
+    expect(note(copy)).toContain('The file is 41.5 MB, over the limit of 25 MB: the page alone is that large, so no pictures or logs were added.');
+    expect(note(copy)).not.toContain('to keep the file under');
+  });
+
+  it('names the files that were left out because they are too large to check for secrets', () => {
+    const copy = renderShareCopy(renderHtml(run()), parts({ gone: new Map([['requests/about@375.json', 'unchecked'], ['requests/products@375.json', 'unchecked']]) }));
+    expect(note(copy)).toContain('2 files were left out because they are too large to check for secrets.');
+    expect(note(copy)).toContain('smokejumper report --zip');
+    const one = renderShareCopy(renderHtml(run()), parts({ gone: new Map([['requests/about@375.json', 'unchecked']]) }));
+    expect(note(one)).toContain('1 file was left out because it is too large to check for secrets.');
+  });
+
+  it('names the files that were left out because the run holds more than the copy reads', () => {
+    const copy = renderShareCopy(renderHtml(run()), parts({ gone: new Map([['requests/about@375.json', 'unread']]) }));
+    expect(note(copy)).toContain('1 file was left out: the run holds more files than this copy reads.');
+  });
+});
+
 describe('withSendNote', () => {
-  it('says near the tools which file to send and what it holds', () => {
-    const page = withSendNote(renderHtml(run()), 'smokejumper-20261203-120000-abcd.html');
+  const NAME = 'smokejumper-20261203-120000-abcd.html';
+
+  it('says near the tools which file to send, how large it is and what it holds, and that it shows the screens of the app', () => {
+    const page = withSendNote(renderHtml(run()), NAME, 3_212_345);
     expect(textOf(markup(page))).toContain(
-      'To send this report, send the file smokejumper-20261203-120000-abcd.html from the same folder. It is one file that holds the pictures and logs, up to 25 MB.',
+      `To send this report, send the file ${NAME} from the same folder. It is one file of 3.3 MB that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.`,
     );
     expect(page.indexOf('data-part="send"')).toBeLessThan(page.indexOf('<nav class="tabs"'));
+  });
+
+  it('does not say up to 25 MB, which a file over the limit is not', () => {
+    expect(textOf(markup(withSendNote(renderHtml(run()), NAME, 41_400_001)))).not.toContain('25 MB');
   });
 });

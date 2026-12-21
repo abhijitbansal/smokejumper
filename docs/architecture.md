@@ -304,7 +304,7 @@ your project/                                  made by                          
 
 The folders under your project are the defaults; `specsDir`, `runsDir`, `cache.dir` and `baseline.file` move them ([config.md](config.md)). `init` adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore` and nothing else, so the action cache is committed with the specs. `routes`, `impact`, `report`, `runs`, `logs` and `history` write nothing into the project, except that `report --zip` writes one zip of a run into the current folder. A `plan` pack takes `latest.txt` although it holds no report: name the run for `report`, `review`, `analyze` or `compare` after one. The files of a run folder are listed one by one in [cli.md](cli.md#the-run-directory).
 
-**The copy to send** is `report.html` with the pictures, request logs, page snapshots, draft specs and `report.json` in it as base64 elements that a script of the page opens (at most 25 MB; [cli.md](cli.md#the-run-directory)). It holds no trace, no Lighthouse report and no model log. It shows the screens of the app to whoever gets it.
+**The copy to send** is `report.html` with the pictures, request logs, page snapshots, draft specs and `report.json` in it as base64 elements that a script of the page opens (at most 25 MB, counted as the file is written; [cli.md](cli.md#the-run-directory)). Its logs and page texts are masked for secrets and home folders when they are added, and a run masks the same in the request logs and snapshots it writes. It holds no trace, no Lighthouse report and no model log. It shows the screens of the app to whoever gets it, and the terminal says so each time it names the copy.
 
 ## Design principles in code
 

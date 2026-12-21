@@ -14,8 +14,11 @@ import { SHARE_CSS, SHARE_DIALOG, SHARE_SCRIPT, SHARE_SCRIPT_HASH, SHARE_WORDS a
 export const SHARE_COPY_LIMIT_BYTES = 25_000_000;
 
 export type ShareKind = 'picture' | 'log';
-/** Why a file is not in a copy: left out for the limit, not in the run folder, or of a kind a copy never holds. */
-export type ShareGone = 'size' | 'absent' | 'never';
+/**
+ * Why a file is not in a copy: left out for the limit, not in the run folder, of a kind a copy never holds, too large to be
+ * checked for secrets (`unchecked`), or past the most that a copy reads from a run folder (`unread`).
+ */
+export type ShareGone = 'size' | 'absent' | 'never' | 'unchecked' | 'unread';
 
 export interface ShareFile {
   kind: ShareKind;
@@ -35,6 +38,25 @@ export interface ShareParts {
   listed: readonly ListedFiles[];
   /** the files could not be added at all */
   failed?: boolean;
+  /** the limit this copy was made for, in bytes; `SHARE_COPY_LIMIT_BYTES` when absent */
+  limit?: number;
+  /**
+   * The size of the file in bytes, set only when the page alone is over `limit`: no file can then be added, and the copy says
+   * how large it really is. The caller sets it to the size of the copy it gets, so the words are the true size.
+   */
+  over?: number;
+}
+
+/**
+ * `bytes` as a size to read: whole KB below a MB, else MB with one decimal. Rounded `up` it is never smaller than the file (a
+ * size that is claimed), rounded `down` never larger (a limit that is promised).
+ */
+export function sizeText(bytes: number, round: 'up' | 'down'): string {
+  const rounded = (unit: number): number => (round === 'up' ? Math.ceil(bytes / unit) : Math.floor(bytes / unit));
+  const kb = rounded(1000);
+  if (kb < 1000) return `${kb} KB`;
+  const mb = rounded(100_000) / 10;
+  return `${mb} MB`;
 }
 
 /**
@@ -155,10 +177,15 @@ function anchor(files: ShareParts['files']): (whole: string, attributes: string,
     const path = fileOf(attribute(attributes, 'href'));
     if (path === null) return whole;
     if (!files.has(path)) return gone(attributes, inner);
-    const content = inner.replace(/\ssrc="[^"]*"/, ` data-sc-img="${e(path)}"`);
-    return `<a${attributes.replace(/\shref="[^"]*"/, '')} data-sc="${e(path)}">${content}</a>`;
+    return `<a${attributes.replace(/\shref="[^"]*"/, '')} data-sc="${e(path)}">${withImageData(inner, path)}</a>`;
   };
 }
+
+/**
+ * `markup` with its `src` replaced by `data-sc-img` of `path`. The replacement is a function: a path comes from a downloaded
+ * report, and as a string `$&`, a backtick and `$'` in it would be patterns that copy the matched text into the attribute.
+ */
+const withImageData = (markup: string, path: string): string => markup.replace(/\ssrc="[^"]*"/, () => ` data-sc-img="${e(path)}"`);
 
 /** A picture that no link holds: it keeps no address either. */
 const loneImage =
@@ -166,7 +193,7 @@ const loneImage =
   (whole: string, attributes: string): string => {
     const path = fileOf(attribute(attributes, 'src'));
     if (path === null) return whole;
-    return files.has(path) ? whole.replace(/\ssrc="[^"]*"/, ` data-sc-img="${e(path)}"`) : gone('', whole);
+    return files.has(path) ? withImageData(whole, path) : gone('', whole);
   };
 
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -192,6 +219,14 @@ function neverSentence(paths: readonly string[]): string {
   return items.length === 0 ? '' : `Never in this copy: ${items.join(', ')}.`;
 }
 
+/** The files left out because they are too large to check for secrets, and the ones past what a copy reads, in counts. */
+function fileSentences(unchecked: number, unread: number): string[] {
+  return [
+    unchecked > 0 ? `${counted(unchecked, 'file')} ${were(unchecked)} left out because ${unchecked === 1 ? 'it is' : 'they are'} too large to check for secrets.` : '',
+    unread > 0 ? `${counted(unread, 'file')} ${were(unread)} left out: the run holds more files than this copy reads.` : '',
+  ];
+}
+
 /** What the copy holds and what it does not, in words and counts. */
 function sentences(parts: ShareParts): string[] {
   const held = [...parts.files.values()];
@@ -199,10 +234,16 @@ function sentences(parts: ShareParts): string[] {
   const large = pathsGone(parts, 'size');
   const pictures = large.filter((path) => shareKindOf(path) === 'picture').length;
   const absent = pathsGone(parts, 'absent').length;
+  const limit = parts.limit ?? SHARE_COPY_LIMIT_BYTES;
   const left = [
     parts.failed === true ? WORDS.failed : '',
-    large.length > 0 ? `${files(pictures, large.length - pictures)} ${were(large.length)} left out to keep the file under 25 MB.` : '',
+    parts.over !== undefined
+      ? `The file is ${sizeText(parts.over, 'up')}, over the limit of ${sizeText(limit, 'down')}: the page alone is that large, so no pictures or logs were added.`
+      : large.length > 0
+        ? `${files(pictures, large.length - pictures)} ${were(large.length)} left out to keep the file under ${sizeText(limit, 'down')}.`
+        : '',
     absent > 0 ? `${counted(absent, 'file')} ${were(absent)} not in the run folder.` : '',
+    ...fileSentences(pathsGone(parts, 'unchecked').length, pathsGone(parts, 'unread').length),
     neverSentence(pathsGone(parts, 'never')),
   ].filter((sentence) => sentence !== '');
   const first = `This one file holds ${holds === '' ? 'no pictures or logs' : `${holds} of the run`}.${holds === '' ? '' : ' Whoever gets it can see the screens of the app.'}`;
@@ -243,6 +284,9 @@ export function renderShareCopy(page: string, parts: ShareParts): string {
   return `${noted.slice(0, end)}${SHARE_DIALOG}\n${elements}\n<script>${SHARE_SCRIPT}</script>\n${noted.slice(end)}`;
 }
 
-/** `report.html` with one line that says which file to send. */
-export const withSendNote = (page: string, name: string): string =>
-  beforeTabs(page, `<p data-part="send">To send this report, send the file <code>${e(name)}</code> from the same folder. It is one file that holds the pictures and logs, up to 25 MB.</p>\n`);
+/** `report.html` with one line that says which file to send, how large it is (`copyBytes`) and that it shows the screens of the app. */
+export const withSendNote = (page: string, name: string, copyBytes: number): string =>
+  beforeTabs(
+    page,
+    `<p data-part="send">To send this report, send the file <code>${e(name)}</code> from the same folder. It is one file of ${sizeText(copyBytes, 'up')} that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.</p>\n`,
+  );

@@ -149,7 +149,7 @@ export async function takeSnapshot(st: PagePassState): Promise<string | undefine
   if (!(st.navigated && st.landing === null && !st.stalled)) return undefined;
   const rel = `snapshots/${st.input.key}.yml`;
   try {
-    const text = savedPageText(await captureAriaSnapshot(st.page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS);
+    const text = savedPageText(await captureAriaSnapshot(st.page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS, st.input.scrub);
     await mkdir(join(st.input.runDir, 'snapshots'), { recursive: true });
     await writeFile(join(st.input.runDir, rel), text);
     return rel;
