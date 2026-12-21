@@ -10,11 +10,12 @@ import { sheetReport, writeReportFixture } from './report-fixture';
 const PHONE = { width: 390, height: 844 };
 const LONG_PATH = `/api/catalogue/items?page=2&sort=price&filter=in-stock&fields=${'name,'.repeat(20)}id`;
 
+const LONG_ROUTE = '/checkout/confirmation';
 const call = (over: Partial<NetworkCall>): NetworkCall => ({ method: 'GET', path: LONG_PATH, resourceType: 'fetch', ms: 240, transferBytes: 2048, ...over });
 const extras: ReportExtras = {
   network: {
     pages: [{
-      route: '/products', viewport: 375, requestLog: 'requests/products@375.json', requests: 12, transferBytes: 40_960,
+      route: LONG_ROUTE, viewport: 375, requestLog: 'requests/products@375.json', requests: 12, transferBytes: 40_960,
       failedCount: 2, failed: [call({ status: 500 }), call({ method: 'POST', failure: 'net::ERR_CONNECTION_REFUSED' })],
       cancelledCount: 1, cancelled: [call({ status: 200, failure: 'net::ERR_ABORTED' })], slowest: [], thirdParty: { requests: 0, transferBytes: 0, share: 0 },
     }],
@@ -67,7 +68,7 @@ describe('the folds of the Network tab', () => {
     try {
       await page.locator('#network details[data-part="net-cancelled"] summary').click();
       const lines = await page.locator('#network details[data-part="net-cancelled"] tbody tr td:first-child code').first().evaluate((code) => ({ text: code.textContent, boxes: code.getClientRects().length }));
-      expect(lines).toEqual({ text: '/products', boxes: 1 });
+      expect(lines).toEqual({ text: LONG_ROUTE, boxes: 1 });
     } finally {
       await close();
     }

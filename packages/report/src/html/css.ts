@@ -256,6 +256,7 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #network summary{cursor:pointer;min-height:24px}
 #network .netrows .muted>a,#network .net-page a{display:inline-block;min-height:24px}
 #network .net-page{min-width:8rem}
+#network .net-page code{white-space:nowrap}
 #network .net-addr{min-width:12rem}
 #network .net-why{min-width:18rem;overflow-wrap:break-word}
 #review [data-part="review"] p,#anomalies [data-part="analysis"] p{margin:4px 0}
