@@ -4,6 +4,8 @@
  * blank in the table and a gap in the line, never a zero. Every text is a report's text and is escaped.
  */
 import { escapeHtml as e } from '../escape';
+import { oldestFirst, type ChartData } from './chart-data';
+import { medianBlock, pageBlock, problemsBlock } from './chart-panel';
 import { COPY } from './copy';
 import { HISTORY_MAX, type HistoryPoint } from './extras';
 import { fmtCollected, fmtMs, scrollTable } from './parts';
@@ -11,15 +13,6 @@ import { sparkline } from './spark';
 
 const FIGURE_WIDTH = 240;
 const FIGURE_HEIGHT = 56;
-
-/** Oldest first, by the time each run started (an ISO instant sorts as text); runs that started together keep their order. */
-function oldestFirst(points: readonly HistoryPoint[]): HistoryPoint[] {
-  return points
-    .slice(0, HISTORY_MAX)
-    .map((point, index) => ({ point, index }))
-    .sort((a, b) => (a.point.startedAt < b.point.startedAt ? -1 : a.point.startedAt > b.point.startedAt ? 1 : a.index - b.index))
-    .map((entry) => entry.point);
-}
 
 function row(p: HistoryPoint): string {
   const h = COPY.compare.history;
@@ -40,13 +33,17 @@ function figure(points: readonly HistoryPoint[]): string {
   return `<figure class="cmp-figure" data-part="cmp-figure">${svg}<figcaption class="muted">${e(caption)}</figcaption></figure>`;
 }
 
-/** The history panel, or `''` when there is no run to put beside this one (a table of this run alone says nothing). */
-export function historyPanel(history: readonly HistoryPoint[], cut: boolean): string {
+/**
+ * The history panel, or `''` when there is no run to put beside this one (a table of this run alone says nothing). `charts` adds the
+ * chart blocks above the table (problems, median load time) and, after the panel, one page over the runs with a table of its own.
+ */
+export function historyPanel(history: readonly HistoryPoint[], cut: boolean, charts: ChartData | null = null): string {
   const h = COPY.compare.history;
   if (history.length < 2) return '';
   const points = oldestFirst(history);
   const head = `<tr><th scope="col">${e(h.cols.run)}</th><th scope="col">${e(h.cols.verdict)}</th><th scope="col" class="n">${e(h.cols.must)}</th><th scope="col" class="n">${e(h.cols.should)}</th><th scope="col" class="n">${e(h.cols.lcp)}</th></tr>`;
   const table = `<table class="m cmp-history"><caption>${e(h.caption(points.length))}</caption><thead>${head}</thead><tbody>${[...points].reverse().map(row).join('')}</tbody></table>`;
   const note = cut ? `<p class="muted" data-part="cmp-history-cut">${e(h.cut(HISTORY_MAX))}</p>` : '';
-  return `<section data-part="cmp-history" aria-labelledby="h-cmp-history"><h2 id="h-cmp-history">${e(h.title)}</h2><p data-part="hint">${e(h.hint)}</p>${figure(points)}${scrollTable(h.title, table)}${note}</section>`;
+  const above = `${problemsBlock(charts)}${figure(points)}${medianBlock(charts)}`;
+  return `<section data-part="cmp-history" aria-labelledby="h-cmp-history"><h2 id="h-cmp-history">${e(h.title)}</h2><p data-part="hint">${e(h.hint)}</p>${above}${scrollTable(h.title, table)}${note}</section>${pageBlock(charts)}`;
 }

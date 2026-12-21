@@ -1,5 +1,9 @@
 import { LEVELS, levelOf, reviewState } from '../classify';
 import { escapeHtml as e } from '../escape';
+import { CHART_CSS } from './chart-css';
+import { chartsOf } from './chart-panel';
+import { CHART_SCRIPT } from './chart-script';
+import { dataBlock } from './embed';
 import type { PageCtx, Tab, TabId } from './context';
 import { COPY } from './copy';
 import { CSS } from './css';
@@ -103,14 +107,17 @@ function tabSection(t: Tab): string {
 export function renderShell(ctx: PageCtx, tabs: readonly Tab[]): string {
   const { report } = ctx;
   const v = verdictOf(report);
+  // a page with nothing to draw gets no chart style, data or script: it is as light as without the charts
+  const charts = chartsOf(ctx);
+  const drawing = charts === null ? '' : `\n${dataBlock('sj-charts', charts)}\n<script>${CHART_SCRIPT}</script>`;
   return `<!doctype html>
 <html lang="en" data-theme="${e(THEME.name)}" data-mode="day">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${e(csp())}">
+<meta http-equiv="Content-Security-Policy" content="${e(csp(charts !== null))}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>smokejumper report ${e(report.run.id)}: ${v.label}</title><link rel="icon" type="image/svg+xml" href="${e(FAVICON_HREF)}">
-<style>${CSS}</style>
+<style>${CSS}${charts === null ? '' : CHART_CSS}</style>
 <script>${SCRIPT}</script>
 </head>
 <body>
@@ -121,7 +128,7 @@ ${legend(ctx)}
 <main>
 ${tabs.map(tabSection).join('\n')}
 </main>
-<footer><p class="muted">smokejumper ${e(report.tool.version)}, report schema ${e(report.schemaVersion)}.</p></footer>
+<footer><p class="muted">smokejumper ${e(report.tool.version)}, report schema ${e(report.schemaVersion)}.</p></footer>${drawing}
 </body>
 </html>
 `;

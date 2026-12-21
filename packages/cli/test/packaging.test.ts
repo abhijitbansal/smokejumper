@@ -472,6 +472,24 @@ describe('the package manifest (packages/cli/package.json)', () => {
     }
   });
 
+  it('carries Chart.js as text for the report, with its licences, and asks no install for it (D415)', async () => {
+    const chunks = (await under(join(cliDir, 'dist'))).filter((f) => f.endsWith('.js'));
+    const sources = await Promise.all(chunks.map((f) => readFile(f, 'utf8')));
+    expect(sources.some((s) => s.includes('SJChart'))).toBe(true); // control: the bundle is in the package
+    const imported = sources.flatMap(moduleSpecifiers);
+    expect(imported.filter((s) => s === 'chart.js' || s.startsWith('chart.js/') || s.startsWith('@kurkle/'))).toEqual([]);
+    const m = await manifest();
+    expect(Object.keys({ ...m.dependencies, ...m.peerDependencies, ...m.optionalDependencies }).filter((d) => d === 'chart.js' || d.startsWith('@kurkle/'))).toEqual([]);
+    const chartDir = await realpath(join(repoRoot, 'node_modules', 'chart.js'));
+    const licences = await readFile(join(cliDir, 'dist', 'THIRD-PARTY-LICENSES.txt'), 'utf8');
+    for (const [name, dir] of [['chart.js', chartDir], ['@kurkle/color', join(dirname(chartDir), '@kurkle', 'color')]] as const) {
+      const { version } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as { version: string };
+      const file = (await readdir(dir)).find((f) => /^licen[cs]e(\.\w+)?$/i.test(f)) as string;
+      expect(licences, name).toContain(`${name} ${version}`);
+      expect(licences, name).toContain((await readFile(join(dir, file), 'utf8')).trim());
+    }
+  });
+
   it('publishes dist/, skills/ and commands/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
     const m = await manifest();
     expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
