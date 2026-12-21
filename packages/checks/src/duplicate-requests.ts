@@ -55,11 +55,12 @@ function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
     return { ms: e.t - before.t, known: e.heardOnly !== true && before.heardOnly !== true };
   });
   if (gaps.some((g) => g.ms < MIN_POLL_GAP_MS)) return false;
-  // the interval comes from the requests the browser timed; without two such neighbours no request is excused for being late
+  // two gaps between requests the browser timed show a schedule; with fewer, no request is excused for being heard late
   const known = gaps.filter((g) => g.known);
-  const interval = median((known.length > 0 ? known : gaps).map((g) => g.ms));
+  const scheduled = known.length >= 2;
+  const interval = median((scheduled ? known : gaps).map((g) => g.ms));
   if (interval < 200) return false;
-  const allowance = known.length > 0 ? Math.min(LATE_MS, interval) : 0;
+  const allowance = scheduled ? Math.min(LATE_MS, interval) : 0;
   let previous = (entries[0] as DuplicateLogEntry).t;
   return entries.slice(1).every((e) => {
     const due = previous + interval;

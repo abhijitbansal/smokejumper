@@ -49,7 +49,7 @@ describe('sentTimes', () => {
   });
 
   it('a poll with no answer in the middle, heard late, does not make the poll after it irregular', () => {
-    expect(findDuplicateRequests(sentTimes([heard(0, 0), heard(300, 300), heard(800), heard(900, 900)]), opts)).toEqual([]);
+    expect(findDuplicateRequests(sentTimes([heard(0, 0), heard(300, 300), heard(600, 600), heard(1100), heard(1200, 1200)]), opts)).toEqual([]);
   });
 
   it('a request held for 6 s does not hide a pair elsewhere on the page', () => {
@@ -59,6 +59,7 @@ describe('sentTimes', () => {
 
   it.each([
     ['none answered', [heard(0), heard(600), heard(605)]],
+    ['two answered are no schedule yet, and the third is late', [heard(0, 0), heard(500, 500), heard(1450)]],
     ['none answered, 100 ms apart', [heard(0), heard(500), heard(600)]],
     ['the second not answered', [heard(0, 0), heard(500), heard(600, 600)]],
     ['a pair after a pair, the second not answered', [heard(0, 0), heard(300, 300), heard(1500), heard(1800)]],
