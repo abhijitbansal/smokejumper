@@ -54,5 +54,5 @@ export function ignoreBar(ctx: PageCtx): string {
     + `<p><label for="ig-reason">${e(words.reason)}</label> <input id="ig-reason" type="text" maxlength="200" required autocomplete="off"></p>`
     + `<p class="muted" data-ig-dropped hidden>${e(words.dropped)}</p><p data-ig-need>${e(words.needReason)}</p>`
     + `<p data-ig-ready hidden><code data-ig-cmd></code> <button type="button" data-copy hidden>${e(COPY.findings.copy)}</button></p>`
-    + `<p class="muted">${e(words.explain)}</p></div>`;
+    + `<p class="muted">${e(words.explain)} <span data-ig-hint>${e(COPY.live.hint)}</span></p></div>`;
 }

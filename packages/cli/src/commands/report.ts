@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Command } from 'commander';
 import { ciIsSet } from '../env';
 import { openerFor, type Io } from '../io';
+import { runLiveReport } from '../live/command';
 import { setOutcome } from '../outcome';
 import { plainLine } from '../text';
 import { runReportZip } from './report-zip';
@@ -10,6 +11,7 @@ import { guarded, type GlobalOptions } from './shared';
 
 export interface ReportOptions extends GlobalOptions {
   print?: boolean;
+  live?: boolean;
   zip?: string | true;
   force?: boolean;
   withTraces?: boolean;
@@ -29,6 +31,8 @@ function flagProblem(options: ReportOptions): string | null {
 }
 
 export async function runReport(runArg: string | undefined, options: ReportOptions, io: Io): Promise<number> {
+  // `--live` serves the report instead of opening the file; it says itself which other flags it cannot go with
+  if (options.live) return runLiveReport(runArg, options, io);
   return guarded(io, options, async () => {
     const problem = flagProblem(options);
     if (problem !== null) {
@@ -45,7 +49,7 @@ export async function runReport(runArg: string | undefined, options: ReportOptio
     const opener = openerFor(io.platform);
     setOutcome(io, 'report', { reportPath: file });
     if (options.zip !== undefined) return runReportZip(run.dir, { ...options, zip: options.zip }, io);
-    if(options.print || ciIsSet(io.env) || !io.stdoutIsTTY || !opener) {
+    if (options.print || ciIsSet(io.env) || !io.stdoutIsTTY || !opener) {
       io.out(`${file}\n`);
       return 0;
     }
@@ -66,6 +70,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('open the HTML report of a run (prints its path with --print, in CI, or when stdout is not a terminal)')
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
     .option('--print', 'print the report path instead of opening it')
+    .option('--live', 'serve the report on this computer until Ctrl-C, with a Save button that writes smokejumper/ignore.json')
     .option('--zip [file]', 'write one zip of the run to send, without browser traces (default: smokejumper-<run id>.zip here)')
     .option('--force', 'with --zip: write over a file that is there')
     .option('--with-traces', 'with --zip: add the browser traces, which hold the sign-in of the test session')

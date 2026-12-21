@@ -91,7 +91,7 @@ Reference: [cli.md, plan](cli.md#plan), [cli.md, spec](cli.md#spec), [specs.md](
 
 ## 5. Existing apps: `baseline`
 
-On an app that already has problems, `smokejumper baseline` records today's findings in a file, so that later runs fail only on new ones. A baselined finding is shown and never gates. Findings on one route that you accept for a reason are suppressed in its spec instead, and stay in the report as suppressed. `smokejumper ignore <id> --reason "..."` ignores one finding you have seen, on its page or everywhere, and the config's `ignore` takes rules; the report's Ignore button writes the command for you. A page you do not want looked at goes in `exclude` ([config](config.md#exclude)).
+On an app that already has problems, `smokejumper baseline` records today's findings in a file, so that later runs fail only on new ones. A baselined finding is shown and never gates. Findings on one route that you accept for a reason are suppressed in its spec instead, and stay in the report as suppressed. `smokejumper ignore <id> --reason "..."` ignores one finding you have seen, on its page or everywhere, and the config's `ignore` takes rules; the report's Ignore button writes the command for you (and saves it itself under `smokejumper report --live`). A page you do not want looked at goes in `exclude` ([config](config.md#exclude)).
 
 Reference: [cli.md, baseline](cli.md#baseline).
 

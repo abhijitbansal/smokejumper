@@ -44,6 +44,7 @@ A finding gates when its check marks it as gating, it is `new` (not suppressed a
 - An ignored finding never gates and counts as suppressed everywhere: the exit code, the counts, `summary.md`, the pull request comment, `junit.xml` and a comparison ("ignored now").
 - Ignore one finding only when you know why it is fine; say so in the reason. To stop looking at a page altogether, use [`exclude`](config.md#exclude) instead: an excluded page is not checked at all.
 - A page that did not load is never ignorable. A secret in a URL or a page, and a page that scrolls sideways as a whole, are ignorable on their own page only.
+- To write the ignore file from `report.html`: the **Ignore** button collects findings and writes the `smokejumper ignore` command to paste; [`smokejumper report --live`](cli.md#report---live) serves the page on your computer with a **Save** button that writes the file.
 
 ## Page findings
 

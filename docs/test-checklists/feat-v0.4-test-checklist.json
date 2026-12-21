@@ -17,7 +17,7 @@
       "title": "Try 0.4.0 on a real app before merging",
       "label": "Manual checks",
       "key": "smokejumper-feat-v0-4",
-      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The report has a Run setup fold (config, flags, git state) and a Compare tab, and `compare` and `history` work with any earlier run. Six slash commands for the skill. The follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing. Every run scans its own numbers with no model, a failed request says why, layout problems show a marked picture, accessibility is Should fix by default, and names carry the user name in place of the computer name.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters; a request that the browser cancelled after a 200 is not called failed.\n\n**Already covered by automation:** typecheck and build, 11,912 unit tests and 1,271 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and four review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.",
+      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The Overview of the report shows how the run was set up (config file, every setting, flags, git state). A Compare tab has charts, and `compare` and `history` work with any earlier run. Six slash commands for the skill.\n\nThe follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing. Every run scans its own numbers with no model, a failed request says why, layout problems show a marked picture, accessibility is Should fix by default, and names carry the user name in place of the computer name. The copy to send holds its screenshots and logs, and `report --zip` packs a run. `exclude` leaves pages out. A finding can be ignored from the report, with a command or, under `report --live`, with one click. Four named screen sizes are the default. A card shows the page you filtered to.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters; a request that the browser cancelled after a 200 is not called failed.\n\n**Already covered by automation:** typecheck and build, 11,912 unit tests and 1,271 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and four review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.",
       "onFail": "Send back the item text, what you saw instead, the command you ran, and the path of report.html or a screenshot. For a CLI problem, add the output of `smokejumper logs show` for that run.",
       "groups": [
         {
@@ -128,11 +128,11 @@
           "title": "The report on real screens",
           "items": [
             {
-              "text": "Run setup, open",
+              "text": "How this run was set up",
               "steps": [
-                "Open `Run setup` under the header"
+                "On the Overview, open `How this run was set up`"
               ],
-              "expect": "You see the config file, the settings that differ from the default first, the flags you typed, the commit, the branch and your uncommitted files. No password, key or home path."
+              "expect": "You see the config file, the settings that differ from the default first, then every setting with its value, the flags you typed, the commit, the branch and your uncommitted files. No password, key or home path."
             },
             {
               "text": "A failed request says why",
@@ -168,11 +168,12 @@
               "expect": "First run: the problem is Should fix and the run passes. Second run: it is Must fix and the run fails."
             },
             {
-              "text": "Read the page before you share it",
+              "text": "Send one file",
               "steps": [
-                "Open the shareable copy (`copy` in the closing box) and look for file names you would not send"
+                "Copy `smokejumper-<run id>.html` alone to another folder and open it there",
+                "Open a picture and a request log, then the list Files in this copy"
               ],
-              "expect": "You are fine with the names it shows. This is decision P35: say so if you want a count only."
+              "expect": "Pictures and logs open with no other file beside it. You are fine with the screens and the file names it shows (P35). The size of the file suits your way of sending."
             },
             {
               "text": "The numbers agree",
@@ -211,6 +212,68 @@
                 "Print the report to a PDF from the browser"
               ],
               "expect": "The comparison on the paper is the one that was chosen."
+            },
+            {
+              "text": "Filter by a page",
+              "steps": [
+                "On Findings, filter by a page that is not the first one a problem was seen on"
+              ],
+              "expect": "Each card shows the message, picture and logs of that page first, and then Also on, with the other pages.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Charts on Compare",
+              "steps": [
+                "With three runs or more, open Compare in Day and in Night mode, and choose another run"
+              ],
+              "expect": "The charts are easy to read, follow the chosen run, and agree with the tables under them."
+            }
+          ]
+        },
+        {
+          "title": "Leave out, ignore, send",
+          "intro": "New settings. Use the same app.",
+          "items": [
+            {
+              "text": "Leave pages out",
+              "steps": [
+                "Set `exclude: ['/admin/**']` in the config with a path of your app",
+                "Run the crawl again, then open Compare"
+              ],
+              "expect": "The pages are not visited, the run says how many were left out, and their old problems are Not checked, never Fixed."
+            },
+            {
+              "text": "Ignore from the page",
+              "steps": [
+                "Click Ignore on a finding, type a reason, copy the command and run it",
+                "Crawl again"
+              ],
+              "expect": "The command runs as pasted. The finding is hidden with your reason, the run no longer fails for it, and `smokejumper/ignore.json` has one entry you can read in a review."
+            },
+            {
+              "text": "Ignore with one click",
+              "steps": [
+                "Run `npx smokejumper report --live`, ignore a finding on the page, then undo it",
+                "Press Ctrl+C in the terminal"
+              ],
+              "expect": "The page says that it saved, `ignore.json` changes both times, and the page stops working after Ctrl+C."
+            },
+            {
+              "text": "The default screen sizes",
+              "steps": [
+                "Crawl with no `viewports` in the config",
+                "Then set `viewports: ['phone', 'macbook-16']` with names from `docs/config.md`"
+              ],
+              "expect": "First: phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro. Then: only the two you listed. The report uses the names."
+            },
+            {
+              "text": "Pack a run",
+              "steps": [
+                "Run `npx smokejumper report --zip` and unpack the file"
+              ],
+              "expect": "It holds the report, pictures and logs, and no `traces` folder."
             }
           ]
         },
@@ -350,7 +413,7 @@
                 "Read the Compare and history part and the Install part",
                 "Open the Try it page and the How it works page"
               ],
-              "expect": "The words are yours to approve. The three new pictures show real output."
+              "expect": "The words are yours to approve. Every picture shows real output of 0.4.0."
             },
             {
               "text": "On a phone",

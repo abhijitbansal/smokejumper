@@ -32,6 +32,7 @@
   - The Compare tab draws charts (Chart.js, inside the file, no network): problems and median load time for each run, before and now for the pages that changed, and one page over the runs. The tables stay.
   - **Changed:** the shareable copy (`smokejumper-<run id>.html`) now holds the screenshots and logs inside it, up to 25 MB, so it can be sent alone. It shows the screens of your app to whoever gets it, and it never holds a browser trace, which can carry a sign-in. Its name says your user name once. The run folder grows by the size of the copy.
   - `smokejumper report --zip [file]` writes one zip of a whole run, without browser traces; `--with-traces` adds them after a warning.
+  - `smokejumper report --live` serves the report on your computer with a Save button that writes `smokejumper/ignore.json`, and an Undo button to take an entry back. Only your computer can reach it; press Ctrl-C to stop.
 
 ## 0.3.0
 

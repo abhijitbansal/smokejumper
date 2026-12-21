@@ -595,6 +595,8 @@ Arguments:
 
 Options:
   --print        print the report path instead of opening it
+  --live         serve the report on this computer until Ctrl-C, with a Save
+                 button that writes smokejumper/ignore.json
   --zip [file]   write one zip of the run to send, without browser traces
                  (default: smokejumper-<run id>.zip here)
   --force        with --zip: write over a file that is there
@@ -604,11 +606,35 @@ Options:
   -h, --help     display help for command
 ```
 
-Opens the HTML report of a run, or prints its path: `npx smokejumper report --print` prints the path of the latest one.
+Opens the HTML report of a run, or prints its path: `npx smokejumper report --print` prints the path of the latest one. With [`--live`](#report---live) it serves the report instead, so that the page can save the findings you ignore.
 
 - `[run]`: a run reference, one of the five forms of [Run references](#run-references): `latest` (the default), a run id such as `20261203-153012-a1b2`, `<name>/<id>`, a run name `<name>`, or a run directory. The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
 - The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
 - A reference that names no run exits 2 and lists the 5 most recent runs that have a `report.html`. A run folder that is there without a `report.html` (a `plan --pack` run, a run that is still going) exits 2 and names the run and the file. No runs at all exits 2.
+
+### report --live
+
+A page opened from disk cannot change a file, so its [Ignore button](#reporthtml) writes a command for you to paste. `npx smokejumper report --live` serves the same report from a small server on your computer, and there the bar has a **Save** button as well.
+
+```sh
+npx smokejumper report --live
+```
+
+```text
+report: http://127.0.0.1:<port>/<key>/
+It runs until you press Ctrl-C, and only this computer can reach it.
+```
+
+- The browser opens as for `report`: not with `--print`, not in CI and not when stdout is no terminal. The address is printed either way. Press Ctrl-C to stop (SIGTERM and closing the terminal stop it too); the exit code is 0.
+- The page is drawn from the run's `report.json` when the command starts, as `compare` draws it. `report.json` and `report.html` are not changed, and the run does not need a `report.html`.
+- **Save** writes the chosen findings and your reason to `smokejumper/ignore.json`, with the limits and refusals of [`ignore`](#ignore), and the page says what it wrote and where. It takes effect with the next run. A card the file ignores says so, with an **Undo** button, also after you open the page again. Commit the file. The reason is kept as you type it (one line of up to 200 characters): nothing is built into a command.
+- The file is read again before every write. A file that is not valid is named on the page and never overwritten. Do not run `smokejumper ignore` at the same time as you press Save: the two do not wait for each other.
+- Undo takes back only an entry that covers a finding of this run. A rule of the config's `ignore` is not an entry: edit the config.
+- A run of a crawl of another site, and a crawl with no config, read no ignore file, so `--live` refuses them (exit 2); open them with `report`. It also needs a config, as `ignore` does.
+- `--live` cannot go with `--zip`, `--force`, `--with-traces` or `--json` (exit 2). `--print` is allowed: it only keeps the browser closed.
+- It serves the pictures, request logs, Lighthouse data, page snapshots, draft specs and analysis data that the run folder holds, up to 20 MB each, and never through a symbolic link. It serves no trace (a trace can hold a sign-in: open it from the run folder with `npx playwright show-trace`) and no HTML.
+
+**Who can reach it.** It listens on `127.0.0.1` only. The address holds a key made for this start; keep it to yourself. Anyone who has it and can reach this computer's loopback address, which includes other users of the same computer, can read the report and save. Your operating system may show the address to them while it starts the browser. A request with another host name or without the key is refused, a write must come from the page itself, and no other web page can read an answer or write. Nothing is sent off your computer.
 
 ### report --zip
 

@@ -275,7 +275,7 @@ your project/                                  made by                          
     specs/                                     init, plan, spec accept, review --ingest commit
     auth.setup.ts                              init                                     commit
     baseline.json                              baseline                                 commit
-    ignore.json                                ignore                                   commit
+    ignore.json                                ignore, report --live                    commit
   .auth/<name>.json                            auth, or a setup script during a run     ignored by init
   .claude/skills/  .agents/skills/             skills install                           your choice
   .claude/commands/smokejumper-*.md            skills install                           your choice

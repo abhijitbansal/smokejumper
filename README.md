@@ -62,7 +62,7 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 | `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
 | `smokejumper ignore` | Record findings to ignore in `smokejumper/ignore.json`, take them back, or list them. |
-| `smokejumper report` | Open the HTML report of a run, or print its path. |
+| `smokejumper report` | Open the HTML report of a run, or print its path; `--live` can save ignores, `--zip` packs it. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
 | `smokejumper compare` | Compare a run with any earlier one: what is new, fixed, slower and faster; the report is drawn again with it. |
 | `smokejumper history` | The runs of a group over time; `--route` shows the times of one page for each screen size. |
@@ -112,7 +112,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 - **New: compare runs.** What is new, fixed, slower and faster, with charts: a Compare tab, `smokejumper compare` and `smokejumper history`.
 - **New: one file to send.** The shareable copy of a report holds its screenshots and logs. `smokejumper report --zip` packs a whole run.
-- **New: ignore and exclude.** An Ignore button on each finding writes the command that hides it, with your reason. `exclude` in the config leaves pages out.
+- **New: ignore and exclude.** An Ignore button on each finding writes the command that hides it; under `smokejumper report --live` one click saves it. `exclude` in the config leaves pages out.
 - **New:** the report shows how a run was set up, every setting with its default, and `init` writes them all, commented out and explained.
 - **New:** a layout problem shows a picture with a box round the element, a failed request says why, and every run checks its own numbers for anything odd, with no AI.
 - **New:** commands end with what to do next, and Claude Code gets six commands, such as `/smokejumper-qa`.

@@ -23,7 +23,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
   ignore:
     "Only when the user asks: `smokejumper ignore <id> --reason <why>` keeps a finding from failing runs (`--everywhere <id>`: on every page). Ids are `findings[].id`. `--list` shows them, `--undo <id>` takes one back.",
-  report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing. `--zip` writes one zip of the run to send, without browser traces: run it only when the user asks to send a run.',
+  report: 'Opens `report.html` for the user; `--print` prints its path only. `--zip` writes one zip to send, without traces: only when the user asks. Never run `--live`: it serves until Ctrl-C. Tell the user the command.',
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
   'logs list':
     "Lists the run logs in the user's home folder, newest first; `--json` is for you. A log is written by `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth`.",
