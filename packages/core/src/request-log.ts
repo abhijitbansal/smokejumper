@@ -209,45 +209,57 @@ async function readResourceTiming(page: Page): Promise<ResourceTimingSample[]> {
   }
 }
 
-export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestRecorder {
-  const log: RequestLogEntry[] = [];
+/** One request the recorder has seen: its log entry, when it started, and when its response did. */
+interface TrackedRequest {
+  entry: RequestLogEntry;
+  t0: number;
+  responseAt?: number;
+}
+
+/** What one recorder keeps between its listeners and its reads. */
+interface RecorderState {
+  log: RequestLogEntry[];
   /** The raw URL of `log[i]`, in memory only: Resource Timing names carry the credential the log redacts. */
-  const rawUrls: string[] = [];
-  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number; responseAt?: number }>();
+  rawUrls: string[];
+  entries: Map<PwRequest, TrackedRequest>;
   /** The requests that were open when `settlePending` was last called: only those get a `pendingMs` (a later one is judged only if it finished). */
-  let waitedFor: Set<RequestLogEntry> | undefined;
-  const pending = new Set<Promise<void>>();
-
-  /** Reads that can fail (page closed, request gone) leave their fields out and never reject. */
-  const track = (work: Promise<void>): void => {
-    const done: Promise<void> = work.catch(() => undefined).finally(() => pending.delete(done));
-    pending.add(done);
-  };
-
-  const readFinished = async (req: PwRequest, entry: RequestLogEntry): Promise<void> => {
-    try {
-      entry.timing = timingFrom(req.timing());
-    } catch {
-      // no timing for this request
-    }
-    try {
-      const sizes = await req.sizes();
-      if (sizes.responseBodySize >= 0) entry.bodyBytes = sizes.responseBodySize;
-      if (sizes.responseBodySize >= 0 && sizes.responseHeadersSize >= 0) {
-        entry.transferBytes = sizes.responseHeadersSize + sizes.responseBodySize;
-      }
-    } catch {
-      // sizes() rejects when the page closed first: the fields stay out
-    }
-  };
-
+  waitedFor: Set<RequestLogEntry> | undefined;
+  pending: Set<Promise<void>>;
   /** Called whenever a request changes state, so a `settlePending` re-reads what is still open. */
-  const watchers = new Set<() => void>();
-  const notify = (): void => {
-    for (const watcher of [...watchers]) watcher();
-  };
-  const isOpen = (entry: RequestLogEntry): boolean => entry.ms === undefined && entry.failure === undefined;
+  watchers: Set<() => void>;
+}
 
+/** Reads that can fail (page closed, request gone) leave their fields out and never reject. */
+function track(st: RecorderState, work: Promise<void>): void {
+  const done: Promise<void> = work.catch(() => undefined).finally(() => st.pending.delete(done));
+  st.pending.add(done);
+}
+
+async function readFinished(req: PwRequest, entry: RequestLogEntry): Promise<void> {
+  try {
+    entry.timing = timingFrom(req.timing());
+  } catch {
+    // no timing for this request
+  }
+  try {
+    const sizes = await req.sizes();
+    if (sizes.responseBodySize >= 0) entry.bodyBytes = sizes.responseBodySize;
+    if (sizes.responseBodySize >= 0 && sizes.responseHeadersSize >= 0) {
+      entry.transferBytes = sizes.responseHeadersSize + sizes.responseBodySize;
+    }
+  } catch {
+    // sizes() rejects when the page closed first: the fields stay out
+  }
+}
+
+function notify(st: RecorderState): void {
+  for (const watcher of [...st.watchers]) watcher();
+}
+
+const isOpen = (entry: RequestLogEntry): boolean => entry.ms === undefined && entry.failure === undefined;
+
+/** The page's request events, in the order the recorder listens to them. */
+function listen(page: Page, st: RecorderState, phase: () => string): void {
   page.on('request', (req) => {
     const entry: RequestLogEntry = {
       method: req.method(),
@@ -256,13 +268,13 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
       resourceType: req.resourceType(),
       phase: phase(),
     };
-    entries.set(req, { entry, t0: Date.now() });
-    log.push(entry);
-    rawUrls.push(req.url());
+    st.entries.set(req, { entry, t0: Date.now() });
+    st.log.push(entry);
+    st.rawUrls.push(req.url());
   });
   // the headers are read here, when the response starts, so a response that never ends (a stream) still has its content type
   page.on('response', (res) => {
-    const e = entries.get(res.request());
+    const e = st.entries.get(res.request());
     if (!e) return;
     e.entry.status = res.status();
     e.responseAt ??= Date.now();
@@ -271,89 +283,101 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
       const value = headers[name];
       if (value !== undefined) e.entry[HEADER_FIELD[name]] = logged(value);
     }
-    notify();
+    notify(st);
   });
   page.on('requestfinished', (req) => {
-    const e = entries.get(req);
+    const e = st.entries.get(req);
     if (!e) return;
     e.entry.ms = Date.now() - e.t0;
     delete e.entry.pendingMs;
-    track(readFinished(req, e.entry));
-    notify();
+    track(st, readFinished(req, e.entry));
+    notify(st);
   });
   page.on('requestfailed', (req) => {
-    const e = entries.get(req);
+    const e = st.entries.get(req);
     if (e) {
       e.entry.failure = logged(req.failure()?.errorText ?? 'failed');
       e.entry.ms = Date.now() - e.t0;
       delete e.entry.pendingMs;
-      notify();
+      notify(st);
     }
   });
-  page.on('close', notify);
-  return {
-    entries: log,
-    async settlePending(limitMs, ignore) {
-      const budgetMs = limitMs + PENDING_MARGIN_MS;
-      const open = [...entries.values()].filter(({ entry }) => isOpen(entry));
-      waitedFor = new Set(open.map(({ entry }) => entry));
-      const watched = open.filter(({ entry }) => !isStream(entry) && ignore?.(entry) !== true);
-      if (watched.length === 0) return;
-      /** When this request stops being waited for: its own limit, or a moment after its answer if that comes sooner. */
-      const deadlineOf = ({ t0, responseAt }: { t0: number; responseAt?: number }): number =>
-        Math.min(t0 + budgetMs, responseAt === undefined ? Infinity : responseAt + RESPONSE_GRACE_MS);
-      await new Promise<void>((resolve) => {
-        let timer: NodeJS.Timeout | undefined;
-        const check = (): void => {
-          clearTimeout(timer);
-          const now = Date.now();
-          const waiting = watched.filter((w) => isOpen(w.entry) && !isStream(w.entry) && now < deadlineOf(w));
-          if (waiting.length === 0 || page.isClosed()) {
-            watchers.delete(check);
-            resolve();
-            return;
-          }
-          timer = setTimeout(check, Math.min(...waiting.map(deadlineOf)) - now);
-        };
-        watchers.add(check);
-        check();
-      });
-    },
-    async settle() {
-      const now = Date.now();
-      for (const { entry, t0 } of entries.values()) {
-        if (isOpen(entry) && (waitedFor === undefined || waitedFor.has(entry))) entry.pendingMs = now - t0;
-      }
-      let timer: NodeJS.Timeout | undefined;
-      const drained = (async () => {
-        while (pending.size > 0) await Promise.allSettled([...pending]);
-        return true;
-      })();
-      const expired = new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), READ_SETTLE_MS);
-      });
-      const finished = await Promise.race([drained, expired]);
+  page.on('close', () => notify(st));
+}
+
+async function settlePending(st: RecorderState, page: Page, limitMs: number, ignore?: (entry: RequestLogEntry) => boolean): Promise<void> {
+  const budgetMs = limitMs + PENDING_MARGIN_MS;
+  const open = [...st.entries.values()].filter(({ entry }) => isOpen(entry));
+  st.waitedFor = new Set(open.map(({ entry }) => entry));
+  const watched = open.filter(({ entry }) => !isStream(entry) && ignore?.(entry) !== true);
+  if (watched.length === 0) return;
+  /** When this request stops being waited for: its own limit, or a moment after its answer if that comes sooner. */
+  const deadlineOf = ({ t0, responseAt }: { t0: number; responseAt?: number }): number =>
+    Math.min(t0 + budgetMs, responseAt === undefined ? Infinity : responseAt + RESPONSE_GRACE_MS);
+  await new Promise<void>((resolve) => {
+    let timer: NodeJS.Timeout | undefined;
+    const check = (): void => {
       clearTimeout(timer);
-      // a read that never answered must not make the next settle wait again; its fields stay out
-      if (!finished) pending.clear();
-    },
-    async attachResourceTiming(target) {
-      try {
-        const samples = await readResourceTiming(target);
-        // only a request that finished has a Resource Timing entry: pairing the others would shift every later request of
-        // the same URL onto the wrong sample
-        const finished = log.map((_entry, i) => i).filter((i) => log[i]?.ms !== undefined && log[i]?.failure === undefined);
-        const paired = pairResourceTiming(finished.map((i) => rawUrls[i] as string), samples);
-        paired.forEach((joined, k) => {
-          const entry = log[finished[k] as number];
-          if (!joined || !entry) return;
-          // the read runs in the page's own world, so the text is the page's to choose, and need not be there
-          const { initiatorType, ...facts } = joined;
-          Object.assign(entry, facts, typeof initiatorType === 'string' ? { initiatorType: logged(initiatorType) } : {});
-        });
-      } catch {
-        // page closed, crashed or navigating: the three joined fields stay out
+      const now = Date.now();
+      const waiting = watched.filter((w) => isOpen(w.entry) && !isStream(w.entry) && now < deadlineOf(w));
+      if (waiting.length === 0 || page.isClosed()) {
+        st.watchers.delete(check);
+        resolve();
+        return;
       }
-    },
+      timer = setTimeout(check, Math.min(...waiting.map(deadlineOf)) - now);
+    };
+    st.watchers.add(check);
+    check();
+  });
+}
+
+async function settle(st: RecorderState): Promise<void> {
+  const now = Date.now();
+  for (const { entry, t0 } of st.entries.values()) {
+    if (isOpen(entry) && (st.waitedFor === undefined || st.waitedFor.has(entry))) entry.pendingMs = now - t0;
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const drained = (async () => {
+    while (st.pending.size > 0) await Promise.allSettled([...st.pending]);
+    return true;
+  })();
+  const expired = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), READ_SETTLE_MS);
+  });
+  const finished = await Promise.race([drained, expired]);
+  clearTimeout(timer);
+  // a read that never answered must not make the next settle wait again; its fields stay out
+  if (!finished) st.pending.clear();
+}
+
+async function attachResourceTiming(st: RecorderState, target: Page): Promise<void> {
+  const { log } = st;
+  try {
+    const samples = await readResourceTiming(target);
+    // only a request that finished has a Resource Timing entry: pairing the others would shift every later request of
+    // the same URL onto the wrong sample
+    const finished = log.map((_entry, i) => i).filter((i) => log[i]?.ms !== undefined && log[i]?.failure === undefined);
+    const paired = pairResourceTiming(finished.map((i) => st.rawUrls[i] as string), samples);
+    paired.forEach((joined, k) => {
+      const entry = log[finished[k] as number];
+      if (!joined || !entry) return;
+      // the read runs in the page's own world, so the text is the page's to choose, and need not be there
+      const { initiatorType, ...facts } = joined;
+      Object.assign(entry, facts, typeof initiatorType === 'string' ? { initiatorType: logged(initiatorType) } : {});
+    });
+  } catch {
+    // page closed, crashed or navigating: the three joined fields stay out
+  }
+}
+
+export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestRecorder {
+  const st: RecorderState = { log: [], rawUrls: [], entries: new Map(), waitedFor: undefined, pending: new Set(), watchers: new Set() };
+  listen(page, st, phase);
+  return {
+    entries: st.log,
+    settlePending: (limitMs, ignore) => settlePending(st, page, limitMs, ignore),
+    settle: () => settle(st),
+    attachResourceTiming: (target) => attachResourceTiming(st, target),
   };
 }
