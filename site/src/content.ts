@@ -88,7 +88,7 @@ export const gate = {
     { id: 'broken-links', finds: 'Links of your own site that answer 400 or more, except 401', gates: 'yes', kind: 'gate' },
     { id: 'a11y', finds: 'axe-core violations (WCAG 2.2 AA)', gates: 'critical and serious', kind: 'gate' },
     { id: 'duplicate-requests', finds: 'The same API call sent twice within a second', gates: 'yes, except with --dev-server', kind: 'gate' },
-    { id: 'perf', finds: 'Nine audits (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load or a request over 10 s; budgets, if you opt in', kind: 'gate' },
+    { id: 'perf', finds: 'Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load or a request over 10 s; budgets, if you opt in', kind: 'gate' },
     { id: 'security', finds: 'Secrets in URLs and pages, weak cookies, missing headers, open CORS', gates: 'never (advisory)', kind: 'advisory' },
   ],
   counter: { value: '0', label: 'model calls in the verdict' },
@@ -300,7 +300,7 @@ export const cli = {
   agents: 'Not a terminal, CI=true, --json or --quiet: you get today\u2019s plain lines, so agents and CI read the same text.',
   log: {
     title: 'A run log in your home folder',
-    body: 'Every command writes one JSON line per event to ~/.smokejumper/logs/<run id>.jsonl: time, route, redacted URL, screen size, duration, versions and git commit. Never cookies, headers or state files. The logs command lists the runs, and logs show sorts the passes of one run by time, duration or route. The newest 200 are kept.',
+    body: 'Eight commands (run, crawl, baseline, plan, review, analyze and the two auth commands) write one JSON line per event to ~/.smokejumper/logs/<run id>.jsonl: time, route, redacted URL, screen size, duration, versions and git commit. Never cookies, headers or state files. The logs command lists the runs, and logs show sorts the passes of one run by time, duration or route. The newest 200 are kept.',
     path: '~/.smokejumper/logs/<run id>.jsonl',
   },
   provenance: {
