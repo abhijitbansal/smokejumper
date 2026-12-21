@@ -59,6 +59,15 @@ describe('a rule of the config', () => {
     expect(await consoleFinding(cwd)).toMatchObject({ status: 'suppressed', suppression: { pattern: 'check=console match=vendor boom', reason: 'vendor script', by: 'config' } });
   });
 
+  it('keeps a known secret written in a reason out of every file of the run', async () => {
+    const secret = 'preview-bypass-7f3a9c2e51';
+    const rule = `ignore: [{ check: 'console', match: 'vendor boom', reason: 'works behind ${secret}' }]`;
+    const cwd = await project(`http: { headers: { 'x-bypass': '${secret}' } }, ${rule}`);
+    expect((await run(cwd)).code).toBe(0);
+    expect((await consoleFinding(cwd)).suppression.reason).toBe('works behind REDACTED');
+    for (const file of ['report.json', 'report.html', 'summary.md', 'junit.xml']) expect(await fileOf(cwd, file)).not.toContain(secret);
+  });
+
   it('keeps an ignored finding out of the baseline', async () => {
     const plain = await project();
     await runCli(['baseline'], { cwd: plain });
