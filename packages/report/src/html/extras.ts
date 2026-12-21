@@ -254,6 +254,12 @@ export type LostReason =
   | 'baseline' | 'draft' | 'setting' | 'unknown' | 'ignored'
   | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'auth' | 'http-access' | 'not-compared';
 
+/** A failed earlier run that says what the chosen comparison does not: the line is `Run <ref> <what>.` (D423). */
+export interface FailedRun {
+  ref: string;
+  what: string;
+}
+
 /** A problem that failed the earlier run, does not fail this one and is not fixed. Its level is the one it failed with. */
 export interface SoftenedProblem extends CompareProblem {
   because: LostReason;
@@ -321,6 +327,8 @@ export interface ComparedRun {
   config: { rows: Array<{ key: string; now: string; then: string; added?: string[]; removed?: string[] }>; total: number } | null;
   /** what this run checked less or judged more softly; absent when it could not be told */
   coverage?: CoverageDiff;
+  /** only on the run the page opens on, when it warns of nothing and a comparison with a failed earlier run does */
+  failedBefore?: FailedRun;
   notes: CompareNote[];
   /** what the `viewports` note says; absent when the two runs used the same sizes */
   sizes?: SizesChanged;

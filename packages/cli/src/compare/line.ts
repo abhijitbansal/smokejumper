@@ -26,7 +26,12 @@ export function compareText(compare: CompareExtras | undefined): string | undefi
   if (run === undefined || run.notes.includes('tool-version')) return undefined;
   const failing = run.nowGating.total;
   const nowFails = failing > 0 ? `, ${failing} now ${failing === 1 ? 'fails' : 'fail'} the run` : '';
-  return `${run.fresh.total} new, ${run.fixed.total} fixed, ${run.still} still there${nowFails} since ${plainLine(run.ref)}${checkedEnd(run)}`;
+  return `${run.fresh.total} new, ${run.fixed.total} fixed, ${run.still} still there${nowFails} since ${plainLine(run.ref)}${checkedEnd(run)}${failedEnd(run)}`;
+}
+
+/** `; run <ref> failed and also checked ...`, when a failed earlier run says what this comparison does not (D423). */
+function failedEnd({ failedBefore }: ComparedRun): string {
+  return failedBefore === undefined ? '' : `; ${plainLine(`run ${failedBefore.ref} ${failedBefore.what}`)}`;
 }
 
 /**

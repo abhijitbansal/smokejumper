@@ -46,11 +46,12 @@ export async function surfaces(now: Report, ...earlier: Report[]): Promise<Surfa
   const extras = await buildCompareExtras({ report: now, place: { runsDir: '/nowhere', id: now.run.id, name: null }, stats: null, scan, chosen: null });
   const run = extras.runs.find((r) => r.ref === extras.selected) ?? (extras.runs[0] as ComparedRun);
   const html = renderHtml(now, { compare: extras });
+  const section = sectionOf(html, run.ref);
   return {
     extras,
     run,
-    page: textOf(sectionOf(html, run.ref)),
-    warn: partOf(html, /<div class="cmp-warn"[\s\S]*?<\/div>/),
+    page: textOf(section),
+    warn: partOf(section, /<div class="cmp-warn"[\s\S]*?<\/div>/),
     overview: partOf(html, /<p class="cov-line"[\s\S]*?<\/p>/),
     terminal: compareLines(run, now.run.id, recordOf(now).verdict).join('\n'),
     closing: compareText(extras) ?? '',

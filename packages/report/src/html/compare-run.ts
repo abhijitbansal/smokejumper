@@ -120,6 +120,11 @@ function notFixed({ coverage }: ComparedRun): string {
   return ` ${lostNote(coverage) ?? COPY.compare.notFixed(coverage.softened.total)}`;
 }
 
+/** The neutral line that names a failed earlier run (D423); `''` for none. */
+function failedBefore({ failedBefore: failed }: ComparedRun): string {
+  return failed === undefined ? '' : `<p class="cmp-notes" data-part="cmp-failed-run">${e(`Run ${failed.ref} ${failed.what}.`)}</p>`;
+}
+
 /** `charts` is the block of before-and-now charts of this comparison, above the lists that hold the same numbers; `''` for none. `lines`: how many spec lines it may draw. */
 export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: ListEnv, charts = '', lines = 0): string {
   const sentence = COPY.compare.result({
@@ -134,7 +139,7 @@ export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: Lis
   const notes = sentences.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${sentences.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
   const command = `<p class="muted" data-part="cmp-command">${e(COPY.compare.repeatRun)} <code>${e(commandFor(runRef(ctx.report), run.ref))}</code></p>`;
   const warning = coverageWarning(run, at, verdictOf(ctx.report).label);
-  const result = `${warning}<p class="cmp-result" data-part="cmp-result">${e(`${sentence}${notFixed(run)}`)}</p>`;
+  const result = `${warning}<p class="cmp-result" data-part="cmp-result">${e(`${sentence}${notFixed(run)}`)}</p>${failedBefore(run)}`;
   const checked = `${coverageSection(run, at, env, lines)}${notChecked(run)}`;
   return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}${result}${charts}${lists(run, ctx, env, at)}${counts(run)}${checked}${settings(run)}${command}</section>`;
 }

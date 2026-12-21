@@ -1,5 +1,5 @@
 import { redactDeep, type Report } from '@smokejumper/core';
-import { COMPARE_RUNS_MAX, type CompareExtras, type ComparedRun, type PreviousNone } from '@smokejumper/report';
+import { COMPARE_RUNS_MAX, failedRunOf, type CompareExtras,type ComparedRun, type PreviousNone } from '@smokejumper/report';
 import { pageId } from '../analyze/compare';
 import { readRunPages } from '../analyze/read-run';
 import type { PageStats } from '../analyze/types';
@@ -116,6 +116,13 @@ function noneOf(place: Place, now: RunRec, scan: ScanResult): PreviousNone {
   return unreadableEarlier(scan.warnings, now.runId, now.name) ? 'unreadable' : 'no-earlier-run';
 }
 
+/** The runs with the line about a failed earlier run on the one the page opens on; no further file is read (D423). */
+function withFailedRun(runs: ComparedRun[], selected: string | null, now: RunRec): ComparedRun[] {
+  const chosen = runs.find((r) => r.ref === selected);
+  const failedBefore = chosen === undefined ? undefined : failedRunOf(runs, chosen, now.verdict);
+  return failedBefore === undefined ? runs : runs.map((r) => (r === chosen ? { ...r, failedBefore } : r));
+}
+
 /**
  * What the Compare tab draws (design, section 4): the comparison with each of up to 10 earlier runs (the chosen one first, when the 10 newest do not hold it), the
  * history strip and the trends, all from the one `scan`. Only the default pick and the chosen run have their request logs read, for
@@ -140,5 +147,6 @@ export async function buildCompareExtras({ report, place, stats, scan, chosen }:
   const { points, cut, chain } = historyOf(now, scan.runs.map((run) => run.rec));
   const { trends, total } = trendsOf(now, chain);
   const selected = chosen?.rec.ref ?? scan.runs[0]?.rec.ref ?? null;
-  return redactDeep({ runs, selected: runs.some((r) => r.ref === selected) ? selected : (runs[0]?.ref ?? null), history: points, historyCut: cut, trends, trendsTotal: total });
+  const opened = runs.some((r) => r.ref === selected) ? selected : (runs[0]?.ref ?? null);
+  return redactDeep({ runs: withFailedRun(runs, opened, now), selected: opened, history: points, historyCut: cut, trends, trendsTotal: total });
 }

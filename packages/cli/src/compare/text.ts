@@ -140,6 +140,7 @@ function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined
   const moreSpecs = Math.max(coverage.specsTotal, coverage.specs.length) - specs.length;
   return [
     ...(headline === null ? [] : [plainLine(headline.text)]),
+    ...(run.failedBefore === undefined ? [] : [plainLine(`Run ${run.failedBefore.ref} ${run.failedBefore.what}.`)]),
     ...changeLines('checked less', of('less')),
     ...changeLines('judged more softly', of('softer')),
     ...changeLines('also changed', of('narrowed', 'more', 'stricter')),

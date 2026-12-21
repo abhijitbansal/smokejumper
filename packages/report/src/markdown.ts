@@ -21,7 +21,7 @@ export interface MarkdownOptions {
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
   /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
-  comparison?: Pick<ComparedRun, 'verdict' | 'coverage'>;
+  comparison?: Pick<ComparedRun, 'verdict' | 'coverage' | 'failedBefore'>;
 }
 
 const DEFAULT_MAX_ROWS = 20;
@@ -376,6 +376,8 @@ function addCoverageBlocks(sections: Sections, comparison: MarkdownOptions['comp
     if (more > 0) rows.push(`- …and ${more} more.`);
     if (rows.length > 0) sections.blocks.push(rows);
   }
+  const { failedBefore } = comparison;
+  if (failedBefore !== undefined) sections.blocks.push([escapeMarkdown(`Run ${failedBefore.ref} ${failedBefore.what}.`)]);
   addLostBlocks(sections, coverage);
 }
 
