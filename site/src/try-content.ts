@@ -82,7 +82,7 @@ export const laptop = {
     },
     {
       title: 'The report names you, your files and your earlier runs',
-      body: 'Run ids, the page title and the file name of the shareable report copy carry your user name, and with a config the report names the commit and the branch. The \u201cRun setup\u201d fold names the config file, each setting, the flags, the names of the environment variables that changed the run, and up to 30 uncommitted files with their status. Values of headers, credentials and keys are never stored, but the file names are in `report.json`, `--json` and the shareable copy, not in `summary.md` or the pull request comment. The Compare tab names problems of your earlier runs of the same site, and the shareable copy carries it. Read the shareable copy before you send it. Leave your name out with `SMOKEJUMPER_RUN_ID_HOST=0` in front of the command, or `runIdHost: false` in the config.',
+      body: 'Run ids, the page title and the file name of the shareable report copy carry your user name, and with a config the report names the commit and the branch. \u201cHow this run was set up\u201d on the Overview names the config file, each setting, the flags, the names of the environment variables that changed the run, and up to 30 uncommitted files with their status. Values of headers, credentials and keys are never stored, but the file names are in `report.json`, `--json` and the shareable copy, not in `summary.md` or the pull request comment. The Compare tab names problems of your earlier runs of the same site, and the shareable copy carries it. Read the shareable copy before you send it. Leave your name out with `SMOKEJUMPER_RUN_ID_HOST=0` in front of the command, or `runIdHost: false` in the config.',
     },
   ],
 } as const;
@@ -285,7 +285,7 @@ export const cliOnly = {
     {
       label: '3. Open the report',
       lines: [{ text: 'npx smokejumper report' }],
-      note: 'Open the \u201cRun setup\u201d fold under the header: it shows how this run was set up.',
+      note: 'On the Overview, find \u201cHow this run was set up\u201d and open its settings.',
     },
     {
       label: '4. Crawl again, then compare the two runs',

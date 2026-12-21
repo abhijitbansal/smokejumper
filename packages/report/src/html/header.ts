@@ -49,7 +49,7 @@ function stats(ctx: PageCtx): string {
   return `<ul class="stats" data-part="run-stats">${items.map(([name, text]) => `<li data-stat="${name}">${e(text)}</li>`).join('')}</ul>`;
 }
 
-/** The masthead: the tool, the title, the address that was scanned, the run in numbers, the Day and Night switch and the verdict. The run's reference and command are in the Run setup under it. */
+/** The masthead: the tool, the title, the address that was scanned, the run in numbers, the Day and Night switch and the verdict. The run's reference and command are in "How this run was set up" on the Overview. */
 export function header(ctx: PageCtx): string {
   const { report, groups } = ctx;
   const v = verdictOf(report);

@@ -1,12 +1,12 @@
 /**
- * The open body of the Run setup fold: the run, the git status, the settings, the flags and the names of the environment variables.
- * Everything here is text of a report (a hand-edited one may hold any text): each value goes through `escapeHtml` where it is written,
- * and no state is told by a colour: a state is a word.
+ * What opens under "How this run was set up": every setting, the routes left out, the flags, the names of the environment variables
+ * and the git status. Everything here is text of a report (a hand-edited one may hold any text): each value goes through
+ * `escapeHtml` where it is written, and no state is told by a colour: a state is a word.
  */
-import type { Report, RunConfig, RunGit } from '@smokejumper/core';
+import type { Report, RunConfig, RunExcluded, RunGit } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import { COPY } from './copy';
-import { runRef } from './parts';
+import { settingsBlock, type SettingDocs } from './run-setup-settings';
 
 type FileStateWord = keyof typeof COPY.setup.fileState;
 
@@ -22,13 +22,8 @@ export function fileStateWord(status: string): string {
   return COPY.setup.fileState[word ?? 'unknown'];
 }
 
-const heading = (text: string): string => `<h2>${e(text)}</h2>`;
+const section = (name: string, title: string, body: string): string => `<section data-rs="${name}"><h3>${e(title)}</h3>${body}</section>`;
 const row = (name: string, label: string, value: string): string => `<div data-rs-fact="${name}"><dt>${e(label)}</dt><dd>${value}</dd></div>`;
-
-function runRows(report: Report): string {
-  const command = report.run.command ?? report.run.mode;
-  return `<dl class="rs-run" data-part="run-setup-run"><div><dt>${e(COPY.shell.runReference)}</dt><dd><code>${e(runRef(report))}</code></dd></div><div><dt>${e(COPY.shell.command)}</dt><dd>${e(command)}</dd></div></dl>`;
-}
 
 /** The uncommitted files: each with its two status characters and a word, then how many more there were. Empty when the report names none. */
 function fileList(git: RunGit): string {
@@ -36,21 +31,21 @@ function fileList(git: RunGit): string {
   const items = files.map(
     (f) => `<li data-status="${e(f.status)}"><span class="rs-st"><code class="rs-code">${e(f.status)}</code> ${e(fileStateWord(f.status))}</span> <code class="rs-path">${e(f.path)}</code></li>`,
   );
-  const more = git.moreFiles !== undefined && git.moreFiles >= 1 ? `<li data-part="run-setup-more">${e(COPY.setup.more(git.moreFiles))}</li>` : '';
+  const rest = files.length === 0 ? COPY.setup.noneListed : COPY.setup.more;
+  const more = git.moreFiles !== undefined && git.moreFiles >= 1 ? `<li data-part="run-setup-more">${e(rest(git.moreFiles))}</li>` : '';
   return items.length + more.length === 0 ? '' : `<ul class="rs-files" data-part="run-setup-files">${items.join('')}${more}</ul>`;
 }
 
-/** What the report says of the uncommitted changes: the sentence of the old Run details row, or "clean". */
+/** What the report says of the uncommitted changes: the sentence of the health block, or "clean". */
 function dirtySentence(report: Report, git: RunGit): string {
   if (git.dirty === true) return COPY.run.dirty(git.changedFiles);
   return git.dirty === false ? COPY.setup.clean : COPY.run.dirtyUnknown(report.run.gitReason);
 }
 
-function gitSection(report: Report): string {
+function gitBody(report: Report): string {
   const { git } = report.run;
-  const title = heading(COPY.setup.heading.git);
-  if (git === undefined) return `<section data-rs="git">${title}<p>${e(COPY.setup.gitNone)}</p></section>`;
-  if (git === null) return `<section data-rs="git">${title}<p>${e(COPY.run.gitUnknown(report.run.gitReason))}</p></section>`;
+  if (git === undefined) return `<p>${e(COPY.setup.gitNone)}</p>`;
+  if (git === null) return `<p>${e(COPY.run.gitUnknown(report.run.gitReason))}</p>`;
   const { label } = COPY.run;
   const branch = git.branch === null ? e(COPY.setup.detached) : e(git.branch);
   const lfs = git.notCompared !== undefined && git.notCompared >= 1 ? row('not-compared', label.notCompared, e(COPY.run.notCompared(git.notCompared))) : '';
@@ -61,30 +56,17 @@ function gitSection(report: Report): string {
     row('dirty', label.dirty, e(dirtySentence(report, git))),
     lfs,
   ].join('');
-  return `<section data-rs="git">${title}<dl class="rs-facts">${facts}</dl>${notNamed}${fileList(git)}</section>`;
+  return `<dl class="rs-facts">${facts}</dl>${notNamed}${fileList(git)}`;
 }
 
-const stateWord = (state: string): string => (Object.hasOwn(COPY.setup.state, state) ? COPY.setup.state[state as keyof typeof COPY.setup.state] : state);
+const codeList = (items: readonly string[]): string => `<ul class="rs-env">${items.map((item) => `<li><code>${e(item)}</code></li>`).join('')}</ul>`;
 
-function settingRows(settings: RunConfig['settings']): string {
-  const items = settings.map((s) => {
-    const value = s.value === '' ? `<span class="rs-empty">${e(COPY.setup.emptyValue)}</span>` : `<code class="rs-val">${e(s.value)}</code>`;
-    return `<li data-setting="${e(s.key)}" data-state="${e(s.state)}"><code class="rs-key">${e(s.key)}</code> <span class="rs-tag">${e(stateWord(s.state))}</span> ${value}</li>`;
-  });
-  return `<ul class="rs-settings">${items.join('')}</ul>`;
-}
-
-/**
- * The settings that differ from the default first; every other setting in a second fold, closed. A closed fold prints its summary and
- * nothing else, so the printed copy (`forPrint`) writes the summary and leaves the rows out.
- */
-function settingsBlock(config: RunConfig, forPrint: boolean): string {
-  const differ = config.settings.filter((s) => s.state !== 'default');
-  const rest = config.settings.filter((s) => s.state === 'default');
-  const first = differ.length === 0 ? `<p>${e(COPY.setup.nothingDiffers)}</p>` : settingRows(differ);
-  const rows = forPrint ? '' : settingRows(rest);
-  const fold = rest.length === 0 ? '' : `<details class="rs-defaults" data-part="run-setup-defaults"><summary>${e(COPY.setup.defaultsFold(rest.length))}</summary>${rows}</details>`;
-  return `<h3 class="rs-sub">${e(COPY.setup.differHeading(differ.length))}</h3><p class="rs-note">${e(COPY.setup.stateKey)}</p>${first}${fold}`;
+/** The patterns the run was told to leave out, then the first paths they matched and how many more there were. */
+function excludedBody(excluded: RunExcluded): string {
+  const patterns = excluded.patterns.length === 0 ? '' : `<p class="rs-note">${e(COPY.setup.excludedPatterns)}</p>${codeList(excluded.patterns)}`;
+  const paths = excluded.paths.length === 0 ? '' : `<p class="rs-note">${e(COPY.setup.excludedPaths)}</p>${codeList(excluded.paths)}`;
+  const more = excluded.more >= 1 ? `<p class="rs-note">${e(COPY.setup.more(excluded.more))}</p>` : '';
+  return `${patterns}${paths}${more}`;
 }
 
 function flagRows(flags: RunConfig['flags']): string {
@@ -98,16 +80,13 @@ function envRows(env: RunConfig['env']): string {
   return `<ul class="rs-env" data-part="run-setup-env">${env.map((name) => `<li><code>${e(name)}</code></li>`).join('')}</ul>`;
 }
 
-function configSection(report: Report, forPrint: boolean): string {
-  const { config } = report.run;
-  const title = heading(COPY.setup.heading.config);
-  if (config === undefined) return `<section data-rs="config">${title}<p>${e(COPY.setup.noRecord)}</p></section>`;
-  const file = config.file === null ? e(COPY.setup.noConfigFile) : `<code>${e(config.file)}</code>`;
-  const head = `<dl class="rs-facts">${row('config-file', COPY.setup.configFile, file)}</dl>`;
-  return `<section data-rs="config">${title}${head}${settingsBlock(config, forPrint)}</section><section data-rs="flags">${heading(COPY.setup.heading.flags)}${flagRows(config.flags)}</section><section data-rs="env">${heading(COPY.setup.heading.env)}${envRows(config.env)}</section>`;
-}
-
-/** The inside of the open fold, and of its printed copy (`forPrint`: the rows of the closed fold of defaults are left out). */
-export function setupBody(report: Report, forPrint = false): string {
-  return `${runRows(report)}${gitSection(report)}${configSection(report, forPrint)}`;
+/** The inside of the expander, and of its printed copy (`forPrint`: the settings at their default are counted and not written). */
+export function setupBody(report: Report, docs: SettingDocs, forPrint = false): string {
+  const { config, excluded } = report.run;
+  const { heading } = COPY.setup;
+  const settings = config === undefined ? `<p>${e(COPY.setup.noRecord)}</p>` : settingsBlock(config, docs, forPrint);
+  const leftOut = excluded === undefined ? '' : section('excluded', heading.excluded, excludedBody(excluded));
+  const flags = config === undefined ? '' : section('flags', heading.flags, flagRows(config.flags));
+  const env = config === undefined ? '' : section('env', heading.env, envRows(config.env));
+  return `${section('config', heading.config, settings)}${leftOut}${flags}${env}${section('git', heading.git, gitBody(report))}`;
 }

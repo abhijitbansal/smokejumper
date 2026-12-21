@@ -378,8 +378,8 @@ export const compare = {
     },
     setup: {
       since: '0.4.0',
-      title: 'Run setup',
-      lead: 'Right under the header of report.html sits a closed fold. Open it for the config file and each setting, the ones that differ from the default first, then the flags of the command and the names of the environment variables that changed the run. It also has the commit, the branch and up to 30 uncommitted files with their status.',
+      title: 'How this run was set up',
+      lead: 'On the Overview of report.html, under the fix list, a block shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting, the changed ones first with their default, then the flags of the command and the names of the environment variables that changed the run. It also has the commit, the branch and up to 30 uncommitted files with their status.',
       stored: 'It is written when the run happens, so a report drawn again later shows the setup of that day.',
       secrets: 'The values of headers, credentials and keys are never stored. File names are in report.json, --json and the shareable page, and not in summary.md or the pull request comment.',
     },
@@ -637,8 +637,8 @@ export const captures: Record<CaptureId, Capture> = {
       'The "Run setup" fold open under the header of the report: the commit, the branch and the uncommitted files with their status, the config file, the settings that differ from the default first, and the flags. Fixture shop only: no real path, no key.',
     src: './captures/report-setup.png',
     card: {
-      title: 'Run setup',
-      caption: 'The config, the flags, the commit and the uncommitted files that made this run, in one fold under the header.',
+      title: 'How this run was set up',
+      caption: 'The config, the flags, the commit and the uncommitted files that made this run, in one block of the Overview.',
     },
   },
   'cli-compare': {

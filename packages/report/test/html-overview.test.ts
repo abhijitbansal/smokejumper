@@ -193,8 +193,8 @@ describe('the order of the Overview', () => {
     });
 
   it('the parts come in the fixed order', () => {
-    const order = partsOf(overviewOf(referenceLike())).filter((p) => ['health', 'fix-list', 'by-kind', 'secret-callout', 'limits', 'ai-status', 'run-details'].includes(p));
-    expect(order).toEqual(['health', 'fix-list', 'by-kind', 'secret-callout', 'limits', 'ai-status', 'run-details']);
+    const order = partsOf(overviewOf(referenceLike())).filter((p) => ['health', 'fix-list', 'run-setup', 'by-kind', 'secret-callout', 'limits', 'ai-status'].includes(p));
+    expect(order).toEqual(['health', 'fix-list', 'run-setup', 'by-kind', 'secret-callout', 'limits', 'ai-status']);
   });
 
   // Task 15 (D364): on a green run the suggestions can fill the page, and a leaked secret must still be on the first screen, so the callout
@@ -206,9 +206,9 @@ describe('the order of the Overview', () => {
     expect(order).toEqual(['health', 'secret-callout', 'fix-list', 'by-kind']);
   });
 
-  it('a run with nothing to report still has the health block, the all-clear and the run details, and none of the optional parts (control)', () => {
+  it('a run with nothing to report still has the health block, the all-clear and the run setup, and none of the optional parts (control)', () => {
     const present = partsOf(overviewOf(report([])));
-    expect(present).toEqual(expect.arrayContaining(['health', 'all-clear', 'ai-status', 'run-details']));
+    expect(present).toEqual(expect.arrayContaining(['health', 'all-clear', 'ai-status', 'run-setup']));
     for (const optional of ['fix-list', 'by-kind', 'by-route', 'secret-callout', 'limits']) expect(present, optional).not.toContain(optional);
   });
 });

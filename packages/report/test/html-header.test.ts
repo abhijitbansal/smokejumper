@@ -154,7 +154,7 @@ describe('the stats line under the URL', () => {
 });
 
 describe('the run reference and the command', () => {
-  // they took two rows of the header until 0.4; the Run setup under the header holds them now (html-run-setup.test.ts)
+  // they took two rows of the header until 0.4; the Overview's "How this run was set up" holds them now (html-run-setup.test.ts)
   it('are no longer in the header, which holds the address, the stats, the switch and the verdict only', () => {
     const head = headerOf(renderHtml(withBase('http://localhost:3100')));
     for (const word of ['Run reference', 'Command', 'specimen', 'Base URL', 'Collected', 'Duration']) expect(head).not.toContain(word);

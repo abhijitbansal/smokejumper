@@ -512,7 +512,8 @@ export interface RunLooked {
  */
 export interface RunConfig {
   file: string | null;
-  settings: Array<{ key: string; value: string; state: 'default' | 'changed' | 'set' }>;
+  /** `default`: the default of the tool that made the run, as `value` is written; only on a `changed` setting, and absent in a report written before 0.4.0. */
+  settings: Array<{ key: string; value: string; state: 'default' | 'changed' | 'set'; default?: string }>;
   flags: Array<{ name: string; value: string }>;
   env: string[];
 }

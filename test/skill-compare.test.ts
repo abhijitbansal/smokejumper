@@ -87,7 +87,7 @@ describe('what 0.4.0 changed for init, the config and the report', () => {
 
   it('has the agent tell the user what a report names before they share it', () => {
     const rules = skill.body.split('\n## Rules\n')[1] ?? '';
-    const rule = rules.split('\n').find((line) => line.includes('Run setup')) ?? '';
+    const rule = rules.split('\n').find((line) => line.includes('How this run was set up')) ?? '';
     expect(rule).toMatch(/before the user shares a report/i);
     expect(rule).toContain('uncommitted files');
     expect(rule).toContain('environment variable');

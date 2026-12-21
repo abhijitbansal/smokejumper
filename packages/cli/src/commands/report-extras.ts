@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { redactText, type Report } from '@smokejumper/core';
 import type { NetworkCall, NetworkPage, NetworkSummary, PerfConfigFacts, ReportExtras, RouteSpecFacts } from '@smokejumper/report';
-import { BUDGET_KEYS, loadSpecs, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { BUDGET_KEYS, CONFIG_REFERENCE, loadSpecs, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CallRef, PageStats } from '../analyze/types';
 import type { Io } from '../io';
@@ -132,6 +132,12 @@ export function perfFacts(perf: ResolvedConfig['perf']): PerfConfigFacts {
   return { heavyPageKb: perf.heavyPageKb, gateBudgets: perf.gateBudgets === true, slowApiMs: perf.slowApiMs, slowWarnMs: perf.slowWarnMs, slowFailMs: perf.slowFailMs };
 }
 
+/** What each setting of the stored config does, for the page (`report` may not import `spec`). A key with no row has no line. */
+function settingDocs(config: NonNullable<Report['run']['config']>): Record<string, string> {
+  const held = new Set(config.settings.map((s) => s.key));
+  return Object.fromEntries(CONFIG_REFERENCE.filter((row) => held.has(row.path)).map((row) => [row.path, row.doc]));
+}
+
 export interface ExtrasSources {
   specs?: readonly Spec[];
   perf?: ResolvedConfig['perf'];
@@ -199,6 +205,7 @@ export async function buildReportExtras(runDir: string, report: Report, sources:
   try {
     if (sources.specs !== undefined) extras.specs = specFacts(sources.specs);
     if (sources.perf !== undefined) extras.perf = perfFacts(sources.perf);
+    if (report.run.config !== undefined) extras.settingDocs = settingDocs(report.run.config);
   } catch {
     // the same: a part that cannot be built is left out
   }

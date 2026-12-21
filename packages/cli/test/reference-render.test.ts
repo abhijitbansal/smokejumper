@@ -250,27 +250,27 @@ describe('the report whose uncommitted changes were not read', () => {
   });
 });
 
-// the run details of the Overview (Task 10): which provenance rows each reference report shows
+// the facts of "How this run was set up" (Task 10, v0.4): which provenance facts each reference report shows
 const PROVENANCE = ['commit', 'branch', 'dirty', 'git-unknown', 'app-version'];
 it.each([
-  ['buggy-shop', ['commit', 'branch', 'app-version']], // the dirty row moved into the Run setup under the masthead (v0.4)
-  ['buggy-shop-pass', ['commit', 'branch', 'app-version']],
+  ['buggy-shop', ['commit', 'app-version']], // the branch is in the commit fact, and the dirty sentence under the expander (v0.4)
+  ['buggy-shop-pass', ['commit', 'app-version']],
   ['v02', []],
   ['catch-all', ['git-unknown', 'app-version']],
-  ['catch-all-4-widths', ['commit', 'branch']], // a clean tree with a hostile branch name, no app version
-] as const)('the run details of the reference report %s hold exactly the provenance rows %j', (name, want) => {
+  ['catch-all-4-widths', ['commit']], // a clean tree with a hostile branch name, no app version
+] as const)('the run facts of the reference report %s hold exactly the provenance facts %j', (name, want) => {
   const { report, extras } = referenceReport(name);
-  const overview = tab(renderHtml(report, extras), 'overview'); // `data-fact` stands only inside run-details, so the tab is enough
+  const overview = tab(renderHtml(report, extras), 'overview'); // `data-fact` stands only inside that block, so the tab is enough
   expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(want);
   // the mark of a dirty tree: buggy-shop and buggy-shop-pass only
   expect(dataValues(overview, 'part').includes('dirty')).toBe(name === 'buggy-shop' || name === 'buggy-shop-pass');
 });
-it('the reference report whose uncommitted changes were not read has the commit and branch rows, the "not checked" sentence in the Run setup and no mark', () => {
+it('the reference report whose uncommitted changes were not read has the commit fact, the "not checked" sentence under the expander and no mark', () => {
   const { report: base, extras } = referenceReport('buggy-shop-pass');
   const html = renderHtml(withUnreadDirty(base), extras);
   const overview = tab(html, 'overview');
-  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'branch', 'app-version']);
-  expect(textOf(html.slice(html.indexOf('<details class="run-setup"'), html.indexOf('<nav class="tabs"')))).toContain(COPY.run.dirtyUnknown('timeout'));
+  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'app-version']);
+  expect(textOf(overview.slice(overview.indexOf('<details class="rs-all"'), overview.indexOf('<div class="rs-print"')))).toContain(COPY.run.dirtyUnknown('timeout'));
   expect(dataValues(overview, 'part')).not.toContain('dirty');
   expect(dataValues(overview, 'level')).not.toContain('must'); // still a green run: nothing reads Must fix
   expect(dataValues(tab(renderHtml(base, extras), 'overview'), 'part')).toContain('dirty'); // control: the report it was built from is dirty and has the mark

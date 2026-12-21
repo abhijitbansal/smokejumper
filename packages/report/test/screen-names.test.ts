@@ -38,9 +38,9 @@ describe('screen names in the words of a report (D411)', () => {
     expect(COPY.widths(viewports, screens.map((s) => s.width), screens)).toBe(words);
   });
 
-  it('gives each size with its name and its height in the run details, where sizes are first said', () => {
+  it('gives each size with its name and its height where the run setup lists them', () => {
     const html = renderHtml(reportOf(FOUR, [finding()]));
-    expect(factOf(html, 'widths')).toBe('Screen sizes phone (375 x 812), tablet (768 x 1024), 16-inch Windows laptop (1536 x 960), 16-inch MacBook Pro (1728 x 1117)');
+    expect(factOf(html, 'widths')).toBe('Screen sizes phone (375 x 812) tablet (768 x 1024) 16-inch Windows laptop (1536 x 960) 16-inch MacBook Pro (1728 x 1117)');
   });
 
   it('names the sizes in the width filter and on a finding', () => {

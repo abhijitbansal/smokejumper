@@ -7,7 +7,7 @@ import { dataValues, finding, report, tab } from './helpers';
 
 export const ctxOf = (r: Report, extras: ReportExtras = {}) => buildCtx(r, extras);
 
-/** The Run setup fold without its printed copy, so a row is counted once. */
+/** "How this run was set up" without its printed copy, so a row is counted once. */
 export const foldOf = (ctx: ReturnType<typeof ctxOf>): string => runSetup(ctx).split('<div class="rs-print"')[0]!;
 
 export const overviewOf = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'overview');

@@ -1,9 +1,10 @@
 /**
- * The Overview tab, one block per question and in a fixed order (D320): did it pass (health), what to fix first, what the
- * problems are by kind and by route, whether a secret leaked (on a green run straight after the health block, D364), what limited the
- * run, whether an AI looked, how the run was made.
- * Each block is its own function, in `overview-*.ts`; this file puts them in order and keeps the three panels no other tab shows
- * (warnings, new routes, impact).
+ * The Overview tab, one block per question and in a fixed order (D320): did it pass (health), what to fix first, how this run was
+ * set up, what the problems are by kind and by route, whether a secret leaked (on a green run straight after the health block,
+ * D364), what limited the run, whether an AI looked.
+ * The setup stands right after the fix list, so that it is found, and before the two tables of counts, which can fill a screen.
+ * Each block is its own function, in `overview-*.ts` and `run-setup.ts`; this file puts them in order and keeps the three panels
+ * no other tab shows (warnings, new routes, impact).
  */
 import type { Report } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
@@ -12,10 +13,11 @@ import { COPY } from './copy';
 import { healthBlock } from './overview-health';
 import { fixList, kindTable } from './overview-fix';
 import { limitsBlock } from './overview-limits';
-import { aiStatus, runDetails, secretCallout } from './overview-run';
+import { aiStatus, secretCallout } from './overview-run';
 import { panel, verdictOf } from './parts';
+import { runSetup } from './run-setup';
 
-export { aiStatus, fixList, healthBlock, kindTable, limitsBlock, runDetails, secretCallout };
+export { aiStatus, fixList, healthBlock, kindTable, limitsBlock, runSetup, secretCallout };
 export { OVERVIEW_ROUTES } from './overview-fix';
 
 function impactPanel(impact: NonNullable<Report['impact']>): string {
@@ -32,7 +34,7 @@ export function renderOverview(ctx: PageCtx): string {
   // follows the health block there (D364). On a failing run it keeps its place after the kinds.
   const callout = secretCallout(ctx);
   const green = verdictOf(report).cls === 'pass';
-  const parts = [healthBlock(ctx), ...(green ? [callout] : []), fixList(ctx), kindTable(ctx), ...(green ? [] : [callout]), limitsBlock(ctx), aiStatus(ctx), runDetails(ctx)];
+  const parts = [healthBlock(ctx), ...(green ? [callout] : []), fixList(ctx), runSetup(ctx), kindTable(ctx), ...(green ? [] : [callout]), limitsBlock(ctx), aiStatus(ctx)];
   if (report.warnings.length > 0) parts.push(panel('Warnings', `<ul>${report.warnings.map((w) => `<li>${e(w)}</li>`).join('')}</ul>`, { hint: COPY.hint.warnings }));
   if (report.newRoutes.length > 0) parts.push(panel('New routes', `<ul>${report.newRoutes.map((r) => `<li><code>${e(r)}</code></li>`).join('')}</ul>`, { hint: COPY.hint.newRoutes }));
   if (report.impact) parts.push(impactPanel(report.impact));

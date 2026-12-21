@@ -19,6 +19,9 @@ function run(over: { config?: ResolvedConfig; scope?: RunScope; flags?: GivenFla
   return runConfigOf({ config: over.config ?? configOf(), scope: over.scope ?? 'project', flags: over.flags ?? [], env: over.env ?? {}, secrets: over.secrets ?? [], homes: over.homes ?? [] });
 }
 
+/** The default of a setting as the report writes a value, read from the table (the screens default is its own table's). */
+const tableDefault = (key: string): string => JSON.stringify(CONFIG_REFERENCE.find((row) => row.path === key)?.default);
+
 const setting = (key: string, over: Parameters<typeof run>[0] = {}) => run(over).settings.find((s) => s.key === key);
 
 describe('runConfigOf: the settings of a project run', () => {
@@ -36,8 +39,8 @@ describe('runConfigOf: the settings of a project run', () => {
     const gated = configOf({ checks: { a11y: { gate: true } } });
 
     expect(setting('checks.a11y.gate')).toEqual({ key: 'checks.a11y.gate', value: 'false', state: 'default' });
-    expect(setting('checks.a11y.gate', { config: gated })).toEqual({ key: 'checks.a11y.gate', value: 'true', state: 'changed' });
-    expect(setting('checks.a11y.gate', { config: gated, scope: 'elsewhere' })).toEqual({ key: 'checks.a11y.gate', value: 'true', state: 'changed' });
+    expect(setting('checks.a11y.gate', { config: gated })).toEqual({ key: 'checks.a11y.gate', value: 'true', state: 'changed', default: 'false' });
+    expect(setting('checks.a11y.gate', { config: gated, scope: 'elsewhere' })).toEqual({ key: 'checks.a11y.gate', value: 'true', state: 'changed', default: 'false' });
   });
 
   it('has a file of null when the config was made with no file', () => {
@@ -47,8 +50,8 @@ describe('runConfigOf: the settings of a project run', () => {
   it('shows a value that differs from its default as changed, and a list equal to its default as default', () => {
     const config = configOf({ crawl: { maxPages: 20 }, viewports: [375] });
 
-    expect(setting('crawl.maxPages', { config })).toEqual({ key: 'crawl.maxPages', value: '20', state: 'changed' });
-    expect(setting('viewports', { config })).toEqual({ key: 'viewports', value: '[375]', state: 'changed' });
+    expect(setting('crawl.maxPages', { config })).toEqual({ key: 'crawl.maxPages', value: '20', state: 'changed', default: '50' });
+    expect(setting('viewports', { config })).toEqual({ key: 'viewports', value: '[375]', state: 'changed', default: tableDefault('viewports') });
     // the same list as the default, written out by hand, and one that differs by an entry
     const written = configOf({ loginPaths: [...configOf().loginPaths] });
     expect(setting('loginPaths', { config: written })?.state).toBe('default');
@@ -127,7 +130,7 @@ describe('runConfigOf: the settings of a project run', () => {
     const shown = run({ config }).settings;
 
     expect(shown.find((s) => s.key === 'baseURL')).toEqual({ key: 'baseURL', value: 'https://app.example.test:8443', state: 'set' });
-    expect(shown.find((s) => s.key === 'model.baseURL')).toEqual({ key: 'model.baseURL', value: 'https://proxy.example.test', state: 'changed' });
+    expect(shown.find((s) => s.key === 'model.baseURL')).toEqual({ key: 'model.baseURL', value: 'https://proxy.example.test', state: 'changed', default: 'https://api.anthropic.com' });
     expect(JSON.stringify(shown)).not.toContain(PLAIN);
   });
 
@@ -145,7 +148,7 @@ describe('runConfigOf: the settings of a project run', () => {
     ['a path that leaves the project by ..', '../shared/specs', 'outside the project', 'changed'],
     ['a name that only starts with two dots', '..specs', '..specs', 'changed'],
   ])('shows a path setting as relative to the config folder, or `outside the project`: %s', (_name, given, shown, state) => {
-    expect(setting('specsDir', { config: configOf({ specsDir: given }) })).toEqual({ key: 'specsDir', value: shown, state });
+    expect(setting('specsDir', { config: configOf({ specsDir: given }) })).toEqual({ key: 'specsDir', value: shown, state, ...(state === 'changed' ? { default: 'smokejumper/specs' } : {}) });
   });
 
   it('applies the same path rule to every path setting', () => {
@@ -154,7 +157,8 @@ describe('runConfigOf: the settings of a project run', () => {
 
     const shown = run({ config }).settings;
 
-    for (const key of ['cache.dir', 'baseline.file', 'runsDir']) expect(shown.find((s) => s.key === key)).toEqual({ key, value: 'outside the project', state: 'changed' });
+    const defaults = [['cache.dir', '.smokejumper/cache'], ['baseline.file', 'smokejumper/baseline.json'], ['runsDir', '.smokejumper/runs']] as const;
+    for (const [key, path] of defaults) expect(shown.find((s) => s.key === key)).toEqual({ key, value: 'outside the project', state: 'changed', default: path });
     expect(JSON.stringify(shown)).not.toContain('jane');
   });
 
@@ -167,7 +171,7 @@ describe('runConfigOf: the settings of a project run', () => {
     ['text with a space', 'my key', 'set', 'changed'],
     ['a name of 65 characters', `A${'B'.repeat(64)}`, 'set', 'changed'],
   ])('shows model.apiKeyEnv as its value only when it is the default name, else only that it is set: %s', (_name, given, shown, state) => {
-    expect(setting('model.apiKeyEnv', { config: configOf({ model: { apiKeyEnv: given } }) })).toEqual({ key: 'model.apiKeyEnv', value: shown, state });
+    expect(setting('model.apiKeyEnv', { config: configOf({ model: { apiKeyEnv: given } }) })).toEqual({ key: 'model.apiKeyEnv', value: shown, state, ...(state === 'changed' ? { default: '"SMOKEJUMPER_API_KEY"' } : {}) });
   });
 
   it('shows the rows that are values as JSON text, with a known secret replaced inside the text and not after it is escaped', () => {
@@ -176,7 +180,7 @@ describe('runConfigOf: the settings of a project run', () => {
 
     const shown = run({ config, secrets: [secret, PLAIN] }).settings;
 
-    expect(shown.find((s) => s.key === 'model.name')).toEqual({ key: 'model.name', value: '"claude-REDACTED-tuned"', state: 'changed' });
+    expect(shown.find((s) => s.key === 'model.name')).toEqual({ key: 'model.name', value: '"claude-REDACTED-tuned"', state: 'changed', default: '"claude-haiku-5-5"' });
     expect(shown.find((s) => s.key === 'impact.ignore')?.value).toBe('["docs/REDACTED/**","dist/**"]');
   });
 
@@ -245,7 +249,7 @@ describe('runConfigOf: a crawl of another site and a crawl with no config', () =
     expect(out.file).toBeNull();
     const stored = new Set(CONFIG_REFERENCE.filter((row) => row.elsewhere !== 'none').map((row) => row.path));
     expect(out.settings.map((s) => s.key).every((key) => stored.has(key))).toBe(true);
-    expect(out.settings.find((s) => s.key === 'crawl.maxPages')).toEqual({ key: 'crawl.maxPages', value: '7', state: 'changed' });
+    expect(out.settings.find((s) => s.key === 'crawl.maxPages')).toEqual({ key: 'crawl.maxPages', value: '7', state: 'changed', default: '50' });
     for (const key of ['baseURL', 'auth', 'http.headers', 'specsDir', 'runsDir', 'model.name', 'impact.ignore', 'app.version']) {
       expect(out.settings.map((s) => s.key)).not.toContain(key);
     }
@@ -256,9 +260,9 @@ describe('runConfigOf: a crawl of another site and a crawl with no config', () =
 
     const shown = elsewhere({ config }).settings;
 
-    expect(shown.find((s) => s.key === 'crawl.exclude')).toEqual({ key: 'crawl.exclude', value: '2 entries', state: 'changed' });
-    expect(shown.find((s) => s.key === 'loginPaths')).toEqual({ key: 'loginPaths', value: '1 entry', state: 'changed' });
-    expect(shown.find((s) => s.key === 'perf.longRequests')).toEqual({ key: 'perf.longRequests', value: '1 entry', state: 'changed' });
+    expect(shown.find((s) => s.key === 'crawl.exclude')).toEqual({ key: 'crawl.exclude', value: '2 entries', state: 'changed', default: '0 entries' });
+    expect(shown.find((s) => s.key === 'loginPaths')).toEqual({ key: 'loginPaths', value: '1 entry', state: 'changed', default: `${configOf().loginPaths.length} entries` });
+    expect(shown.find((s) => s.key === 'perf.longRequests')).toEqual({ key: 'perf.longRequests', value: '1 entry', state: 'changed', default: '0 entries' });
     expect(JSON.stringify(shown)).not.toMatch(/acme|payroll|admin/);
   });
 
