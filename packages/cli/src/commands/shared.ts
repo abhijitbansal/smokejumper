@@ -517,7 +517,7 @@ export async function buildRunReport(
     draftClient = ai ? ai.client : made.client;
     const draftBrowser = await launchBrowser(io);
     try {
-      const result = await draftNewRoutes({ routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir });
+      const result = await draftNewRoutes({ routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir, runRef });
       drafts = result.drafts;
       draftTexts = result.texts;
       outcome.warnings.push(...result.warnings);

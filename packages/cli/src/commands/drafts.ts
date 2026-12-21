@@ -2,8 +2,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
 import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
-import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type ResolvedConfig } from '@smokejumper/spec';
+import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { plainLine } from '../text';
 import { fitProposals, leftOutLine } from './plan-ingest-flows';
 import { draftText, todayUtc, type DraftWho } from './plan-write';
 import { shellQuote } from './review-pack';
@@ -75,6 +76,8 @@ export async function draftNewRoutes(opts: {
   browser: Browser;
   client: ModelClient | null;
   runDir: string;
+  /** the run id, or `<name>/<id>`: how a warning names this run (never its absolute path) */
+  runRef: string;
 }): Promise<{ drafts: ReportDraft[]; texts: Record<string, string>; warnings: string[] }> {
   const drafts: ReportDraft[] = [];
   const texts: Record<string, string> = {};
@@ -123,7 +126,7 @@ export async function draftNewRoutes(opts: {
   if (made.length > 0) await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
   const day = todayUtc();
   const specsDir = resolve(opts.config.root, opts.config.specsDir);
-  const items: RefreshItem[] = [];
+  const withFlows: Array<{ name: string; text: string; flows: Flow[] }> = [];
   for (const { route, draft } of made) {
     const name = specFileName(route, taken);
     taken.add(name);
@@ -132,33 +135,62 @@ export async function draftNewRoutes(opts: {
     await writeFile(join(opts.runDir, 'drafts', name), text);
     drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
     texts[`drafts/${name}`] = text;
-    const flows = draft.frontmatter.flows;
-    if (flows.length === 0) continue;
-    // against the spec as it will be read once the file is copied into the specs folder under this name
-    const spec = parseSpec(text, join(specsDir, name), specsDir).spec;
-    items.push({
-      specId: spec.id,
-      relFile: `drafts/${name}`,
-      status: 'draft',
-      outcome: 'propose',
-      why: 'flows',
-      base: specFingerprint(spec),
-      changes: [{ field: 'flows', before: [], after: flows }],
-      patch: { flows },
-    });
+    withFlows.push({ name, text, flows: draft.frontmatter.flows });
   }
-  if (items.length > 0) {
-    const file = proposalsFileOf('plan', { at: day, model: opts.config.model.planner }, items);
-    const { all, taken, leftOut } = fitProposals([], file.proposals);
-    const written = await writeRunFiles(opts.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...file, proposals: all })]]);
-    if (!written.ok) {
-      warnings.push(`the flows the model drafted for the new routes could not be kept: ${written.message}`);
-    } else {
-      for (const proposal of taken) {
-        warnings.push(`${proposal.relFile}: the flows the model drafted are a proposal and not in the draft: copy the draft into the specs folder, then show them with: smokejumper spec proposals ${shellQuote(opts.runDir)}`);
-      }
-      if (leftOut.length > 0) warnings.push(leftOutLine(leftOut, 'not kept').replace(/^warning: /, ''));
+  warnings.push(...(await proposeDraftFlows({ runDir: opts.runDir, runRef: opts.runRef, specsDir, day, model: opts.config.model.planner, drafted: withFlows })));
+  return { drafts, texts, warnings };
+}
+
+/**
+ * The flows of the drafts of a changed-only run, kept as proposals in `spec-proposals.json` of the run folder (D372). Returns the
+ * warnings of the report: one for each proposal, the one that names the flows left out by the cap (D371), and one for each fault. A
+ * fault (a draft that does not parse as the spec it becomes, a run folder that cannot be written) is a warning and never a throw, so
+ * the report of the run is still written (N2). A warning names the run by its reference, never by the path of the run folder: the
+ * report, the shareable copy and the pull request comment would otherwise carry the name of the account (N1), and a fault is said by
+ * its code, not by a message that holds a path.
+ */
+export async function proposeDraftFlows(opts: {
+  runDir: string;
+  runRef: string;
+  specsDir: string;
+  day: string;
+  model: string;
+  drafted: ReadonlyArray<{ name: string; text: string; flows: Flow[] }>;
+}): Promise<string[]> {
+  const warnings: string[] = [];
+  const items: RefreshItem[] = [];
+  for (const { name, text, flows } of opts.drafted) {
+    if (flows.length === 0) continue;
+    try {
+      // against the spec as it will be read once the file is copied into the specs folder under this name
+      const spec = parseSpec(text, join(opts.specsDir, name), opts.specsDir).spec;
+      items.push({
+        specId: spec.id,
+        relFile: `drafts/${name}`,
+        status: 'draft',
+        outcome: 'propose',
+        why: 'flows',
+        base: specFingerprint(spec),
+        changes: [{ field: 'flows', before: [], after: flows }],
+        patch: { flows },
+      });
+    } catch {
+      warnings.push(`drafts/${name}: the flows the model drafted could not be kept: the draft does not parse as a spec`);
     }
   }
-  return { drafts, texts, warnings };
+  if (items.length === 0) return warnings;
+  const file = proposalsFileOf('plan', { at: opts.day, model: opts.model }, items);
+  const fitted = fitProposals([], file.proposals);
+  const lost = 'the flows the model drafted for the new routes could not be kept';
+  try {
+    const written = await writeRunFiles(opts.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...file, proposals: fitted.all })]]);
+    if (!written.ok) return [...warnings, `${lost}: ${PROPOSALS_FILE} could not be written in the run folder (a link or a folder is in the way)`];
+  } catch (e) {
+    return [...warnings, `${lost}: the run folder could not be written (${plainLine((e as NodeJS.ErrnoException).code ?? 'error')})`];
+  }
+  for (const proposal of fitted.taken) {
+    warnings.push(`${proposal.relFile}: the flows the model drafted are a proposal and not in the draft: copy the draft into the specs folder, then show them with: smokejumper spec proposals ${shellQuote(opts.runRef)}`);
+  }
+  if (fitted.leftOut.length > 0) warnings.push(leftOutLine(fitted.leftOut, 'not kept').replace(/^warning: /, ''));
+  return warnings;
 }

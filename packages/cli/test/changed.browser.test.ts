@@ -570,6 +570,25 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(report.warnings.some((w: string) => w.includes('drafts/brand-new.md') && w.includes('flows') && w.includes('proposal'))).toBe(true);
     });
 
+    // N1 of the second security re-review: the warning goes into report.json, the shareable copy, summary.md and the pull request comment, so it names the run
+    // by its reference and never by the absolute path, which holds the name of the account; the reference it gives is one `spec proposals` resolves
+    it('names the run by its reference in the report, the summary and the shareable copy, never by the absolute path, and the reference resolves', async () => {
+      const dir = await make(modelOf(flowFake));
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      const { report, dir: runDir } = await latestRun(dir);
+      const warning = report.warnings.find((w: string) => w.includes('drafts/brand-new.md') && w.includes('proposal')) as string;
+      expect(warning).toBeDefined();
+      expect(JSON.stringify(report)).not.toContain(dir);
+      expect(await readFile(join(runDir, 'summary.md'), 'utf8')).not.toContain(dir);
+      expect(await readFile(join(runDir, 'report.html'), 'utf8')).not.toContain(dir);
+      const ref = /smokejumper spec proposals '?([^'\s]+)'?$/.exec(warning)?.[1] as string;
+      expect(ref).toBe(report.run.id);
+      const listed = await runCli(['spec', 'proposals', ref, '--json'], { cwd: dir });
+      expect(listed.code).toBe(0);
+      expect((JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals[0]).toMatchObject({ specId: 'brand-new', why: 'flows' });
+    });
+
     it('once the draft is copied into the specs folder, spec proposals lists the flows as pending and spec accept writes them after the yes', async () => {
       const dir = await make(modelOf(flowFake));
       await write(dir, 'app/brand-new/page.tsx', page0);
