@@ -1,14 +1,15 @@
 import { redactText } from './redact';
 
 // Characters that a browser draws as nothing, or that change only the order or the form of the text around them: soft hyphen, combining
-// grapheme joiner, Hangul fillers, zero-width characters, direction marks, overrides, invisible operators, variation selectors, tags.
+// grapheme joiner, Hangul fillers, zero-width characters, direction marks, embeddings, overrides and isolates, invisible operators,
+// variation selectors, tags, and the code points that Unicode reserves for more of them.
 const RUN =
-  /[\u00ad\u034f\u115f\u1160\u180b-\u180e\u200b-\u200f\u202d\u202e\u2060-\u2064\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e01ef}]+/u;
+  /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]+/u;
 // The three flags that Unicode spells with tag characters: England, Scotland, Wales
 const TAG_FLAG = /\u{1f3f4}\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073})\u{e007f}/u;
 const FLAG_OR_RUN = new RegExp(`${TAG_FLAG.source}|${RUN.source}`, 'gu');
-/** What ordinary text holds: one of them alone, or the form selector and the joiner inside an emoji. */
-const ORDINARY_RUN = /^(?:[^\u202d\u202e\u{e0000}-\u{e01ef}]|[\ufe0e\ufe0f]\u200d)$/u;
+/** What ordinary text holds: one of them alone, the form selector and the joiner inside an emoji, or the end of one isolate next to the start of another. */
+const ORDINARY_RUN = /^(?:[^\u202d\u202e\u{e0000}-\u{e0fff}]|[\ufe0e\ufe0f]\u200d|\u2069[\u2066-\u2068])$/u;
 /** One variant of a Chinese or Japanese character (`U+E0100` and up), as in names. */
 const IDEOGRAPH_VARIANT = /^[\u{e0100}-\u{e01ef}]$/u;
 const ENDS_IN_IDEOGRAPH = /\p{Script=Han}$/u;
