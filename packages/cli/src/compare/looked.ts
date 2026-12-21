@@ -298,7 +298,7 @@ function readsApiOrigins(f: FindingRec): boolean {
  * for a finding about another origin that reads it, and `loginPaths` for a page that landed somewhere else: a sign-in page that is
  * no longer named is checked as if it were the page (D423).
  */
-function decidingSettings(f: FindingRec): readonly string[] {
+export function decidingSettings(f: FindingRec): readonly string[] {
   if (f.landing) return ['loginPaths'];
   const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
   return readsApiOrigins(f) ? [...limits, API_ORIGINS_SETTING] : limits;

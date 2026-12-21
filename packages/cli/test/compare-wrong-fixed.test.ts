@@ -64,8 +64,16 @@ describe('a landing when the login paths changed (C1)', () => {
     expect(got.page).toContain('1 path was taken out of loginPaths: /login');
   });
 
+  it('names the setting on the row of the problem, not a cut list', async () => {
+    const got = await gone([landing('redirected-to-login')], paths('/login'), paths('/nothing'));
+
+    expect(got.run.coverage?.softened.rows.map((row) => row.because)).toEqual(['setting']);
+    expect(got.terminal).toContain('a setting that decides it changed');
+    expect(got.terminal).not.toContain('a list was cut, or a setting');
+  });
+
   it.each([
-    ['a page that did not load is no landing', landing('unreachable'), paths('/login'), paths('/nothing')],
+    ['a page that did not load is no landing',landing('unreachable'), paths('/login'), paths('/nothing')],
     ['another origin is no matter of the login paths', landing('redirected-offsite'), paths('/login'), paths('/nothing')],
     ['the same login paths', landing('redirected-to-login'), paths('/login'), paths('/login')],
     ['another check on the page', duplicate('http://localhost:3000/api'), paths('/login'), paths('/nothing')],

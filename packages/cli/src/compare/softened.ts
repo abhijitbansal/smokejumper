@@ -1,7 +1,7 @@
 // The problems that failed the earlier run, are not fixed and do not fail this one, each with why, and the other problems that are
 // ignored now, by name (D419, D423).
 import { type CoverageDiff, type LostReason, type ProblemList } from '@smokejumper/report';
-import { PERF_LIMITS, wasLeftOut } from './looked';
+import { decidingSettings, PERF_LIMITS, wasLeftOut } from './looked';
 import { levelOfGroup, type FindingRec, type RunRec } from './record';
 import { problemRows } from './rows';
 import type { Comparison, Problem, ThenOutcome, ThenResult } from './rule';
@@ -45,8 +45,14 @@ function groupBy<T>(list: readonly T[], keyOf: (item: T) => string): Map<string,
 /** The result that tells why best comes first: a finding that was not looked for says more than one that is still there. */
 const REASON_ORDER: readonly ThenResult[] = ['not-checked', 'not-compared', 'ignored', 'still'];
 
+/** A cut list and a setting that hides the finding both end in "not compared": the row names the setting when one differs. */
+function notComparedBy(then: RunRec, now: RunRec, f: FindingRec): LostReason {
+  return decidingSettings(f).some((key) => settingDiffers(then, now, key)) ? 'setting' : 'not-compared';
+}
+
 function reasonOf(then: RunRec, now: RunRec, outcome: ThenOutcome, there: readonly FindingRec[]): LostReason {
-  if (outcome.result === 'not-compared' || outcome.result === 'ignored') return outcome.result;
+  if (outcome.result === 'not-compared') return notComparedBy(then, now, outcome.finding);
+  if (outcome.result === 'ignored') return outcome.result;
   if (outcome.result !== 'not-checked') return softenedBy(then, now, there);
   return outcome.why === 'page' && wasLeftOut(now, outcome.finding) ? 'exclude' : (outcome.why as LostReason);
 }
