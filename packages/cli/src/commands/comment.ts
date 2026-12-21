@@ -3,8 +3,9 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, ReportSchema, type Report } from '@smokejumper/core';
 import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
-import { ConfigError, loadConfig } from '@smokejumper/spec';
+import { ConfigError } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig, type ProjectConfig } from '../project-config';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
@@ -138,9 +139,9 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   // Drafts are the only reason to read the config here: the adopt line names its specs folder.
   let draftOptions: { draftTexts: Record<string, string>; specsDir?: string } | undefined;
   if ((report.drafts ?? []).length > 0) {
-    let config: Awaited<ReturnType<typeof loadConfig>>;
+    let config: ProjectConfig['config'];
     try {
-      config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+      ({ config } = await loadProjectConfig(io, options));
     } catch (e) {
       if (e instanceof ConfigError) return fail(e.message);
       throw e;

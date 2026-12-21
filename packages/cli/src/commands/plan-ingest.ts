@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
 import { redactDeep, redactText } from '@smokejumper/core';
-import { loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
+import { loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { useConfig, type Session } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type PlanPackRoute } from './plan-answer';
@@ -81,9 +82,8 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
 async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean } | string> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
-  const config = await loadConfig(cwd, options.config);
-  if (config === null) return `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`;
+  const { cwd, config } = await loadProjectConfig(io, options);
+  if (config === null) return noConfigMessage(cwd);
   useConfig(session, config, io.env);
   const specsDir = resolve(config.root, config.specsDir);
   const here = config.file ?? ''; // as `plan --pack` records it

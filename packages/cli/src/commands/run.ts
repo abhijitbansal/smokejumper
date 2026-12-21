@@ -4,7 +4,6 @@ import type { Command } from 'commander';
 import { computeImpact } from '@smokejumper/impact';
 import {
   applyEnvHeaders,
-  loadConfig,
   loadSpecs,
   matchesPathGlobs,
   type Framework,
@@ -12,6 +11,7 @@ import {
 } from '@smokejumper/spec';
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
@@ -69,10 +69,9 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session)
       io.err(`error: ${named.error}\n`);
       return 2;
     }
-    const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const loadedConfig = await loadConfig(cwd, options.config);
+    const { cwd, config: loadedConfig } = await loadProjectConfig(io, options);
     if (!loadedConfig) {
-      io.err(`error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`);
+      io.err(`error: ${noConfigMessage(cwd)}\n`);
       return 2;
     }
     // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either.

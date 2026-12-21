@@ -1,8 +1,9 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact, type ImpactResult } from '@smokejumper/impact';
-import { ConfigError, loadConfig, loadSpecs, type Framework } from '@smokejumper/spec';
+import { ConfigError, loadSpecs, type Framework } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import type { GlobalOptions } from './shared';
 
 export interface ImpactOptions extends GlobalOptions {
@@ -60,9 +61,8 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
   if (base === undefined || base === '') return fail('missing --base <ref>');
   if (options.head === '') return fail('--head must not be empty');
   try {
-    const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const config = await loadConfig(cwd, options.config);
-    if (!config) return fail(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`);
+    const { cwd, config } = await loadProjectConfig(io, options);
+    if (!config) return fail(noConfigMessage(cwd));
     for (const w of config.warnings) io.err(`warning: ${w}\n`);
 
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);

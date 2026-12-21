@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
-import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig } from '../project-config';
 import { redactTyped } from '../text';
 import { stateCoversOrigin } from './crawl-auth';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
@@ -80,8 +81,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     maxPagesFlag = Number(options.maxPages);
   }
 
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
-  const found = await loadConfig(cwd, options.config);
+  const { cwd, config: found } = await loadProjectConfig(io, options);
   // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
   addConfigSecrets(session, found ?? resolveConfig({ baseURL: start.origin }, cwd, null), io.env);
   // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)

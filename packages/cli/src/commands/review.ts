@@ -3,8 +3,9 @@ import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
-import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
+import { loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
@@ -329,12 +330,11 @@ interface PackSpecs {
  * without it a folder with no config is not a problem and says nothing (the pack then offers no spec), and the warnings name the refresh.
  */
 async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): Promise<PackSpecs> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
   try {
-    const config = await loadConfig(cwd, options.config);
+    const { cwd, config } = await loadProjectConfig(io, options);
     if (config === null) {
       if (!judging) return { specs: null, configPath: null };
-      throw new Error(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}`);
+      throw new Error(noConfigMessage(cwd, 'none'));
     }
     const specsDir = resolve(config.root, config.specsDir);
     const loaded = await loadSpecs(specsDir, config.root);

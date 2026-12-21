@@ -2,8 +2,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, redactText } from '@smokejumper/core';
-import { loadConfig, loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
+import { loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { firstLine, jsonText, plainLine } from '../text';
 import { siteValue } from './review-paths';
 import { shellQuote } from './review-pack';
@@ -141,10 +142,9 @@ type Project = { ok: true; specs: Map<string, Spec> } | { ok: false; message: st
 
 /** The specs of the project the command runs in. A config or spec folder that cannot be read is a message, not a throw. */
 async function loadProject(io: Io, options: GlobalOptions): Promise<Project> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
   try {
-    const config = await loadConfig(cwd, options.config);
-    if (config === null) return { ok: false, message: `no smokejumper.config.{ts,mts,mjs,js} found in ${plainLine(cwd)}: run this command in the project the run was made for` };
+    const { cwd, config } = await loadProjectConfig(io, options);
+    if (config === null) return { ok: false, message: noConfigMessage(cwd, 'run-made-for') };
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read\n`);
     return { ok: true, specs: new Map(loaded.specs.map((s) => [s.id, s])) };

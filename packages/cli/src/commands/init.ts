@@ -2,8 +2,9 @@ import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/pro
 import { dirname, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
-import { loadConfig, withLegend } from '@smokejumper/spec';
+import { withLegend } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig } from '../project-config';
 import {
   AUTH_SETUP_TEMPLATE,
   configTemplate,
@@ -210,7 +211,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
       // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
       try {
-        const config = await loadConfig(cwd, existing);
+        const { config } = await loadProjectConfig(io, { cwd: options.cwd, config: existing });
         if (config !== null) say(`framework ${config.framework} (from ${existing})`);
       } catch (e) {
         io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);

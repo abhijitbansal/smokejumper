@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import type { Writable } from 'node:stream';
+import type { Invocation } from './outcome';
 
 /**
  * Resolves when `stream` has room again: at once when it never needed it, else on `drain`. It also resolves when the stream closes
@@ -43,6 +44,11 @@ export interface Io {
   uid?: number;
   /** Open a file with the desktop's default application. */
   open(target: string): Promise<void>;
+  /**
+   * What one command line shares: the facts it sets and the config files it announced (`outcome.ts`). `runCli` makes it when the
+   * `Io` has none; a hand-built `Io` of a test has none, and the helpers then keep nothing.
+   */
+  invocation?: Invocation;
 }
 
 export function openerFor(platform: NodeJS.Platform): string | null {
