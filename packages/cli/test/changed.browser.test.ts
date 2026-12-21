@@ -335,6 +335,8 @@ describe('junit.xml and summary.md next to every report', () => {
 
   it('crawl writes a junit.xml and a summary.md that agree with report.json (FAIL with a gating finding, PASS without)', async () => {
     const dir = await realpath(await makeTempDir('sj-junit-'));
+    // the unlabelled input of `/bug` gates only where the config says so (D408)
+    await writeFile(join(dir, 'smokejumper.config.mjs'), `export default ${JSON.stringify({ baseURL: site.url, checks: { a11y: { gate: true } } })};\n`);
     const fail = await runCli(['crawl', `${site.url}/bug`, '--viewports', '1440'], { cwd: dir });
     expect(fail.code).toBe(1);
     const { report, dir: runDir } = await latestRun(dir);

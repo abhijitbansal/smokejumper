@@ -112,6 +112,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.a11y.gate` | boolean | `false` | `run`, `crawl`, `baseline`: a critical or serious accessibility violation fails the run (see [`checks`](#checks)) |
 | `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
 | `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
@@ -284,7 +285,25 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `checks`
 
-Switches for a check as a whole and for its single rules. Only the `security` check has them; its findings are advisory and never gate.
+Switches for the `a11y` and `security` checks.
+
+#### `checks.a11y`
+
+Accessibility findings do not fail a run by default. The report lists a critical or serious violation as "Should fix" (and a moderate one; a minor one is "Worth a look"), with the severity axe gave it. To fail the run on critical and serious violations, as 0.3 did:
+
+```ts
+checks: {
+  a11y: { gate: true },
+},
+```
+
+- `gate` (boolean, default `false`): `true` makes a critical or serious violation "Must fix": the run exits 1. A draft spec's violations never gate, and neither do accepted (baseline) or ignored ones. A crawl of a site with no config uses the default.
+- To ignore a violation on one route, use that spec's [`checks.a11y.ignore`](specs.md#a11yignore-axe-rule-ids). The spec file holds that list; this config does not take it.
+- Comparing a run with an earlier one, a violation that failed the run then and is only reported now is still there, not fixed.
+
+#### `checks.security`
+
+The `security` check has a switch for the whole check and one for each rule; its findings are advisory and never gate.
 
 ```ts
 checks: {
@@ -301,7 +320,8 @@ checks: {
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security
+error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security, a11y
+error: /app/smokejumper.config.ts: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
 error: /app/smokejumper.config.ts: unknown config key "checks.security.rule"; accepted keys: enabled, rules
 error: /app/smokejumper.config.ts: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
 ```
@@ -387,6 +407,7 @@ export default {
   impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
   capture: { fullPage: true },
   checks: {
+    a11y: { gate: false },
     security: {
       enabled: true,
       rules: {

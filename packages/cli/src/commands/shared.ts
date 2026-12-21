@@ -487,6 +487,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     capture: config.capture,
     perf: planPerf(config.perf),
     security: { rules: config.checks.security.rules },
+    a11y: config.checks.a11y,
     devServer: cli.devServer === true,
     runDir,
     deadline,

@@ -22,6 +22,8 @@ export interface RunOptions {
   perf?: PerfContext;
   /** Rule switches handed to the `security` check; absent means every rule is on. */
   security?: SecurityContext;
+  /** `checks.a11y` of the config, handed to the `a11y` check; absent means the default (nothing gates). */
+  a11y?: { gate: boolean };
   /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
   https?: boolean;
   server?: TestServer;
@@ -65,6 +67,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
         ...(opts.perf ? { perf: opts.perf } : {}),
         ...(opts.security ? { security: opts.security } : {}),
+        ...(opts.a11y ? { a11y: opts.a11y } : {}),
         runDir,
         key: `test@${width}`,
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },

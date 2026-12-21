@@ -26,7 +26,7 @@ import type { PerfContext } from './perf';
 import { idleWarning } from './timeouts';
 import { isLongRequest, type RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
-import type { CheckPlugin, Evidence, LinkStatusCache, PageResult, RawFinding, RunOutcome } from './types';
+import type { A11yContext, CheckPlugin, Evidence, LinkStatusCache, PageResult, RawFinding, RunOutcome } from './types';
 
 export {
   DEFAULT_EXCLUDES,
@@ -76,6 +76,8 @@ export interface PagePassInput {
   perf?: PerfContext;
   /** The rule switches handed to the `security` check. Absent: every rule is on. */
   security?: SecurityContext;
+  /** `checks.a11y` of the config, handed to the `a11y` check. Absent: nothing of it gates. */
+  a11y?: A11yContext;
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];

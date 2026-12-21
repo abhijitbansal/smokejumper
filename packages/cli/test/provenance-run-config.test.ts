@@ -32,6 +32,14 @@ describe('runConfigOf: the settings of a project run', () => {
     expect(out.settings.filter((s) => s.state === 'changed')).toEqual([]);
   });
 
+  it('records checks.a11y.gate, as changed when it is on, also for a crawl of another site (D408)', () => {
+    const gated = configOf({ checks: { a11y: { gate: true } } });
+
+    expect(setting('checks.a11y.gate')).toEqual({ key: 'checks.a11y.gate', value: 'false', state: 'default' });
+    expect(setting('checks.a11y.gate', { config: gated })).toEqual({ key: 'checks.a11y.gate', value: 'true', state: 'changed' });
+    expect(setting('checks.a11y.gate', { config: gated, scope: 'elsewhere' })).toEqual({ key: 'checks.a11y.gate', value: 'true', state: 'changed' });
+  });
+
   it('has a file of null when the config was made with no file', () => {
     expect(run({ config: configOf({}, null) }).file).toBeNull();
   });

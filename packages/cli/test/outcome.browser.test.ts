@@ -16,9 +16,10 @@ describe('the outcome of a command that makes a report', () => {
   });
   afterAll(() => server.close());
 
-  const project = (route: string) =>
+  // `gate`: whether the unlabelled input of `/bad` fails the run (D408); the tests of the verdict need a finding that gates
+  const project = (route: string, gate = true) =>
     tempProject({
-      'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: server.url, framework: 'generic', viewports: [375] })};\n`,
+      'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: server.url, framework: 'generic', viewports: [375], checks: { a11y: { gate } } })};\n`,
       'smokejumper/specs/page.md': `---\nroute: ${route}\npurpose: test\nviewports: [375]\nstatus: approved\n---\n`,
     });
 
@@ -43,6 +44,13 @@ describe('the outcome of a command that makes a report', () => {
 
     expect(code).toBe(1);
     expect(outcome).toMatchObject({ command: 'run', code: 1, verdict: 'FAIL', findings: 1, gating: 1 });
+  });
+
+  it('run: with the default config the same page is a PASS that still counts the accessibility finding (D408)', async () => {
+    const { code, outcome } = await outcomeOf(['run'], await project('/bad', false));
+
+    expect(code).toBe(0);
+    expect(outcome).toMatchObject({ command: 'run', code: 0, verdict: 'PASS', findings: 1, gating: 0 });
   });
 
   it('crawl: counts the specs of the project and is not anonymous when the address is the project own (design 2: a crawl reads them too)', async () => {

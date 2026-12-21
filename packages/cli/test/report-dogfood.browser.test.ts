@@ -71,6 +71,8 @@ describe("smokejumper's own report, held to smokejumper's own checks", () => {
       browser, route: '/report', url: `${baseUrl}/report.html#${tab}`, width, checks: [probe.check, a11y, consoleCheck], devServer: false,
       links: createLinkStatusCache(api), excludes: [], runDir: await makeTempDir('sj-dogfood-'), key: `report@${scheme}@${width}@${tab}`,
       timeouts: { networkIdleMs: 2000, settleMs: 100 },
+      // the report is held to the strict rule: without the gate no accessibility violation could fail this test (D408)
+      a11y: { gate: true },
       onContext: async (context) => {
         await blockNonLoopback(context);
         // the mode is the reader's stored choice; the computer is made to prefer dark in both cases, which the page ignores (Day is the default)
@@ -93,7 +95,8 @@ describe("smokejumper's own report, held to smokejumper's own checks", () => {
   });
 
   it('the same holds for the report of a real crawl', async () => {
-    const cwd = await tempProject();
+    // the gate on, so that the unlabelled input fails the crawl and the report under test is a failing one (D408)
+    const cwd = await tempProject({ 'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: site.url, checks: { a11y: { gate: true } } })};\n` });
     const r = await runCli(['crawl', `${site.url}/buggy`, '--viewports', '1440'], { cwd });
     expect(r.code).toBe(1);
     const run = await latestRun(cwd);

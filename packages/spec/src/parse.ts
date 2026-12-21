@@ -99,6 +99,11 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** A setting of the config that someone may write in a spec file: what to say beside the accepted keys. */
+const CONFIG_KEY_HINTS: Record<string, string> = {
+  'checks.a11y.gate': ' (checks.a11y.gate is a setting of smokejumper.config.ts, for every spec)',
+};
+
 function rejectUnknownKeys(
   obj: Record<string, unknown>,
   accepted: readonly string[],
@@ -108,10 +113,8 @@ function rejectUnknownKeys(
 ): void {
   for (const key of Object.keys(obj)) {
     if (!accepted.includes(key)) {
-      fail(
-        `unknown key "${key}" in ${where}; accepted keys: ${accepted.join(', ')}`,
-        path === '' ? key : `${path}.${key}`,
-      );
+      const at = path === '' ? key : `${path}.${key}`;
+      fail(`unknown key "${key}" in ${where}; accepted keys: ${accepted.join(', ')}${CONFIG_KEY_HINTS[at] ?? ''}`, at);
     }
   }
 }

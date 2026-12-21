@@ -68,6 +68,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
       ...(plan.perf?.longRequests ? { longRequests: plan.perf.longRequests } : {}),
     },
     ...(plan.security ? { security: plan.security } : {}),
+    ...(plan.a11y ? { a11y: plan.a11y } : {}),
     devServer: plan.devServer,
     links,
     // a pass with a saved sign-in, or one that sends http access, never requests a logout or delete path
