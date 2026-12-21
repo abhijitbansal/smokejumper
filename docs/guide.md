@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and desktop widths, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md); for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -108,10 +108,10 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 | `overflow` | Content cut off or scrolling sideways at one of the widths | yes |
 | `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
-| `broken-links` | Links of your own site that answer 400 or more | yes |
+| `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
-| `perf` | Audits (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
+| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 
 `vitals` also records the Web Vitals of each page and gates on nothing. Every check ships with a page that triggers it and one that must not, and a tool-wide evaluation runs against two fixture apps with planted bugs and traps: it needs every planted bug found, no false positive and no model call.
