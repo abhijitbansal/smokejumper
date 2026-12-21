@@ -24,9 +24,10 @@ type ProjectIo = Pick<Io, 'cwd' | 'invocation' | 'err' | 'env' | 'platform' | 'u
  * The line `config: <path>` goes to stderr before the file runs, once per command line, and only for a file that was found above the
  * working directory (one the person did not point at, and that runs when any command is typed in a repository); `--quiet` hides the
  * line and nothing else, and a command with a run log records the file whatever the flags say. A file that was found and refused
- * (another user owns it) is a warning, and the command goes on with no config. A command that cannot go on without one passes
- * `needed`: it prints no warning, because its "no config" error (`noConfigMessage`) says the same. Throws what loading throws, and
- * records nothing then.
+ * (another user owns it) is a warning, and the command goes on with no config. A command that cannot go on without one and ends
+ * with the `'init'` form of the "no config" error (`noConfigMessage`) passes `needed`: it prints no warning, because that error says
+ * the same, way out included. The `'none'` and `'run-made-for'` endings have no way out, so their commands keep the warning. Throws
+ * what loading throws, and records nothing then.
  */
 export async function loadProjectConfig(
   io: ProjectIo,

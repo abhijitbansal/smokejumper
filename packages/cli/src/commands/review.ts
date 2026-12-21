@@ -365,7 +365,7 @@ interface PackSpecs {
  */
 async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): Promise<PackSpecs> {
   try {
-    const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: judging });
+    const { cwd, config, search } = await loadProjectConfig(io, options);
     if (config === null) {
       if (!judging) return { specs: null, configPath: null };
       throw new Error(noConfigMessage(cwd, 'none', search));

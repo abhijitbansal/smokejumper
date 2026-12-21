@@ -325,16 +325,21 @@ async function openRoot(options: { config?: string | false } = {}): Promise<Proj
 const wayOutLines = (stderr: string): string[] => stderr.split('\n').filter((line) => line.includes('Run it from the project root, or pass --config <path>'));
 
 describe('a lookup that a safety rule stopped (F10)', () => {
-  it.each(WALKING)('$name says the folder, the reason and the way out once, as a warning or as the error', async ({ argv }) => {
+  // the ways in that load the config and end with the "no config" error are in WALKING (`run`, `routes`, `impact`, `auth`, `baseline`,
+  // `plan --refresh`) or here (`plan` of a route, `plan --all`). `plan --ingest` reads its answer file before the config, so it is not run here.
+  const SAYING_ONCE = [...WALKING, { name: 'plan /x', argv: ['plan', '/x'] }, { name: 'plan --all', argv: ['plan', '--all'] }];
+
+  it.each(SAYING_ONCE)('$name says the folder, the reason and the way out once, as a warning or as the error', async ({ argv }) => {
     const p = await openRoot();
     const f = await ioIn(p.sub);
 
     await runCli(argv, f.io);
 
+    const warning = `warning: the folders above were not searched: ${p.root} can be written by everyone (only ${p.sub} was searched). Run it from the project root, or pass --config <path>`;
+    const error = `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`;
     const said = wayOutLines(f.stderr());
     expect(said).toHaveLength(1);
-    expect(said[0]).toMatch(/^(warning|error): /);
-    expect(said[0]).toContain(`the folders above were not searched: ${p.root} can be written by everyone`);
+    expect([warning, error]).toContain(said[0]);
   });
 
   it('prints the warning, not an error, where the command goes on without a config (crawl, runs)', async () => {
