@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { ReportSchema, type Report } from '@smokejumper/core';
+import { redactDeep, ReportSchema, type Report } from '@smokejumper/core';
 import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
 import { ConfigError, loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
@@ -132,7 +132,8 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
     const where = issue === undefined || issue.path.length === 0 ? '(top level)' : issue.path.map(String).join('.');
     return fail(`${file} is not a smokejumper report (schemaVersion 1): ${where}: ${issue?.message ?? 'invalid'}`);
   }
-  const report = parsed.data as Report;
+  // the comment may be posted to a public pull request, and a report.json can be hand edited or older than a secret shape: what is rendered is redacted (m8, D373)
+  const report = redactDeep(parsed.data as Report);
   const runUrl = runUrlFrom(io.env);
   // Drafts are the only reason to read the config here: the adopt line names its specs folder.
   let draftOptions: { draftTexts: Record<string, string>; specsDir?: string } | undefined;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findDuplicateRequests, type DuplicateLogEntry } from '../src/duplicate-requests';
+import { findDuplicateRequests, sentTimes, type DuplicateLogEntry } from '../src/duplicate-requests';
 
 const entry = (t: number, over: Partial<DuplicateLogEntry> = {}): DuplicateLogEntry => ({
   t,
@@ -11,6 +11,79 @@ const entry = (t: number, over: Partial<DuplicateLogEntry> = {}): DuplicateLogEn
   ...over,
 });
 const opts = { windowMs: 1000, allow: [] };
+
+describe('sentTimes', () => {
+  const heard = (t: number, sentAt?: number) => ({ ...entry(t), ...(sentAt === undefined ? {} : { sentAt }) });
+  const times = (log: DuplicateLogEntry[]) => log.map((e) => e.t);
+
+  it('puts the time the browser sent a request in place of the time it was heard', () => {
+    // sent every 300 ms, heard in bunches
+    const log = [heard(5, 0), heard(610, 300), heard(620, 600), heard(1210, 900)];
+    expect(times(sentTimes(log))).toEqual([0, 300, 600, 900]);
+    expect(findDuplicateRequests(sentTimes(log), opts)).toEqual([]);
+    // control: the times it was heard at are a duplicate
+    expect(findDuplicateRequests(log, opts)).toHaveLength(1);
+  });
+
+  it('still finds two requests that were sent together and heard far apart', () => {
+    const log = [heard(0, 0), heard(1500, 4)];
+    expect(findDuplicateRequests(sentTimes(log), opts)).toMatchObject([{ count: 2, times: [0, 4] }]);
+  });
+
+  it('takes the time it was heard when that is earlier: a run that holds a request starts it on the network late', () => {
+    // two calls at once in a signed-in run: one released at once, the other 1200 ms later
+    const log = [heard(0, 10), heard(4, 1210)];
+    expect(findDuplicateRequests(sentTimes(log), opts)).toMatchObject([{ count: 2, times: [0, 4] }]);
+  });
+
+  it('two hanging requests keep the times they were heard at and are still a duplicate', () => {
+    const log = [heard(0), heard(3)];
+    expect(times(sentTimes(log))).toEqual([0, 3]);
+    expect(findDuplicateRequests(sentTimes(log), opts)).toHaveLength(1);
+  });
+
+  it('a last poll with no answer that was heard late does not make a poll irregular, and one heard early does', () => {
+    const polled = [heard(0, 0), heard(300, 300), heard(600, 600)];
+    expect(findDuplicateRequests(sentTimes([...polled, heard(1150)]), opts)).toEqual([]);
+    expect(findDuplicateRequests(sentTimes([...polled, heard(650)]), opts)).toHaveLength(1);
+  });
+
+  it('a poll with no answer in the middle, heard late, does not make the poll after it irregular', () => {
+    expect(findDuplicateRequests(sentTimes([heard(0, 0), heard(300, 300), heard(600, 600), heard(1100), heard(1200, 1200)]), opts)).toEqual([]);
+  });
+
+  it('a request held for 6 s does not hide a pair elsewhere on the page', () => {
+    const other = { ...heard(20, 6100), url: 'http://x.test/api/other' };
+    expect(findDuplicateRequests(sentTimes([heard(0, 10), heard(4, 1210), other]), opts)).toMatchObject([{ count: 2, times: [0, 4] }]);
+  });
+
+  it.each([
+    ['none answered', [heard(0), heard(600), heard(605)]],
+    ['two answered are no schedule yet, and the third is late', [heard(0, 0), heard(500, 500), heard(1450)]],
+    ['none answered, 100 ms apart', [heard(0), heard(500), heard(600)]],
+    ['the second not answered', [heard(0, 0), heard(500), heard(600, 600)]],
+    ['a pair after a pair, the second not answered', [heard(0, 0), heard(300, 300), heard(1500), heard(1800)]],
+  ])('three or four calls that are no poll are reported: %s', (_name, log) => {
+    expect(findDuplicateRequests(sentTimes(log), opts)).toHaveLength(1);
+  });
+
+  it('a poll with no answer may be heard one interval late, and not a millisecond more', () => {
+    const polled = [heard(0, 0), heard(300, 300), heard(600, 600)];
+    expect(findDuplicateRequests(sentTimes([...polled, heard(1200)]), opts)).toEqual([]);
+    expect(findDuplicateRequests(sentTimes([...polled, heard(1201)]), opts)).toHaveLength(1);
+  });
+
+  it('a poll slower than one a second may be heard 1 s late, and not a millisecond more', () => {
+    const polled = [heard(0, 0), heard(3000, 3000), heard(6000, 6000)];
+    expect(findDuplicateRequests(sentTimes([...polled, heard(10_000), heard(12_000, 12_000)]), opts)).toEqual([]);
+    expect(findDuplicateRequests(sentTimes([...polled, heard(10_001), heard(10_901)]), opts)).toHaveLength(1);
+  });
+
+  it('two close pairs are no poll when the second pair has no answer: 4.4 s is more than a busy computer explains', () => {
+    const pairs = [heard(0, 0), heard(300, 300), heard(5000), heard(5300)];
+    expect(findDuplicateRequests(sentTimes(pairs), opts)).toHaveLength(1);
+  });
+});
 
 describe('findDuplicateRequests', () => {
   it('flags two requests within the window', () => {

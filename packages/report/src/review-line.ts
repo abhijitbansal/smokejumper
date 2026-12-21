@@ -1,0 +1,63 @@
+import type { Report } from '@smokejumper/core';
+
+/** The two lines that delimit the AI review line of a Markdown summary (D317). No import: `markdown.ts` takes them from here. */
+export const REVIEW_START = '<!-- smokejumper:review:start -->';
+export const REVIEW_END = '<!-- smokejumper:review:end -->';
+
+const PREFIX = 'AI review (advisory): ';
+/** The heading `renderMarkdown` writes first; the summary sentence is the paragraph after it. */
+const HEADING = /^## smokejumper: .*$/m;
+
+function count(n: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
+}
+
+/**
+ * The one line the summary and the PR comment say about the AI review (D317), or null when nobody recorded a review or a
+ * reason for none. A count of reviewed routes appears only when the reviewer wrote a list of them, and is labelled as its own
+ * statement; without a list the line says what the pack held and claims nothing about what was looked at.
+ */
+export function renderReviewLine(report: Report): string | null {
+  const review = report.review;
+  if (review !== undefined) {
+    if (review.kind === 'judge-only') return `${PREFIX}spec rules judged, pages not reviewed`;
+    const suggestions = count(review.findings.length, 'suggestion');
+    const coverage = review.coverage;
+    if (coverage === undefined) return `${PREFIX}${suggestions}`;
+    const offered = coverage.offered.length;
+    const urls = new Set(coverage.offered.flatMap((o) => o.urls)).size;
+    const urlNote = urls > offered ? ` (${count(urls, 'URL')})` : '';
+    const reviewed = coverage.reviewed === undefined ? null : new Set(coverage.reviewed.map((r) => r.route)).size;
+    const left = coverage.leftOut.length + coverage.leftOutMore;
+    const head =
+      reviewed === null
+        ? `${count(offered, 'route')} in the pack${urlNote}, ${suggestions}`
+        : `${reviewed} of ${count(offered, 'route')} in the pack${urlNote} reviewed (as reported by the reviewer), ${suggestions}`;
+    return `${PREFIX}${head}${left > 0 ? `; ${count(left, 'more route')} ${left === 1 ? 'was' : 'were'} not in the pack` : ''}`;
+  }
+  if (report.reviewStatus === undefined) return null;
+  return `${PREFIX}not run (${report.reviewStatus.reason === 'unattended' ? 'no one to approve sending pages' : 'declined'})`;
+}
+
+/**
+ * `summary` with `line` between the review markers: in place of an earlier block, else after the summary sentence, else at the
+ * end; both markers and the line are removed when `line` is null. Pure text: every other byte of `summary` comes back as it was.
+ */
+export function spliceReview(summary: string, line: string | null): string {
+  const block = `${REVIEW_START}\n${line}\n${REVIEW_END}`;
+  const start = summary.indexOf(REVIEW_START);
+  const end = start === -1 ? -1 : summary.indexOf(REVIEW_END, start + REVIEW_START.length);
+  if (start !== -1 && end !== -1) {
+    const after = summary.slice(end + REVIEW_END.length);
+    if (line !== null) return summary.slice(0, start) + block + after;
+    return summary.slice(0, start).replace(/\n\n$/, '') + after;
+  }
+  if (line === null) return summary;
+  const heading = HEADING.exec(summary);
+  if (heading !== null) {
+    const paragraph = heading.index + heading[0].length + 2;
+    const sentenceEnd = summary.indexOf('\n\n', paragraph);
+    if (sentenceEnd !== -1) return `${summary.slice(0, sentenceEnd)}\n\n${block}${summary.slice(sentenceEnd)}`;
+  }
+  return `${summary.trimEnd()}\n\n${block}\n`;
+}

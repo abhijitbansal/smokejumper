@@ -39,6 +39,7 @@ Commands:
                               with --print, in CI, or when stdout is not a
                               terminal)
   runs [options]              list the runs in the runs directory, newest first
+  logs                        read the run logs in your home folder
   review [options] [run]      write a review pack for a run: screenshots, page
                               text and what the code checks found, for an agent
                               to review like a manual tester
@@ -47,6 +48,8 @@ Commands:
                               pack for an agent to find anomalies
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
+  spec                        show or accept the spec edits that a review
+                              proposed
   comment [options]           create or update the smokejumper comment on a pull
                               request from a report.json (token from
                               GITHUB_TOKEN)
@@ -73,7 +76,7 @@ Options:
 
 ## auth from-chrome
 
-Copies the sign-in of the user's running Chrome into an auth state file; Chrome shows the user an Allow dialog. Only on the user's yes: the file is a credential. Add `--origin` for a sign-in on another origin.
+Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential), also for `--origin` (a host the CLI names), `--default-port` and `--endpoint` (no dialog may show).
 
 ```text
 Usage: smokejumper auth from-chrome [options] <name>
@@ -90,6 +93,9 @@ Options:
   --endpoint <address>  Chrome's remote debugging port, or its ws:// or http://
                         address on this computer (default: Chrome's
                         DevToolsActivePort file)
+  --default-port        when DevToolsActivePort gives no Chrome, use a browser
+                        on port 9222; such a browser may copy with no Allow
+                        dialog
   --base-url <url>      override baseURL from the config
   -h, --help            display help for command
 ```
@@ -116,7 +122,7 @@ Options:
 
 ## crawl
 
-For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously.
+For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).
 
 ```text
 Usage: smokejumper crawl [options] <url>
@@ -131,12 +137,15 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      the perf audits that measure the build are skipped, and the
-                     security check does not ask for a CSP or HSTS
+                     security check does not ask for a CSP or HSTS, a slow page
+                     or request only warns
   --lighthouse       run Lighthouse on each route after the checks; needs the
                      lighthouse package; never gates
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
+  --auth <name>      use this saved sign-in (a key of the config's auth) for
+                     every page
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
   -h, --help         display help for command
@@ -180,7 +189,7 @@ Options:
 
 ## run
 
-The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.
+The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the computer name from the run id.
 
 ```text
 Usage: smokejumper run [options]
@@ -189,10 +198,13 @@ run code checks, flows and the advisory judge for the specs in the config
 
 Options:
   --spec <glob>     only specs whose id or file matches this glob
+  --tag <tag>       only specs that carry this tag (repeat it for more: a spec
+                    with any of them runs; with --spec, a spec must match both)
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS
+                    security check does not ask for a CSP or HSTS, a slow page
+                    or request only warns
   --lighthouse      run Lighthouse on each route after the checks; needs the
                     lighthouse package; never gates
   --json            print report.json on stdout
@@ -203,8 +215,8 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
-  --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
-                    out every affected spec
+  --allow-empty     with --changed and --spec or --tag: exit 0, not 2, when they
+                    leave out every affected spec
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
@@ -229,7 +241,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS
+                    security check does not ask for a CSP or HSTS, a slow page
+                    or request only warns
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
@@ -271,9 +284,44 @@ Options:
   -h, --help   display help for command
 ```
 
+## logs list
+
+Lists the run logs in the user's home folder, newest first; `--json` is for you. A log is written by `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth`.
+
+```text
+Usage: smokejumper logs list [options]
+
+list the run logs, newest first
+
+Options:
+  --limit <n>  list at most this many (default 20)
+  --json       print JSON on stdout
+  -h, --help   display help for command
+```
+
+## logs show
+
+Shows the passes of one run with their times: `--slowest <n>` for the slow pages, `--route <glob>` for one route. It reads a log; the findings are in `report.json`.
+
+```text
+Usage: smokejumper logs show [options] [run]
+
+show the passes of one run log, with their times
+
+Arguments:
+  run             a run id, or latest (the default)
+
+Options:
+  --sort <key>    order the passes by time (default), duration or route
+  --route <glob>  only passes whose route matches this glob
+  --slowest <n>   only the n slowest passes, slowest first
+  --json          print JSON on stdout
+  -h, --help      display help for command
+```
+
 ## review
 
-No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer.
+No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -282,19 +330,28 @@ write a review pack for a run: screenshots, page text and what the code checks
 found, for an agent to review like a manual tester
 
 Arguments:
-  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
-                   (default)
+  run                 a run directory, a run id, <name>, <name>/<id>, or
+                      "latest" (default)
 
 Options:
-  --max-pages <n>  review at most this many routes (default 25)
-  --widths <w,w>   viewport widths to review, comma-separated (default: the
-                   smallest and the largest of the run)
-  --judge-only     write a pack of the invariants the run could not judge with a
-                   model, with no routes to review
-  --ingest <file>  attach an agent's answer file to the run's report as an
-                   advisory review (replaces an earlier one), instead of writing
-                   a pack
-  -h, --help       display help for command
+  --max-pages <n>     review at most this many routes (default 25)
+  --widths <w,w>      viewport widths to review, comma-separated (default: the
+                      smallest and the largest of the run)
+  --variants <n>      offer up to this many URLs of a route that has several, 1
+                      to 5 (default 1)
+  --judge-only        write a pack of the invariants the run could not judge
+                      with a model, with no routes to review
+  --ingest <file>     attach an agent's answer file to the run's report as an
+                      advisory review (replaces an earlier one), instead of
+                      writing a pack
+  --not-run <reason>  record why no AI review ran (unattended or declined) in
+                      the run's report, instead of writing a pack
+  --no-spec-refresh   offer no spec to refresh in the pack, so an answer that
+                      updates a spec is refused
+  --tag <tag>         pack only the routes and invariants of the specs that
+                      carry this tag, and offer only those specs to refresh
+                      (repeat it for more: any of them)
+  -h, --help          display help for command
 ```
 
 ## analyze
@@ -315,8 +372,8 @@ Options:
   --compare <run>  the run to compare with (default: the previous run of the
                    same group, else of the same command and base URL)
   --no-compare     do not compare with another run
-  --print          print the flagged items and write stats.json only, with no
-                   pack
+  --print          print the flagged items, write stats.json and record the
+                   counts in report.json, with no pack
   --ingest <file>  attach an agent's answer file to the run's report as an
                    advisory anomalies section (replaces an earlier one), instead
                    of computing statistics
@@ -325,7 +382,7 @@ Options:
 
 ## plan
 
-Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.
+Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.
 
 ```text
 Usage: smokejumper plan [options] [routes...]
@@ -336,7 +393,8 @@ existing spec
 Arguments:
   routes                a path such as /checkout, or a full URL on the base
                         origin; with --pack several, a dynamic one as
-                        <route>=<path>
+                        <route>=<path>; with --refresh, the routes whose specs
+                        to refresh
 
 Options:
   --all                 crawl from the base URL and draft every route without a
@@ -345,15 +403,60 @@ Options:
   --no-model            never call the model: write skeleton specs
   --pack                write the evidence for an agent's own model to draft the
                         specs from (no model call here), instead of drafting
-  --ingest <file>       validate the drafts an agent wrote for a pack and write
-                        them as status: draft specs
+  --refresh             write the pages of the specs that exist (or of the
+                        routes given) for an agent's own model to refresh them
+                        from (no model call here)
+  --ingest <file>       validate the drafts (or, for a --refresh pack, the spec
+                        updates) an agent wrote for a pack and write them
   --routes-file <file>  with --pack: a file with one route per line
-  --run-id <name>       with --pack: file the pack run under <runsDir>/<name>/
-                        (also SMOKEJUMPER_RUN_ID)
+  --tag <tag>           with --refresh: only the specs that carry this tag
+                        (repeat it for more: any of them)
+  --run-id <name>       with --pack or --refresh: file the pack run under
+                        <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
   --format <format>     write every draft as a .md file or as an entry of
-                        specs.yaml (default: specs.yaml, and .md for a draft
-                        with flows) (choices: "md", "yaml")
+                        specs.yaml (default: specs.yaml); a draft has no flow,
+                        its flows are a proposal (choices: "md", "yaml")
   -h, --help            display help for command
+```
+
+## spec proposals
+
+Lists the spec edits a review proposed (an approved spec, a field the user wrote, a flow change) as now and proposed. It writes nothing. Show every one to the user.
+
+```text
+Usage: smokejumper spec proposals [options] [run]
+
+list the spec edits a review proposed, each as now and proposed, with the
+command that accepts it (never writes)
+
+Arguments:
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```
+
+## spec accept
+
+Applies one proposal, only after the user said yes to what `spec proposals` showed; pass the digest from its `accept:` line as `--proposal`. A spec that changed since is refused, and `status` never changes.
+
+```text
+Usage: smokejumper spec accept [options] <run> <spec-id>
+
+apply one proposed spec edit to the spec file, after the user said yes to what
+spec proposals showed
+
+Arguments:
+  run                  a run directory, a run id, <name>, <name>/<id>, or
+                       "latest"
+  spec-id              the spec whose proposal to apply
+
+Options:
+  --proposal <digest>  the digest of the proposal, as spec proposals prints it
+                       (required)
+  -h, --help           display help for command
 ```
 
 ## comment

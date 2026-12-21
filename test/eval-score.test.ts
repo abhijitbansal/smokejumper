@@ -565,7 +565,7 @@ describe('lintManifest', () => {
 
   describe('perf items', () => {
     const rules =
-      'oversized-image, uncompressed-text, no-cache-static, large-js, heavy-page, slow-api, render-blocking, lazy-offscreen, unused-js, budget-lcp, budget-cls, budget-transfer, budget-requests';
+      'oversized-image, uncompressed-text, no-cache-static, large-js, heavy-page, slow-api, render-blocking, lazy-offscreen, unused-js, slow-load, slow-request, budget-lcp, budget-cls, budget-transfer, budget-requests';
 
     it.each([
       ['no match.rule', perfBug({ match: { messageIncludes: 'x' } })],

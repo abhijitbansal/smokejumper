@@ -43,7 +43,7 @@ Three limits to know:
    - In Settings, Actions, General: keep "Require approval for first-time contributors" (or stricter) for fork pull requests.
 7. **Make it findable.** Topics and the link:
    `gh repo edit abhijitbansal/smokejumper --homepage https://www.npmjs.com/package/smokejumper --add-topic qa --add-topic testing --add-topic playwright --add-topic ai-agents --add-topic claude-code --add-topic accessibility --add-topic web-performance --add-topic cli --add-topic e2e-testing`.
-   Upload `docs/launch/promo/assets/overview.png` as the social preview image in Settings.
+   Upload `site/public/captures/report-overview.png` (the 0.3.0 report; the 0.2 picture is `docs/launch/promo/assets/overview.png`) as the social preview image in Settings. The showcase site, `https://abhijitbansal.github.io/smokejumper/`, goes live with the 0.3.0 merge once Pages is switched on (Settings, Pages, source: GitHub Actions, [releasing.md](releasing.md)); it is another candidate for `--homepage`, the owner's choice.
 8. **List the skill.** From an empty temporary folder, run `npx skills add abhijitbansal/smokejumper` once: the first install is what creates the skills.sh page. Read every provider's audit on that page, then remove the "planned" wording from [quickstart.md](quickstart.md#start-from-the-agent-skill) and [the docs index](README.md).
 9. **Announce.** Drafts are in [launch/launch-posts.md](launch/launch-posts.md).
 

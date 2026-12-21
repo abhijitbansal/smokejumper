@@ -10,6 +10,10 @@ export interface PerfFindingDetails {
   unit: 'bytes' | 'ms' | 'ratio' | 'percent' | 'px' | 'count' | 'score';
   /** the resource, redacted; absent for a page-level rule */
   url?: string;
+  /** `slow-load` and `slow-request`: which limit was passed. The band is part of the finding's target. */
+  band?: 'warn' | 'fail';
+  /** `slow-request`: the request had not finished when the page pass ended, and `actual` is how long it had been open. */
+  pending?: true;
   devServer: boolean;
 }
 
@@ -33,4 +37,6 @@ export interface PerfContext {
   budgets?: PerfBudgets;
   /** Config `perf.gateBudgets`: a budget finding gates (still never on a dev server, and `buildReport` never gates a draft spec's). Absent means false. */
   gateBudgets?: boolean;
+  /** Config `perf.longRequests`: pathname globs of requests that are meant to be long. Absent means none. */
+  longRequests?: readonly string[];
 }

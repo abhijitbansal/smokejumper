@@ -13,8 +13,8 @@ import { writeReportFixture } from './report-fixture';
 /** The seven tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
 const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
-/** What the page was when the checks collected: the scheme it matched, its address hash and the tab sections it showed. */
-interface Seen { dark: boolean; hash: string; open: string[] }
+/** What the page was when the checks collected: whether it was in Night, its address hash and the tab sections it showed. */
+interface Seen { night: boolean; hash: string; open: string[] }
 
 /**
  * A check that only records the state of the page when the checks collected, so a test can tell that the scheme and the
@@ -27,7 +27,7 @@ function pageProbe(): { check: CheckPlugin; seen: Seen[] } {
     setup: async () => {},
     collect: async (page) => {
       seen.push(await page.evaluate(() => ({
-        dark: window.matchMedia('(prefers-color-scheme: dark)').matches,
+        night: document.documentElement.getAttribute('data-mode') === 'night',
         hash: location.hash,
         open: [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id),
       })));
@@ -73,12 +73,14 @@ describe("smokejumper's own report, held to smokejumper's own checks", () => {
       timeouts: { networkIdleMs: 2000, settleMs: 100 },
       onContext: async (context) => {
         await blockNonLoopback(context);
-        context.on('page', (p) => void p.emulateMedia({ colorScheme: scheme }));
+        // the mode is the reader's stored choice; the computer is made to prefer dark in both cases, which the page ignores (Day is the default)
+        await context.addInitScript((m) => { localStorage.setItem('sj-report-mode', m); }, scheme === 'dark' ? 'night' : 'day');
+        context.on('page', (p) => void p.emulateMedia({ colorScheme: 'dark' }));
       },
     });
     const label = `${scheme} ${width} ${tab}`;
-    // the oracle for the assertions below: the page was in the scheme and on the tab this case names when the checks ran
-    expect(probe.seen, `${label}: the page when the checks collected`).toEqual([{ dark: scheme === 'dark', hash: `#${tab}`, open: [tab] }]);
+    // the oracle for the assertions below: the page was in the mode and on the tab this case names when the checks ran
+    expect(probe.seen, `${label}: the page when the checks collected`).toEqual([{ night: scheme === 'dark', hash: `#${tab}`, open: [tab] }]);
     expect(pass.findings.filter((f) => f.gating).map((f) => `${f.checkId} ${f.target}: ${f.message}`), `${label}: gating findings`).toEqual([]);
     expect(pass.findings.filter((f) => f.checkId === 'console').map((f) => `${f.target}: ${f.message}`), `${label}: console errors`).toEqual([]);
     expect(pass.warnings, `${label}: warnings`).toEqual([]);

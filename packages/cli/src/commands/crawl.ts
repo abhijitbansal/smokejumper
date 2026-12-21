@@ -3,8 +3,11 @@ import type { Command } from 'commander';
 import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { redactTyped } from '../text';
-import { runNameFrom } from './run-name';
-import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
+import { stateCoversOrigin } from './crawl-auth';
+import { DEFAULT_LOG_KEEP } from '../log/dir';
+import { addConfigSecrets, withSession, type Session } from '../session';
+import { runHost, runNameFrom } from './run-name';
+import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
   maxPages?: string;
@@ -16,6 +19,8 @@ export interface CrawlOptions extends GlobalOptions {
   project?: boolean;
   /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
   runId?: string;
+  /** a key of the config's `auth`: crawl every page with that saved sign-in (D322) */
+  auth?: string;
 }
 
 function usageError(io: Io, message: string): number {
@@ -30,8 +35,28 @@ export function parseViewports(raw: string): number[] | null {
   return nums;
 }
 
-/** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
-export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): Promise<ExecuteArgs | number> {
+/**
+ * Prints the line that says a crawl is signed in and returns the auth name its plan carries. For a URL on another origin
+ * (`--project`) it first asks whether the state holds anything for that host; when it holds nothing the pages are
+ * requested without it, the line says so, and the plan carries no name. A state file that cannot be read here is not
+ * judged: the run fails later as a spec's missing state file does.
+ */
+async function signInFor(name: string | undefined, found: ResolvedConfig | null, start: URL, io: Io): Promise<string | undefined> {
+  const entry = name !== undefined && found !== null ? found.auth[name] : undefined;
+  if (name === undefined || found === null || entry === undefined) return undefined;
+  if (new URL(found.baseURL).origin !== start.origin && (await stateCoversOrigin(resolve(found.root, entry.storageState), start)) === false) {
+    io.err(`crawl: the saved sign-in "${name}" has no cookies for ${start.origin}; pages there are requested without it\n`);
+    return undefined;
+  }
+  io.err(`crawling signed in as "${name}"\n`);
+  return name;
+}
+
+/**
+ * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
+ * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
+ */
+export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, session?: Session): Promise<ExecuteArgs | number> {
   const named = runNameFrom(options, io.env);
   if ('error' in named) return usageError(io, named.error);
   let start: URL;
@@ -57,15 +82,33 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
 
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const found = await loadConfig(cwd, options.config);
+  // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
+  addConfigSecrets(session, found ?? resolveConfig({ baseURL: start.origin }, cwd, null), io.env);
   // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
   const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
-  const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously`;
+  // `logs.keep` is the project's own: a crawl of another site and a crawl with no config use the default (once, so 0 never drops a start that 200 would keep)
+  session?.log.setKeep(found !== null && !foreign ? found.logs.keep : DEFAULT_LOG_KEEP);
+  // the computer's name in the log's own file name, unless the project's `runIdHost` is off (it applies to a crawl of another site too: it is about this computer)
+  session?.setRunHost(runHost(found ?? { runIdHost: true }, io.env));
+  if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
+    const names = Object.keys(found?.auth ?? {});
+    return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);
+  }
+  if (foreign && options.auth !== undefined) {
+    return usageError(
+      io,
+      `--auth is refused: ${start.origin} is not the origin of baseURL (${new URL(found.baseURL).origin}), and a saved sign-in is only sent to its own site; pass --project if this URL is the project's own app`,
+    );
+  }
+  const unusedCrawlAuth = foreign && found.crawl.auth !== undefined ? ` (crawl.auth "${found.crawl.auth}" is not used)` : '';
+  const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
-  // The project's http options (D154) are for its own origin: an anonymous crawl takes none of them. Headers given
+  const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
+  // The project's http options (D154) and app version (D347) are for its own origin: an anonymous crawl takes none of them. Headers given
   // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
   const config: ResolvedConfig = applyEnvHeaders(
     found
-      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [] } : {}) }
+      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [], app: {} } : {}) }
       : resolveConfig({ baseURL: start.origin }, cwd, null),
     io.env,
   );
@@ -88,18 +131,21 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
     specs,
     targets: [],
     ...(foreign && found ? { anonymous: true, projectOrigin: new URL(found.baseURL).origin, notices: [notice] } : {}),
+    ...(found === null ? { noConfig: true } : {}),
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
       excludes: config.crawl.exclude,
       viewports: viewportsFlag ?? config.viewports,
+      ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
     },
+    ...(session ? { session } : {}),
   };
 }
 
 export async function runCrawl(url: string, options: CrawlOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
-    const prepared = await prepareCrawl(url, options, io);
+  return withSession(io, options, 'crawl', async (session) => {
+    const prepared = await prepareCrawl(url, options, session.io, session);
     return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }
@@ -111,10 +157,11 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('<url>', 'start URL')
     .option('--max-pages <n>', 'stop after this many pages (default 50)')
     .option('--viewports <w,w>', 'viewport widths, comma-separated (default 375,768,1440)')
-    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS')
+    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS, a slow page or request only warns')
     .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
     .option('--json', 'print report.json on stdout')
     .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")
+    .option('--auth <name>', "use this saved sign-in (a key of the config's auth) for every page")
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (url: string, _opts: CrawlOptions, cmd: Command) => {
       setCode(await runCrawl(url, cmd.optsWithGlobals<CrawlOptions>(), io));

@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -55,6 +55,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
 | `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
 | `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates; its duplicate requests count; an exception thrown by its scripts gates |
+| `app.version` | string, 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, starting with a letter or a digit | not set | `run`, `crawl`, `baseline`: the version of the app under test, recorded as `run.app` (see [`app`](#app)); `SMOKEJUMPER_APP_VERSION` wins over it |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-5-5'` | resolves flow steps and expectations, and judges |
 | `model.planner` | string | `'claude-sonnet-5-5'` | drafts specs (`plan`, new-route drafts) |
@@ -67,6 +68,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `crawl.maxPages` | integer | `50` | `crawl`, `plan`, `baseline --crawl` |
 | `crawl.sameOrigin` | `true` | `true` | validated only |
 | `crawl.exclude` | string[] | `[]` | `crawl`, `run`, `baseline`, `plan` |
+| `crawl.auth` | string | none | `crawl`, `baseline --crawl`: a key of `auth`; every crawled page is requested with that saved sign-in |
 | `baseline.file` | string | `'smokejumper/baseline.json'` | `baseline`, `run`, `crawl` |
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
@@ -83,10 +85,15 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `perf.lazyImageMinKb` | number above 0, KB | `10` | `perf` check: an image below the fold, not lazy-loaded, must transfer more than this |
 | `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
 | `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
+| `perf.slowWarnMs` | number above 0, ms | `5000` | `perf` check: a page load (`loadEventEnd`) or a finished request over this warns (`slow-load`, `slow-request`); must be less than `slowFailMs` |
+| `perf.slowFailMs` | number above 0, ms | `10000` | `perf` check: a page load, or a finished request to the page's origin or an `apiOrigins` origin, over this fails the run (never with `--dev-server`); a request to another site, or one with no response at all, still only warns; must be greater than `slowWarnMs` |
+| `perf.longRequests` | list of path globs, each starting with `/`, at most 50 | `[]` | `perf` check: requests that are meant to be long, such as long polling; see below |
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
+| `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
+| `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry the short name of this computer (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
 ### `baseURL`
@@ -134,6 +141,7 @@ An entry needs no `setup` for the two commands. **With `setup` present, an expir
 - Page passes of a spec with `auth` use the state, and so do the link checks made from that spec's page. In a crawl, a link whose path matches such a spec is also checked with that session before it is followed.
 - These exit 2: a spec naming a state that is not in `auth`; a missing state file with no `setup` (the message ends `Run smokejumper auth from-chrome <name> to save one, or add a setup script`); a `setup` file that does not exist; a script without a default-exported function.
 - `init` adds `.auth/` to `.gitignore`. Never commit a session.
+- A pass that uses a state, and a pass that sends `http.headers` or `http.credentials`, never requests a logout or delete path: `/users/sign_out`, `/Account/LogOff`, `/account/delete`, `/unsubscribe/...` (not `/blog/how-to-delete-x`). A path segment that starts with `logout`, `logoff`, `signout`, `signoff`, `delete`, `destroy`, `deactivate` or `unsubscribe` is on the list, after it is decoded, lower-cased and stripped of `-` and `_`. The report names every path it skipped: the warning `signed-in safety: N path(s) were not requested: ...` and `run.safety`. The rule, where it applies and its limits (the path only, not the method or the query; a copied Chrome session can be logged out or rotated by the app; trace files hold the session cookie, so use a test account): [cli.md](cli.md#signed-in-safety). A run that only sends `http.headers` skips paths that 0.2 requested.
 
 The script `init` writes, without its header comment. Change the steps to match your sign-in page, and keep credentials in environment variables, never in the file:
 
@@ -178,7 +186,7 @@ http: {
 },
 ```
 
-- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. An empty or blank value, the names `Host`, `Cookie`, `Content-Length` and `Connection` (in any letter case; the browser manages them, and a login cookie goes through `auth.storageState`), and two names that differ only in letter case are config errors (exit 2) that name the header and never its value, in `http.headers` and in `SMOKEJUMPER_HEADERS` alike; the `process.env.X ?? ''` pattern therefore fails loudly when the variable is unset instead of sending an empty header. **Known limit:** when the app itself answers any request (a page, an image, a fetch) with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and puts the configured headers back on every later hop, so that origin receives them, and so does every origin the chain is redirected on to after it (an `Authorization` you put in `headers` included; `credentials` below are not affected). The fix would be to answer each request through the test runner, but the hop after a redirect it answers is not routed, so a same-origin redirect would reach the protected app without the header. Pinned tests (`KNOWN LIMIT` in `http-access.browser.test.ts`) show it for a page, a two-hop chain, an image and a fetch. Do not put a secret in `headers` that an identity provider must not see.
+- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. An empty or blank value, the names `Host`, `Cookie`, `Content-Length` and `Connection` (in any letter case; the browser manages them, and a login cookie goes through `auth.storageState`), and two names that differ only in letter case are config errors (exit 2) that name the header and never its value, in `http.headers` and in `SMOKEJUMPER_HEADERS` alike; the `process.env.X ?? ''` pattern therefore fails loudly when the variable is unset instead of sending an empty header. The first load of the page of a run pass (a page pass or a flow pass) is first asked by hand, hop by hop, and the page is not loaded when its redirect chain leaves the app's origin (a `redirected-offsite` finding, with nothing requested at the other origin; see [cli.md](cli.md#signed-in-safety) for the loads that are not asked first). **Known limit:** when the app itself answers any other request (an image, a fetch, a script) with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and puts the configured headers back on every later hop, so that origin receives them, and so does every origin the chain is redirected on to after it (an `Authorization` you put in `headers` included; `credentials` below are not affected). The fix would be to answer each request through the test runner, but the hop after a redirect it answers is not routed, so a same-origin redirect would reach the protected app without the header. A pinned test (`KNOWN LIMIT` in `http-access.browser.test.ts`) shows it for an image and a fetch. Do not put a secret in `headers` that an identity provider must not see.
 - `credentials`: HTTP basic auth, offered to the app's own origin only after it answers 401 with a Basic challenge (Playwright's origin-scoped credentials, set after the trace starts so that the trace's context options carry no password). The password is never sent up front, so an app redirect to another origin cannot carry it there, and an app that answers 401 without a `WWW-Authenticate: Basic` challenge is not signed in (D155: send `Authorization: Basic <base64 of user:password>` through `headers` instead; it goes to the app's own origin only and is subject to the known limit above). The `username` may not contain `:`. The link probes and the reachability check have no redirect to leak to and send it up front.
 - `ignoreHTTPSErrors`: accept a self-signed or otherwise invalid certificate. It applies to the pages and the probes.
 - The app's own origin is the origin of `baseURL` (after `--base-url`), and for a crawl the origin the start URL is typed on plus the origin it finally lands on after a scheme or `www.` redirect (D198). A hop the start URL only passes through is probed without `http.headers` and `http.credentials`, and an origin reached by a downgrade from `https` to `http` never gets them (the crawl follows the redirect, warns, and reads that origin anonymously). A spec page whose own `url` is on another origin gets none of it, and `crawl <url>` on a URL that is not the config's `baseURL` is anonymous (D152): it takes none of the project's `http` values.
@@ -197,6 +205,12 @@ http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_B
 
 Origins of an API on another host from the page, such as `https://api.example.com` for a front end on a preview URL. A fetch or XHR that returns 4xx or 5xx, or fails at the network, on a listed origin is reported by the `failed-requests` check like a same-origin one: a gating, high-severity finding whose target is `<METHOD> <host><path> <status or failure>` (the host without the scheme, so it is never the same finding as the page's own request to that path; the message and `request.url` hold the full URL). Without the key, failures on other origins are ignored (analytics and beacons), except scripts and stylesheets. Only fetch and XHR count: an image or font from the API host does not. Each entry must be an origin (http or https, a host, an optional port; no path, query or user info) and is reduced to `URL.origin`. An `allow` entry in a spec's `failed-requests` checks matches by path, so `GET /orders 500` also allows that path on an API origin. `apiOrigins` is not given the `http` headers or credentials. The same list marks origins the app owns for two more checks (D157): `duplicate-requests` also counts a repeated fetch or XHR to a listed origin, and `console` treats an uncaught exception whose top stack frame is a script on a listed origin as the app's own (high, gating) instead of a third party's (medium, non-gating). List the CDN or asset host that serves your bundle (a Next.js `assetPrefix`, CloudFront) for that last case.
 
+### `app`
+
+`app.version` names the version of the app under test, so a report says which build it tested (D347). The report records `run.app = { version, source }`, from the first of these that gives a version: `SMOKEJUMPER_APP_VERSION` (`source: env`, the owner's word for this one run: a CI step that knows the build sets it); `app.version` (`config`); the `version` of `package.json` in the config's folder, only when `baseURL` is `localhost`, `127.0.0.1` or `[::1]` (`package.json`; a deployed site is not the build of this folder, and the file is read only when it is a regular file of at most 1 MiB); then what the first page of the run says (`meta`: a `<meta name="version">`, `<meta name="app-version">` or `<meta name="build">`, in that order; `next-data`: the `buildId` of `script#__NEXT_DATA__`; `header`: the `x-app-version` header of the page's response). With none of them, `run.app` is absent.
+
+A version is 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, and starts with a letter or a digit (`1.4.2`, `v2.0.0-rc.1+build.5`, `a1b2c3d`). A value of the config or of the variable that is anything else exits 2 (`invalid config key "app.version": must be 1 to 64 characters ...`, `SMOKEJUMPER_APP_VERSION must be 1 to 64 characters ...`); the variable's message does not print the value. A page's value that is not a version is dropped, and the next source is tried, with no warning. A value that has the shape of a secret (an access key id is letters and digits, so it matches) is refused too, because the report is redacted as a whole and a masked version would no longer be one: `must not have the shape of a secret`. A crawl of a URL that is not the config's `baseURL` ignores `app.version` and does not read `package.json` either (it is anonymous, D152: the folder is not that app's build); `SMOKEJUMPER_APP_VERSION` applies to any run.
+
 ### `model`
 
 The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name` (the resolver and judge model), `planner`, `apiKeyEnv` (the environment variable that holds the key), `judge` (`off` or `advisory`) and `pricing` (USD per million input and output tokens, per model id, each at least 0). `baseURL` and `apiKeyEnv` pick the endpoint and the environment variable that holds the key (a key is never a config value; a loopback `baseURL` needs none). Because the key is sent to `baseURL`, it must be an absolute `https:` URL, or `http:` on a loopback host (a local model server); any other value is a config error (exit 2); `name` resolves flow steps and expectations that the cache and rules cannot, and judges invariants; `planner` drafts specs for `plan`; `judge: off` skips the judge (`--no-judge` does too) and the report then says `run.judge: "off"`; `pricing` overrides the built-in prices used for the budget. See [ai.md](ai.md).
@@ -212,9 +226,10 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `crawl`
 
-- `maxPages` (default 50, an integer from 1 to 1000): how many distinct URLs a crawl visits. `crawl --max-pages` overrides it for one crawl.
+- `maxPages` (default 50, an integer from 1 to 1000): how many distinct URLs a crawl visits. `crawl --max-pages` overrides it for one crawl. It is the limit that the sentence `page limit reached: checked <maxPages> pages and found at least <moreFound> more` names, and `report.json` records it with the count as `run.crawl` (D309).
 - `sameOrigin`: only `true` is accepted. A crawl never leaves the origin it starts on; that is the start URL's origin, or the origin a scheme or `www.` redirect of the start URL moves it to.
-- `exclude`: path globs added to the built-in `**/logout*`, `**/log-out*`, `**/signout*` and `**/sign-out*`. A path is matched with and without its leading slash, and `*` does not cross a `/`, so `**/logout*` matches `/logout` and `/account/logout` but not `/logout/now`. A link is matched as written and without its trailing slashes, so `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). A glob matches the full path of the page, base path included: under a `baseURL` of `https://host/app`, `/app/admin` or `**/admin` excludes `/app/admin/`, and `/admin` does not. Excluded paths are never visited by a crawl and never requested by the broken-links check, in `crawl` and in `run`.
+- `auth` (optional, a key of [`auth`](#auth); an unknown name is a config error that lists the accepted ones, `invalid config key "crawl.auth": unknown auth "x"; accepted: user`): every crawled page is requested with that saved sign-in, so a crawl of an app behind a login checks the pages and not the login page (D322). A page that a spec with its own `auth` covers keeps that spec's sign-in. It applies to a crawl of the config's `baseURL` origin, and to another origin only with `--project`; on any other crawl it is dropped and the anonymous notice says `(crawl.auth "<name>" is not used)`. `crawl --auth <name>` replaces it for one crawl. A crawl signed in this way follows the [signed-in safety](cli.md#signed-in-safety) list, writes `run.crawlAuth` in `report.json` and prints `crawling signed in as "<name>"` on stderr. The session can be logged out or rotated by the app mid-crawl (the pages after that gate as `redirected-to-login`), and the trace files hold the session cookie, so use a test account. See [cli.md](cli.md#crawl).
+- `exclude`: path globs added to the built-in `**/logout*`, `**/log-out*`, `**/signout*` and `**/sign-out*`. A path is matched with and without its leading slash, and `*` does not cross a `/`, so `**/logout*` matches `/logout` and `/account/logout` but not `/logout/now`. A link is matched as written and without its trailing slashes, so `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). A glob matches the full path of the page, base path included: under a `baseURL` of `https://host/app`, `/app/admin` or `**/admin` excludes `/app/admin/`, and `/admin` does not. A glob matches in any letter case, so `**/logout*` matches `/Logout` and `/admin/**` matches `/Admin/users` (changes D230). Excluded paths are never visited by a crawl, and the broken-links check never requests a link whose own path is excluded, in `crawl` and in `run`. A redirect **hop** into an excluded path is stopped only in a few places: by the probe of a crawl that carries credentials (a saved sign-in, `http.headers` or `http.credentials`), and by the visits of `plan`, `routes` and the drafts of `run --changed` when `http.headers` or `http.credentials` are sent. In `run` mode, and for a crawl probe that carries no credentials, a link or a page that redirects through an excluded path is followed to its end (with the session when the pass has one), so `exclude` is not a way to keep a request away from a state-changing endpoint that a redirect leads to (D354). A crawl names the links it did not visit for this reason in one warning, `excluded: N path(s) matched an exclude glob and were not visited: ...`.
 
 ### `baseline`
 
@@ -256,7 +271,18 @@ The config switches a rule off for every page. To accept one finding on one rout
 
 ### `perf`
 
-The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the eleven accepted names. 1 KB is 1,024 bytes.
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` and `longRequests` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the fourteen accepted names. 1 KB is 1,024 bytes.
+
+`slowWarnMs` and `slowFailMs` are the two limits of the `slow-load` and `slow-request` rules ([checks.md](checks.md#perf)); `slowFailMs` must be greater than `slowWarnMs`, or the config is an error.
+
+`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for; list the long-polling paths of your app here. It works for a crawl, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
+
+Two rules look at a listed path differently, on purpose:
+
+- `slow-request` (the time rule) skips a listed path.
+- The `slow-api` tip (an own-origin API call over the API limit) still sees a listed path and a finished stream. A tip never fails the run. In a spec, `checks.perf.ignore` with `slow-api` silences it for that spec; a crawl has no spec, so the only way to quiet it there is a higher `slowApiMs`, which changes the limit for every call.
+
+To accept one slow request on one page instead, use that spec's `checks.perf.ignore`, for example `slow-request /api/events*` ([specs.md](specs.md#perfignore-audit-ids)).
 
 `gateBudgets` (boolean, default `false`) is not a threshold: it decides whether the findings of a spec's [`budgets`](specs.md#budgets) can fail a run. Off, a budget finding is `medium` and never gates. On, the budget findings of an `approved` spec gate (a draft spec's never do, and nothing gates with `--dev-server`). Turn it on knowing that the timing budgets (`lcpMs` and `cls`) are noisy: they depend on the machine and the network of the run and can fail a build that changed nothing. `transferKb` and `requests` are stable between runs of the same build.
 
@@ -270,9 +296,17 @@ Three defaults are floors that keep an ordinary production framework page quiet;
 
 `lighthouse.enabled` (boolean, default `false`) is the config form of `--lighthouse` on `run` and `crawl`: Lighthouse runs on each route after the checks. `baseline` never runs it. `lighthouse.formFactor` (`mobile`, the default, or `desktop`) is the form factor of its one run per route; `desktop` uses Lighthouse's own desktop settings. Any other value is an error that lists the two. Lighthouse is advisory and never gates. It needs the `lighthouse` package (`npm i -D lighthouse@13.8.0`) and is skipped, with a warning, when `http.headers` or `http.credentials` is set. What it writes, every skip and the DevTools port it needs: [checks.md](checks.md#lighthouse-opt-in).
 
+### `logs`
+
+`logs.keep` (a whole number from 0 to 10000, default `200`) is how many run-log files stay in the log folder after a command ends: the oldest beyond it are removed, and only files that are run logs of this tool and were last written more than an hour ago (see [The run log](cli.md#the-run-log)). That folder is `~/.smokejumper/logs`, shared by every project of the user, and this key belongs to one project, so when projects differ the smallest value that runs wins: a command with `keep: 20` prunes the folder down to 20 files, whatever another project says. `0` only stops the command that reads it from writing a log (nothing is made and nothing is removed); it does not delete the logs that exist. The command reads the key once it has loaded the config, so a command that exits 2 before that (a bad `--run-id`, a crawl URL, `--viewports` or `--max-pages` that is refused, a config that cannot be loaded) still writes a log of its error, as it does with no config. A crawl of a URL that is not the project's `baseURL` uses the default 200. Any other key under `logs` (a `logs.dir`, for one) is an error that lists `keep`: the folder moves with the environment variable `SMOKEJUMPER_LOG_DIR`, never with the config.
+
 ### `runsDir`
 
 Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
+
+### `runIdHost`
+
+`true` by default: a run id carries the short name of the computer that made the run, between the time and the four random characters (`20261219-221500-dev-macbook-pro-a1b2`), and the report is also written as a file for sharing, `smokejumper-<computer>-<run id>.html`, beside `report.html` (see [The run directory](cli.md#the-run-directory)). The short name is the first part of the host name (before the first `.`), lowercase, with every other character turned to `-`, cut at 20 characters in the id and at 63 in the file name. On a CI runner it is the runner's name. That name is then in `report.json`, the report page, `summary.md`, the pull request comment and, for the name of a log file, in the log folder in your home folder (see [The run log](cli.md#the-run-log)). `runIdHost: false` leaves it out of all of these: ids are `<time>-<4 hex>`, the shareable copy is `smokejumper-<run id>.html`, and a log file is named with the time and four random characters only. The environment variable `SMOKEJUMPER_RUN_ID_HOST=0` does the same for one command, with a config or without one, and wins over `runIdHost: true`; unset or empty leaves the config in charge; any other value (`1` and `false` included) exits 2 ([cli.md](cli.md#environment-variables), D374). Only the command that makes a run puts the name into a run folder; `review` and `analyze` read it for their own log file and write it nowhere in a run folder that exists.
 
 ### `concurrency`
 
@@ -280,7 +314,7 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ## A config with every key
 
-Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, the `crawl.exclude` and `impact` entries, and `concurrency`:
+Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`:
 
 ```ts
 import { defineConfig } from 'smokejumper';
@@ -294,6 +328,7 @@ export default defineConfig({
   loginPaths: ['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**'],
   http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
   apiOrigins: ['https://api.example.com'],
+  app: { version: '1.4.2' },
   model: {
     baseURL: 'https://api.anthropic.com/v1',
     name: 'claude-haiku-5-5',
@@ -329,6 +364,9 @@ export default defineConfig({
     largeJsKb: 300,
     heavyPageKb: 3072,
     slowApiMs: 1000,
+    slowWarnMs: 5000,
+    slowFailMs: 10000,
+    longRequests: [],
     renderBlockingCssKb: 20,
     lazyImageMinKb: 10,
     unusedJsPercent: 60,
@@ -336,7 +374,9 @@ export default defineConfig({
     gateBudgets: false,
   },
   lighthouse: { enabled: false, formFactor: 'mobile' },
+  logs: { keep: 200 },
   runsDir: '.smokejumper/runs',
+  runIdHost: true,
   concurrency: 4,
 });
 ```

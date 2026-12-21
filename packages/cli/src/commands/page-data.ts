@@ -1,5 +1,17 @@
-import { captureAriaSnapshot, guardOrigin, httpContextOptions, sendAccessTo } from '@smokejumper/core';
-import type { HttpOptions } from '@smokejumper/spec';
+import {
+  captureAriaSnapshot,
+  createSkippedPaths,
+  guardDestructiveRequests,
+  guardOrigin,
+  hasHttpAccess,
+  httpContextOptions,
+  isDestructivePath,
+  maskPath,
+  redactText,
+  refuseBeforeLoad,
+  sendAccessTo,
+} from '@smokejumper/core';
+import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 
 export interface Crawled {
@@ -14,16 +26,74 @@ export interface Crawled {
 /** The start of the `error` of a page that was refused because it ended on, or was sent to, another origin. */
 export const OFF_ORIGIN_ERROR = 'redirected to another origin';
 
+/**
+ * Why a page is not visited when `http.headers` or `http.credentials` go with the request: a run that sends them never
+ * requests a logout or delete path (D304), and `plan` and the drafts of `run --changed` are part of it.
+ */
+export const DESTRUCTIVE_WITH_ACCESS = 'it is a logout or delete path, which a run that sends http.headers or http.credentials never requests';
+
+/** The start of the `error` of a page whose redirect chain leads into a logout or delete path (R1); the path follows, masked. */
+export const REDIRECTS_INTO_DESTRUCTIVE = 'it redirects to a logout or delete path';
+const redirectsIntoDestructive = (pathname: string): string =>
+  `${REDIRECTS_INTO_DESTRUCTIVE} (${maskPath(pathname)}), which a run that sends http.headers or http.credentials never requests`;
+
+/** The start of the `error` of a page that a redirect (a hop of the chain, or where it lands) leads into an excluded path; the path follows, redacted. */
+export const REDIRECTS_INTO_EXCLUDED = 'redirected to the excluded path';
+export const redirectsIntoExcluded = (pathname: string): string => `${REDIRECTS_INTO_EXCLUDED} ${redactText(pathname)}`;
+
+/**
+ * The start of the `error` of a page whose redirect chain the probe could not follow to its end (more than 5 redirects, a
+ * timeout or a network error): the browser would follow it, with the header on every hop, so the page is not loaded (B1).
+ * The probe's own error is not repeated: it quotes the address.
+ */
+export const REDIRECT_CHAIN_NOT_FOLLOWED = 'its redirect chain could not be followed to its end';
+const REDIRECT_CHAIN_UNSEEN = `${REDIRECT_CHAIN_NOT_FOLLOWED}, and a run that sends http.headers or http.credentials never loads a page it cannot see the end of`;
+
+/**
+ * Why `url` is not loaded when a redirect from it leads into a logout or delete path, or cannot be shown not to, else
+ * undefined. The browser does not hand a redirect hop to a route, so the guard of the context cannot stop it: the page is
+ * asked by hand first, hop by hop, with the same probe `run` uses for a link (`createLinkStatusCache` with the core list).
+ * The probe sends the page's origin its `http` options, never a request to a hop on the list, and leaves the chain at the
+ * first other origin. A chain that leaves the origin is not loaded either: the headers are re-applied on every later hop,
+ * so it could come back into a logout path through a hop the probe never sees (B2). A probe that cannot finish refuses.
+ */
+async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[]): Promise<string | undefined> {
+  // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
+  const skip = (hop: URL): boolean => isDestructivePath(hop.pathname) || matchesExcludeGlobs(excludes, hop.pathname);
+  const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip });
+  if (refusal === undefined) return undefined;
+  if (refusal.kind === 'stopped') {
+    const stopped = new URL(refusal.at).pathname;
+    return isDestructivePath(stopped) ? redirectsIntoDestructive(stopped) : redirectsIntoExcluded(stopped);
+  }
+  // the origin only: an identity provider's address carries state, nonce and client_id (D178)
+  if (refusal.kind === 'left-origin') return `${OFF_ORIGIN_ERROR} (${new URL(refusal.landed).origin})`;
+  return REDIRECT_CHAIN_UNSEEN;
+}
+
+/**
+ * Loads `url` in a context of its own. With `http.headers` or `http.credentials` the page is never a logout or delete path
+ * (the caller refuses it first, and it is refused here too) and the context never requests one for the page, as a pass of
+ * `run` does (D304): a script that fetches or navigates to such a path gets an empty answer.
+ */
 export async function visit(
   browser: Browser,
   url: string,
   withScreenshot: boolean,
   http?: HttpOptions,
+  excludes: readonly string[] = [],
 ): Promise<Crawled | { status: number | null; error?: string }> {
+  const carriesAccess = hasHttpAccess(http);
+  if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
+  if (carriesAccess) {
+    const refused = await refusalBeforeLoad(url, http, excludes);
+    if (refused !== undefined) return { status: null, error: refused };
+  }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });
   try {
     // the protected preview's headers and credentials go to the visited page's origin only (D154)
     await sendAccessTo(context, http, new URL(url).origin);
+    if (carriesAccess) await guardDestructiveRequests(context, new URL(url).origin, createSkippedPaths());
     // a page that sends the visitor to another origin is never opened: the planner would draft the other site
     const guard = await guardOrigin(context, new URL(url).origin);
     const page = await context.newPage();
@@ -44,6 +114,8 @@ export async function visit(
     const foreign = guard.foreignOrigin(page);
     if (foreign !== null) return elsewhere(foreign);
     const final = new URL(page.url());
+    // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
+    if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
     return {
       url: page.url(),
       pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,

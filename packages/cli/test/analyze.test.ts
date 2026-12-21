@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cp, link, lstat, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PageResult } from '@smokejumper/core';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { AnalysisStats } from '../src/analyze/types';
@@ -802,6 +802,97 @@ describe('analyze never writes through a symbolic link in the run folder (D270)'
       // positive control: the screenshot that is a file of the run is named
       expect(text).toContain('a-full@1440.png');
     }
+  });
+});
+
+describe('analyze --print records what the code counted (D318)', () => {
+  const NOW = new Date('2026-12-19T10:00:00.000Z');
+  const readReportOf = async (dir: string): Promise<Record<string, unknown>> => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')) as Record<string, unknown>;
+  const fakeNow = () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('records the number of page passes and flags in report.json, and changes nothing else in it', async () => {
+    const { cwd, newer } = await twoRuns();
+    const before = await readReportOf(newer);
+    const junit = await readFile(join(newer, 'junit.xml'), 'utf8');
+    fakeNow();
+    const r = await analyze(cwd, ['--print']);
+    expect(r).toMatchObject({ code: 0, stdout: `${join(newer, 'analysis', 'stats.json')}\n` });
+    const stats = await statsOf(newer);
+    // the run has two page passes (/a and /b at 1440) and one flag (GET /api/extra is new)
+    expect(stats.flags).toHaveLength(1);
+    const { analysisStats, ...rest } = await readReportOf(newer);
+    expect(analysisStats).toEqual({ computedAt: NOW.toISOString(), passes: 2, flags: stats.flags.length });
+    expect(rest).toEqual(before);
+    expect(await readFile(join(newer, 'junit.xml'), 'utf8')).toBe(junit);
+  });
+
+  it('renders report.html again', async () => {
+    const { cwd, newer } = await twoRuns();
+    expect(await readFile(join(newer, 'report.html'), 'utf8')).toBe('<html></html>');
+    await analyze(cwd, ['--print']);
+    expect(await readFile(join(newer, 'report.html'), 'utf8')).toContain('<!doctype html>');
+  });
+
+  it('the page it renders says what changed since the previous run, and the first run of a group says there is none (D337)', async () => {
+    const { cwd, newer, older } = await twoRuns();
+    await analyze(cwd, ['--print']);
+    const html = await readFile(join(newer, 'report.html'), 'utf8');
+    expect(html).toContain('data-part="perf-previous"');
+    expect(html).toContain(`Compared with run ${OLDER_REF}, the previous run of this group`);
+    await analyze(cwd, [OLDER_REF, '--print']);
+    const first = await readFile(join(older, 'report.html'), 'utf8');
+    expect(first).toContain('data-part="perf-previous-none"');
+    expect(first).not.toContain('data-part="perf-previous"');
+  });
+
+  it('on a run with nothing odd records 0 flags', async () => {
+    const { cwd, older } = await twoRuns();
+    const r = await analyze(cwd, [OLDER_REF, '--print']);
+    expect(r.stderr).toContain('no flagged items');
+    expect(await readReportOf(older)).toMatchObject({ analysisStats: { passes: 2, flags: 0 } });
+  });
+
+  it('twice with the same clock writes the same report.json', async () => {
+    const { cwd, newer } = await twoRuns();
+    fakeNow();
+    await analyze(cwd, ['--print']);
+    const first = await readFile(join(newer, 'report.json'));
+    await analyze(cwd, ['--print']);
+    expect((await readFile(join(newer, 'report.json'))).equals(first)).toBe(true);
+  });
+
+  it('without --print the report is not touched', async () => {
+    const { cwd, newer } = await twoRuns();
+    const before = await readFile(join(newer, 'report.json'));
+    await analyze(cwd, []);
+    expect((await readFile(join(newer, 'report.json'))).equals(before)).toBe(true);
+  });
+
+  it('a later --ingest keeps analysisStats', async () => {
+    const { cwd, newer } = await twoRuns();
+    await analyze(cwd, []);
+    await analyze(cwd, ['--print']);
+    const answer = join(newer, 'analysis', 'answer.json');
+    const anomaly = {
+      route: '/a',
+      viewport: 1440,
+      kind: 'n-plus-one',
+      severity: 'medium',
+      confidence: 'high',
+      title: 'One request per plan',
+      evidence: 'GET /api/extra is called once for each plan card.',
+      suggestion: 'Fetch the plans in one call.',
+      cites: ['F1', 'requests/a@1440.json'],
+    };
+    await writeFile(answer, JSON.stringify({ reviewer: { model: 'm' }, anomalies: [anomaly] }));
+    expect((await analyze(cwd, [newer, '--ingest', answer])).code).toBe(0);
+    expect(await readReportOf(newer)).toMatchObject({ analysisStats: { passes: 2, flags: 1 }, analysis: { anomalies: [anomaly] } });
   });
 });
 

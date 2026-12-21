@@ -3,15 +3,20 @@ import { join, resolve } from 'node:path';
 import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine, redactTyped } from '../text';
 import type { Crawled } from './page-data';
-import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
+import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, specsCoveringRequest, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
 import { runPlanIngest } from './plan-ingest';
+import { proposeFlows } from './plan-ingest-flows';
 import { runPlanPack } from './plan-pack';
-import { runNameFrom } from './run-name';
-import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
-import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable } from './shared';
+import { runPlanRefresh } from './plan-refresh-pack';
+import { runHost, runNameFrom } from './run-name';
+import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
+import { selectByTags, collectTag } from './spec-tags';
+import { withSession, type Session } from '../session';
+import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
 
 export interface PlanOptions extends PlanFlags {
   /** false with --no-model */
@@ -24,7 +29,11 @@ export interface PlanOptions extends PlanFlags {
   runId?: string;
   /** with --pack: a file with one route per line (`#` starts a comment) */
   routesFile?: string;
-  /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows) */
+  /** write the pages of the specs that exist, for an agent to refresh them from (D333) */
+  refresh?: boolean;
+  /** with --refresh: only the specs that carry one of these tags (repeatable, D334) */
+  tag?: string[];
+  /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml; no draft has a flow, the flows are proposals, D372) */
   format?: DraftFormat;
 }
 
@@ -66,12 +75,68 @@ async function routeRequests(routes: readonly string[], options: PlanOptions, io
   return errors.length > 0 ? { errors } : distinctRequests(requests);
 }
 
-export async function runPlan(routes: string[], options: PlanOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+/**
+ * `plan --refresh [route...]` (D333): the specs that cover the routes (every spec without a route), packed with the page of each.
+ * A route that no spec covers is exit 2 with nothing visited; the browser is started by `runPlanRefresh`, after the site answers.
+ */
+async function runRefresh(routes: readonly string[], options: PlanOptions, io: Io, fail: (message: string) => number, session: Session): Promise<number> {
+  const named = runNameFrom(options, io.env);
+  if ('error' in named) return fail(named.error);
+  const requests: RouteRequest[] = [];
+  const errors: string[] = [];
+  for (const arg of routes) {
+    // the route of a dynamic spec, as the spec writes it (`/products/[id]`), selects that spec; its page is read at the spec's `url`
+    const pattern = arg.startsWith('/') && !(arg.split(/[?#]/, 1)[0] as string).includes('=') && (arg.split(/[?#]/, 1)[0] as string).includes('[');
+    const read = pattern ? { route: arg, target: arg } : parseRouteArg(arg);
+    if ('error' in read) errors.push(plainLine(redactTyped(read.error)));
+    else requests.push(read);
+  }
+  const setup = await planSetup(io, options, true, session);
+  if ('error' in setup) return fail(setup.error);
+  const selected = new Map<string, Spec>();
+  for (const request of distinctRequests(requests)) {
+    const covering = specsCoveringRequest(setup, request);
+    // the route is redacted on its own: a credential path parameter runs up to the next ";" of the sentence
+    if (covering.length === 0) errors.push(`no spec covers ${plainLine(redactTyped(request.route ?? request.target))}; draft one with plan --pack`);
+    for (const spec of covering) selected.set(spec.id, spec);
+  }
+  if (errors.length > 0) {
+    for (const message of errors) io.err(`error: ${message}\n`);
+    return 2;
+  }
+  // --tag (D334): each tag must match a spec of the project; with routes, only the specs that both select are refreshed
+  const tags = options.tag ?? [];
+  const tagged = selectByTags(setup.specs, tags);
+  if ('error' in tagged) return fail(tagged.error);
+  const bySelection = requests.length === 0 ? setup.specs : [...selected.values()];
+  const carrying = new Set(tagged.specs.map((s) => s.id));
+  const specs = tags.length === 0 ? bySelection : bySelection.filter((s) => carrying.has(s.id));
+  if (tags.length > 0 && requests.length > 0 && specs.length === 0) return fail(`the routes and ${tags.map((t) => `--tag "${t}"`).join(' ')} select no spec together`);
+  if (specs.length === 0) {
+    io.err('plan --refresh: no spec to refresh; draft specs with plan --pack\n');
+    return 0;
+  }
+  await checkReachable(setup.baseURL, setup.config.http);
+  return runPlanRefresh(io, setup, specs, named.name, session);
+}
+
+export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io): Promise<number> {
+  return withSession(callerIo, options, 'plan', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
     const fail = (message: string): number => {
       io.err(`error: ${message}\n`);
       return 2;
     };
+    if (options.refresh === true) {
+      if (options.pack === true) return fail('--refresh already writes a pack: drop --pack');
+      if (options.ingest !== undefined) return fail('--refresh and --ingest cannot be combined: --refresh writes the evidence for an agent, --ingest reads the answer it wrote');
+      if (options.all) return fail('--refresh cannot be combined with --all: it refreshes the specs that exist; name routes to narrow it');
+      if (options.format !== undefined) return fail('--format cannot be combined with --refresh: a refresh pack writes no spec');
+      if (options.routesFile !== undefined) return fail('--routes-file only applies together with --pack: --refresh takes its routes as arguments');
+      return runRefresh(routes, options, io, fail, session);
+    }
+    if (options.tag !== undefined) return fail('--tag only applies together with --refresh');
     if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
     if (options.pack === true && options.format !== undefined) return fail('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
     if (options.ingest !== undefined) {
@@ -82,10 +147,10 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
         ...(options.routesFile !== undefined ? ['--routes-file'] : []),
       ];
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
-      return runPlanIngest(options.ingest, options, io);
+      return runPlanIngest(options.ingest, options, io, session);
     }
-    // only a pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack
-    if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack: plan writes specs, and only a pack is a run');
+    // only a pack or a refresh pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack or --refresh
+    if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack or --refresh: plan writes specs, and only a pack or a refresh pack is a run');
     let runName: string | undefined;
     if (options.pack === true) {
       const named = runNameFrom(options, io.env);
@@ -99,15 +164,15 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       return 2;
     }
 
-    const setup = await planSetup(io, options, requests.length > 0);
+    const setup = await planSetup(io, options, requests.length > 0, session);
     if ('error' in setup) return fail(setup.error);
     const { config, baseURL, specsDir, specs } = setup;
 
     await checkReachable(baseURL, config.http);
-    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName);
-    const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
+    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
+    const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root })).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
-    for (const w of warnings) io.err(`warning: ${w.replace('flows run from the action cache and rules only and the judge is skipped', 'specs are drafted as skeletons')}\n`);
+    for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
 
     const browser = await launchBrowser(io);
     let crawled: Crawled[];
@@ -137,11 +202,20 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       })),
     );
 
+    // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
+    // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
+    const planned = drafts.map(({ page, draft }) => ({
+      route: routeOf(page),
+      draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
+      flows: draft.frontmatter.flows,
+    }));
     const written = await writeDrafts({
       specsDir,
       root: config.root,
       baseURL,
-      drafts: drafts.map(({ page, draft }) => ({ route: routeOf(page), draft })),
+      drafts: planned.map(({ route, draft }) => ({ route, draft })),
+      who: { model: config.model.planner }, // a skeleton names nobody; a model draft names the planner model it called
+      day: todayUtc(),
       ...(options.format !== undefined ? { format: options.format } : {}),
     });
     const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
@@ -151,7 +225,17 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
     );
     for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
     if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
-    return 0;
+    if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
+    return proposeFlows({
+      specsDir,
+      root: config.root,
+      todo: planned,
+      written,
+      stamp: { at: todayUtc(), model: config.model.planner },
+      target: { ok: true, runDir: llmLogDir, earlier: null },
+      left: 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)',
+      io,
+    });
   });
 }
 
@@ -159,16 +243,18 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   program
     .command('plan')
     .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec')
-    .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>')
+    .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>; with --refresh, the routes whose specs to refresh')
     .option('--all', 'crawl from the base URL and draft every route without a spec')
     .option('--base-url <url>', 'override baseURL from the config')
     .option('--no-model', 'never call the model: write skeleton specs')
     .option('--pack', "write the evidence for an agent's own model to draft the specs from (no model call here), instead of drafting")
-    .option('--ingest <file>', "validate the drafts an agent wrote for a pack and write them as status: draft specs")
+    .option('--refresh', "write the pages of the specs that exist (or of the routes given) for an agent's own model to refresh them from (no model call here)")
+    .option('--ingest <file>', "validate the drafts (or, for a --refresh pack, the spec updates) an agent wrote for a pack and write them")
     .option('--routes-file <file>', 'with --pack: a file with one route per line')
-    .option('--run-id <name>', 'with --pack: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
+    .option('--tag <tag>', 'with --refresh: only the specs that carry this tag (repeat it for more: any of them)', collectTag)
+    .option('--run-id <name>', 'with --pack or --refresh: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
     .addOption(
-      new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows)').choices([
+      new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml); a draft has no flow, its flows are a proposal').choices([
         'md',
         'yaml',
       ]),

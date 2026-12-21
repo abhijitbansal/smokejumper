@@ -1,12 +1,22 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
-import { capDeep, redactDeep } from './redact';
+import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+/** The most URLs `findings[].urls` lists (D311); the schema holds the same bound. */
+const MAX_FINDING_URLS = 20;
 /** The most characters of one string of a report; what is over is cut and counted (`capText`). */
 export const MAX_REPORT_STRING_CHARS = 10_000;
+/**
+ * The most characters of a branch name a report keeps (D346). The reader of git (`readRunGit`) already keeps 200 and adds
+ * the note of `capText`, which is about 30 characters more; this bound lets that one pass unchanged and cuts a name that
+ * comes from anywhere else, so a branch never fills a report and a note is never added twice.
+ */
+const MAX_GIT_BRANCH_CHARS = 300;
+
+const cappedBranch = (branch: string | null): string | null => (branch === null ? null : capText(branch, MAX_GIT_BRANCH_CHARS));
 
 /**
  * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, a check that
@@ -118,6 +128,24 @@ function capA11yNodes(findings: Finding[]): Finding[] {
     });
 }
 
+/** The most paths `run.safety` lists; `more` counts the rest. */
+const MAX_SAFETY_PATHS = 50;
+/** The most paths a skipped-path warning names; the rest is "and N more". */
+const MAX_WARNED_PATHS = 10;
+
+/** Distinct and sorted as the passes list them (code point order); the paths were masked when they were recorded. */
+function sortedDistinct(paths: readonly string[] | undefined): string[] {
+  return [...new Set(paths ?? [])].sort();
+}
+
+/** `<prefix> N path(s) <what>: <first 10, comma separated>` plus ` and M more` past 10; null for an empty list. */
+function pathsWarning(prefix: string, what: string, paths: readonly string[]): string | null {
+  if (paths.length === 0) return null;
+  const shown = paths.slice(0, MAX_WARNED_PATHS).join(', ');
+  const rest = paths.length - MAX_WARNED_PATHS;
+  return `${prefix} ${paths.length} path(s) ${what}: ${shown}${rest > 0 ? ` and ${rest} more` : ''}`;
+}
+
 export function buildReport(
   outcome: RunOutcome,
   meta: ReportMeta,
@@ -173,6 +201,10 @@ export function buildReport(
     const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
     if (suppression) finding.suppression = suppression;
     if (first.details !== undefined) finding.details = first.details;
+    // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
+    // differing only in a credential count once, and the sort and the cut at 20 see what the report will show
+    const urls = [...new Set(group.map((r) => redactText(r.url)))].sort(cmp);
+    if (urls.length >= 2) finding.urls = urls.slice(0, MAX_FINDING_URLS);
     built.push(finding);
   }
 
@@ -202,6 +234,15 @@ export function buildReport(
     skipped: outcome.judgments.filter((j) => j.verdict === 'skipped-budget').length,
   };
 
+  const skippedPaths = sortedDistinct(outcome.skippedPaths);
+  const excludedPaths = sortedDistinct(outcome.excludedPaths);
+  // after every warning the run and the impact map already have, so a stall or incomplete warning keeps its place when a
+  // reader cuts the list
+  const skipWarnings = [
+    pathsWarning('signed-in safety:', 'were not requested', skippedPaths),
+    pathsWarning('excluded:', 'matched an exclude glob and were not visited', excludedPaths),
+  ].filter((w): w is string => w !== null);
+
   const report: Report = {
     schemaVersion: 1,
     tool: { name: 'smokejumper', version: meta.toolVersion },
@@ -216,6 +257,15 @@ export function buildReport(
       devServer: meta.devServer,
       judge: meta.judge,
       ...(meta.changed ? { changed: meta.changed } : {}),
+      ...(skippedPaths.length > 0
+        ? { safety: { skippedPaths: skippedPaths.slice(0, MAX_SAFETY_PATHS), more: Math.max(0, skippedPaths.length - MAX_SAFETY_PATHS) } }
+        : {}),
+      ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
+      ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
+      ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
+      ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...meta.git, branch: cappedBranch(meta.git.branch) } } : {}),
+      ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
+      ...(meta.app !== undefined ? { app: meta.app } : {}),
     },
     summary: {
       exitCode: 0,
@@ -239,10 +289,11 @@ export function buildReport(
     ...(meta.impact ? { impact: meta.impact } : {}),
     newRoutes: meta.newRoutes ?? meta.impact?.newRoutes ?? [],
     ...(meta.drafts && meta.drafts.length > 0 ? { drafts: meta.drafts } : {}),
-    // the run's warnings, then the impact map's (so a PR comment shows why every spec ran), then the crash line last
+    // the run's warnings, then the impact map's (so a PR comment shows why every spec ran), then what the run skipped, then the crash line last
     warnings: [
       ...outcome.warnings,
       ...(meta.impact?.warnings ?? []),
+      ...skipWarnings,
       ...(meta.crash === undefined ? [] : [`run stopped early: ${meta.crash}`]),
     ],
   };

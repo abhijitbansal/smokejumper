@@ -8,7 +8,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 - Only `.md`, `.yaml` and `.yml` files directly in that folder are read, in file-name order; the entries of a YAML file keep their order in the file. Subfolders are not read.
 - The id of a `.md` spec is the file name without `.md`: `checkout.md` has the id `checkout`. The id of a YAML entry is its key (see [Compact file](#compact-file)). `--spec` matches ids or files (the path of a YAML file selects every entry in it), the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
 - An id defined twice, in any files of either kind, stops every command that reads specs with exit 2: `spec id "about" is defined twice: smokejumper/specs/about.md and smokejumper/specs/specs.yaml:4; rename one of them`. A location is the file, plus `:<line>` of the id key for a YAML entry.
-- Any file name works for a `.md` spec. The convention, which a generated draft with flows follows, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped. A generated draft without flows is an entry of `specs.yaml` instead: see [Where drafts are written](#where-drafts-are-written).
+- Any file name works for a `.md` spec. The convention, which a generated `.md` draft follows, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped. A generated draft without flows is an entry of `specs.yaml` instead: see [Where drafts are written](#where-drafts-are-written).
 - A spec starts with a `---` line, then the YAML frontmatter, then a closing `---` line, then an optional Markdown body. A byte order mark and CRLF line endings are accepted.
 
 ## Frontmatter keys
@@ -18,6 +18,9 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `route` | string | required | Starts with `/`. Dynamic segments use Next.js syntax: `[id]`, `[...slug]`, `[[...slug]]`. |
 | `url` | string | the `route` | Starts with `/`: the path and query to load. Required when `route` has a dynamic segment. |
 | `purpose` | string | required | Not empty. What the page is for. |
+| `summary` | string | none | 1 to 1000 characters. What the page shows and does (see [`summary`](#summary)). |
+| `criticality` | `high`, `normal` or `low` | none; a reader takes it as `normal` | How much a break on this route matters (see [`criticality`](#criticality)). |
+| `tags` | list of strings | none | At most 10, each lowercase letters, digits and `-` (1 to 32 characters, starting with a letter or digit), none twice (see [`tags`](#tags)). |
 | `auth` | string | none | A key of the config's `auth`. |
 | `viewports` | list of integers | the config's `viewports` (`[375, 768, 1440]`) | At least one; each from 200 to 4000. |
 | `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
@@ -26,6 +29,9 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `checks` | mapping | `{}` | Per-route suppressions (below). |
 | `budgets` | mapping | none | Per-route performance limits: `lcpMs`, `cls`, `transferKb`, `requests` (see [`budgets`](#budgets)). |
 | `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
+| `reviewed` | mapping | none | `{ at, model, harness }`: the day an AI refresh last changed the spec (see [`reviewed`](#reviewed)). Written by the CLI, not by hand. |
+
+Keys are written in the order of this table. A spec without `summary`, `criticality`, `tags` and `reviewed` reads and is written exactly as before; none of the four has a default, so none is filled in.
 
 ### `route`
 
@@ -34,6 +40,24 @@ The route names the page everywhere: on its findings and page results in the rep
 ### `url`
 
 The page that is loaded, as a path plus an optional query, for example `/checkout?cart=fixture-3-items` for fixture data. It is relative to the path of `baseURL`: with `baseURL: https://example.com/shop`, `url: /checkout` loads `https://example.com/shop/checkout` (and with a root `baseURL` it loads `/checkout`). It must start with a single `/`: `//host`, backslashes and control characters are rejected, so a url can never leave the base origin. Findings still carry the `route`.
+
+### `summary`
+
+A few sentences on what the page shows and does, for a person who has not seen it: longer than `purpose` and meant to be read in the report. It is free text, 1 to 1000 characters (an empty one is an error). A person or an AI refresh writes it. No check reads it; it goes to the report's per-route facts, with a token or key in it redacted.
+
+### `criticality`
+
+How much a break on this route matters to the business: `high`, `normal` or `low`. It has no default: a spec without it is read as `normal` by whoever reads it, and the parser does not write `normal` into the spec (so a spec that never named a level stays byte-for-byte what it was). Any other word is an error: `criticality: must be one of high, normal, low`. A person or an AI refresh writes it; no check reads it.
+
+### `tags`
+
+Free labels to group routes in the report, for example `[checkout, payments]`. At most 10; each tag is lowercase letters, digits and `-`, 1 to 32 characters, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]{0,31}$/`); no tag twice. The error names the tag and the rule: `tags.0: a tag is lowercase letters, digits and "-", ...`, `tags.1: tag "a" is listed twice`, `tags: at most 10 tags`. A person or an AI refresh writes them; no check reads them. `--tag` selects specs by them (D334): `smokejumper run --tag checkout` runs the specs that carry `checkout`, `smokejumper review --tag checkout` packs only their routes, and `smokejumper plan --refresh --tag checkout` refreshes only them. Several `--tag` are a union, a tag that no spec carries is an error that lists the tags in use, and `--spec` with `--tag` is an intersection ([cli.md](cli.md#run)).
+
+### `reviewed`
+
+A stamp the CLI writes when an AI refresh changes a spec: `reviewed: { at: 2026-12-19, model: claude-haiku-5-5, harness: claude-code }`. The keys are `at` (required), `model` (at most 200 characters) and `harness` (at most 100 characters); any other key is an error, so is a model or harness over its limit. A model never writes it: the CLI does, from the answer it accepted.
+
+`at` is a calendar date, `YYYY-MM-DD` in UTC, and it is the day of the pages an AI refresh read when it last **changed** this spec. A review that looked at the spec and changed nothing leaves the date as it is, so an old date means "no refresh changed this spec since", never "nobody checked it". The report says the same. A date that does not exist (`2026-02-30`) is an error: `reviewed.at: not a date: write the day as YYYY-MM-DD`. Write it unquoted or quoted: it is read as text either way.
 
 ### `auth`
 
@@ -90,10 +114,10 @@ Each error names the file (relative to the config's directory) and the line of t
 
 ```text
 error: 1 spec file(s) are invalid:
-  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status
+  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed
 ```
 
-- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`), and the message lists the accepted keys at that level.
+- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`, `reviewed`), and the message lists the accepted keys at that level.
 - A missing required key: `missing required key "purpose"`. In an entry of a YAML file the message names the spec and points at the line of its id (`smokejumper/specs/specs.yaml:4: missing required key "purpose" in spec "b"`).
 - A wrong type or value names the key path: `viewports.0: Too small: expected number to be >=200`, `status: Invalid option: expected one of "draft"|"approved"`.
 - A dynamic route without `url`: `route "/products/[id]" is dynamic: add a "url" key with a concrete path to visit`.
@@ -127,17 +151,16 @@ products-id:
 
 - **Ids.** The id is the key as written, so `404:` and `01:` stay `404` and `01`. A YAML id matches `/^[a-z0-9][a-z0-9-]*$/` (it is also a file name in the action cache): `spec id "About_Us" must match /^[a-z0-9][a-z0-9-]*$/`. The rule applies to YAML ids only; a `.md` id is still any file name. A bad id is an error for that entry, and the other entries load.
 - **`notes`** is a string and is the spec's body, as the Markdown after `---` is for a `.md` spec. `notes` in `.md` frontmatter is still an unknown key.
-- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
+- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
 - **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
 - **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
 
 ## Where drafts are written
 
-`smokejumper plan` and `smokejumper plan --ingest` write each draft with `status: draft`, in one of two forms:
+`smokejumper plan` and `smokejumper plan --ingest` write each draft with `status: draft`, in one of two forms. No draft has a flow, on either path: the flows a model drafted are a proposal (below).
 
-- A draft without flows is an entry of `<specsDir>/specs.yaml`, added at the end of the file. The note that says who drafted it is the entry's `notes`.
-- A draft with flows is its own file, `<specsDir>/<id>.md`, because a flow is long and reads better as a file.
-- `--format md` writes every draft as a `.md` file, `--format yaml` every draft as an entry of `specs.yaml` (a flow is then written into the entry).
+- By default a draft is an entry of `<specsDir>/specs.yaml`, added at the end of the file. The note that says who drafted it is the entry's `notes`.
+- `--format md` writes every draft as its own file, `<specsDir>/<id>.md`; `--format yaml` is the default.
 
 The id is the route as a slug: `/` is `index`, `/products/[id]` is `products-id`, route groups such as `(shop)` are dropped, and a credential in a route (`;jsessionid=...`) is redacted before it becomes an id. A `.md` draft and a YAML draft share one id space with every spec already in the folder (the stem of each `.md` file and the keys of each YAML file): a taken id gets `-2`, then `-3`. Nothing already there is ever changed, and a second `plan` of the same page adds a second entry only under a new id.
 
@@ -145,11 +168,98 @@ Adding to a hand-written `specs.yaml` keeps every comment, the order of the entr
 
 The write is a temp file, a check, then a rename: `plan` reads `specs.yaml`, writes the new text to a hidden temp file in the same folder (`.specs.yaml.<pid>.<uuid>.tmp`, which the loader never reads), reads `specs.yaml` again and renames the temp file over it only if it is unchanged since the first read. When it changed (an editor or another run wrote to it in between), nothing is written and the command exits 2 with `<file> changed while ... nothing was written. Run the command again.` (the file is named, and the message says it changed while it was being written) The few milliseconds between the check and the rename are not covered, and a lock file is not used because a crash would leave it behind. If `specs.yaml` is not a mapping of spec id to spec, the command exits 2 with `a specs file must be a mapping of spec id to spec` and writes no draft at all, not even a `.md` one: the YAML write is done first.
 
-`run --changed` is different: its drafts of new routes stay in `<run dir>/drafts/` and are never written to the specs folder (D131).
+Every draft is written with the legend and the `# from:` marks (see [Comments in a spec file](#comments-in-a-spec-file)). `route`, `url`, `sources` and `status` are marked `# from: plan`. When a model wrote the draft, `purpose`, `invariants`, `summary`, `criticality` and `tags` it gave are marked `# from: ai (<harness or model>, <day>)`; the `purpose` of a draft written without a model is marked `# from: plan skeleton`. A `specs.yaml` of 0.2 gets the legend at the first append and its old entries get no mark, so their fields stay yours; `smokejumper init` writes a `specs.yaml` that holds only the legend, and the first draft is added under it. A mark and the legend are comments, so a draft parses to the same spec with or without them.
+
+**The flows of a first draft are a proposal, on every path (D368, D372).** A draft spec runs like any other (below), and a flow is a step that a later run performs; page text could steer a model to a harmful one, the tool's own planner model included. So `plan --ingest`, `plan` with a model key and `run --changed` write the draft without its flows, and put them into `spec-proposals.json` of the run folder (for `plan --ingest`, `<run>/plan/` holds the answer and `<run>` the proposals; for `plan` it is the run folder of its model log; for `run --changed` the run itself, where `spec accept` applies a proposal once the draft of `<run>/drafts/` is copied into the specs folder under its name), one proposal per draft, `why: flows`. Nothing runs them until you say yes: `smokejumper spec proposals` shows each one, and `smokejumper spec accept` writes a flow into the draft after your yes. A second answer for the same pack adds to the file; one by another drafter is refused while the first answer's proposals are in it. The draft gets `purpose`, `invariants`, `summary`, `criticality` and `tags`, and the marks of those.
+
+A draft of `plan --pack` may also carry `summary` (what the page shows and does, up to 1000 characters), `criticality` (`high`, `normal` or `low`) and `tags` (up to 10 labels), each only when the agent could say it. They are written into the draft under the same limits as the same keys of an update. A draft that has at least one of the three is stamped `reviewed` with the UTC day of the pack and the drafter, as a refresh does. A draft of `plan` with a model key has `purpose` and `invariants` only (its flows are a proposal): it gets the other three from the first review that refreshes it.
+
+`run --changed` is different: its drafts of new routes stay in `<run dir>/drafts/` and are never written to the specs folder (D131). They have the legend and the marks too, because a user copies one into the specs folder, and no flow: the flows the model drafted are a proposal in `spec-proposals.json` of the run (above).
 
 ## Draft and approved
 
 A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a `run` that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
+
+## Comments in a spec file
+
+Every spec file the tool writes or refreshes carries a legend, a block of comment lines at the top that says what each key is for, and a short `# from:` mark on each field a tool filled. Both are comments: no check reads them, and they change no value of the spec. The legend is the first lines of a compact file (then one empty line) and the first lines inside the front matter of a `.md` spec, the same text in both kinds of file. Its first line starts `# --- smokejumper legend:` and says the block is rewritten and your other comments are kept; its last line starts `# --- end of the` and closes it. Between the two lines it reads:
+
+```yaml
+# `# from: ai` and `# from: plan` mark a value a tool wrote: a refresh may change it in a draft.
+# `# from: you`, or no mark, marks a value of yours: a refresh proposes a change and never makes it.
+# route: the page's path. Filled by plan. A refresh never changes it.
+# url: the path and query to load. Filled by plan. A refresh never changes it.
+# purpose: what the page is for. Filled by plan or the AI review. A refresh may change it.
+# summary: what the page shows and does. Filled by plan or the AI review. A refresh may change it.
+# criticality: high, normal or low. Filled by plan or the AI review. A refresh may change it.
+# tags: labels that group routes. Filled by plan or the AI review. A refresh may change them.
+# auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.
+# viewports: widths to test, when not the config default. Yours; no refresh changes it.
+# sources: code globs for the impact map. Filled by plan. A refresh never changes it.
+# flows: steps run on the page. Filled by plan or the AI review. A refresh may change them.
+# invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.
+# checks: suppressions of findings for this page. Yours; no refresh changes it.
+# budgets: performance limits for this page. Yours; no refresh changes it.
+# status: draft or approved; only approved specs gate. Filled by plan. A refresh never changes it.
+# reviewed: written by the CLI when an AI refresh changed the spec. Do not edit.
+# notes: yours (a compact entry), or the text under the front matter. No refresh changes it.
+```
+
+**The block from the first marker line to the last is rewritten** each time the tool writes the file, so a line you change there is lost at the next write; put your own words anywhere else. The legend is found by the two marker lines, as text: the first line of the file that is not empty must be the begin line (in a `.md` spec, the first such line inside the front matter), and the end line is the first later one, with only `#` lines between. A begin line with no end line is not a legend, so the current one is added above it and no line is removed. Your comments above the first key stay where they are, under the legend.
+
+### The marks
+
+A mark is the comment on the field's value, because that is where the YAML library keeps a comment:
+
+```yaml
+home:
+  route: / # from: plan
+  purpose: Home page with the grid # the landing page # from: ai (claude-code, 2026-12-19)
+  tags: [ shop ] # from: plan skeleton
+  invariants:
+    # from: you
+    - The grid shows products
+```
+
+| Mark | Meaning |
+| --- | --- |
+| `# from: ai (claude-code, 2026-12-19)` | the AI review wrote the value; the text in brackets (the harness or model and the day) is for a reader and is cut to one line of 80 characters, with `#`, `(`, `)` and control characters turned into spaces |
+| `# from: plan` | `plan` wrote the value from the code or the pages |
+| `# from: plan skeleton` | `plan` wrote the value from its skeleton, with no AI |
+| `# from: you` | the value is yours; a detail may say how it became yours (`# from: you (accepted an AI proposal, 2026-12-19)`) |
+
+A one-line value (text, number, `[ a, b ]`, `{}`) keeps the mark on its own line. A block list or block map keeps it as the first line under the key, also when a person typed it on the key's line. Your words and the mark share one comment: the mark is the last ` # from: ...` part of its last line, and every word before it is yours and is never changed. In a block value the mark is a whole line of its own. A `# from:` text with another word after `from:` (`# from: the old wiki`) is your comment, not a mark, and so is a mark-looking text in the comment above a key or inside a quoted value. Two marks on one value that name different sources read as `you`.
+
+Only these keys carry a mark: `route`, `url`, `purpose`, `summary`, `criticality`, `tags`, `sources`, `flows`, `invariants`, `status`. `reviewed` is the stamp itself, and `auth`, `viewports`, `checks` and `budgets` are never filled by a tool, so none of them has one.
+
+### Who owns a field
+
+- A field marked `# from: ai`, `# from: plan` or `# from: plan skeleton` is the tool's: a refresh may change it in a draft.
+- A field marked `# from: you`, or with no mark, is yours: a refresh proposes a change and never makes it. A spec written before 0.3 has no marks, so every field it already has is yours; a refresh writes in place only the keys it does not have yet.
+- A key the spec does not have is nobody's.
+- To keep a field as it is, write `# from: you` on it, or delete the mark. To hand it back to the review, write `# from: ai`.
+
+## Refreshing specs
+
+A spec describes a page, and the page changes. The AI review (D332, [review.md](review.md#spec-updates)) can bring a spec back in line with what an agent saw on the page. The loop:
+
+1. `smokejumper review` writes a pack that offers the specs of the routes it covers. With `--tag <tag>` it covers only the routes of the specs that carry a tag, and offers only those specs.
+2. The agent's answer carries a `specUpdates` list, and `smokejumper review --ingest` applies what may be applied without you and writes the rest to `spec-proposals.json` in the run folder.
+3. `smokejumper spec proposals` shows each proposal as now and proposed, and `smokejumper spec accept` applies the ones you say yes to ([review.md](review.md#reading-and-accepting-a-proposal)). A proposal you do not accept is never applied.
+
+**With your coding agent (D335).** The bundled skill runs this loop for you. Before the first run of a QA pass it tells you, in the same message as its question when it asks one and as a notice when it asks none (a public site with a person present): "The review may also refresh draft specs in place. Approved specs change only with your yes, one proposal at a time." With a question, it adds "Say 'no spec changes' and I leave the spec files alone"; answer that and it builds the pack with `smokejumper review --no-spec-refresh`, so the pack offers no spec and the CLI itself refuses an answer that carries `specUpdates`. A notice has no turn to answer in, so it offers no opt-out: it lists the changed files after the review, and `git checkout` undoes them (D356). A spec read signed in is never refreshed in place: every update of it is a proposal (D356, D357). That is a spec with `auth`, and every spec of a run that sent `http.headers`, `http.credentials` or `SMOKEJUMPER_HEADERS` (the run records it as `run.httpAccess` in `report.json`), has a `run.safety` or `run.crawlAuth` entry, or is packed or ingested by a command whose config or `SMOKEJUMPER_HEADERS` sends access, and every spec of a run in which a spec with `auth` read a page or is offered (D358: the model that writes the update of a draft holds the signed-in page too). The plan and the writer each hold the rule. One case is not seen: a run folder from before `run.httpAccess` existed, whose header only the run's own environment held, reviewed in a shell with no such variable; set the same `SMOKEJUMPER_HEADERS` for `smokejumper review` and its `--ingest` then. The pack also offers a spec only for the page it was read at (its `url`, else its `route`); with `--variants` it shows two pages of a route and offers both specs, and a spec with `auth` among them makes the whole pack a proposal, so a draft that shares a route with a spec with `auth` is never rewritten in place from that spec's page. Otherwise the review's yes covers refreshing the tool-written fields of drafts, and nothing else. After the review it tells you which spec files changed, each one an uncommitted change, and shows every proposal as `smokejumper spec proposals` prints it, with its reason. It runs `smokejumper spec accept` only for a proposal you said yes to, one at a time; no answer is a no. With no person to ask there is no review and so no refresh.
+
+**On demand: `plan --refresh`.** The review refreshes the specs of the routes it looked at. `smokejumper plan --refresh [route...]` (D333, [cli.md](cli.md#plan)) does the same for specs that no review covered: it makes its own browser run, packs the page of each spec (every spec, or the ones that cover the routes you name; `--tag <tag>` keeps only the specs that carry a tag) and writes no spec. The agent answers with `specUpdates` and `smokejumper plan --ingest` applies them by the rules below and writes the proposals to `spec-proposals.json` in the run folder of the pack, where `smokejumper spec proposals` reads them. The skill asks its own question before it runs `plan --refresh` (one browser run; the page text and screenshots go to your agent's model; draft fields are rewritten in place), because the review's yes does not cover a browser visit of its own, as D316 says of drafting. The pages are read with the config's `http.headers`, `http.credentials` and `SMOKEJUMPER_HEADERS`, as a run reads them (they are not anonymous); when there is any, the question names the sign-in ("a header" or "basic auth"), says the page may show data of the account, and every update is a proposal, a draft included (D356). `pack.json` records it as `"access": true`, and `plan --ingest` also reads the config and `SMOKEJUMPER_HEADERS` as they are then, so run it with the same variable; a refresh pack has no run report, so a `pack.json` with its key removed, ingested with neither the config nor the variable, is not seen (D357). The `reviewed` day of an update is the day the pack was written. A spec that needs a sign-in (`auth`), whose page did not load or that is past `crawl.maxPages` is listed in the pack as not refreshable and left alone; the ingest never writes a new spec.
+
+**What a refresh may change.** Only `purpose`, `summary`, `flows`, `invariants`, `criticality`, `tags` and the `reviewed` stamp. Every other key (`route`, `url`, `sources`, `auth`, `viewports`, `checks`, `budgets`, `status`, the notes and the body) is never changed, by a refresh or by an accept: an approved spec stays approved and a draft stays a draft.
+
+**What changes in place, and what is a proposal.** A field changes in place only in a draft and only when a tool wrote it (a `# from: ai`, `# from: plan` or `# from: plan skeleton` mark, or a key the spec does not have yet). Everything else is a proposal that waits for your yes: any change to an approved spec, any change to a field that is yours (a `# from: you` mark, or a value with no mark), and any change to `flows`, in a draft too, because a flow is a step that a later run performs. Two more are proposals, never written in place (D355, D356, D357): any update of a spec that was read signed in (see above), because its text may quote the account, and an update that keeps a masked value (`sk_l…REDACTED`) beside a change, because the writer redacts every value and the mask would replace the real secret. One update is applied whole or proposed whole.
+
+**Your comments are kept.** Every comment in the file stays, in a `specs.yaml` with other entries and in the front matter of a `.md` spec alike. A comment inside a list that is replaced stays on its item when the item stays in the new list, and moves to the lines directly above the key when the item goes; a refresh that would lose a comment is refused and writes nothing.
+
+**The file may be written in the YAML library's form.** After a refresh or an accept the block it wrote is in the library's style, with no value changed: 2-space indentation, long lines not folded, and `[a, b]` written `[ a, b ]`. This holds for `specs.yaml` and for the front matter of a `.md` spec; the text under the front matter is not touched.
+
+**A refreshed spec is a changed file.** It shows in `git status` and in the pull request, and the next `run --changed` selects it: a `.md` spec file in the diff selects its spec, and a `specs.yaml` selects the ids whose entries changed ([impact.md](impact.md)). Review the change as you review any edit, and commit it.
 
 ## Suppressions
 
@@ -273,7 +383,7 @@ checks:
 
 ### `perf.ignore`: audit ids
 
-The grammar is `<rule>` or `<rule> <path glob>`, split at the first run of whitespace (D259). A rule alone suppresses that rule for the route; with a glob it suppresses only the findings whose subject path matches (a script, an image or an API request, matched against its URL path, with and without its leading slash, dot files included). `<rule>` is one of the nine audits `oversized-image`, `uncompressed-text`, `no-cache-static`, `large-js`, `heavy-page`, `slow-api`, `render-blocking`, `lazy-offscreen`, `unused-js`, or one of the four budget rules `budget-lcp`, `budget-cls`, `budget-transfer`, `budget-requests`. The rule id of a perf finding is in its `details.ruleId`. Blanket entries (`*` as the rule, or `*`, `**`, `/*`, `/**` as the glob) are rejected (D28), and an unknown rule is an error that lists the accepted ones: `"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, ...`.
+The grammar is `<rule>` or `<rule> <path glob>`, split at the first run of whitespace (D259). A rule alone suppresses that rule for the route; with a glob it suppresses only the findings whose subject path matches (a script, an image or an API request, matched against its URL path, with and without its leading slash, dot files included). `<rule>` is one of the nine audits `oversized-image`, `uncompressed-text`, `no-cache-static`, `large-js`, `heavy-page`, `slow-api`, `render-blocking`, `lazy-offscreen`, `unused-js`, one of the two time rules `slow-load` and `slow-request` ([checks.md](checks.md#slow-loads-and-slow-requests)), or one of the four budget rules `budget-lcp`, `budget-cls`, `budget-transfer`, `budget-requests`. The rule id of a perf finding is in its `details.ruleId`. Blanket entries (`*` as the rule, or `*`, `**`, `/*`, `/**` as the glob) are rejected (D28), and an unknown rule is an error that lists the accepted ones: `"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, ...`.
 
 ```yaml
 checks:

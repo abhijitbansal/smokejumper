@@ -22,6 +22,141 @@ describe('summary: text from the report is one plain line', () => {
   });
 });
 
+describe('summary: the whole text of a run with no git data', () => {
+  it('is the text this tool printed before the git line was added', () => {
+    // copied from the output of this function before the git line was added (a pin, not a red-first test)
+    expect(summary(richReport(), '/r/report.html', {})).toBe(
+      [
+        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey; 7 findings (5 fail the run, 1 suppressed, 1 baseline)',
+        '  [critical] a11y /shop/route-2@375,768,1440: Images must have alternative text (image-alt) at main > section.catalogue > ul.product-grid > li.product-card:nth-child(3) > div.product-card__body > a.product-card__link > span.product-card__title--truncated-without-spaces',
+        '  [high] overflow /shop/route-1@375,768,1440: Text is clipped horizontally',
+        '  [high] failed-requests /shop/route-3@375,768,1440: Request failed with 500',
+        `  [medium] console /shop/route-4@375,768,1440: Uncaught TypeError: Cannot read properties of undefined (reading '${'x'.repeat(90)}')`,
+        '  [medium] broken-links /shop/route-5@375,768,1440: Broken link',
+        '  1 warning(s) (see the report, or use --verbose)',
+        'report: /r/report.html',
+        '',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('summary: a dirty working tree (D346)', () => {
+  const sha = 'a'.repeat(40);
+  const withGit = (git: NonNullable<Report['run']['git']>): Report => {
+    const base = richReport();
+    return { ...base, run: { ...base.run, git } };
+  };
+  const dirty3 = { commit: sha, branch: 'main', dirty: true, changedFiles: 3 };
+  const clean = summary(richReport(), '/r/report.html', {});
+
+  it('adds exactly one line, just before the report line, with the short commit and the branch', () => {
+    const out = lines(summary(withGit(dirty3), '/r/report.html', {}));
+    const without = lines(clean);
+    const reportLine = out.indexOf('report: /r/report.html');
+    expect(out).toHaveLength(without.length + 1);
+    expect(out[reportLine - 1]).toBe('  dirty: 3 files are not committed (commit aaaaaaa on main)');
+    expect(out.filter((_, i) => i !== reportLine - 1)).toEqual(without);
+  });
+
+  it('says a detached HEAD, and "1 file" for one', () => {
+    const out = lines(summary(withGit({ ...dirty3, branch: null, changedFiles: 1 }), '/r/report.html', {}));
+    expect(out[out.indexOf('report: /r/report.html') - 1]).toBe('  dirty: 1 file is not committed (commit aaaaaaa, detached)');
+  });
+
+  it('prints the branch as one plain line', () => {
+    const out = summary(withGit({ ...dirty3, branch: 'x\n::error::pwned\u009b31m' }), '/r/report.html', {});
+    expect(out).toContain('  dirty: 3 files are not committed (commit aaaaaaa on x ::error::pwned 31m)\n');
+    for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
+  });
+
+  it('prints no dirty line with --quiet (control: the same report prints it without)', () => {
+    expect(summary(withGit(dirty3), '/r/report.html', {})).toContain('dirty:');
+    expect(summary(withGit(dirty3), '/r/report.html', { quiet: true })).not.toContain('dirty:');
+  });
+
+  it.each([
+    ['a clean tree', { commit: sha, branch: 'main', dirty: false, changedFiles: 0 }],
+    ['a dirty state that was not read', { commit: sha, branch: 'main', dirty: null, changedFiles: null }],
+  ])('adds no line for %s', (_name, git) => {
+    expect(summary(withGit(git), '/r/report.html', {})).toBe(clean);
+  });
+});
+
+describe('summary: the shareable copy (D339)', () => {
+  const sha = 'a'.repeat(40);
+  const dirtyReport = (): Report => {
+    const base = richReport();
+    return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
+  };
+  const copy = '/r/smokejumper-20261219-221500-a1b2.html';
+
+  it('on a dirty tree the last three lines are dirty:, shareable copy: and report:, in that order', () => {
+    const out = lines(summary(dirtyReport(), '/r/report.html', {}, copy));
+    expect(out.slice(-4)).toEqual([
+      '  dirty: 3 files are not committed (commit aaaaaaa on main)',
+      `shareable copy: ${copy}`,
+      'report: /r/report.html',
+      '',
+    ]);
+  });
+
+  it('on a clean run the shareable copy line is the line before report:, and nothing else changes', () => {
+    const without = lines(summary(richReport(), '/r/report.html', {}));
+    const out = lines(summary(richReport(), '/r/report.html', {}, copy));
+    expect(out).toHaveLength(without.length + 1);
+    expect(out.slice(-3)).toEqual([`shareable copy: ${copy}`, 'report: /r/report.html', '']);
+    expect(out.filter((l) => !l.startsWith('shareable copy: '))).toEqual(without);
+  });
+
+  it('with --quiet the summary names the report and no shareable copy', () => {
+    const out = summary(richReport(), '/r/report.html', { quiet: true }, copy);
+    expect(out).not.toContain('shareable copy:');
+    expect(out.endsWith('report: /r/report.html\n')).toBe(true);
+    // control: the same call without --quiet names it
+    expect(summary(richReport(), '/r/report.html', {}, copy)).toContain(`shareable copy: ${copy}`);
+  });
+
+  it('with no fourth argument the summary ends on the report line and names no copy (control; the whole text is pinned above)', () => {
+    const out = lines(summary(richReport(), '/r/report.html', {}));
+    expect(out.slice(-2)).toEqual(['report: /r/report.html', '']);
+    expect(out.filter((l) => l.startsWith('shareable copy:'))).toEqual([]);
+  });
+
+  it('prints the path of the copy as one plain line', () => {
+    const out = summary(richReport(), '/r/report.html', {}, '/r/a\n::error::x.html');
+    for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
+    expect(out).toContain('shareable copy: /r/a ::error::x.html\n');
+  });
+});
+
+describe('summary: the first line counts the run in one phrase (D310)', () => {
+  /** 35 routes at 3 widths and 2 flow passes, with 29 findings of which 9 gate. */
+  function wide(): Report {
+    const base = richReport();
+    const template = base.findings[0]!;
+    const pages: Page[] = [];
+    for (let r = 1; r <= 35; r++) {
+      for (const viewport of [375, 768, 1440]) pages.push({ route: `/r${r}`, url: `http://localhost:3100/r${r}`, viewport, kind: 'page', status: 200, durationMs: 5, metrics: {} });
+    }
+    pages.push({ route: '/r1', url: 'http://localhost:3100/r1', viewport: 1440, kind: 'flows', status: 200, durationMs: 5, metrics: {} });
+    pages.push({ route: '/r2', url: 'http://localhost:3100/r2', viewport: 1440, kind: 'flows', status: 200, durationMs: 5, metrics: {} });
+    const findings = Array.from({ length: 29 }, (_, i) => ({ ...template, id: `f${i}`, gating: i < 9, status: 'new' as const, route: '/r1' }));
+    return { ...base, pages, findings, summary: { ...base.summary, exitCode: 1, pages: pages.length, findings: 29, gating: 9, new: 29, baseline: 0, suppressed: 0 } };
+  }
+
+  it('says routes, screen sizes, checks and user journeys, and "fail the run" for the findings that gate', () => {
+    const first = lines(summary(wide(), '/r/report.html', {}))[0];
+    expect(first).toBe('smokejumper FAIL (exit 1): 35 routes at 3 screen sizes = 105 checks, plus 2 user journeys; 29 findings (9 fail the run, 0 suppressed, 0 baseline)');
+  });
+
+  it('does not count a pass skipped for time as a check', () => {
+    const report = wide();
+    const pages = report.pages.map((p, i) => (i === 0 ? { ...p, skipped: 'time' as const } : p));
+    expect(lines(summary({ ...report, pages }, '/r/report.html', {}))[0]).toContain(': 35 routes at 3 screen sizes, 104 checks, plus 2 user journeys; ');
+  });
+});
+
 describe('summary: why a run is INCOMPLETE (exit 3)', () => {
   /** A report that exits 3: nothing gates, and `over` says what was left unfinished. */
   function incomplete(over: { skipped?: boolean; incomplete?: string[]; budgetExhausted?: boolean; needModel?: number }): Report {

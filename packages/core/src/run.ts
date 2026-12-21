@@ -12,6 +12,7 @@ import {
   type HttpOptions,
   type Spec,
 } from '@smokejumper/spec';
+import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
 import { apiContextOptions, httpContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
@@ -19,9 +20,10 @@ import { runFlowPass } from './flow-pass';
 import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
+import { pageLimitSentence } from './page-limit';
 import { redactText } from './redact';
 import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from './pass-warnings';
-import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatus, LinkStatusCache, PageResult, RunDeps, RunEvent, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
 const MAX_ORIGIN_MOVES = 3;
@@ -35,6 +37,8 @@ interface Job {
   /** the widest viewport of this page: only the JavaScript coverage of `unused-js` runs only there; the other audits and the budgets run at every viewport */
   widest: boolean;
   key: string;
+  /** Set on exactly one job of a run, the first one scheduled: its page pass reads the app's version (D347). */
+  readAppVersion?: boolean;
 }
 
 function normalizeUrl(raw: string, base?: string): string {
@@ -82,7 +86,18 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const flowResults: FlowResult[] = [];
   const judgments: Judgment[] = [];
   const judgeInputs: JudgeInput[] = [];
+  // Pathnames (masked) that crawl admission did not request: a destructive link, or a probe that stopped at a destructive
+  // hop. The pages' own `skippedPaths` join them in the outcome (D304).
+  const skippedByAdmission = new Set<string>();
+  // Pathnames (masked) a crawl did not visit because an exclude glob matched: a link the page pass dropped (`runJob`) or
+  // one admission refused. A path the safety list skipped is left out of the outcome's list.
+  const excludedByAdmission = new Set<string>();
+  // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
+  // A set, so a URL linked from many pages and rounds counts once (D309).
+  const refusedByLimit = new Set<string>();
   let budgetExhausted = false;
+  /** What the one page pass that was asked to read the app's version found (D347). */
+  let appVersion: RunOutcome['appVersion'];
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
   // keeps the plain key and every other one gets a short hash of its URL, in job-creation order.
@@ -94,8 +109,18 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return `${unique}@${width}`;
   };
 
-  const authFor = (name: string | undefined) => {
-    const key = name ?? 'none';
+  // The never-visit list of a crawl: the built-in and configured exclude globs (D304 (5)).
+  const isExcludedPath = (pathname: string): boolean =>
+    matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...(plan.crawl?.excludes ?? [])], pathname);
+  // A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
+  const skipHop = (url: URL): boolean => isDestructivePath(url.pathname) || (plan.mode === 'crawl' && isExcludedPath(url.pathname));
+
+  /**
+   * The probe cache of an auth state (`name`) or of none. `skipDestructive` makes a cache that has no sign-in of its own
+   * keep from a logout or delete path as well: a link found on a signed-in page is probed so, whoever it belongs to.
+   */
+  const authFor = (name: string | undefined, skipDestructiveHops = false) => {
+    const key = `${name ?? 'none'}${name === undefined && skipDestructiveHops ? '#guarded' : ''}`;
     let p = caches.get(key);
     if (!p) {
       p = (async () => {
@@ -107,8 +132,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // Probes of the app under test carry the http options; a probe of any other origin (a spec page on another
         // site, D154) goes through a context that has none, so a secret never reaches it.
         const plain = await pwRequest.newContext({ ...(storageState ? { storageState } : {}), ...httpContextOptions(plan.http) });
+        // A cache that carries credentials never requests a logout or delete path, nor a redirect hop into one: a saved
+        // sign-in (the state file is in `plain`, so the `without` cache below carries cookies too) or the http access of a
+        // `secured` cache. Only a cache with neither keeps its 0.2 requests.
+        const guardOptions = name !== undefined || skipDestructiveHops ? { skip: skipHop } : {};
         // With no header and no credential there is nothing to keep from another origin: one context serves them all.
-        if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain) };
+        if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain, guardOptions) };
         // One context per trusted origin: its Basic credentials are tied to that origin, so a crawl that moves to
         // `www.` or `https` needs its own (F9). The origin of `baseURL` is made now, so a failure ends the run here;
         // another trusted origin is made when its first probe asks.
@@ -118,7 +147,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           if (!entry) {
             entry = pwRequest
               .newContext({ ...(storageState ? { storageState } : {}), ...apiContextOptions(plan.http, origin) })
-              .then((context) => ({ context, cache: createLinkStatusCache(context) }));
+              .then((context) => ({ context, cache: createLinkStatusCache(context, { skip: skipHop }) }));
             secured.set(origin, entry);
           }
           return entry;
@@ -129,7 +158,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           await plain.dispose();
           throw e;
         }
-        const without = createLinkStatusCache(plain);
+        const without = createLinkStatusCache(plain, guardOptions);
         const links: LinkStatusCache = {
           check: async (url) => {
             // a URL that does not parse goes to the plain probe, which answers it as a failed request (F19)
@@ -167,6 +196,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const trustedOrigins = new Set([new URL(plan.baseURL).origin]);
   const httpFor = (url: string): HttpOptions | undefined =>
     plan.http !== undefined && trustedOrigins.has(new URL(url).origin) ? plan.http : undefined;
+  // Whether the pages of `url` get a header or a credential from `http`: the test `sendAccessTo` makes before it sends them.
+  const sendsAccessTo = (url: string): boolean => {
+    const http = httpFor(url);
+    return http !== undefined && (Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined);
+  };
   // The origins a crawl moved away from (D145, D179): a link to one of them is the same app, so it is mapped onto the
   // crawl origin instead of being dropped as another origin.
   const movedFrom = new Set<string>();
@@ -206,11 +240,30 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   // they happen; the warning of a stalled page goes through `deps.log.warn`.
   let scheduled = 0;
   let finished = 0;
-  const reportProgress = (label: string, outcome: { findings: number; warnings: string[]; startedAt: number } | 'skipped'): void => {
+  // Beside each line, `deps.onEvent` gets a typed event (D341). The strings stay the log's own; a listener that throws is ignored.
+  const emit = (event: RunEvent): void => {
+    try {
+      deps.onEvent?.(event);
+    } catch {
+      // a listener never stops a run
+    }
+  };
+  interface PassId {
+    label: string;
+    route: string;
+    /** Redacted. */
+    url: string;
+    width: number;
+    kind: 'page' | 'flows';
+  }
+  const startPass = (pass: PassId): void => emit({ type: 'pass-start', ...pass, scheduled });
+  const reportProgress = (pass: PassId, outcome: { findings: Array<{ checkId: string }>; warnings: string[]; startedAt: number } | 'skipped'): void => {
+    const { label } = pass;
     finished++;
     const counter = `[${finished}/${scheduled}] ${label}`;
     if (outcome === 'skipped') {
       deps.log.info(`${counter} skipped (time budget)`);
+      emit({ type: 'pass-end', ...pass, outcome: 'skipped', findings: 0, durationMs: 0, finished, scheduled });
       return;
     }
     // a page that stalled makes the run exit 3: its warning shows without `--verbose` (D291)
@@ -218,8 +271,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (w.startsWith(STALL_WARNING_PREFIX)) deps.log.warn(`${label}: ${w}`);
       else deps.log.debug(`${label}: ${w}`);
     }
-    const seconds = ((Date.now() - outcome.startedAt) / 1000).toFixed(1);
-    deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
+    const count = outcome.findings.length;
+    const elapsed = Date.now() - outcome.startedAt;
+    deps.log.info(`${counter} ${count} ${count === 1 ? 'finding' : 'findings'} ${(elapsed / 1000).toFixed(1)}s`);
+    const passOutcome = outcome.findings.some((f) => f.checkId === 'page') ? 'not-loaded' : count > 0 ? 'findings' : 'ok';
+    emit({ type: 'pass-end', ...pass, outcome: passOutcome, findings: count, durationMs: elapsed, finished, scheduled });
   };
 
   /**
@@ -232,16 +288,18 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return `${redactText(url.pathname + url.search)}@${job.width}`;
   };
 
-  async function runJob(job: Job): Promise<string[]> {
-    const label = passLabel(job);
+  /** `links` are the page's same-origin links when the job discovers; `guarded` is true when the pass carried credentials. */
+  async function runJob(job: Job): Promise<{ links: string[]; guarded: boolean }> {
+    const id: PassId = { label: passLabel(job), route: job.route, url: redactText(job.url), width: job.width, kind: 'page' };
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
-      reportProgress(label, 'skipped');
-      return [];
+      reportProgress(id, 'skipped');
+      return { links: [], guarded: false };
     }
+    startPass(id);
     const startedAt = Date.now();
-    const authName = job.spec?.frontmatter.auth;
+    const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
     const signInAgain = byHandState(authName);
@@ -261,16 +319,24 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         crawl: plan.mode === 'crawl',
+        // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
+        ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
         fullPage: plan.capture?.fullPage === true,
+        ...(job.readAppVersion === true ? { readAppVersion: true } : {}),
         perf: {
           thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
           widest: job.widest,
           ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
           ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
+          ...(plan.perf?.longRequests ? { longRequests: plan.perf.longRequests } : {}),
         },
         ...(plan.security ? { security: plan.security } : {}),
         devServer: plan.devServer,
         links,
+        // a pass with a saved sign-in, or one that sends http access, never requests a logout or delete path
+        ...(state !== undefined || sendsAccessTo(job.url) ? { guardDestructive: true } : {}),
+        // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
+        ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
         excludes: plan.excludes,
         runDir: plan.runDir,
         key,
@@ -282,6 +348,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     }
     const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
     pages.push(page);
+    if (job.readAppVersion === true && result.appVersion) appVersion = result.appVersion;
     for (const message of result.warnings) passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence };
@@ -294,20 +361,23 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       }
       findings.push(out);
     }
-    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
-    return job.discover ? result.links : [];
+    reportProgress(id, { findings: result.findings, warnings: result.warnings, startedAt });
+    // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
+    if (job.discover) for (const p of result.excludedPaths ?? []) excludedByAdmission.add(p);
+    return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(job.url) };
   }
 
   async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
     const route = spec.frontmatter.route;
     const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
-    const label = `${route}@${width}:flows`;
+    const id: PassId = { label: `${route}@${width}:flows`, route, url: redactText(url), width, kind: 'flows' };
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
-      reportProgress(label, 'skipped');
+      reportProgress(id, 'skipped');
       return;
     }
+    startPass(id);
     const startedAt = Date.now();
     const authName = spec.frontmatter.auth;
     const { links } = await authFor(authName);
@@ -328,6 +398,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         devServer: plan.devServer,
         links,
+        ...(state !== undefined || sendsAccessTo(url) ? { guardDestructive: true } : {}),
         excludes: plan.excludes,
         runDir: plan.runDir,
         key,
@@ -351,7 +422,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (line !== undefined) evidence.specLine = line;
       findings.push({ ...f, evidence });
     }
-    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
+    reportProgress(id, { findings: result.findings, warnings: result.warnings, startedAt });
   }
 
   /**
@@ -389,6 +460,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           key: keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
         })),
       );
+      // the first page job scheduled: the first target at its first width
+      if (jobs[0]) jobs[0].readAppVersion = true;
       const flowJobs = deps.flows
         ? plan.targets
             .filter((t) => t.spec.frontmatter.flows.length > 0)
@@ -424,11 +497,49 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       trustedOrigins.add(origin);
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
-      let capped = 0;
 
-      const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
+      const isExcluded = isExcludedPath;
 
-      const admit = async (link: string, isStart: boolean): Promise<string | null> => {
+      /**
+       * A probe that carries the session stopped before `stopped`, a hop on the safety list or an excluded path, and
+       * requested nothing there. A start URL has nothing to crawl (an `InfraError`); a link is not visited and is named:
+       * the safety list for a logout or delete path (it wins when both match), `excludedPaths` and one warning otherwise.
+       */
+      const refuseStoppedHop = (stopped: URL, url: string, isStart: boolean): null => {
+        const masked = maskPath(stopped.pathname);
+        if (isDestructivePath(stopped.pathname)) {
+          if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which a signed-in run never requests (logout and delete paths are skipped)`);
+          skippedByAdmission.add(masked);
+          return null;
+        }
+        if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+        // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
+        const where = new URL(url);
+        const note = `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`;
+        if (!warnings.includes(note)) warnings.push(note);
+        excludedByAdmission.add(masked);
+        return null;
+      };
+
+      /**
+       * What a re-probe of `admitted` found, when it did not end on `admitted` itself: it could not finish, left the origin,
+       * or landed on another URL (the login page, another path, a different query). Null when it ended on the landing. Origins
+       * and paths only, the paths masked: the server chose them, and an identity provider's address carries state (F13, D178).
+       */
+      const reprobeBounce = (again: LinkStatus, admitted: string): string | null => {
+        if (again.status === null) {
+          const masked = `${new URL(admitted).origin}${maskPath(new URL(admitted).pathname)}`;
+          return `cannot be followed to its end (${(again.error ?? 'network error').split(admitted).join(masked)})`;
+        }
+        const to = normalizeUrl(again.finalUrl ?? admitted);
+        if (again.leftOrigin !== true && to === admitted) return null;
+        const problem = classifyLanding(admitted, to, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: true });
+        if (again.leftOrigin === true || problem === 'redirected-offsite') return `redirects to another origin (${new URL(to).origin})`;
+        const where = maskPath(new URL(to).pathname);
+        return problem === 'redirected-to-login' ? `redirects to the login page (${where})` : `redirects to ${where}`;
+      };
+
+      const admit = async (link: string, isStart: boolean, foundOnGuardedPage = false): Promise<string | null> => {
         // A link that names an origin the crawl moved away from is the same page on the current origin; any other
         // origin is dropped below and never probed (R6).
         const linkURL = new URL(link);
@@ -440,13 +551,27 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
-        const { links } = await authFor(spec?.frontmatter.auth);
+        const { links } = await authFor(spec?.frontmatter.auth ?? crawl.auth, foundOnGuardedPage);
+        // A link is probed and visited with the sign-in of its own spec or the crawl's, or the http access of the crawl's
+        // origin: when it carries credentials a logout or delete path is not requested, as in the page pass that found
+        // the link. A link found on a page that carried credentials is held to the same rule: its own probe may send
+        // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
+        const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
+        const destructive = guarded && isDestructivePath(pathname);
+        if (destructive && !isStart) {
+          skippedByAdmission.add(maskPath(pathname));
+          return null;
+        }
         if (isExcluded(pathname)) {
           if (isStart) {
             // a crawl that starts on an excluded path would visit nothing and read as a pass
-            throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+            throw new InfraError(`cannot crawl ${url}: the start path ${maskPath(pathname)} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
           }
+          excludedByAdmission.add(maskPath(pathname));
           return null;
+        }
+        if (destructive) {
+          throw new InfraError(`cannot crawl ${url}: the start path ${maskPath(pathname)} is a logout or delete path, which a signed-in run never requests`);
         }
         let res = await links.check(url);
         // A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site moves the
@@ -489,6 +614,13 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           moves++;
           // sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, not two moves
           downgraded = new URL(to).protocol === 'http:' && (downgraded || new URL(probedFrom).protocol === 'https:');
+          // a saved sign-in is never sent to an origin the user did not type, and over plain http every cookie without
+          // `Secure` would be in clear text: stop before the probe of the hop (D323; D198 does the same for http.headers)
+          if (downgraded && (spec?.frontmatter.auth ?? crawl.auth) !== undefined) {
+            throw new InfraError(
+              `cannot crawl ${url}: it redirects to ${new URL(to).origin}, over plain http, and a saved sign-in is not sent after a downgrade from https to http; check the address, or start the crawl at the https address`,
+            );
+          }
           movedFrom.add(origin);
           origin = new URL(to).origin;
           movedOrigin = true;
@@ -502,6 +634,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             `crawl origin ${origin} was reached by a downgrade from https to http${hasAccess && !trustedOrigins.has(origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
           );
         }
+        // A probe that stopped before a hop into a logout or delete path (`/bye` to `/logout`) has no body to judge, and
+        // nothing was requested at that hop: a link is not visited, a start URL has nothing to crawl.
+        if (res.skipped) return refuseStoppedHop(new URL(res.finalUrl ?? url), url, isStart);
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide
         if (res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true)) {
@@ -538,16 +673,53 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const admitted = keepRequested ? normalizeUrl(requested) : final;
         // A redirect can land on a path the requested one did not name: `/bye` to `/logout` must not be visited (F27).
         const landedPath = new URL(admitted).pathname;
+        // The page pass signs in with the spec of the path it is given, which is the landing's, not the requested path's:
+        // a link that an anonymous page sends to a path a spec with `auth` covers would be requested with the session.
+        const landedGuarded = foundOnGuardedPage || specForPath(plan.specs, landedPath)?.frontmatter.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
+        if (landedGuarded && isDestructivePath(landedPath)) {
+          const skippedPath = maskPath(landedPath);
+          if (isStart) {
+            throw new InfraError(`cannot crawl ${url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`);
+          }
+          skippedByAdmission.add(skippedPath);
+          return null;
+        }
+        // before the re-probe below: an excluded path is on the user's never-visit list, so no request goes there with the session
         if (isExcluded(landedPath)) {
           if (isStart) {
-            throw new InfraError(`cannot crawl ${url}: it lands on ${landedPath}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+            throw new InfraError(`cannot crawl ${url}: it lands on ${maskPath(landedPath)}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
           }
-          // the path only: a query can carry a credential
+          // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
           const where = new URL(url);
+          const maskedLanding = maskPath(landedPath);
           // one line per link, however many pages of the round carry it
-          const note = `link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`;
+          const note = `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${maskedLanding}; not visited`;
           if (!warnings.includes(note)) warnings.push(note);
+          excludedByAdmission.add(maskedLanding);
           return null;
+        }
+        // The page pass will request the landing with the landing spec's sign-in, which is not the one the probe above used
+        // when the requested path has another or none: an anonymous `/go` that leads to `/account/settings` was probed
+        // without the session, and the signed-in page may send the session on into a logout or delete path (a hop the
+        // browser does not route). So the landing is asked again, with its own sign-in, before it is admitted (R2, D304).
+        // A re-probe that cannot finish (more than 5 redirects, a timeout) admits nothing, as the first probe does (B5).
+        const landingAuth = specForPath(plan.specs, landedPath)?.frontmatter.auth ?? crawl.auth;
+        if (landingAuth !== undefined && landingAuth !== (spec?.frontmatter.auth ?? crawl.auth)) {
+          const again = await (await authFor(landingAuth, foundOnGuardedPage)).links.check(admitted);
+          if (again.skipped) return refuseStoppedHop(new URL(again.finalUrl ?? admitted), url, isStart);
+          // The answer is read in full (F3, D352): a re-probe that cannot finish, leaves the origin or ends anywhere but on the
+          // landing is a bounce the first probe never saw, and the page pass would follow it with the landing's session.
+          const bounce = reprobeBounce(again, admitted);
+          if (bounce !== null) {
+            if (isStart) throw new InfraError(`cannot crawl ${url}: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`);
+            // The landing was asked (with the session, so it is no "path not requested") and nothing is visited: the warning names
+            // it, so a signed-in page that is never crawled is not silent (F14). It is on neither path list: the safety list holds
+            // logout and delete paths, `excludedPaths` the ones an exclude glob names (B1, D354).
+            const where = new URL(url);
+            const note = `link ${where.origin}${maskPath(where.pathname)} not visited: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`;
+            if (!warnings.includes(note)) warnings.push(note);
+            return null;
+          }
         }
         if (problem === 'redirected-to-login' && !keepRequested) {
           // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
@@ -556,7 +728,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         if (visited.has(admitted)) return null;
         if (visited.size >= crawl.maxPages) {
-          capped++;
+          refusedByLimit.add(admitted);
           return null;
         }
         visited.add(admitted);
@@ -570,7 +742,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       while (frontier.length > 0) {
         round++;
         deps.log.info(`round ${round}: ${frontier.length} new ${frontier.length === 1 ? 'page' : 'pages'}`);
-        const discovered: string[][] = [];
+        emit({ type: 'round', round, pages: frontier.length });
+        // each link found this round, and whether a page that carried credentials linked to it
+        const discovered = new Map<string, boolean>();
         const jobs: Job[] = frontier.flatMap((url) => {
           const pathname = new URL(url).pathname;
           const spec = specForPath(plan.specs, pathname);
@@ -584,14 +758,17 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
           }));
         });
+        // the first page job scheduled: the start URL at its first width
+        if (round === 1 && jobs[0]) jobs[0].readAppVersion = true;
         scheduled += jobs.length;
         await pool(jobs, plan.concurrency, async (job) => {
-          discovered.push(await runJob(job));
+          const found = await runJob(job);
+          for (const url of found.links) discovered.set(url, found.guarded || discovered.get(url) === true);
         });
         const next: string[] = [];
-        for (const url of discovered.flat().sort()) {
+        for (const url of [...discovered.keys()].sort()) {
           try {
-            const admitted = await admit(url, false);
+            const admitted = await admit(url, false, discovered.get(url) === true);
             if (admitted) next.push(admitted);
           } catch (e) {
             // an auth state that fails to load here (first matched by a link of this round) must not lose the pages
@@ -601,7 +778,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         frontier = next;
       }
-      if (capped > 0) warnings.push(`crawl stopped at maxPages (${crawl.maxPages}); ${capped} more link(s) not visited`);
+      if (refusedByLimit.size > 0) warnings.push(pageLimitSentence(crawl.maxPages, refusedByLimit.size));
     }
   } catch (e) {
     if (!(e instanceof PoolFailure)) throw e;
@@ -628,6 +805,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
   flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
   judgeInputs.sort((a, b) => a.route.localeCompare(b.route) || a.specId.localeCompare(b.specId) || a.viewport - b.viewport);
+  // every path is masked already (when each pass or admission recorded it); a path the safety list skipped is not also "excluded"
+  const skippedPaths = [...new Set([...pages.flatMap((p) => p.skippedPaths ?? []), ...skippedByAdmission])].sort();
+  const excludedPaths = [...excludedByAdmission].filter((p) => !skippedPaths.includes(p)).sort();
   const outcome: RunOutcome = {
     pages,
     findings,
@@ -635,6 +815,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     judgments,
     judgeInputs,
     warnings,
+    ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
+    ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
+    ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
+    ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: refusedByLimit.size } } : {}),
+    ...(appVersion ? { appVersion } : {}),
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted,

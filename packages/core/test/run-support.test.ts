@@ -1,9 +1,44 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
-import { carryOverEntries, createRunDir, InfraError, pageKey, readBaseline, routeSlug, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
+import { carryOverEntries, createRunDir, hostSlug, InfraError, newRunId, pageKey, readBaseline, routeSlug, RUN_ID_PATTERN, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
+
+describe('hostSlug', () => {
+  it.each([
+    ['Dev-MacBook-Pro.local', 20, 'dev-macbook-pro'],
+    ['BUILD_BOX 7.example.test', 20, 'build-box-7'],
+    ['a'.repeat(19) + '-' + 'b'.repeat(20), 20, 'a'.repeat(19)], // cut at 20 leaves a trailing "-", which is trimmed
+    ['a'.repeat(21), 20, 'a'.repeat(20)],
+    ['---', 20, null],
+    ['', 20, null],
+    ['ноутбук', 20, null], // no ASCII letter or digit is left
+    ['café-01', 20, 'caf-01'],
+  ] as const)('hostSlug(%j, %i) is %j', (name, max, want) => expect(hostSlug(name, max)).toBe(want));
+});
+
+describe('RUN_ID_PATTERN and the group-name rule', () => {
+  it.each([
+    ['20261213-101500-a1b2', true],
+    ['20261219-221500-dev-mbp-a1b2', true],
+    ['20261219-221500-a-a1b2', true],
+    ['20261219-221500-' + 'a'.repeat(20) + '-a1b2', true],
+    ['20261219-221500-' + 'a'.repeat(21) + '-a1b2', false],
+    ['20261219-221500--a1b2', false],
+    ['20261219-221500-Dev-a1b2', false],
+    ['20261219-221500-dev--a1b2', false],
+    ['20261219-221500-dev-a1b', false],
+  ] as const)('RUN_ID_PATTERN.test(%j) is %j', (id, ok) => expect(RUN_ID_PATTERN.test(id)).toBe(ok));
+
+  it('a group name shaped like either kind of run id is refused, and the rule names both shapes', () => {
+    expect(runNameProblem('20261219-221500-dev-mbp-a1b2')).toBe(RUN_NAME_RULE);
+    expect(runNameProblem('20261219-221500-a1b2')).toBe(RUN_NAME_RULE);
+    expect(runNameProblem('pr-42')).toBeNull();
+    expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-xxxx');
+    expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-<computer>-xxxx');
+  });
+});
 
 describe('runNameProblem', () => {
   it.each(['a', '0', 'pr-42', 'v1.2_rc-3', 'latest2', '2026-12-13', 'a'.repeat(64)])('accepts %j', (name) => {
@@ -13,6 +48,32 @@ describe('runNameProblem', () => {
     'refuses %j with the rule', (name) => {
       expect(runNameProblem(name)).toBe(RUN_NAME_RULE);
     });
+});
+
+describe('newRunId', () => {
+  it('is the UTC time as YYYYMMDD-HHMMSS and 4 random hex characters', () => {
+    const id = newRunId(new Date('2026-12-19T22:15:00Z'));
+    expect(id).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+    expect(RUN_ID_PATTERN.test(id)).toBe(true);
+  });
+
+  it('reads the time in UTC, pads every field and rolls the year over', () => {
+    expect(newRunId(new Date('2027-01-02T03:04:05Z'))).toMatch(/^20270102-030405-[0-9a-f]{4}$/);
+  });
+
+  it('puts the computer name between the time and the random part, and leaves it out with no host', () => {
+    const now = new Date('2026-12-19T22:15:00Z');
+    const withHost = newRunId(now, 'Dev-MacBook-Pro.local');
+    expect(withHost).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}$/);
+    expect(RUN_ID_PATTERN.test(withHost)).toBe(true);
+    expect(newRunId(now)).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+    expect(newRunId(now, null)).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+    expect(newRunId(now, '---')).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+  });
+
+  it('cuts the computer part of the id at 20 characters', () => {
+    expect(newRunId(new Date('2026-12-19T22:15:00Z'), 'a'.repeat(30))).toMatch(/^20261219-221500-a{20}-[0-9a-f]{4}$/);
+  });
 });
 
 describe('createRunDir', () => {
@@ -54,6 +115,20 @@ describe('createRunDir', () => {
     expect(await readdir(runsDir)).toEqual([]);
   });
 
+  it('puts the computer name between the time and the random part', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, undefined, { host: 'Dev-MacBook-Pro.local', now: new Date('2026-12-19T22:15:00Z') });
+    expect(run.runId).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}$/);
+    expect(run.runDir).toBe(join(runsDir, run.runId));
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+  });
+
+  it.each([[null], [undefined], ['---']] as const)('with host %j it makes an id of the old shape (control)', async (host) => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, undefined, { host, now: new Date('2026-12-19T22:15:00Z') });
+    expect(run.runId).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+  });
+
   it('creates a dated directory and records it in latest.txt', async () => {
     const runsDir = await makeTempDir('sj-runs-');
     const { runId, runDir } = await createRunDir(runsDir);
@@ -63,6 +138,89 @@ describe('createRunDir', () => {
     const second = await createRunDir(runsDir);
     expect(second.runId).not.toBe(runId);
     expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${second.runId}\n`);
+  });
+});
+
+describe('createRunDir and symbolic links (a folder that may be a clone of somebody else\'s)', () => {
+  it('a plain writeFile through a planted latest.txt link changes the marker file (control for the rows below)', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    const runsDir = await makeTempDir('sj-runs-');
+    await symlink(marker, join(runsDir, 'latest.txt'));
+    await writeFile(join(runsDir, 'latest.txt'), 'overwritten\n');
+    expect(await readFile(marker, 'utf8')).toBe('overwritten\n');
+  });
+
+  it('replaces a planted <runsDir>/latest.txt link and leaves the file it pointed at unchanged', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    const runsDir = await makeTempDir('sj-runs-');
+    await symlink(marker, join(runsDir, 'latest.txt'));
+    const run = await createRunDir(runsDir);
+    expect(await readFile(marker, 'utf8')).toBe('precious\n');
+    expect((await lstat(join(runsDir, 'latest.txt'))).isSymbolicLink()).toBe(false);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+    expect((await readdir(runsDir)).sort()).toEqual([run.runId, 'latest.txt'].sort());
+  });
+
+  it('replaces a planted <runsDir>/<name>/latest.txt link and leaves the file it pointed at unchanged', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    const runsDir = await makeTempDir('sj-runs-');
+    await mkdir(join(runsDir, 'pr-42'));
+    await symlink(marker, join(runsDir, 'pr-42', 'latest.txt'));
+    const run = await createRunDir(runsDir, 'pr-42');
+    expect(await readFile(marker, 'utf8')).toBe('precious\n');
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${run.runId}\n`);
+  });
+
+  it('leaves no temporary file behind in the runs folder', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, 'pr-42');
+    expect((await readdir(runsDir)).sort()).toEqual(['latest.txt', 'pr-42']);
+    expect((await readdir(join(runsDir, 'pr-42'))).sort()).toEqual([run.runId, 'latest.txt'].sort());
+  });
+
+  it('accepts real folders between the root and the runs folder (control)', async () => {
+    const root = await makeTempDir('sj-root-');
+    const runsDir = join(root, '.smokejumper', 'runs');
+    const run = await createRunDir(runsDir, 'pr-42', { root });
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${run.runId}\n`);
+  });
+
+  it.each([
+    ['the runs folder itself', ['.smokejumper', 'runs'], 'runs'],
+    ['a folder between the root and the runs folder', ['.smokejumper', 'runs'], '.smokejumper'],
+  ] as const)('refuses, and writes nothing outside, when %s is a link', async (_label, parts, linked) => {
+    const root = await makeTempDir('sj-root-');
+    const outside = await makeTempDir('sj-outside-');
+    const runsDir = join(root, ...parts);
+    if (linked === '.smokejumper') await symlink(outside, join(root, '.smokejumper'));
+    else {
+      await mkdir(join(root, '.smokejumper'));
+      await symlink(outside, runsDir);
+    }
+    const failure = await createRunDir(runsDir, undefined, { root }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(InfraError);
+    expect((failure as Error).message).toContain(`${linked === 'runs' ? runsDir : join(root, '.smokejumper')} is a symbolic link`);
+    expect((failure as Error).message).toContain('smokejumper does not write through a link');
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it('refuses a run group folder that is a link and writes nothing outside', async () => {
+    const root = await makeTempDir('sj-root-');
+    const outside = await makeTempDir('sj-outside-');
+    const runsDir = join(root, '.smokejumper', 'runs');
+    await mkdir(runsDir, { recursive: true });
+    await symlink(outside, join(runsDir, 'pr-42'));
+    const failure = await createRunDir(runsDir, 'pr-42', { root }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(InfraError);
+    expect((failure as Error).message).toContain(`${join(runsDir, 'pr-42')} is a symbolic link`);
+    expect(await readdir(outside)).toEqual([]);
   });
 });
 

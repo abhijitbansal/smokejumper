@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ReportSchema, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
-import { renderHtml, renderJson } from '../src/index';
+import { renderHtml, renderJson, renderMarkdown } from '../src/index';
 import { finding, pageScripts, report } from './helpers';
 
 describe('renderJson', () => {
@@ -15,6 +15,9 @@ describe('renderJson', () => {
     expect(() => renderJson(bad)).toThrow();
   });
 });
+
+/** The page's one `<link>`: its icon, whose address is a `data:` URL. */
+const ICON_LINK = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]*">/;
 
 describe('renderHtml', () => {
   it('escapes dynamic strings in text and attributes', () => {
@@ -31,7 +34,7 @@ describe('renderHtml', () => {
     expect(pageScripts(html).rest).not.toContain('<script');
     // the page has its own preview image whose `src` is the escaped path, so only the injected element is named
     expect(html).not.toContain('<img src=x');
-    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('<svg onload');
     expect(html).not.toContain('<b>bold');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&quot;');
@@ -42,7 +45,8 @@ describe('renderHtml', () => {
     expect(html).not.toMatch(/(?:src|action|poster|srcset)\s*=\s*["']?\s*(?:https?:)?\/\//i);
     expect(html).not.toMatch(/url\(\s*["']?(?:https?:)?\/\//i);
     expect(html).not.toMatch(/@import/i);
-    expect(html).not.toMatch(/<link\b/i);
+    // the one link is the page's own icon, a data: URL (D319); it loads nothing
+    expect(html.replace(ICON_LINK, '')).not.toMatch(/<link\b/i);
     expect(html).not.toMatch(/<script\b[^>]*\bsrc\s*=/i);
   }
 
@@ -55,8 +59,8 @@ describe('renderHtml', () => {
   // invariant above is about resources the page loads.
   it('still loads no remote resource when an a11y finding brings an https rule-help link', () => {
     const url = 'https://dequeuniversity.com/rules/axe/4.10/image-alt';
-    const html = renderHtml(report([finding({ source: 'a11y', details: { helpUrl: url } })]));
-    expect(html).toContain(`<a href="${url}" rel="noopener noreferrer">rule help</a>`);
+    const html = renderHtml(report([finding({ source: 'a11y', details: { ruleId: 'image-alt', helpUrl: url } })]));
+    expect(html).toContain(`<a href="${url}" rel="noopener noreferrer">Read the axe guide for image-alt</a>`);
     expectNoRemoteResource(html);
   });
 
@@ -85,7 +89,7 @@ describe('renderHtml', () => {
   });
 
   it('links evidence relatively', () => {
-    const html = renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a b@375.png', trace: 'traces/t.zip', requestLog: 'requests/r.json' } })]));
+    const html = renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a b@375.png', trace: 'traces/t.zip', requestLog: 'requests/r.json' } })], { pages: [] }));
     expect(html).toContain('href="screenshots/a%20b@375.png"');
     expect(html).toContain('href="traces/t.zip"');
     expect(html).toContain('href="requests/r.json"');
@@ -94,7 +98,7 @@ describe('renderHtml', () => {
 
   it('is a labelled, accessible document with the verdict in text', () => {
     const fail = renderHtml(report());
-    expect(fail).toContain('<html lang="en">');
+    expect(fail).toMatch(/^<html lang="en" data-theme="[a-z-]+" data-mode="day">$/m);
     expect(fail).toContain('<main');
     expect((fail.match(/<h1\b/g) ?? []).length).toBe(1);
     expect(fail).toContain('FAIL');
@@ -120,14 +124,17 @@ describe('renderHtml', () => {
       pages: [{ ...base.pages[0]!, incomplete: ['console', 'a11y'] }],
     });
     expect(html).toContain('incomplete: console, a11y');
-    expect(renderHtml(base)).not.toContain('incomplete:');
+    // the stylesheet holds a `--sj-incomplete:` token, so the control reads the page after it
+    const clean = renderHtml(base);
+    expect(clean.slice(clean.indexOf('</style>'))).not.toContain('incomplete:');
   });
 
+  // The Overview no longer has a "Run totals" panel with the model cost (superseded by D320): the cost is in summary.md.
   it('prints the model cost with four decimals, never a raw float', () => {
     const base = report([]);
-    const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
-    expect(html).toContain('$0.3000');
-    expect(html).not.toContain('0.30000000000000004');
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
+    expect(md).toContain('0.3000 USD');
+    expect(md).not.toContain('0.30000000000000004');
   });
 
   it('lists new routes and the drafts written for them, linked relative to the run directory', () => {
@@ -231,7 +238,7 @@ describe('renderHtml', () => {
 
     it('renders no review section for a report without a review', () => {
       const html = renderHtml(report([]));
-      expect(html).not.toContain('AI review');
+      expect(html).not.toContain('>AI review (advisory)</h2>');
     });
 
     it('titles the section, says it is advisory and names the reviewer', () => {
@@ -258,7 +265,7 @@ describe('renderHtml', () => {
       const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'low', confidence: 'low', title: 'Cards misaligned' };
       const html = reviewed([typo, second]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
-      expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>/g)).toHaveLength(2);
+      expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">/g)).toHaveLength(2);
       expect(body).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · 375 px</td>');
       expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · low · low conf · 375 px</td>');
       expect(body).toContain('<thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
@@ -276,10 +283,10 @@ describe('renderHtml', () => {
     it('keeps the route and kind cells and their headers from wrapping, and gives the text cells a minimum width that breaks only at spaces', () => {
       const html = reviewed([typo, { ...typo, route: '/telemetry/', viewport: 1440, severity: 'high', confidence: 'medium' }]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
-      const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>.*?<\/tr>/g) ?? [];
+      const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">.*?<\/tr>/g) ?? [];
       expect(rows).toHaveLength(2);
       for (const row of rows) {
-        expect(row.startsWith('<tr><td class="nowrap"><code>'), row).toBe(true);
+        expect(row.startsWith('<tr data-ai-item="finding"><td class="nowrap"><code>'), row).toBe(true);
         expect(row.match(/<td class="review-text">/g), row).toHaveLength(3);
       }
       expect(rows[1]).toContain('<td class="nowrap"><code>/telemetry/</code></td><td class="nowrap">wording · high · medium conf · 1440 px</td>');
@@ -295,7 +302,7 @@ describe('renderHtml', () => {
       expect(body).not.toContain('class="nowrap"');
       expect(body).not.toContain('class="review-text"');
       expect(body).toContain('>Judgments</h2>'); // positive control: the judgments table is rendered
-      expect(body).toContain('<table><caption>1 findings in 1 row');
+      expect(body).toContain('data-finding="abc123def456"'); // positive control: the finding is rendered
     });
 
     it('says so when the review has no findings', () => {
@@ -325,7 +332,7 @@ describe('renderHtml', () => {
         const review = sectionOf(html, 'AI review (advisory)');
         expect(review).toContain('<table><caption>1 verdict');
         expect(review).toContain(
-          '<tr><td class="nowrap"><code>/checkout</code></td><td class="review-text">Total is &lt;script&gt;alert(1)&lt;/script&gt; the sum</td><td class="nowrap">fail</td><td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text">total 40.00 &amp; no &lt;b&gt;shipping&lt;/b&gt;</td></tr>',
+          '<tr data-ai-item="verdict"><td class="nowrap"><code>/checkout</code></td><td class="review-text">Total is &lt;script&gt;alert(1)&lt;/script&gt; the sum</td><td class="nowrap">fail</td><td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text">total 40.00 &amp; no &lt;b&gt;shipping&lt;/b&gt;</td></tr>',
         );
         expect(review).toContain('<th scope="col" class="nowrap">Route</th><th scope="col">Invariant</th><th scope="col" class="nowrap">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th>');
         expect(html).not.toContain('<script>alert(1)');

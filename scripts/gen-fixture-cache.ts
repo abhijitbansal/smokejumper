@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
@@ -87,7 +88,9 @@ async function main(): Promise<void> {
       const child = spawn(process.execPath, [cliBin, 'run', '--spec', '{checkout,deals}'], {
         cwd: fixtureDir,
         stdio: 'inherit',
-        env: { ...process.env, PREVIEW_URL: baseURL, SMOKEJUMPER_MODEL_BASE_URL: modelURL },
+        // the ceiling: the run reads no git state of this repository, so what it prints does not depend on its tree (D346)
+        // and the run log (D344) goes to a folder of its own, never to the home folder
+        env: { ...process.env, GIT_CEILING_DIRECTORIES: root, PREVIEW_URL: baseURL, SMOKEJUMPER_MODEL_BASE_URL: modelURL, SMOKEJUMPER_LOG_DIR: join(tmpdir(), 'smokejumper-eval-logs') },
       });
       child.on('error', reject);
       child.on('close', resolve);

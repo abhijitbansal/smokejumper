@@ -1,8 +1,10 @@
 import { fc } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { findingId, type Finding, type FlowResult, type ImpactSummary, type Judgment, type Report } from '@smokejumper/core';
+import { ANOMALIES_START } from '../src/anomalies';
 import { COMMENT_MARKER } from '../src/github';
 import { renderMarkdown } from '../src/markdown';
+import { renderReviewLine, REVIEW_END, REVIEW_START, spliceReview } from '../src/review-line';
 import { finding, report } from './helpers';
 
 const TRUNCATED = '\n\n_(truncated: the full report lists everything)_\n';
@@ -38,7 +40,7 @@ function impact(over: Partial<ImpactSummary> = {}): ImpactSummary {
 /** The table rows (lines starting with "| ") after the header and delimiter of the first table. */
 function findingRows(md: string): string[] {
   const lines = md.split('\n');
-  const start = lines.findIndex((l) => l.startsWith('| Gates |'));
+  const start = lines.findIndex((l) => l.startsWith('| Level |'));
   if (start === -1) return [];
   const rows: string[] = [];
   for (let i = start + 2; i < lines.length && (lines[i] as string).startsWith('| '); i++) rows.push(lines[i] as string);
@@ -86,14 +88,14 @@ describe('renderMarkdown', () => {
         '<!-- smokejumper:report -->',
         '## smokejumper: FAIL',
         '',
-        '**1 gating finding.** Run against http://​localhost:3100: 6 page passes, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
+        '**1 gating finding.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
         '',
         'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
         '',
-        '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
-        '| yes | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
-        '| no | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
+        '| Must fix | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
+        '| Should fix | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
         '',
         'Not listed: 1 baseline finding.',
         '',
@@ -153,7 +155,7 @@ describe('renderMarkdown', () => {
   it('headlines FAIL and counts the gating findings when any finding gates', () => {
     const md = renderMarkdown(report([make(1), make(2)]));
     expect(md.split('\n')[1]).toBe('## smokejumper: FAIL');
-    expect(md).toContain('\n**2 gating findings.** Crawl of http://​localhost:3100: 1 page pass, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
+    expect(md).toContain('\n**2 gating findings.** Crawl of http://​localhost:3100: 1 route at 1 screen size = 1 check, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
   });
 
   it('headlines PASS when nothing gates, and still lists new findings that do not gate', () => {
@@ -161,7 +163,7 @@ describe('renderMarkdown', () => {
     const md = renderMarkdown(r);
     expect(md.split('\n')[1]).toBe('## smokejumper: PASS');
     expect(md).toContain('\n**No gating findings.** ');
-    expect(findingRows(md)).toEqual(['| no | low | a11y | /products | 375 | Minor | .card |']);
+    expect(findingRows(md)).toEqual(['| Worth a look | low | a11y | /products | 375 | Minor | .card |']);
     expect(md).toContain('\nNot listed: 1 suppressed finding.\n');
   });
 
@@ -203,6 +205,19 @@ describe('renderMarkdown', () => {
     expect(md).toContain('\n**No gating findings, but the run stopped early after an error (see the warnings).** ');
   });
 
+  it('counts the run in the one phrase: routes, screen sizes, checks and user journeys, never "page passes" (D310)', () => {
+    const base = report([finding({ gating: true })]);
+    const pages: Report['pages'] = [];
+    for (let r = 1; r <= 35; r++) {
+      for (const viewport of [375, 768, 1440]) pages.push({ ...base.pages[0]!, route: `/r${r}`, url: `http://localhost:3100/r${r}`, viewport });
+    }
+    pages.push({ ...base.pages[0]!, route: '/r1', kind: 'flows', viewport: 1440 }, { ...base.pages[0]!, route: '/r2', kind: 'flows', viewport: 1440 });
+    const md = renderMarkdown({ ...base, pages, summary: { ...base.summary, pages: pages.length } });
+    expect(md).toContain('35 routes at 3 screen sizes = 105 checks, plus 2 user journeys, 1 finding (');
+    expect(md).not.toContain('page passes');
+    expect(md).not.toContain('107');
+  });
+
   it('a crash outranks a gating finding in the headline, since the verdict is not complete', () => {
     const base = report([finding({ gating: true })]);
     const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 } });
@@ -225,6 +240,7 @@ describe('renderMarkdown', () => {
     expect(md).not.toContain('budget ran out');
     expect(md).toContain('### Checks that did not complete');
     expect(md).toContain('A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.');
+    expect(md).toContain('| Route | Screen size | Checks |');
     expect(md).toContain('| /cart | 375 | console, a11y |');
     expect(md).toContain('| /cart | 1440 | console |');
     expect(md).not.toContain('| /ok |');
@@ -280,11 +296,22 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown(flows(0))).toContain('\n1 passed, 0 healed, 0 failed, 0 skipped.\n');
   });
 
+  // Task 15 (F39): the names of the report page, not a bare yes or no, so a reader of the comment and of report.html sees one set of words
+  it('names the level of each row with the words of the report page', () => {
+    const md = renderMarkdown(report([
+      make(1, { gating: true, message: 'one' }),
+      make(2, { gating: false, severity: 'critical', message: 'two' }),
+      make(3, { gating: false, severity: 'low', message: 'three' }),
+    ]));
+    expect(findingRows(md).map((row) => row.split(' | ')[0])).toEqual(['| Must fix', '| Should fix', '| Worth a look']);
+    expect(md).not.toMatch(/^\| (yes|no) \|/m);
+  });
+
   it('says so when there is no new finding', () => {
     const md = renderMarkdown(report([make(1, { status: 'baseline', gating: false }), make(2, { status: 'baseline', gating: false })]));
     expect(md).toContain('\nNo new findings.\n');
     expect(md).toContain('\nNot listed: 2 baseline findings.\n');
-    expect(md).not.toContain('| Gates |');
+    expect(md).not.toContain('| Level |');
   });
 
   it('lists gating findings before the other new ones and counts baseline and suppressed ones instead of listing them', () => {
@@ -302,7 +329,7 @@ describe('renderMarkdown', () => {
 
   it('escapes | and HTML such as <img> in table cells', () => {
     const md = renderMarkdown(report([make(1, { message: 'a | b <img src=x onerror=alert(1)>', selector: 'td > a[href="x"]' })]));
-    expect(findingRows(md)).toEqual(['| yes | high | overflow | /products | 375 | a \\| b &lt;img src=x onerror=alert(1)&gt; | td &gt; a\\[href="x"\\] |']);
+    expect(findingRows(md)).toEqual(['| Must fix | high | overflow | /products | 375 | a \\| b &lt;img src=x onerror=alert(1)&gt; | td &gt; a\\[href="x"\\] |']);
     expect(md).not.toContain('<img');
   });
 
@@ -368,7 +395,7 @@ describe('renderMarkdown', () => {
     expect(md.startsWith(`${COMMENT_MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
     expect(md.endsWith(TRUNCATED)).toBe(true);
     const last = md.slice(0, -TRUNCATED.length).split('\n').at(-1) as string;
-    expect(last).toMatch(/^\| yes \| high \| overflow \| \/products \| 375 \| m\d+ long text .*… \| \.card \|$/);
+    expect(last).toMatch(/^\| Must fix \| high \| overflow \| \/products \| 375 \| m\d+ long text .*… \| \.card \|$/);
     expect(Array.from(last.split(' | ')[5] as string)).toHaveLength(140);
   });
 
@@ -714,5 +741,216 @@ describe('renderMarkdown draft size limit', () => {
         for (const pre of preBlocks(md)) expect(pre.length).toBeLessThanOrEqual(8000);
       }),
     );
+  });
+});
+
+describe('the AI review line (D317)', () => {
+  type Review = NonNullable<Report['review']>;
+  const reviewer = { model: 'm', harness: 'h' };
+  const suggestions = (n: number): Review['findings'] =>
+    Array.from({ length: n }, (_, i) => ({ route: '/a', category: 'wording', severity: 'low', confidence: 'low', title: `t${i}`, detail: 'd', evidence: 'e' }));
+  /** A page review whose pack offered `offered` routes with `urls` URLs in all (default one each); `reviewedRoutes` makes the reviewer's own list. */
+  function pagesReview(o: { offered: number; urls?: number; leftOut?: number; leftOutMore?: number; suggestions: number; reviewedRoutes?: number }): Review {
+    const total = o.urls ?? o.offered;
+    const offered = Array.from({ length: o.offered }, (_, i) => ({
+      route: `/r${i}`,
+      urls: Array.from({ length: Math.floor(total / o.offered) + (i < total % o.offered ? 1 : 0) }, (_, j) => `http://x/r${i}?v=${j}`),
+    }));
+    const leftOut = Array.from({ length: o.leftOut ?? 0 }, (_, i) => `/out${i}`);
+    return {
+      reviewer,
+      ingestedAt: '2026-12-19T10:00:00.000Z',
+      kind: 'pages',
+      findings: suggestions(o.suggestions),
+      coverage: {
+        offered, widths: [375], runWidths: [375], notReviewable: [], leftOut, leftOutMore: o.leftOutMore ?? 0,
+        // the same route twice must count once
+        ...(o.reviewedRoutes === undefined ? {} : { reviewed: [...offered.slice(0, o.reviewedRoutes), ...offered.slice(0, 1)].map((e) => ({ route: e.route })) }),
+      },
+    };
+  }
+  const oldReview = (n: number): Review => ({ reviewer, ingestedAt: '2026-12-01T10:00:00.000Z', findings: suggestions(n) });
+  const judgeOnlyReview = (): Review => ({ reviewer, ingestedAt: '2026-12-19T10:00:00.000Z', kind: 'judge-only', findings: [] });
+  const notRun = (reason: 'unattended' | 'declined'): NonNullable<Report['reviewStatus']> => ({ state: 'not-run', reason, recordedAt: '2026-12-19T10:00:00.000Z' });
+  const reportWith = (part: Partial<Report>): Report => report([], part);
+
+  it.each([
+    [{ review: pagesReview({ offered: 25, leftOut: 8, suggestions: 4 }) }, 'AI review (advisory): 25 routes in the pack, 4 suggestions; 8 more routes were not in the pack'],
+    [{ review: pagesReview({ offered: 25, leftOut: 0, suggestions: 1, reviewedRoutes: 23 }) }, 'AI review (advisory): 23 of 25 routes in the pack reviewed (as reported by the reviewer), 1 suggestion'],
+    [{ review: pagesReview({ offered: 4, urls: 12, leftOut: 1, suggestions: 0 }) }, 'AI review (advisory): 4 routes in the pack (12 URLs), 0 suggestions; 1 more route was not in the pack'],
+    [{ review: pagesReview({ offered: 4, urls: 12, suggestions: 2, reviewedRoutes: 3 }) }, 'AI review (advisory): 3 of 4 routes in the pack (12 URLs) reviewed (as reported by the reviewer), 2 suggestions'],
+    [{ review: pagesReview({ offered: 3, leftOut: 2, leftOutMore: 5, suggestions: 1 }) }, 'AI review (advisory): 3 routes in the pack, 1 suggestion; 7 more routes were not in the pack'],
+    [{ review: pagesReview({ offered: 1, suggestions: 1 }) }, 'AI review (advisory): 1 route in the pack, 1 suggestion'],
+    [{ review: oldReview(3) }, 'AI review (advisory): 3 suggestions'],
+    [{ review: judgeOnlyReview() }, 'AI review (advisory): spec rules judged, pages not reviewed'],
+    [{ review: judgeOnlyReview(), reviewStatus: notRun('declined') }, 'AI review (advisory): spec rules judged, pages not reviewed'],
+    [{ reviewStatus: notRun('unattended') }, 'AI review (advisory): not run (no one to approve sending pages)'],
+    [{ reviewStatus: notRun('declined') }, 'AI review (advisory): not run (declined)'],
+  ])('renderReviewLine(%j) is %s', (part, line) => expect(renderReviewLine(reportWith(part))).toBe(line));
+
+  it('a report with no review and no status has no line and no markers', () => {
+    expect(renderReviewLine(reportWith({}))).toBeNull();
+    const md = renderMarkdown(reportWith({}));
+    expect(md).not.toContain(REVIEW_START);
+    expect(md).not.toContain(REVIEW_END);
+  });
+
+  it('the line never claims a count the reviewer did not report', () => {
+    const line = renderReviewLine(reportWith({ review: pagesReview({ offered: 25, leftOut: 0, suggestions: 4 }) }))!;
+    expect(line).not.toMatch(/reviewed|\d+ of \d+/);
+  });
+
+  it('renderMarkdown puts the markers and the line right after the summary sentence, before the table', () => {
+    const md = renderMarkdown(reportWith({ review: pagesReview({ offered: 2, suggestions: 1 }) }), { runUrl: 'https://ci.example/run/1' });
+    const lines = md.split('\n');
+    const start = lines.indexOf(REVIEW_START);
+    expect(lines[start - 2]).toMatch(/^\*\*No gating findings\.\*\* Crawl of /);
+    expect(lines.slice(start, start + 3)).toEqual([REVIEW_START, 'AI review (advisory): 2 routes in the pack, 1 suggestion', REVIEW_END]);
+    expect(lines.findIndex((l) => l.startsWith('Full report,'))).toBeGreaterThan(start);
+  });
+
+  it('a size cut never keeps one marker without the other', () => {
+    const md = renderMarkdown(reportWith({ review: pagesReview({ offered: 2, suggestions: 1 }), warnings: Array.from({ length: 400 }, (_, i) => `warning ${i} ${'x'.repeat(200)}`) }), { maxRows: 400 });
+    expect(md.split(REVIEW_START).length).toBe(md.split(REVIEW_END).length);
+  });
+
+  describe('spliceReview', () => {
+    const between = /<!-- smokejumper:review:start -->[\s\S]*<!-- smokejumper:review:end -->/;
+    it('replaces only what is between the markers', () => {
+      const before = renderMarkdown(reportWith({ reviewStatus: notRun('declined') }));
+      const after = spliceReview(before, 'AI review (advisory): 2 routes in the pack, 0 suggestions');
+      expect(after.replace(between, '')).toBe(before.replace(between, ''));
+      expect(after).toContain('2 routes in the pack, 0 suggestions');
+      expect(after).not.toContain('not run (declined)');
+    });
+    it('inserts the markers where renderMarkdown writes them, so a render and a splice agree byte for byte', () => {
+      const plain = renderMarkdown(reportWith({}), { runUrl: 'https://ci.example/run/1' });
+      const rich = reportWith({ review: pagesReview({ offered: 3, suggestions: 2 }) });
+      expect(spliceReview(plain, renderReviewLine(rich))).toBe(renderMarkdown(rich, { runUrl: 'https://ci.example/run/1' }));
+    });
+    it('removes both markers and the line for null, and the rest is byte for byte the same', () => {
+      const plain = renderMarkdown(reportWith({}));
+      const withLine = renderMarkdown(reportWith({ reviewStatus: notRun('declined') }));
+      expect(spliceReview(withLine, null)).toBe(plain);
+      expect(spliceReview(plain, null)).toBe(plain);
+    });
+    it('twice with different lines is the same as once with the last', () => {
+      const plain = renderMarkdown(reportWith({}));
+      expect(spliceReview(spliceReview(plain, 'AI review (advisory): a'), 'AI review (advisory): b')).toBe(spliceReview(plain, 'AI review (advisory): b'));
+    });
+    it('leaves an anomalies block and a draft untouched', () => {
+      const withAnomalies = renderMarkdown(reportWith({ analysis: { reviewer, ingestedAt: '2026-12-19T10:00:00.000Z', compare: null, anomalies: [] } }));
+      const after = spliceReview(withAnomalies, 'AI review (advisory): x');
+      expect(spliceReview(after, null)).toBe(withAnomalies);
+      expect(after.indexOf(REVIEW_START)).toBeLessThan(after.indexOf(ANOMALIES_START));
+    });
+    it('a summary with no summary sentence (not written by smokejumper) gets the block at the end', () => {
+      expect(spliceReview('<!-- the PR comment body -->\n', 'L')).toBe(`<!-- the PR comment body -->\n\n${REVIEW_START}\nL\n${REVIEW_END}\n`);
+    });
+  });
+});
+
+describe('renderMarkdown: the commit, the dirty tree and the app version (D346, D347)', () => {
+  const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  type RunGit = NonNullable<NonNullable<Report['run']['git']>>;
+  const git = (over: Partial<RunGit> = {}): RunGit => ({ commit: COMMIT, branch: 'main', dirty: false, changedFiles: 0, ...over });
+  const withRun = (part: Partial<Report['run']>): Report => {
+    const base = report([]);
+    return { ...base, run: { ...base.run, ...part } };
+  };
+  /** The block this feature adds: the first line after the summary paragraph that starts with `Commit` or `App version`. */
+  const block = (md: string): string | undefined => md.split('\n').find((l) => l.startsWith('Commit `') || l.startsWith('Commit ``') || l.startsWith('App version '));
+  /** The text with every inline code span cut out: what is left is what GitHub would read as Markdown. */
+  const outsideSpans = (line: string): string => line.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '');
+
+  it.each([
+    ['clean, on a branch', { git: git() }, 'Commit `a1b2c3d` on `main`.'],
+    ['dirty, 3 files', { git: git({ dirty: true, changedFiles: 3 }) }, 'Commit `a1b2c3d` on `main`, **dirty: 3 files were not committed**.'],
+    ['dirty, 1 file', { git: git({ dirty: true, changedFiles: 1 }) }, 'Commit `a1b2c3d` on `main`, **dirty: 1 file was not committed**.'],
+    ['detached', { git: git({ branch: null }) }, 'Commit `a1b2c3d` (detached).'],
+    ['detached and dirty', { git: git({ branch: null, dirty: true, changedFiles: 2 }) }, 'Commit `a1b2c3d` (detached), **dirty: 2 files were not committed**.'],
+    ['the dirty read failed', { git: git({ dirty: null, changedFiles: null }) }, 'Commit `a1b2c3d` on `main` (uncommitted changes were not checked).'],
+    ['dirty and one git-lfs file not compared', { git: git({ dirty: true, changedFiles: 1, notCompared: 1 }) }, 'Commit `a1b2c3d` on `main`, **dirty: 1 file was not committed**, and 1 git-lfs file was not compared.'],
+    ['dirty and two git-lfs files not compared', { git: git({ dirty: true, changedFiles: 3, notCompared: 2 }) }, 'Commit `a1b2c3d` on `main`, **dirty: 3 files were not committed**, and 2 git-lfs files were not compared.'],
+    ['only git-lfs files modified', { git: git({ dirty: null, changedFiles: null, notCompared: 4 }) }, 'Commit `a1b2c3d` on `main` (uncommitted changes were not checked: 4 git-lfs files were not compared).'],
+    ['only one git-lfs file modified', { git: git({ dirty: null, changedFiles: null, notCompared: 1 }) }, 'Commit `a1b2c3d` on `main` (uncommitted changes were not checked: 1 git-lfs file was not compared).'],
+    ['clean tree has no clause', { git: git({ dirty: false, changedFiles: 0 }) }, 'Commit `a1b2c3d` on `main`.'],
+    ['app from a code source', { app: { version: '1.4.2', source: 'package.json' } }, 'App version `1.4.2` (from package.json).'],
+    ['app from the environment', { app: { version: '1.4.2', source: 'env' } }, 'App version `1.4.2` (from SMOKEJUMPER_APP_VERSION).'],
+    ['app from a header', { app: { version: '1.4.2', source: 'header' } }, 'App version `1.4.2` (from the x-app-version header).'],
+    ['app read by the AI review', { app: { version: '2.14.0', source: 'ai' } }, 'App version `2.14.0` (read from the page by the AI review, not verified).'],
+    ['commit and app together', { git: git(), app: { version: '1.4.2', source: 'config' } }, 'Commit `a1b2c3d` on `main`. App version `1.4.2` (from the config).'],
+    ['app with git null', { git: null, gitReason: 'not-a-repo' as const, app: { version: '1.4.2', source: 'meta' } }, 'App version `1.4.2` (from a meta tag of the page).'],
+  ] as const)('says %s', (_label, part, line) => {
+    const md = renderMarkdown(withRun(part as Partial<Report['run']>));
+    expect(block(md)).toBe(line);
+    // right after the summary paragraph (a blank line between), and above the findings and the footer
+    const lines = md.split('\n');
+    const at = lines.indexOf(line);
+    expect(lines[at - 2]).toMatch(/^\*\*No gating findings\.\*\* Crawl of /);
+    expect(lines[at - 1]).toBe('');
+  });
+
+  it('the first 7 characters of the commit, and a 64-character commit as well', () => {
+    expect(block(renderMarkdown(withRun({ git: git({ commit: 'f'.repeat(64) }) })))).toBe('Commit `fffffff` on `main`.');
+  });
+
+  it.each([
+    ['no keys', {}],
+    ['git null and no app', { git: null }],
+    ['only a reason', { gitReason: 'not-a-repo' as const }],
+  ])('a report with %s has no block and renders byte for byte as without the keys', (_label, part) => {
+    const plain = renderMarkdown(report([]));
+    const md = renderMarkdown(withRun(part as Partial<Report['run']>));
+    expect(md).toBe(plain);
+    expect(block(md)).toBeUndefined();
+  });
+
+  it('puts the block after the review line, so a render with a review and a splice into a render without one agree byte for byte', () => {
+    const run = { git: git({ dirty: true, changedFiles: 2 }), app: { version: '1.4.2', source: 'env' } } as const;
+    const plain = renderMarkdown(withRun(run), { runUrl: 'https://ci.example/run/1' });
+    const rich: Report = { ...withRun(run), reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: '2026-12-19T10:00:00.000Z' } };
+    expect(spliceReview(plain, renderReviewLine(rich))).toBe(renderMarkdown(rich, { runUrl: 'https://ci.example/run/1' }));
+  });
+
+  describe('a value from the report never leaves its code span', () => {
+    const evil = 'x`](http://evil) @team';
+    it('control: the branch main is one code span', () => {
+      const line = block(renderMarkdown(withRun({ git: git() }))) as string;
+      expect(line).toContain('on `main`');
+      expect(outsideSpans(line)).toBe('Commit  on .');
+    });
+    it('a branch with a backtick, a link and a mention renders in one code span', () => {
+      const line = block(renderMarkdown(withRun({ git: git({ branch: evil }) }))) as string;
+      expect(line).toBe('Commit `a1b2c3d` on `` x`](http://evil) @team ``.');
+      expect(outsideSpans(line)).toBe('Commit  on .');
+      expect(outsideSpans(line)).not.toContain('](');
+      expect(outsideSpans(line)).not.toContain('@team');
+    });
+    it('an app version with a backtick, a link and a mention (an object that did not come through the schema) renders in one code span', () => {
+      const line = block(renderMarkdown(withRun({ app: { version: `${evil}`, source: 'ai' } }))) as string;
+      expect(line).toBe('App version `` x`](http://evil) @team `` (read from the page by the AI review, not verified).');
+      expect(outsideSpans(line)).toBe('App version  (read from the page by the AI review, not verified).');
+    });
+    it('a commit that starts with a backtick and a mention renders in one code span', () => {
+      const line = block(renderMarkdown(withRun({ git: git({ commit: 'a` @team0123456789' }) }))) as string;
+      expect(line).toBe('Commit `` a` @tea `` on `main`.');
+      expect(outsideSpans(line)).toBe('Commit  on .');
+    });
+    it('an empty branch (a name of only bidi controls, emptied by the one-line pass) is still a closed span that cannot pair with a later fence', () => {
+      const line = block(renderMarkdown(withRun({ git: git({ branch: '' }), app: { version: 'v`1', source: 'ai' } }))) as string;
+      expect(line).toBe('Commit `a1b2c3d` on ` `. App version `` v`1 `` (read from the page by the AI review, not verified).');
+      expect(outsideSpans(line)).toBe('Commit  on . App version  (read from the page by the AI review, not verified).');
+    });
+    it('an empty app version is a closed span as well', () => {
+      const line = block(renderMarkdown(withRun({ app: { version: '', source: 'ai' } }))) as string;
+      expect(line).toBe('App version ` ` (read from the page by the AI review, not verified).');
+    });
+    it('a newline or a control character in a value cannot start a new line of the comment', () => {
+      const md = renderMarkdown(withRun({ git: git({ branch: 'dev\n::error::pwned\u001b[31m' }), app: { version: '1.0\n# heading', source: 'ai' } }));
+      const line = block(md) as string;
+      expect(line).toBe('Commit `a1b2c3d` on `dev ::error::pwned[31m`. App version `1.0 # heading` (read from the page by the AI review, not verified).');
+      expect(md.split('\n').some((l) => l.startsWith('::') || l.startsWith('# heading'))).toBe(false);
+    });
   });
 });

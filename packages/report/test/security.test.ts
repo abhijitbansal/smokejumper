@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { renderHtml } from '../src/html/render';
 import { renderJunit } from '../src/junit';
 import { renderMarkdown } from '../src/markdown';
-import { finding, report, tab } from './helpers';
+import { COPY } from '../src/html/copy';
+import { finding, report, tab, textOf } from './helpers';
 
 const MESSAGE = 'missing-headers: the document response has no Referrer-Policy';
 const sec = (route: string, over: Partial<Finding> = {}): Finding =>
@@ -27,16 +28,17 @@ describe('security findings in the report', () => {
   it('offers security in the check filter of the Findings tab and shows two routes as one row', () => {
     const findings = tab(renderHtml(report([sec('/a'), sec('/b')])), 'findings');
     expect(findings).toContain('<option value="security">security</option>');
-    expect(findings.split('<tr id="finding-')).toHaveLength(2);
+    expect(findings.split(' data-finding="')).toHaveLength(2);
     expect(findings.split(MESSAGE)).toHaveLength(2);
     expect(findings).toContain('seen on 2 routes');
     expect(findings).toContain('<code>security</code> <code>missing-headers</code>');
   });
 
-  it('counts security findings in the advisory line of the Overview', () => {
+  // The 0.2 "borderline" line is superseded by D320: the verdict sentence counts the suggestions and their routes.
+  it('counts security findings as suggestions in the verdict of the Overview', () => {
     const nosniff = sec('/a', { details: { ruleId: 'missing-headers', subject: 'x-content-type-options', devServer: false }, groupKey: 'g-nosniff', id: 'f3', fingerprint: 'fp3' });
     const overview = tab(renderHtml(report([sec('/a'), sec('/b'), nosniff])), 'overview');
-    expect(overview).toContain('<b>2 borderline</b> results are advisory and do not fail the run.');
+    expect(textOf(overview)).toContain(COPY.verdict.passWithSuggestions(2, 2));
   });
 
   it('adds no tab', () => {

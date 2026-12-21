@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { APP_VERSION_PATTERN, APP_VERSION_RULE } from '@smokejumper/spec';
 
 /** What the answer of a review (the file `smokejumper review --ingest` reads) may hold: closed objects, bounded text (D233). */
 export const REVIEW_CATEGORIES = ['wording', 'visual', 'layout', 'ux', 'content', 'consistency', 'accessibility', 'other'] as const;
@@ -6,10 +7,14 @@ export const REVIEW_LEVELS = ['high', 'medium', 'low'] as const;
 
 export const MAX_REVIEW_FINDINGS = 200;
 export const MAX_REVIEW_JUDGMENTS = 200;
+export const MAX_REVIEW_REVIEWED = 500;
+export const MAX_REVIEWED_VIEWPORTS = 10;
 export const REVIEW_VERDICTS = ['pass', 'fail', 'unsure'] as const;
 
 const reviewFindingShape = {
   route: z.string().min(1).max(500),
+  /** The page of the route the finding was seen on: one of the URLs the pack offered for that route (checked in `validateReviewAnswer`). */
+  url: z.string().min(1).max(2000).optional(),
   viewport: z.number().int().min(1).optional(),
   category: z.enum(REVIEW_CATEGORIES),
   severity: z.enum(REVIEW_LEVELS),
@@ -31,6 +36,7 @@ export const reviewFindingSchema = z.object(reviewFindingShape).strict();
  */
 export const storedReviewFindingSchema = z.object({
   route: z.string(),
+  url: z.string().optional(),
   viewport: z.number().optional(),
   category: z.enum(REVIEW_CATEGORIES),
   severity: z.enum(REVIEW_LEVELS),
@@ -68,29 +74,68 @@ export const storedReviewJudgmentSchema = z.object({
   evidence: z.string().optional(),
 });
 
+/** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
+export const MAX_COVERAGE_LEFT_OUT = 200;
+
+/** What a review pack offered and what the reviewer said it looked at, as `report.json` stores it under `review.coverage` (D314): lenient like the stored findings. */
+export const storedReviewCoverageSchema = z.object({
+  offered: z.array(z.object({ route: z.string(), urls: z.array(z.string()) })),
+  widths: z.array(z.number()),
+  runWidths: z.array(z.number()),
+  notReviewable: z.array(z.string()),
+  leftOut: z.array(z.string()),
+  leftOutMore: z.number().int().min(0),
+  reviewed: z.array(z.object({ route: z.string(), url: z.string().optional(), viewports: z.array(z.number()).optional() })).optional(),
+});
+
+/** `pages`: the review of a pack of routes; `judge-only`: only verdicts on invariants, no page was reviewed (D314). */
+export const REVIEW_KINDS = ['pages', 'judge-only'] as const;
+
+/**
+ * One entry of the reviewer's own statement of what it looked at: a route of the pack, optionally the URL and the widths.
+ * `route`, `url` and `viewports` are checked against the pack in `validateReviewAnswer`.
+ */
+export const reviewedEntrySchema = z
+  .object({
+    route: z.string().min(1).max(500),
+    url: z.string().min(1).max(2000).optional(),
+    viewports: z.array(z.number().int().min(1)).max(MAX_REVIEWED_VIEWPORTS).optional(),
+  })
+  .strict();
+
+/** The one line a bad `appVersion` earns, whatever is wrong with it (a type, a length, a character): the allowlist of every source of `run.app` (D347, D348). */
+const APP_VERSION_MESSAGE = `must be ${APP_VERSION_RULE}`;
+
 export const reviewAnswerSchema = z
   .object({
     reviewer: z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict(),
     findings: z.array(reviewFindingSchema).max(MAX_REVIEW_FINDINGS),
     judgments: z.array(reviewJudgmentSchema).max(MAX_REVIEW_JUDGMENTS).optional(),
+    reviewed: z.array(reviewedEntrySchema).max(MAX_REVIEW_REVIEWED).optional(),
+    appVersion: z.string({ error: APP_VERSION_MESSAGE }).regex(APP_VERSION_PATTERN, APP_VERSION_MESSAGE).optional(),
   })
   .strict();
 
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
+export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
 export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
+export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
 export type ReviewAnswerResult = { ok: true; answer: ReviewAnswer } | { ok: false; errors: string[] };
 
 /**
  * What the run holds that an answer may point at: the routes of its page passes, the widths they were made at, and the
- * invariants the pack asks a verdict for (`count` per spec; an empty list when the pack had none).
+ * invariants the pack asks a verdict for (`count` per spec; an empty list when the pack had none). `pack` is what
+ * `review/pack.json` offers: the URLs of each route it holds (its own and its variants) and the widths of its screenshots;
+ * absent when the run has no readable pack, and then an answer may not name a `url` or a `reviewed` list.
  */
 export interface ReviewAnswerContext {
   routes: string[];
   widths: number[];
   invariants: Array<{ specId: string; count: number }>;
+  pack?: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
 }
 
 export const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
@@ -102,14 +147,22 @@ const findingIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 
 /** The index of the judgment a path belongs to, or -1 for a problem of `judgments` itself (its length, its type). */
 const judgmentIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'judgments' && typeof path[1] === 'number' ? path[1] : -1);
 
-/** Where an error sorts: top-level and finding problems, then judgment problems, then the missing verdicts. */
-type Group = 'findings' | 'judgments' | 'missing';
+/** The index of the `reviewed` entry a path belongs to, or -1 for a problem of `reviewed` itself (its length, its type). */
+const reviewedIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'reviewed' && typeof path[1] === 'number' ? path[1] : -1);
+
+/** Where an error sorts: top-level and finding problems, then `reviewed` problems, then judgment problems, then the missing verdicts. */
+type Group = 'findings' | 'reviewed' | 'judgments' | 'missing';
 interface Found {
   group: Group;
   index: number;
   text: string;
 }
-const GROUP_ORDER: Record<Group, number> = { findings: 0, judgments: 1, missing: 2 };
+const GROUP_ORDER: Record<Group, number> = { findings: 0, reviewed: 1, judgments: 2, missing: 3 };
+
+const NO_PACK = 'the answer names url or reviewed, and this run has no review pack; run smokejumper review <run> first';
+/** A `url` that passed the shape (1 to 2000 characters): one that did not has its shape error and is not also checked against the pack. */
+const isShapedUrl = (value: unknown): value is string => typeof value === 'string' && value.length >= 1 && value.length <= 2000;
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const MAX_ROUTES_LISTED = 20;
 
@@ -118,6 +171,42 @@ export function routesLine(routes: string[]): string {
   if (routes.length === 0) return 'routes of this run: none';
   const more = routes.length - MAX_ROUTES_LISTED;
   return `routes of this run: ${routes.slice(0, MAX_ROUTES_LISTED).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
+
+/**
+ * The errors the `url` of a finding and the `reviewed` list earn against `review/pack.json`: a URL must be one the pack
+ * offered for the route, a `reviewed` route a route of the pack, a `reviewed` width a width of the pack. A value that
+ * already failed the shape (not a string, not a whole number) has its shape error and no second one. With no pack in the
+ * context, naming a `url` or a non-empty `reviewed` is the one error `NO_PACK`.
+ */
+function checkPackReferences(findings: unknown[], reviewed: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
+  const pack = ctx.pack;
+  if (pack === undefined) {
+    const namesUrl = findings.some((f) => isRecord(f) && typeof f.url === 'string');
+    if (namesUrl || reviewed.length > 0) found.push({ group: 'findings', index: -1, text: NO_PACK });
+    return;
+  }
+  const offered = new Map(pack.routes.map((r) => [r.route, new Set(r.urls)]));
+  const notOffered = (index: number, group: 'findings' | 'reviewed', route: string) =>
+    found.push({ group, index, text: `${group}[${index}].url: not a URL the pack offered for route ${route}` });
+  findings.forEach((item, index) => {
+    if (!isRecord(item) || typeof item.route !== 'string' || !isShapedUrl(item.url)) return;
+    // a route that is not a route of the run has its own error
+    if (ctx.routes.includes(item.route) && offered.get(item.route)?.has(item.url) !== true) notOffered(index, 'findings', item.route);
+  });
+  reviewed.forEach((item, index) => {
+    if (!isRecord(item) || typeof item.route !== 'string' || item.route === '') return;
+    const urls = offered.get(item.route);
+    if (urls === undefined) {
+      found.push({ group: 'reviewed', index, text: `reviewed[${index}].route: not a route of the pack` });
+      return;
+    }
+    if (isShapedUrl(item.url) && !urls.has(item.url)) notOffered(index, 'reviewed', item.route);
+    (Array.isArray(item.viewports) ? item.viewports : []).forEach((width: unknown, j) => {
+      if (typeof width !== 'number' || !Number.isInteger(width) || width < 1 || pack.widths.includes(width)) return;
+      found.push({ group: 'reviewed', index, text: `reviewed[${index}].viewports[${j}]: not a width of the pack (${pack.widths.join(', ')})` });
+    });
+  });
 }
 
 /** The errors a judgment's `specId` and `index` earn against the pack, and the (spec, index) slots the answer gave a verdict for. */
@@ -151,8 +240,12 @@ function checkJudgments(judgments: unknown[], invariants: Map<string, number>, f
  * the JSON path (`findings[2].category: ...`), so the writer can fix them all in one pass; when a route is wrong, one
  * extra line first lists the routes of the run (at most 20) once (D233).
  *
+ * With `ctx.pack` the answer is checked against the review pack too: a finding's `url` is a URL the pack offered for its
+ * route, a `reviewed` entry's `route` a route of the pack and its `url` and `viewports` ones the pack offered
+ * (`checkPackReferences`); with no pack, an answer that names a `url` or a non-empty `reviewed` gets the one line `NO_PACK`.
+ *
  * Order of the lines: problems of the answer itself and of `findings[]` first (in finding order), then those of
- * `judgments[]` in judgment order, then `judgments: no verdict for spec <id> invariant <n>` for each invariant left
+ * `reviewed[]` in entry order, then those of `judgments[]` in judgment order, then `judgments: no verdict for spec <id> invariant <n>` for each invariant left
  * without one, in (specId, index) order. An answer with `judgments` when the pack has no invariants gets the one line
  * `judgments: this pack has no invariants to judge`; an empty `judgments` list there is fine.
  */
@@ -162,8 +255,9 @@ export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): Re
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const inJudgments = issue.path[0] === 'judgments';
-      const group: Group = inJudgments ? 'judgments' : 'findings';
-      const index = inJudgments ? judgmentIndex(issue.path) : findingIndex(issue.path);
+      const inReviewed = issue.path[0] === 'reviewed';
+      const group: Group = inJudgments ? 'judgments' : inReviewed ? 'reviewed' : 'findings';
+      const index = inJudgments ? judgmentIndex(issue.path) : inReviewed ? reviewedIndex(issue.path) : findingIndex(issue.path);
       if (issue.code === 'unrecognized_keys') {
         for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
       } else {
@@ -171,8 +265,11 @@ export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): Re
       }
     }
   }
-  const answer = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { findings?: unknown; judgments?: unknown }) : undefined;
+  const answer = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { findings?: unknown; judgments?: unknown; reviewed?: unknown }) : undefined;
   const findings = answer?.findings;
+  if (answer !== undefined) {
+    checkPackReferences(Array.isArray(findings) ? findings : [], Array.isArray(answer.reviewed) ? answer.reviewed : [], ctx, found);
+  }
   if (Array.isArray(findings)) {
     let badRoute = false;
     findings.forEach((item: unknown, index) => {

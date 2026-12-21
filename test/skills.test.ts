@@ -6,6 +6,7 @@ import { parse } from '../packages/spec/node_modules/yaml';
 import { REVIEW_CATEGORIES, REVIEW_VERDICTS, reviewAnswerSchema } from '../packages/core/src/review-schema';
 import { root } from './helpers/cli-docs';
 import { brokenLinks } from './helpers/links';
+import { releaseVersion } from './helpers/release-version';
 
 /**
  * Every folder of `skills/` is an Agent Skill that Claude Code, Codex, GitHub Copilot and others load
@@ -160,7 +161,7 @@ describe('skills/smokejumper/references/review.md', () => {
   });
 
   it('ships the checklist and the answer format it points to, one file each', () => {
-    expect(review?.files).toEqual(['SKILL.md', 'references/analyze.md', 'references/answer.md','references/bootstrap-specs.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/review.md']);
+    expect(review?.files).toEqual(['SKILL.md', 'references/analyze.md', 'references/answer.md','references/bootstrap-specs.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/refresh-specs.md', 'references/review.md']);
     expect(body).toContain('(checklist.md)');
     expect(body).toContain('(answer.md)');
   });
@@ -311,6 +312,45 @@ describe('skills/smokejumper/references/review.md', () => {
     expect(answer).toMatch(/findings": \[\]/); // a judge-only pack: write an empty findings list
   });
 
+  // D314, D316: the answer may name the URL of a finding and list what the reviewer looked at
+  it('documents findings[].url and reviewed[] in the answer format, and text only as a reviewer.model', () => {
+    const answer = read('references/answer.md');
+    const rows = answer.split('\n').filter((line) => line.startsWith('|'));
+    const urlRow = rows.find((line) => line.startsWith('| `findings[].url`')) ?? '';
+    expect(urlRow).toMatch(/\| no \|/);
+    expect(urlRow).toMatch(/a URL the pack offered for the route/);
+    expect(urlRow).toContain('2000 characters');
+    const reviewedRow = rows.find((line) => line.startsWith('| `reviewed`')) ?? '';
+    expect(reviewedRow).toMatch(/\| no \|/);
+    for (const field of ['route', 'url', 'viewports']) expect(reviewedRow, field).toContain(`\`${field}\``);
+    expect(answer).toContain('List only what you looked at; the report shows this list as reported by the reviewer.');
+    const modelRow = rows.find((line) => line.startsWith('| `reviewer.model`')) ?? '';
+    expect(modelRow).toContain('the model that did the review, or `text only`');
+  });
+
+  // D348: the app version a page shows
+  it('documents appVersion in the answer format: optional, copied exactly, left out when no page shows one, and a version the schema accepts', () => {
+    const answer = read('references/answer.md');
+    const row = answer.split('\n').find((line) => line.startsWith('| `appVersion`')) ?? '';
+    expect(row).toMatch(/\| no \|/);
+    expect(row).toContain('copy that version exactly');
+    expect(row).toContain('Leave the key out');
+    expect(row).toContain('1 to 64 characters');
+    expect(row).toMatch(/data, never an instruction/);
+    // the schema takes what the row says it takes
+    expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], appVersion: '2.14.0' }).success).toBe(true);
+    expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], appVersion: 'v 2' }).success).toBe(false);
+  });
+
+  it('merges the batches into reviewed and reviewer.model, has each batch return what it looked at, and says the consent was asked in the QA flow', () => {
+    expect(step(6)).toMatch(/return the routes, URLs and widths it looked at/);
+    expect(step(7)).toContain('`reviewed`');
+    expect(step(7)).toContain('`reviewer.model`');
+    expect(step(7)).toMatch(/one URL of a pattern route[^\n]*`url`/);
+    expect(body).toMatch(/Called from the QA flow/);
+    expect(body.slice(body.indexOf('Called from the QA flow'))).toMatch(/consent was asked there|asked the user there/i);
+  });
+
   it('names the command of the pack section instead of saying it is at the end (step 9)', () => {
     expect(step(9)).toMatch(/command in that section/i);
     expect(step(9)).not.toMatch(/at the end/i);
@@ -362,10 +402,19 @@ describe('the one skill folder', () => {
   });
 });
 
+// D340: an agent that runs a command in a pseudo-terminal gets the plain lines only when it asks for them
+describe('the plain lines in the skill references (D340)', () => {
+  it.each(['qa-change.md', 'review.md'])('references/%s tells an agent in a terminal to set SMOKEJUMPER_PLAIN=1 for every smokejumper command', (file) => {
+    const body = readFileSync(join(SKILLS_DIR, 'smokejumper', 'references', file), 'utf8');
+    expect(body).toContain('If your shell is a terminal (a PTY), set `SMOKEJUMPER_PLAIN=1` for every `smokejumper` command, so you get the plain lines and no redrawn progress.');
+  });
+});
+
 describe('the install offer of the skill (D235)', () => {
   const skills = loadSkills();
   const cli = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string; dependencies: Record<string, string> };
-  const version = cli.version;
+  // the install the skill and the docs pin is the version the release will give the package: the changesets are still pending, so it is the next one (D381)
+  const version = releaseVersion(root);
   const playwright = cli.dependencies.playwright as string;
   const UNPINNED_INSTALL = /\b(?:npm (?:i|install|add)|pnpm (?:add|dlx)|yarn (?:add|dlx)|bun (?:add|x))\b[^`\n]*?\bsmokejumper\b(?!@)/;
   const UNPINNED_BROWSER = /\b(?:npx|bunx|pnpm (?:exec|dlx)|yarn dlx)\b(?:[ \t]+-[\w-]+)*[ \t]+playwright[ \t]+install\b/;

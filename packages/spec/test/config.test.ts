@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { availableParallelism } from 'node:os';
-import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, loadConfig, parseHeaderLines, resolveConfig } from '../src/index';
+import { APP_VERSION_RULE, applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, perfPatternProblem, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
@@ -27,6 +27,36 @@ describe('resolveConfig', () => {
     expect(() => resolve({ lighthouse: { enabled: 'yes' } })).toThrow(/invalid config key "lighthouse\.enabled"/);
   });
 
+  it('logs.keep defaults to 200 and takes a whole number from 0 to 10000', () => {
+    expect(resolve({}).logs).toEqual({ keep: 200 });
+    expect(resolve({ logs: {} }).logs).toEqual({ keep: 200 });
+    expect(resolve({ logs: { keep: 0 } }).logs).toEqual({ keep: 0 });
+    expect(resolve({ logs: { keep: 50 } }).logs).toEqual({ keep: 50 });
+    expect(resolve({ logs: { keep: 10000 } }).logs).toEqual({ keep: 10000 });
+  });
+
+  it.each([[-1], [1.5], ['x'], [10001], [Number.NaN]])('rejects logs.keep %j', (keep) => {
+    expect(() => resolve({ logs: { keep } })).toThrow(/invalid config key "logs\.keep"/);
+  });
+
+  it('rejects an unknown logs key and says what is accepted', () => {
+    expect(() => resolve({ logs: { dir: '/x' } })).toThrow(/unknown config key "logs\.dir"; accepted keys: keep/);
+  });
+
+  it('runIdHost defaults to true and takes false', () => {
+    expect(resolve({}).runIdHost).toBe(true);
+    expect(resolve({ runIdHost: true }).runIdHost).toBe(true);
+    expect(resolve({ runIdHost: false }).runIdHost).toBe(false);
+  });
+
+  it('runIdHost: "no" is an error that names the key', () => {
+    expect(() => resolve({ runIdHost: 'no' })).toThrow(/invalid config key "runIdHost"/);
+  });
+
+  it('a misspelt runIdhost is an error that lists the accepted keys, runIdHost among them', () => {
+    expect(() => resolve({ runIdhost: false })).toThrow(/unknown config key "runIdhost"; accepted keys: .*\brunIdHost\b/);
+  });
+
   it('rejects an unknown capture key and a non-boolean value', () => {
     expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage/);
     expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);
@@ -44,7 +74,10 @@ describe('resolveConfig', () => {
       lazyImageMinKb: 10,
       unusedJsPercent: 60,
       unusedJsMinKb: 250,
+      slowWarnMs: 5000,
+      slowFailMs: 10000,
       gateBudgets: false,
+      longRequests: [],
     });
     const over = resolve({ perf: { slowApiMs: 2500 } }).perf;
     expect(over.slowApiMs).toBe(2500);
@@ -61,7 +94,7 @@ describe('resolveConfig', () => {
 
   it('rejects an unknown perf key, a zero, a negative and a percent above 100; accepts 100', () => {
     expect(() => resolve({ perf: { largeJsKB: 1 } })).toThrow(
-      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb, gateBudgets/,
+      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb, slowWarnMs, slowFailMs, gateBudgets, longRequests/,
     );
     expect(() => resolve({ perf: { slowApiMs: 0 } })).toThrow(/invalid config key "perf\.slowApiMs"/);
     expect(() => resolve({ perf: { largeJsKb: -5 } })).toThrow(/invalid config key "perf\.largeJsKb"/);
@@ -160,6 +193,136 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ baseURL: 'http://x', concurrency: 99 }, '/r', null)).toThrow(/concurrency/);
     expect(() => resolveConfig({ baseURL: 'http://x', crawl: { sameOrigin: false } }, '/r', null)).toThrow(/sameOrigin/);
     expect(() => resolveConfig('x', '/r', null)).toThrow(ConfigError);
+  });
+});
+
+describe('perf.slowWarnMs, perf.slowFailMs and perf.longRequests (slow-load and slow-request)', () => {
+  it('resolveConfig defaults the slow thresholds to 5 s and 10 s', () => {
+    const c = resolve({});
+    expect([c.perf.slowWarnMs, c.perf.slowFailMs]).toEqual([5000, 10000]);
+  });
+  it('resolveConfig refuses slowFailMs that is not greater than slowWarnMs', () => {
+    expect(() => resolve({ perf: { slowWarnMs: 8000, slowFailMs: 8000 } })).toThrow(
+      'invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (8000)',
+    );
+    expect(() => resolve({ perf: { slowWarnMs: 9000, slowFailMs: 8000 } })).toThrow(
+      'invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (9000)',
+    );
+  });
+  it('resolveConfig accepts slowFailMs one above slowWarnMs', () => {
+    expect(resolve({ perf: { slowWarnMs: 8000, slowFailMs: 8001 } }).perf.slowFailMs).toBe(8001);
+  });
+  it('the cross-field check compares against the default of the key left out', () => {
+    // slowFailMs alone, below the default slowWarnMs of 5000
+    expect(() => resolve({ perf: { slowFailMs: 4000 } })).toThrow('must be greater than perf.slowWarnMs (5000)');
+    // slowWarnMs alone, above the default slowFailMs of 10000
+    expect(() => resolve({ perf: { slowWarnMs: 12000 } })).toThrow('must be greater than perf.slowWarnMs (12000)');
+  });
+  it('resolveConfig refuses a zero or negative slow threshold', () => {
+    expect(() => resolve({ perf: { slowWarnMs: 0 } })).toThrow(/invalid config key "perf\.slowWarnMs"/);
+    expect(() => resolve({ perf: { slowFailMs: -1 } })).toThrow(/invalid config key "perf\.slowFailMs"/);
+  });
+  it('resolveConfig keeps perf.longRequests and defaults it to an empty list', () => {
+    expect(resolve({}).perf.longRequests).toEqual([]);
+    expect(resolve({ perf: { longRequests: ['/api/poll/**', '/events'] } }).perf.longRequests).toEqual(['/api/poll/**', '/events']);
+  });
+  it('resolveConfig refuses a perf.longRequests entry that is not a path glob', () => {
+    expect(() => resolve({ perf: { longRequests: ['api/poll'] } })).toThrow(
+      'invalid config key "perf.longRequests": "api/poll" must be a path glob that starts with /',
+    );
+    expect(() => resolve({ perf: { longRequests: ['/ok', ''] } })).toThrow(
+      'invalid config key "perf.longRequests": "" must be a path glob that starts with /',
+    );
+  });
+  it('resolveConfig refuses a perf.longRequests that is not a list of strings', () => {
+    expect(() => resolve({ perf: { longRequests: '/events' } })).toThrow(/invalid config key "perf\.longRequests"/);
+    expect(() => resolve({ perf: { longRequests: [1] } })).toThrow(/invalid config key "perf\.longRequests/);
+  });
+  it('resolveConfig accepts 50 perf.longRequests entries and refuses 51', () => {
+    const entries = (n: number) => Array.from({ length: n }, (_, i) => `/p${i}`);
+    expect(resolve({ perf: { longRequests: entries(50) } }).perf.longRequests).toHaveLength(50);
+    expect(() => resolve({ perf: { longRequests: entries(51) } })).toThrow(/invalid config key "perf\.longRequests"/);
+  });
+  it('an unknown perf key lists longRequests among the accepted keys', () => {
+    expect(() => resolve({ perf: { longRequest: [] } })).toThrow(/accepted keys: .*gateBudgets, longRequests/);
+  });
+  it('checks.perf.ignore accepts the two slow rule ids, bare or with a path glob', () => {
+    for (const rule of ['slow-load', 'slow-request']) {
+      expect(perfPatternProblem(rule)).toBeNull();
+      expect(perfPatternProblem(`${rule} /reports/**`)).toBeNull();
+    }
+    expect(perfPatternProblem('slow-nothing')).toMatch(/unknown perf rule "slow-nothing"/);
+  });
+  it('the slow audits are not skipped on a dev server', () => {
+    expect(DEV_SERVER_SKIPPED).not.toContain('slow-load');
+    expect(DEV_SERVER_SKIPPED).not.toContain('slow-request');
+  });
+});
+
+describe('crawl.auth (one saved sign-in for every crawled page)', () => {
+  const baseURL = 'http://x';
+  const resolveWith = (over: object) => resolveConfig({ baseURL, ...over }, '/r', null);
+
+  it('resolveConfig accepts crawl.auth that names an auth entry', () => {
+    expect(resolveWith({ auth: { user: { storageState: 's.json' } }, crawl: { auth: 'user' } }).crawl.auth).toBe('user');
+  });
+
+  it('resolveConfig leaves crawl.auth unset when the config does not set it', () => {
+    expect(resolveWith({ auth: { user: { storageState: 's.json' } } }).crawl.auth).toBeUndefined();
+  });
+
+  it('resolveConfig refuses crawl.auth that names no auth entry and lists the accepted names', () => {
+    expect(() => resolveWith({ auth: { user: { storageState: 's.json' }, admin: { storageState: 'a.json' } }, crawl: { auth: 'root' } })).toThrow(
+      'invalid config key "crawl.auth": unknown auth "root"; accepted: user, admin',
+    );
+  });
+
+  it('resolveConfig says no auth is configured when crawl.auth is set and the auth map is empty', () => {
+    expect(() => resolveWith({ crawl: { auth: 'user' } })).toThrow('invalid config key "crawl.auth": unknown auth "user"; no auth is configured');
+  });
+
+  it('resolveConfig lists crawl.auth among the accepted crawl keys', () => {
+    expect(() => resolveWith({ crawl: { auht: 'user' } })).toThrow('accepted keys: maxPages, sameOrigin, exclude, auth');
+  });
+});
+
+describe('app.version (the owner names the version of the app under test, D347)', () => {
+  const resolveWith = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
+
+  it('resolves app.version when it is a version', () => {
+    expect(resolveWith({ app: { version: '1.4.2' } }).app).toEqual({ version: '1.4.2' });
+  });
+
+  it('resolves to an empty app when the config has none', () => {
+    expect(resolveWith({}).app).toEqual({});
+  });
+
+  it.each([
+    ['a space', '1 2'],
+    ['a markup character', '<b>1</b>'],
+    ['an empty string', ''],
+    ['65 characters', 'x'.repeat(65)],
+    ['a leading dot', '.1'],
+  ])('refuses app.version with %s and names the rule and the value', (_name, version) => {
+    expect(() => resolveWith({ app: { version } })).toThrow(
+      `invalid config key "app.version": must be ${APP_VERSION_RULE} (got "${version}")`,
+    );
+  });
+
+  it('accepts 64 characters, the longest version', () => {
+    expect(resolveWith({ app: { version: 'x'.repeat(64) } }).app.version).toBe('x'.repeat(64));
+  });
+
+  it('refuses an unknown key under app and lists the accepted one', () => {
+    expect(() => resolveWith({ app: { build: 'x' } })).toThrow('unknown config key "app.build"; accepted keys: version');
+  });
+
+  it('refuses app that is not an object', () => {
+    expect(() => resolveWith({ app: 'x' })).toThrow(/invalid config key "app": .*\(got "x"\)/);
+  });
+
+  it('lists app among the accepted top-level keys', () => {
+    expect(() => resolveWith({ apps: {} })).toThrow(/accepted keys: .*\bapp\b/);
   });
 });
 

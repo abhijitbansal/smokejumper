@@ -1,0 +1,471 @@
+{
+  "title": "smokejumper 0.3.0: what a person must still try",
+  "subtitle": "Manual checks for feat/v0.3 (PR #5) that tests and headless browsers could not cover",
+  "preset": "checklist",
+  "meta": {
+    "date": "2026-12-21",
+    "branch": "feat/v0.3",
+    "repo": "smokejumper"
+  },
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "checklist",
+      "title": "Try 0.3.0 on a real app before merging",
+      "label": "Manual checks",
+      "key": "smokejumper-feat-v0-3",
+      "intro": "**What's in this branch.** The rebuilt report: the M3 dispatch layout, a parachute favicon, the scanned URL and run stats under the title, a Day theme with a Day/Night switch, four levels (Must fix, Should fix, Worth a look, Ignored), Routes, Performance with the change since the previous run, Network, and two AI tabs (page review and anomalies).\n\nThe new CLI: banner, live progress, closing box, a private run log under ~/.smokejumper/logs with `smokejumper logs`, git commit and dirty state, the app version, run ids with the short computer name (`SMOKEJUMPER_RUN_ID_HOST=0` turns it off) and a shareable copy.\n\nSpecs: refresh with the AI review, a legend and `# from:` comments, drafts updated in place, approved specs and every flow change as proposals. Signed-in crawls with `crawl --auth`, and runs with credentials skip logout and delete paths. The skill asks before the first run, defines a public site, asks before a signed-in crawl, and offers to draft first specs. Slow loads warn over 5 s and fail over 10 s.\n\nThe site has a second page, Try it, linked in the top bar.\n\n**Review-cycle fixes** (tagged regression): git never runs a program named by any git config, and git-lfs files read as not compared; the run folder refuses a planted link; AI-drafted flows always become proposals; a reply is a yes only to the question it names; the AI line counts only reviewed routes; secrets are masked on the page and in the PR comment; tab labels no longer break in a half-width window; an evenly polling page is no longer called a duplicate request on a busy computer; the Try it clean-up deletes saved sign-ins first and never your own folder; with no config or nothing to test, the skill offers `init` or a crawl and waits for your yes.\n\n**Already covered by automation:** typecheck and build; 10,682 tests including browser tests of the report; eval at 100 percent recall, 0 false positives and 0 model calls on both fixture apps; contrast of both themes measured; a fresh cold read of the first screen (28 of 30). Not covered: a real app, a real phone, Safari, real Chrome sign-in, Windows, git-lfs, and listening to the videos.",
+      "onFail": "Send back the item text, what you saw instead, the command you ran, and the path of report.html or a screenshot. For a CLI problem, add the output of `smokejumper logs show` for that run.",
+      "groups": [
+        {
+          "title": "Start here: the branch build",
+          "items": [
+            {
+              "text": "Build the branch CLI",
+              "steps": [
+                "Run `cd ~/projects/smokejumper`",
+                "Run `git checkout feat/v0.3`, then `git pull`",
+                "Run `npx -y pnpm@12.23.0 install`, then `npx -y pnpm@12.23.0 build`"
+              ],
+              "expect": "The build ends with no error. This exact command was run by the agent on this branch.",
+              "tags": [
+                "setup"
+              ]
+            },
+            {
+              "text": "Install it in a real app you own",
+              "steps": [
+                "In the app folder, run `npm i -D ~/projects/smokejumper/packages/cli`",
+                "Run `npx smokejumper --version`"
+              ],
+              "expect": "It prints 0.3.0. Not run by the agent in a real app: unverified.",
+              "tags": [
+                "setup"
+              ]
+            },
+            {
+              "text": "Install the skill from the branch build",
+              "steps": [
+                "In the app folder, run `npx smokejumper skills install`",
+                "Run `npx smokejumper skills status`"
+              ],
+              "expect": "The skill files appear in the repository and status says they are current.",
+              "tags": [
+                "setup"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "End to end on a real app",
+          "items": [
+            {
+              "text": "A crawl of your dev server shows the new terminal output",
+              "steps": [
+                "Start the app's dev server",
+                "Run `npx smokejumper crawl http://localhost:3000 --dev-server` in a real terminal"
+              ],
+              "expect": "A banner with version and commit, a live progress bar, then a closing box with the verdict, counts, the first fixes, the slowest pages and the report path.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Piped output stays plain",
+              "steps": [
+                "Run the same crawl with `| cat` at the end",
+                "Run it again with `NO_COLOR=1` in front"
+              ],
+              "expect": "Plain lines, no colour and no redrawn progress bar.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "The report opens on the first screen with the answers",
+              "steps": [
+                "Open the report.html path the run printed"
+              ],
+              "expect": "Under the title: the scanned URL as a large link, then one stats line (URLs, routes, screen sizes, checks, fixes, time, date). Then the verdict and the fix-first list.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "A dirty tree is marked, not blocked",
+              "steps": [
+                "Change any tracked file without committing",
+                "Run the crawl again"
+              ],
+              "expect": "One warning that files are not committed; the run completes and the report shows the commit with a dirty mark.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "The app version is shown when it can be read",
+              "steps": [
+                "Look at the Run details of the report"
+              ],
+              "expect": "The app's version (from package.json or the page) or a clear 'not found'.",
+              "tags": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "The report on a phone and two browsers",
+          "items": [
+            {
+              "text": "The report reads well on your phone",
+              "steps": [
+                "AirDrop or send the shareable smokejumper-<id>.html to your phone",
+                "Open it"
+              ],
+              "expect": "No sideways scroll; verdict and first fix visible without scrolling; tabs reachable.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "Tab labels stay whole in a half-width window",
+              "steps": [
+                "Open a report on desktop",
+                "Drag the window slowly from about 1200 px wide to 900 px, then to phone width"
+              ],
+              "expect": "Every tab label stays on one line and no word breaks. When the tabs do not fit, the strip scrolls sideways with an arrow at its end.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Day is the default and the switch remembers Night",
+              "steps": [
+                "Open the report",
+                "Press the Day/Night switch in the header",
+                "Reload the page"
+              ],
+              "expect": "Day first; Night after the press; Night still after the reload, with no flash of Day.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "The parachute favicon shows in Chrome and Safari",
+              "steps": [
+                "Open report.html in Chrome",
+                "Open it in Safari"
+              ],
+              "expect": "The chute icon in both tabs (D319 two-browser check, never run by the agent).",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Printing uses Day",
+              "steps": [
+                "Switch to Night",
+                "Print preview the report"
+              ],
+              "expect": "The preview is in Day colours and readable.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "A long catch-all route shows and copies its full path",
+              "steps": [
+                "Crawl an app with a catch-all route such as /[[...path]] or a long URL",
+                "Click the shortened route in Routes or Findings"
+              ],
+              "expect": "The full path appears and a copy control copies it exactly.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Accessibility has its own clearly marked section",
+              "steps": [
+                "Open a report with axe findings",
+                "Find the Accessibility section"
+              ],
+              "expect": "Its own section; each finding shows its level, impact, element and the help link.",
+              "tags": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Speed and the previous run",
+          "items": [
+            {
+              "text": "Slow pages warn over 5 s and fail over 10 s",
+              "steps": [
+                "Crawl a page or API you can slow down (for example a route that waits 6 s, then one that waits 11 s)"
+              ],
+              "expect": "6 s: a warning that does not fail the run. 11 s on your own site: Must fix, exit 1. 11 s on another site: a warning only.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "The second run shows what changed",
+              "steps": [
+                "Run the same crawl twice, making one page heavier in between",
+                "Open the Performance tab of the second report"
+              ],
+              "expect": "A 'Since the previous run' block naming the page that got slower or heavier.",
+              "tags": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Pages over the limit and Chrome sign-in",
+          "items": [
+            {
+              "text": "A site with more than 50 pages says how many it left",
+              "steps": [
+                "Crawl a site with more than 50 pages"
+              ],
+              "expect": "One stderr line: 'page limit reached: checked 50 pages and found at least N more; raise it with --max-pages <n> (up to 1000)'. The CLI never prompts.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Copying the Chrome sign-in works",
+              "steps": [
+                "In Chrome 144+, open chrome://inspect/#remote-debugging and turn it on",
+                "Run `npx smokejumper auth from-chrome test`"
+              ],
+              "expect": "Chrome shows an Allow dialog; after Allow the state is saved with mode 0600.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Port 9222 is used only with the flag",
+              "steps": [
+                "Start Chrome with `--remote-debugging-port=9222`",
+                "Run `npx smokejumper auth from-chrome test` without the flag, then with `--default-port`"
+              ],
+              "expect": "Without the flag it exits 1 and names `--default-port`; with it, it says it is using port 9222 and copies.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "A signed-in crawl skips logout and delete paths",
+              "steps": [
+                "Run `npx smokejumper crawl <url> --auth test` against your app with a test account"
+              ],
+              "expect": "Pages behind the login are checked; stderr says it crawls signed in; the report lists the skipped logout and delete paths.",
+              "tags": [
+                "manual"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Specs",
+          "items": [
+            {
+              "text": "plan writes drafts with the legend",
+              "steps": [
+                "Run `npx smokejumper plan` in the app"
+              ],
+              "expect": "Draft spec files with a legend block at the top and `# from:` comments on each field; no spec is created by a plain crawl.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "A field you mark as yours survives a refresh",
+              "steps": [
+                "Edit a draft field and mark it `# from: you`",
+                "Run the AI review through the skill"
+              ],
+              "expect": "Your field is unchanged; other draft fields may be refreshed in place.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Approved specs and flows change only by proposal",
+              "steps": [
+                "Mark one spec reviewed, run the review again",
+                "Run `npx smokejumper spec proposals <run>`"
+              ],
+              "expect": "Changes to the approved spec and any flow change are listed as proposals with an accept command; nothing was written to the spec.",
+              "tags": [
+                "regression"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "The skill in Claude Code",
+          "items": [
+            {
+              "text": "The skill asks once, before the first run",
+              "steps": [
+                "In Claude Code in the app, say 'QA my change'"
+              ],
+              "expect": "One message asks whether the AI review may run and, separately, whether to draft specs for routes without one.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "A yes covers only what it names",
+              "steps": [
+                "Answer 'yes, draft the specs' only"
+              ],
+              "expect": "It drafts specs but does not send pages to the model for review. A bare 'yes' gets one question back asking which you meant.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "localhost and staging count as not public",
+              "steps": [
+                "Ask it to review http://localhost:3000 and then a staging host"
+              ],
+              "expect": "It asks for your yes before any page goes to the model.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "It asks before a signed-in crawl",
+              "steps": [
+                "Ask it to check the pages behind your login"
+              ],
+              "expect": "It asks first, recommends a test account and says what is stored and where.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Both AI tabs fill after a QA run",
+              "steps": [
+                "Let the skill finish a QA run with the review",
+                "Open the report's Review and Anomalies tabs"
+              ],
+              "expect": "Review lists suggestions and the routes reviewed and left out; Anomalies lists flagged numbers with their cites. The AI line counts reviewed routes correctly.",
+              "tags": [
+                "regression"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Run log, run ids and PR comments",
+          "items": [
+            {
+              "text": "The run log lists and sorts runs",
+              "steps": [
+                "Run `npx smokejumper logs`",
+                "Run `npx smokejumper logs show --slowest 5`"
+              ],
+              "expect": "A list of your runs; the slowest passes of the last run, with no header, cookie or page text in the lines.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "The computer name can be left out",
+              "steps": [
+                "Run a crawl with `SMOKEJUMPER_RUN_ID_HOST=0` in front",
+                "Run one with `SMOKEJUMPER_RUN_ID_HOST=yes`"
+              ],
+              "expect": "First: the run id and shareable file name have no computer name. Second: exit 2 listing the accepted values.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "The PR comment shows the new lines",
+              "steps": [
+                "On a test PR in a repo with GITHUB_TOKEN set, run `npx smokejumper comment`"
+              ],
+              "expect": "The four levels, one line for commit and dirty state, one for the app version, one for the AI review; no secret in it.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "git-lfs files read as not compared",
+              "steps": [
+                "In a repo using git-lfs, edit an LFS file without committing",
+                "Run `npx smokejumper run --changed`"
+              ],
+              "expect": "One warning that N git-lfs files were not compared; the report says the same. Needs git-lfs installed (not tested by the agent).",
+              "tags": [
+                "regression"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Site, videos and the package",
+          "items": [
+            {
+              "text": "The showcase site reads well",
+              "steps": [
+                "Open the site preview artifact link from the PR on desktop and on your phone"
+              ],
+              "expect": "The 3D hero runs smoothly; every capture frame shows a real screenshot or the CLI video; install shows the skill and the CLI side by side.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "The Try it page is enough to get started",
+              "steps": [
+                "On the site preview, press Try it in the top bar",
+                "Follow its four steps in one of your apps, on desktop",
+                "Do the clean-up steps in the order shown, in a throwaway copy of the app",
+                "Open the same page on your phone"
+              ],
+              "expect": "Every command copies and works as written, the prompts do what the page says, and Overview takes you back. Clean-up deletes the saved sign-in first and never a folder you had before. The skill step installs 0.3.0 only after the release; before that, use the local build link on the page.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "Both videos look and sound right",
+              "steps": [
+                "Open `~/projects/smokejumper/.scratch/videos`",
+                "Watch `smokejumper-0.3.0-teaser.mp4`",
+                "Watch `smokejumper-0.3.0-walkthrough.mp4`"
+              ],
+              "expect": "The voice is clear over the music, every claim matches what you saw above, and 0.4.0 is marked planned. Nobody has listened yet.",
+              "tags": [
+                "manual"
+              ]
+            },
+            {
+              "text": "The npm package holds only what should ship",
+              "steps": [
+                "Run `cd ~/projects/smokejumper/packages/cli`",
+                "Run `npm pack --dry-run`"
+              ],
+              "expect": "About 18 files: dist, the bundled skill, README and licence; no .scratch, plans, fixtures or site.",
+              "tags": [
+                "manual"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

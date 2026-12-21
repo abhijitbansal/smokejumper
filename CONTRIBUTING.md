@@ -41,6 +41,8 @@ Run the built CLI from the repository with `node packages/cli/dist/cli.js <comma
 The package is published on npm as `smokejumper` (first release: 0.1.0). To try a change that is not released yet, build it and install the tarball into your app:
 
 ```sh
+cd /path/outside/your-app   # clone next to your app, never inside it: the clone is a folder named smokejumper
+git clone https://github.com/abhijitbansal/smokejumper.git
 cd smokejumper
 npx -y pnpm@12.23.0 install --frozen-lockfile
 npx -y pnpm@12.23.0 build
@@ -50,7 +52,7 @@ cd /path/to/your-app
 npm i -D /tmp/smokejumper-<version>.tgz   # the file name that pack printed
 ```
 
-Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
+Do this before you ask your agent to QA the app. Skip every `npm i -D smokejumper@<version>` line of the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html), because npm has no such version until the release is published. Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - Its version is the one in `packages/cli/package.json`, which moves only at release ([docs/releasing.md](docs/releasing.md)), so a local build can carry the number of a published release and still differ from it.
@@ -65,7 +67,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | --- | --- |
 | `packages/spec` | `@smokejumper/spec`: the spec parser and schema, the pattern grammars, the config loader. |
 | `packages/core` | `@smokejumper/core`: the runner (page passes, crawl), findings and fingerprints, the report builder and schema, the baseline, auth states. |
-| `packages/checks` | `@smokejumper/checks`: the nine checks, `perf` and `security` advisory. |
+| `packages/checks` | `@smokejumper/checks`: the nine checks, `perf` and `security` advisory (except an over-limit `slow-load` or `slow-request`). |
 | `packages/ai` | `@smokejumper/ai`: the model provider, budget, action cache, step rules, the flow executor, the judge and prompts (the AI layer). |
 | `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
 | `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
@@ -74,6 +76,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `skills/smokejumper/` | The skill (QA run, AI review and the command reference; works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries it. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
 | `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
+| `site/` | The showcase site (a main page and a Try it page): its own Vite project, outside the workspace and the npm package (D375); `site/README.md` has its commands. Deployed to GitHub Pages by `.github/workflows/pages.yml`; `.github/workflows/site.yml` checks it on a pull request. |
 | `scripts/` | The eval and fixture scripts. |
 | `test/` | Repository-wide tests: package boundaries, the network guard, the action, the skill, the docs. |
 
@@ -91,7 +94,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 - Every check ships with a fixture page that triggers it and one that must not, under `packages/checks/test/fixtures/pages/<check>/` (`trigger-*.html` and `clean-*.html`).
 - Never weaken a planted-trap expectation to make a test pass; fix the check.
 - No network in unit tests: `vitest.setup.ts` blocks `fetch` to any host that is not loopback, and test browser contexts abort requests to other hosts.
-- One browser at a time: browser tests connect to the one browser server that vitest's global setup starts. Check `pgrep -fl chrome-headless-shell` before a browser run.
+- Each browser test run connects to the one browser server that vitest's global setup starts, and at most five browser runs go at a time (AGENTS.md). Check `pgrep -fl chrome-headless-shell` and count the browsers before a browser run.
 - The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
 - Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
 - Test first: write the failing test, see it fail, then write the code.
@@ -121,7 +124,7 @@ The security plants live under `/security` (linked from `/about`): one page each
 3. Starts one browser server and runs the built CLI twice at once against it for buggy-shop, in its directory: `smokejumper run --json --no-model` and `smokejumper crawl http://localhost:3100/ --json`; then the same two runs for the held-out app, with its own preview URL.
 4. Scores each run against its fixture's manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
 5. For buggy-shop, also runs `smokejumper plan --all --no-model` into an empty specs folder and checks that the drafts it writes all parse.
-6. Prints one table per fixture (the held-out one also lists its pending items and why). Under the buggy-shop table it prints a perf section per mode, `perf (advisory, scored apart): <mode> recall <n>% (<found>/<applicable>), <n> false positive(s)`, because `perf` findings never gate and the table above leaves them out. Found means any non-suppressed perf finding on the planted route with the planted rule (gating, status and viewports do not count); a false positive is any perf finding no planted perf item matches, on any route; the bar is 100% recall, no false positive, and every perf item's route reached by a completed pass, in both modes (D263). A `security (advisory, scored apart)` section follows for each mode, scored by the same rules over the `security` findings and items, with the same bar. `eval --url` is unchanged. It then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, the CLI itself exited 1 (it must gate on the planted bugs), no model call and no skipped flow happened (the committed action cache replays every fixture flow), no page pass was skipped or had a check throw and the budget did not run out (exit 1 would hide that, so the gate reads `pages[]`), and every clean control and trap route of the mode was reached by a completed page pass (a dropped nav link would otherwise leave a trap testing nothing; D193), and no pending item is detected (a stale flag); for the held-out app the beacon backend must also have received at least two beacons from the home page (a liveness check, so `trap-third-party-beacon` is not a trap that tested nothing); for buggy-shop the drafts must also parse and the perf and security sections must pass. It exits 1 otherwise, and 2 when the eval itself fails or a manifest is malformed.
+6. Prints one table per fixture (the held-out one also lists its pending items and why). Under the buggy-shop table it prints a perf section per mode, `perf (advisory, scored apart): <mode> recall <n>% (<found>/<applicable>), <n> false positive(s)`, because most `perf` findings never gate (a `slow-load` or `slow-request` over its fail limit can, and eval does not score gating) and the table above leaves them out. Found means any non-suppressed perf finding on the planted route with the planted rule (gating, status and viewports do not count); a false positive is any perf finding no planted perf item matches, on any route; the bar is 100% recall, no false positive, and every perf item's route reached by a completed pass, in both modes (D263). A `security (advisory, scored apart)` section follows for each mode, scored by the same rules over the `security` findings and items, with the same bar. `eval --url` is unchanged. It then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, the CLI itself exited 1 (it must gate on the planted bugs), no model call and no skipped flow happened (the committed action cache replays every fixture flow), no page pass was skipped or had a check throw and the budget did not run out (exit 1 would hide that, so the gate reads `pages[]`), and every clean control and trap route of the mode was reached by a completed page pass (a dropped nav link would otherwise leave a trap testing nothing; D193), and no pending item is detected (a stale flag); for the held-out app the beacon backend must also have received at least two beacons from the home page (a liveness check, so `trap-third-party-beacon` is not a trap that tested nothing); for buggy-shop the drafts must also parse and the perf and security sections must pass. It exits 1 otherwise, and 2 when the eval itself fails or a manifest is malformed.
 
 The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
 
@@ -132,6 +135,10 @@ The loop for a check change: add or adjust a trigger page and a clean page, run 
 To measure the PLAN.md M7 target, review `eval-url.json` once and write `labels.json`, a list of `{ "fingerprint": "<finding fingerprint>", "label": "real" }` (or `"false-positive"`), then run the same command with `--labels labels.json`. It prints the false positives per 20 pages (distinct pages checked, not viewport passes; pages the time budget skipped are left out and counted in `skippedPages`, with a warning when any were skipped or the crawl did not complete) against the target of under 1, and lists findings nobody labelled and labels that match no finding in the run (the rate is a lower bound until none are unlabelled). A crawl that did not complete prints `not measured` instead of a target verdict. The exit code is 0, or 3 for such a crawl (D167, D194).
 
 The weekly workflow `.github/workflows/real-targets.yml` runs this command on two real sites and lists every finding with no label in its job summary; it fails only when the eval exits 2, and emits a `::warning::` and a `not measured` line in the job summary when it exits 3. The labels live in `fixtures/real-targets/<site>.labels.json` (see `fixtures/real-targets/README.md`). It needs the optional secret `FOUNDRY_REPO_TOKEN` (read access to the private `abhijitbansal/foundry` repository) for the foundry job, which skips without it. A scheduled workflow runs only from the default branch, so it does not run until the workflow file is on `main`, and GitHub disables it after 60 days without repository activity (re-enable it in the Actions tab, or start it with `workflow_dispatch`).
+
+### Reference reports and how to render them
+
+`packages/cli/test/fixtures/reference/` holds the committed reports that the report page is tested against: `buggy-shop.report.json` and `buggy-shop.extras.json` (one real run of `fixtures/buggy-shop`), `buggy-shop-pass.report.json` (the same with its gating findings removed), and `v02.report.json` (a 0.2 report); `packages/cli/test/reference-fixture.ts` also builds two catch-all reports (one pattern route, 60 URLs, hostile text in every free-text field). Run ids, git facts, app versions and home folders in the files are pinned values, never those of the computer that made them (D321). To see the pages, set `SJ_RENDER_DIR` to an absolute path and run `npx -y pnpm@12.23.0 vitest run packages/cli/test/reference-render.test.ts`: it writes `<SJ_RENDER_DIR>/<name>/report.html` for each of the five names. Copy a run folder to `<SJ_RENDER_DIR>/buggy-shop/` first if you want the page to find its screenshots; the catch-all pages have none by design.
 
 ## Commits
 

@@ -20,7 +20,8 @@ const viteBin = join(heldOutDir, 'node_modules', 'vite', 'bin', 'vite.js');
 const cliBin = join(root, 'packages', 'cli', 'dist', 'cli.js');
 const port = Number(process.env.FIXTURE_PORT ?? 3100);
 const baseURL = `http://localhost:${port}`;
-const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', PREVIEW_URL: baseURL };
+// the CLI writes a run log (D344): the eval's logs go to a folder of their own, never to the home folder
+const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', PREVIEW_URL: baseURL, SMOKEJUMPER_LOG_DIR: join(tmpdir(), 'smokejumper-eval-logs') };
 
 function exec(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}, quiet = false): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
@@ -105,7 +106,7 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
   const started = Date.now();
   let r: Awaited<ReturnType<typeof exec>>;
   try {
-    r = await exec(process.execPath, [cliBin, ...args], target.dir, { ...target.env, SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
+    r = await exec(process.execPath, [cliBin, ...args], target.dir, { ...target.env, GIT_CEILING_DIRECTORIES: root, SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }

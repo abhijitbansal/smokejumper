@@ -41,7 +41,7 @@ const footerOn20 = () => build(routes.map((route) => raw(route)));
 /** The data rows (not the header or the separator) of the findings table of a PR comment. */
 function findingRows(markdown: string): string[] {
   const lines = markdown.split('\n');
-  const start = lines.findIndex((l) => l.startsWith('| Gates |'));
+  const start = lines.findIndex((l) => l.startsWith('| Level |'));
   if (start === -1) return [];
   const rows: string[] = [];
   for (const line of lines.slice(start + 2)) {
@@ -51,7 +51,7 @@ function findingRows(markdown: string): string[] {
   return rows;
 }
 
-const htmlRows = (html: string): string[] => html.match(/<tr id="finding-[^"]*">/g) ?? [];
+const htmlRows = (html: string): string[] => html.match(/<article id="finding-[^"]*"/g) ?? [];
 
 describe('one footer defect on 20 routes renders as one row', () => {
   it('in the HTML report: one row that says seen on 20 routes and lists every route and finding id', () => {
@@ -59,10 +59,10 @@ describe('one footer defect on 20 routes renders as one row', () => {
     const html = renderHtml(r);
     expect(htmlRows(html)).toHaveLength(1);
     expect(html).toContain('seen on 20 routes');
-    expect(html).toContain('<details>');
+    expect(html).toContain('<details class="more">');
     for (const route of routes) expect(html).toContain(`<code>${route}</code>`);
     for (const f of r.findings) expect(html).toContain(f.id);
-    expect(html).toContain('20 findings in 1 row');
+    expect(html).toContain('20 findings. Each says');
   });
 
   it('in the PR comment: one table row that says seen on 20 routes and lists every route', () => {
@@ -137,7 +137,7 @@ describe('one footer defect on 20 routes renders as one row', () => {
     const md = renderMarkdown(r);
     const [row] = findingRows(md);
     expect(findingRows(md)).toHaveLength(1);
-    expect(row).toMatch(/^\| yes \| high \| overflow \|/);
+    expect(row).toMatch(/^\| Must fix \| high \| overflow \|/);
     expect(row).toContain('375, 1440');
     expect(md).toContain('1 gating finding');
   });

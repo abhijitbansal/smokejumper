@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { latestRun, page, runCli, tempProject } from './helpers';
 
 const UNLABELLED = '<form><input id="email" name="email" type="email"></form>';
@@ -283,6 +283,55 @@ describe('baseline command and baseline-aware runs', () => {
       const r = await runCli(['baseline', '--crawl', `${server.url}/page`], { cwd });
       expect(r.code).toBe(0);
       expect(r.stderr).toContain('baseline: wrote 1 finding');
+    });
+  });
+
+  describe('--crawl honours crawl.auth from the config (D322)', () => {
+    let gated: TestServer;
+    beforeAll(async () => {
+      // every page needs the `sid=1` cookie; the others are sent to /login
+      const behindLogin = (body: string): RouteHandler => (req, res) =>
+        /(^|;\s*)sid=1(;|$)/.test(req.headers.cookie ?? '') ? respond.html(page(body))(req, res) : respond.redirect('/login')(req, res);
+      gated = await startServer({
+        routes: { '/': behindLogin('<a href="/inside">inside</a>'), '/inside': behindLogin(UNLABELLED), '/login': respond.html(page('<h1>Sign in</h1>')) },
+      });
+    });
+    afterAll(() => gated.close());
+
+    const signedIn = (crawlAuth: boolean) =>
+      tempProject(
+        {
+          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${gated.url}', viewports: [375], auth: { user: { storageState: 'auth/user.json' } }${crawlAuth ? ", crawl: { auth: 'user' }" : ''} });\n`,
+          'auth/user.json': `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`,
+        },
+        { linkCli: true },
+      );
+    const recorded = async (cwd: string) =>
+      (JSON.parse(await readFile(join(cwd, 'smokejumper', 'baseline.json'), 'utf8')).entries as { source: string; route: string }[]).map((e) => `${e.source} ${e.route}`);
+    const LOGIN_REDIRECT =
+      'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)';
+    const pageMessages = (report: { findings: { source: string; message: string }[] }) => report.findings.filter((f) => f.source === 'page').map((f) => f.message);
+
+    it('records what the signed-in pages hold and finds no redirected-to-login', async () => {
+      const cwd = await signedIn(true);
+      const r = await runCli(['baseline', '--crawl', `${gated.url}/`], { cwd });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('crawling signed in as "user"');
+      expect(await recorded(cwd)).toEqual(['a11y /inside']);
+      const { report } = await latestRun(cwd);
+      expect(report.run.crawlAuth).toBe('user');
+      expect(pageMessages(report)).toEqual([]);
+    });
+
+    it('without crawl.auth the crawl is sent to the login page and no baseline is written (positive control)', async () => {
+      const cwd = await signedIn(false);
+      const r = await runCli(['baseline', '--crawl', `${gated.url}/`], { cwd });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain('error: baseline not written: the run did not complete (a page did not load or was sent elsewhere: /)');
+      await expect(readFile(join(cwd, 'smokejumper', 'baseline.json'), 'utf8')).rejects.toThrow();
+      const { report } = await latestRun(cwd);
+      expect('crawlAuth' in report.run).toBe(false);
+      expect(pageMessages(report)).toEqual([LOGIN_REDIRECT]);
     });
   });
 

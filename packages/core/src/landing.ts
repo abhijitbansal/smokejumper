@@ -3,6 +3,9 @@ import type { RawFinding } from './types';
 
 export type LandingProblem = 'redirected-offsite' | 'redirected-to-login' | 'redirected-elsewhere';
 
+/** The problem word of a `page` finding, also its target; `details.kind` of the finding says it as data (D311). */
+export type PageFindingKind = 'unreachable' | LandingProblem;
+
 export interface LandingOptions {
   loginPaths: readonly string[];
   /**
@@ -92,5 +95,6 @@ export function landingFinding(problem: LandingProblem, requested: string, lande
       : problem === 'redirected-elsewhere'
         ? `Page was redirected to another path (${where.pathname}) instead of ${new URL(requested).pathname} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
         : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)${signInHint(options)}`;
-  return { checkId: 'page', target: problem, severity: 'high', gating: true, message };
+  // the origin only, like the message: a landing URL at an identity provider carries state and a nonce (D178)
+  return { checkId: 'page', target: problem, severity: 'high', gating: true, message, details: { kind: problem, landed: where.origin } };
 }

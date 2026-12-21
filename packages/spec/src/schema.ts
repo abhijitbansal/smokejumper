@@ -2,6 +2,20 @@ import { z } from 'zod';
 import type { PerfBudgets } from './perf';
 
 export type SpecStatus = 'draft' | 'approved';
+export const CRITICALITIES = ['high', 'normal', 'low'] as const;
+export type Criticality = (typeof CRITICALITIES)[number];
+export const TAG_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const MAX_TAGS = 10;
+export const MAX_SUMMARY_CHARS = 1000;
+/** The limits of `reviewer` in `packages/core/src/review-schema.ts`. */
+export const MAX_REVIEWED_MODEL_CHARS = 200;
+export const MAX_REVIEWED_HARNESS_CHARS = 100;
+/** `at` is a calendar date `YYYY-MM-DD` (UTC): the day the pages were read. Written by the CLI, never by a model. */
+export interface SpecReviewed {
+  at: string;
+  model?: string;
+  harness?: string;
+}
 export interface Suppression {
   pattern: string;
   reason?: string;
@@ -28,6 +42,12 @@ export interface SpecFrontmatter {
   route: string;
   url?: string;
   purpose: string;
+  /** What the page does, in a few sentences (1 to 1000 characters). */
+  summary?: string;
+  /** How much a break here matters; absent reads as `normal`, the parser does not fill it in. */
+  criticality?: Criticality;
+  /** Free labels (at most 10, each `TAG_PATTERN`, none twice). */
+  tags?: string[];
   auth?: string;
   viewports?: number[];
   sources: string[];
@@ -37,6 +57,8 @@ export interface SpecFrontmatter {
   /** Per-route performance limits; a finding is raised when a measured value is over one (see `PerfBudgets`). */
   budgets?: PerfBudgets;
   status: SpecStatus;
+  /** The day an AI refresh last changed this spec, and who read the pages (D330). */
+  reviewed?: SpecReviewed;
 }
 export interface Spec {
   id: string;
@@ -62,10 +84,14 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
-export const FRONTMATTER_KEYS = [
+/** The order keys are written in: a `.md` frontmatter, a compact entry (`notes` comes last there). */
+export const SPEC_KEY_ORDER = [
   'route',
   'url',
   'purpose',
+  'summary',
+  'criticality',
+  'tags',
   'auth',
   'viewports',
   'sources',
@@ -74,7 +100,10 @@ export const FRONTMATTER_KEYS = [
   'checks',
   'budgets',
   'status',
+  'reviewed',
 ] as const;
+export const FRONTMATTER_KEYS = SPEC_KEY_ORDER;
+export const REVIEWED_KEYS = ['at', 'model', 'harness'] as const;
 /** The keys of an entry of a YAML spec file: the frontmatter keys and `notes`, which becomes the spec body. */
 export const YAML_SPEC_KEYS = [...FRONTMATTER_KEYS, 'notes'] as const;
 export const FLOW_KEYS = ['id', 'steps', 'expect'] as const;
@@ -126,10 +155,37 @@ function pathString(name: string) {
     .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), `${name} must not contain control characters`);
 }
 
+/** `YYYY-MM-DD` naming a day that exists (`2026-02-30` does not). */
+function isCalendarDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
+const TagsSchema = z
+  .array(z.string().regex(TAG_PATTERN, `a tag is lowercase letters, digits and "-", 1 to 32 characters, starting with a letter or digit (${TAG_PATTERN})`))
+  .max(MAX_TAGS, `at most ${MAX_TAGS} tags`)
+  .superRefine((tags, ctx) => {
+    const seen = new Set<string>();
+    tags.forEach((tag, i) => {
+      if (seen.has(tag)) ctx.addIssue({ code: 'custom', message: `tag "${tag}" is listed twice`, path: [i] });
+      seen.add(tag);
+    });
+  });
+
+export const ReviewedSchema = z.object({
+  at: z.string().refine(isCalendarDate, 'not a date: write the day as YYYY-MM-DD'),
+  model: z.string().max(MAX_REVIEWED_MODEL_CHARS, `at most ${MAX_REVIEWED_MODEL_CHARS} characters`).optional(),
+  harness: z.string().max(MAX_REVIEWED_HARNESS_CHARS, `at most ${MAX_REVIEWED_HARNESS_CHARS} characters`).optional(),
+});
+
 export const FrontmatterSchema = z.object({
   route: pathString('route').refine((v) => v.startsWith('/'), 'route must start with "/"'),
   url: pathString('url').refine((v) => v.startsWith('/'), 'url must start with "/" (path and query, relative to the path of baseURL)').optional(),
   purpose: z.string().min(1),
+  summary: z.string().min(1, 'must not be empty').max(MAX_SUMMARY_CHARS, `at most ${MAX_SUMMARY_CHARS} characters`).optional(),
+  criticality: z.enum(CRITICALITIES, { error: `must be one of ${CRITICALITIES.join(', ')}` }).optional(),
+  tags: TagsSchema.optional(),
   auth: z.string().min(1).optional(),
   viewports: z.array(z.number().int().min(200).max(4000)).min(1).optional(),
   sources: z.array(z.string().min(1)).default([]),
@@ -138,4 +194,5 @@ export const FrontmatterSchema = z.object({
   checks: ChecksSchema.default({}),
   budgets: BudgetsSchema.optional(),
   status: z.enum(['draft', 'approved']).default('draft'),
+  reviewed: ReviewedSchema.optional(),
 });

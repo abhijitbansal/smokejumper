@@ -1,6 +1,6 @@
 # Verification: core runner, report builder, checks (A1-A21)
 
-Repo: /Users/abhijitbansal/projects/smokejumper, branch feat/v0.1, HEAD b9943f7 (local; no fetch done, report-only read of the working tree).
+Repo: <repo>, branch feat/v0.1, HEAD b9943f7 (local; no fetch done, report-only read of the working tree).
 Method: read the cited source at HEAD; one node script (`.scratch/verify-a13.mts`) exercised `normalizeTarget`/`fingerprint`. No browser tests, no eval run.
 
 Verdict counts: CONFIRMED 18, PARTIAL 3 (A10, A11, A19), WRONG 0, CANNOT-TELL 0.

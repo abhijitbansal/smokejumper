@@ -2,7 +2,7 @@ import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/pro
 import { dirname, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
-import { loadConfig } from '@smokejumper/spec';
+import { loadConfig, withLegend } from '@smokejumper/spec';
 import type { Io } from '../io';
 import {
   AUTH_SETUP_TEMPLATE,
@@ -23,6 +23,7 @@ export interface InitOptions extends GlobalOptions {
 /** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
 const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
+const SPECS_YAML_FILE = 'smokejumper/specs/specs.yaml';
 
 /** A file init could not read or write; the message names it. */
 class InitFileError extends Error {}
@@ -161,8 +162,8 @@ async function updateGitignore(cwd: string): Promise<string> {
 
 /**
  * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
- * package (framework detected, or --framework), smokejumper/specs/.gitkeep and
- * smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
+ * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the
+ * legend of the spec keys and no entry, D351) and smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
  * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
  * a file, and writes no config when one of any name exists; each file it leaves alone is listed as
  * skipped. Exit 0, or 2 on bad input or a file error.
@@ -224,6 +225,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
 
     for (const [rel, content] of [
       [GITKEEP_FILE, ''],
+      // the legend and no entry: the first `plan` appends its draft under it, and a file with only comments loads as no spec (D351)
+      [SPECS_YAML_FILE, withLegend('', 'yaml', SPECS_YAML_FILE)],
       [authSetupFile, AUTH_SETUP_TEMPLATE],
     ] as const) {
       say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);

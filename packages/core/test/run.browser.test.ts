@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, request as pwRequest, type Browser, type BrowserContext } from 'playwright';
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { parseSpec, resolveConfig, ConfigError, DEFAULT_PERF, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
@@ -22,6 +23,8 @@ import {
   type PerfContext,
   type RawFinding,
   type ReportMeta,
+  type RunEvent,
+  type RunOutcome,
   type RunPlan,
 } from '../src/index';
 import { STALL_WARNING_PREFIX } from '../src/pass-warnings';
@@ -289,6 +292,145 @@ describe('executeRun', () => {
     expect(server.requests).toEqual([]);
   });
 
+  // D341: a typed event per pass beside the progress lines; the lines themselves do not change
+  describe('run events', () => {
+    type PassEnd = Extract<RunEvent, { type: 'pass-end' }>;
+    type PassStart = Extract<RunEvent, { type: 'pass-start' }>;
+    const starts = (events: RunEvent[]): PassStart[] => events.filter((e): e is PassStart => e.type === 'pass-start');
+    const ends = (events: RunEvent[]): PassEnd[] => events.filter((e): e is PassEnd => e.type === 'pass-end');
+    const twoPages = (): RunPlan => {
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+      return basePlan({
+        concurrency: 1,
+        targets: [
+          { spec: a, url: '/a', viewports: [375], flowViewport: null },
+          { spec: b, url: '/b', viewports: [375], flowViewport: null },
+        ],
+      });
+    };
+    const logInto = (lines: string[]): Logger => ({ ...silentLogger, info: (m) => void lines.push(m) });
+
+    it('emits a start and an end for every pass, and the progress lines are unchanged', async () => {
+      await fresh();
+      const plan = twoPages();
+      const checks = [findingCheck({ forPath: '/b' })];
+      const plainLines: string[] = [];
+      await executeRun(plan, { checks, log: logInto(plainLines), browser });
+      const events: RunEvent[] = [];
+      const lines: string[] = [];
+      await executeRun(plan, { checks, log: logInto(lines), browser, onEvent: (e) => events.push(e) });
+      expect(starts(events).map((e) => e.label).sort()).toEqual(['/a@375', '/b@375']);
+      expect(ends(events).map((e) => [e.label, e.outcome, e.findings, e.scheduled]).sort()).toEqual([
+        ['/a@375', 'ok', 0, 2],
+        ['/b@375', 'findings', 1, 2],
+      ]);
+      expect(ends(events).map((e) => e.finished).sort()).toEqual([1, 2]);
+      for (const e of ends(events)) {
+        expect(e).toMatchObject({ kind: 'page', width: 375, route: e.label.split('@')[0], url: `${server.url}${e.route}` });
+        expect(e.durationMs).toBeGreaterThanOrEqual(0);
+      }
+      expect(lines.filter((l) => l.startsWith('['))).toHaveLength(2);
+      // the same lines, in the same order, as the run without a listener (timings differ)
+      const untimed = (all: string[]): string[] => all.map((l) => l.replace(/ [\d.]+s$/, ''));
+      expect(untimed(lines)).toEqual(untimed(plainLines));
+      for (const end of ends(events)) {
+        expect(events.indexOf(end)).toBeGreaterThan(events.findIndex((s) => s.type === 'pass-start' && s.label === end.label));
+      }
+    });
+
+    it('a start carries the passes scheduled so far, and a crawl round is an event of its own', async () => {
+      await fresh();
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/dyn`, maxPages: 5, excludes: [], viewports: [375] } }),
+        { checks: [], log: silentLogger, browser, onEvent: (e) => events.push(e) },
+      );
+      const rounds = events.filter((e) => e.type === 'round');
+      expect(rounds[0]).toEqual({ type: 'round', round: 1, pages: 1 });
+      expect(rounds[1]).toEqual({ type: 'round', round: 2, pages: 2 });
+      expect(starts(events).map((e) => e.scheduled)).toEqual([1, 3, 3]);
+      expect(ends(events).map((e) => e.scheduled)).toEqual([1, 3, 3]);
+    });
+
+    it('a listener that throws does not stop the run', async () => {
+      await fresh();
+      const plan = twoPages();
+      const checks = [findingCheck({ forPath: '/b' })];
+      const baseline = await executeRun(plan, { checks, log: silentLogger, browser });
+      let calls = 0;
+      const outcome = await executeRun(plan, {
+        checks,
+        log: silentLogger,
+        browser,
+        onEvent: () => {
+          calls++;
+          throw new Error('listener broke');
+        },
+      });
+      expect(calls).toBe(4);
+      const shape = (o: RunOutcome) => ({ pages: o.pages.map((p) => [p.route, p.status]), findings: o.findings.map((f) => [f.route, f.checkId]) });
+      expect(shape(outcome)).toEqual(shape(baseline));
+      expect(outcome.findings).toHaveLength(1);
+    });
+
+    it('a pass skipped for the time budget ends as skipped with no start, flows passes included', async () => {
+      await fresh();
+      const s = mkSpec('checkout', 'route: /checkout\npurpose: p\nflows:\n  - id: buy\n    steps: [Click buy]\nstatus: approved');
+      const flows: FlowExecutor = { run: async () => Promise.reject(new Error('no flow runs past the deadline')) };
+      server.requests.length = 0;
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({ concurrency: 1, deadline: Date.now() - 1, targets: [{ spec: s, url: '/checkout', viewports: [1440], flowViewport: 1440 }] }),
+        { checks: [], log: silentLogger, browser, flows, onEvent: (e) => events.push(e) },
+      );
+      expect(starts(events)).toEqual([]);
+      expect(ends(events).map((e) => [e.label, e.kind, e.outcome, e.findings, e.durationMs, e.finished, e.scheduled])).toEqual([
+        ['/checkout@1440', 'page', 'skipped', 0, 0, 1, 2],
+        ['/checkout@1440:flows', 'flows', 'skipped', 0, 0, 2, 2],
+      ]);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('a page that does not load ends as not-loaded, beside one that loads', async () => {
+      await fresh();
+      const gone = await startServer({ routes: { '/x': page('Gone') } });
+      const deadURL = `${gone.url}/x`;
+      await gone.close();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const x = mkSpec('x', 'route: /x\npurpose: p\nstatus: approved');
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({
+          concurrency: 1,
+          targets: [
+            { spec: a, url: '/a', viewports: [375], flowViewport: null },
+            { spec: x, url: deadURL, viewports: [375], flowViewport: null },
+          ],
+        }),
+        { checks: [], log: silentLogger, browser, onEvent: (e) => events.push(e) },
+      );
+      expect(ends(events).map((e) => [e.label, e.outcome]).sort()).toEqual([
+        ['/a@375', 'ok'],
+        ['/x@375', 'not-loaded'],
+      ]);
+    });
+
+    it('an event URL with a token is redacted, while the page was requested with the token', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      server.requests.length = 0;
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({ targets: [{ spec: a, url: '/a?token=abc123456', viewports: [375], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser, onEvent: (e) => events.push(e) },
+      );
+      expect(server.requests.some((r) => r.url === '/a?token=abc123456')).toBe(true);
+      expect([...starts(events), ...ends(events)].map((e) => e.url)).toEqual([`${server.url}/a?token=REDACTED`, `${server.url}/a?token=REDACTED`]);
+      expect(JSON.stringify(events)).not.toContain('abc123456');
+    });
+  });
+
   // D163: one progress line per finished pass; `debug` carries a pass's warnings before that pass's line
   describe('progress lines', () => {
     /** Every line of the run in the order it arrived, tagged with its level. */
@@ -495,15 +637,16 @@ describe('executeRun', () => {
       expect(created[0]?.extraHTTPHeaders).toBeUndefined();
     });
 
-    it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one)', async () => {
+    // the last context of each is the before-load probe of the one page pass, which carries the access too (F4, D352)
+    it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one), and one for the page pass probe', async () => {
       const created = await contextsOf({ headers: { 'x-a': '1' } });
-      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }]);
+      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }, { 'x-a': '1' }]);
     });
 
-    it('makes two when there is a credential', async () => {
+    it('makes two when there is a credential, and one for the page pass probe', async () => {
       const created = await contextsOf({ credentials: { username: 'u', password: 'p' } });
-      expect(created).toHaveLength(2);
-      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true]);
+      expect(created).toHaveLength(3);
+      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true, true]);
     });
 
     // F19: `new URL(url)` threw inside the dispatcher, so a check that asked about a URL that does not parse (an anchor
@@ -791,13 +934,110 @@ describe('executeRun', () => {
         );
         expect(outcome.warnings).toEqual([
           `link ${site.url}/bye redirects to the excluded path /logout; not visited`,
-          `crawl stopped at maxPages (2); 1 more link(s) not visited`,
+          'page limit reached: checked 2 pages and found at least 1 more; raise it with --max-pages <n> (up to 1000)',
           '/@1440: saw /',
           '/a@1440: saw /a',
         ]);
+        expect(outcome.excludedPaths).toEqual(['/logout']); // the landing path of /bye, which an exclude glob kept the crawl from visiting
+        expect(outcome.skippedPaths).toBeUndefined(); // an anonymous crawl has no safety list
       } finally {
         await site.close();
       }
+    });
+
+    // D304: an excluded pathname can hold a token (an unsubscribe or reset link): it is masked where it is recorded, and
+    // each place that records one is held by its own test, because a dropped mask at one of them leaves the rest green
+    describe('a token in an excluded path is masked wherever the run names the path', () => {
+      // a UUID as written, hyphens in: its longest run of letters and digits is 12
+      const token = () => randomUUID();
+      /** The crawl of `/` of `site`; `plan` and `crawl` are the exclude globs the page pass and the admission each see. */
+      const crawlOf = async (site: TestServer, passExcludes: string[], crawlExcludes: string[]) => {
+        await fresh();
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, excludes: passExcludes, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: crawlExcludes, viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+      };
+
+      it('a link the page pass drops for an exclude glob is named as /members/REDACTED', async () => {
+        const t = token();
+        expect(t).toHaveLength(36);
+        const site = await startServer({ routes: { '/': page('Home', `<a href="/members/${t}">m</a> <a href="/about">about</a>`), '/about': page('About') } });
+        try {
+          const outcome = await crawlOf(site, ['/members/**'], ['/members/**']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']); // positive control: the crawl ran
+          expect(site.requests.map((q) => q.url)).not.toContain(`/members/${t}`);
+          expect(outcome.excludedPaths).toEqual(['/members/REDACTED']);
+          expect(JSON.stringify(outcome)).not.toContain(t);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a link that only the crawl exclude list matches (admission) is named as /members/REDACTED', async () => {
+        const t = token();
+        const site = await startServer({ routes: { '/': page('Home', `<a href="/members/${t}">m</a> <a href="/about">about</a>`), '/about': page('About') } });
+        try {
+          const outcome = await crawlOf(site, [], ['/members/**']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(site.requests.map((q) => q.url)).not.toContain(`/members/${t}`);
+          expect(outcome.excludedPaths).toEqual(['/members/REDACTED']);
+          expect(JSON.stringify(outcome)).not.toContain(t);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a link redirected to an excluded path is named with both paths masked, in the warning and in excludedPaths', async () => {
+        const [from, to] = [token(), token()];
+        const site = await startServer({
+          routes: {
+            '/': page('Home', `<a href="/${from}">go</a> <a href="/about">about</a>`),
+            [`/${from}`]: respond.redirect(`/members/${to}`),
+            [`/members/${to}`]: page('Members'),
+            '/about': page('About'),
+          },
+        });
+        try {
+          const outcome = await crawlOf(site, [], ['/members/**']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(outcome.warnings).toEqual([`link ${site.url}/REDACTED redirects to the excluded path /members/REDACTED; not visited`]);
+          expect(outcome.excludedPaths).toEqual(['/members/REDACTED']);
+          const text = JSON.stringify(outcome);
+          expect(text).not.toContain(from);
+          expect(text).not.toContain(to);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL that is itself excluded, or that lands on an excluded path, is an InfraError with the path masked', async () => {
+        const [start, landed] = [token(), token()];
+        const site = await startServer({
+          routes: { [`/members/${start}`]: page('Start'), '/bye': respond.redirect(`/members/${landed}`), [`/members/${landed}`]: page('Members') },
+        });
+        try {
+          await fresh();
+          const run = (path: string) =>
+            executeRun(
+              basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}${path}`, maxPages: 5, excludes: ['/members/**'], viewports: [1440] } }),
+              { checks: [], log: silentLogger, browser },
+            ).catch((e: unknown) => e);
+          const excluded = await run(`/members/${start}`);
+          expect(excluded).toBeInstanceOf(InfraError);
+          expect((excluded as Error).message).toBe(
+            `cannot crawl ${site.url}/members/${start}: the start path /members/REDACTED is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          const redirected = await run('/bye');
+          expect(redirected).toBeInstanceOf(InfraError);
+          expect((redirected as Error).message).toBe(
+            `cannot crawl ${site.url}/bye: it lands on /members/REDACTED, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect((redirected as Error).message).not.toContain(landed);
+        } finally {
+          await site.close();
+        }
+      });
     });
   });
 
@@ -998,7 +1238,77 @@ describe('executeRun', () => {
       { checks: [], log: silentLogger, browser },
     );
     expect(outcome.pages).toHaveLength(2);
-    expect(outcome.warnings.some((w) => w.includes('maxPages (2)'))).toBe(true);
+    expect(outcome.warnings.some((w) => w.includes('page limit reached: checked 2 pages'))).toBe(true);
+  });
+
+  // D309: the page limit says how many more URLs it found, each URL once
+  describe('crawl: the page limit counts what it left out', () => {
+    const LIMIT_SENTENCE = (checked: number, more: number) =>
+      `page limit reached: checked ${checked} pages and found at least ${more} more; raise it with --max-pages <n> (up to 1000)`;
+    /** Six pages, each linking to all six (and, when asked, to a path the crawl never visits, and to a page twice with a hash). */
+    const sixPages = async (extra = '') => {
+      const links = [0, 1, 2, 3, 4, 5].map((i) => `<a href="/p${i}">p${i}</a> <a href="/p${i}#again">again</a>`).join(' ') + extra;
+      const routes: Record<string, RouteHandler> = { '/logout': page('Out') };
+      for (let i = 0; i < 6; i++) routes[`/p${i}`] = page(`P${i}`, links);
+      return startServer({ routes });
+    };
+    const crawl = async (site: TestServer, over: { maxPages: number; excludes?: string[] }) => {
+      await fresh();
+      return executeRun(
+        basePlan({
+          mode: 'crawl',
+          baseURL: site.url,
+          crawl: { startURL: `${site.url}/p0`, maxPages: over.maxPages, excludes: over.excludes ?? [], viewports: [1440] },
+        }),
+        { checks: [], log: silentLogger, browser },
+      );
+    };
+
+    it('a crawl stopped by the limit counts each unvisited URL once', async () => {
+      const site = await sixPages();
+      try {
+        const outcome = await crawl(site, { maxPages: 2 });
+        expect(outcome.pages).toHaveLength(2); // positive control: the limit was what stopped it
+        expect(outcome.crawl).toEqual({ maxPages: 2, moreFound: 4 });
+        expect(outcome.warnings).toContain(LIMIT_SENTENCE(2, 4));
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a crawl that ends exactly at the limit found no more', async () => {
+      const site = await sixPages();
+      try {
+        const outcome = await crawl(site, { maxPages: 6 });
+        expect(outcome.pages).toHaveLength(6);
+        expect(outcome.crawl).toEqual({ maxPages: 6, moreFound: 0 });
+        expect(outcome.warnings.filter((w) => w.startsWith('page limit reached'))).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('an excluded or destructive link is not counted as found', async () => {
+      const site = await sixPages('<a href="/logout">out</a>');
+      try {
+        const outcome = await crawl(site, { maxPages: 2, excludes: ['/p5'] });
+        expect(outcome.pages).toHaveLength(2);
+        expect(outcome.crawl!.moreFound).toBe(3); // p2, p3, p4: not p5 (excluded) and not /logout (built-in exclude)
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run that is not a crawl has no crawl field', async () => {
+      await fresh();
+      const spec = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const outcome = await executeRun(
+        basePlan({ targets: [{ spec, url: '/a', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.length).toBeGreaterThan(0);
+      expect('crawl' in outcome).toBe(false);
+    });
   });
 
   it('crawl: tests every viewport but reads links from the widest, and applies a matching spec route and config', async () => {
@@ -1015,6 +1325,67 @@ describe('executeRun', () => {
     expect(outcome.pages.filter((p) => p.url === `${server.url}/a`).map((p) => p.viewport).sort((x, y) => x - y)).toEqual([375, 1440]);
     expect(outcome.pages.find((p) => p.url === `${server.url}/a`)).toMatchObject({ route: '/a', specId: 'a' });
     expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
+  });
+
+  describe('the app version of the first page (D347)', () => {
+    const versioned = (title: string, version: string | null, body = '') =>
+      respond.html(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${version === null ? '' : `<meta name="app-version" content="${version}">`}</head>` +
+          `<body><main><h1>${title}</h1>${body}</main></body></html>`,
+      );
+    const crawlFrom = (site: TestServer, viewports: number[]) =>
+      executeRun(basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      });
+
+    it('a crawl takes the version of its start URL, at the first viewport', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': versioned('Home', '1.0.0', '<a href="/a">a</a>'), '/a': versioned('A', '2.0.0') } });
+      try {
+        expect((await crawlFrom(site, [375, 1440])).appVersion).toEqual({ version: '1.0.0', source: 'meta' });
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a crawl does not read a page after the first: a start URL with no version gives none, though a linked page has one', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': versioned('Home', null, '<a href="/a">a</a>'), '/a': versioned('A', '2.0.0') } });
+      try {
+        const outcome = await crawlFrom(site, [1440]);
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${site.url}/`, `${site.url}/a`]); // control: the second page was visited
+        expect('appVersion' in outcome).toBe(false);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run reads the first target only, and gives its version', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/one': versioned('One', '1.1.0'), '/two': versioned('Two', '2.2.2') } });
+      try {
+        const targets = ['one', 'two'].map((name) => ({ spec: mkSpec(name, `route: /${name}\npurpose: p\nstatus: approved`), url: `/${name}`, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets }), { checks: [], log: silentLogger, browser });
+        expect(outcome.appVersion).toEqual({ version: '1.1.0', source: 'meta' });
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run whose first target has no version gives none, though the second has one', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/one': versioned('One', null), '/two': versioned('Two', '2.2.2') } });
+      try {
+        const targets = ['one', 'two'].map((name) => ({ spec: mkSpec(name, `route: /${name}\npurpose: p\nstatus: approved`), url: `/${name}`, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets }), { checks: [], log: silentLogger, browser });
+        expect(outcome.pages).toHaveLength(2);
+        expect('appVersion' in outcome).toBe(false);
+      } finally {
+        await site.close();
+      }
+    });
   });
 
   describe('what the page pass hands the perf check', () => {
@@ -1054,6 +1425,34 @@ describe('executeRun', () => {
       const thresholds = { ...DEFAULT_PERF, largeJsKb: 123, slowApiMs: 456 };
       await executeRun(basePlan({ perf: { thresholds }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
       expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true }]);
+    });
+
+    it('run mode: plan.perf.longRequests reaches the check context of every viewport, and a plan without it gives none (control)', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const target = { spec: a, url: '/a', viewports: [375, 1440], flowViewport: null };
+      const longRequests = ['/api/poll/**', '/events'];
+      const withList = perfSpy();
+      await executeRun(basePlan({ perf: { thresholds: DEFAULT_PERF, longRequests }, targets: [target] }), { checks: [withList.check], log: silentLogger, browser });
+      expect(withList.seen().map((s) => s.perf?.longRequests)).toEqual([longRequests, longRequests]);
+
+      const without = perfSpy();
+      await executeRun(basePlan({ perf: { thresholds: DEFAULT_PERF }, targets: [target] }), { checks: [without.check], log: silentLogger, browser });
+      expect(without.seen().map((s) => s.perf?.longRequests)).toEqual([undefined, undefined]);
+    });
+
+    it('crawl mode: plan.perf.longRequests reaches the check context', async () => {
+      await fresh();
+      const { check, seen } = perfSpy();
+      await executeRun(
+        basePlan({
+          mode: 'crawl',
+          perf: { thresholds: DEFAULT_PERF, longRequests: ['/events'] },
+          crawl: { startURL: `${server.url}/b`, maxPages: 1, excludes: [], viewports: [1440] },
+        }),
+        { checks: [check], log: silentLogger, browser },
+      );
+      expect(seen().map((s) => s.perf?.longRequests)).toEqual([['/events']]);
     });
 
     it('crawl mode: widest only at the widest crawl viewport', async () => {
@@ -1255,6 +1654,148 @@ describe('executeRun', () => {
     expect(server.requests.find((q) => q.url === '/whoami')?.headers.cookie).toContain('session=test-user');
   });
 
+  describe('crawl.auth: one saved sign-in for every crawled page', () => {
+    let gated: TestServer;
+    /** The cookie header each path saw, per request, in order. */
+    const seen = new Map<string, string[]>();
+    const record = (path: string, req: { headers: { cookie?: string } }) => {
+      seen.set(path, [...(seen.get(path) ?? []), req.headers.cookie ?? '']);
+    };
+    /** A page that only a request with a `sid` cookie of 1 or admin gets; everything else is sent to /login. */
+    const behindLogin = (path: string, title: string, body = ''): RouteHandler => (req, res) => {
+      record(path, req);
+      const cookie = req.headers.cookie ?? '';
+      if (/(^|;\s*)sid=(1|admin)(;|$)/.test(cookie)) return page(title, body)(req, res);
+      return respond.redirect('/login')(req, res);
+    };
+
+    beforeAll(async () => {
+      gated = await startServer({
+        routes: {
+          '/': behindLogin('/', 'Home', '<a href="/inside">inside</a> <a href="/spa">spa</a> <a href="/account/delete">delete my account</a>'),
+          '/inside': behindLogin('/inside', 'Inside'),
+          '/account/delete': behindLogin('/account/delete', 'Delete account'),
+          '/bye': (req, res) => {
+            record('/bye', req);
+            return respond.redirect('/account/delete')(req, res);
+          },
+          // a single-page app's own canonical client redirect: the document stays, the address changes after load
+          '/spa': behindLogin('/spa', 'Spa', '<script>history.replaceState(null, "", "/inside/profile");</script>'),
+          '/login': page('Login'),
+        },
+      });
+    });
+    afterAll(async () => {
+      await gated.close();
+    });
+
+    const cookieState = (sid: string) =>
+      JSON.stringify({ cookies: [{ name: 'sid', value: sid, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] });
+
+    /** Auth states `user` (sid=1) and `admin` (sid=admin), or `user` with `userSid`. */
+    const withStates = async (userSid = '1') => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await writeFile(join(root, '.auth', 'user.json'), cookieState(userSid));
+      await writeFile(join(root, '.auth', 'admin.json'), cookieState('admin'));
+      seen.clear();
+      const config = resolveConfig(
+        { baseURL: gated.url, auth: { user: { storageState: '.auth/user.json' }, admin: { storageState: '.auth/admin.json' } } },
+        root,
+        null,
+      );
+      return createAuthStates(config, { browser, baseURL: gated.url });
+    };
+
+    const crawlPlan = (over: { auth?: string; specs?: Spec[]; start?: string } = {}): RunPlan =>
+      basePlan({
+        mode: 'crawl',
+        baseURL: gated.url,
+        specs: over.specs ?? [],
+        crawl: { startURL: `${gated.url}${over.start ?? '/'}`, maxPages: 50, excludes: [], viewports: [1440], ...(over.auth !== undefined ? { auth: over.auth } : {}) },
+      });
+
+    const pageFindings = (o: RunOutcome) => o.findings.filter((f) => f.checkId === 'page').map((f) => [new URL(f.url).pathname, f.target]);
+
+    it('crawls every page signed in with crawl.auth, reports no page finding and names the sign-in in the outcome', async () => {
+      const auth = await withStates();
+      const outcome = await executeRun(crawlPlan({ auth: 'user' }), { checks: [], log: silentLogger, browser, auth });
+      expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/inside', '/spa']);
+      expect(pageFindings(outcome)).toEqual([]);
+      expect(outcome.crawlAuth).toBe('user');
+      // the one note is the single-page route's own address change, which is no finding
+      expect(outcome.warnings).toEqual(['/spa@1440: landed on /inside/profile instead of /spa; checked where it landed']);
+      const insideCookies = seen.get('/inside') ?? [];
+      expect(insideCookies.length).toBeGreaterThan(0);
+      expect(insideCookies.every((c) => c.includes('sid=1'))).toBe(true);
+    });
+
+    it('a crawl signed in with crawl.auth never requests a delete path, and the outcome names it as skipped', async () => {
+      const auth = await withStates();
+      const outcome = await executeRun(crawlPlan({ auth: 'user' }), { checks: [], log: silentLogger, browser, auth });
+      expect(seen.has('/account/delete')).toBe(false);
+      expect(outcome.skippedPaths).toEqual(['/account/delete']);
+    });
+
+    it('a crawl signed in with crawl.auth refuses a start URL that is a delete path, before any request to it', async () => {
+      const auth = await withStates();
+      await expect(executeRun(crawlPlan({ auth: 'user', start: '/account/delete' }), { checks: [], log: silentLogger, browser, auth })).rejects.toThrow(
+        /is a logout or delete path, which a signed-in run never requests/,
+      );
+      expect(seen.has('/account/delete')).toBe(false);
+    });
+
+    it('a crawl signed in with crawl.auth refuses a start URL that redirects into a delete path', async () => {
+      const auth = await withStates();
+      await expect(executeRun(crawlPlan({ auth: 'user', start: '/bye' }), { checks: [], log: silentLogger, browser, auth })).rejects.toThrow(
+        /which a signed-in run never requests/,
+      );
+      expect(seen.has('/account/delete')).toBe(false);
+    });
+
+    it('the same crawl without crawl.auth is sent to the login page, one page finding (positive control)', async () => {
+      const auth = await withStates();
+      const outcome = await executeRun(crawlPlan(), { checks: [], log: silentLogger, browser, auth });
+      expect(pageFindings(outcome)).toEqual([['/', 'redirected-to-login']]);
+      expect(outcome.crawlAuth).toBeUndefined();
+    });
+
+    it('a spec with its own auth wins over crawl.auth for its path', async () => {
+      const auth = await withStates();
+      const spec = mkSpec('inside', 'route: /inside\npurpose: p\nauth: admin\nstatus: approved');
+      await executeRun(crawlPlan({ auth: 'user', specs: [spec] }), { checks: [], log: silentLogger, browser, auth });
+      const insideCookies = seen.get('/inside') ?? [];
+      expect(insideCookies.some((c) => c.includes('sid=admin'))).toBe(true);
+      expect(insideCookies.some((c) => c.includes('sid=1'))).toBe(false);
+      const homeCookies = seen.get('/') ?? [];
+      expect(homeCookies.length).toBeGreaterThan(0);
+      expect(homeCookies.every((c) => c.includes('sid=1'))).toBe(true);
+    });
+
+    it('a crawled page with no spec that changes its own address after load is not a finding under crawl.auth', async () => {
+      const auth = await withStates();
+      const outcome = await executeRun(crawlPlan({ auth: 'user' }), { checks: [], log: silentLogger, browser, auth });
+      expect(outcome.pages.map((p) => new URL(p.url).pathname)).toContain('/spa');
+      expect(pageFindings(outcome)).toEqual([]);
+    });
+
+    it('the same page under a spec with auth is still redirected-elsewhere (positive control)', async () => {
+      const auth = await withStates();
+      const spec = mkSpec('spa', 'route: /spa\npurpose: p\nauth: user\nstatus: approved');
+      const outcome = await executeRun(crawlPlan({ auth: 'user', specs: [spec] }), { checks: [], log: silentLogger, browser, auth });
+      expect(pageFindings(outcome)).toEqual([['/spa', 'redirected-elsewhere']]);
+    });
+
+    it('a crawl.auth sign-in the server rejects is a redirected-to-login finding (an expired sign-in is seen)', async () => {
+      const auth = await withStates('0');
+      const outcome = await executeRun(crawlPlan({ auth: 'user' }), { checks: [], log: silentLogger, browser, auth });
+      expect(pageFindings(outcome)).toEqual([['/', 'redirected-to-login']]);
+      expect(outcome.crawlAuth).toBe('user');
+      expect((seen.get('/') ?? []).every((c) => c.includes('sid=0'))).toBe(true);
+      expect(seen.get('/')?.length).toBeGreaterThan(0);
+    });
+  });
+
   describe('a spec with auth that is sent to the login page', () => {
     /** A saved login that /members no longer accepts, and a setup script that visits `setupRoute`. */
     const expiredLogin = async (setupRoute: string, opts: { setupSource?: string; flows?: boolean } = {}) => {
@@ -1297,7 +1838,8 @@ describe('executeRun', () => {
         ...(opts.flows ? { flows } : {}),
         auth: createAuthStates(config, { browser, baseURL: server.url }),
       });
-      const hits = (path: string) => server.requests.filter((q) => q.url === path).length;
+      // the loads of the browser: the before-load probe of a signed-in pass asks each page once by hand with a HEAD first (F4)
+      const hits = (path: string) => server.requests.filter((q) => q.url === path && q.method !== 'HEAD').length;
       return { outcome, hits, flowCalls };
     };
 
@@ -2104,6 +2646,53 @@ describe('executeRun', () => {
       });
     });
 
+    // A saved sign-in is never sent to an origin the user did not type (spec 8.1). A downgrade from https to http would put
+    // every cookie without `Secure` in clear text on the wire, so the crawl stops at the hop instead of probing it (D323).
+    describe('a saved sign-in is not sent to an origin reached by a downgrade from https to http', () => {
+      const onWww = (r: { headers: { host?: string | undefined } }): boolean => (r.headers.host ?? '').startsWith('www.');
+      /** a cookie that reaches `localhost` and its subdomains, with no `Secure` */
+      const SESSION = `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '.localhost', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
+
+      it('crawl.auth: the crawl ends with an error at the hop, and the http origin is never asked, with or without the cookie', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/start': (req, res) => respond.redirect(`http://www.localhost:${site.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SESSION);
+        const front = tlsFront(browser, site.port);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const plan = (auth?: string) =>
+            basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440], ...(auth ? { auth } : {}) } });
+
+          const signedIn = executeRun(plan('user'), {
+            checks: [],
+            log: silentLogger,
+            browser: front.browser,
+            auth: { storageStatePath: async () => stateFile },
+          });
+
+          await expect(signedIn).rejects.toThrow(/cannot crawl .*: it redirects to http:\/\/www\.localhost:\d+, over plain http/);
+          // positive control: the sign-in was wired, so the start URL that the user typed was asked with it
+          expect(site.requests.find((r) => r.url === '/start')?.headers.cookie).toContain('sid=1');
+          expect(site.requests.filter(onWww)).toEqual([]);
+
+          // control: with no sign-in the same chain is followed and read, as D145 says
+          const anonymous = await executeRun(plan(), { checks: [], log: silentLogger, browser: front.browser });
+          expect(anonymous.pages.map((p) => p.url).sort()).toEqual([`http://www.localhost:${site.port}/home`, `http://www.localhost:${site.port}/inner`]);
+          expect(site.requests.filter(onWww).map((r) => r.url)).toContain('/home');
+        } finally {
+          front.restore();
+          await site.close();
+        }
+      });
+    });
+
     // F9: the Basic credentials of the link probe were tied to the origin of `baseURL`, so after the start URL moved to
     // `www.` (a trusted origin, D198) its probes carried none: protected links answered 401, and so did the start page.
     it('after the start URL moves to www., the probes of that origin carry the Basic credentials, and the crawl reads its pages', async () => {
@@ -2261,7 +2850,8 @@ describe('executeRun', () => {
             { checks: [], log: silentLogger, browser },
           );
           expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
-          expect(outcome.warnings.some((w) => w.includes('maxPages'))).toBe(false);
+          expect(outcome.warnings.some((w) => w.startsWith('page limit reached'))).toBe(false);
+          expect(outcome.crawl).toEqual({ maxPages: 2, moreFound: 0 });
         } finally {
           await site.close();
         }
@@ -2280,6 +2870,857 @@ describe('executeRun', () => {
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(InfraError);
       expect((err as Error).message).toMatch(new RegExp(`${path}.*excluded`));
+    });
+  });
+
+  describe('signed-in safety: a pass with a saved sign-in never requests a destructive path', () => {
+    const DESTRUCTIVE = ['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out'];
+    const SIGNED_IN = `${JSON.stringify({ cookies: [{ name: 'sj_session', value: 'abc', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
+    /** A check that probes `/bye` through the link cache of the pass of `/`, as broken-links probes the links of a page. */
+    const probeBye: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: (ctx) => ({
+        async setup() {},
+        async collect() {
+          if (new URL(ctx.url).pathname === '/') await ctx.links.check(`${ctx.origin}/bye`);
+        },
+        async evaluate(): Promise<RawFinding[]> {
+          return [];
+        },
+      }),
+    };
+    const requestedPaths = (site: TestServer) => site.requests.map((q) => q.url.split('?')[0]);
+    const homeSite = () =>
+      startServer({
+        routes: {
+          '/': page('Home', '<a href="/users/sign_out">out</a> <a href="/Account/LogOff">off</a> <a href="/account/delete">delete</a> <a href="/bye">bye</a> <a href="/about">about</a>'),
+          '/bye': respond.redirect('/logout'),
+          '/about': page('About'),
+        },
+      });
+
+    /**
+     * A crawl of `site` from `startPath`; the page of each of `routes` has a spec that signs in with a state file when
+     * `signedIn`. A link is probed with the sign-in of the spec of its own path, so every path the test follows has one.
+     */
+    const crawl = async (site: TestServer, startPath: string, signedIn: boolean, routes: string[] = [startPath]) => {
+      await fresh();
+      const stateFile = join(root, 'state.json');
+      await writeFile(stateFile, SIGNED_IN);
+      const specs = routes.map((route, i) => mkSpec(`s${i}`, `route: ${route}\npurpose: p\n${signedIn ? 'auth: user\n' : ''}status: approved`));
+      return executeRun(
+        basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes: [], viewports: [1440] } }),
+        { checks: [probeBye], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+      );
+    };
+
+    it('visits /about, requests no destructive path, and records every path it did not request on the page', async () => {
+      const site = await homeSite();
+      try {
+        // only the start page has a spec that signs in: `/bye` and `/about` have none, yet a link found on the signed-in page is
+        // admitted with a probe that never requests a destructive hop, so `/bye` to `/logout` is not requested
+        const outcome = await crawl(site, '/', true);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+        for (const p of DESTRUCTIVE) expect(requestedPaths(site), p).not.toContain(p);
+        expect(requestedPaths(site)).toContain('/about'); // positive control: the crawl ran
+        expect(requestedPaths(site)).toContain('/bye'); // the probe of the redirecting link ran, and stopped at its second hop
+        expect(outcome.pages[0]!.skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
+        expect(outcome.pages[1]!.skippedPaths).toBeUndefined();
+        // the outcome holds the union of the pages' lists and what admission skipped, sorted and distinct
+        expect(outcome.skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('an anonymous crawl of the same site keeps its 0.2 requests and records nothing (control)', async () => {
+      const site = await homeSite();
+      try {
+        const outcome = await crawl(site, '/', false);
+        expect(requestedPaths(site)).toContain('/account/delete');
+        expect(requestedPaths(site)).toContain('/Account/LogOff');
+        for (const p of outcome.pages) expect(p.skippedPaths, p.url).toBeUndefined();
+        expect(outcome.skippedPaths).toBeUndefined();
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('records /unsubscribe/<token> once as /unsubscribe/REDACTED and keeps both tokens out of the outcome', async () => {
+      const tokenA = randomUUID();
+      const tokenB = randomUUID();
+      expect([tokenA.length, tokenB.length]).toEqual([36, 36]);
+      const site = await startServer({
+        routes: { '/mail': page('Mail', `<a href="/unsubscribe/${tokenA}">a</a> <a href="/unsubscribe/${tokenB}">b</a>`) },
+      });
+      try {
+        const outcome = await crawl(site, '/mail', true);
+        expect(outcome.pages.map((p) => p.skippedPaths)).toEqual([['/unsubscribe/REDACTED']]);
+        expect(outcome.skippedPaths).toEqual(['/unsubscribe/REDACTED']);
+        expect(requestedPaths(site).some((p) => p.startsWith('/unsubscribe'))).toBe(false);
+        const text = JSON.stringify(outcome);
+        expect(text).not.toContain(tokenA);
+        expect(text).not.toContain(tokenB);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a direct link to /logout on a signed-in page is on the safety list, not on the excluded list (D304)', async () => {
+      const site = await startServer({ routes: { '/': page('Home', '<a href="/logout">out</a> <a href="/Logout">out</a> <a href="/about">about</a>'), '/about': page('About') } });
+      try {
+        const outcome = await crawl(site, '/', true);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']); // positive control: the crawl ran
+        expect(requestedPaths(site)).not.toContain('/logout');
+        expect(requestedPaths(site)).not.toContain('/Logout');
+        expect(outcome.skippedPaths).toEqual(['/Logout', '/logout']);
+        expect(outcome.excludedPaths).toBeUndefined();
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('the same link on an anonymous page is only excluded (control)', async () => {
+      const site = await startServer({ routes: { '/': page('Home', '<a href="/logout">out</a> <a href="/about">about</a>'), '/about': page('About') } });
+      try {
+        const outcome = await crawl(site, '/', false);
+        expect(outcome.skippedPaths).toBeUndefined();
+        expect(outcome.excludedPaths).toEqual(['/logout']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a signed-in crawl that starts on a destructive path is an InfraError and requests nothing', async () => {
+      const site = await homeSite();
+      try {
+        const err = await crawl(site, '/account/delete', true).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(InfraError);
+        expect((err as Error).message).toBe(
+          `cannot crawl ${site.url}/account/delete: the start path /account/delete is a logout or delete path, which a signed-in run never requests`,
+        );
+        expect(site.requests).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    describe('a link that an anonymous page redirects into a path that a spec with auth covers (D304)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const redirectSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go">go</a> <a href="/go-settings">settings</a> <a href="/about">about</a>'),
+            '/go': respond.redirect('/account/delete'),
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/delete': page('Delete'),
+            '/account/settings': page('Settings'),
+            '/about': page('About'),
+          },
+        });
+      /** `/` and `/go` have no spec; the one spec signs in for every path under /account. */
+      const crawlFrom = async (site: TestServer, startPath: string, withSpec: boolean) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = withSpec ? [mkSpec('account', 'route: /account/[section]\nurl: /account/settings\npurpose: p\nauth: user\nstatus: approved')] : [];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+
+      it('is not visited with the session: the cookie never reaches /account/delete, and the path is on the safety list', async () => {
+        const site = await redirectSite();
+        try {
+          const outcome = await crawlFrom(site, '/', true);
+          // positive control: the signed-in page that the same kind of link lands on is visited with the cookie
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/account/settings']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/account/delete')).toBe(0);
+          expect(outcome.skippedPaths).toEqual(['/account/delete']);
+          expect(outcome.warnings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('is crawled where it lands, with no session, when no spec with auth covers the landing (control)', async () => {
+        const site = await redirectSite();
+        try {
+          const outcome = await crawlFrom(site, '/', false);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/account/delete', '/account/settings']);
+          expect(cookieHits(site, '/account/delete')).toBe(0);
+          expect(site.requests.some((q) => q.url === '/account/delete')).toBe(true);
+          expect(outcome.skippedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('as the start URL is an InfraError and no request carries the session', async () => {
+        const site = await redirectSite();
+        try {
+          const err = await crawlFrom(site, '/go', true).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go: it redirects to /account/delete, which a signed-in run never requests (logout and delete paths are skipped)`,
+          );
+          expect(cookieHits(site, '/account/delete')).toBe(0);
+          expect(site.requests.some((q) => q.url === '/go')).toBe(true); // positive control: the start URL itself was probed
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    describe('a link whose landing a spec with auth covers, and that the signed-in session redirects into a destructive path (R2, D304)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      /** `/go-settings` leads anonymous visitors to `/account/settings`; with the session cookie that page sends the visitor to `/account/logout`. */
+      const signedRedirectSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go-settings">settings</a> <a href="/about">about</a>'),
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/settings': (req, res) => (String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/account/logout')(req, res) : page('Settings')(req, res)),
+            '/account/logout': page('Logged out'),
+            '/about': page('About'),
+          },
+        });
+      const crawlWith = async (site: TestServer, withSpec: boolean) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = withSpec ? [mkSpec('account', 'route: /account/[section]\nurl: /account/settings\npurpose: p\nauth: user\nstatus: approved')] : [];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+
+      it('is probed with the landing spec auth and stopped: the session never reaches /account/logout, the page is not visited, and the path is on the safety list', async () => {
+        const site = await signedRedirectSite();
+        try {
+          const outcome = await crawlWith(site, true);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0); // positive control: the landing was asked with the session
+          expect(cookieHits(site, '/account/logout')).toBe(0);
+          expect(site.requests.some((q) => q.url === '/account/logout')).toBe(false);
+          expect(outcome.skippedPaths).toEqual(['/account/logout']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('is visited where it lands, with no session, when no spec with auth covers the landing (control)', async () => {
+        const site = await signedRedirectSite();
+        try {
+          const outcome = await crawlWith(site, false);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/account/settings']);
+          expect(cookieHits(site, '/account/settings')).toBe(0);
+          expect(outcome.skippedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    // The re-probe of R2 sends the landing spec's session to the landing, so it must come after the checks that refuse a
+    // landing, and a re-probe that cannot finish must refuse as the first probe does (B4, B5).
+    describe('the re-probe of a landing that a spec with auth covers (B4, B5)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      /** `/go` leads anonymous visitors to `/admin/reset-db`, a path of the spec's route that `crawl.exclude` may name. */
+      const adminSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go">go</a> <a href="/about">about</a>'),
+            '/go': respond.redirect('/admin/reset-db'),
+            '/admin/reset-db': page('Reset'),
+            '/about': page('About'),
+          },
+        });
+      /** `/go-long` leads to `/account/long`: anonymous it is a page, with the session it is seven redirects away from `/account/logout`. */
+      const chainSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go-long">long</a> <a href="/about">about</a>'),
+            '/go-long': respond.redirect('/account/long'),
+            '/account/long': (req, res) => (String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/c1')(req, res) : page('Long')(req, res)),
+            ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`/c${i + 1}`, respond.redirect(i === 5 ? '/account/logout' : `/c${i + 2}`)])),
+            '/account/logout': page('Logged out'),
+            '/about': page('About'),
+          },
+        });
+      const crawlSpec = async (site: TestServer, spec: { route: string; url: string }, startPath: string, excludes: string[] = []) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = [mkSpec('guarded', `route: ${spec.route}\nurl: ${spec.url}\npurpose: p\nauth: user\nstatus: approved`)];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes, viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+      const ADMIN = { route: '/admin/[page]', url: '/admin/reset-db' };
+      const ACCOUNT = { route: '/account/[section]', url: '/account/long' };
+
+      it('an excluded landing is not asked with the session: the cookie never reaches it, and it is named as excluded', async () => {
+        const site = await adminSite();
+        try {
+          const outcome = await crawlSpec(site, ADMIN, '/', ['/admin/reset*']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(hits(site, '/go')).toBeGreaterThan(0); // positive control: the link was asked
+          expect(cookieHits(site, '/admin/reset-db')).toBe(0);
+          expect(outcome.excludedPaths).toEqual(['/admin/reset-db']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('the same landing, not excluded, is asked with the session and visited (control for the row above)', async () => {
+        const site = await adminSite();
+        try {
+          const outcome = await crawlSpec(site, ADMIN, '/');
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/admin/reset-db']);
+          expect(cookieHits(site, '/admin/reset-db')).toBeGreaterThan(0);
+          expect(outcome.excludedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose landing is excluded is an InfraError and its landing is never asked with the session', async () => {
+        const site = await adminSite();
+        try {
+          const err = await crawlSpec(site, ADMIN, '/go', ['/admin/reset*']).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go: it lands on /admin/reset-db, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect(hits(site, '/go')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/admin/reset-db')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a re-probe that cannot finish (seven redirects with the session) does not admit the link, and the session never reaches /account/logout', async () => {
+        const site = await chainSite();
+        try {
+          const outcome = await crawlSpec(site, ACCOUNT, '/');
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/long')).toBeGreaterThan(0); // positive control: the landing was asked with the session
+          expect(cookieHits(site, '/c5')).toBeGreaterThan(0);
+          expect(hits(site, '/c6')).toBe(0);
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose re-probe cannot finish is an InfraError that says why', async () => {
+        const site = await chainSite();
+        try {
+          const err = await crawlSpec(site, ACCOUNT, '/go-long').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go-long: asked with its own sign-in, /account/long cannot be followed to its end (too many redirects (more than 5) from ${site.url}/account/long)`,
+          );
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      // F13: the landing is a path the server chose, so the message that names it masks it like every other admission message
+      it('a start URL whose re-probe cannot finish names the landing masked: a token in its path is not printed', async () => {
+        const token = randomUUID();
+        const site = await startServer({
+          routes: {
+            '/go-long': respond.redirect(`/account/long/${token}`),
+            [`/account/long/${token}`]: (req, res) =>
+              String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/c1')(req, res) : page('Long')(req, res),
+            ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`/c${i + 1}`, respond.redirect(i === 5 ? '/account/logout' : `/c${i + 2}`)])),
+            '/account/logout': page('Logged out'),
+          },
+        });
+        try {
+          const err = await crawlSpec(site, { route: '/account/long/[token]', url: `/account/long/${token}` }, '/go-long').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go-long: asked with its own sign-in, /account/long/REDACTED cannot be followed to its end (too many redirects (more than 5) from ${site.url}/account/long/REDACTED)`,
+          );
+          expect((err as Error).message).not.toContain(token);
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose re-probe is stopped before a destructive hop is an InfraError that names it', async () => {
+        const site = await startServer({
+          routes: {
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/settings': (req, res) => (String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/account/logout')(req, res) : page('Settings')(req, res)),
+            '/account/logout': page('Logged out'),
+          },
+        });
+        try {
+          const err = await crawlSpec(site, { route: '/account/[section]', url: '/account/settings' }, '/go-settings').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(`cannot crawl ${site.url}/go-settings: it redirects to /account/logout, which a signed-in run never requests (logout and delete paths are skipped)`);
+          expect(hits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    // An exclude glob is the user's never-visit list: a probe that carries the session stops before an excluded hop as it
+    // does before a destructive one, whether the hop is the landing (F1, also for the first probe) or in the middle of a
+    // chain (F2). A probe with no credentials keeps its 0.2 requests (D352).
+    describe('an exclude glob stops a probe that carries the session before the hop (F1, F2, D352)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      const paths = (outcome: { pages: Array<{ url: string }> }) => outcome.pages.map((p) => new URL(p.url).pathname).sort();
+      /** `/go` lands on an excluded path; `/a` passes through one on its way to `/done`. */
+      const resetSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go">go</a> <a href="/a">a</a> <a href="/about">about</a>'),
+            '/go': respond.redirect('/admin/reset-db'),
+            '/a': respond.redirect('/admin/reset?all=1'),
+            '/admin/reset-db': page('Reset db'),
+            '/admin/reset': respond.redirect('/done'),
+            '/done': page('Done'),
+            '/about': page('About'),
+          },
+        });
+      /** A crawl of `/` (or `startPath`); `signedIn` gives it `crawl.auth`, so every probe and page carries the session. */
+      const crawlSigned = async (site: TestServer, over: { signedIn: boolean; excludes: string[]; startPath?: string }) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        return executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: site.url,
+            crawl: {
+              startURL: `${site.url}${over.startPath ?? '/'}`,
+              maxPages: 10,
+              excludes: over.excludes,
+              viewports: [1440],
+              ...(over.signedIn ? { auth: 'user' } : {}),
+            },
+          }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+
+      it('F1: a signed-in first probe never asks an excluded landing, with or without the cookie, and names it as excluded', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: true, excludes: ['/admin/reset*'] });
+          expect(hits(site, '/go')).toBeGreaterThan(0); // positive control: the link itself was asked
+          expect(hits(site, '/admin/reset-db')).toBe(0);
+          expect(paths(outcome)).not.toContain('/admin/reset-db');
+          expect(outcome.excludedPaths).toEqual(['/admin/reset', '/admin/reset-db']);
+          expect(outcome.skippedPaths).toBeUndefined(); // an exclude is not the safety list
+          expect(outcome.warnings).toContain(`link ${site.url}/go redirects to the excluded path /admin/reset-db; not visited`);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('F2: a signed-in chain that passes through an excluded hop stops there, and the page after it is not admitted', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: true, excludes: ['/admin/reset*'] });
+          expect(hits(site, '/a')).toBeGreaterThan(0); // positive control: the chain was followed up to the hop
+          expect(hits(site, '/admin/reset')).toBe(0);
+          expect(hits(site, '/done')).toBe(0);
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(outcome.excludedPaths).toContain('/admin/reset');
+          expect(outcome.warnings).toContain(`link ${site.url}/a redirects to the excluded path /admin/reset; not visited`);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('the same signed-in crawl with no exclude asks both chains with the cookie and visits where they land (control)', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: true, excludes: [] });
+          expect(paths(outcome)).toEqual(['/', '/about', '/admin/reset-db', '/done']);
+          expect(cookieHits(site, '/admin/reset')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/admin/reset-db')).toBeGreaterThan(0);
+          expect(outcome.excludedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('an anonymous crawl keeps its 0.2 requests: the probe walks the chain, no cookie is sent, only a landing that is excluded is refused (control)', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: false, excludes: ['/admin/reset*'] });
+          expect(hits(site, '/admin/reset')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/admin/reset')).toBe(0);
+          expect(paths(outcome)).toEqual(['/', '/about', '/done']);
+          expect(outcome.excludedPaths).toEqual(['/admin/reset-db']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('F2: a start URL whose chain passes through an excluded hop is an InfraError that names the hop, and the hop is never asked', async () => {
+        const site = await resetSite();
+        try {
+          const err = await crawlSigned(site, { signedIn: true, excludes: ['/admin/reset*'], startPath: '/a' }).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/a: it redirects to /admin/reset, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect(hits(site, '/a')).toBeGreaterThan(0);
+          expect(hits(site, '/admin/reset')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    // F3, F14: the re-probe asks the landing with the landing's own sign-in, so its answer can be a bounce the first probe never
+    // saw. Any answer that is not the landing itself refuses the link, which the report names, and a start URL exits 2.
+    describe('a link whose signed-in re-probe does not end on the landing (F3, F14, D352)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      const SETTINGS = { route: '/account/[section]', url: '/account/settings' };
+      /** An anonymous visitor reads `/account/settings`; with the session it is sent to `bounceTo` (nowhere when null). */
+      const bounceSite = (bounceTo: string | null) =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go-settings">settings</a> <a href="/about">about</a>'),
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/settings': (req, res) =>
+              bounceTo !== null && String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect(bounceTo)(req, res) : page('Settings')(req, res),
+            '/account/overview': page('Overview'),
+            '/account/logout': page('Logged out'),
+            '/login': page('Login'),
+            '/admin/reset-db': page('Reset db'),
+            '/about': page('About'),
+          },
+        });
+      const crawlSigned = async (site: TestServer, startPath: string, excludes: string[] = []) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = [mkSpec('settings', `route: ${SETTINGS.route}\nurl: ${SETTINGS.url}\npurpose: p\nauth: user\nstatus: approved`)];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes, viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+      const paths = (outcome: { pages: Array<{ url: string }> }) => outcome.pages.map((p) => new URL(p.url).pathname).sort();
+
+      it('a re-probe that leaves the origin refuses the link: the identity provider is never asked, the page is not visited, and the report names it', async () => {
+        let siteUrl = '';
+        const idp = await startServer({ routes: { '/authorize': (req, res) => respond.redirect(`${siteUrl}/account/logout`)(req, res) } });
+        const site = await bounceSite(`${idp.url}/authorize`);
+        siteUrl = site.url;
+        try {
+          const outcome = await crawlSigned(site, '/');
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0); // positive control: the landing was asked with the session
+          expect(hits(site, '/account/logout')).toBe(0);
+          expect(idp.requests).toEqual([]);
+          expect(outcome.warnings).toContain(
+            `link ${site.url}/go-settings not visited: asked with its own sign-in, /account/settings redirects to another origin (${idp.url})`,
+          );
+          // /account/settings is no logout or delete path, and it was asked: the safety list is not where a bounce is named (B1)
+          expect(outcome.skippedPaths).toBeUndefined();
+          expect(outcome.excludedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+          await idp.close();
+        }
+      });
+
+      it.each([
+        ['the login page', '/login', 'redirects to the login page (/login)'],
+        ['another path of the app', '/account/overview', 'redirects to /account/overview'],
+      ])('a re-probe that lands on %s refuses the link and names it', async (_name, bounceTo, why) => {
+        const site = await bounceSite(bounceTo);
+        try {
+          const outcome = await crawlSigned(site, '/');
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(outcome.warnings).toContain(`link ${site.url}/go-settings not visited: asked with its own sign-in, /account/settings ${why}`);
+          expect(outcome.skippedPaths).toBeUndefined();
+          expect(outcome.excludedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a re-probe that lands on an excluded path never asks it with the session, and the link is named as excluded', async () => {
+        const site = await bounceSite('/admin/reset-db');
+        try {
+          const outcome = await crawlSigned(site, '/', ['/admin/reset*']);
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(hits(site, '/admin/reset-db')).toBe(0);
+          expect(outcome.excludedPaths).toEqual(['/admin/reset-db']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a re-probe that ends on the landing admits the link and visits it with the session (control)', async () => {
+        const site = await bounceSite(null);
+        try {
+          const outcome = await crawlSigned(site, '/');
+          expect(paths(outcome)).toEqual(['/', '/about', '/account/settings']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(outcome.warnings).toEqual([]);
+          expect(outcome.skippedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose re-probe leaves the origin is an InfraError that names the origin only, and nothing is asked there', async () => {
+        const idp = await startServer({ routes: { '/authorize': respond.status(200) } });
+        const site = await bounceSite(`${idp.url}/authorize?state=secret-state-value`);
+        try {
+          const err = await crawlSigned(site, '/go-settings').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go-settings: asked with its own sign-in, /account/settings redirects to another origin (${idp.url})`,
+          );
+          expect((err as Error).message).not.toContain('secret-state-value');
+          expect(idp.requests).toEqual([]);
+        } finally {
+          await site.close();
+          await idp.close();
+        }
+      });
+    });
+
+    // F4: a pass that carries credentials asks its page by hand first, hop by hop, as `plan` does. The browser does not hand a
+    // redirect hop to a route, so the guard cannot stop a chain into a logout path, or one that leaves the origin and comes back.
+    describe('a pass that carries credentials never loads a page whose redirect chain it cannot follow or that leaves the origin (F4, D352)', () => {
+      const getsOf = (site: TestServer, path: string) => site.requests.filter((q) => q.method === 'GET' && q.url.split('?')[0] === path).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      const chain = (name: string, last: number, end: string): Record<string, RouteHandler> =>
+        Object.fromEntries(Array.from({ length: last }, (_, i) => [`/${name}${i + 1}`, respond.redirect(i + 1 === last ? end : `/${name}${i + 2}`)]));
+      let idp: TestServer;
+      let appUrl = '';
+      /** `/sso` and `/sso2` lead to an identity provider that sends the visitor back to `/logout`; `/bye` goes there at once. */
+      const appSite = async () => {
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/sso2">sso</a> <a href="/ok">ok</a>'),
+            '/sso': respond.redirect(`${idp.url}/authorize`),
+            '/sso2': respond.redirect(`${idp.url}/authorize`),
+            '/bye': respond.redirect('/logout'),
+            '/logout': page('Logged out'),
+            '/deleted-items': page('Deleted items'),
+            '/ok': page('Ok'),
+            ...chain('long', 7, '/logout'),
+            ...chain('five', 5, '/ok'),
+          },
+        });
+        appUrl = site.url;
+        return site;
+      };
+      const specRun = async (site: TestServer, route: string, opts: { auth?: boolean; headers?: boolean; flows?: boolean } = {}) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const flowCalls: string[] = [];
+        const flows: FlowExecutor = {
+          async run(_page, input): Promise<FlowResult> {
+            flowCalls.push(input.flow.id);
+            return { specId: input.spec.id, route, flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+          },
+        };
+        const spec = mkSpec(
+          'guarded',
+          `route: ${route}\npurpose: p\n${opts.auth === false ? '' : 'auth: user\n'}${opts.flows ? 'flows:\n  - id: buy\n    steps: [Click buy]\n' : ''}status: approved`,
+        );
+        const outcome = await executeRun(
+          basePlan({
+            baseURL: site.url,
+            targets: [{ spec, url: route, viewports: opts.flows ? [] : [1440], flowViewport: opts.flows ? 1440 : null }],
+            ...(opts.headers ? { http: { headers: { 'x-bypass': 'k1' } } } : {}),
+          }),
+          { checks: [], log: silentLogger, browser, ...(opts.flows ? { flows } : {}), auth: { storageStatePath: async () => stateFile } },
+        );
+        return { outcome, flowCalls };
+      };
+      beforeAll(async () => {
+        idp = await startServer({ routes: { '/authorize': (req, res) => respond.redirect(`${appUrl}/logout`)(req, res) } });
+      });
+      afterAll(async () => {
+        await idp.close();
+      });
+      beforeEach(() => {
+        idp.requests.length = 0;
+      });
+
+      it('a page that sends the saved sign-in to another origin is refused before it is loaded: redirected-offsite, no request there or back into /logout', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/sso');
+          expect(site.requests.find((q) => q.url === '/sso')?.headers.cookie).toContain('sj_session'); // positive control: the page was asked, with the session
+          expect(getsOf(site, '/sso')).toBe(0); // by hand only: the browser never loaded it
+          expect(idp.requests).toEqual([]);
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-offsite', true]]);
+          expect(outcome.pages.map((p) => p.status)).toEqual([null]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a page whose chain leads into /logout is refused: the logout path is never requested, the report names it, and the page gates', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/bye');
+          expect(site.requests.find((q) => q.url === '/bye')?.headers.cookie).toContain('sj_session');
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'unreachable', true]]);
+          expect(outcome.findings[0]!.message).toContain('it redirects to a logout or delete path (/logout)');
+          expect(outcome.pages[0]!.skippedPaths).toEqual(['/logout']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a page whose chain the probe cannot follow to its end (seven redirects) is refused, and the path at its end is never requested', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/long1');
+          expect(hits(site, '/long5')).toBeGreaterThan(0); // positive control: the chain was followed as far as the probe goes
+          expect(hits(site, '/long7')).toBe(0);
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'unreachable', true]]);
+          expect(outcome.findings[0]!.message).toContain('its redirect chain could not be followed to its end');
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a chain of five redirects to a plain page is loaded (the most the probe follows, control)', async () => {
+        const site = await appSite();
+        try {
+          // http.headers, not a sign-in: a spec with auth reports a landing on another path as a problem of its own (D181)
+          const { outcome } = await specRun(site, '/five1', { auth: false, headers: true });
+          expect(outcome.findings).toEqual([]);
+          expect(site.requests.find((q) => q.url === '/ok')?.headers['x-bypass']).toBe('k1');
+          expect(getsOf(site, '/ok')).toBeGreaterThan(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a spec whose own route looks like a logout path is still loaded: the author chose that page (control)', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/deleted-items');
+          expect(outcome.findings).toEqual([]);
+          expect(getsOf(site, '/deleted-items')).toBeGreaterThan(0);
+          expect(outcome.pages.map((p) => p.status)).toEqual([200]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('http.headers alone are enough: the chain into /logout is refused and the header goes only to the page', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/bye', { auth: false, headers: true });
+          expect(site.requests.find((q) => q.url === '/bye')?.headers['x-bypass']).toBe('k1');
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings[0]!.message).toContain('it redirects to a logout or delete path (/logout)');
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a flow pass refuses the same page: the flows are errors, the page gates, and nothing is requested at /logout', async () => {
+        const site = await appSite();
+        try {
+          const { outcome, flowCalls } = await specRun(site, '/bye', { flows: true });
+          expect(site.requests.find((q) => q.url === '/bye')?.headers.cookie).toContain('sj_session'); // positive control
+          expect(hits(site, '/logout')).toBe(0);
+          expect(flowCalls).toEqual([]);
+          expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'error']]);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'unreachable', true]]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a pass with no sign-in and no http access keeps its 0.2 requests: the same page is loaded and no probe is sent (control)', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/bye', { auth: false });
+          expect(getsOf(site, '/logout')).toBeGreaterThan(0);
+          expect(site.requests.some((q) => q.method === 'HEAD')).toBe(false);
+          expect(outcome.findings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a crawl that sends http.headers and finds a link to a spec page that leaves the origin refuses it before the load (keepRequested)', async () => {
+        const site = await appSite();
+        try {
+          await fresh();
+          const spec = mkSpec('sso', 'route: /sso2\npurpose: p\nstatus: approved');
+          const outcome = await executeRun(
+            basePlan({
+              mode: 'crawl',
+              baseURL: site.url,
+              specs: [spec],
+              http: { headers: { 'x-bypass': 'k1' } },
+              crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] },
+            }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/ok', '/sso2']); // positive control: the page was crawled
+          expect(site.requests.find((q) => q.url === '/sso2')?.headers['x-bypass']).toBe('k1');
+          expect(getsOf(site, '/sso2')).toBe(0);
+          expect(idp.requests).toEqual([]);
+          expect(outcome.findings.map((f) => [f.target, f.url.endsWith('/sso2')])).toEqual([['redirected-offsite', true]]);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    it('a signed-in crawl whose start URL redirects into a destructive path is an InfraError that names it and requests nothing there', async () => {
+      const site = await homeSite();
+      try {
+        const err = await crawl(site, '/bye', true).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(InfraError);
+        expect((err as Error).message).toBe(
+          `cannot crawl ${site.url}/bye: it redirects to /logout, which a signed-in run never requests (logout and delete paths are skipped)`,
+        );
+        expect(requestedPaths(site)).not.toContain('/logout');
+        expect(requestedPaths(site)).toContain('/bye'); // positive control: the start URL itself was probed
+      } finally {
+        await site.close();
+      }
     });
   });
 });

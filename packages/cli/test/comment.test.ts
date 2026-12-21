@@ -133,7 +133,7 @@ describe('smokejumper comment', () => {
     expect(gh.auth).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`]);
     const posted = gh.comments[1]?.body ?? '';
     expect(posted.startsWith(`${MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
-    expect(posted).toContain('\n| yes | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |\n');
+    expect(posted).toContain('\n| Must fix | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |\n');
   });
 
   it('updates its own comment on the next run, so the pull request keeps one smokejumper comment', async () => {
@@ -147,6 +147,56 @@ describe('smokejumper comment', () => {
     const ours = gh.comments.filter((c) => c.body.includes(MARKER));
     expect(ours.map((c) => c.id)).toEqual([500]);
     expect(ours[0]?.body.split('\n')[1]).toBe('## smokejumper: PASS');
+  });
+
+  it('says why there is no AI review when the report records it, and nothing when it does not (D317)', async () => {
+    const line = '<!-- smokejumper:review:start -->\nAI review (advisory): not run (declined)\n<!-- smokejumper:review:end -->';
+    const withStatus = await workspace({ report: JSON.stringify({ ...sampleReport(), reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: '2026-12-19T10:00:00.000Z' } }) });
+    const gh = fakeGitHub();
+    expect((await comment(withStatus.dir, { report: 'report.json', fetch: gh.fetch }, withStatus.env)).code).toBe(0);
+    const posted = gh.comments[0]?.body ?? '';
+    // right after the summary sentence, above the findings table
+    expect(posted.indexOf(line)).toBeGreaterThan(posted.indexOf('0 suppressed).'));
+    expect(posted.indexOf(line)).toBeLessThan(posted.indexOf('| Level |'));
+    // control: a report with neither review nor status has no line
+    const plain = await workspace();
+    const gh2 = fakeGitHub();
+    await comment(plain.dir, { report: 'report.json', fetch: gh2.fetch }, plain.env);
+    expect(gh2.comments[0]?.body ?? '').not.toContain('AI review');
+  });
+
+  it('names the app version in the comment, and refuses a report whose version holds a backtick before any request (D347)', async () => {
+    const withVersion = (version: string): string => JSON.stringify({ ...sampleReport(), run: { ...sampleReport().run, app: { version, source: 'package.json' } } });
+    // control: a version that matches its pattern is in the body, in a code span
+    const good = await workspace({ report: withVersion('1.4.2') });
+    const ghGood = fakeGitHub();
+    expect(await comment(good.dir, { report: 'report.json', fetch: ghGood.fetch }, good.env)).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    expect(ghGood.comments[0]?.body).toContain('\nApp version `1.4.2` (from package.json).\n');
+    // the same file with a backtick and a link in the version is refused as an invalid report is: exit 2, no request, no body
+    const bad = await workspace({ report: withVersion('1.4` [l](http://evil) @team') });
+    const ghBad = fakeGitHub();
+    const r = await comment(bad.dir, { report: 'report.json', fetch: ghBad.fetch }, bad.env);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr.startsWith(`error: ${join(bad.dir, 'report.json')} is not a smokejumper report (schemaVersion 1): run.app.version: `)).toBe(true);
+    expect(ghBad.calls).toEqual([]);
+    expect(ghBad.comments).toEqual([]);
+  });
+
+  // m8 of the re-review (a sibling of S1, D367): a report.json that was hand edited, or written before a secret shape existed, is posted to a pull request
+  // that may be public. The comment is drawn from the redacted report, as the page of `review --ingest` is.
+  it('posts a report whose finding holds a secret with the secret redacted (D373)', async () => {
+    const planted = sampleReport();
+    const finding = { ...planted.findings[0]!, message: 'GET /api/cart?token=sk9x-planted was sent twice', route: '/cart?token=sk9x-planted', urls: ['http://localhost:3100/cart?token=sk9x-planted'] };
+    const { dir, env } = await workspace({ report: JSON.stringify({ ...planted, findings: [finding] }) });
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    const body = gh.comments[0]?.body ?? '';
+    // positive control: the finding is in the body, so the check below looks at the text that was posted
+    expect(body).toContain('was sent twice');
+    expect(body).toContain('token=REDACTED');
+    expect(body).not.toContain('sk9x-planted');
   });
 
   it('lets --repo and --pr win over the environment', async () => {
@@ -384,11 +434,11 @@ describe('smokejumper comment: drafts of new routes', () => {
         MARKER,
         '## smokejumper: PASS',
         '',
-        '**No gating findings.** Run against http://​localhost:3100: 1 page pass, 1 finding (1 new, 0 baseline, 0 suppressed).',
+        '**No gating findings.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 1 finding (1 new, 0 baseline, 0 suppressed).',
         '',
-        '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
-        '| no | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |',
+        '| Should fix | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |',
         '',
         '### New routes without a spec',
         '',

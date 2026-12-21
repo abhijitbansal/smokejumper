@@ -1,7 +1,23 @@
 import { z } from 'zod';
+import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
-import { storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
-import type { Report } from './types';
+import { APP_VERSION_SOURCES } from './app-version';
+import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
+import { GIT_REASONS, type Report } from './types';
+
+/**
+ * What a run read of git (D346). The commit is a hash and nothing else, so no reader of a `report.json` on disk can be
+ * handed one with a backtick or markup in it; the branch is free text (a ref name may hold almost any character), which
+ * every surface escapes.
+ */
+const runGit = z.object({
+  commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  branch: z.string().nullable(),
+  dirty: z.boolean().nullable(),
+  changedFiles: z.number().int().min(0).nullable(),
+  // the git-lfs files that read modified in the work tree and were not compared (D346 (6)); absent when there are none
+  notCompared: z.number().int().min(1).optional(),
+});
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
 const source = z.enum([
@@ -45,6 +61,7 @@ const finding = z.object({
   gating: z.boolean(),
   route: z.string(),
   url: z.string(),
+  urls: z.array(z.string()).max(20).optional(),
   viewports: z.array(z.number()),
   message: z.string(),
   selector: z.string().optional(),
@@ -78,6 +95,7 @@ const pageResult = z.object({
   requestLog: z.string().optional(),
   lighthouse: lighthouseSummary.optional(),
   skipped: z.literal('time').optional(),
+  skippedPaths: z.array(z.string()).optional(),
   incomplete: z.array(z.string()).optional(),
 });
 
@@ -157,6 +175,13 @@ export const ReportSchema = z.object({
     devServer: z.boolean(),
     changed: z.object({ base: z.string() }).optional(),
     judge: z.enum(['off', 'advisory']),
+    safety: z.object({ skippedPaths: z.array(z.string()).max(50), more: z.number().int().min(0) }).optional(),
+    crawlAuth: z.string().optional(),
+    httpAccess: z.literal(true).optional(),
+    crawl: z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
+    git: runGit.nullable().optional(),
+    gitReason: z.enum(GIT_REASONS).optional(),
+    app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
   }),
   summary: z.object({
     exitCode,
@@ -192,10 +217,13 @@ export const ReportSchema = z.object({
     .object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
       ingestedAt: z.string(),
+      kind: z.enum(REVIEW_KINDS).optional(),
       findings: z.array(storedReviewFindingSchema),
+      coverage: storedReviewCoverageSchema.optional(),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
     })
     .optional(),
+  reviewStatus: z.object({ state: z.literal('not-run'), reason: z.enum(['unattended', 'declined']), recordedAt: z.string() }).optional(),
   analysis: z
     .object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
@@ -204,4 +232,5 @@ export const ReportSchema = z.object({
       anomalies: z.array(storedAnomalySchema),
     })
     .optional(),
+  analysisStats: z.object({ computedAt: z.string(), passes: z.number().int().nonnegative(), flags: z.number().int().nonnegative() }).optional(),
 }) satisfies z.ZodType<Report>;

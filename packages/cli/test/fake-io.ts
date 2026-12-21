@@ -1,5 +1,10 @@
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import type { Io } from '../src/io';
+
+/** The folder of this repository: a git that a test starts finds no repository above it, so what a folder below it holds is read as no repository. */
+const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 export interface FakeIo {
   io: Io;
@@ -8,7 +13,9 @@ export interface FakeIo {
 }
 
 /**
- * An Io that records what a command prints, with its own environment (never process.env).
+ * An Io that records what a command prints, with its own environment (never process.env). The environment names this
+ * repository as the ceiling of git's search for a repository (`GIT_CEILING_DIRECTORIES`); a caller that wants none passes
+ * `GIT_CEILING_DIRECTORIES: undefined`.
  * It also carries the members feat/v0.1 added to Io (stdoutIsTTY, platform, open), so it
  * typechecks against both shapes; init, comment and impact never use them.
  */
@@ -17,7 +24,7 @@ export function fakeIo(cwd: string, env: Record<string, string | undefined> = {}
   let err = '';
   const io = {
     cwd,
-    env,
+    env: { GIT_CEILING_DIRECTORIES: REPOSITORY_ROOT, ...env },
     stdoutIsTTY: false,
     platform: process.platform,
     out: (t: string) => {

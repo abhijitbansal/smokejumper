@@ -35,7 +35,7 @@ describe('parseSpecsYaml', () => {
   it('names the line and the accepted keys of an unknown key', () => {
     const r = parse('about:\n  route: /about\n  purpos: X\n');
     expect(r.errors[0]?.message).toBe(
-      'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes',
+      'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes',
     );
   });
   it('accepts budgets with the same keys and checks as frontmatter, and maps a budget key to its line', () => {
@@ -101,7 +101,7 @@ describe('parseSpecsYaml', () => {
   });
   it('lists every accepted key in the error of an entry that is not a mapping', () => {
     expect(parse('a: 5\n').errors[0]?.message).toBe(
-      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes',
+      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes',
     );
   });
   it('names the notes key as the path of a notes error', () => {
@@ -328,6 +328,35 @@ describe('specEntry', () => {
         ),
       ),
     ).toEqual(['route', 'url', 'purpose', 'auth', 'viewports', 'sources', 'flows', 'invariants', 'checks', 'status', 'notes']));
+  it('writes the four D330 keys in SPEC_KEY_ORDER with notes last, and round-trips them through a specs file', () => {
+    const frontmatter = {
+      route: '/cart',
+      purpose: 'Show the cart.',
+      summary: 'Lists the cart lines and takes payment.',
+      criticality: 'high' as const,
+      tags: ['checkout', 'payments'],
+      sources: [],
+      flows: [],
+      invariants: [],
+      checks: {},
+      status: 'approved' as const,
+      reviewed: { at: '2026-12-19', model: 'claude-haiku-5-5' },
+    };
+    const entry = specEntry(frontmatter, 'Notes.');
+    expect(Object.keys(entry)).toEqual(['route', 'purpose', 'summary', 'criticality', 'tags', 'status', 'reviewed', 'notes']);
+    const file = '/r/specs.yaml';
+    const parsed = parseSpecsYaml(appendSpecEntries('', [{ id: 'cart', entry }], file), file, '/r');
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.specs[0]?.frontmatter).toEqual(frontmatter);
+    expect(parsed.specs[0]?.body).toBe('Notes.');
+  });
+  it('reads an unquoted reviewed.at of an entry as text, and names the line of a bad date', () => {
+    const ok = parse('a:\n  route: /a\n  purpose: P\n  reviewed:\n    at: 2026-12-19\n');
+    expect(ok.specs[0]?.frontmatter.reviewed).toEqual({ at: '2026-12-19' });
+    const bad = parse('a:\n  route: /a\n  purpose: P\n  reviewed:\n    at: 2026-13-01\n');
+    expect(bad.errors.map((e) => [e.line, e.path])).toEqual([[5, 'reviewed.at']]);
+    expect(bad.errors[0]?.message).toContain('not a date');
+  });
   it('writes a suppression without a reason as its pattern', () =>
     expect(
       specEntry(

@@ -1,6 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser, CDPSession } from 'playwright';
 import { InfraError, redactDeep, redactText, type LighthouseSummary, type PageResult } from '@smokejumper/core';
 import { ConfigError } from '@smokejumper/spec';
 import { firstLine, plainLine } from './text';
@@ -13,6 +12,9 @@ type Target = { url: string; route: string; key: string; specId?: string };
 
 /** Resolves to the Lighthouse result (the LHR) of one URL, measured on the browser that listens on `port`. */
 export type LighthouseRun = (url: string, opts: { port: number; formFactor: FormFactor }) => Promise<unknown>;
+
+/** Why a route that a spec signs in is not run, after `lighthouse: skipped <route>: `. */
+const SKIP_SIGNED_IN = 'its page is signed in, and the requests of a Lighthouse run cannot be kept from a logout or delete path';
 
 /** The two skips that are known before any route runs, each a warning in `report.warnings`. */
 export const SKIP_NO_PORT = `lighthouse: skipped: the browser was connected through SMOKEJUMPER_BROWSER_WS and ${CDP_PORT_ENV} is not set`;
@@ -109,103 +111,41 @@ export function lighthouseTargets(pages: readonly PageResult[], formFactor: Form
   return [...byUrl.values()].map((p) => ({ url: p.url, route: p.route, key: p.key, ...(p.specId !== undefined ? { specId: p.specId } : {}) }));
 }
 
-interface StoredCookie {
-  name: string;
-  value: string;
-  domain?: string;
-  path?: string;
-  expires?: number;
-  httpOnly?: boolean;
-  secure?: boolean;
-  sameSite?: string;
-}
-
-/**
- * The cookies of a Playwright storage-state file, as CDP `Network.CookieParam` values; `reason` is set instead when the
- * state cannot be passed: it holds localStorage, which a default-context tab cannot be given from outside.
- */
-async function readSignIn(statePath: string): Promise<{ cookies: object[] } | { reason: string }> {
-  const text = await readFile(statePath, 'utf8');
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // JSON.parse errors quote a fragment of the input, which can be a cookie value: the reason names none of it
-    return { reason: 'the storage state file is not valid JSON' };
-  }
-  const state = asRecord(parsed);
-  const origins = Array.isArray(state.origins) ? state.origins : [];
-  if (origins.some((o) => Array.isArray(asRecord(o).localStorage) && (asRecord(o).localStorage as unknown[]).length > 0)) {
-    return { reason: 'it holds localStorage' };
-  }
-  const stored = (Array.isArray(state.cookies) ? state.cookies : []) as StoredCookie[];
-  const cookies = stored.map((c) => ({
-    name: c.name,
-    value: c.value,
-    ...(c.domain !== undefined ? { domain: c.domain } : {}),
-    ...(c.path !== undefined ? { path: c.path } : {}),
-    ...(typeof c.expires === 'number' && c.expires > 0 ? { expires: c.expires } : {}),
-    ...(c.httpOnly !== undefined ? { httpOnly: c.httpOnly } : {}),
-    ...(c.secure !== undefined ? { secure: c.secure } : {}),
-    ...(c.sameSite !== undefined ? { sameSite: c.sameSite } : {}),
-  }));
-  return { cookies };
-}
-
 export interface RunLighthouseInput {
   run: LighthouseRun;
-  browser: Browser;
   port: number;
   targets: Target[];
   formFactor: FormFactor;
   runDir: string;
   deadline: number;
-  storageStateFor(specId: string | undefined): Promise<string | undefined>;
+  /** Whether the spec of a route signs in (a saved state). Not asked for the state itself: that may run a setup script. */
+  isSignedIn(specId: string | undefined): boolean;
   /** called with the route before its run starts: a run takes 10 to 25 seconds */
   progress?(route: string): void;
 }
 
 /**
  * Runs Lighthouse on each target, one after the other, on the browser that listens on `port`. It never rejects: a route
- * that cannot be run is a warning (`lighthouse: ...`) and the next route still runs. Lighthouse opens its tab in the
- * browser's default context, apart from every context of the page passes, so a route with sign-in gets its cookies in
- * that context through CDP before its run and loses them after it.
+ * that cannot be run is a warning (`lighthouse: ...`) and the next route still runs.
+ * A route that a spec signs in is not run (D304). Lighthouse opens its tab in the browser's default context, apart from
+ * every context of the page passes and out of reach of their destructive-path guard, so the page it loaded with the
+ * session could request a sign-out path (a prefetch of a sign-out link, a script navigation) that the run says it never
+ * requested.
  */
 export async function runLighthouse(input: RunLighthouseInput): Promise<{ byKey: Map<string, LighthouseSummary>; warnings: string[] }> {
   const byKey = new Map<string, LighthouseSummary>();
   const warnings: string[] = [];
-  let session: CDPSession | undefined;
-  const cdp = async (): Promise<CDPSession> => (session ??= await input.browser.newBrowserCDPSession());
   let late = 0;
   for (const target of input.targets) {
     if (Date.now() >= input.deadline) {
       late += 1;
       continue;
     }
-    let cookiesSet = false;
+    if (input.isSignedIn(target.specId)) {
+      warnings.push(`lighthouse: skipped ${plainLine(redactText(target.route))}: ${SKIP_SIGNED_IN}`);
+      continue;
+    }
     try {
-      const skipped = (reason: string): void => {
-        warnings.push(`lighthouse: skipped ${plainLine(redactText(target.route))}: its sign-in state could not be passed to Lighthouse (${plainLine(redactText(reason))})`);
-      };
-      let cookies: object[] = [];
-      try {
-        const statePath = await input.storageStateFor(target.specId);
-        if (statePath !== undefined) {
-          const signIn = await readSignIn(statePath);
-          if ('reason' in signIn) {
-            skipped(signIn.reason);
-            continue;
-          }
-          cookies = signIn.cookies;
-        }
-        if (cookies.length > 0) {
-          cookiesSet = true;
-          await (await cdp()).send('Storage.setCookies', { cookies } as never);
-        }
-      } catch (e) {
-        skipped(firstLine((e as Error).message));
-        continue;
-      }
       input.progress?.(target.route);
       const lhr = redactDeep(await input.run(target.url, { port: input.port, formFactor: input.formFactor }));
       const report = `lighthouse/${target.key}.json`;
@@ -214,9 +154,6 @@ export async function runLighthouse(input: RunLighthouseInput): Promise<{ byKey:
       byKey.set(target.key, summarizeLhr(lhr, report, input.formFactor));
     } catch (e) {
       warnings.push(`lighthouse: ${plainLine(redactText(target.route))}: ${plainLine(redactText(firstLine((e as Error).message ?? String(e))))}`);
-    } finally {
-      // the cookies must not outlive the route; a session that is gone has nothing left to clear
-      if (cookiesSet) await cdp().then((s) => s.send('Storage.clearCookies'), () => undefined).catch(() => undefined);
     }
   }
   if (late > 0) warnings.push(`lighthouse: skipped ${late} route(s): the time budget ran out`);

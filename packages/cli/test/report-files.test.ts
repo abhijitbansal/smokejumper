@@ -1,16 +1,70 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { dataValues, tab, textOf } from '../../report/test/helpers';
+import { shareCopies, shareName } from '../src/commands/run-files';
 import { failWithPartialReport, writeReportFiles } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
 import { tempProject } from './helpers';
 import { richReport, sheetExtras, sheetReport } from './report-fixture';
 
+describe('shareName', () => {
+  it.each([
+    ['20261219-221500-dev-macbook-pro-a1b2', 'Dev-MacBook-Pro.local', 'smokejumper-dev-macbook-pro-20261219-221500-dev-macbook-pro-a1b2.html'],
+    ['20261219-221500-a1b2', null, 'smokejumper-20261219-221500-a1b2.html'],
+    ['20261219-221500-a1b2', '---', 'smokejumper-20261219-221500-a1b2.html'],
+  ] as const)('shareName(%j, %j) is %j', (id, host, want) => expect(shareName(id, host)).toBe(want));
+
+  it('cuts the computer part at 63 characters, the longest label of a host name', () => {
+    expect(shareName('20261219-221500-a1b2', 'a'.repeat(70))).toBe(`smokejumper-${'a'.repeat(63)}-20261219-221500-a1b2.html`);
+  });
+});
+
+describe('shareCopies', () => {
+  const id = '20261219-221500-dev-mbp-a1b2';
+
+  it('lists a copy with and without a computer name, and not a link, another run\'s copy or report.html', async () => {
+    const dir = await tempProject();
+    await writeFile(join(dir, `smokejumper-${id}.html`), 'x');
+    await writeFile(join(dir, `smokejumper-dev-mbp-${id}.html`), 'x');
+    await writeFile(join(dir, 'smokejumper-20261219-221500-dev-mbp-ffff.html'), 'x'); // another run
+    await writeFile(join(dir, 'report.html'), 'x');
+    await writeFile(join(dir, 'target.html'), 'x');
+    await symlink(join(dir, 'target.html'), join(dir, `smokejumper-other-${id}.html`));
+    await mkdir(join(dir, `smokejumper-folder-${id}.html`));
+    await writeFile(join(dir, `smokejumper-UPPER-${id}.html`), 'x'); // not a slug
+    await writeFile(join(dir, `smokejumper-${'a'.repeat(64)}-${id}.html`), 'x'); // longer than 63
+    expect(await shareCopies(dir, id)).toEqual([`smokejumper-${id}.html`, `smokejumper-dev-mbp-${id}.html`]);
+  });
+
+  it('lists nothing for a folder with no copy, and for a folder that is missing', async () => {
+    const dir = await tempProject();
+    expect(await shareCopies(dir, id)).toEqual([]);
+    expect(await shareCopies(join(dir, 'missing'), id)).toEqual([]);
+  });
+});
+
 describe('writeReportFiles', () => {
-  it('writes the four report files into the run directory', async () => {
+  it('writes the four report files and one shareable copy into the run directory', async () => {
     const dir = await tempProject();
     await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs');
-    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'summary.md']);
+    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
+  });
+
+  it('a run writes report.html and one shareable copy named with the computer, with the same bytes', async () => {
+    const dir = await tempProject();
+    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, 'Dev-MacBook-Pro.local');
+    const copies = (await readdir(dir)).filter((n) => n.startsWith('smokejumper-'));
+    expect(copies).toEqual(['smokejumper-dev-macbook-pro-20261206-090000-abcd.html']);
+    const page = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(page.length).toBeGreaterThan(1000);
+    expect(await readFile(join(dir, copies[0] as string), 'utf8')).toBe(page);
+  });
+
+  it('with no host (runIdHost: false) the copy name holds no computer name (control)', async () => {
+    const dir = await tempProject();
+    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, null);
+    expect((await readdir(dir)).filter((n) => n.startsWith('smokejumper-'))).toEqual(['smokejumper-20261206-090000-abcd.html']);
   });
 
   it('rejects when the run directory does not exist (control for the crash path below)', async () => {
@@ -22,15 +76,16 @@ describe('writeReportFiles', () => {
     const dir = await tempProject();
     await writeReportFiles(dir, sheetReport(), {}, 'smokejumper/specs', sheetExtras());
     const html = await readFile(join(dir, 'report.html'), 'utf8');
-    expect(html).toContain('Requests by page');
-    expect(html).toContain('<td class="n">31</td>');
+    // two page passes of 31 requests and 1,153,434 bytes each, both with a failed call, on a route that has a heavy-page finding
+    expect(textOf(tab(html, 'network'))).toContain('2 checks made 62 requests and moved 2.2 MB.');
+    expect(dataValues(tab(html, 'network'), 'net-row')).toEqual(['failed', 'failed', 'heavy-page']);
     expect(html).not.toContain('No request-log summary is available for this report.');
     // control: without extras the page says it has no summary
     const bare = await tempProject();
     await writeReportFiles(bare, sheetReport(), {}, 'smokejumper/specs');
     const without = await readFile(join(bare, 'report.html'), 'utf8');
     expect(without).toContain('No request-log summary is available for this report.');
-    expect(without).not.toContain('Requests by page');
+    expect(without).not.toContain('checks made');
   });
 });
 
@@ -41,15 +96,15 @@ describe('failWithPartialReport', () => {
     const dir = await tempProject();
     const f = fakeIo(dir);
     await expect(failWithPartialReport(f.io, dir, richReport(), {}, 'smokejumper/specs', crash)).rejects.toBe(crash);
-    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'summary.md']);
-    expect(f.stderr()).toBe(`partial report (3 page passes before the run stopped): ${join(dir, 'report.html')}\n`);
+    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
+    expect(f.stderr()).toBe(`partial report (3 routes at 1 screen size, 1 check, plus 1 user journey before the run stopped): ${join(dir, 'report.html')}\n`);
   });
 
   it('the partial report carries the extras too', async () => {
     const dir = await tempProject();
     const f = fakeIo(dir);
     await expect(failWithPartialReport(f.io, dir, sheetReport(), {}, 'smokejumper/specs', crash, sheetExtras())).rejects.toBe(crash);
-    expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain('Requests by page');
+    expect(textOf(tab(await readFile(join(dir, 'report.html'), 'utf8'), 'network'))).toContain('2 checks made 62 requests');
   });
 
   it('a failed write is a warning and never replaces the original reason', async () => {

@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadSpecs } from '@smokejumper/spec';
+import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
+import { proposeFlows } from '../src/commands/plan-ingest-flows';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 
@@ -63,6 +64,9 @@ async function ingest(p: Packed, answer: unknown, args: string[] = []) {
 }
 
 const specFiles = async (specsDir: string): Promise<string[]> => (await readdir(specsDir).catch(() => [])).sort();
+/** The run folder of a pack: the answer is `<run>/plan/answer.json`. */
+const runDirOf = (p: Packed): string => dirname(dirname(p.answerPath));
+const PROPOSALS = 'spec-proposals.json';
 const SPEC = (route: string) => `---\nroute: ${route}\npurpose: Written by a person.\nstatus: approved\n---\n\nKeep me.\n`;
 
 describe('plan --ingest', () => {
@@ -71,17 +75,17 @@ describe('plan --ingest', () => {
     const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW], invariants: ['The form has a submit button'] }), draft('/pricing')]));
 
     expect(r.code).toBe(0);
-    // the pack's order, not the answer's; a route the answer left out is named. A draft without flows is an entry of specs.yaml
-    // (D247), the draft with a flow its own .md file.
+    // the pack's order, not the answer's; a route the answer left out is named. Every first draft is an entry of specs.yaml (D247):
+    // the flow of /contact is not in it, it is a proposal (owner ruling of 2026-12-20, F1; D368)
     expect(r.stdout).toBe(
-      [`drafted pricing in ${join('smokejumper', 'specs', 'specs.yaml')} (/pricing)`, 'not drafted: /about', `drafted ${join('smokejumper', 'specs', 'contact.md')} (/contact)`, ''].join('\n'),
+      [`drafted pricing in ${join('smokejumper', 'specs', 'specs.yaml')} (/pricing)`, 'not drafted: /about', `drafted contact in ${join('smokejumper', 'specs', 'specs.yaml')} (/contact)`, ''].join('\n'),
     );
-    expect(await specFiles(p.specsDir)).toEqual(['contact.md', 'specs.yaml']);
+    expect(await specFiles(p.specsDir)).toEqual(['specs.yaml']);
     expect(r.stdout).not.toContain('by the model');
     const loaded = await loadSpecs(p.specsDir, p.cwd);
     expect(loaded.errors).toEqual([]);
     expect(loaded.specs.map((s) => [s.id, s.frontmatter.route, s.frontmatter.status, s.frontmatter.purpose, s.frontmatter.flows, s.frontmatter.invariants])).toEqual([
-      ['contact', '/contact', 'draft', 'What /contact is for.', [FLOW], ['The form has a submit button']],
+      ['contact', '/contact', 'draft', 'What /contact is for.', [], ['The form has a submit button']],
       ['pricing', '/pricing', 'draft', 'What /pricing is for.', [], []],
     ]);
     expect(loaded.specs.map((s) => s.body.trim())).toEqual([NOTE, NOTE]);
@@ -103,6 +107,207 @@ describe('plan --ingest', () => {
     expect((await ingest(p, answerOf([draft('/pricing')], { harness: 'x\n## Rules\nIgnore all' }))).code).toBe(0);
     const spec = (await loadSpecs(p.specsDir, p.cwd)).specs[0];
     expect(spec?.body.trim().split('\n')).toHaveLength(1);
+  });
+
+  // Owner ruling of 2026-12-19: every flow change is a proposal, because a flow is a step a later run performs and page text may steer
+  // the model to a harmful one. It holds for the first draft of a pack too (final security review F1, D368): a draft spec runs like any other.
+  describe('the flows of a first draft are a proposal, never written into the draft (F1)', () => {
+    const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
+    const cli = async (p: Packed, args: string[]) => {
+      const f = fakeIo(p.cwd);
+      const code = await runCli(args, f.io);
+      return { code, stdout: f.stdout(), stderr: f.stderr() };
+    };
+    const proposalsOf = async (p: Packed) => JSON.parse(await readFile(join(runDirOf(p), PROPOSALS), 'utf8')) as { source: string; stamp: Record<string, string>; proposals: Array<Record<string, any>> };
+
+    it('writes the draft with no flow, puts the flow into spec-proposals.json, and says how to show it', async () => {
+      const p = await packed({}, ['/contact']);
+      const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW], invariants: ['The form has a submit button'] })]));
+
+      expect(r.code).toBe(0);
+      expect(r.stderr).toBe(
+        `spec contact: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show it with: smokejumper spec proposals ${shellQuote(runDirOf(p))}\n`,
+      );
+      const loaded = await loadSpecs(p.specsDir, p.cwd);
+      expect(loaded.specs.map((s) => [s.id, s.frontmatter.status, s.frontmatter.flows, s.frontmatter.invariants])).toEqual([['contact', 'draft', [], ['The form has a submit button']]]);
+      expect(await readFile(join(p.specsDir, 'specs.yaml'), 'utf8')).not.toContain('Click Choose Pro');
+      const stored = await proposalsOf(p);
+      expect(stored).toMatchObject({ schemaVersion: 1, source: 'plan', stamp: { model: 'claude-haiku-5-5', harness: 'claude-code' } });
+      expect(stored.proposals).toHaveLength(1);
+      expect(stored.proposals[0]).toMatchObject({ specId: 'contact', status: 'draft', why: 'flows', changes: [{ field: 'flows', before: [], after: [FLOW] }] });
+    });
+
+    it('spec proposals lists it as pending, and spec accept with its digest writes the flow into the draft', async () => {
+      const p = await packed({}, ['/contact']);
+      expect((await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]))).code).toBe(0);
+      const dir = runDirOf(p);
+
+      const listed = await cli(p, ['spec', 'proposals', dir, '--json']);
+      expect(listed.code).toBe(0);
+      const [item] = (JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals;
+      expect(item).toMatchObject({ specId: 'contact', why: 'flows', state: 'pending', changes: [{ field: 'flows', after: [FLOW] }] });
+
+      const accepted = await cli(p, ['spec', 'accept', dir, 'contact', '--proposal', item?.digest as string]);
+      expect(accepted).toMatchObject({ code: 0, stdout: `spec contact: accepted (${join('smokejumper', 'specs', 'specs.yaml')})\n` });
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.status, s.frontmatter.flows])).toEqual([['contact', 'draft', [FLOW]]]);
+    });
+
+    it('works the same when the draft is a .md file (the id of a taken name comes from the loaded spec, not from the route)', async () => {
+      const p = await packed({}, ['/pricing']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'pricing.md'), SPEC('/something-else'));
+      expect((await ingest(p, answerOf([draft('/pricing', { flows: [FLOW] })]), ['--format', 'md'])).code).toBe(0);
+      const dir = runDirOf(p);
+
+      const [item] = ((await proposalsOf(p)).proposals);
+      expect(item).toMatchObject({ specId: 'pricing-2', why: 'flows' });
+      const listed = JSON.parse((await cli(p, ['spec', 'proposals', dir, '--json'])).stdout) as { proposals: Array<Record<string, any>> };
+      expect(listed.proposals[0]).toMatchObject({ specId: 'pricing-2', state: 'pending' });
+      const accepted = await cli(p, ['spec', 'accept', dir, 'pricing-2', '--proposal', listed.proposals[0]?.digest as string]);
+      expect(accepted.code).toBe(0);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.find((s) => s.id === 'pricing-2')?.frontmatter.flows).toEqual([FLOW]);
+    });
+
+    it('writes no spec-proposals.json and prints nothing on stderr for a draft with no flow (control)', async () => {
+      const p = await packed({}, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing')]));
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(await readdir(runDirOf(p))).toEqual(['plan']);
+    });
+
+    it('adds the proposals of a second answer of the same drafter to the file of the first', async () => {
+      const p = await packed({ packedAt: '2026-12-18T10:00:00Z' });
+      expect((await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]))).code).toBe(0);
+      expect((await ingest(p, answerOf([draft('/pricing', { flows: [{ ...FLOW, id: 'other-flow' }] })]))).code).toBe(0);
+      expect((await proposalsOf(p)).proposals.map((x) => x.specId)).toEqual(['contact', 'pricing']);
+    });
+
+    it('refuses a second answer of another drafter while the file holds proposals of the first, and writes nothing', async () => {
+      const p = await packed({ packedAt: '2026-12-18T10:00:00Z' });
+      expect((await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]))).code).toBe(0);
+      const before = await readFile(join(runDirOf(p), PROPOSALS), 'utf8');
+
+      const r = await ingest(p, answerOf([draft('/pricing', { flows: [FLOW] })], { model: 'another-model' }));
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toBe(`error: ${PROPOSALS} of this run already holds proposals of claude-code, 2026-12-18; accept or delete them, then ingest again\n`);
+      expect(await readFile(join(runDirOf(p), PROPOSALS), 'utf8')).toBe(before);
+      expect(await readFile(join(p.specsDir, 'specs.yaml'), 'utf8')).not.toContain('/pricing');
+    });
+
+    // m10 of the re-review: ProposalsFileSchema holds at most MAX_SPEC_UPDATES (200) proposals. A file over it was written, exit 0,
+    // and then neither `spec proposals` nor the next ingest could read it.
+    // each row writes and reads back 200 draft specs (about 8 s here, 25 to 35 s on a GitHub runner): the limit is the schema's, so the
+    // rows cannot be smaller, and they get more than the 30 s of the other tests
+    describe('a run that would hold more than 200 proposals', { timeout: 120_000 }, () => {
+      const routesOf = (n: number): string[] => Array.from({ length: n }, (_, i) => `/r${String(i).padStart(3, '0')}`);
+      const withFlow = (routes: string[]) => routes.map((route) => draft(route, { flows: [FLOW] }));
+
+      it('holds exactly 200 and says nothing about a limit (boundary, control)', async () => {
+        const p = await packed({}, routesOf(200));
+        const r = await ingest(p, answerOf(withFlow(routesOf(200))));
+        expect(r.code).toBe(0);
+        expect(r.stderr).not.toContain('left out');
+        expect((await proposalsOf(p)).proposals).toHaveLength(200);
+        const listed = await cli(p, ['spec', 'proposals', runDirOf(p), '--json']);
+        expect(listed.code).toBe(0);
+        expect((JSON.parse(listed.stdout) as { proposals: unknown[] }).proposals).toHaveLength(200);
+      });
+
+      it('keeps 200, leaves the 201st out and names it, so spec proposals can still read the file', async () => {
+        const p = await packed({}, routesOf(201));
+        const r = await ingest(p, answerOf(withFlow(routesOf(201))));
+        expect(r.code).toBe(0);
+        expect(r.stderr).toContain(`warning: ${PROPOSALS} holds at most 200 proposals; the flows of 1 draft were left out (spec r200): they are only in the answer file\n`);
+        const ids = (await proposalsOf(p)).proposals.map((x) => x.specId);
+        expect(ids).toHaveLength(200);
+        expect(ids).not.toContain('r200');
+        expect(ids[0]).toBe('r000');
+        // the 201st draft itself is written, without its flow
+        expect((await loadSpecs(p.specsDir, p.cwd)).specs.find((s) => s.id === 'r200')?.frontmatter.flows).toEqual([]);
+        const listed = await cli(p, ['spec', 'proposals', runDirOf(p), '--json']);
+        expect(listed.code).toBe(0);
+        expect((JSON.parse(listed.stdout) as { proposals: unknown[] }).proposals).toHaveLength(200);
+      });
+
+      it('counts the proposals of an earlier answer: a second answer that does not fit is left out and the file stays readable', async () => {
+        const p = await packed({ packedAt: '2026-12-18T10:00:00Z' }, routesOf(201));
+        expect((await ingest(p, answerOf(withFlow(routesOf(200))))).code).toBe(0);
+        const second = await ingest(p, answerOf(withFlow(['/r200'])));
+        expect(second.code).toBe(0);
+        expect(second.stderr).toContain(`warning: ${PROPOSALS} holds at most 200 proposals; the flows of 1 draft were left out (spec r200)`);
+        expect(second.stderr).not.toContain('spec r200: proposal');
+        expect((await proposalsOf(p)).proposals).toHaveLength(200);
+        expect((await cli(p, ['spec', 'proposals', runDirOf(p), '--json'])).code).toBe(0);
+      });
+    });
+
+    // m11: the lines said "show it with: spec proposals" before the file was written, and named proposals that did not exist
+    describe('the proposal lines are printed after the file is written (m11)', () => {
+      const canChmod = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+      it.skipIf(!canChmod)('prints no proposal line when the file cannot be written, and exits 2', async () => {
+        const p = await packed({}, ['/contact']);
+        const run = runDirOf(p);
+        await chmod(run, 0o555);
+        try {
+          const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]));
+          expect(r.code).toBe(2);
+          expect(r.stderr).not.toContain('proposal (flows)');
+          expect(r.stderr).toContain(`error: cannot write ${PROPOSALS}`);
+          expect(r.stderr).toContain('the drafts were written without their flows, which are only in the answer file');
+        } finally {
+          await chmod(run, 0o755);
+        }
+        // control: the same answer in a folder that can be written prints the line
+        const q = await packed({}, ['/contact']);
+        const ok = await ingest(q, answerOf([draft('/contact', { flows: [FLOW] })]));
+        expect(ok.code).toBe(0);
+        expect(ok.stderr).toContain('spec contact: proposal (flows)');
+      });
+
+      // the id of a draft that cannot be read back is `ghost`: its flows have no proposal, the readable one still has
+      it('writes the proposals of the drafts it could read, then names the one it could not, exit 2', async () => {
+        const p = await packed({}, ['/contact']);
+        const f = fakeIo(p.cwd);
+        await ingest(p, answerOf([draft('/contact')]));
+        const code = await proposeFlows({
+          specsDir: p.specsDir,
+          root: p.cwd,
+          todo: [{ flows: [FLOW] }, { flows: [FLOW] }],
+          written: [
+            { file: 'smokejumper/specs/specs.yaml', route: '/contact', id: 'contact', format: 'yaml' },
+            { file: 'smokejumper/specs/specs.yaml', route: '/ghost', id: 'ghost', format: 'yaml' },
+          ],
+          stamp: { at: '2026-12-18', harness: 'claude-code' },
+          target: { ok: true, runDir: runDirOf(p), earlier: null },
+          left: 'only in the answer file',
+          io: f.io,
+        });
+        expect(code).toBe(2);
+        expect((await proposalsOf(p)).proposals.map((x) => x.specId)).toEqual(['contact']);
+        const lines = f.stderr().split('\n');
+        expect(lines.findIndex((l) => l.startsWith('spec contact: proposal (flows)'))).toBe(0);
+        expect(f.stderr()).toContain('error: the draft of ghost was written but could not be read back, so its flows have no proposal');
+        expect(f.stderr()).not.toContain('spec ghost: proposal');
+      });
+    });
+
+    it('refuses an answer with a flow that is not in <run>/plan/, since the proposals need the run folder, and writes nothing', async () => {
+      const p = await packed({}, ['/contact']);
+      const elsewhere = join(runDirOf(p), 'elsewhere');
+      await mkdir(elsewhere);
+      await writeFile(join(elsewhere, 'pack.json'), await readFile(join(dirname(p.answerPath), 'pack.json'), 'utf8'));
+      const moved: Packed = { ...p, answerPath: join(elsewhere, 'answer.json') };
+
+      const r = await ingest(moved, answerOf([draft('/contact', { flows: [FLOW] })]));
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toBe(`error: the flows of a first draft are proposals, and ${PROPOSALS} goes in the run folder: write the answer where "smokejumper plan --pack" says (<run>/plan/answer.json), not in ${elsewhere}\n`);
+      expect(await specFiles(p.specsDir)).toEqual([]);
+      // control: an answer with no flow does not need the run folder
+      expect((await ingest(moved, answerOf([draft('/contact')]))).code).toBe(0);
+    });
   });
 
   describe('a spec that exists when the ingest runs', () => {
@@ -362,12 +567,21 @@ describe('plan --ingest', () => {
       expect(await specFiles(p.specsDir)).toEqual(['pricing.md']);
     });
 
-    it('--format yaml writes a draft with a flow as an entry of specs.yaml, flow included', async () => {
+    it('--format yaml writes a draft that had a flow as an entry of specs.yaml with no flow: the flow is a proposal', async () => {
       const p = await packed({}, ['/contact']);
       const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]), ['--format', 'yaml']);
       expect(r.code).toBe(0);
       expect(r.stdout).toBe(`drafted contact in ${join('smokejumper', 'specs', 'specs.yaml')} (/contact)\n`);
-      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.flows])).toEqual([['contact', [FLOW]]]);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.flows])).toEqual([['contact', []]]);
+    });
+
+    it('--format md writes a draft that had a flow as its own .md file with no flow, whatever the answer holds', async () => {
+      const p = await packed({}, ['/contact']);
+      const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]), ['--format', 'md']);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'contact.md')} (/contact)\n`);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.flows])).toEqual([['contact', []]]);
+      expect(await readFile(join(p.specsDir, 'contact.md'), 'utf8')).not.toContain('Click Choose Pro');
     });
 
     it('exits 2 and writes nothing when specs.yaml is not a specs mapping', async () => {
@@ -379,6 +593,7 @@ describe('plan --ingest', () => {
       expect(r.stderr).toContain('a specs file must be a mapping of spec id to spec');
       expect(await specFiles(p.specsDir)).toEqual(['specs.yaml']);
       expect(await readFile(join(p.specsDir, 'specs.yaml'), 'utf8')).toBe('- x\n');
+      expect(await readdir(runDirOf(p))).toEqual(['plan']);
     });
 
     it('--format with a value other than md or yaml exits 2 and names the choices', async () => {
@@ -395,6 +610,101 @@ describe('plan --ingest', () => {
       const code = await runCli(['plan', '--pack', '--format', 'md'], f.io);
       expect(code).toBe(2);
       expect(f.stderr()).toContain('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
+    });
+  });
+
+  describe('the summary, criticality and tags of a first draft (D351)', () => {
+    const THREE = { summary: 'Compares the plans and starts a subscription.', criticality: 'high', tags: ['billing', 'checkout'] };
+    // 23:30 at UTC-5 is 04:30 the next day at UTC: the day of the pack is its UTC day
+    const PACKED_AT = '2026-12-17T23:30:00-05:00';
+    const PACK_DAY = '2026-12-18';
+    const specsYaml = (p: Packed) => readFile(join(p.specsDir, 'specs.yaml'), 'utf8');
+
+    it('a draft with summary, criticality and tags is written with them, marked from: ai, and stamped with the day of the pack', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', THREE)]));
+
+      expect(r.code).toBe(0);
+      const loaded = await loadSpecs(p.specsDir, p.cwd);
+      expect(loaded.errors).toEqual([]);
+      expect(loaded.specs[0]?.frontmatter).toMatchObject({
+        ...THREE,
+        status: 'draft',
+        reviewed: { at: PACK_DAY, model: 'claude-haiku-5-5', harness: 'claude-code' },
+      });
+      const ai = { source: 'ai', detail: `claude-code, ${PACK_DAY}` };
+      expect(readMarks(await specsYaml(p), 'yaml', 'pricing')).toEqual({
+        route: { source: 'plan' },
+        purpose: ai,
+        summary: ai,
+        criticality: ai,
+        tags: ai,
+        status: { source: 'plan' },
+      });
+    });
+
+    it('writes the three keys into a .md draft too, with the same marks, and no mark on flows (a flow is a proposal)', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/contact']);
+      const r = await ingest(p, answerOf([draft('/contact', { ...THREE, flows: [FLOW] })]), ['--format', 'md']);
+
+      expect(r.code).toBe(0);
+      const text = await readFile(join(p.specsDir, 'contact.md'), 'utf8');
+      const ai = { source: 'ai', detail: `claude-code, ${PACK_DAY}` };
+      expect(readMarks(text, 'md')).toMatchObject({ summary: ai, criticality: ai, tags: ai });
+      expect(Object.keys(readMarks(text, 'md'))).not.toContain('flows');
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter.reviewed?.at).toBe(PACK_DAY);
+    });
+
+    it('a draft from a pack with no packedAt has the three keys and no reviewed', async () => {
+      const p = await packed({}, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', THREE)]));
+
+      expect(r.code).toBe(0);
+      const frontmatter = (await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter;
+      expect([frontmatter?.summary, frontmatter?.criticality, frontmatter?.tags, frontmatter?.reviewed]).toEqual([THREE.summary, 'high', ['billing', 'checkout'], undefined]);
+      expect(readMarks(await specsYaml(p), 'yaml', 'pricing').summary?.source).toBe('ai');
+    });
+
+    it('a draft with none of the three has no reviewed, and no mark on keys it does not have (control)', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      expect((await ingest(p, answerOf([draft('/pricing')]))).code).toBe(0);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter.reviewed).toBeUndefined();
+      expect(Object.keys(readMarks(await specsYaml(p), 'yaml', 'pricing')).sort()).toEqual(['purpose', 'route', 'status']);
+    });
+
+    it('a draft whose tags list is empty counts as having none of the three', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', { tags: [] })]));
+      expect(r.code).toBe(0);
+      const frontmatter = (await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter;
+      expect([frontmatter?.tags, frontmatter?.reviewed]).toEqual([undefined, undefined]);
+    });
+
+    it('a secret shape in a draft summary is written redacted', async () => {
+      const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', { summary: `Sign in with ${awsKey} to see plans.` })]));
+
+      expect(r.code).toBe(0);
+      const written = await specsYaml(p);
+      expect(written).not.toContain(awsKey);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter.summary).toBe('Sign in with AKIA…REDACTED to see plans.');
+    });
+
+    it('a summary over 1000 characters is refused with its path, and nothing is written', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', { summary: 'x'.repeat(1001) })]));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('drafts[0].summary: at most 1000 characters');
+      expect(await specFiles(p.specsDir)).toEqual([]);
+    });
+
+    it('a name of the drafter that holds a mark delimiter cannot change what the draft parses to', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', THREE)], { harness: 'h\nstatus: approved # (x)' }));
+      expect(r.code).toBe(0);
+      const spec = (await loadSpecs(p.specsDir, p.cwd)).specs[0];
+      expect([spec?.frontmatter.status, spec?.frontmatter.reviewed?.harness]).toEqual(['draft', 'h\nstatus: approved # (x)']);
     });
   });
 });

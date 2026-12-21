@@ -198,13 +198,54 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
   return out;
 }
 
-/** What the ingest reads back from `review/pack.json`: the invariants the pack asked verdicts for, and whether it was a judge-only pack. */
+/**
+ * What the ingest reads back from `review/pack.json`: the invariants the pack asked verdicts for, whether it was a
+ * judge-only pack, and what it offered to review: each route with its URLs (the first and the variants) and the widths of its screenshots.
+ */
 export interface PackedJudge {
   judgeOnly: boolean;
   entries: Array<{ specId: string; route: string; invariants: string[] }>;
+  offered: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
+  /**
+   * what the pack left unreviewed and the widths of the run, for the coverage the ingest stores (D314); `leftOutTotal` is how
+   * many routes it left out (more than `leftOut` holds for a pack of 0.2, which has the count and no names); `undefined` when
+   * the pack says nothing of the routes it left out
+   */
+  unreviewed: { runWidths: number[]; notReviewable: string[]; leftOut: string[]; leftOutTotal: number } | undefined;
+}
+
+/** The routes with their URLs and the widths of a pack.json, in the shape the pack writes; an entry of another shape is dropped. */
+function offeredOf(pack: Record<string, unknown>): PackedJudge['offered'] {
+  const routes: PackedJudge['offered']['routes'] = [];
+  for (const item of Array.isArray(pack.routes) ? pack.routes : []) {
+    if (!isRecord(item) || typeof item.route !== 'string' || typeof item.url !== 'string') continue;
+    const variants = (Array.isArray(item.variants) ? item.variants : []).flatMap((v: unknown) => (isRecord(v) && typeof v.url === 'string' ? [v.url] : []));
+    routes.push({ route: item.route, urls: [item.url, ...variants] });
+  }
+  const widths = (Array.isArray(pack.widths) ? pack.widths : []).filter((w: unknown): w is number => typeof w === 'number');
+  return { routes, widths };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The widths of the run, the names of the routes with nothing to review and the names of the routes left out, from a pack.json; an entry of another shape is dropped.
+ * A pack of 0.2 has no `leftOutRoutes`, only the count `omittedRoutes`: the names are then none and the count is that number. A pack
+ * with neither says nothing of what it left out, and is `undefined` (no coverage is stored for it) rather than "nothing was left out".
+ */
+function unreviewedOf(pack: Record<string, unknown>): PackedJudge['unreviewed'] {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const named = Array.isArray(pack.leftOutRoutes);
+  const counted = typeof pack.omittedRoutes === 'number' && Number.isInteger(pack.omittedRoutes) && pack.omittedRoutes >= 0;
+  if (!named && !counted) return undefined;
+  const leftOut = list(pack.leftOutRoutes).filter((r): r is string => typeof r === 'string');
+  return {
+    runWidths: list(pack.runWidths).filter((w): w is number => typeof w === 'number'),
+    notReviewable: list(pack.notReviewable).flatMap((n) => (isRecord(n) && typeof n.route === 'string' ? [n.route] : [])),
+    leftOut,
+    leftOutTotal: named ? list(pack.leftOutRoutes).length : (pack.omittedRoutes as number),
+  };
+}
 
 /**
  * The invariants of `<run>/review/pack.json`, which the ingest checks an answer against (never the spec files, which may
@@ -233,5 +274,5 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     if (!Array.isArray(item.invariants) || !item.invariants.every((text) => typeof text === 'string')) continue;
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[] });
   }
-  return { judgeOnly: pack.judgeOnly === true, entries };
+  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack), unreviewed: unreviewedOf(pack) };
 }

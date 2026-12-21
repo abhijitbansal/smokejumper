@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-15-chrome-signin-and-security-check-design.md`, **Part 1 only** (`smokejumper auth`) plus the "Expired states" sentence. Part 2 (the `security` check) is another plan and uses D280 and later. Binding context: `docs/DECISIONS.md` D141 (state file mode, landing findings), D154 (`http` access), D178 (redaction), D84 (`SMOKEJUMPER_BROWSER_WS`), D170 (no trailer), D242 (generated `commands.md`).
 
-**Code to port (read-only, never imported):** `/Users/abhijitbansal/projects/portable-artifacts/plugins/portable-artifacts/skills/make-demo/scripts/lib/chrome-attach.mjs`, `session-store.mjs` (`untilClosed`, `login`, `filterState`, `hasSignIn`), `signin-check.mjs`, `../session.mjs`, and the cases of `make-demo/test/chrome-attach.test.mjs` and `chrome-attach-browser.test.mjs`.
+**Code to port (read-only, never imported):** `~/projects/portable-artifacts/plugins/portable-artifacts/skills/make-demo/scripts/lib/chrome-attach.mjs`, `session-store.mjs` (`untilClosed`, `login`, `filterState`, `hasSignIn`), `signin-check.mjs`, `../session.mjs`, and the cases of `make-demo/test/chrome-attach.test.mjs` and `chrome-attach-browser.test.mjs`.
 
 ## Checked against the real code (2026-12-15)
 

@@ -5,40 +5,89 @@ import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser'
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
-import type { ReportExtras } from '@smokejumper/report';
-import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
+import { COPY, FAVICON_HREF, THEME, type ReportExtras } from '@smokejumper/report';
+import { catchAllReport, passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
+import { referenceReport } from './reference-fixture';
 
-const INK = 'rgb(31, 51, 80)';
-const WHITE = 'rgb(255, 255, 255)';
-const CRITICAL_RED = 'rgb(179, 38, 30)';
-const BAND = 'rgb(227, 241, 238)';
-const BAND_EDGE = 'rgb(143, 191, 180)';
+// The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
+// tokens: ground to bg, hair to line, track to surface, band to line, band-edge to muted, crit to must (three different colours for the
+// strip, its band and the band's edge). Task 9 renames them and rewrites these tests for the new page; the colour tests (ink on white, the
+// band and its edge, the green run with nothing red) are replaced by the browser colour tests of Task 15, so these are superseded by D320.
+// They are kept until then on purpose, as a guard that the interim 0.2 page takes every colour from THEME.
+const rgbOf = (hex: string): string => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
+const INK = rgbOf(THEME.light.ink);
+const GROUND = rgbOf(THEME.light.bg);
+const CRITICAL_RED = rgbOf(THEME.light.must);
+const BAND = rgbOf(THEME.light.line);
+const BAND_EDGE = rgbOf(THEME.light.muted);
 const WIDE = 1440;
 const HEIGHT = 900;
 const PHONE_HEIGHT = 667;
-const GATING_COLUMN = 600;
 const RIGHT_MARGIN_MAX = 60;
 const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+
+/** Draws the page in a wide fallback face (the context must have been opened with `bypassCSP`, or the style tag is refused). */
+const useWideFace = async (page: Page): Promise<void> => {
+  await page.addStyleTag({ content: '*{font-family:Verdana,"DejaVu Sans",sans-serif!important}' });
+};
+
+/** A pattern route crawled at three URLs, with one finding at the first: its card lists that one URL, which the route does not say. */
+const catchAll = catchAllReport({ urls: 3, findingAt: 1 });
+
+/**
+ * Three Must fix overflow findings on three routes, in the order /c, /a, /b: by route that is a, b, c; by screen size (c at 375, b at
+ * 768, a at 1440) it is c, b, a. They share a level and a category, so they sit in one list and the sort moves them inside it.
+ */
+function sortReport(): Report {
+  const base = sheetReport();
+  const overflow = (id: string, route: string, viewports: number[]): Finding => ({
+    id, fingerprint: id.padEnd(64, 'a'), groupKey: id.padEnd(64, 'b'), source: 'overflow', severity: 'high', status: 'new', gating: true,
+    route, url: `http://localhost:3100${route}`, viewports, message: `Text is clipped on ${route}`, selector: '.card', evidence: { screenshot: `screenshots/${id}.png` },
+  });
+  const findings = [overflow('sortc0000001', '/c', [375]), overflow('sorta0000002', '/a', [1440]), overflow('sortb0000003', '/b', [768])];
+  return { ...base, findings, summary: { ...base.summary, findings: 3, gating: 3, new: 3, baseline: 0, suppressed: 0 } };
+}
 
 describe('the shell of report.html in a browser', () => {
   let browser: Browser;
   let failServer: TestServer;
+  /** The sort report: three findings of one list. */
+  let sortServer: TestServer;
+  /** The pattern-route report whose one finding has a URL to copy. */
+  let urlServer: TestServer;
   let passServer: TestServer;
+  /** The failing report with its findings in the opposite order, so report order is not level order. */
+  let shuffledServer: TestServer;
+  /** The failing report with one spec that an AI refresh last changed long before the run. */
+  let staleSpecServer: TestServer;
   beforeAll(async () => {
     browser = await connectBrowser();
     failServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-fail-')) });
+    const failing = sheetReport();
+    shuffledServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-shuffled-'), { ...failing, findings: [...failing.findings].reverse() }) });
+    sortServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-sort-'), sortReport()) });
+    urlServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-url-'), catchAll) });
     passServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-pass-'), passReport()) });
+    // one spec an AI last changed in 2020, a run that started in 2026: far past the 90 days, so the spec-refresh row is stale
+    const staleExtras: ReportExtras = { ...sheetExtras(), specs: [{ route: '/shop/route-1', reviewed: { at: '2020-01-01' } }] };
+    staleSpecServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-stale-spec-'), sheetReport(), staleExtras) });
   });
   afterAll(async () => {
     await browser.close();
     await failServer?.close();
+    await sortServer?.close();
+    await urlServer?.close();
     await passServer?.close();
+    await shuffledServer?.close();
+    await staleSpecServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number } = {}): Promise<{ page: Page; close(): Promise<void> }> {
-    const { hash = '', height = 900, ...contextOptions } = options;
+  /** `mode` is the choice the reader stored on an earlier visit (the key is part of the page's contract, so a stored choice survives an upgrade). */
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark'; permissions?: string[]; mode?: 'day' | 'night' } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+    const { hash = '', height = 900, mode, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
+    if (mode !== undefined) await context.addInitScript((m) => { try { localStorage.setItem('sj-report-mode', m); } catch { /* storage refused */ } }, mode);
     const page = await context.newPage();
     await page.goto(`${server.url}/report.html${hash}`);
     return { page, close: () => context.close() };
@@ -56,94 +105,271 @@ describe('the shell of report.html in a browser', () => {
     return found;
   }
 
-  it('at 1440 the header puts the verdict box at the right of the run facts', async () => {
-    const { page, close } = await open(failServer, WIDE);
+  const colourOf = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
+
+  it('the page takes its colours from the theme', async () => {
+    const fail = await open(failServer, WIDE);
     try {
-      const verdict = await box(page, '.verdict');
-      const specimen = await box(page, '.specimen');
-      const tabs = await box(page, 'nav.tabs');
-      expect(verdict.x).toBeGreaterThanOrEqual(specimen.x + specimen.width);
-      const rightGap = WIDE - (verdict.x + verdict.width);
-      expect(rightGap).toBeGreaterThanOrEqual(0);
-      expect(rightGap).toBeLessThanOrEqual(RIGHT_MARGIN_MAX);
-      expect(verdict.y + verdict.height).toBeLessThanOrEqual(tabs.y);
-      expect(specimen.y + specimen.height).toBeLessThanOrEqual(tabs.y);
+      expect(await fail.page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(GROUND);
+      expect(await colourOf(fail.page, '[data-part="verdict"][data-verdict="fail"]')).toBe(rgbOf(THEME.light.fail));
+    } finally {
+      await fail.close();
+    }
+    // control: a passing run takes the pass colour, so the fail colour above is the verdict's and not a default
+    const pass = await open(passServer, WIDE);
+    try {
+      expect(await colourOf(pass.page, '[data-part="verdict"][data-verdict="pass"]')).toBe(rgbOf(THEME.light.pass));
+    } finally {
+      await pass.close();
+    }
+  });
+
+  it('in Night the verdict and the AI mark of the legend take the dark values of the theme', async () => {
+    const { page, close } = await open(failServer, WIDE, { mode: 'night' });
+    try {
+      expect(await colourOf(page, '[data-part="verdict"]')).toBe(rgbOf(THEME.dark.fail));
+      expect(await colourOf(page, '[data-part="legend"] .lg-ai')).toBe(rgbOf(THEME.dark.ai));
     } finally {
       await close();
     }
   });
 
-  it('at 1440 the search and width controls sit at the right of the tab bar, on its row; at 375 they stack under it', async () => {
-    const wide = await open(failServer, WIDE);
-    try {
-      const list = await box(wide.page, 'nav.tabs ul');
-      const search = await box(wide.page, '#q');
-      const width = await box(wide.page, '#w');
-      const nav = await box(wide.page, 'nav.tabs');
-      const lastTab = await box(wide.page, 'nav.tabs li:last-child a');
-      // on the row of the tabs: the controls start above the bottom of the tab list and right of its last tab
-      expect(search.y).toBeLessThan(list.y + list.height);
-      expect(width.y).toBeLessThan(list.y + list.height);
-      expect(search.x).toBeGreaterThanOrEqual(lastTab.x + lastTab.width);
-      // at the right edge of the bar, and inside it
-      expect(nav.x + nav.width - (width.x + width.width)).toBeLessThanOrEqual(1);
-      expect(nav.y + nav.height).toBeGreaterThanOrEqual(search.y + search.height);
-    } finally {
-      await wide.close();
-    }
-    // control: on a phone the controls are under the tab list, as before
-    const narrow = await open(failServer, 375);
-    try {
-      const list = await box(narrow.page, 'nav.tabs ul');
-      const search = await box(narrow.page, '#q');
-      expect(search.y).toBeGreaterThanOrEqual(list.y + list.height);
-    } finally {
-      await narrow.close();
-    }
-  });
+  describe('Day and Night', () => {
+    const backgroundOf = (page: Page): Promise<string> => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const modeOf = (page: Page): Promise<string | null> => page.evaluate(() => document.documentElement.getAttribute('data-mode'));
+    const stored = (page: Page): Promise<string | null> => page.evaluate(() => localStorage.getItem('sj-report-mode'));
+    const toggle = (page: Page) => page.getByRole('button', { name: COPY.shell.modeToggle });
 
-  it('the page is ink on white, and only the failing verdict is red', async () => {
-    const colours = async (server: TestServer) => {
-      const { page, close } = await open(server, WIDE);
+    it('is Day when nothing is stored, even on a computer that prefers dark', async () => {
+      const { page, close } = await open(failServer, WIDE, { colorScheme: 'dark' });
       try {
-        return await page.evaluate(() => ({
-          body: getComputedStyle(document.body).color,
-          ground: getComputedStyle(document.body).backgroundColor,
-          verdict: getComputedStyle(document.querySelector('.verdict')!).borderTopColor,
-        }));
+        expect(await modeOf(page)).toBe('day');
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true); // control: the computer does prefer dark
+        expect(await toggle(page).getAttribute('aria-pressed')).toBe('false');
       } finally {
         await close();
       }
-    };
-    const fail = await colours(failServer);
-    expect(fail).toEqual({ body: INK, ground: WHITE, verdict: CRITICAL_RED });
-    // control: the same page without a gating finding has an outlined ink verdict, so the red above is the verdict and not a default
-    const pass = await colours(passServer);
-    expect(pass).toEqual({ body: INK, ground: WHITE, verdict: INK });
+    });
+
+    it('is Night from a stored choice, drawn in the Night values and with the switch pressed', async () => {
+      const { page, close } = await open(failServer, WIDE, { mode: 'night' });
+      try {
+        expect(await modeOf(page)).toBe('night');
+        expect(await backgroundOf(page)).toBe(rgbOf(THEME.dark.bg));
+        expect(await toggle(page).getAttribute('aria-pressed')).toBe('true');
+      } finally {
+        await close();
+      }
+    });
+
+    it('the switch flips the page, keeps the choice, and a reload restores it', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        expect(await toggle(page).isVisible()).toBe(true);
+        await toggle(page).click();
+        expect(await modeOf(page)).toBe('night');
+        expect(await backgroundOf(page)).toBe(rgbOf(THEME.dark.bg));
+        expect(await toggle(page).getAttribute('aria-pressed')).toBe('true');
+        expect(await stored(page)).toBe('night');
+        await page.reload();
+        expect(await modeOf(page)).toBe('night');
+        await toggle(page).click();
+        expect(await modeOf(page)).toBe('day');
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await stored(page)).toBe('day');
+        await page.reload();
+        expect(await modeOf(page)).toBe('day');
+      } finally {
+        await close();
+      }
+    });
+
+    it('the switch is reachable by keyboard and shows focus', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        await toggle(page).focus();
+        expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).not.toBe('none');
+        await page.keyboard.press('Enter');
+        expect(await modeOf(page)).toBe('night');
+      } finally {
+        await close();
+      }
+    });
+
+    it('does not paint a Day frame before a stored Night: the mode is set before the body exists', async () => {
+      const context = await browser.newContext({ viewport: { width: WIDE, height: HEIGHT }, colorScheme: 'light' });
+      await blockNonLoopback(context);
+      await context.addInitScript(() => {
+        try { localStorage.setItem('sj-report-mode', 'night'); } catch { /* storage refused */ }
+        const seen: string[] = [];
+        (window as unknown as { __seen: string[] }).__seen = seen;
+        new MutationObserver((records) => {
+          for (const r of records) {
+            if (r.type === 'attributes') seen.push(`mode:${(r.target as HTMLElement).getAttribute('data-mode')}`);
+            for (const added of r.addedNodes) if ((added as HTMLElement).tagName === 'BODY') seen.push('body');
+          }
+        }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-mode'] });
+      });
+      try {
+        const page = await context.newPage();
+        await page.goto(`${failServer.url}/report.html`);
+        const seen = await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+        expect(seen.indexOf('mode:night')).toBeGreaterThanOrEqual(0);
+        expect(seen.indexOf('body')).toBeGreaterThanOrEqual(0);
+        expect(seen.indexOf('mode:night')).toBeLessThan(seen.indexOf('body'));
+      } finally {
+        await context.close();
+      }
+    });
+
+    it('stays Day, and raises no error, when the browser refuses its storage; the switch still works for the visit', async () => {
+      const context = await browser.newContext({ viewport: { width: WIDE, height: HEIGHT }, colorScheme: 'light' });
+      await blockNonLoopback(context);
+      await context.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('blocked', 'SecurityError'); } });
+      });
+      const problems: string[] = [];
+      try {
+        const page = await context.newPage();
+        page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+        page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+        await page.goto(`${failServer.url}/report.html`);
+        expect(await modeOf(page)).toBe('day');
+        await toggle(page).click();
+        expect(await modeOf(page)).toBe('night'); // the click is the proof that the script went on past the refused storage
+        expect(problems).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+    it('prints in Day even when the page is in Night', async () => {
+      const { page, close } = await open(failServer, WIDE, { mode: 'night' });
+      try {
+        expect(await backgroundOf(page)).toBe(rgbOf(THEME.dark.bg)); // control: on screen it is Night
+        await page.emulateMedia({ media: 'print' });
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await toggle(page).isVisible()).toBe(false);
+      } finally {
+        await close();
+      }
+    });
+
+    it('with scripts off the page is Day and has no switch', async () => {
+      const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, colorScheme: 'dark', mode: 'night' });
+      try {
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await page.locator('[data-part="mode-toggle"]').isVisible()).toBe(false);
+      } finally {
+        await close();
+      }
+    });
   });
 
-  it('nothing has a rounded corner or a shadow', async () => {
-    const { page, close } = await open(failServer, WIDE);
-    try {
-      const seen = await page.evaluate(() => {
-        const all = [...document.querySelectorAll('*')];
-        const offenders = all.filter((el) => {
-          const s = getComputedStyle(el);
-          return s.borderTopLeftRadius !== '0px' || s.boxShadow !== 'none';
-        });
-        return { total: all.length, offenders: offenders.map((el) => el.tagName.toLowerCase() + (el.className ? `.${String(el.className)}` : '')) };
+  describe('the scanned address and the stats under the title', () => {
+    it.each([['1280 x 800', 1280, 800], ['390 x 844', 390, 844]] as const)('are on the first screen with the verdict, at %s', async (_label, width, height) => {
+      const { page, close } = await open(failServer, width, { height });
+      try {
+        const url = page.locator('header a.scanned-url');
+        expect(await url.innerText()).toBe('http://localhost:3100');
+        expect(await url.getAttribute('href')).toBe('http://localhost:3100');
+        const urlBox = await box(page, 'header .scanned-url');
+        const stats = await box(page, 'header [data-part="run-stats"]');
+        const verdict = await box(page, '#overview [data-part="verdict"]');
+        expect(urlBox.y + urlBox.height).toBeLessThanOrEqual(stats.y); // the address comes first
+        expect(stats.y + stats.height).toBeLessThanOrEqual(height);
+        expect(verdict.y + verdict.height).toBeLessThanOrEqual(height);
+        // the address is the large type of the header: bigger than the stats line under it
+        const sizes = await page.evaluate(() => [...['header .scanned-url', 'header .stats']].map((sel) => parseFloat(getComputedStyle(document.querySelector(sel)!).fontSize)));
+        expect(sizes[0]!).toBeGreaterThan(sizes[1]!);
+      } finally {
+        await close();
+      }
+    });
+
+    // counted by hand from the fixture: route-1 and the skipped route-3 are pages (2 URLs), the journey page of route-2 is a third route and no URL,
+    // route-1 ran at 375 and 1440 (2 checks; the skipped one is none), 5 gating findings of their own groups, 1 non-gating one of medium severity
+    it('show the numbers of the run, counted by hand from the fixture', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        expect(await page.locator('header [data-part="run-stats"] li').allInnerTexts()).toEqual([
+          '2 URLs visited', '3 routes', '2 screen sizes', '2 checks', '5 Must fix', '1 Should fix', 'took 48 s', '2026-12-06 09:00 UTC',
+        ]);
+      } finally {
+        await close();
+      }
+    });
+
+    describe('with a very long address', () => {
+      const LONG = `https://example.test/${'segment/'.repeat(90)}end`;
+      let longServer: TestServer;
+      beforeAll(async () => {
+        const base = sheetReport();
+        longServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-longurl-'), { ...base, run: { ...base.run, baseURL: LONG } }) });
       });
-      expect(seen.total).toBeGreaterThan(50);
-      expect(seen.offenders).toEqual([]);
+      afterAll(async () => {
+        await longServer?.close();
+      });
+
+      it.each([['1280 x 800', 1280, 800], ['390 x 844', 390, 844]] as const)('keeps the full text in the title, clamps it to two lines and keeps the fix list on the first screen, at %s', async (_label, width, height) => {
+        const { page, close } = await open(longServer, width, { height });
+        try {
+          const url = page.locator('header a.scanned-url');
+          expect(await url.getAttribute('title')).toBe(LONG);
+          const lines = await url.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+          expect(lines).toBe(2);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+          for (const selector of ['#overview [data-part="verdict"]', '#overview [data-fix]']) {
+            const found = await box(page, selector);
+            expect(found.y + found.height, selector).toBeLessThanOrEqual(height);
+          }
+        } finally {
+          await close();
+        }
+      });
+    });
+  });
+
+  it('the legend shows each level with its word, and at 375 the short line takes the place of the long one', async () => {
+    const wide = await open(failServer, WIDE);
+    try {
+      expect(await wide.page.locator('[data-part="legend"] [data-level]').evaluateAll((els) => els.map((el) => el.getAttribute('data-level')))).toEqual(['must', 'should', 'look', 'ignored']);
+      expect(await wide.page.locator('[data-part="legend"] .lg-line').first().isVisible()).toBe(true);
+      expect(await wide.page.locator('[data-part="legend"] .lg-short').first().isVisible()).toBe(false);
     } finally {
-      await close();
+      await wide.close();
+    }
+    const phone = await open(failServer, 375);
+    try {
+      expect(await phone.page.locator('[data-part="legend"] .lg-line').first().isVisible()).toBe(false);
+      expect(await phone.page.locator('[data-part="legend"] .lg-short').first().isVisible()).toBe(true);
+    } finally {
+      await phone.close();
     }
   });
 
-  it('panel headings are uppercase', async () => {
+  it('an image from data: loads under the policy, and one from https: is refused', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
-      expect(await page.locator('.tab section h2').first().evaluate((el) => getComputedStyle(el).textTransform)).toBe('uppercase');
+      const result = await page.evaluate(
+        (src) =>
+          new Promise<{ width: number; blocked: string[] }>((done) => {
+            const blocked: string[] = [];
+            document.addEventListener('securitypolicyviolation', (e) => blocked.push(e.blockedURI));
+            const ok = new Image();
+            const no = new Image();
+            ok.onload = () => {
+              no.onerror = () => done({ width: ok.naturalWidth, blocked });
+              no.src = 'https://example.invalid/x.png';
+            };
+            ok.src = src;
+            document.body.append(ok, no);
+          }),
+        FAVICON_HREF,
+      );
+      expect(result.blocked).toEqual([expect.stringMatching(/^https:/)]);
+      expect(result.width).toBeGreaterThan(0);
     } finally {
       await close();
     }
@@ -243,7 +469,7 @@ describe('the shell of report.html in a browser', () => {
   it('a hash that names an element opens the tab that holds it and scrolls to it', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
-      const target = await page.evaluate(() => document.querySelector('#findings tr[id]')?.id ?? '');
+      const target = await page.evaluate(() => document.querySelector('#findings [data-finding]')?.id ?? '');
       expect(target).not.toBe('');
       await page.evaluate((id) => { location.hash = id; }, target);
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
@@ -319,10 +545,10 @@ describe('the shell of report.html in a browser', () => {
   });
 
   it('the width select hides the elements of other widths', async () => {
-    // the rows of the Vitals panel carry a data-w: the first elements of the page that the width select acts on
+    // the per-size lines of the measures table carry a data-w: the first elements of the Performance tab that the width select acts on
     const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
     try {
-      const row = (width: string) => page.locator(`#performance tr[data-w="${width}"]`);
+      const row = (width: string) => page.locator(`#performance [data-vital="lcp"] .pw[data-w="${width}"]`);
       expect(await row('375').isVisible()).toBe(true);
       expect(await row('1440').isVisible()).toBe(true);
       await page.locator('#w').selectOption('375');
@@ -338,12 +564,12 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('the width select filters the vitals rows', async () => {
+  it('the width select filters the values of the measures', async () => {
     const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
     try {
       const shownWidths = (): Promise<string[]> =>
-        page.evaluate(() => [...document.querySelectorAll('#performance tr[data-w]')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.getAttribute('data-w') ?? ''));
-      expect(await shownWidths()).toEqual(['375', '1440']); // control: a pass at each width has its row
+        page.evaluate(() => [...new Set([...document.querySelectorAll('#performance .pw[data-w]')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.getAttribute('data-w') ?? ''))]);
+      expect(await shownWidths()).toEqual(['375', '1440']); // control: a pass at each width has its value
       await page.locator('#w').selectOption('375');
       expect(await shownWidths()).toEqual(['375']);
       await page.locator('#w').selectOption('1440');
@@ -388,6 +614,18 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
+  it('the glossary of the Performance tab is on screen and is not printed', async () => {
+    const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
+    try {
+      const glossary = page.locator('#performance [data-part="glossary"]');
+      expect(await glossary.isVisible()).toBe(true); // control: on screen the fold is there
+      await page.emulateMedia({ media: 'print' });
+      expect(await glossary.isVisible()).toBe(false);
+    } finally {
+      await close();
+    }
+  });
+
   it.each(TABS)('at 375 the tab %s does not make the document scroll sideways', async (id) => {
     const { page, close } = await open(failServer, 375, { hash: `#${id}` });
     try {
@@ -399,40 +637,14 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('the first viewport holds the gating results beside the page metrics', async () => {
+  it('the first screen answers: did it pass, what to fix first, is it slow, did an AI look', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
-      const gating = await box(page, '#overview section[aria-labelledby="h-gating-results"]');
-      const metrics = await box(page, '#overview section[aria-labelledby="h-page-metrics"]');
-      expect(Math.abs(gating.width - GATING_COLUMN)).toBeLessThanOrEqual(1);
-      expect(metrics.x).toBeGreaterThanOrEqual(gating.x + gating.width);
-      expect(metrics.y).toBeLessThanOrEqual(gating.y + 1);
-      const firstGating = await box(page, '#overview table.g tbody tr');
-      const firstMetrics = await box(page, '#overview table.m tbody tr');
-      expect(firstGating.y + firstGating.height).toBeLessThanOrEqual(HEIGHT);
-      expect(firstMetrics.y + firstMetrics.height).toBeLessThanOrEqual(HEIGHT);
-      // the metrics fit their column: the table does not scroll inside its box at the width the design is drawn for
-      const sizes = await page.getByRole('region', { name: 'Page metrics table' }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
-    } finally {
-      await close();
-    }
-  });
-
-  it('flags and bands have the colours of the world', async () => {
-    const { page, close } = await open(failServer, WIDE);
-    try {
-      const style = (selector: string, property: 'backgroundColor' | 'borderRightColor' | 'borderTopColor') =>
-        page.locator(selector).first().evaluate((el, p) => getComputedStyle(el)[p], property);
-      expect(await style('#overview .flag-c', 'backgroundColor')).toBe(CRITICAL_RED);
-      expect(await style('#overview td.b i', 'backgroundColor')).toBe(BAND);
-      expect(await style('#overview td.b i', 'borderRightColor')).toBe(BAND_EDGE);
-      expect(await style('#overview .flag-b', 'borderTopColor')).toBe(INK);
-      // LCP 2600 ms at 1440 is over the 2000 ms budget of the spec of this route: the row holds the H flag (control: a row inside its range holds none)
-      const flagged = await page.locator('#overview table.m tbody tr', { has: page.locator('a[data-route="/shop/route-1"]') }).locator('.flag-h').count();
-      expect(flagged).toBeGreaterThanOrEqual(1);
-      const calm = await page.locator('#overview table.m tbody tr', { has: page.locator('a[data-route="/shop/route-2"]') }).locator('.flag-h').count();
-      expect(calm).toBe(0);
+      for (const selector of ['#overview [data-part="verdict"]', '#overview [data-fix]', '#overview [data-part="speed"]', '#overview [data-part="ai-line"]']) {
+        const found = await box(page, selector);
+        expect(found.y, selector).toBeGreaterThanOrEqual(0);
+        expect(found.y + found.height, selector).toBeLessThanOrEqual(HEIGHT);
+      }
     } finally {
       await close();
     }
@@ -460,30 +672,61 @@ describe('the shell of report.html in a browser', () => {
     expect((await redElements(failServer, 'overview')).length).toBeGreaterThanOrEqual(1);
   });
 
-  it('at 375 the first gating result is on the first screen', async () => {
+  // D336: a stale spec is advice, never a warning. The colour is read from the page, so a rule that paints it in a warning colour fails here.
+  it.each([['light', THEME.light], ['dark', THEME.dark]] as const)('the stale spec-refresh row is in the muted ink and no warning colour (%s)', async (scheme, tokens) => {
+    const { page, close } = await open(staleSpecServer, WIDE, { mode: scheme === 'dark' ? 'night' : 'day' });
+    try {
+      const stale = '#overview [data-part="spec-refresh"][data-reviewed="stale"]';
+      expect(await page.locator(stale).count()).toBe(1); // control: the page has the stale row this test reads
+      const colour = await colourOf(page, stale);
+      expect(colour).toBe(rgbOf(tokens.muted));
+      for (const warning of [tokens.fail, tokens.must, tokens.should]) expect(colour).not.toBe(rgbOf(warning));
+      // control: the fail verdict of the same page takes the fail colour, so the three colours above are told apart on this page
+      expect(await colourOf(page, '[data-part="verdict"][data-verdict="fail"]')).toBe(rgbOf(tokens.fail));
+    } finally {
+      await close();
+    }
+  });
+
+  it('at 390 the first fix is on the first screen', async () => {
+    const { page, close } = await open(failServer, 390, { height: 844 });
+    try {
+      const fix = await box(page, '#overview [data-fix]');
+      expect(fix.y).toBeGreaterThanOrEqual(0);
+      expect(fix.y + fix.height).toBeLessThanOrEqual(844);
+    } finally {
+      await close();
+    }
+  });
+
+  // The header, the tabs and the legend of the shell take about 430 px of a 667 px phone screen, so the first fix starts below it; the
+  // verdict and the two lines that say whether it is slow and whether an AI looked are what the first screen holds.
+  it('at 375 the verdict, the speed line and the AI line are on the first screen, and the first fix follows them', async () => {
     const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT });
     try {
-      const row = page.locator('#overview table.g tbody tr').first();
-      expect(await row.textContent()).toContain('image-alt');
-      const found = await row.boundingBox();
-      expect(found).not.toBeNull();
-      expect(found!.y).toBeGreaterThanOrEqual(0);
-      expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      const verdict = await box(page, '#overview [data-part="verdict"]');
+      const speed = await box(page, '#overview [data-part="speed"]');
+      const ai = await box(page, '#overview [data-part="ai-line"]');
+      expect(ai.y + ai.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      expect(verdict.y).toBeLessThan(speed.y);
+      expect(speed.y).toBeLessThan(ai.y);
+      // control: the fix list is the next thing under them
+      const fix = await box(page, '#overview [data-fix]');
+      expect(fix.y).toBeGreaterThanOrEqual(ai.y + ai.height);
     } finally {
       await close();
     }
   });
 
   // A Linux runner has none of the faces the page names and draws a wider fallback: the search box, the heading and the
-  // message of the row then wrap onto more lines (CI measured the row ending at 691 of 667). Verdana is about that wide
-  // on a computer that has it; where it is missing too, the fallback itself is the wide face.
-  it('at 375 the first gating result stays on the first screen in a wide fallback face', async () => {
+  // sentences then wrap onto more lines. Verdana is about that wide on a computer that has it; where it is missing too,
+  // the fallback itself is the wide face.
+  it('at 375 the verdict stays on the first screen in a wide fallback face', async () => {
     const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT, bypassCSP: true });
     try {
-      await page.addStyleTag({ content: '*{font-family:Verdana,"DejaVu Sans",sans-serif!important}' });
-      const found = await page.locator('#overview table.g tbody tr').first().boundingBox();
-      expect(found).not.toBeNull();
-      expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      await useWideFace(page);
+      const verdict = await box(page, '#overview [data-part="verdict"]');
+      expect(verdict.y + verdict.height).toBeLessThanOrEqual(PHONE_HEIGHT);
       // the search and the width share one line under the tabs, whatever the face
       const search = await box(page, '#q');
       const width = await box(page, '#w');
@@ -494,19 +737,127 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('Show them opens Findings', async () => {
+  // The face is made small, so that the tabs and the controls fit side by side whatever face the computer has.
+  it.each([900, 1440])('at %i px the search and the width stand on the row of the tabs when they fit', async (width) => {
+    const { page, close } = await open(failServer, width, { bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '.tabs a,.tabs a *{font-size:6px!important}.tabs a{padding:4px!important}.tools,.tools *{font-size:6px!important}.tools input{width:4rem!important}' });
+      const strip = await box(page, '.tabs ul');
+      const last = await box(page, '.tabs li:last-of-type');
+      const search = await box(page, '#q');
+      expect(search.y).toBeLessThan(strip.y + strip.height);
+      expect(search.x).toBeGreaterThanOrEqual(last.x + last.width);
+    } finally {
+      await close();
+    }
+  });
+
+  it('an address that opens the last tab scrolls the strip to it, clear of the arrow, and the search stays in view', async () => {
+    const { page, close } = await open(failServer, 900, { bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '.tabs a{padding:12px 60px!important}' }); // the tabs never fit
+      const id = (await page.locator('.tabs a').last().getAttribute('href')) as string;
+      const right = async (): Promise<number> => { const b = await box(page, '.tabs li:last-of-type'); return b.x + b.width; };
+      const nav = await box(page, '.tabs');
+      expect(await right()).toBeGreaterThan(nav.x + nav.width); // control: it starts out of view
+      await page.evaluate((hash) => { location.hash = hash; }, id);
+      await expect.poll(right).toBeLessThanOrEqual(nav.x + nav.width + 1);
+      const search = await box(page, '#q');
+      expect(search.x).toBeGreaterThanOrEqual(nav.x - 1);
+      expect(search.x + search.width).toBeLessThanOrEqual(nav.x + nav.width + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  it('an address that opens a tab in the middle scrolls it clear of the arrow', async () => {
+    const { page, close } = await open(failServer, 900, { bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '.tabs a{padding:12px 60px!important}' });
+      const nav = await box(page, '.tabs');
+      const right = (): Promise<number> => page.locator('.tabs a').nth(4).evaluate((a) => a.getBoundingClientRect().right);
+      expect(await right()).toBeGreaterThan(nav.x + nav.width); // control: it starts out of view
+      const id = (await page.locator('.tabs a').nth(4).getAttribute('href')) as string;
+      await page.evaluate((hash) => { location.hash = hash; }, id);
+      await expect.poll(right).toBeLessThanOrEqual(nav.x + nav.width - 28); // the arrow is 28 px wide
+    } finally {
+      await close();
+    }
+  });
+
+  it('a printed page keeps every tab label whole and all tabs on the sheet', async () => {
+    const { page, close } = await open(failServer, 400, { bypassCSP: true });
+    try {
+      await useWideFace(page);
+      await page.emulateMedia({ media: 'print' });
+      const nav = await box(page, '.tabs');
+      const tabs = await page.locator('.tabs a').evaluateAll((links) => links.map((a) => ({ space: getComputedStyle(a).whiteSpace, right: a.getBoundingClientRect().right })));
+      expect(tabs.length).toBeGreaterThan(3);
+      for (const tab of tabs) {
+        expect(tab.space).toBe('nowrap');
+        expect(tab.right).toBeLessThanOrEqual(nav.x + nav.width + 1);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('the secret callout counts the secrets in its heading, lists every one on a wide screen and one at 720 px and below', async () => {
+    const base = passReport();
+    const secret = (id: string, route: string, ruleId: string): Finding => ({
+      ...sheetReport().findings[0]!, id, fingerprint: id.padEnd(64, 'a'), groupKey: id.padEnd(64, 'b'), source: 'security', gating: false, severity: 'critical', route, details: { ruleId },
+    });
+    const report: Report = { ...base, findings: [...base.findings, secret('sec000000001', '/a', 'secret-in-page'), secret('sec000000002', '/b', 'secret-in-url')] };
+    const server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-secrets-'), report) });
+    try {
+      const entries = async (width: number): Promise<number> => {
+        const { page, close } = await open(server, width);
+        try {
+          expect(await page.locator('#overview [data-part="secret-callout"] h2').innerText()).toBe(COPY.overview.secretTitleMany(2));
+          return await page.locator('#overview [data-part="secret-callout"] li').evaluateAll((items) => items.filter((li) => getComputedStyle(li).display !== 'none').length);
+        } finally {
+          await close();
+        }
+      };
+      expect(await entries(WIDE)).toBe(2);
+      expect(await entries(720)).toBe(1);
+      expect(await entries(721)).toBe(2); // control: the rule starts at 720
+      const phone = await open(server, 375);
+      try {
+        const kinds = await phone.page.locator('#overview table.kinds').evaluate((t) => ({ display: getComputedStyle(t).display, overflowX: getComputedStyle(t).overflowX }));
+        expect(kinds).toEqual({ display: 'block', overflowX: 'auto' });
+      } finally {
+        await phone.close();
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('a fix on the Overview opens Findings at its finding', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
       expect(await visibleTabs(page)).toEqual(['overview']);
-      await page.locator('#overview a[data-gate="advisory"]').click();
+      const id = await page.locator('#overview [data-fix]').first().getAttribute('data-fix');
+      expect(id).not.toBeNull();
+      await page.locator('#overview [data-fix]').first().locator('a').click();
       // the script reads the address on hashchange, after the click returns
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
       expect(await visibleTabs(page)).toEqual(['findings']);
-      // a link to a route does the same
-      await page.goto(`${failServer.url}/report.html`);
-      await page.locator('#overview a[data-route="/shop/route-1"]').click();
+      expect(await page.evaluate(() => location.hash)).toBe(`#finding-${id}`);
+      expect(await page.locator(`#finding-${id}`).isVisible()).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the rest of the fixes link to the Must fix rows of Findings', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      await page.locator('#overview [data-part="fix-list"] a[href="#findings?level=must"]').click();
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
       expect(await visibleTabs(page)).toEqual(['findings']);
+      expect(await page.evaluate(() => location.hash)).toBe('#findings?level=must');
     } finally {
       await close();
     }
@@ -514,26 +865,44 @@ describe('the shell of report.html in a browser', () => {
 
   describe('the Findings tab', () => {
     const ROWS = 10; // the failing fixture: 5 gating, 1 baseline, 1 suppressed (each at 375, 768 and 1440) and 3 advisory perf findings (at 1440 only)
-    /** The ids of the rows the page shows, in the order it shows them. */
-    const shownIds = (page: Page): Promise<string[]> =>
-      page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.id));
-    /** The route of each shown row: the text of its second cell. */
-    const shownRoutes = (page: Page): Promise<string[]> =>
-      page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.children[1]?.textContent ?? ''));
+    /**
+     * What the markup says of each card the page shows, in the order it shows them (a card hidden by its own `hidden` or by a hidden
+     * group is not shown): its id, its level, its category, or the route of its Where line. The level and the category are what
+     * the server wrote, so they are an oracle apart from the script's data.
+     */
+    const shown = (page: Page, what: 'id' | 'level' | 'category' | 'route'): Promise<string[]> =>
+      page.evaluate((kind) => {
+        const read = (card: Element): string => {
+          if (kind === 'id') return card.getAttribute('data-finding') ?? '';
+          if (kind === 'level') return card.getAttribute('data-level') ?? '';
+          if (kind === 'category') return card.getAttribute('data-category') ?? '';
+          return card.querySelector('[data-field="where"] code')?.textContent ?? '';
+        };
+        return [...document.querySelectorAll('#findings [data-finding]')].filter((card) => card.checkVisibility()).map(read);
+      }, what);
+    const shownIds = (page: Page): Promise<string[]> => shown(page, 'id');
+    const shownRoutes = (page: Page): Promise<string[]> => shown(page, 'route');
+    const shownLevels = (page: Page): Promise<string[]> => shown(page, 'level');
+    const shownCategories = (page: Page): Promise<string[]> => shown(page, 'category');
     const status = (page: Page): Promise<string> => page.locator('#f-status').innerText();
     const hashOf = (page: Page): Promise<string> => page.evaluate(() => location.hash);
     const paramOf = async (page: Page, key: string): Promise<string | null> => new URLSearchParams((await hashOf(page)).split('?')[1] ?? '').get(key);
 
-    it('suppressed rows are hidden until the toggle', async () => {
+    it('ignored cards are hidden until the toggle, which counts them', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await status(page)).toBe('Showing 9 of 10 rows');
+        expect(await page.locator('label.check').innerText()).toBe(COPY.findings.ignoredToggle(1));
+        const foldOpen = (): Promise<boolean> => page.locator('#findings details[data-fold="ignored"]').evaluate((el) => (el as HTMLDetailsElement).open);
+        expect(await foldOpen()).toBe(false); // control: the fold is closed while the toggle is off
         await page.locator('#f-sup').check();
         expect(await shownIds(page)).toHaveLength(ROWS);
+        expect(await foldOpen()).toBe(true); // the ignored card is shown because its fold is open
         expect(await status(page)).toBe('Showing 10 of 10 rows');
         expect(await paramOf(page, 'sup')).toBe('1');
         await page.locator('#f-sup').uncheck();
+        expect(await foldOpen()).toBe(false);
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await hashOf(page)).toBe('#findings');
       } finally {
@@ -541,19 +910,202 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('with scripts off every row is shown, the suppressed one too, and the controls are not', async () => {
-      const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
+    it('a heading with no card left under it is hidden, and shown again when its cards are', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
-        const rows = page.locator('#findings tbody tr');
-        expect(await rows.count()).toBe(ROWS);
-        for (let i = 0; i < ROWS; i++) expect(await rows.nth(i).isVisible(), `row ${i}`).toBe(true);
-        expect(await page.locator('#f-route').isVisible()).toBe(false);
+        const headings = (): Promise<string[]> =>
+          page.evaluate(() => [...document.querySelectorAll('#findings [data-level-group]')].filter((g) => g.checkVisibility()).map((g) => g.getAttribute('data-level-group') ?? ''));
+        expect(await headings()).toEqual(['must', 'should', 'look']); // control: three levels hold cards, the ignored one is hidden with its only card
+        await page.goto(`${failServer.url}/report.html#findings?level=must`);
+        expect(await headings()).toEqual(['must']);
+        await page.locator('#f-clear').click();
+        expect(await headings()).toEqual(['must', 'should', 'look']);
       } finally {
         await close();
       }
     });
 
-    it('the search narrows the rows and the count', async () => {
+    it('an old link with gate=gating shows only the must-fix findings', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?gate=gating' });
+      try {
+        expect(await shownLevels(page)).toEqual(Array(5).fill('must'));
+        expect(await status(page)).toBe('Showing 5 of 10 rows');
+      } finally {
+        await close();
+      }
+    });
+
+    it('an old link with gate=advisory shows the cards that are not must fix, the ignored one hidden', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?gate=advisory' });
+      try {
+        const levels = await shownLevels(page);
+        expect(levels).toHaveLength(4);
+        expect(levels).not.toContain('must');
+        expect(levels).not.toContain('ignored');
+      } finally {
+        await close();
+      }
+    });
+
+    it('level= narrows the cards, and the status line names it with a Clear link that restores them', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?level=should' });
+      try {
+        const levels = await shownLevels(page);
+        expect(levels.length).toBeGreaterThan(0);
+        expect(new Set(levels)).toEqual(new Set(['should']));
+        expect(await status(page)).toBe(`Showing ${levels.length} of 10 rows. Filtered by level Should fix. Clear`);
+        await page.locator('#f-status a', { hasText: 'Clear' }).click();
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await status(page)).toBe('Showing 9 of 10 rows');
+        expect(await hashOf(page)).toBe('#findings');
+      } finally {
+        await close();
+      }
+    });
+
+    it('cat= narrows the cards and is named in the status line; a category the page does not know is ignored', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?cat=performance' });
+      try {
+        expect(await shownCategories(page)).toEqual(['performance', 'performance', 'performance']);
+        expect(await status(page)).toBe('Showing 3 of 10 rows. Filtered by category Performance. Clear');
+        await page.goto(`${failServer.url}/report.html#findings?cat=bogus&level=bogus`);
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await status(page)).toBe('Showing 9 of 10 rows');
+      } finally {
+        await close();
+      }
+    });
+
+    it('the accessibility view is the cards of that category, opened from the link at the top of the tab', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator('#findings .a11y-link a').click();
+        // the script reads the address on hashchange, after the click returns
+        await page.waitForFunction(() => document.getElementById('f-status')?.textContent?.includes('Filtered by category') === true);
+        expect(await hashOf(page)).toBe('#findings?cat=a11y');
+        const categories = await shownCategories(page);
+        expect(categories.length).toBeGreaterThan(0);
+        expect(new Set(categories)).toEqual(new Set(['a11y']));
+        expect(categories.length).toBeLessThan(ROWS - 1); // control: the filter took cards out
+      } finally {
+        await close();
+      }
+    });
+
+    // On the shuffled report the cards come in the opposite of level order in the data, so the order on screen is the markup's and not the report's.
+    const RANK = ['must', 'should', 'look', 'ignored'];
+    const ranks = (levels: string[]): number[] => levels.map((l) => RANK.indexOf(l));
+    const ascending = (values: number[]): number[] => [...values].sort((a, b) => a - b);
+
+    // What these two prove is the SERVER's markup order (the cards are written in level order) and the script's reading of the address
+    // (the control says "level" for sort=flag, the 0.2 name, and for no key). A sort by level inside one category moves nothing, since
+    // every card of a category has one level, so no test here claims the script ordered the cards by level.
+    it.each(['flag', 'level'])('sort=%s shows level in the control, and the cards are in the markup\'s level order, must fix first, though the report lists the findings last', async (key) => {
+      const { page, close } = await open(shuffledServer, WIDE, { hash: `#findings?sup=1&sort=${key}` });
+      try {
+        // control: the data block holds the report's order, which is not level order, so the order on the page is the markup's
+        const reported = ranks((await page.evaluate(() => JSON.parse(document.getElementById('sj-findings')!.textContent!))).map((d: { level: string }) => d.level));
+        expect(reported).not.toEqual(ascending(reported));
+        expect(await page.locator('#f-sort').inputValue()).toBe('level'); // the script: flag is read as level
+        const onPage = ranks(await shownLevels(page));
+        expect(onPage).toHaveLength(ROWS);
+        expect(onPage).toEqual(ascending(onPage));
+        expect(onPage[0]).toBe(0);
+      } finally {
+        await close();
+      }
+    });
+
+    it('with no sort key the cards are in the markup\'s level order and the sort control says level', async () => {
+      const { page, close } = await open(shuffledServer, WIDE, { hash: '#findings?sup=1' });
+      try {
+        const onPage = ranks(await shownLevels(page));
+        expect(onPage).toEqual(ascending(onPage));
+        expect(await page.locator('#f-sort').inputValue()).toBe('level');
+      } finally {
+        await close();
+      }
+    });
+
+    describe('the sort control', () => {
+      it('orders the cards of a category by route or by screen size, and back to the report order', async () => {
+        const { page, close } = await open(sortServer, WIDE, { hash: '#findings' });
+        try {
+          // control: the report lists /c, /a, /b, which is neither order below
+          expect(await shownRoutes(page)).toEqual(['/c', '/a', '/b']);
+          await page.locator('#f-sort').selectOption('route');
+          expect(await shownRoutes(page)).toEqual(['/a', '/b', '/c']);
+          expect(await hashOf(page)).toBe('#findings?sort=route');
+          await page.locator('#f-sort').selectOption('width');
+          expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']); // /c is at 375, /b at 768, /a at 1440
+          expect(await hashOf(page)).toBe('#findings?sort=width');
+          await page.locator('#f-sort').selectOption('level');
+          expect(await shownRoutes(page)).toEqual(['/c', '/a', '/b']);
+          expect(await hashOf(page)).toBe('#findings');
+        } finally {
+          await close();
+        }
+      });
+
+      it('a hash restores the sort and its direction, and the control shows it', async () => {
+        const { page, close } = await open(sortServer, WIDE, { hash: '#findings?sort=route&dir=desc' });
+        try {
+          expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']);
+          expect(await page.locator('#f-sort').inputValue()).toBe('route');
+          // choosing another sort starts again from the first direction: route is ascending again, where the address had it descending
+          await page.locator('#f-sort').selectOption('width');
+          expect(await paramOf(page, 'sort')).toBe('width');
+          await page.locator('#f-sort').selectOption('route');
+          expect(await shownRoutes(page)).toEqual(['/a', '/b', '/c']);
+          expect(await paramOf(page, 'dir')).toBeNull();
+        } finally {
+          await close();
+        }
+      });
+
+      it('keeps every card under its own level and category', async () => {
+        const { page, close } = await open(failServer, WIDE, { hash: '#findings?sort=route' });
+        try {
+          const places = await page.evaluate(() =>
+            [...document.querySelectorAll('#findings [data-finding]')].map((card) => ({
+              level: card.getAttribute('data-level'),
+              category: card.getAttribute('data-category'),
+              inLevel: card.closest('[data-level-group]')?.getAttribute('data-level-group'),
+              inCategory: card.closest('[data-category-group]')?.getAttribute('data-category-group'),
+            })),
+          );
+          expect(places).toHaveLength(ROWS);
+          for (const place of places) expect(place).toEqual({ level: place.inLevel, category: place.inCategory, inLevel: place.level, inCategory: place.category });
+        } finally {
+          await close();
+        }
+      });
+    });
+
+    it('with scripts off every card is shown but the ignored one, which waits in a closed fold a reader opens; the controls and Copy buttons are not shown', async () => {
+      const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
+      try {
+        const cards = page.locator('#findings [data-finding]');
+        expect(await cards.count()).toBe(ROWS);
+        const ignored = page.locator('#findings [data-finding][data-level="ignored"]');
+        expect(await ignored.count()).toBe(1);
+        for (let i = 0; i < ROWS; i++) {
+          const isIgnored = (await cards.nth(i).getAttribute('data-level')) === 'ignored';
+          expect(await cards.nth(i).isVisible(), `card ${i}`).toBe(!isIgnored);
+        }
+        // the fold names what it holds, and opening it shows the card at full length
+        const fold = page.locator('#findings details[data-fold="ignored"] > summary');
+        expect(await fold.innerText()).toBe(COPY.findings.ignoredFold(1));
+        await fold.click();
+        expect(await ignored.isVisible()).toBe(true);
+        expect(await page.locator('#f-route').isVisible()).toBe(false);
+        expect(await page.locator('#f-sort').isVisible()).toBe(false);
+      } finally {
+        await close();
+      }
+    });
+
+    it('the search narrows the cards and the count', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         await page.locator('#q').fill('image-alt');
@@ -577,12 +1129,12 @@ describe('the shell of report.html in a browser', () => {
       ['#f-check', 'console', 'check', 1],
       ['#f-gate', 'advisory', 'gate', 4],
       ['#w', '768', 'w', 6],
-    ] as const)('the select %s set to %s narrows the rows', async (selector, value, key, rows) => {
+    ] as const)('the select %s set to %s narrows the cards', async (selector, value, key, cards) => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         await page.locator(selector).selectOption(value);
-        expect(await shownIds(page)).toHaveLength(rows);
-        expect(await status(page)).toBe(`Showing ${rows} of 10 rows`);
+        expect(await shownIds(page)).toHaveLength(cards);
+        expect(await status(page)).toBe(`Showing ${cards} of 10 rows`);
         expect(await paramOf(page, key)).toBe(value);
       } finally {
         await close();
@@ -595,7 +1147,7 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#f-sev').selectOption('high');
         expect(await shownIds(page)).toHaveLength(2); // control: severity alone
         await page.locator('#f-gate').selectOption('gating');
-        expect(await shownRoutes(page)).toEqual(['/shop/route-1', '/shop/route-3']);
+        expect([...(await shownRoutes(page))].sort()).toEqual(['/shop/route-1', '/shop/route-3']);
         await page.locator('#f-clear').click();
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await hashOf(page)).toBe('#findings');
@@ -605,34 +1157,12 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('a click on the Route head sorts by route, a second click reverses', async () => {
-      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
-      try {
-        const head = page.locator('#findings th[data-sort="route"]');
-        // route-1 has its gating finding and the three advisory perf findings
-        const ascending = ['/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-2', '/shop/route-3', '/shop/route-4', '/shop/route-5', '/shop/route-6'];
-        // control: the report order is not route order, so the sort below moved the rows
-        expect(await shownRoutes(page)).not.toEqual(ascending);
-        await head.getByRole('button', { name: 'Route' }).click();
-        expect(await shownRoutes(page)).toEqual(ascending);
-        expect(await head.getAttribute('aria-sort')).toBe('ascending');
-        await head.getByRole('button', { name: 'Route' }).click();
-        expect(await shownRoutes(page)).toEqual([...ascending].reverse());
-        expect(await head.getAttribute('aria-sort')).toBe('descending');
-        expect(await hashOf(page)).toBe('#findings?sort=route&dir=desc');
-        // the other heads carry no aria-sort
-        expect(await page.locator('#findings th[aria-sort]').count()).toBe(1);
-      } finally {
-        await close();
-      }
-    });
-
     it('a hash restores the filters and the controls', async () => {
-      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=medium&sort=route&dir=desc' });
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=medium&sort=route' });
       try {
-        expect(await shownRoutes(page)).toEqual(['/shop/route-5', '/shop/route-4', '/shop/route-1']);
+        expect([...(await shownRoutes(page))].sort()).toEqual(['/shop/route-1', '/shop/route-4', '/shop/route-5']);
         expect(await page.locator('#f-sev').inputValue()).toBe('medium');
-        expect(await page.locator('#findings th[data-sort="route"]').getAttribute('aria-sort')).toBe('descending');
+        expect(await page.locator('#f-sort').inputValue()).toBe('route');
       } finally {
         await close();
       }
@@ -669,23 +1199,29 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('Show them on the Overview opens the advisory rows', async () => {
+    it('a kind row on the Overview opens the cards of that kind only', async () => {
+      const all = await open(failServer, WIDE, { hash: '#findings' });
+      const unfiltered = (await shownIds(all.page)).length;
+      await all.close();
       const { page, close } = await open(failServer, WIDE);
       try {
-        await page.locator('#overview a[data-gate="advisory"]').click();
+        await page.locator('#overview [data-category="a11y"] a').click();
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
-        expect(await page.locator('#f-gate').inputValue()).toBe('advisory');
-        expect(await shownIds(page)).toHaveLength(4);
+        expect(await paramOf(page, 'cat')).toBe('a11y');
+        const categories = await shownCategories(page);
+        expect(categories.length).toBeGreaterThan(0);
+        expect(new Set(categories)).toEqual(new Set(['a11y']));
+        expect(categories.length).toBeLessThan(unfiltered); // control: the filter took cards out
       } finally {
         await close();
       }
     });
 
-    it('a route on the Overview opens the rows of that route only, and clears the other filters', async () => {
+    it('a route on the Overview opens the cards of that route only, and clears the other filters', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#overview?sev=high' });
       try {
-        await page.locator('#overview a[data-route="/shop/route-1"]').click();
+        await page.locator('#overview [data-part="by-route"] a[href="#findings?route=%2Fshop%2Froute-1"]').click();
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
         expect(await page.locator('#f-sev').inputValue()).toBe('');
@@ -716,16 +1252,18 @@ describe('the shell of report.html in a browser', () => {
       const selectedRoute = (page: Page): Promise<string> =>
         page.locator('#f-route').evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.value ?? 'none');
 
-      it('a click on it in the Routes tab shows no row, with the route chosen and a sentence that says why', async () => {
+      it('a click on it in the Routes tab shows no card, with the route chosen and a sentence that says why', async () => {
         const { page, close } = await open(cleanServer, WIDE, { hash: '#routes' });
         try {
+          // the clean routes are in a fold of their own (D336): open it, then the route
+          await page.locator('#routes [data-part="clean-routes"] > summary').click();
           await page.locator(`#routes a[data-route="${CLEAN}"]`).click();
           await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
           expect(await shownIds(page)).toEqual([]);
           expect(await selectedRoute(page)).toBe(CLEAN);
           expect(await status(page)).toBe(`Showing 0 of 10 rows. No finding is on ${CLEAN}.`);
           expect(await hashOf(page)).toBe('#findings?route=%2Fshop%2Fclean');
-          // control: a route that has findings still shows its rows from the same page
+          // control: a route that has findings still shows its cards from the same page
           await page.locator('#f-route').selectOption('/shop/route-1');
           expect((await shownIds(page)).length).toBeGreaterThan(0);
           expect(await status(page)).not.toContain('No finding is on');
@@ -734,7 +1272,7 @@ describe('the shell of report.html in a browser', () => {
         }
       });
 
-      it('the address keeps the view: the same hash opens the same empty table, and Clear filters brings the rows back', async () => {
+      it('the address keeps the view: the same hash opens the same empty list, and Clear filters brings the cards back', async () => {
         const { page, close } = await open(cleanServer, WIDE, { hash: '#findings?route=%2Fshop%2Fclean' });
         try {
           expect(await shownIds(page)).toEqual([]);
@@ -756,12 +1294,12 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#q').focus();
         const reached: string[] = [];
         const outlines: string[] = [];
-        for (let i = 0; i < 7; i++) {
+        for (let i = 0; i < 9; i++) {
           await page.keyboard.press('Tab');
           reached.push(await activeTabId(page));
           outlines.push(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle));
         }
-        expect(reached).toEqual(['w', 'f-route', 'f-sev', 'f-check', 'f-gate', 'f-sup', 'f-clear']);
+        expect(reached).toEqual(['w', 'f-a11y', 'f-route', 'f-sev', 'f-check', 'f-gate', 'f-sort', 'f-sup', 'f-clear']);
         for (const [i, style] of outlines.entries()) expect(style, reached[i]).not.toBe('none');
       } finally {
         await close();
@@ -781,6 +1319,54 @@ describe('the shell of report.html in a browser', () => {
       } finally {
         await close();
       }
+    });
+
+    describe('the Copy control of a URL', () => {
+      const URL_ONE = `${catchAll.run.baseURL}/p/001`;
+      const copyButton = '#findings [data-part="urls"] [data-copy]';
+
+      it('puts the URL on the clipboard and says so', async () => {
+        const { page, close } = await open(urlServer, WIDE, { hash: '#findings', permissions: ['clipboard-read', 'clipboard-write'] });
+        try {
+          await page.locator('#findings details.more summary').first().click();
+          expect(await page.locator('#findings [data-url]').allInnerTexts()).toEqual([URL_ONE]); // control: this is the URL the page lists
+          expect(await page.locator(copyButton).innerText()).toBe(COPY.findings.copy);
+          await page.locator(copyButton).click();
+          await page.waitForFunction((word) => document.querySelector('#findings [data-copy]')?.textContent === word, COPY.findings.copied);
+          expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(URL_ONE);
+        } finally {
+          await close();
+        }
+      });
+
+      it('selects the URL instead, and raises no error, when the clipboard refuses', async () => {
+        const { page, close } = await open(urlServer, WIDE, { hash: '#findings' });
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        try {
+          await page.evaluate(() => {
+            Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('refused')) } });
+          });
+          await page.locator('#findings details.more summary').first().click();
+          await page.locator(copyButton).click();
+          await page.waitForFunction(() => window.getSelection()?.toString() !== '');
+          expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(URL_ONE);
+          expect(errors).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+
+      it('is not there with scripts off, where the URL is still text', async () => {
+        const { page, close } = await open(urlServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
+        try {
+          await page.locator('#findings details.more summary').first().click();
+          expect(await page.locator('#findings [data-url]').allInnerTexts()).toEqual([URL_ONE]); // control: the URL is on the page
+          expect(await page.locator(copyButton).isVisible()).toBe(false);
+        } finally {
+          await close();
+        }
+      });
     });
   });
 
@@ -816,7 +1402,7 @@ describe('the shell of report.html in a browser', () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
       try {
         const box = await page.locator('#routes a.thumb img').first().boundingBox();
-        expect(box === null ? null : { width: box.width, height: box.height }).toEqual({ width: 120, height: 80 });
+        expect(box === null ? null : { width: box.width, height: box.height }).toEqual({ width: THEME.layout.thumbWidth, height: Math.round((THEME.layout.thumbWidth * 2) / 3) });
       } finally {
         await close();
       }
@@ -840,18 +1426,18 @@ describe('the shell of report.html in a browser', () => {
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
         expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
-        const shown = await page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.children[1]?.textContent ?? ''));
+        const shown = await page.evaluate(() => [...document.querySelectorAll('#findings [data-finding]')].filter((card) => card.checkVisibility()).map((card) => card.querySelector('[data-field="where"] code')?.textContent ?? ''));
         expect(shown.length).toBeGreaterThan(0);
-        for (const route of shown) expect(route).toContain('/shop/route-1');
-        // control: the report has rows of other routes, so the filter left them out
-        expect(await page.locator('#findings tbody tr').count()).toBeGreaterThan(shown.length);
+        for (const route of shown) expect(route).toBe('/shop/route-1');
+        // control: the report has cards of other routes, so the filter left them out
+        expect(await page.locator('#findings [data-finding]').count()).toBeGreaterThan(shown.length);
         expect(await page.evaluate(() => location.hash)).toBe('#findings?route=%2Fshop%2Froute-1');
       } finally {
         await close();
       }
     });
 
-    it('the width select hides the passes and thumbnails of other widths', async () => {
+    it('the width select hides the marks and thumbnails of other widths', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
       try {
         expect(await drawnAt(page, '1440')).toBeGreaterThan(0); // control: with All widths a 1440 element is drawn
@@ -859,16 +1445,118 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#w').selectOption('375');
         expect(await drawnAt(page, '1440')).toBe(0);
         expect(await drawnAt(page, '375')).toBeGreaterThan(0);
-        // the pass lines and the thumbnails are both among the hidden (a locator that matches nothing is also "not visible", so count first)
-        for (const selector of ['#routes span.pass[data-w="1440"]', '#routes a.thumb[data-w="1440"]']) {
+        // the marks and the thumbnails are both among the hidden (a locator that matches nothing is also "not visible", so count first)
+        for (const selector of ['#routes [data-width-mark][data-w="1440"]', '#routes a.thumb[data-w="1440"]']) {
           expect(await page.locator(selector).count(), selector).toBeGreaterThan(0);
           expect(await page.locator(selector).first().isVisible(), selector).toBe(false);
         }
         // control: the width that was chosen still shows both
-        for (const selector of ['#routes span.pass[data-w="375"]', '#routes a.thumb[data-w="375"]']) expect(await page.locator(selector).first().isVisible(), selector).toBe(true);
+        for (const selector of ['#routes [data-width-mark][data-w="375"]', '#routes a.thumb[data-w="375"]']) expect(await page.locator(selector).first().isVisible(), selector).toBe(true);
       } finally {
         await close();
       }
+    });
+
+    describe('the tag filter', () => {
+      let tagServer: TestServer;
+      beforeAll(async () => {
+        const { report, extras } = referenceReport('buggy-shop');
+        tagServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-tags-'), report, extras) });
+      });
+      afterAll(async () => {
+        await tagServer?.close();
+      });
+
+      /** The routes of the rows the filter shows (not `hidden`), and every row's route with its tags: the tags are the page's own `data-tags`, so the oracle is not the script's. */
+      const rowsOf = (page: Page): Promise<Array<{ route: string; tags: string[]; hidden: boolean }>> =>
+        page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('#routes [data-route-row]')].map((row) => ({
+            route: row.getAttribute('data-route-row') ?? '',
+            tags: (row.getAttribute('data-tags') ?? '').split(' ').filter((tag) => tag !== ''),
+            hidden: row.hasAttribute('hidden'),
+          })),
+        );
+      const hashOf = (page: Page): Promise<string> => page.evaluate(() => location.hash);
+      const elementCount = (page: Page): Promise<number> => page.evaluate(() => document.querySelectorAll('*').length);
+
+      it('a click on a tag shows only the routes that hold it, and the address keeps the tag', async () => {
+        const { page, close } = await open(tagServer, WIDE, { hash: '#routes' });
+        try {
+          const before = await rowsOf(page);
+          expect(before.every((row) => !row.hidden)).toBe(true);
+          expect(before.some((row) => !row.tags.includes('checkout'))).toBe(true); // control: the filter has rows to leave out
+          await page.locator('#routes [data-tag="checkout"]').click();
+          const after = await rowsOf(page);
+          const expected = before.filter((row) => row.tags.includes('checkout')).map((row) => row.route);
+          expect(expected.length).toBeGreaterThan(0);
+          expect(after.filter((row) => !row.hidden).map((row) => row.route)).toEqual(expected);
+          // the rows that match have a box: a match in the fold of the clean routes opens it
+          expect(await page.locator('#routes [data-route-row]:not([hidden])').evaluateAll((rows) => rows.every((row) => row.checkVisibility()))).toBe(true);
+          expect(await page.locator('#routes [data-tag="checkout"]').getAttribute('aria-pressed')).toBe('true');
+          expect(await hashOf(page)).toBe('#routes?tag=checkout');
+          // a second click clears it
+          await page.locator('#routes [data-tag="checkout"]').click();
+          expect((await rowsOf(page)).every((row) => !row.hidden)).toBe(true);
+          expect(await hashOf(page)).toBe('#routes');
+        } finally {
+          await close();
+        }
+      });
+
+      it('the address opens the same filtered list', async () => {
+        const { page, close } = await open(tagServer, WIDE, { hash: '#routes?tag=checkout' });
+        try {
+          const rows = await rowsOf(page);
+          expect(rows.filter((row) => !row.hidden).map((row) => row.route)).toEqual(rows.filter((row) => row.tags.includes('checkout')).map((row) => row.route));
+          expect(rows.some((row) => row.hidden)).toBe(true); // control: the filter is on
+          expect(await page.locator('#routes [data-tag="checkout"]').getAttribute('aria-pressed')).toBe('true');
+        } finally {
+          await close();
+        }
+      });
+
+      for (const [name, hash] of [
+        ['a tag no route holds', '#routes?tag=nope'],
+        ['markup in the tag', '#routes?tag=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E'],
+        ['an empty tag', '#routes?tag='],
+      ] as const) {
+        it(`${name} in the address is no filter: every row shows, nothing is added and the console is quiet`, async () => {
+          const context = await browser.newContext({ viewport: { width: WIDE, height: 900 }, colorScheme: 'light' });
+          await blockNonLoopback(context);
+          const problems: string[] = [];
+          try {
+            const baseline = await context.newPage();
+            await baseline.goto(`${tagServer.url}/report.html#routes`);
+            const baselineCount = await elementCount(baseline);
+            const page = await context.newPage();
+            page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+            page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+            await page.goto(`${tagServer.url}/report.html${hash}`);
+            const rows = await rowsOf(page);
+            expect(rows.length).toBeGreaterThan(0);
+            expect(rows.every((row) => !row.hidden)).toBe(true);
+            expect(await elementCount(page)).toBe(baselineCount); // control: the same page without the tag has the same elements
+            expect(await page.locator('#routes [data-tag][aria-pressed="true"]').count()).toBe(0);
+            expect(problems).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        });
+      }
+
+      it('with scripts off every row is there, the filter is not shown and the tags read as text', async () => {
+        const { page, close } = await open(tagServer, WIDE, { javaScriptEnabled: false, hash: '#routes' });
+        try {
+          const rows = await rowsOf(page);
+          expect(rows.length).toBeGreaterThan(0);
+          expect(rows.every((row) => !row.hidden)).toBe(true);
+          expect(await page.locator('#routes [data-part="tag-filter"]').isVisible()).toBe(false);
+          const text = await page.locator('#routes [data-spec-fact="tags"]').allTextContents();
+          expect(text.some((line) => line.includes('checkout'))).toBe(true); // control: the tag is on the page as text
+        } finally {
+          await close();
+        }
+      });
     });
 
     it('with scripts off the thumbnails are still images of the run', async () => {
@@ -905,14 +1593,7 @@ describe('the shell of report.html in a browser', () => {
 
 /** The finish review of the Overview (2026-12-14): the shape of the bands, the quiet rows, the phone layout and the faces. */
 describe('the Overview of report.html after the finish review', () => {
-  const MUTED = 'rgb(91, 102, 117)'; // --muted
-  const TRACK = 'rgb(243, 245, 247)'; // --track
-  const STRIP = 12;
-  const MARKER = 20;
   const PHONE = 390;
-  const ONE_LINE_ROW = 45;
-  const PASS_LINE_MAX = 32;
-  const PHONE_ROUTE_MIN = 100; // px: about 12 characters of the route a line
   let browser: Browser;
   let server: TestServer;
   beforeAll(async () => {
@@ -961,155 +1642,19 @@ describe('the Overview of report.html after the finish review', () => {
     return { page, close: () => context.close() };
   }
 
-  it('a band is a 12 px strip with a 20 px marker, centred in its cell whatever the height of the row', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const cells = await page.locator('#overview .m td.b:not(:empty)').evaluateAll((tds) =>
-        tds.map((td) => {
-          const cell = td.getBoundingClientRect();
-          const fill = td.querySelector('i')!.getBoundingClientRect();
-          const mark = td.querySelector('b')!.getBoundingClientRect();
-          const track = getComputedStyle(td, '::before');
-          return { cell: cell.height, fill: fill.height, mark: mark.height, fillMid: fill.top + fill.height / 2 - (cell.top + cell.height / 2), markMid: mark.top + mark.height / 2 - (cell.top + cell.height / 2), track: track.height, trackFill: track.backgroundColor };
-        }),
-      );
-      expect(cells.length).toBeGreaterThanOrEqual(4); // two routes with an LCP band, one with a transfer band and one with a requests band
-      for (const c of cells) {
-        expect(c.fill).toBe(STRIP);
-        expect(c.mark).toBe(MARKER);
-        expect(Math.abs(c.fillMid)).toBeLessThanOrEqual(1);
-        expect(Math.abs(c.markMid)).toBeLessThanOrEqual(1);
-        expect(c.track).toBe(`${STRIP}px`);
-        expect(c.trackFill).toBe(TRACK);
-      }
-      // control: the rows differ in height, so the strip is not just the height of one row
-      expect(new Set(cells.map((c) => Math.round(c.cell))).size).toBeGreaterThanOrEqual(2);
-    } finally {
-      await close();
-    }
-  });
-
-  it('a cell with no range has no track', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const style = (selector: string) =>
-        page.locator(selector).first().evaluate((td) => ({ background: getComputedStyle(td).backgroundColor, before: getComputedStyle(td, '::before').content }));
-      // the Requests of /r4 has a value (12) and no range: no spec budget and no limit, so its cell draws nothing
-      const empty = await style('#overview .m tr:has(a[data-route="/r4"]) td.b:empty');
-      expect(await page.locator('#overview .m tr:has(a[data-route="/r4"]) td.b:empty').first().evaluate((td) => td.nextElementSibling?.textContent)).toBe('12');
-      expect(empty.background).toBe('rgba(0, 0, 0, 0)');
-      expect(empty.before).not.toBe('""');
-      // control: a cell that has a range draws its track
-      const drawn = await style('#overview .m td.b:not(:empty)');
-      expect(drawn.before).toBe('""');
-    } finally {
-      await close();
-    }
-  });
-
-  it('a row with no note of its own is one line high', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const heights = async (route: string): Promise<number> => (await box(page, `#overview .m tbody tr:has(a[data-route="${route}"])`)).height;
-      // a short route name keeps the first cell on one line, so the height is the cells' own
-      expect(await heights('/r4')).toBeLessThan(ONE_LINE_ROW);
-      // control: the row whose LCP budget differs from the heading's carries its own range and is taller
-      expect(await heights('/shop/route-1')).toBeGreaterThanOrEqual(ONE_LINE_ROW);
-    } finally {
-      await close();
-    }
-  });
-
   async function box(page: Page, selector: string): Promise<{ x: number; y: number; width: number; height: number }> {
     const found = await page.locator(selector).first().boundingBox();
     if (found === null) throw new Error(`${selector} has no box`);
     return found;
   }
 
-  it('at 390 the metrics table fits its box', async () => {
+  it('under print the phone rules do not apply: there is no arrow on the tab strip', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
-      const sizes = await page.getByRole('region', { name: 'Page metrics table' }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
-      // control: the table still names every route and every column
-      const text = await page.locator('#overview .m').innerText();
-      expect(text).toContain('/r4');
-      // the headings are drawn in capitals, which is what innerText gives back
-      for (const column of ['LCP', 'TRANSFER', 'REQUESTS']) expect(text).toContain(column);
-    } finally {
-      await close();
-    }
-  });
-
-  /** The three headings of the metrics table and, for each body row, the value cells (`td.n`) in column order. */
-  const metricsGrid = (page: Page) =>
-    page.locator('#overview .m').evaluate((table) => {
-      const heads = [...table.querySelectorAll('thead th[colspan]')].map((th) => ({ text: th.textContent ?? '', ...th.getBoundingClientRect().toJSON() }));
-      const rows = [...table.querySelectorAll('tbody tr')].map((tr) => ({
-        route: tr.querySelector('th')?.textContent ?? '',
-        routeBox: tr.querySelector('th')!.getBoundingClientRect().toJSON(),
-        values: [...tr.querySelectorAll('td.n')].map((td) => {
-          const text = td.firstChild;
-          const range = document.createRange();
-          if (text) range.selectNodeContents(text);
-          return { text: td.firstChild?.textContent ?? '', box: td.getBoundingClientRect().toJSON(), lines: text ? new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size : 0 };
-        }),
-      }));
-      return { heads, rows, table: table.getBoundingClientRect().toJSON() };
-    });
-
-  it.each([
-    ['at 390', PHONE, 844],
-    ['at 1440', WIDE, HEIGHT],
-  ])('%s every heading of the metrics table lies over its own values', async (_label, width, height) => {
-    const { page, close } = await open(width, height);
-    try {
-      const grid = await metricsGrid(page);
-      expect(grid.heads).toHaveLength(3);
-      expect(grid.rows.length).toBeGreaterThanOrEqual(5);
-      for (const row of grid.rows) {
-        expect(row.values, row.route).toHaveLength(3);
-        row.values.forEach((value, i) => {
-          const head = grid.heads[i]!;
-          const centre = value.box.x + value.box.width / 2;
-          expect(centre, `${row.route}: ${head.text}`).toBeGreaterThan(head.x);
-          expect(centre, `${row.route}: ${head.text}`).toBeLessThan(head.x + head.width);
-        });
-      }
-    } finally {
-      await close();
-    }
-  });
-
-  it('at 390 no number wraps and the long route does not crush the value columns', async () => {
-    const { page, close } = await open(PHONE, 844);
-    try {
-      const grid = await metricsGrid(page);
-      const long = grid.rows.find((r) => r.route.includes('/checkout/confirmation'));
-      expect(long?.values.map((v) => v.text)).toEqual(['24 ms', '173 KB', '37']);
-      for (const row of grid.rows) {
-        for (const value of row.values) if (/^\d/.test(value.text)) expect(value.lines, `${row.route}: ${value.text}`).toBe(1);
-      }
-      // the route takes what is left: it wraps in a few lines (not a few letters a line), and leaves the table most of its width to the values
-      expect(long!.routeBox.width).toBeGreaterThanOrEqual(PHONE_ROUTE_MIN);
-      expect(long!.routeBox.width).toBeLessThan(grid.table.width * 0.6);
-    } finally {
-      await close();
-    }
-  });
-
-  it('under print the phone rules do not apply: the bands stay and there is no arrow', async () => {
-    const { page, close } = await open(PHONE, 844);
-    try {
+      // control: on screen at this width the arrow box exists
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content)).not.toBe('none');
       await page.emulateMedia({ media: 'print' });
-      const seen = await page.evaluate(() => {
-        const fill = document.querySelector('#overview .m td.b i')!.getBoundingClientRect();
-        return { fill: { width: fill.width, height: fill.height }, arrow: getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content };
-      });
-      // the band is drawn (a 12 px strip with a width), where the phone rule would give it no box at all
-      expect(seen.fill.height).toBe(STRIP);
-      expect(seen.fill.width).toBeGreaterThan(0);
-      expect(seen.arrow).toBe('none');
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content)).toBe('none');
     } finally {
       await close();
     }
@@ -1117,7 +1662,7 @@ describe('the Overview of report.html after the finish review', () => {
 
   /**
    * The strip of tabs: whether the last tab is beyond the nav's right edge (as scrolled now), and whether the arrow is drawn:
-   * its box (content `›`) exists at every width under 900 px and takes no room in the strip, and its glyph, rule and
+   * its box (content `›`) exists at every width on screen and takes no room in the strip, and its glyph, rule and
    * background are transparent unless more tabs lie beyond the edge (`.more`).
    */
   const stripState = (page: Page) =>
@@ -1137,6 +1682,8 @@ describe('the Overview of report.html after the finish review', () => {
   it('when the tabs fit, the strip does not scroll and has no arrow, even where the arrow box alone would not fit (D271 part 17)', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
+      // small tabs: with a wide fallback face (Linux) the seven tabs at their own size are wider than 900 px, where the page's side padding is another one
+      await page.addStyleTag({ content: '.tabs a, .tabs a b, .tabs a .tab-c { font-size: 10px !important }' });
       // the width of the seven tabs, from the left edge of the strip to the right edge of the last tab; it does not depend on the viewport
       const tabsWidth = await page.locator('nav.tabs').evaluate((nav) => {
         const last = nav.querySelector('li:last-child') as HTMLElement;
@@ -1164,8 +1711,12 @@ describe('the Overview of report.html after the finish review', () => {
 
   it.each([
     ['390', PHONE, true],
-    ['600', 600, null], // the seven tabs are about this wide: the arrow must agree with the strip, whichever way it falls
-    ['899', 899, false],
+    // whether the seven tabs fit depends on the computer's fonts: the arrow must agree with the strip, whichever way it falls
+    ['600', 600, null],
+    ['899', 899, null],
+    ['900', 900, null],
+    ['1100', 1100, null],
+    ['1440', WIDE, null],
   ])('at %s px the arrow is drawn exactly when the last tab is out of reach', async (_label, width, overflows) => {
     const { page, close } = await open(width, 844);
     try {
@@ -1177,10 +1728,29 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
-  it('at 1440 the strip has no arrow', async () => {
-    const { page, close } = await open(WIDE);
+  // a laptop window beside an editor is this wide: the labels broke inside a word ("Ove / rvie / w") when the tabs were squeezed
+  it.each([
+    [900, null], [1000, null], [1100, null], [WIDE, null],
+    [900, 'monospace'], [WIDE, 'monospace'], // a wide face, as on a computer with none of the named ones
+  ] as const)('at %d px (face: %s) every tab label is on one line and the last tab can be reached', async (width, face) => {
+    const { page, close } = await open(width, 844);
     try {
-      expect((await stripState(page)).arrowContent).toBe('none');
+      if (face !== null) {
+        await page.addStyleTag({ content: `.tabs a, .tabs a b, .tabs a .tab-c { font-family: ${face} !important }` });
+        await page.setViewportSize({ width: width + 1, height: 844 }); // a resize, so the page measures the strip again
+        await page.setViewportSize({ width, height: 844 });
+      }
+      const lines = await page.locator('nav.tabs [role=tab]').evaluateAll((tabs) => tabs.map((tab) => {
+        const range = document.createRange();
+        range.selectNodeContents(tab.firstChild!);
+        return { label: tab.firstChild!.textContent!.trim(), lines: range.getClientRects().length };
+      }));
+      expect(lines).toHaveLength(7);
+      expect(lines.filter((tab) => tab.label === '' || tab.lines !== 1)).toEqual([]);
+      // the page itself never scrolls sideways: a strip that does not fit scrolls inside its own box
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+      expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
     } finally {
       await close();
     }
@@ -1261,21 +1831,15 @@ describe('the Overview of report.html after the finish review', () => {
   it.each([
     ['1440', WIDE, HEIGHT],
     ['390', PHONE, 844],
-  ])('at %s the Findings table breaks no word in its route, width, check and evidence cells or its headings', async (_label, width, height) => {
+  ])('at %s the Findings cards break no word in their title, route or screen sizes, and no card is wider than the screen', async (_label, width, height) => {
     const { page, close } = await open(width, height, '#findings');
     try {
-      const cells = '#findings tbody td:nth-child(2), #findings tbody td:nth-child(3), #findings tbody td:nth-child(4), #findings tbody td:nth-child(6), #findings thead th';
-      // a positive control: the table has the long route of the fixture, and the check ids that split in the capture
-      const text = await page.locator('#findings tbody').innerText();
-      for (const word of ['/perf/heavy-page', 'duplicate-requests']) expect(text).toContain(word);
-      expect(await brokenWords(page, cells)).toEqual([]);
-      if (width === PHONE) {
-        // the table scrolls inside its box instead of crushing its columns
-        const box = await page.locator('#findings .scroll').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-        expect(box.scroll).toBeGreaterThan(box.client);
-        const route = await page.locator('#findings tbody tr', { hasText: '/perf/heavy-page' }).first().locator('td:nth-child(2)').evaluate((td) => ({ cell: td.getBoundingClientRect().width, text: td.querySelector('code')!.getBoundingClientRect().width }));
-        expect(route.cell).toBeGreaterThanOrEqual(route.text);
-      }
+      const lines = '#findings [data-field="title"], #findings [data-field="where"]';
+      // a positive control: a card has the long route of the fixture, so the check below has something to see
+      expect(await page.locator('#findings [data-field="where"] code').allInnerTexts()).toContain('/perf/heavy-page');
+      expect(await brokenWords(page, lines)).toEqual([]);
+      const wide = await page.locator('#findings [data-finding]').evaluateAll((cards) => cards.filter((card) => card.scrollWidth > card.clientWidth).map((card) => card.id));
+      expect(wide).toEqual([]);
     } finally {
       await close();
     }
@@ -1288,9 +1852,13 @@ describe('the Overview of report.html after the finish review', () => {
     for (const tab of ['routes', 'performance', 'network']) {
       const { page, close } = await open(width, height, `#${tab}`);
       try {
+        // a row of the Routes tab is a card with the route as a link (D336); the clean routes of the Routes and Performance tabs are in a fold, which the check opens
+        // a row of the Network tab is a problem (the heavy page), with its route in the Where line
+        const rows = tab === 'routes' ? '#routes [data-route-row] a[data-route]' : tab === 'network' ? '#network [data-net-row] [data-part="where"] code' : `#${tab} tbody th`;
+        if (tab === 'routes' || tab === 'performance') await page.evaluate((id) => document.querySelectorAll(`#${id} details`).forEach((fold) => { (fold as HTMLDetailsElement).open = true; }), tab);
         // a positive control: the long route is in the tab's rows, so the check below has something to see
-        expect(await page.locator(`#${tab} tbody th`).allInnerTexts()).toContain('/perf/heavy-page');
-        expect(await brokenWords(page, `#${tab} tbody th`), tab).toEqual([]);
+        expect(await page.locator(rows).allInnerTexts()).toContain('/perf/heavy-page');
+        expect(await brokenWords(page, rows), tab).toEqual([]);
       } finally {
         await close();
       }
@@ -1301,7 +1869,7 @@ describe('the Overview of report.html after the finish review', () => {
     ['1440', WIDE, HEIGHT],
     ['390', PHONE, 844],
   ])('at %s the route cell of the Lighthouse, Flows and Judgments tables is not broken inside a word (D271 part 17)', async (_label, width, height) => {
-    for (const [tab, table] of [['performance', 'Lighthouse table'], ['routes', 'Flows table'], ['review', 'Judgments table']] as const) {
+    for (const [tab, table] of [['performance', 'Lighthouse table'], ['routes', 'User journeys table'], ['review', 'Judgments table']] as const) {
       const { page, close } = await open(width, height, `#${tab}`);
       try {
         const cell = `#${tab} [aria-label="${table}"] tbody td:first-child code`;
@@ -1314,61 +1882,176 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
-  it('at 1440 a page pass of the Routes tab is on one line', async () => {
-    const { page, close } = await open(WIDE, HEIGHT, '#routes');
+  // superseded by D320 and D336: a page pass was a line of the old Routes table; a route is now a card whose marks and thumbnails wrap, so what is held is that no card is wider than its box
+  it.each([
+    ['1440', WIDE, HEIGHT],
+    ['390', PHONE, 844],
+  ])('at %s no row of the Routes tab is wider than its box, with every fold open', async (_label, width, height) => {
+    const { page, close } = await open(width, height, '#routes');
     try {
-      const passes = await page.locator('#routes .pass').evaluateAll((els) => els.map((el) => ({ text: el.textContent, height: el.getBoundingClientRect().height })));
-      expect(passes.length).toBeGreaterThanOrEqual(3);
-      // a line is 14 px of text at 1.4 and a 22 px flag; a wrapped pass is twice that
-      for (const p of passes) expect(p.height, p.text ?? '').toBeLessThan(PASS_LINE_MAX);
+      await page.evaluate(() => document.querySelectorAll('#routes details').forEach((fold) => { (fold as HTMLDetailsElement).open = true; }));
+      const rows = await page.locator('#routes [data-route-row]').evaluateAll((els) => els.map((el) => ({ route: el.getAttribute('data-route-row') ?? '', over: el.scrollWidth - el.clientWidth })));
+      expect(rows.length).toBeGreaterThanOrEqual(3); // control: the tab has rows to measure
+      expect(rows.filter((row) => row.over > 0)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     } finally {
       await close();
     }
   });
+});
 
-  it('figures and check ids are set in a face whose 1 is distinct from I and l, and words keep Gill Sans', async () => {
-    const { page, close } = await open(WIDE);
+/**
+ * Task 15: the built page of each reference report, measured. These are the acceptance rule of the redesign (spec 8.8): the first screen
+ * holds the verdict and the first fix at 1280 and at 390, on the reports whose extras hold the spec fields, the run facts and the limits
+ * (10 tags, a 1000-character summary). A fold test is never loosened: when one fails, the layout in css.ts or theme.ts is what changes.
+ */
+describe('the first screen of the reference reports', () => {
+  const NAMES = ['buggy-shop', 'buggy-shop-pass', 'catch-all'] as const;
+  let browser: Browser;
+  const servers = new Map<(typeof NAMES)[number], TestServer>();
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    for (const name of NAMES) {
+      const { report, extras } = referenceReport(name);
+      servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-ref-${name}-`), report, extras) }));
+    }
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  async function open(name: (typeof NAMES)[number], viewport: { width: number; height: number }, hash = '', bypassCSP = false): Promise<Page> {
+    const context = await browser.newContext({ viewport, colorScheme: 'light', bypassCSP });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    await page.goto(`${servers.get(name)!.url}/report.html${hash}`);
+    return page;
+  }
+  const bottomOf = async (page: Page, selector: string): Promise<number> => {
+    const found = await page.locator(selector).first().boundingBox();
+    if (found === null) throw new Error(`${selector} has no box`);
+    return found.y + found.height;
+  };
+  const colourOf = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
+
+  describe.each([[1280, 800], [390, 844]] as const)('at %i x %i', (width, height) => {
+    it.each(['buggy-shop', 'catch-all'] as const)('holds the verdict and the first fix (%s)', async (name) => {
+      const page = await open(name, { width, height });
+      try {
+        // the Overview's own verdict: `[data-part="verdict"]` alone first matches the stamp in the header, which is on the first screen by its place
+        for (const selector of ['#overview [data-part="verdict"]', '[data-fix]']) expect(await bottomOf(page, selector), selector).toBeLessThanOrEqual(height);
+      } finally {
+        await page.context().close();
+      }
+    });
+    it('holds the verdict and the secret callout on a green run', async () => {
+      const page = await open('buggy-shop-pass', { width, height });
+      try {
+        expect(await bottomOf(page, '#overview [data-part="verdict"]')).toBeLessThanOrEqual(height);
+        expect(await bottomOf(page, '[data-part="secret-callout"]')).toBeLessThanOrEqual(height);
+      } finally {
+        await page.context().close();
+      }
+    });
+  });
+
+  it('at 390 the first fix stays on the first screen in a wide fallback face', async () => {
+    const page = await open('buggy-shop', { width: 390, height: 844 }, '', true);
     try {
-      const face = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).fontFamily);
-      const figures = ['#overview .m td.n', '.specimen dd', '.verdict span', '#overview .g tbody td .fig', '#overview .g tbody th small', '.tabs a b', '.by-check .fig', '.totals dd', '#findings td:nth-child(3)'];
-      for (const selector of figures) expect(await face(selector), selector).not.toContain('Gill Sans');
-      // control: headings, the result sentence and the other words keep the lab-sheet face
-      for (const selector of ['body', 'h1', '#overview h2', '#overview .g tbody td small', '#overview .adv > span', '.by-check']) expect(await face(selector), selector).toContain('Gill Sans');
+      await useWideFace(page);
+      expect(await bottomOf(page, '[data-fix]')).toBeLessThanOrEqual(844);
     } finally {
-      await close();
+      await page.context().close();
     }
   });
 
-  it('the spec path of a gating result is small and muted, below the result text', async () => {
-    const { page, close } = await open(WIDE);
+  // every colour a rendered element under `root` paints with: text, background, the four borders, outline, and the fill and stroke of an SVG mark
+  const renderedColours = (page: Page, root: string): Promise<string[]> =>
+    page.evaluate((selector) => [...document.querySelectorAll(`${selector}, ${selector} *`)].flatMap((el) => {
+      if (el.getClientRects().length === 0) return [];
+      const s = getComputedStyle(el);
+      return [s.color, s.backgroundColor, s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.outlineColor, s.fill, s.stroke];
+    }), root);
+
+  it('a green run shows nothing in the must-fix or fail colour', async () => {
+    const page = await open('buggy-shop-pass', { width: 1280, height: 800 });
     try {
-      const spec = await page.locator('#overview .g tbody small code').first().evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el).color, text: el.textContent }));
-      expect(spec.text).toContain('smokejumper/specs/');
-      expect(spec.size).toBeGreaterThanOrEqual(12);
-      expect(spec.size).toBeLessThanOrEqual(13);
-      expect(spec.colour).toBe(MUTED);
-      // control: the route of a result stays at 15 px and ink
-      const route = await page.locator('#overview .g tbody th code').first().evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el).color }));
-      expect(route).toEqual({ size: 15, colour: INK });
+      const colours = await renderedColours(page, 'body');
+      expect(colours.length).toBeGreaterThan(0); // control: the scan saw elements
+      expect(colours).not.toContain(rgbOf(THEME.light.must));
+      expect(colours).not.toContain(rgbOf(THEME.light.fail));
     } finally {
-      await close();
+      await page.context().close();
     }
   });
 
-  it('at 390 no legend entry breaks across lines', async () => {
-    const { page, close } = await open(PHONE, 844);
+  it('the same scan on a failing run finds the must-fix and fail colours (control)', async () => {
+    const page = await open('buggy-shop', { width: 1280, height: 800 });
     try {
-      const legend = await page.locator('#overview .legend').evaluate((p) => ({
-        entries: [...p.querySelectorAll(':scope > span')].map((s) => ({ text: s.textContent, lines: new Set([...s.getClientRects()].map((r) => Math.round(r.top))).size })),
-        height: p.getBoundingClientRect().height,
-        line: parseFloat(getComputedStyle(p).lineHeight),
-      }));
-      expect(legend.entries.map((x) => x.text)).toEqual([' reference range', ' value', 'H above range', 'C gating', 'B advisory']);
-      for (const entry of legend.entries) expect(entry.lines, entry.text ?? '').toBe(1);
-      // control: the legend itself wraps at this width, so a split would have been possible
-      expect(legend.height).toBeGreaterThan(legend.line * 1.5);
+      const colours = await renderedColours(page, 'body');
+      expect(colours).toContain(rgbOf(THEME.light.must));
+      expect(colours).toContain(rgbOf(THEME.light.fail));
+      expect(await colourOf(page, '#overview [data-part="verdict"]')).toBe(rgbOf(THEME.light.fail));
     } finally {
-      await close();
+      await page.context().close();
+    }
+  });
+
+  it.each(TABS)('at 390 the tab %s of the catch-all report does not scroll sideways', async (id) => {
+    const page = await open('catch-all', { width: 390, height: 844 }, `#${id}`);
+    try {
+      expect(await page.locator(`section#${id}`).isVisible()).toBe(true); // control: the tab the hash names is the one measured
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('the page the fold tests measure holds the spec fields', async () => {
+    const page = await open('buggy-shop', { width: 390, height: 844 });
+    try {
+      expect(await page.locator('[data-fix]').first().locator('[data-criticality="high"]').isVisible()).toBe(true);
+      expect(await page.locator('[data-part="spec-refresh"]').count()).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // what p6 records, on the built page (the reference report of buggy-shop holds the pinned commit, a dirty tree and an app version).
+  // The run details are a panel of the Overview, not a fold, so there is nothing to open (the brief's `summary` click is dropped).
+  it.each([[1280, 800], [390, 844]] as const)('at %i wide the dirty mark and the run details show the commit, the app version and the tool version', async (width, height) => {
+    const page = await open('buggy-shop', { width, height });
+    try {
+      expect(await page.locator('[data-part="dirty"]').isVisible()).toBe(true);
+      expect(await page.locator('[data-fact="commit"]').textContent()).toContain('0123456');
+      expect(await page.locator('[data-fact="app-version"]').textContent()).toContain('1.4.2');
+      expect(await page.locator('[data-fact="tool"]').textContent()).toMatch(/smokejumper \d+\.\d+\.\d+/);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('the catch-all report says the run was not made in a git repository', async () => {
+    const page = await open('catch-all', { width: 1280, height: 800 });
+    try {
+      expect(await page.locator('[data-fact="git-unknown"]').textContent()).toContain(COPY.run.gitUnknown('not-a-repo'));
+      expect(await page.locator('[data-fact="commit"]').count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('the dirty mark is not in the must-fix or fail colour', async () => {
+    const page = await open('buggy-shop-pass', { width: 1280, height: 800 }); // a green run of a dirty tree
+    try {
+      expect(await page.locator('[data-part="dirty"]').isVisible()).toBe(true); // control: the mark is on the page
+      const colours = await renderedColours(page, '[data-part="dirty"]');
+      expect(colours.length).toBeGreaterThan(0); // control: the scan saw the mark
+      expect(colours).not.toContain(rgbOf(THEME.light.must));
+      expect(colours).not.toContain(rgbOf(THEME.light.fail));
+    } finally {
+      await page.context().close();
     }
   });
 });
@@ -1397,24 +2080,13 @@ describe('the report of a real crawl in a browser', () => {
     const page = await context.newPage();
     try {
       await page.goto(`${reportServer.url}/report.html`);
-      // the Overview metrics panel shows a size for each route, not the "not recorded" of a page written without the logs
-      const metrics = page.locator('section[aria-labelledby="h-page-metrics"] tbody tr');
-      expect(await metrics.count()).toBe(2);
-      for (const text of await metrics.allTextContents()) {
-        expect(text).toMatch(/\d+(\.\d)? (KB|MB)/);
-        expect(text).not.toContain('not recorded');
-      }
       await page.getByRole('tab', { name: /^Network/ }).click();
       expect(await page.evaluate(() => [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id))).toEqual(['network']);
-      const rows = page.locator('#network tbody tr');
-      expect(await rows.count()).toBe(2);
-      for (const row of await rows.all()) {
-        const requests = await row.locator('td.n').nth(0).innerText();
-        const transfer = await row.locator('td.n').nth(1).innerText();
-        expect(Number(requests)).toBeGreaterThanOrEqual(1);
-        expect(transfer).not.toBe('not recorded');
-        expect(transfer).toMatch(/^\d+(\.\d)? (KB|MB)$/);
-      }
+      // a clean crawl has no problem to list: the tab says so, and gives the totals of the two page passes it read
+      expect(await page.locator('#network [data-net-row]').count()).toBe(0);
+      expect(await page.locator('#network [data-part="network-clear"]').count()).toBe(1);
+      const totals = await page.locator('#network [data-part="network-totals"]').innerText();
+      expect(totals).toMatch(/^2 checks made \d+ requests and moved \d+(\.\d)? (KB|MB)\.$/);
     } finally {
       await context.close();
     }

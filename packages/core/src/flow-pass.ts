@@ -1,11 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes, SAFETY_STOP_MARK } from './destructive-paths';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, saveJudgeInput } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { refuseGuardedLoad } from './pre-load-probe';
 import {
   cropFinding,
   DEFAULT_EXCLUDES,
@@ -15,6 +17,7 @@ import {
   suppressionsFor,
 } from './page-pass';
 import { recordRequests, type RequestRecorder } from './request-log';
+import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -50,6 +53,8 @@ export interface FlowPassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** The pass carries credentials: see `PagePassInput.guardDestructive`. The flow pass collects no links, so the guard is the browser route and the checks' `isSkippedPath`. */
+  guardDestructive?: boolean;
   runDir: string;
   key: string;
   flows: FlowExecutor;
@@ -79,6 +84,19 @@ function unrunFlow(spec: Spec, flow: Flow, viewport: number, error: string): Flo
   return { specId: spec.id, route: spec.frontmatter.route, flowId: flow.id, viewport, status: 'error', attempts: 0, steps: [], modelCalls: 0, durationMs: 0, error };
 }
 
+/** The most stopped paths a flow error names. */
+const HINT_PATHS = 5;
+
+/**
+ * Said on a failed flow of a signed-in pass that had a request stopped: the guard cannot tell a flow click from a script
+ * navigation, so a click on a sign-out link does nothing and the flow's expectation fails with no sign of why.
+ */
+function safetyHint(stopped: string[]): string {
+  const shown = stopped.slice(0, HINT_PATHS).join(', ');
+  const more = stopped.length > HINT_PATHS ? ` and ${stopped.length - HINT_PATHS} more` : '';
+  return `(signed-in safety did not send a request to ${shown}${more}: a flow cannot sign out of a signed-in run, so a step that clicks a logout or delete link does nothing)`;
+}
+
 export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {
   const started = Date.now();
   const warnings: string[] = [];
@@ -86,10 +104,14 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
   const route = spec.frontmatter.route;
   const url = resolveSpecUrl(input.baseURL, spec.frontmatter.url ?? route);
   const navigationMs = input.timeouts?.navigationMs ?? 30_000;
-  const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
+  const networkIdleMs = input.timeouts?.networkIdleMs ?? NETWORK_IDLE_MS;
   const settleMs = input.timeouts?.settleMs ?? 500;
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
+  const guard = input.guardDestructive === true;
+  const skippedPaths = createSkippedPaths();
+  const links = recordSkippedProbes(input.links, skippedPaths);
+  const isSkippedPath = (pathname: string): boolean => matchesExcludeGlobs(excludes, pathname) || (guard && isDestructivePath(pathname));
   await Promise.all(['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })));
 
   const context = await input.browser.newContext({
@@ -103,6 +125,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, new URL(url).origin);
+    if (guard) await guardDestructiveRequests(context, new URL(url).origin, skippedPaths, { allowNavigationTo: url });
     await input.onContext?.(context);
     let phase = 'load';
     // Each attempt gets its own page and its own check sessions, so a request that failed during a
@@ -126,8 +149,9 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
             suppressions: suppressionsFor(input.checksConfig, plugin.id),
             devServer: input.devServer,
             phase: () => phase,
-            links: input.links,
+            links,
             excludes,
+            isSkippedPath,
             ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
             ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
           }),
@@ -156,7 +180,20 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     let status: number | null = null;
     let navigated = false;
     let navigationError = '';
-    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
+    // The flows' start page is this page: it is asked by hand before any load, as in the page pass (F4, D352). A flow's own
+    // later navigations are stopped by the executor (a stop on record) and the guard.
+    const refused = guard
+      ? await refuseGuardedLoad(url, {
+          ...(input.http ? { http: input.http } : {}),
+          ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+          ownUrl: url,
+        })
+      : undefined;
+    if (refused?.kind === 'unreachable') {
+      navigationError = refused.message;
+      if (refused.stoppedPath !== undefined) skippedPaths.add(refused.stoppedPath);
+    }
+    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated && refused === undefined; attempt++) {
       try {
         status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
         navigated = true;
@@ -173,7 +210,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         }
       }
     }
-    if (!navigated) warnings.push(`navigation failed for ${url}: ${navigationError}`);
+    if (!navigated && refused === undefined) warnings.push(`navigation failed for ${url}: ${navigationError}`);
 
     // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
     const classify = (): LandingProblem | null =>
@@ -223,7 +260,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       try {
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
       } catch {
-        warnings.push(`network did not go idle within ${networkIdleMs} ms on ${url}; continuing`);
+        warnings.push(idleWarning(url, networkIdleMs));
       }
       await page.waitForTimeout(settleMs);
       // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
@@ -278,9 +315,13 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     // A page that did not load, or loaded somewhere else, ran no flow: each flow is an error result, so it
     // never reads as passed or vanishes. The page finding below gates; the flows add none of their own.
     const unrun: FlowResult[] = [];
-    if (!navigated) {
+    if (refused?.kind === 'redirected-offsite') {
+      const finding = landingFinding('redirected-offsite', url, refused.landed, { signInAgain: input.signInAgain });
+      raw.push({ ...finding, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${finding.message}`)));
+    } else if (!navigated) {
       const message = `Page did not load: ${navigationError}`;
-      raw.push({ checkId: 'page', target: 'unreachable', severity: 'high', gating: true, message, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      raw.push({ checkId: 'page', target: 'unreachable', severity: 'high', gating: true, message, details: { kind: 'unreachable' }, route, url, viewport: input.width, specId: spec.id, evidence: {} });
       unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${message}`)));
     }
     if (landing !== null) {
@@ -302,6 +343,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         noteThrown(plugin.id, 'warnings', e);
       }
     }
+    const stopped = skippedPaths.list();
     for (const flow of flows) {
       if (flow.status !== 'failed' && flow.status !== 'error') continue;
       const index = failedStepIndex(flow);
@@ -309,7 +351,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         checkId: 'flow',
         severity: 'high',
         gating: true,
-        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}`,
+        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}${stopped && !flow.error?.includes(SAFETY_STOP_MARK) ? ` ${safetyHint(stopped)}` : ''}`,
         target: `flow:${flow.flowId}:${index}`,
         details: { flowId: flow.flowId, stepIndex: index, attempts: flow.attempts, ...(flow.error ? { error: flow.error } : {}) },
         route,
@@ -372,6 +414,8 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     if (screenshot) result.screenshot = screenshot;
     if (hasReal) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
+    const skipped = skippedPaths.list();
+    if (skipped) result.skippedPaths = skipped;
     return { page: result, findings, flows: [...flows, ...unrun], judgments, judgeInputs, warnings };
   } finally {
     await context.close();

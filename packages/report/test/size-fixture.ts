@@ -1,8 +1,8 @@
 import type { Finding, PageResult, Report } from '@smokejumper/core';
-import type { NetworkCall, NetworkPage, ReportExtras } from '../src/html/extras';
-import { tab } from './helpers';
+import type { NetworkCall, NetworkPage, PreviousPage, PreviousRun, ReportExtras, RouteSpecFacts } from '../src/html/extras';
+import { PERF, tab } from './helpers';
 
-/** What `crawlReport()` holds: a crawl of 300 routes at three widths, the largest report the page must carry in under 2 MiB. */
+/** What `crawlReport()` holds: a crawl of 300 routes at three widths, the largest report the page must carry in under 10 MiB (D361). */
 export const CRAWL_ROUTES = 300;
 export const CRAWL_WIDTHS = [375, 768, 1440] as const;
 const GATING_GROUPS = 100;
@@ -102,8 +102,41 @@ export function crawlExtras(): ReportExtras {
   });
   return {
     network: { pages, notAnalyzed: [] },
-    specs: Array.from({ length: CRAWL_ROUTES }, (_, i) => ({ route: routeOf(i), purpose: `Show catalogue item ${i} with its photos, its price and the button that adds it to the cart.`.padEnd(100, '.').slice(0, 100) })),
-    perf: { heavyPageKb: 3072, gateBudgets: false },
+    specs: Array.from({ length: CRAWL_ROUTES }, (_, i) => specFact(i)),
+    perf: PERF,
+    previous: crawlPrevious(),
+  };
+}
+
+/** The most the Performance tab says about the previous run: 20 worse pages (the cap), each with both changes and a 120-character path, and the counts of the rest. */
+export const PREVIOUS_ROWS = 20;
+function crawlPrevious(): PreviousRun {
+  const worse: PreviousPage[] = Array.from({ length: PREVIOUS_ROWS }, (_, i) => ({
+    route: routeOf(i),
+    path: `${routeOf(i)}?page=${i}&sort=price&filter=in-stock`.padEnd(CALL_PATH_CHARS, 'q').slice(0, CALL_PATH_CHARS),
+    viewport: CRAWL_WIDTHS[i % CRAWL_WIDTHS.length] as number,
+    lcpMs: { current: 3100 + i, previous: 1500, delta: 1600 + i },
+    transferBytes: { current: 2_500_000 + i, previous: 1_200_000, delta: 1_300_000 + i },
+    flags: ['regression-lcp', 'regression-transfer'],
+  }));
+  return { ref: 'pr-42/20261218-101500-a1b2', startedAt: '2026-12-18T10:15:00.000Z', how: 'group', compared: CRAWL_ROUTES * CRAWL_WIDTHS.length - 5, worseTotal: 25, worse, newPages: 3, gonePages: 2 };
+}
+
+/**
+ * The tags of the specs: ten of 32 characters, the same ten on every route. A report with a different set of ten on each of the
+ * 300 routes would have 3000 filter controls; a vocabulary of tags is shared, so the worst case of a row is its own ten.
+ */
+const SPEC_TAGS = Array.from({ length: 10 }, (_, n) => `tag-${n}-`.padEnd(32, 'x'));
+
+/** The spec fact of a route at the limits of the spec fields (p5): a 1000-character summary, ten tags of 32 characters, `high`, and a `reviewed` of a 100-character harness and a 200-character model, fresh against the run (the row prints the harness). */
+function specFact(i: number): RouteSpecFacts {
+  return {
+    route: routeOf(i),
+    purpose: `Show catalogue item ${i} with its photos, its price and the button that adds it to the cart.`.padEnd(100, '.').slice(0, 100),
+    summary: `A catalogue page that shows item ${i}. `.repeat(40).slice(0, 1000),
+    criticality: 'high',
+    tags: SPEC_TAGS,
+    reviewed: { at: '2026-12-10', harness: 'h'.repeat(100), model: 'm'.repeat(200) },
   };
 }
 
@@ -112,5 +145,12 @@ export function tabKb(html: string, id: string): number {
   return Buffer.byteLength(tab(html, id), 'utf8') / 1024;
 }
 
-/** The share of each tab of the 300-route crawl; a tab over its share is fixed by slimmer markup, never by changing this. */
-export const TAB_BUDGET_KB = { overview: 90, findings: 410, performance: 220, routes: 630, network: 570 } as const;
+/** The limit of the whole report of the 300-route crawl: 10 MiB (owner ruling, D361). */
+export const REPORT_LIMIT_BYTES = 10 * 1024 * 1024;
+
+/**
+ * The share of each tab of the 300-route crawl, in KiB. D361 dropped the per-tab shares: each tab may be as large as the
+ * whole report, so only `REPORT_LIMIT_BYTES` binds. The tab tests stay as regression guards at that limit.
+ */
+const TAB_LIMIT_KB = REPORT_LIMIT_BYTES / 1024;
+export const TAB_BUDGET_KB = { overview: TAB_LIMIT_KB, findings: TAB_LIMIT_KB, performance: TAB_LIMIT_KB, routes: TAB_LIMIT_KB, network: TAB_LIMIT_KB } as const;

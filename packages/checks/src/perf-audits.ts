@@ -1,9 +1,9 @@
-import { redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
+import { isLongRequest, isStream, redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
 import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfBudgets, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
 
 export interface PerfIssue {
   ruleId: PerfRuleId;
-  severity: 'info' | 'low' | 'medium';
+  severity: 'info' | 'low' | 'medium' | 'high';
   target: string;
   message: string;
   actual: number;
@@ -13,6 +13,12 @@ export interface PerfIssue {
   /** pathname and search of the resource, for `checks.perf.ignore` globs */
   path?: string;
   selector?: string;
+  /** This issue fails the run (`slow-request` over the fail limit on the app's own origin, or `slow-load` over its fail limit); the check decides whether a dev server lets it. */
+  gates?: boolean;
+  /** `slow-load` and `slow-request`: which limit the measure went over. It is part of the target. */
+  band?: 'warn' | 'fail';
+  /** `slow-request`: the request had not finished, so `actual` is how long it had been open. */
+  pending?: true;
 }
 
 /** What one page pass measured, for the budgets. `lcpMs` is null when the browser reported no Largest Contentful Paint. */
@@ -28,6 +34,8 @@ export interface AuditOptions {
   apiOrigins: readonly string[];
   devServer: boolean;
   thresholds: PerfThresholds;
+  /** Config `perf.longRequests`: pathname globs of requests that are meant to be long; `slow-request` never reads them. */
+  longRequests: readonly string[];
 }
 
 const BYTES_PER_KB = 1024;
@@ -51,6 +59,8 @@ interface Located {
   own: boolean;
   path: string;
   label: string;
+  /** `label` without the query: a cache-busting query must not give every run a new fingerprint */
+  labelNoQuery: string;
 }
 
 function locate(entry: RequestLogEntry, opts: Pick<AuditOptions, 'origin' | 'apiOrigins'>): Located | null {
@@ -61,14 +71,16 @@ function locate(entry: RequestLogEntry, opts: Pick<AuditOptions, 'origin' | 'api
     return null;
   }
   const path = url.pathname + url.search;
+  // another origin names its host, without the scheme: `normalizeTarget` strips a leading `scheme://host`, which
+  // would give it the fingerprint of the same path on the page's own origin (D211)
+  const host = url.origin === opts.origin ? '' : url.host;
   return {
     entry,
     url,
     own: url.origin === opts.origin || opts.apiOrigins.includes(url.origin),
     path,
-    // another origin names its host, without the scheme: `normalizeTarget` strips a leading `scheme://host`, which
-    // would give it the fingerprint of the same path on the page's own origin (D211)
-    label: (url.origin === opts.origin ? '' : url.host) + path,
+    label: host + path,
+    labelNoQuery: host + url.pathname,
   };
 }
 
@@ -178,9 +190,109 @@ const heavyPage: Audit = (_located, all, { thresholds }) => {
   ];
 };
 
-const slowApi: Audit = (located, _all, { thresholds }) => {
+/** A duration for a message: seconds with one decimal (`7.0 s`). */
+const secondsOf = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+/** A limit for a message: whole seconds as they are written in the config (`5 s`, `2.5 s`). */
+const limitOf = (ms: number): string => `${ms / 1000} s`;
+
+/**
+ * What `slow-request` says about one request, or null. Never read, finished or not: a failed request, media, a stream
+ * (`isStream`) and a path of `perf.longRequests`. A finished request is judged by its time; one that has not finished is
+ * judged by how long it had been open (`pendingMs`, set when the pass ended) and only ever warns, and only while it has had
+ * no response at all.
+ */
+function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditOptions): PerfIssue | null {
+  const { entry, own, path, labelNoQuery } = located;
+  if (entry.failure !== undefined || entry.resourceType === 'media' || isStream(entry)) return null;
+  if (isLongRequest(entry.url, longRequests)) return null;
+  const where = `${entry.method} ${labelNoQuery}`;
+  const { slowWarnMs, slowFailMs } = thresholds;
+  const base = { ruleId: 'slow-request', unit: 'ms', url: entry.url, path } as const;
+  if (entry.ms === undefined) {
+    // an answered request that never ended is not hung: the browser reports a request finished only once the page has read
+    // its body, so a fire-and-forget fetch or a framework prefetch would be open for ever. A body that stalls after its
+    // headers looks the same and is not reported either (D313).
+    if (entry.status !== undefined) return null;
+    if (entry.pendingMs === undefined || entry.pendingMs <= slowFailMs) return null;
+    return {
+      ...base,
+      severity: 'medium',
+      band: 'warn',
+      pending: true,
+      target: `slow-request warn ${where}`,
+      message: `${where} did not finish within ${limitOf(slowFailMs)}`,
+      actual: entry.pendingMs,
+      threshold: slowFailMs,
+    };
+  }
+  if (entry.ms <= slowWarnMs) return null;
+  if (entry.ms > slowFailMs && own) {
+    return {
+      ...base,
+      severity: 'high',
+      band: 'fail',
+      gates: true,
+      target: `slow-request fail ${where}`,
+      message: `${where} took ${secondsOf(entry.ms)} (over ${limitOf(slowFailMs)})`,
+      actual: entry.ms,
+      threshold: slowFailMs,
+    };
+  }
+  // another site is never ours to fail: past the fail limit it still only warns, and says why
+  const elsewhere = entry.ms > slowFailMs ? '; another site, so it does not fail the run' : '';
+  return {
+    ...base,
+    severity: 'medium',
+    band: 'warn',
+    target: `slow-request warn ${where}`,
+    message: `${where} took ${secondsOf(entry.ms)} (over ${limitOf(slowWarnMs)}${elsewhere})`,
+    actual: entry.ms,
+    threshold: slowWarnMs,
+  };
+}
+
+const slowRequest: Audit = (located, _all, opts) =>
+  located.flatMap((one) => slowRequestIssue(one, opts) ?? []);
+
+/**
+ * `slow-load`: the page's own load time (`loadEventEnd` of its navigation, in whole ms), or null when it was not read. A
+ * time of 0 means the load had not ended, which is no measurement. Over `slowWarnMs` it warns; over `slowFailMs` it fails
+ * the run (the check decides whether a dev server lets it). The band is part of the target, so a baselined warning does
+ * not cover a later failure. Pure.
+ */
+export function slowLoadIssue(loadMs: number | null, thresholds: PerfThresholds): PerfIssue | null {
+  if (loadMs === null || !Number.isFinite(loadMs) || loadMs <= 0) return null;
+  const { slowWarnMs, slowFailMs } = thresholds;
+  if (loadMs <= slowWarnMs) return null;
+  const base = { ruleId: 'slow-load', unit: 'ms', actual: loadMs } as const;
+  if (loadMs > slowFailMs) {
+    return {
+      ...base,
+      severity: 'high',
+      band: 'fail',
+      gates: true,
+      target: 'slow-load fail',
+      message: `Page took ${secondsOf(loadMs)} to load (over ${limitOf(slowFailMs)})`,
+      threshold: slowFailMs,
+    };
+  }
+  return {
+    ...base,
+    severity: 'medium',
+    band: 'warn',
+    target: 'slow-load warn',
+    message: `Page took ${secondsOf(loadMs)} to load (over ${limitOf(slowWarnMs)})`,
+    threshold: slowWarnMs,
+  };
+}
+
+const slowApi: Audit = (located, _all, opts) => {
+  const { thresholds } = opts;
   const issues: PerfIssue[] = [];
-  for (const { entry, own, path, label } of located) {
+  for (const one of located) {
+    const { entry, own, path, label } = one;
+    // a request `slow-request` reports is not reported twice
+    if (slowRequestIssue(one, opts) !== null) continue;
     if (!own || (entry.resourceType !== 'fetch' && entry.resourceType !== 'xhr')) continue;
     if (entry.failure !== undefined || entry.status === undefined) continue;
     if (entry.ms === undefined || entry.ms <= thresholds.slowApiMs) continue;
@@ -227,6 +339,7 @@ const AUDITS: ReadonlyArray<readonly [PerfAuditId, Audit]> = [
   ['heavy-page', heavyPage],
   ['slow-api', slowApi],
   ['render-blocking', renderBlocking],
+  ['slow-request', slowRequest],
 ];
 
 export interface ImageSample {

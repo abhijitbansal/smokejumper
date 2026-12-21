@@ -1,7 +1,66 @@
 # Launch posts (drafts)
 
-Drafts for the owner to edit and post. Nothing here has been posted. Post only after 0.2.0 is on npm and the
-repository is public ([../going-public.md](../going-public.md)), because every post links to both.
+Drafts for the owner to edit and post. Nothing here has been posted. This file has two parts: the drafts for
+**0.3.0** come first ([below](#030-drafts)); the 0.2.0 drafts follow them and are kept as history (the 0.2 picture
+and video are replaced by the showcase site, [README.md](../README.md#launch-material)). Post only after the version is
+on npm and the repository is public ([../going-public.md](../going-public.md)), because every post links to both.
+
+## 0.3.0 drafts
+
+Drafts for the owner, not posted, not reviewed. They quote only numbers that the repository can show, each with its
+source. Do not quote a number that is not in this list:
+
+- A planted-bug shop, one crawl (`fixtures/buggy-shop`, `smokejumper crawl`): 40 URLs, 36 routes, 3 screen
+  sizes, 120 checks, 8 Must fix, 8 Should fix, 25 of 25 routes AI reviewed (the review is sample text written for the
+  capture, not a claim about quality). Source: `site/public/captures/report-overview.png` and `cli-summary.png`.
+- The verdict has 0 model calls, and the repository's own gate needs 100 percent recall and 0 false positives on two
+  fixture apps with planted bugs and planted traps. Source: `npx -y pnpm@12.23.0 eval`, `AGENTS.md`.
+- Nine code checks (eight produce findings), `perf` with nine audits and two time rules, four levels of findings,
+  eight commands that write a run log. Source: `docs/checks.md`, `docs/cli.md`.
+
+Links to use: the site <https://abhijitbansal.github.io/smokejumper/>, its Try it page
+<https://abhijitbansal.github.io/smokejumper/try.html>, the repository <https://github.com/abhijitbansal/smokejumper>
+and the package <https://www.npmjs.com/package/smokejumper>. Picture: `site/public/captures/report-overview.png`.
+
+### Short post (X, Bluesky, one line of the thread)
+
+> Smokejumper 0.3.0 is out. It opens every page of your web app at phone, tablet and desktop widths and fails the
+> build on what is broken: code decides, no model in the verdict. New: a report that says what to fix first, an AI
+> review that never changes the verdict, signed-in crawls that skip logout and delete paths, and specs your agent
+> refreshes by proposal. `npm i -D smokejumper` https://abhijitbansal.github.io/smokejumper/
+
+### Long post (Show HN, Reddit, a blog)
+
+**Title:** `Show HN: Smokejumper 0.3 – a QA pass for web apps where code decides and the AI review only advises`
+
+> Smokejumper opens every page of a web app in headless Chromium at 375, 768 and 1440 px, runs code checks (layout
+> overflow, console errors, failed requests, broken links, axe accessibility, duplicate API calls, advisory
+> performance and security audits) and fails the build on what is broken. The verdict has no model in it.
+>
+> 0.3.0 is about what happens after the run:
+>
+> - **A report that says what to fix first.** Four levels (Must fix, Should fix, Worth a look, Ignored), a card for
+>   each finding that says what to do, the address that was scanned under the title, and what got slower since the
+>   previous run. One offline HTML file, Day by default.
+> - **An AI review that cannot decide.** Your coding agent's own model reviews the screenshots like a manual tester,
+>   after a yes from you. Its findings are advisory and never fail the build. With nobody to ask, in CI or an
+>   unattended agent, it does not run, and the report says so.
+> - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome;
+>   `crawl --auth` visits the pages behind the login, never requests a logout or delete path, and names every path
+>   it kept away from. Every other link is still followed with your session, so use a test account.
+> - **Specs that refresh by proposal.** The review can bring a draft spec back in line with the page. A change to an
+>   approved spec, to a field you wrote or to a flow is a proposal that you accept one at a time.
+> - **A terminal you can watch**, and a private run log in your home folder (`smokejumper logs`).
+>
+> On the repository's planted-bug shop, one crawl visits 40 URLs of 36 routes at 3 screen sizes (120 checks) and finds 8
+> Must fix and 8 Should fix; the repository gates itself on two fixture apps with planted bugs and traps (100 percent
+> recall, 0 false positives, 0 model calls).
+>
+> Limits: Chromium only; the security check is passive and not a scanner; the GitHub Action is not released; the
+> review and the signed-in crawl send nothing anywhere on their own, but your agent's model reads the pages you let it.
+> Try it on your own app: https://abhijitbansal.github.io/smokejumper/try.html. Apache-2.0.
+
+## 0.2.0 drafts (history)
 
 Every number below comes from one run of the planted-bug test shop in this repository (`fixtures/buggy-shop`,
 run `promo/20261216-104712-9332`): 107 page passes, 29 findings, 9 of them gating, 0 model calls. Do not quote a

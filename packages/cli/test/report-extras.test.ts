@@ -108,13 +108,31 @@ describe('buildReportExtras', () => {
   it('adds the spec and perf facts it is given, and neither key without them', async () => {
     const { dir, report } = await twoPageRun();
     const spec = specOf('a', 'route: /a\npurpose: Show A.\nbudgets:\n  lcpMs: 2000');
-    const perf = { ...DEFAULT_PERF, gateBudgets: true };
+    const perf = { ...DEFAULT_PERF, gateBudgets: true, longRequests: [] };
     const given = await buildReportExtras(dir, report, { specs: [spec], perf });
     expect(given.specs).toEqual([{ route: '/a', purpose: 'Show A.', budgets: { lcpMs: 2000 } }]);
-    expect(given.perf).toEqual({ heavyPageKb: 3072, gateBudgets: true });
+    expect(given.perf).toEqual({ heavyPageKb: 3072, gateBudgets: true, slowApiMs: 1000, slowWarnMs: 5000, slowFailMs: 10_000 });
     const none = await buildReportExtras(dir, report);
     expect('specs' in none).toBe(false);
     expect('perf' in none).toBe(false);
+  });
+
+  it('has no previous without a place (control) and one with it', async () => {
+    const { dir, report, runs } = await twoPageRun();
+    const earlierId = '20261213-090000-a1b1';
+    const earlier = reportOf(earlierId, [pageOf('/a', 1440, { metrics: { lcpMs: 1000, cls: 0, inpMs: null, ttfbMs: 30 } }), pageOf('/b', 1440)]);
+    await writeRun(runs, earlierId, earlier, { 'requests/a@1440.json': [entry({ url: `${ORIGIN}/a`, resourceType: 'document' })], 'requests/b@1440.json': [entry({ url: `${ORIGIN}/b`, resourceType: 'document' })] });
+    // the current run is /a at 900 ms in `twoPageRun`; 1000 -> 900 is no regression, so the earlier run is found and nothing is worse
+    const given = await buildReportExtras(dir, report, { place: { runsDir: runs, id: RUN_ID, name: null } });
+    expect(given.previous).toMatchObject({ ref: earlierId, how: 'command-and-base-url', compared: 2, worseTotal: 0, worse: [] });
+    const none = await buildReportExtras(dir, report);
+    expect('previous' in none).toBe(false);
+  });
+
+  it('says why there is no comparison for a place with no earlier run, and for a run folder outside the runs directory', async () => {
+    const { dir, report, runs } = await twoPageRun();
+    expect((await buildReportExtras(dir, report, { place: { runsDir: runs, id: RUN_ID, name: null } })).previous).toEqual({ none: 'no-earlier-run' });
+    expect((await buildReportExtras(dir, report, { place: { runsDir: runs, id: null, name: null } })).previous).toEqual({ none: 'outside-runs-dir' });
   });
 
   it('gives specs for an empty list, which is not the same as none', async () => {
@@ -214,15 +232,50 @@ describe('specFacts', () => {
     expect('budgets' in (facts[1] as object)).toBe(false);
   });
 
+  it('carries summary, criticality, tags and reviewed, and redacts a token in summary, model and harness', () => {
+    const spec = specOf(
+      'a',
+      'route: /a\npurpose: Show A.\nsummary: Reads http://h/?token=abc123 for A.\ncriticality: high\ntags: [checkout, payments]\nreviewed:\n  at: 2026-12-19\n  model: m http://h/?token=abc123\n  harness: h http://h/?token=abc123',
+    );
+    expect(specFacts([spec])).toEqual([
+      {
+        route: '/a',
+        purpose: 'Show A.',
+        summary: 'Reads http://h/?token=REDACTED for A.',
+        criticality: 'high',
+        tags: ['checkout', 'payments'],
+        reviewed: { at: '2026-12-19', model: 'm http://h/?token=REDACTED', harness: 'h http://h/?token=REDACTED' },
+      },
+    ]);
+  });
+
+  it('carries a reviewed with only at as exactly that, and takes the new keys from the spec with the smallest id', () => {
+    const b = specOf('b', 'route: /x\npurpose: B.\nsummary: From B.\ncriticality: low');
+    const a = specOf('a', 'route: /x\npurpose: A.\nreviewed: { at: 2026-01-02 }');
+    expect(specFacts([b, a])).toEqual([{ route: '/x', purpose: 'A.', reviewed: { at: '2026-01-02' } }]);
+  });
+
+  it('gives a spec without the new keys none of them (control)', () => {
+    const [facts] = specFacts([specOf('a', 'route: /a\npurpose: Show A.')]);
+    expect(facts).toEqual({ route: '/a', purpose: 'Show A.' });
+    expect(Object.keys(facts as object)).toEqual(['route', 'purpose']);
+  });
+
   it('gives nothing for no specs', () => {
     expect(specFacts([])).toEqual([]);
   });
 });
 
 describe('perfFacts', () => {
-  it('reads the page-weight threshold and the gate switch', () => {
-    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false })).toEqual({ heavyPageKb: 3072, gateBudgets: false });
-    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true })).toEqual({ heavyPageKb: 500, gateBudgets: true });
+  it('reads the page-weight threshold, the three slow limits and the gate switch', () => {
+    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false, longRequests: [] })).toEqual({ heavyPageKb: 3072, gateBudgets: false, slowApiMs: 1000, slowWarnMs: 5000, slowFailMs: 10_000 });
+    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true, longRequests: [] })).toMatchObject({ heavyPageKb: 500, gateBudgets: true });
+  });
+
+  it('carries each slow limit of the config, not the default', () => {
+    // three different values, so a limit read from the wrong key is seen
+    const facts = perfFacts({ ...DEFAULT_PERF, slowApiMs: 1234, slowWarnMs: 2345, slowFailMs: 3456, gateBudgets: false, longRequests: [] });
+    expect(facts).toMatchObject({ slowApiMs: 1234, slowWarnMs: 2345, slowFailMs: 3456 });
   });
 });
 

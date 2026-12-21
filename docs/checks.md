@@ -1,6 +1,6 @@
 # Checks
 
-Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `perf` audit and no `security` finding fails a run.
+Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `security` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set ([perf](#perf)).
 
 ## How a page is checked
 
@@ -8,7 +8,7 @@ A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) 
 
 1. A fresh browser context opens with the viewport (below 768 px a phone: mobile viewport, touch, 812 px high; from 768 up a desktop window 900 px high), the spec's sign-in state when it names one, and tracing on.
 2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A navigation that fails is tried once more on a fresh page. If it fails again, the pass reports a gating `page` finding, `Page did not load: <error>` (see [Page findings](#page-findings)), together with what the listener checks saw.
-3. The pass waits for the network to go idle, for at most 5 s (a timeout is a warning, not a failure), then 500 ms more.
+3. The pass waits for the network to go idle, for at most 10 s (a timeout is a warning, not a failure), then 500 ms more.
 4. If the page landed on another origin, or on a login path it did not ask for, the pass reports a gating `page` finding and runs no check on the page it landed on (below).
 5. Each check measures the page. Overflow measures twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
 6. Evidence is saved in the run directory: a screenshot of the viewport, a cropped screenshot of the element for each finding that has one (the element's box plus 16 px, at most 20 per pass, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
@@ -26,7 +26,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
-| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never; a budget only with `perf.gateBudgets: true`, and not with `--dev-server` |
+| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin, over the fail limit (10 s by default); a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
 | `security` | info to high, by rule ([security](#security)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
@@ -79,7 +79,7 @@ Built-in false-positive rules:
 - Only the app's own requests count: those to the page's origin and to `apiOrigins`. A third party's beacon or analytics call fired twice is not the app's defect (D157). Set `checks.duplicate-requests.crossOrigin: true` in a spec to count every origin ([specs.md](specs.md#duplicate-requestsallow-and-failed-requestsallow-request-patterns)).
 - Prefetches are dropped: requests with `Purpose: prefetch`, `Sec-Purpose: prefetch` or `Next-Router-Prefetch: 1`.
 - Retries are dropped: a request that follows a 5xx answer or a network failure of the same request.
-- Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms.
+- Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms. The times are those of the sends, as near as they are known, so a busy computer does not make an even poll look like a duplicate. A run that signs in or sends HTTP access, and a flow, holds each request until it is checked, and a request with no answer has only the time it was heard of: there a very busy computer still can. Two calls less than 100 ms apart are never taken for polling.
 - With `--dev-server` the findings are still reported, but never gate (`details.devServer: true`): React StrictMode runs effects twice in development.
 
 Suppress with request patterns in `checks.duplicate-requests.allow`.
@@ -161,9 +161,9 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 ## perf
 
-Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit (a `slow-request` to another site stays `medium` in the warn band: it never gates), and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget, a `slow-load` or a `slow-request` gates.
 
-Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
+Nine audits (the two time rules, [`slow-load` and `slow-request`](#slow-loads-and-slow-requests), come after them): six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 
 | Rule | Severity | Fires when | Message |
 | --- | --- | --- | --- |
@@ -189,6 +189,32 @@ With `--dev-server` six audits are skipped, because a dev server serves unminifi
 
 Suppress with `checks.perf.ignore`: `<rule>` or `<rule> <path glob>`, for example `large-js /_next/static/chunks/*.js` ([specs.md](specs.md#perfignore-audit-ids)). A pattern with no glob suppresses every finding of that rule; a page-level finding (`heavy-page`) has no path, so only a bare rule id suppresses it.
 
+### Slow loads and slow requests
+
+Two more rules, `slow-load` and `slow-request`, time the page and its requests. They use two limits: `perf.slowWarnMs` (default 5000) and `perf.slowFailMs` (default 10000), see [config.md](config.md#perf).
+
+**`slow-load`** measures the `loadEventEnd` of the page's navigation entry: the milliseconds from the start of the navigation, redirects included, until the load event has finished. It does not include the network idle wait, the settle time, or anything fetched after the load. A value of 0 means the load had not ended or was not read, and gives no finding. When the page cannot be read, the run gets the warning `perf: the load time could not be read: <reason>` and no `slow-load` finding; `perf` never makes a pass incomplete. The target is `slow-load warn` or `slow-load fail`.
+
+**`slow-request`** measures the time of one request, from its start to its end, for every origin. The target holds the band, the method, the host (for another origin) and the path, and never the query, so a cache-busting parameter does not make a new finding in every run: `slow-request warn GET /api/x`. The band is part of the target, so a warning that was baselined and then grows past the fail limit is a new finding and gates.
+
+| What | Band | Severity | Fails the run |
+| --- | --- | --- | --- |
+| a page load, or a finished request, over `slowWarnMs` and up to `slowFailMs` | `warn` | medium | no |
+| a page load over `slowFailMs` | `fail` | high | yes, unless `--dev-server` |
+| a finished request over `slowFailMs` to the page's origin or an `apiOrigins` origin | `fail` | high | yes, unless `--dev-server` |
+| a finished request over `slowFailMs` to any other origin | `warn` | medium | no |
+| a request that had no response at all when the pass stopped waiting, after `slowFailMs` (any origin) | `warn`, `details.pending: true` | medium | no |
+
+A `slow-request` never counts a failed request (`failed-requests` owns it), a request of resource type `media`, a stream, or a path of `perf.longRequests`. A stream is a response whose content type is `text/event-stream` (read when the response starts, so a stream that never ends is known as one) or a request of resource type `eventsource` or `websocket`; nothing else is a stream. A request to a path of `perf.longRequests` is never counted and never waited for. A `fetch` that streams a body of another content type is judged like any request: once its response has started it is not warned about while open, a stalled body is not reported, and it can fail once it has finished over `slowFailMs`; list its path in `perf.longRequests`. Flows are not covered: only page passes are timed.
+
+When the network does not go idle within 10 s, the page pass waits for each request that has had no response yet, until it has finished or has been open for `slowFailMs` plus 1 s, so a page like that takes up to 11 s longer per pass. A request that has had a response is waited for only 1 s after the response (D313). A request that is still without a response then is the `pending` warning (`<METHOD> <path> did not finish within 10 s`); a request that started during the wait is judged only if it finished.
+
+One slow image gives two findings on its page, a `slow-load` and a `slow-request`: two rules, two targets, one cause. They are not merged. A request that `slow-request` reports is not reported again as `slow-api`. A request that `slow-request` does not count (a stream, or a path of `perf.longRequests`) can still be a `slow-api` tip, which never fails a run.
+
+With `--dev-server` both rules still run but never gate: a page or request over the fail limit only warns. The ladder for a page is: over 5 s warn, over 10 s fail, and a navigation that does not finish in 30 s twice is `Page did not load` (the `perf` check does not run on such a page).
+
+Suppress one request with `checks.perf.ignore`, for example `slow-request /api/events*` in one spec, or list the paths of an app's long polling in `perf.longRequests` (works for a crawl too). A listed path is not counted by `slow-request`, but the `slow-api` tip can still name it when the call is slow; ignore `slow-api` too for a path you accept.
+
 ### Budgets
 
 A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every viewport of the page and strictly "over": `budget-lcp` (`LCP <n> ms is over the budget of <b> ms`), `budget-cls` (`CLS <n> is over the budget of <b>`), `budget-transfer` (`The page transfers <n> KB, over the budget of <b> KB`) and `budget-requests` (`The page makes <n> requests, over the budget of <b>`). The target is `budget:<key>`, the severity `medium`, `details.unit` `ms`, `score`, `bytes` or `count`. Transfer and requests come from the page's request log, so they count every origin and every status, as `heavy-page` does. LCP and CLS come from the same page observers as `vitals`; the `perf` check installs them only when a budget names `lcpMs` or `cls`, and sharing them with `vitals` changes neither metric. A budget finding gates only when the config sets `perf.gateBudgets: true`, the spec is `approved` and the run is not `--dev-server` ([config.md](config.md#perf)): timing budgets are noisy and can fail a build that changed nothing. A page with no LCP (nothing to paint) cannot be over an `lcpMs` budget: the run gets `perf: no LCP was measured, so the lcpMs budget was not checked` and no finding. If the page metrics cannot be read, the run gets `perf: page metrics could not be read: <reason>` and the page is not marked incomplete (nor is it when a page stops answering: `perf` is advisory).
@@ -204,9 +230,9 @@ A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every vi
   - `lighthouse: skipped: http.headers and http.credentials cannot be limited to the app's origin in a Lighthouse run`: Lighthouse's tab cannot send them to the app's origin only, so they would reach every third party.
   - `lighthouse: skipped <n> route(s): the time budget ran out`: the routes left after `budget.maxMinutes`.
   - `lighthouse: <route>: <first line of the error>`: a route whose run threw; the next route still runs.
-  - `lighthouse: skipped <route>: its sign-in state could not be passed to Lighthouse (<reason>)`: see below.
+  - `lighthouse: skipped <route>: its page is signed in, and the requests of a Lighthouse run cannot be kept from a logout or delete path`: a route whose spec has `auth`, or any route of a crawl signed in with `--auth` or `crawl.auth` (D322); see below.
   - A run that crashed, or had no page that loaded, has no Lighthouse and no warning.
-- **Sign-in.** Lighthouse opens its own tab in the browser's default context, apart from every context of the page passes. For a spec with `auth`, the cookies of its saved state are put in that context through the DevTools protocol before the route and cleared after it with `Storage.clearCookies`, which removes every cookie of that default context (on a browser you connected with `SMOKEJUMPER_BROWSER_WS`, your own cookies too). A state that holds `localStorage` cannot be passed: the route is skipped with `it holds localStorage`.
+- **Sign-in.** Lighthouse is not run on a route whose spec has `auth`, nor on any route of a crawl signed in with `crawl --auth <name>` or `crawl.auth` (D305, D322). It opens its own tab in the browser's default context, apart from every context of the page passes, and the guard that keeps a signed-in pass from requesting a logout or delete path ([Signed-in safety](cli.md#signed-in-safety)) cannot cover that tab: a page that prefetches a sign-out link would sign the account out with the session. The route is skipped with a warning, its saved state is not read and its setup script is not run for Lighthouse, and no cookie is put in the browser's default context. A route with no `auth`, in a crawl with no sign-in, is measured as before.
 - **Security.** With `--lighthouse` the browser listens on a loopback DevTools port (`--remote-debugging-port`) for the whole run, while every page pass runs, not only while Lighthouse does. The port has no authentication: any local process, and any user account on the machine, can connect to `127.0.0.1:<port>`, drive the browser and read the cookies of the signed-in contexts over the DevTools protocol. Chromium's Host and Origin checks stop web pages, not local processes. Do not use `--lighthouse` on a shared host or a CI runner other people can log in to. The port is not opened without the flag.
 
 ## security

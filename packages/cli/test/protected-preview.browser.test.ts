@@ -2,11 +2,15 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { CLEAN_PAGE, latestRun, runCli, tempProject } from './helpers';
 
 const SECRET = 'bypass-7d41c0e9a2';
 const USER = 'ci-user';
 const PASSWORD = 'basic-pw-31f8b6';
+/** a header of SMOKEJUMPER_HEADERS, and the value of a cookie of a saved sign-in */
+const ENV_TOKEN = 'env-token-83ab2d';
+const STATE_TOKEN = 'tok-5f1c9e';
 const BASIC = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
 
 /** Answers inner when the header is right; otherwise 401 (a page) or a dropped socket (the reachability probe). */
@@ -88,6 +92,32 @@ describe('protected previews through the CLI (D154)', () => {
     expect(r.stderr).toContain('PASS');
     expect(r.code).toBe(0);
     expect((await latestRun(cwd)).report.pages[0]).toMatchObject({ route: '/clean', status: 200 });
+  });
+
+  // D357: the run records that it sent access, so `review` and `review --ingest` need not see the config or the variable again
+  it('report.run.httpAccess is true when the config sends a header, and absent when it sends none (positive control)', async () => {
+    const without = await project('');
+    await runCli(['run'], { cwd: without });
+    expect('httpAccess' in (await latestRun(without)).report.run).toBe(false);
+
+    const withHeaders = await project(HEADERS);
+    expect((await runCli(['run'], { cwd: withHeaders })).code).toBe(0);
+    expect((await latestRun(withHeaders)).report.run.httpAccess).toBe(true);
+  });
+
+  it('report.run.httpAccess is true when only SMOKEJUMPER_HEADERS of the run supplied the header, and the value is not in the report', async () => {
+    const cwd = await project('');
+    const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_HEADERS: `X-Bypass: ${SECRET}` } });
+    expect(r.code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.run.httpAccess).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(SECRET);
+  });
+
+  it('report.run.httpAccess is true when the config has basic auth credentials', async () => {
+    const cwd = await project(`{ credentials: { username: '${USER}', password: '${PASSWORD}' } }`, '/basic');
+    expect((await runCli(['run'], { cwd })).code).toBe(0);
+    expect((await latestRun(cwd)).report.run.httpAccess).toBe(true);
   });
 
   it('headers never appear in report.json, requests/*.json, any other run file, stdout or stderr (positive control: the server saw them)', async () => {
@@ -206,6 +236,40 @@ describe('protected previews through the CLI (D154)', () => {
       expect(r.code).toBe(0);
       expect(foreign.requests.length).toBeGreaterThan(0);
       expect(foreign.requests.filter((q) => q.headers['x-bypass'] !== undefined || q.headers.authorization !== undefined)).toEqual([]);
+      expect('httpAccess' in (await latestRun(cwd)).report.run, 'an anonymous crawl sent nothing, so it records no access').toBe(false);
+    });
+  });
+
+  describe('the run log (D344)', () => {
+    it('holds the passes and the result of a crawl and none of the header, environment or sign-in secrets', async () => {
+      const logDir = join(await makeTempDir('sj-preview-logs-'), 'logs');
+      const host = new URL(app.url).hostname;
+      const state = { cookies: [{ name: 'session', value: STATE_TOKEN, domain: host, path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [] };
+      const cwd = await tempProject(
+        {
+          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440], http: ${HEADERS}, auth: { user: { storageState: 'auth/user.json' } } });\n`,
+          'auth/user.json': JSON.stringify(state),
+        },
+        { linkCli: true },
+      );
+      app.requests.length = 0;
+      const r = await runCli(['crawl', `${app.url}/clean`, '--viewports', '1440', '--auth', 'user', '--json'], {
+        cwd,
+        env: { SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_HEADERS: `X-Extra: ${ENV_TOKEN}` },
+      });
+      expect(r.code).toBe(0);
+      // positive controls: the page was reached with the header of the config and the one of the environment, and signed in
+      const seen = app.requests.filter((q) => q.headers['x-bypass'] === SECRET && q.headers['x-extra'] === ENV_TOKEN);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.some((q) => String(q.headers.cookie).includes(STATE_TOKEN))).toBe(true);
+
+      const { id } = await latestRun(cwd);
+      const text = await readFile(join(logDir, `${id}.jsonl`), 'utf8');
+      const events = text.trimEnd().split('\n').map((line) => (JSON.parse(line) as { event: string }).event);
+      expect(events).toEqual(expect.arrayContaining(['start', 'run', 'pass-start', 'pass-end', 'result', 'end']));
+      expect(events.at(-1)).toBe('end');
+      expect(text).toContain('/clean');
+      for (const secret of [SECRET, ENV_TOKEN, STATE_TOKEN]) expect(text).not.toContain(secret);
     });
   });
 

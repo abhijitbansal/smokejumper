@@ -136,11 +136,27 @@ export function securityPatternProblem(pattern: string): string | null {
 /**
  * Whether a `crawl.exclude` (or built-in exclude) glob names the page at `pathname`, written with or without its
  * trailing slashes: `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). The home page `/` keeps
- * its slash. `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
+ * its slash. Letter case is ignored, because a server may answer `/Logout` as it answers `/logout`.
+ * `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
  */
 export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
   const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
-  return matchesPathGlobs(globs, pathname) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed));
+  const nocase = { nocase: true };
+  return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
+}
+
+/**
+ * `matchesPathGlobs` for many paths: each glob is compiled once, and the returned function answers for one pathname (with or without
+ * its leading slashes) as `matchesPathGlobs` does. A caller that matches a long list takes this, since `picomatch.isMatch` compiles
+ * its glob on every call. `matchesPathGlobs` itself is unchanged.
+ */
+export function pathGlobMatcher(globs: readonly string[], options: { nocase?: boolean } = {}): (pathname: string) => boolean {
+  const pick = { dot: true, nocase: options.nocase === true };
+  const compiled = globs.map((g) => picomatch(g, pick));
+  return (pathname) => {
+    const bare = pathname.replace(/^\/+/, '');
+    return compiled.some((match) => match(pathname) || match(bare));
+  };
 }
 
 export function matchesPathGlobs(globs: readonly string[], pathname: string, options: { nocase?: boolean } = {}): boolean {

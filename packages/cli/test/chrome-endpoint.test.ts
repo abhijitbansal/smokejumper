@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectCdp } from '../src/auth/cdp';
+import { browserVersionAt, connectCdp } from '../src/auth/cdp';
 import {
   CHROME_NOT_OPEN,
   endpointOf,
@@ -220,6 +220,87 @@ describe('the connection goes only where it was asked', () => {
   });
 });
 
+describe('the lookup that is handed in', () => {
+  const versionOf = (body: unknown) => (_req: IncomingMessage, res: ServerResponse) =>
+    void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+
+  it('a bare port is looked up through it, not over a socket, and connected to at the address it names', async () => {
+    const connected: string[] = [];
+    const looked: string[] = [];
+
+    await expect(
+      importFromChrome({
+        endpoint: 'ws://127.0.0.1:45333/devtools/browser',
+        origins: ['http://127.0.0.1:1'],
+        addressAt: async (origin) => {
+          looked.push(origin);
+          return { ws: 'ws://127.0.0.1:45333/devtools/browser/named' };
+        },
+        connect: async (address) => {
+          connected.push(address);
+          throw new Error('stop here');
+        },
+      }),
+    ).rejects.toThrow('nothing saved');
+
+    expect(looked).toEqual(['http://127.0.0.1:45333']);
+    expect(connected).toEqual(['ws://127.0.0.1:45333/devtools/browser/named']);
+  });
+
+  it('the address it names is still held to the port that was asked', async () => {
+    const connected: string[] = [];
+
+    await expect(
+      importFromChrome({
+        endpoint: 'http://127.0.0.1:45333',
+        origins: ['http://127.0.0.1:1'],
+        addressAt: async () => ({ ws: 'ws://127.0.0.1:45444/devtools/browser/named' }),
+        connect: async (address) => {
+          connected.push(address);
+          throw new Error('stop here');
+        },
+      }),
+    ).rejects.toThrow(NOT_THE_PORT_ASKED);
+
+    expect(connected).toEqual([]);
+  });
+
+  it('the real lookup gives the address and the product name of a browser', async () => {
+    const chrome = await peer(versionOf({ webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/browser/x', Browser: 'Chrome/150.0.1' }));
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual({
+      ws: 'ws://127.0.0.1:1/devtools/browser/x',
+      product: 'Chrome/150.0.1',
+    });
+    expect(chrome.asked).toEqual(['/json/version']);
+  });
+
+  it.each([
+    ['a Browser that is not text', { webSocketDebuggerUrl: 'ws://127.0.0.1:1/x', Browser: 7 }, { ws: 'ws://127.0.0.1:1/x' }],
+    ['no Browser', { webSocketDebuggerUrl: 'ws://127.0.0.1:1/x' }, { ws: 'ws://127.0.0.1:1/x' }],
+    ['no address', { Browser: 'Chrome/150' }, { product: 'Chrome/150' }],
+  ])('the real lookup of %s leaves out what is not there', async (_what, body, expected) => {
+    const chrome = await peer(versionOf(body));
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual(expected);
+  });
+
+  // An answer that cannot be read is not "answered with no address": only the second is the toggle, which asks (B3).
+  it.each([
+    ['a 404', (_req: IncomingMessage, res: ServerResponse) => void res.writeHead(404).end()],
+    ['a 500 that carries an address', (_req: IncomingMessage, res: ServerResponse) => void res.writeHead(500).end(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1:1/x' }))],
+    ['a body that is not JSON', (_req: IncomingMessage, res: ServerResponse) => void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>hello</html>')],
+    ['JSON that is a number', versionOf(7)],
+    ['JSON that is null', versionOf(null)],
+    ['JSON that is a list', versionOf([])],
+    ['an address that is not text', versionOf({ webSocketDebuggerUrl: 7, Browser: 'Chrome/150' })],
+  ])('the real lookup of %s says the answer could not be read, with no address and no name', async (_what, answer) => {
+    const chrome = await peer(answer);
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual({ unreadable: true });
+  });
+});
+
 describe('the version lookup is bounded', () => {
   /** An answer of exactly `length` characters that names `address`; `ends` false leaves the response open. */
   const sized = (address: string, length: number, ends = true) => (_req: IncomingMessage, res: ServerResponse) => {
@@ -308,6 +389,32 @@ describe('the version lookup is bounded', () => {
     await expect(read(`http://127.0.0.1:${chrome.port}`)).rejects.toThrow(NOT_LOCAL);
 
     expect(chrome.upgrades).toEqual([]);
+  });
+
+  it.each([
+    ['ends', true],
+    ['does not end', false],
+  ])('the real lookup of an answer of more than 64 KiB that %s says it could not be read', async (_how, ends) => {
+    const chrome = await namingItself(65_537, ends);
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual({ unreadable: true });
+  });
+
+  it('the real lookup of an answer that never comes says it could not be read after 5 seconds', async () => {
+    let arrived = (): void => {};
+    const asked = new Promise<void>((done) => (arrived = done));
+    const silent = await peer(() => arrived());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let version: unknown;
+    const done = browserVersionAt(`http://127.0.0.1:${silent.port}`).then((v) => void (version = v));
+
+    await asked;
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(version).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+
+    await done;
+    expect(version).toEqual({ unreadable: true });
   });
 
   it('a lookup that is not answered is given up after 5 seconds, not after the wait for the Allow dialog', async () => {

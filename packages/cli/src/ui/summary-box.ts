@@ -1,0 +1,142 @@
+import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { incompleteLines } from '../incomplete';
+import { plainLine } from '../text';
+import { fit, visibleWidth, type Style, type Tone } from './style';
+
+export interface SummaryInput {
+  report: Report;
+  reportPath: string;
+  /** the path of the copy that can be sent to someone, when the run wrote one */
+  shareablePath?: string;
+  /** the warnings follow the box, one per line */
+  verbose?: boolean;
+}
+
+/** how many fixes and how many slow pages the box lists */
+export const SUMMARY_FIXES = 3;
+export const SUMMARY_SLOWEST = 3;
+
+/** the widest the box is, however wide the terminal */
+const MAX_BOX_COLUMNS = 100;
+const COMMIT_CHARS = 7;
+/** a piece of a line and the tones it is drawn in, the first innermost: `['FAIL', 'fail', 'bold']` is bold red */
+type Part = readonly [text: string, ...tones: Tone[]];
+
+/** The word of the verdict and its colour, as the plain summary names them: exit 0 PASS, exit 1 FAIL, any other INCOMPLETE. */
+function verdictOf(exitCode: number): { word: string; tone: Tone } {
+  if (exitCode === 0) return { word: 'PASS', tone: 'ok' };
+  return exitCode === 1 ? { word: 'FAIL', tone: 'fail' } : { word: 'INCOMPLETE', tone: 'warn' };
+}
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** A number, in `tone` when it is above 0. */
+const count = (n: number, tone: Tone): Part => (n > 0 ? [String(n), tone] : [String(n)]);
+
+/** The lines of the commit and the app of the run, each as the parts of one line. */
+function provenanceParts(report: Report): Part[][] {
+  const lines: Part[][] = [];
+  const { git } = report.run;
+  if (git) {
+    const where = git.branch === null ? ' (detached)' : ` on ${plainLine(git.branch)}`;
+    const line: Part[] = [[`commit ${plainLine(git.commit.slice(0, COMMIT_CHARS))}${where}`]];
+    if (git.dirty === true) {
+      const files = git.changedFiles === null ? '' : `: ${plural(git.changedFiles, 'file', 'files')} not committed`;
+      line.push([`  dirty${files}`, 'warn']);
+    } else if (git.dirty === null) {
+      line.push(['  uncommitted changes not checked', 'dim']);
+    }
+    lines.push(line);
+  }
+  if (report.run.app) lines.push([[`app ${plainLine(report.run.app.version)} (${appSourceLabel(report.run.app.source)})`]]);
+  return lines;
+}
+
+const mustFix = (f: Finding): boolean => f.gating && f.status !== 'suppressed';
+const pageRan = (p: PageResult): boolean => p.kind === 'page' && p.skipped === undefined;
+
+/** One line of the box: every part is plain text cut together to `columns`, then toned, then padded with spaces to `columns`. */
+function boxLine(parts: Part[], columns: number, style: Style): string {
+  const ellipsis = style.mode.unicode ? '…' : '...';
+  const plain = fit(parts.map(([text]) => text).join(''), columns, ellipsis);
+  let rest = plain;
+  let drawn = '';
+  for (const [text, ...tones] of parts) {
+    const shown = rest.slice(0, text.length);
+    rest = rest.slice(shown.length);
+    drawn += tones.reduce((t, tone) => style.tone(tone, t), shown);
+  }
+  // an ellipsis longer than the last part's cut-off text is what is left over
+  drawn += rest;
+  return `${drawn}${' '.repeat(Math.max(0, columns - visibleWidth(plain)))}`;
+}
+
+/** `open <path>`: the path cut to the line, drawn as a link whose target is the whole path. */
+function linkParts(label: string, path: string, columns: number, style: Style): string {
+  const room = columns - label.length;
+  const ellipsis = style.mode.unicode ? '…' : '...';
+  const shown = fit(plainLine(path), room, ellipsis);
+  const drawn = `${label}${style.link(shown, path)}`;
+  return `${drawn}${' '.repeat(Math.max(0, columns - label.length - visibleWidth(shown)))}`;
+}
+
+/**
+ * The box that closes a run on a terminal (D340, design 8.8): the verdict, what was counted, how many fixes are due and the first
+ * ones, the slowest pages, the commit and app, and where the report is. Every value from the report is one line of plain text and
+ * every line is cut to the box. After the box, outside it and with no escape, come `shareable copy:` and `report:`, the lines a
+ * person copies; `report:` is last and is the line the plain layout prints.
+ */
+export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
+  const { report, reportPath, shareablePath } = input;
+  const width = Math.min(style.width(), MAX_BOX_COLUMNS);
+  const inner = width - 4;
+  const { box } = style.glyph;
+  const body: string[] = [];
+  const add = (...parts: Part[]): void => void body.push(boxLine(parts, inner, style));
+
+  const { word, tone } = verdictOf(report.summary.exitCode);
+  add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
+  add([countPhrase(countRun(report))]);
+  const { mustFix: must, shouldFix: should } = fixCounts(report);
+  add(
+    ['Must fix '], count(must, 'fail'),
+    ['   Should fix '], count(should, 'warn'),
+    [`   ${report.summary.suppressed} suppressed, ${report.summary.baseline} baseline`, 'dim'],
+  );
+  for (const line of incompleteLines(report)) add([plainLine(line), 'warn']);
+
+  const fixes = report.findings.filter(mustFix);
+  if (fixes.length > 0) {
+    add(['Fix first', 'bold']);
+    fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
+      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
+    });
+    if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
+  }
+
+  const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
+  if (slowest.length > 0) {
+    add(['Slowest pages', 'bold']);
+    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}  ${(p.durationMs / 1000).toFixed(1)}s`]);
+  }
+
+  for (const parts of provenanceParts(report)) add(...parts);
+
+  const warnings = report.warnings.length;
+  if (warnings > 0) {
+    add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
+  }
+
+  const edge = (text: string): string => `${box.v} ${text} ${box.v}`;
+  const lines = [
+    `${box.tl}${box.h.repeat(width - 2)}${box.tr}`,
+    ...body.map(edge),
+    edge(linkParts('open ', reportPath, inner, style)),
+    ...(shareablePath === undefined ? [] : [edge(linkParts('copy ', shareablePath, inner, style))]),
+    `${box.bl}${box.h.repeat(width - 2)}${box.br}`,
+  ];
+  if (input.verbose === true) for (const w of report.warnings) lines.push(style.tone('dim', `  ${plainLine(w)}`));
+  if (shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
+  lines.push(`report: ${reportPath}`);
+  return lines;
+}

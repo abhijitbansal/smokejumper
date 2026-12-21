@@ -1,19 +1,18 @@
 # smokejumper
-
 **The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and desktop widths.
 It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
 
-[![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper)
+[![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper) [![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
 [![ci](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml)
-[![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
 
-[![The report of a failing run: the verdict, the gating results and the page metrics][report]][tour]
+[![The report of a failing run: the verdict and the first fixes](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/site/public/captures/report-overview.png)][site]
 
-- **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [90-second tour][tour] shows a run.
+- **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [showcase site][site] shows what a run looks like.
+- **A report that says what to fix first.** Four levels (Must fix, Should fix, Worth a look, Ignored), a card per finding that says what to do, secrets masked, and what got slower since the last run.
+- **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
+- **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
-- **Made for agents.** A bundled skill lets Claude Code, Codex or Cursor run it, read `report.json`, fix and rerun. Nothing prompts.
-- **Evidence, redacted.** `report.html` links each finding to its screenshot, trace and requests; known secret shapes are masked.
-- **Works behind a login.** `auth from-chrome` copies the sign-in of your running Chrome; `auth login` opens a window instead.
+- **Made for agents.** A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read `report.json`, fix and rerun. Nothing prompts.
 
 ## What it catches
 
@@ -22,10 +21,10 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `overflow` | Content cut off or scrolling sideways at one of the widths | yes |
 | `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
-| `broken-links` | Links of your own site that answer 400 or more | yes |
+| `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
-| `perf` | Nine audits (heavy pages, large scripts, slow calls) and your own budgets | budgets, if you opt in |
+| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 
 Each check, its false-positive rules and its limits: [docs/checks.md](docs/checks.md). An optional model runs written flows and advisory judgments ([docs/ai.md](docs/ai.md)).
@@ -40,6 +39,7 @@ npx smokejumper skills install
 
 - Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second command), and git (for `impact` and `run --changed`).
 - pnpm, Yarn, your own Playwright, what is supported: [docs/quickstart.md](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
+- To try it on your own app with your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
 
 ## Quickstart
 
@@ -50,8 +50,6 @@ npx smokejumper run                                         # 3. run the page sp
 npx smokejumper baseline                                    # 4. on an existing app: record today's findings so only new ones fail
 npx smokejumper run --changed --base origin/main            # 5. test only the specs your diff touches
 ```
-
-The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md). How it works, in pictures: [docs/architecture.md](docs/architecture.md).
 
 ## Commands
 
@@ -66,9 +64,11 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
+| `smokejumper logs` | List the run logs in your home folder (`logs list`), or show the passes of one with their times (`logs show`). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
-| `smokejumper plan` | Draft specs for routes that have none. |
+| `smokejumper plan` | Draft specs for routes that have none; `--refresh` packs the specs you have for your agent to bring up to date. |
+| `smokejumper spec` | Show or accept the spec edits that a review proposed. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
 | `smokejumper skills` | Install the bundled agent skill, or check the installed copies. |
 
@@ -88,11 +88,12 @@ products-id:
 ## Output
 
 Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs. See [docs/cli.md](docs/cli.md#the-run-directory).
+A run id and its shareable copy hold your computer's name; `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out ([config](docs/config.md#runidhost)).
 
 ## With a coding agent
 
-- Ask your agent "QA my change" or "review the site like a manual tester". With no API key, its own model judges the invariants and drafts specs.
-- `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost: [docs/review.md](docs/review.md).
+- Ask your agent "QA my change" or "review the site like a manual tester". Before the first run it asks if it may draft specs for routes with none; approved specs change only on your yes.
+- `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost, judging with no API key: [docs/review.md](docs/review.md).
 
 ## Exit codes
 
@@ -105,7 +106,7 @@ Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evid
 
 ## Docs
 
-- [docs/quickstart.md](docs/quickstart.md): the step-by-step walkthrough; [docs/specs.md](docs/specs.md): the spec format, suppressions, drafts and approval.
+- [docs/guide.md](docs/guide.md): the whole tool on one page; [docs/quickstart.md](docs/quickstart.md): the walkthrough; [docs/specs.md](docs/specs.md): the spec format and approval.
 - [docs/cli.md](docs/cli.md): every command, flag and environment variable; [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action.
 - [docs/config.md](docs/config.md): every config key, sign-in states (`auth`); [docs/checks.md](docs/checks.md): each check, its gating, false-positive rules and limits.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema; [docs/ai.md](docs/ai.md): flows, the judge and budget; [docs/review.md](docs/review.md): AI review.
@@ -115,5 +116,4 @@ Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evid
 
 Apache-2.0. See [LICENSE](LICENSE).
 
-[report]: https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/docs/launch/promo/assets/overview.png
-[tour]: docs/launch/smokejumper-explainer.assets/the-whole-tool-in-90-seconds.mp4
+[site]: https://abhijitbansal.github.io/smokejumper/

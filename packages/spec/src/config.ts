@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { ConfigError } from './errors';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -63,6 +64,8 @@ export interface SmokejumperConfig {
   http?: HttpOptions;
   /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
   apiOrigins?: string[];
+  /** The version of the app under test, as the owner names it; `SMOKEJUMPER_APP_VERSION` wins over it (D347). Matches `APP_VERSION_PATTERN`. */
+  app?: { version?: string };
   model?: {
     baseURL?: string;
     name?: string;
@@ -73,7 +76,8 @@ export interface SmokejumperConfig {
   };
   cache?: { dir?: string };
   budget?: { maxUsdPerRun?: number; maxMinutes?: number };
-  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[] };
+  /** `auth`: a key of `auth`; every crawled page is requested with that saved sign-in (a spec's own `auth` wins). */
+  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[]; auth?: string };
   baseline?: { file?: string };
   impact?: { ignore?: string[]; global?: string[] };
   /** What each page pass saves besides the viewport screenshot. */
@@ -83,14 +87,26 @@ export interface SmokejumperConfig {
   /**
    * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
    * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
+   * `slowFailMs` must be greater than `slowWarnMs`. `longRequests` (at most 50) are pathname globs, each starting with
+   * `/`, of requests that are meant to be long (polling, event streams): `slow-request` does not report them.
    */
-  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean };
+  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean; longRequests?: string[] };
   /**
    * Opt-in Lighthouse on each route, after the checks (`--lighthouse` also turns it on). It needs the `lighthouse`
    * package, uses one form factor (default `mobile`) and never gates.
    */
   lighthouse?: { enabled?: boolean; formFactor?: 'mobile' | 'desktop' };
+  /**
+   * The run log (`~/.smokejumper/logs`, shared by every project of the user): `keep` is how many of its files stay after a
+   * command ends, a whole number from 0 to 10000 (default 200). `0` stops this command writing a log and removes none.
+   */
+  logs?: { keep?: number };
   runsDir?: string;
+  /**
+   * Whether a run id and the name of the shareable copy of its report carry the short name of this computer (default `true`).
+   * `false` leaves it out, also of the name of the run log's file.
+   */
+  runIdHost?: boolean;
   concurrency?: number;
 }
 export interface ResolvedConfig {
@@ -102,6 +118,7 @@ export interface ResolvedConfig {
   loginPaths: string[];
   http: HttpOptions;
   apiOrigins: string[];
+  app: { version?: string };
   model: {
     baseURL: string;
     name: string;
@@ -112,14 +129,16 @@ export interface ResolvedConfig {
   };
   cache: { dir: string };
   budget: { maxUsdPerRun: number; maxMinutes: number };
-  crawl: { maxPages: number; sameOrigin: true; exclude: string[] };
+  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; auth?: string };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
   checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
-  perf: PerfThresholds & { gateBudgets: boolean };
+  perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
+  logs: { keep: number };
   runsDir: string;
+  runIdHost: boolean;
   concurrency: number;
   root: string;
   file: string | null;
@@ -143,6 +162,7 @@ const TOP_KEYS = [
   'loginPaths',
   'http',
   'apiOrigins',
+  'app',
   'model',
   'cache',
   'budget',
@@ -153,21 +173,30 @@ const TOP_KEYS = [
   'checks',
   'perf',
   'lighthouse',
+  'logs',
   'runsDir',
+  'runIdHost',
   'concurrency',
 ] as const;
+/** The most `logs.keep` takes, and the default of `logs.keep`. */
+const MAX_LOG_KEEP = 10_000;
+export const DEFAULT_LOG_KEEP = 200;
+/** The most entries `perf.longRequests` takes. */
+const MAX_LONG_REQUESTS = 50;
 const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
+  app: ['version'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
-  crawl: ['maxPages', 'sameOrigin', 'exclude'],
+  crawl: ['maxPages', 'sameOrigin', 'exclude', 'auth'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
   checks: ['security'],
-  perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets'],
+  perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
+  logs: ['keep'],
 };
 
 /** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
@@ -346,6 +375,7 @@ const ConfigSchema = z.object({
         .transform((v) => new URL(v).origin),
     )
     .default([]),
+  app: z.object({ version: z.string().regex(APP_VERSION_PATTERN, `must be ${APP_VERSION_RULE}`).optional() }).prefault({}),
   model: z
     .object({
       baseURL: z
@@ -371,6 +401,7 @@ const ConfigSchema = z.object({
       maxPages: z.number().int().min(1).max(1000).default(50),
       sameOrigin: z.literal(true).default(true),
       exclude: z.array(z.string().min(1)).default([]),
+      auth: z.string().min(1).optional(),
     })
     .prefault({}),
   baseline: z.object({ file: z.string().min(1).default('smokejumper/baseline.json') }).prefault({}),
@@ -391,7 +422,10 @@ const ConfigSchema = z.object({
       lazyImageMinKb: z.number().positive().default(DEFAULT_PERF.lazyImageMinKb),
       unusedJsPercent: z.number().positive().max(100).default(DEFAULT_PERF.unusedJsPercent),
       unusedJsMinKb: z.number().positive().default(DEFAULT_PERF.unusedJsMinKb),
+      slowWarnMs: z.number().positive().default(DEFAULT_PERF.slowWarnMs),
+      slowFailMs: z.number().positive().default(DEFAULT_PERF.slowFailMs),
       gateBudgets: z.boolean().default(false),
+      longRequests: z.array(z.string()).max(MAX_LONG_REQUESTS).default([]),
     })
     .prefault({}),
   lighthouse: z
@@ -400,7 +434,9 @@ const ConfigSchema = z.object({
       formFactor: z.enum(['mobile', 'desktop'], { error: 'must be one of mobile, desktop' }).default('mobile'),
     })
     .prefault({}),
+  logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
+  runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
 });
 
@@ -468,6 +504,19 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   }
   const warnings: string[] = [];
   const v = result.data;
+  if (v.perf.slowFailMs <= v.perf.slowWarnMs) {
+    throw new ConfigError(`${where}: invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (${v.perf.slowWarnMs})`);
+  }
+  const badLongRequest = v.perf.longRequests.find((entry) => !entry.startsWith('/'));
+  if (badLongRequest !== undefined) {
+    throw new ConfigError(`${where}: invalid config key "perf.longRequests": "${badLongRequest}" must be a path glob that starts with /`);
+  }
+  const crawlAuth = v.crawl.auth;
+  if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
+    const names = Object.keys(v.auth);
+    const accepted = names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured';
+    throw new ConfigError(`${where}: invalid config key "crawl.auth": unknown auth "${crawlAuth}"; ${accepted}`);
+  }
   if (!FRAMEWORKS_WITH_ADAPTER.includes(v.framework)) {
     warnings.push(
       `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,

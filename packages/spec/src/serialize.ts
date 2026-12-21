@@ -1,5 +1,5 @@
 import { stringify } from 'yaml';
-import type { SpecFrontmatter, Suppression } from './schema';
+import type { SPEC_KEY_ORDER, SpecFrontmatter, SpecReviewed, Suppression } from './schema';
 
 function plainSuppression(s: Suppression): string | Suppression {
   return s.reason === undefined ? s.pattern : { pattern: s.pattern, reason: s.reason };
@@ -21,11 +21,19 @@ function plainChecks(frontmatter: SpecFrontmatter): PlainChecks {
   return checks;
 }
 
-function orderedKeys(frontmatter: SpecFrontmatter): Record<string, unknown> {
+function plainReviewed(reviewed: SpecReviewed | undefined): SpecReviewed | undefined {
+  return reviewed === undefined ? undefined : { at: reviewed.at, model: reviewed.model, harness: reviewed.harness };
+}
+
+/** The keys of a spec in `SPEC_KEY_ORDER`. */
+function orderedKeys(frontmatter: SpecFrontmatter): Record<(typeof SPEC_KEY_ORDER)[number], unknown> {
   return {
     route: frontmatter.route,
     url: frontmatter.url,
     purpose: frontmatter.purpose,
+    summary: frontmatter.summary,
+    criticality: frontmatter.criticality,
+    tags: frontmatter.tags,
     auth: frontmatter.auth,
     viewports: frontmatter.viewports,
     sources: frontmatter.sources,
@@ -34,6 +42,7 @@ function orderedKeys(frontmatter: SpecFrontmatter): Record<string, unknown> {
     checks: plainChecks(frontmatter),
     budgets: frontmatter.budgets,
     status: frontmatter.status,
+    reviewed: plainReviewed(frontmatter.reviewed),
   };
 }
 

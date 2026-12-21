@@ -105,11 +105,30 @@ const MAX_VERSION_LENGTH = 64 * 1024;
 const VERSION_TIMEOUT_MS = 5_000;
 
 /**
+ * What `/json/version` says of a browser: the address of its WebSocket and its own name (the `Browser` field), each when given.
+ * `unreadable`: something answered that could not be read as a version (not a 200, not JSON, not an object, an address that
+ * is not text, more than MAX_VERSION_LENGTH, or no answer within VERSION_TIMEOUT_MS). That is not the same as an answer
+ * with no address, which is what Chrome's own toggle gives; nothing can be said of what such a program does next (B3).
+ */
+export interface BrowserVersion {
+  ws?: string;
+  product?: string;
+  unreadable?: true;
+}
+
+const UNREADABLE: BrowserVersion = { unreadable: true };
+
+/**
  * The `webSocketDebuggerUrl` that the `http:` address `endpoint` gives for its browser, or undefined when it gives none,
  * answers with more than MAX_VERSION_LENGTH or takes longer than VERSION_TIMEOUT_MS. A redirect is not followed and no
  * proxy is asked. Rejects only when the request itself fails.
  */
-export function browserAddressAt(endpoint: string): Promise<string | undefined> {
+export async function browserAddressAt(endpoint: string): Promise<string | undefined> {
+  return (await browserVersionAt(endpoint)).ws;
+}
+
+/** The same lookup as `browserAddressAt`, with the browser's name as well. `product` is as the browser wrote it: not cut or cleaned. */
+export function browserVersionAt(endpoint: string): Promise<BrowserVersion> {
   return new Promise((resolve, reject) => {
     // a new agent of its own: the global one may be set up to go through a proxy
     const request = get(new URL('/json/version', endpoint), { agent: false }, (response) => {
@@ -121,18 +140,25 @@ export function browserAddressAt(endpoint: string): Promise<string | undefined> 
       });
       response.on('error', reject);
       response.on('end', () => {
-        if (response.statusCode !== 200) return resolve(undefined);
+        if (response.statusCode !== 200) return resolve({ ...UNREADABLE });
         try {
-          const address = (JSON.parse(body) as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl;
-          resolve(typeof address === 'string' ? address : undefined);
+          const parsed: unknown = JSON.parse(body);
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return resolve({ ...UNREADABLE });
+          const { webSocketDebuggerUrl: ws, Browser: product } = parsed as { webSocketDebuggerUrl?: unknown; Browser?: unknown };
+          // an address that is there and is not text is an answer that cannot be read, not one with no address
+          if (ws !== undefined && typeof ws !== 'string') return resolve({ ...UNREADABLE });
+          resolve({
+            ...(typeof ws === 'string' ? { ws } : {}),
+            ...(typeof product === 'string' ? { product } : {}),
+          });
         } catch {
-          resolve(undefined);
+          resolve({ ...UNREADABLE });
         }
       });
     });
     // resolved first: what destroying the request raises then changes nothing
     const giveUp = (): void => {
-      resolve(undefined);
+      resolve({ ...UNREADABLE });
       request.destroy();
     };
     const timer = setTimeout(giveUp, VERSION_TIMEOUT_MS);

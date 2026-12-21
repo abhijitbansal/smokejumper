@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser } from 'playwright';
 import type { PageResult } from '@smokejumper/core';
 import { ConfigError } from '@smokejumper/spec';
 import { launchRunBrowser } from '../src/commands/shared';
@@ -204,7 +203,6 @@ describe('lighthouseTargets', () => {
 describe('runLighthouse', () => {
   afterEach(() => vi.useRealTimers());
 
-  const NO_BROWSER = {} as Browser; // the rows below carry no auth, so the CDP session is never asked for
   const lhr = (url: string, extra: object = {}) => ({
     requestedUrl: url,
     categories: { performance: { score: 0.5 }, accessibility: { score: 1 }, 'best-practices': { score: 1 }, seo: { score: 1 } },
@@ -216,13 +214,12 @@ describe('runLighthouse', () => {
     { url: 'http://x.test/b', route: '/b', key: 'b@375' },
   ];
   const base = async (over: object = {}) => ({
-    browser: NO_BROWSER,
     port: 9222,
     targets,
     formFactor: 'mobile' as const,
     runDir: await makeTempDir('sj-lh-'),
     deadline: Date.now() + 3_600_000,
-    storageStateFor: () => Promise.resolve(undefined),
+    isSignedIn: () => false,
     ...over,
   });
 
@@ -301,62 +298,47 @@ describe('runLighthouse', () => {
     expect(control.warnings).toEqual([]);
   });
 
-  it('skips a route whose spec has sign-in state with localStorage, without running it, and runs the others', async () => {
-    const dir = await makeTempDir('sj-lh-state-');
-    const state = join(dir, 'state.json');
-    await writeFile(state, JSON.stringify({ cookies: [], origins: [{ origin: 'http://x.test', localStorage: [{ name: 'jwt', value: 'x' }] }] }));
+  // D304: Lighthouse loads a page in the browser's default context, which no destructive-path guard covers, so a route
+  // that a spec signs in is not measured: its own requests could sign the account out
+  it('skips a route whose spec signs in, without running it, and runs the others', async () => {
     const ran: string[] = [];
     const run: LighthouseRun = (url) => (ran.push(url), Promise.resolve(lhr(url)));
     const input = await base({
       run,
       targets: [{ ...targets[0], specId: 'signed-in' }, targets[1]],
-      storageStateFor: (id: string | undefined) => Promise.resolve(id === 'signed-in' ? state : undefined),
+      isSignedIn: (id: string | undefined) => id === 'signed-in',
     });
     const out = await runLighthouse(input as never);
-    expect(out.warnings).toEqual(["lighthouse: skipped /a: its sign-in state could not be passed to Lighthouse (it holds localStorage)"]);
+    expect(out.warnings).toEqual([
+      'lighthouse: skipped /a: its page is signed in, and the requests of a Lighthouse run cannot be kept from a logout or delete path',
+    ]);
     expect(ran).toEqual(['http://x.test/b']);
     expect([...out.byKey.keys()]).toEqual(['b@375']);
   });
 
-  it('skips a route whose sign-in state file cannot be read, with the first line of the reason', async () => {
-    const dir = await makeTempDir('sj-lh-state-');
-    const missing = join(dir, 'missing.json');
-    const run: LighthouseRun = (url) => Promise.resolve(lhr(url));
-    const input = await base({ run, targets: [{ ...targets[0], specId: 's' }], storageStateFor: () => Promise.resolve(missing) });
+  it('names a skipped route with a secret in it redacted', async () => {
+    const input = await base({
+      run: (url: string) => Promise.resolve(lhr(url)),
+      targets: [{ url: 'http://x.test/a', route: '/a?token=abc123', key: 'a@375', specId: 's' }],
+      isSignedIn: () => true,
+    });
     const out = await runLighthouse(input as never);
     expect(out.warnings).toHaveLength(1);
-    expect(out.warnings[0]).toMatch(/^lighthouse: skipped \/a: its sign-in state could not be passed to Lighthouse \(ENOENT: no such file or directory/);
-    expect(out.warnings[0]).not.toContain('\n');
-    expect(out.byKey.size).toBe(0);
+    expect(out.warnings[0]).toContain('/a?token=REDACTED');
+    expect(out.warnings[0]).not.toContain('abc123');
   });
 
-  it('skips a route whose sign-in state file is not valid JSON, with a reason that quotes none of the file', async () => {
-    const dir = await makeTempDir('sj-lh-state-');
-    const state = join(dir, 'state.json');
-    // a corrupt file that starts with a cookie value: Node quotes the first characters of the input in the JSON.parse error
-    await writeFile(state, 'SECRET9f3a-cookie-value; Path=/');
-    const ran: string[] = [];
-    const run: LighthouseRun = (url) => (ran.push(url), Promise.resolve(lhr(url)));
-    const input = await base({
-      run,
-      targets: [{ ...targets[0], specId: 's' }, targets[1]],
-      storageStateFor: (id: string | undefined) => Promise.resolve(id === 's' ? state : undefined),
-    });
-    const out = await runLighthouse(input as never);
-    expect(out.warnings).toEqual(['lighthouse: skipped /a: its sign-in state could not be passed to Lighthouse (the storage state file is not valid JSON)']);
-    expect(ran).toEqual(['http://x.test/b']);
-  });
-
-  it('skips a route whose storageStateFor rejects, and runs the next', async () => {
-    const run: LighthouseRun = (url) => Promise.resolve(lhr(url));
-    const input = await base({
-      run,
-      targets: [{ ...targets[0], specId: 's' }, targets[1]],
-      storageStateFor: (id: string | undefined) => (id === 's' ? Promise.reject(new Error('auth state "s": no setup script')) : Promise.resolve(undefined)),
-    });
-    const out = await runLighthouse(input as never);
-    expect(out.warnings).toEqual(['lighthouse: skipped /a: its sign-in state could not be passed to Lighthouse (auth state "s": no setup script)']);
-    expect([...out.byKey.keys()]).toEqual(['b@375']);
+  it('asks isSignedIn with the spec id of the route, and with undefined for a route that has no spec', async () => {
+    const asked: Array<string | undefined> = [];
+    const out = await runLighthouse(
+      (await base({
+        run: (url: string) => Promise.resolve(lhr(url)),
+        targets: [targets[0], { ...targets[1], specId: 'b-spec' }],
+        isSignedIn: (id: string | undefined) => (asked.push(id), false),
+      })) as never,
+    );
+    expect(asked).toEqual([undefined, 'b-spec']);
+    expect([...out.byKey.keys()]).toEqual(['a@375', 'b@375']);
   });
 
   it('gives an empty result for no targets', async () => {

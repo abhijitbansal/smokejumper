@@ -22,6 +22,8 @@ export {
   REVIEW_CATEGORIES,
   REVIEW_LEVELS,
   REVIEW_VERDICTS,
+  MAX_COVERAGE_LEFT_OUT,
+  jsonPath,
   reviewAnswerJsonSchema,
   reviewAnswerSchema,
   reviewFindingSchema,
@@ -32,24 +34,40 @@ export {
   type ReviewAnswerContext,
   type ReviewAnswerResult,
   type ReviewFinding,
+  type ReviewedEntry,
   type ReviewJudgment,
+  type StoredReviewCoverage,
   type StoredReviewJudgment,
 } from './review-schema';
+export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
+export {
+  refuseBeforeLoad,
+  refuseGuardedLoad,
+  REFUSED_CHAIN_UNSEEN,
+  refusedAtDestructive,
+  skipDestructiveHop,
+  type GuardedLoadRefusal,
+  type PreLoadRefusal,
+} from './pre-load-probe';
 export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
 export {
+  isLongRequest,
+  isStream,
   KEPT_RESPONSE_HEADERS,
+  PENDING_MARGIN_MS,
   recordRequests,
   REQUEST_LOG_KEYS,
   type RequestLogEntry,
+  type RequestRecorder,
   type RequestTiming,
 } from './request-log';
 export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf';
 export type { SecurityContext, SecurityFindingDetails } from './security';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
-export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
+export { createRunDir, hostSlug, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
@@ -57,10 +75,24 @@ export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
 export type { BaselineEntry } from './baseline';
 export { createAuthStates } from './auth';
 export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-state';
-export { classifyLanding, type LandingProblem } from './landing';
-export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
+export { classifyLanding, isSameSiteMove, type LandingProblem, type PageFindingKind } from './landing';
+export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
-export { redactText, redactDeep, redactAndCut, capText } from './redact';
+export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
+export { redactText, redactDeep, redactAndCut, capText, capDeep, REDACTED } from './redact';
 export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
+export {
+  createSkippedPaths,
+  DESTRUCTIVE_WORDS,
+  guardDestructiveRequests,
+  isDestructivePath,
+  maskPath,
+  SAFETY_STOP_MARK,
+  watchStoppedNavigation,
+  type SkippedPaths,
+  type StoppedNavigationWatch,
+} from './destructive-paths';
+export { countPhrase, countRun, fixCounts, type RunCounts } from './run-counts';
+export { pageLimitSentence } from './page-limit';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

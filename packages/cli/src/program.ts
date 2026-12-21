@@ -6,6 +6,7 @@ import { register as registerComment } from './commands/comment';
 import { register as registerCrawl } from './commands/crawl';
 import { register as registerImpact } from './commands/impact';
 import { register as registerInit } from './commands/init';
+import { register as registerLogs } from './commands/logs';
 import { register as registerPlan } from './commands/plan';
 import { register as registerReport } from './commands/report';
 import { register as registerReview } from './commands/review';
@@ -13,6 +14,7 @@ import { register as registerRoutes } from './commands/routes';
 import { register as registerRun } from './commands/run';
 import { register as registerRuns } from './commands/runs';
 import { register as registerSkills } from './commands/skills';
+import { register as registerSpec } from './commands/spec';
 import type { Io } from './io';
 import { cliVersion } from './version';
 
@@ -35,9 +37,11 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerBaseline(program, io, setCode);
   registerReport(program, io, setCode);
   registerRuns(program, io, setCode);
+  registerLogs(program, io, setCode);
   registerReview(program, io, setCode);
   registerAnalyze(program, io, setCode);
   registerPlan(program, io, setCode);
+  registerSpec(program, io, setCode);
   registerComment(program, io, setCode);
   registerSkills(program, io, setCode);
   return program;

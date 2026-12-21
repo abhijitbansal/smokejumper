@@ -16,8 +16,16 @@ export function connectBrowser(): Promise<Browser> {
 export const ATTACH_TIMEOUT_MS = 50_000;
 export const ATTACH_HOOK_MS = 60_000;
 
+/**
+ * Every URL but one plainly on a loopback host. The browser holds a request that matches a route until this process answers, so
+ * `**\/*` made every timing in a test the timing of this process: on a loaded computer an even poll reached the network in
+ * bunches. A URL with a user name (`http://localhost@other.test/`) matches, and the handler reads its real host.
+ * Not covered, by Playwright's design: the hops of a redirect, and WebSockets.
+ */
+const NOT_PLAINLY_LOOPBACK = /^(?!(?:https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)|data:|blob:))/;
+
 export async function blockNonLoopback(context: BrowserContext): Promise<void> {
-  await context.route('**/*', (route) => {
+  await context.route(NOT_PLAINLY_LOOPBACK, (route) => {
     let host = '';
     try {
       host = new URL(route.request().url()).hostname;

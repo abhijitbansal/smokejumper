@@ -55,11 +55,26 @@ const budgetsArb = fc
   )
   .filter((b) => Object.keys(b).length > 0);
 
+/** A tag by TAG_PATTERN: a letter or digit, then up to 31 of letters, digits and "-". The list has at least one tag: an empty `tags` is left out of a YAML entry, so it does not round-trip there. */
+const tagArb = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,31}$/);
+/** A real calendar date in 2000 to 2099, as `YYYY-MM-DD`, built from a day count so the month lengths are right. */
+const dateArb = fc
+  .integer({ min: Date.UTC(2000, 0, 1) / 86_400_000, max: Date.UTC(2099, 11, 31) / 86_400_000 })
+  .map((days) => new Date(days * 86_400_000).toISOString().slice(0, 10));
+const reviewedArb = fc.record(
+  { at: dateArb, model: fc.string({ minLength: 1, maxLength: 30 }), harness: fc.string({ minLength: 1, maxLength: 30 }) },
+  { requiredKeys: ['at'] },
+);
+
 const frontmatterArb: fc.Arbitrary<SpecFrontmatter> = fc.record(
   {
     route: fc.array(word, { minLength: 0, maxLength: 3 }).map((segs) => `/${segs.join('/')}`),
     url: word.map((w) => `/${w}?x=1`),
     purpose: text,
+    summary: fc.string({ minLength: 1, maxLength: 60 }),
+    criticality: fc.constantFrom('high' as const, 'normal' as const, 'low' as const),
+    tags: fc.uniqueArray(tagArb, { minLength: 1, maxLength: 10 }),
+    reviewed: reviewedArb,
     auth: word,
     viewports: fc.array(fc.integer({ min: 200, max: 4000 }), { minLength: 1, maxLength: 3 }),
     sources: fc.array(text, { maxLength: 3 }),

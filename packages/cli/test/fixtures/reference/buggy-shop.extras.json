@@ -1,0 +1,6065 @@
+{
+  "network": {
+    "pages": [
+      {
+        "route": "/",
+        "viewport": 375,
+        "requestLog": "requests/index@375.json",
+        "requests": 37,
+        "transferBytes": 180183,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=5CB68i4pnAekjehf",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=tXyZJ52UQVBCVsD3",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 3292
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/",
+        "viewport": 768,
+        "requestLog": "requests/index@768.json",
+        "requests": 37,
+        "transferBytes": 180183,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=5CB68i4pnAekjehf",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=tXyZJ52UQVBCVsD3",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/2ksw53b1e5h06.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 776
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/",
+        "viewport": 1440,
+        "requestLog": "requests/index@1440.json",
+        "requests": 37,
+        "transferBytes": 180183,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=5CB68i4pnAekjehf",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=tXyZJ52UQVBCVsD3",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 3292
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/about",
+        "viewport": 375,
+        "requestLog": "requests/about@375.json",
+        "requests": 39,
+        "transferBytes": 184906,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=Sdev7PUlRw12F58X",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 14
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=yMFZbW3py_RmPDJX",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 19
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 59,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 58,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/about",
+            "status": 200,
+            "ms": 54,
+            "transferBytes": 3133
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/about",
+        "viewport": 768,
+        "requestLog": "requests/about@768.json",
+        "requests": 39,
+        "transferBytes": 184906,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=Sdev7PUlRw12F58X",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 25
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=yMFZbW3py_RmPDJX",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 19
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 59,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 53,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 53,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/about",
+        "viewport": 1440,
+        "requestLog": "requests/about@1440.json",
+        "requests": 39,
+        "transferBytes": 184906,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=Sdev7PUlRw12F58X",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 15
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=yMFZbW3py_RmPDJX",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 19
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 58,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 52,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/051p_0qxmvp5x.js",
+            "status": 200,
+            "ms": 51,
+            "transferBytes": 869
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/account",
+        "viewport": 375,
+        "requestLog": "requests/account@375.json",
+        "requests": 33,
+        "transferBytes": 178582,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/account",
+            "status": 200,
+            "ms": 66,
+            "transferBytes": 3155
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 64,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 49,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/account",
+        "viewport": 768,
+        "requestLog": "requests/account@768.json",
+        "requests": 33,
+        "transferBytes": 178582,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 74,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/account",
+            "status": 200,
+            "ms": 71,
+            "transferBytes": 3155
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 50,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/account",
+        "viewport": 1440,
+        "requestLog": "requests/account@1440.json",
+        "requests": 33,
+        "transferBytes": 178582,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 90,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 79,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 73,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/blog",
+        "viewport": 375,
+        "requestLog": "requests/blog@375.json",
+        "requests": 38,
+        "transferBytes": 181388,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=B1ihya9_OotShCgE",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 21
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=oz-_Q2BhlE850NaL",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 10
+          },
+          {
+            "method": "GET",
+            "path": "/blog/missing-post?_rsc=oz-_Q2BhlE850NaL",
+            "status": 404
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 56,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 47,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 31,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/blog",
+        "viewport": 768,
+        "requestLog": "requests/blog@768.json",
+        "requests": 38,
+        "transferBytes": 181388,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=B1ihya9_OotShCgE",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 21
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=oz-_Q2BhlE850NaL",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 12
+          },
+          {
+            "method": "GET",
+            "path": "/blog/missing-post?_rsc=oz-_Q2BhlE850NaL",
+            "status": 404
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 52,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 44,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 23,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/blog",
+        "viewport": 1440,
+        "requestLog": "requests/blog@1440.json",
+        "requests": 38,
+        "transferBytes": 181388,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=B1ihya9_OotShCgE",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=oz-_Q2BhlE850NaL",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 13
+          },
+          {
+            "method": "GET",
+            "path": "/blog/missing-post?_rsc=oz-_Q2BhlE850NaL",
+            "status": 404
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 46,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 43,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 38,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/blog/hello",
+        "viewport": 375,
+        "requestLog": "requests/blog-hello@375.json",
+        "requests": 35,
+        "transferBytes": 178467,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3RM_3wgR1qwjysqK",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 15
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zZj-reOjQR6rW4Gn",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 16
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 59,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 58,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 52,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/blog/hello",
+        "viewport": 768,
+        "requestLog": "requests/blog-hello@768.json",
+        "requests": 35,
+        "transferBytes": 178467,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3RM_3wgR1qwjysqK",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 15
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zZj-reOjQR6rW4Gn",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 16
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 59,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 53,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 53,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/blog/hello",
+        "viewport": 1440,
+        "requestLog": "requests/blog-hello@1440.json",
+        "requests": 35,
+        "transferBytes": 178467,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3RM_3wgR1qwjysqK",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 14
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zZj-reOjQR6rW4Gn",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 8
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 52,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 48,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 44,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/cart",
+        "viewport": 375,
+        "requestLog": "requests/cart@375.json",
+        "requests": 38,
+        "transferBytes": 179723,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=XtGPxDbe_Mfh2O43",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 11
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=z0wyxdPQsgvRMaIZ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 14
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/cart",
+            "status": 200,
+            "ms": 54,
+            "transferBytes": 377
+          },
+          {
+            "method": "GET",
+            "path": "/api/cart",
+            "status": 200,
+            "ms": 50,
+            "transferBytes": 377
+          },
+          {
+            "method": "GET",
+            "path": "/api/cart/poll",
+            "status": 200,
+            "ms": 50,
+            "transferBytes": 367
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/cart",
+        "viewport": 768,
+        "requestLog": "requests/cart@768.json",
+        "requests": 38,
+        "transferBytes": 179723,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=XtGPxDbe_Mfh2O43",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=z0wyxdPQsgvRMaIZ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 6
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/cart",
+            "status": 200,
+            "ms": 57,
+            "transferBytes": 377
+          },
+          {
+            "method": "GET",
+            "path": "/api/cart/poll",
+            "status": 200,
+            "ms": 57,
+            "transferBytes": 367
+          },
+          {
+            "method": "GET",
+            "path": "/api/cart",
+            "status": 200,
+            "ms": 54,
+            "transferBytes": 377
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/cart",
+        "viewport": 1440,
+        "requestLog": "requests/cart@1440.json",
+        "requests": 38,
+        "transferBytes": 179723,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=XtGPxDbe_Mfh2O43",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=z0wyxdPQsgvRMaIZ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/cart",
+            "status": 200,
+            "ms": 53,
+            "transferBytes": 377
+          },
+          {
+            "method": "GET",
+            "path": "/api/cart/poll",
+            "status": 200,
+            "ms": 53,
+            "transferBytes": 367
+          },
+          {
+            "method": "GET",
+            "path": "/api/cart",
+            "status": 200,
+            "ms": 52,
+            "transferBytes": 377
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/checkout",
+        "viewport": 375,
+        "requestLog": "requests/checkout@375.json",
+        "requests": 35,
+        "transferBytes": 178964,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=7t6lXWKhwMZi91v-",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=a9Lu7oUMcKkSuDdI",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/checkout",
+        "viewport": 768,
+        "requestLog": "requests/checkout@768.json",
+        "requests": 35,
+        "transferBytes": 178964,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=7t6lXWKhwMZi91v-",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=a9Lu7oUMcKkSuDdI",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/checkout",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 3537
+          },
+          {
+            "method": "GET",
+            "path": "/blog?_rsc=a9Lu7oUMcKkSuDdI",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 723
+          },
+          {
+            "method": "GET",
+            "path": "/login?_rsc=a9Lu7oUMcKkSuDdI",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 723
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/checkout",
+        "viewport": 1440,
+        "requestLog": "requests/checkout@1440.json",
+        "requests": 35,
+        "transferBytes": 178964,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=7t6lXWKhwMZi91v-",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=a9Lu7oUMcKkSuDdI",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/checkout/confirmation",
+        "viewport": 375,
+        "requestLog": "requests/checkout-confirmation@375.json",
+        "requests": 35,
+        "transferBytes": 178435,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=JsOUcjlqcXv2G-e8",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zfjiIMxIhnbW740j",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 23,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 20,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/checkout/confirmation",
+        "viewport": 768,
+        "requestLog": "requests/checkout-confirmation@768.json",
+        "requests": 35,
+        "transferBytes": 178435,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=JsOUcjlqcXv2G-e8",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zfjiIMxIhnbW740j",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/deals?_rsc=jw1q8Lor2BvYOr1E",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 2196
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/checkout/confirmation",
+        "viewport": 1440,
+        "requestLog": "requests/checkout-confirmation@1440.json",
+        "requests": 35,
+        "transferBytes": 178435,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=JsOUcjlqcXv2G-e8",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zfjiIMxIhnbW740j",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/checkout/confirmation",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 3008
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/compare",
+        "viewport": 375,
+        "requestLog": "requests/compare@375.json",
+        "requests": 35,
+        "transferBytes": 178780,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=1SfzXOvHUThkSklk",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=vr_qeDxs4XL1cRl5",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 2353
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/compare",
+        "viewport": 768,
+        "requestLog": "requests/compare@768.json",
+        "requests": 35,
+        "transferBytes": 178780,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=1SfzXOvHUThkSklk",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=vr_qeDxs4XL1cRl5",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 23,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 21,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 21,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/compare",
+        "viewport": 1440,
+        "requestLog": "requests/compare@1440.json",
+        "requests": 35,
+        "transferBytes": 178780,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=1SfzXOvHUThkSklk",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=vr_qeDxs4XL1cRl5",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/deals",
+        "viewport": 375,
+        "requestLog": "requests/deals@375.json",
+        "requests": 35,
+        "transferBytes": 179724,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=IqwR6ZpL0za1Ee0M",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/deals",
+        "viewport": 768,
+        "requestLog": "requests/deals@768.json",
+        "requests": 35,
+        "transferBytes": 178476,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=IqwR6ZpL0za1Ee0M",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zoHqY-hNx_OF5cVY",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/deals",
+        "viewport": 1440,
+        "requestLog": "requests/deals@1440.json",
+        "requests": 35,
+        "transferBytes": 178476,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=IqwR6ZpL0za1Ee0M",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zoHqY-hNx_OF5cVY",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/deals",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 3049
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/login",
+        "viewport": 375,
+        "requestLog": "requests/login@375.json",
+        "requests": 35,
+        "transferBytes": 178636,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_H_fFy2_Q06N8BA7",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sW2A7HEmFQnSVIMx",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/login",
+        "viewport": 768,
+        "requestLog": "requests/login@768.json",
+        "requests": 35,
+        "transferBytes": 178636,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_H_fFy2_Q06N8BA7",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sW2A7HEmFQnSVIMx",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/login",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 3209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/login",
+        "viewport": 1440,
+        "requestLog": "requests/login@1440.json",
+        "requests": 35,
+        "transferBytes": 178636,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_H_fFy2_Q06N8BA7",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sW2A7HEmFQnSVIMx",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/login",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 3209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/members",
+        "viewport": 375,
+        "requestLog": "requests/members@375.json",
+        "requests": 13,
+        "transferBytes": 145274,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/members",
+        "viewport": 768,
+        "requestLog": "requests/members@768.json",
+        "requests": 13,
+        "transferBytes": 145274,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/members",
+        "viewport": 1440,
+        "requestLog": "requests/members@1440.json",
+        "requests": 36,
+        "transferBytes": 174630,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_H_fFy2_Q06N8BA7",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 15
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/?_rsc=EaZrM5HagweKL-6T",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 2332
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_H_fFy2_Q06N8BA7",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 15
+          },
+          {
+            "method": "GET",
+            "path": "/blog?_rsc=_H_fFy2_Q06N8BA7",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 723
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/orders",
+        "viewport": 375,
+        "requestLog": "requests/orders@375.json",
+        "requests": 36,
+        "transferBytes": 179481,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=U5Jq6qAThNnFslX9",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/api/orders",
+            "status": 401,
+            "ms": 54,
+            "transferBytes": 361
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/orders",
+            "status": 401,
+            "ms": 54,
+            "transferBytes": 361
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/orders",
+        "viewport": 768,
+        "requestLog": "requests/orders@768.json",
+        "requests": 36,
+        "transferBytes": 178787,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KsDTiBny6MvXk6iC",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=U5Jq6qAThNnFslX9",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/api/orders",
+            "status": 401,
+            "ms": 55,
+            "transferBytes": 361
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/orders",
+            "status": 401,
+            "ms": 55,
+            "transferBytes": 361
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/orders",
+        "viewport": 1440,
+        "requestLog": "requests/orders@1440.json",
+        "requests": 36,
+        "transferBytes": 180033,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KsDTiBny6MvXk6iC",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/api/orders",
+            "status": 401,
+            "ms": 56,
+            "transferBytes": 361
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/orders",
+            "status": 401,
+            "ms": 56,
+            "transferBytes": 361
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf",
+        "viewport": 375,
+        "requestLog": "requests/perf@375.json",
+        "requests": 35,
+        "transferBytes": 178924,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=P48Z-zf2CQXh_WGI",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=a_gbKGdqMju44Uk0",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf",
+        "viewport": 768,
+        "requestLog": "requests/perf@768.json",
+        "requests": 35,
+        "transferBytes": 178924,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=P48Z-zf2CQXh_WGI",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=a_gbKGdqMju44Uk0",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 6,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf",
+        "viewport": 1440,
+        "requestLog": "requests/perf@1440.json",
+        "requests": 35,
+        "transferBytes": 178924,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=P48Z-zf2CQXh_WGI",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=a_gbKGdqMju44Uk0",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/perf",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 3497
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/heavy-page",
+        "viewport": 375,
+        "requestLog": "requests/perf-heavy-page@375.json",
+        "requests": 40,
+        "transferBytes": 3867497,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=dOovAXTQ63JjQOFw",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 49,
+            "transferBytes": 723
+          },
+          {
+            "method": "GET",
+            "path": "/compare?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 49,
+            "transferBytes": 725
+          },
+          {
+            "method": "GET",
+            "path": "/products?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 44,
+            "transferBytes": 726
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/heavy-page",
+        "viewport": 768,
+        "requestLog": "requests/perf-heavy-page@768.json",
+        "requests": 40,
+        "transferBytes": 3867497,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=dOovAXTQ63JjQOFw",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/blob/3",
+            "status": 200,
+            "ms": 42,
+            "transferBytes": 921872
+          },
+          {
+            "method": "GET",
+            "path": "/api/perf/blob/4",
+            "status": 200,
+            "ms": 42,
+            "transferBytes": 921872
+          },
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 40,
+            "transferBytes": 723
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/heavy-page",
+        "viewport": 1440,
+        "requestLog": "requests/perf-heavy-page@1440.json",
+        "requests": 40,
+        "transferBytes": 3867497,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=dOovAXTQ63JjQOFw",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 43,
+            "transferBytes": 723
+          },
+          {
+            "method": "GET",
+            "path": "/compare?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 43,
+            "transferBytes": 725
+          },
+          {
+            "method": "GET",
+            "path": "/products?_rsc=BokK-8AomkJfEGqG",
+            "status": 200,
+            "ms": 43,
+            "transferBytes": 726
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/large-js",
+        "viewport": 375,
+        "requestLog": "requests/perf-large-js@375.json",
+        "requests": 36,
+        "transferBytes": 644565,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=IJSj4z4Om1-g1XuE",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=jAxmbkQ6tenrdQqd",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf/large-js",
+            "status": 200,
+            "ms": 40,
+            "transferBytes": 2989
+          },
+          {
+            "method": "GET",
+            "path": "/perf-assets/big.js",
+            "status": 200,
+            "ms": 37,
+            "transferBytes": 466149
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 28,
+            "transferBytes": 72209
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/large-js",
+        "viewport": 768,
+        "requestLog": "requests/perf-large-js@768.json",
+        "requests": 36,
+        "transferBytes": 644565,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=IJSj4z4Om1-g1XuE",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=jAxmbkQ6tenrdQqd",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf-assets/big.js",
+            "status": 200,
+            "ms": 35,
+            "transferBytes": 466149
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/large-js",
+        "viewport": 1440,
+        "requestLog": "requests/perf-large-js@1440.json",
+        "requests": 36,
+        "transferBytes": 644565,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=IJSj4z4Om1-g1XuE",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=jAxmbkQ6tenrdQqd",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf-assets/big.js",
+            "status": 200,
+            "ms": 35,
+            "transferBytes": 466149
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/lazy-offscreen",
+        "viewport": 375,
+        "requestLog": "requests/perf-lazy-offscreen@375.json",
+        "requests": 36,
+        "transferBytes": 539073,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=JMmo3RmjfpkW8oYL",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sRXLoicmcY1DMTg4",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/lazy-offscreen",
+        "viewport": 768,
+        "requestLog": "requests/perf-lazy-offscreen@768.json",
+        "requests": 36,
+        "transferBytes": 539073,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=JMmo3RmjfpkW8oYL",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sRXLoicmcY1DMTg4",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/lazy-offscreen",
+        "viewport": 1440,
+        "requestLog": "requests/perf-lazy-offscreen@1440.json",
+        "requests": 36,
+        "transferBytes": 540320,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sRXLoicmcY1DMTg4",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/no-cache-static",
+        "viewport": 375,
+        "requestLog": "requests/perf-no-cache-static@375.json",
+        "requests": 36,
+        "transferBytes": 182678,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=B7lnHotE4GMz8DJr",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=WQ_FBJh4VMv3tdfc",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/perf/no-cache-static",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 3116
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/no-cache-static",
+        "viewport": 768,
+        "requestLog": "requests/perf-no-cache-static@768.json",
+        "requests": 36,
+        "transferBytes": 182678,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=B7lnHotE4GMz8DJr",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=WQ_FBJh4VMv3tdfc",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 8098
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/no-cache-static",
+        "viewport": 1440,
+        "requestLog": "requests/perf-no-cache-static@1440.json",
+        "requests": 36,
+        "transferBytes": 182678,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=B7lnHotE4GMz8DJr",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=WQ_FBJh4VMv3tdfc",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/ok",
+        "viewport": 375,
+        "requestLog": "requests/perf-ok@375.json",
+        "requests": 41,
+        "transferBytes": 557491,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KvYhZZsQo9BiMS5E",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 11
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=h0p2ENv3QRlFOY5p",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 0
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 34,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 29,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 28,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/ok",
+        "viewport": 768,
+        "requestLog": "requests/perf-ok@768.json",
+        "requests": 41,
+        "transferBytes": 557491,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KvYhZZsQo9BiMS5E",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 10
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=h0p2ENv3QRlFOY5p",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 32,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 31,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 27,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/ok",
+        "viewport": 1440,
+        "requestLog": "requests/perf-ok@1440.json",
+        "requests": 41,
+        "transferBytes": 557491,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KvYhZZsQo9BiMS5E",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=h0p2ENv3QRlFOY5p",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 38,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 35,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 35,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/oversized-image",
+        "viewport": 375,
+        "requestLog": "requests/perf-oversized-image@375.json",
+        "requests": 36,
+        "transferBytes": 539025,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=1UYUxH4Z4XKydk65",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 10
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=9fWQ88DTQTSA6nj8",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 38,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 37,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 25,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/oversized-image",
+        "viewport": 768,
+        "requestLog": "requests/perf-oversized-image@768.json",
+        "requests": 36,
+        "transferBytes": 539025,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=1UYUxH4Z4XKydk65",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 11
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=9fWQ88DTQTSA6nj8",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 38,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 34,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 22,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/oversized-image",
+        "viewport": 1440,
+        "requestLog": "requests/perf-oversized-image@1440.json",
+        "requests": 36,
+        "transferBytes": 539025,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=1UYUxH4Z4XKydk65",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=9fWQ88DTQTSA6nj8",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 10
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf/oversized-image",
+            "status": 200,
+            "ms": 27,
+            "transferBytes": 3104
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/render-blocking",
+        "viewport": 375,
+        "requestLog": "requests/perf-render-blocking@375.json",
+        "requests": 36,
+        "transferBytes": 216907,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=RlEMgSuhOgzyGsPZ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=eS5h5CVdq0TTgGc0",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf/render-blocking",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 2999
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 6,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 6,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/render-blocking",
+        "viewport": 768,
+        "requestLog": "requests/perf-render-blocking@768.json",
+        "requests": 36,
+        "transferBytes": 216907,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=RlEMgSuhOgzyGsPZ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=eS5h5CVdq0TTgGc0",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/render-blocking",
+        "viewport": 1440,
+        "requestLog": "requests/perf-render-blocking@1440.json",
+        "requests": 36,
+        "transferBytes": 218153,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=RlEMgSuhOgzyGsPZ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 27,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 27,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 24,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-api",
+        "viewport": 375,
+        "requestLog": "requests/perf-slow-api@375.json",
+        "requests": 37,
+        "transferBytes": 179659,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=WpGV9kD_6BeDombk",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=mFyNu7RtLmwu_JWY",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow?ms=2500",
+            "status": 200,
+            "ms": 2486,
+            "transferBytes": 344
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 39,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 36,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-api",
+        "viewport": 768,
+        "requestLog": "requests/perf-slow-api@768.json",
+        "requests": 37,
+        "transferBytes": 179659,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=WpGV9kD_6BeDombk",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=mFyNu7RtLmwu_JWY",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 6
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow?ms=2500",
+            "status": 200,
+            "ms": 2507,
+            "transferBytes": 344
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-api",
+        "viewport": 1440,
+        "requestLog": "requests/perf-slow-api@1440.json",
+        "requests": 37,
+        "transferBytes": 179659,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=WpGV9kD_6BeDombk",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 8
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=mFyNu7RtLmwu_JWY",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow?ms=2500",
+            "status": 200,
+            "ms": 2505,
+            "transferBytes": 344
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 72209
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-load",
+        "viewport": 375,
+        "requestLog": "requests/perf-slow-load@375.json",
+        "requests": 36,
+        "transferBytes": 178907,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3rgca2a1kHP4DyFy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_ipWk465t4w0P6jV",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=12000",
+            "status": 200,
+            "ms": 12006,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-load",
+        "viewport": 768,
+        "requestLog": "requests/perf-slow-load@768.json",
+        "requests": 36,
+        "transferBytes": 178907,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3rgca2a1kHP4DyFy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_ipWk465t4w0P6jV",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=12000",
+            "status": 200,
+            "ms": 12010,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/perf/slow-load",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 3105
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-load",
+        "viewport": 1440,
+        "requestLog": "requests/perf-slow-load@1440.json",
+        "requests": 36,
+        "transferBytes": 178907,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3rgca2a1kHP4DyFy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 17
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=_ipWk465t4w0P6jV",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=12000",
+            "status": 200,
+            "ms": 12003,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/051p_0qxmvp5x.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 869
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=3rgca2a1kHP4DyFy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 17
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-load-warn",
+        "viewport": 375,
+        "requestLog": "requests/perf-slow-load-warn@375.json",
+        "requests": 36,
+        "transferBytes": 178918,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=hnHrsNJLioXSajgH",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=wqyN0k4NmvavjgJ2",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=7000",
+            "status": 200,
+            "ms": 7013,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 27,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 24,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-load-warn",
+        "viewport": 768,
+        "requestLog": "requests/perf-slow-load-warn@768.json",
+        "requests": 36,
+        "transferBytes": 178918,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=hnHrsNJLioXSajgH",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 10
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=wqyN0k4NmvavjgJ2",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 10
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=7000",
+            "status": 200,
+            "ms": 7010,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 26,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 21,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-load-warn",
+        "viewport": 1440,
+        "requestLog": "requests/perf-slow-load-warn@1440.json",
+        "requests": 36,
+        "transferBytes": 178918,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=hnHrsNJLioXSajgH",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 0
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=wqyN0k4NmvavjgJ2",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=7000",
+            "status": 200,
+            "ms": 6995,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/perf/slow-load-warn",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 3116
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 72209
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-ok",
+        "viewport": 375,
+        "requestLog": "requests/perf-slow-ok@375.json",
+        "requests": 36,
+        "transferBytes": 178919,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=P05LqJ5fu8VXI7gh",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sdOn4obM2skZ2Ur_",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=3000",
+            "status": 200,
+            "ms": 3016,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-ok",
+        "viewport": 768,
+        "requestLog": "requests/perf-slow-ok@768.json",
+        "requests": 36,
+        "transferBytes": 178919,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=P05LqJ5fu8VXI7gh",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sdOn4obM2skZ2Ur_",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=3000",
+            "status": 200,
+            "ms": 3010,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-ok",
+        "viewport": 1440,
+        "requestLog": "requests/perf-slow-ok@1440.json",
+        "requests": 36,
+        "transferBytes": 179613,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=sdOn4obM2skZ2Ur_",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow-asset?ms=3000",
+            "status": 200,
+            "ms": 3004,
+            "transferBytes": 375
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-request",
+        "viewport": 375,
+        "requestLog": "requests/perf-slow-request@375.json",
+        "requests": 37,
+        "transferBytes": 179661,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=E-pq2mcfsZexFtIp",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=armjdwmkWNpwP4EH",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow?ms=7000",
+            "status": 200,
+            "ms": 7003,
+            "transferBytes": 344
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-request",
+        "viewport": 768,
+        "requestLog": "requests/perf-slow-request@768.json",
+        "requests": 37,
+        "transferBytes": 179661,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=E-pq2mcfsZexFtIp",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=armjdwmkWNpwP4EH",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow?ms=7000",
+            "status": 200,
+            "ms": 7002,
+            "transferBytes": 344
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/slow-request",
+        "viewport": 1440,
+        "requestLog": "requests/perf-slow-request@1440.json",
+        "requests": 37,
+        "transferBytes": 179661,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=E-pq2mcfsZexFtIp",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=armjdwmkWNpwP4EH",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/api/perf/slow?ms=7000",
+            "status": 200,
+            "ms": 7004,
+            "transferBytes": 344
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/uncompressed-text",
+        "viewport": 375,
+        "requestLog": "requests/perf-uncompressed-text@375.json",
+        "requests": 37,
+        "transferBytes": 200086,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=2jaWrxTS0CyTgoWy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=hb504yUopC2RHPaz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/uncompressed-text",
+        "viewport": 768,
+        "requestLog": "requests/perf-uncompressed-text@768.json",
+        "requests": 37,
+        "transferBytes": 200086,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=2jaWrxTS0CyTgoWy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=hb504yUopC2RHPaz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/uncompressed-text",
+        "viewport": 1440,
+        "requestLog": "requests/perf-uncompressed-text@1440.json",
+        "requests": 37,
+        "transferBytes": 200086,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=2jaWrxTS0CyTgoWy",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=hb504yUopC2RHPaz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/unused-js",
+        "viewport": 375,
+        "requestLog": "requests/perf-unused-js@375.json",
+        "requests": 36,
+        "transferBytes": 269534,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=CCvoJ5UHKc8xBbPj",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=FFrwO7Lbs2nZBa4H",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf-assets/unused.js",
+            "status": 200,
+            "ms": 30,
+            "transferBytes": 91118
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/perf/unused-js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 2989
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/unused-js",
+        "viewport": 768,
+        "requestLog": "requests/perf-unused-js@768.json",
+        "requests": 36,
+        "transferBytes": 269534,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=CCvoJ5UHKc8xBbPj",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=FFrwO7Lbs2nZBa4H",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf-assets/unused.js",
+            "status": 200,
+            "ms": 27,
+            "transferBytes": 91118
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/perf/unused-js",
+        "viewport": 1440,
+        "requestLog": "requests/perf-unused-js@1440.json",
+        "requests": 36,
+        "transferBytes": 269534,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=CCvoJ5UHKc8xBbPj",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=FFrwO7Lbs2nZBa4H",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/perf-assets/unused.js",
+            "status": 200,
+            "ms": 31,
+            "transferBytes": 91118
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/products",
+        "viewport": 375,
+        "requestLog": "requests/products@375.json",
+        "requests": 44,
+        "transferBytes": 193823,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=RfWpbQVJ6hAD6NNn",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=l9EjB63pqfrb5tUJ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/products",
+        "viewport": 768,
+        "requestLog": "requests/products@768.json",
+        "requests": 44,
+        "transferBytes": 193823,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=RfWpbQVJ6hAD6NNn",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=l9EjB63pqfrb5tUJ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/products",
+        "viewport": 1440,
+        "requestLog": "requests/products@1440.json",
+        "requests": 44,
+        "transferBytes": 193823,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=RfWpbQVJ6hAD6NNn",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=l9EjB63pqfrb5tUJ",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/products/[id]",
+        "viewport": 375,
+        "requestLog": "requests/products-id@375.json",
+        "requests": 36,
+        "transferBytes": 179197,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=YDOB0haqksL0tQna",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=n5b7L664bFRqf-GP",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 12
+          },
+          {
+            "method": "GET",
+            "path": "/images/missing-product.png",
+            "status": 404,
+            "ms": 2,
+            "transferBytes": 425
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/products/[id]",
+        "viewport": 768,
+        "requestLog": "requests/products-id@768.json",
+        "requests": 36,
+        "transferBytes": 179197,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=YDOB0haqksL0tQna",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=n5b7L664bFRqf-GP",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          },
+          {
+            "method": "GET",
+            "path": "/images/missing-product.png",
+            "status": 404,
+            "ms": 4,
+            "transferBytes": 425
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 20,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/products/[id]",
+        "viewport": 1440,
+        "requestLog": "requests/products-id@1440.json",
+        "requests": 36,
+        "transferBytes": 179197,
+        "failedCount": 3,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=YDOB0haqksL0tQna",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=n5b7L664bFRqf-GP",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/images/missing-product.png",
+            "status": 404,
+            "ms": 2,
+            "transferBytes": 425
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security",
+        "viewport": 375,
+        "requestLog": "requests/security@375.json",
+        "requests": 35,
+        "transferBytes": 178695,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=fnwVng-GVjgcrNKj",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=tIQs5KTOr_ss9PUu",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/0br4nmfzeql0n.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 670
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security",
+        "viewport": 768,
+        "requestLog": "requests/security@768.json",
+        "requests": 35,
+        "transferBytes": 178695,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=fnwVng-GVjgcrNKj",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=tIQs5KTOr_ss9PUu",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 21,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security",
+        "viewport": 1440,
+        "requestLog": "requests/security@1440.json",
+        "requests": 35,
+        "transferBytes": 179389,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=fnwVng-GVjgcrNKj",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/cookie-flags",
+        "viewport": 375,
+        "requestLog": "requests/security-cookie-flags@375.json",
+        "requests": 35,
+        "transferBytes": 178505,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=EK8cei4DzTk74Ap9",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 6
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=cqp5DvBtDzK4FSFM",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=cqp5DvBtDzK4FSFM",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 723
+          },
+          {
+            "method": "GET",
+            "path": "/compare?_rsc=cqp5DvBtDzK4FSFM",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 725
+          },
+          {
+            "method": "GET",
+            "path": "/?_rsc=cqp5DvBtDzK4FSFM",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 705
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/cookie-flags",
+        "viewport": 768,
+        "requestLog": "requests/security-cookie-flags@768.json",
+        "requests": 35,
+        "transferBytes": 178505,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=EK8cei4DzTk74Ap9",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=cqp5DvBtDzK4FSFM",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/security/cookie-flags",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 3078
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/cookie-flags",
+        "viewport": 1440,
+        "requestLog": "requests/security-cookie-flags@1440.json",
+        "requests": 35,
+        "transferBytes": 178505,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=EK8cei4DzTk74Ap9",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=cqp5DvBtDzK4FSFM",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/?_rsc=Lomo-dMM_QViF44V",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 2332
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/missing-headers",
+        "viewport": 375,
+        "requestLog": "requests/security-missing-headers@375.json",
+        "requests": 35,
+        "transferBytes": 178323,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=bQkFjUkALj07_fek",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=ux9c_ptw8eLCDuLF",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=-Rb_TMxUvAfRlDpe",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 2267
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/2ksw53b1e5h06.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 776
+          },
+          {
+            "method": "GET",
+            "path": "/checkout?_rsc=59Yx2-6W0_e7llS5",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 2462
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/missing-headers",
+        "viewport": 768,
+        "requestLog": "requests/security-missing-headers@768.json",
+        "requests": 35,
+        "transferBytes": 178323,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=bQkFjUkALj07_fek",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=ux9c_ptw8eLCDuLF",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 6
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 20,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 15,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/missing-headers",
+        "viewport": 1440,
+        "requestLog": "requests/security-missing-headers@1440.json",
+        "requests": 35,
+        "transferBytes": 178323,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=bQkFjUkALj07_fek",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=ux9c_ptw8eLCDuLF",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/security/missing-headers",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 2896
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/about?_rsc=ux9c_ptw8eLCDuLF",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 724
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/ok",
+        "viewport": 375,
+        "requestLog": "requests/security-ok@375.json",
+        "requests": 36,
+        "transferBytes": 179443,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=pbx8HMMk4uQOMMHU",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=viidiD69DBGmK_nG",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 8
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 14,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/ok",
+        "viewport": 768,
+        "requestLog": "requests/security-ok@768.json",
+        "requests": 36,
+        "transferBytes": 179443,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=pbx8HMMk4uQOMMHU",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=viidiD69DBGmK_nG",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 22,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 20,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/ok",
+        "viewport": 1440,
+        "requestLog": "requests/security-ok@1440.json",
+        "requests": 36,
+        "transferBytes": 180137,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=pbx8HMMk4uQOMMHU",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/security/ok",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 3369
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 5,
+            "transferBytes": 46798
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/open-cors",
+        "viewport": 375,
+        "requestLog": "requests/security-open-cors@375.json",
+        "requests": 35,
+        "transferBytes": 178550,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KJM8G_bMYhtYNM4B",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 1
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=MJNgx138PUZlWnez",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 12,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 10,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/deals?_rsc=MJNgx138PUZlWnez",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 723
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/open-cors",
+        "viewport": 768,
+        "requestLog": "requests/security-open-cors@768.json",
+        "requests": 35,
+        "transferBytes": 179795,
+        "failedCount": 1,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=MJNgx138PUZlWnez",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 8
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/compare?_rsc=ppRSQUVcnd_kfHog",
+            "status": 200,
+            "ms": 20,
+            "transferBytes": 2409
+          },
+          {
+            "method": "GET",
+            "path": "/deals?_rsc=6mpvcivo6TVeo76i",
+            "status": 200,
+            "ms": 20,
+            "transferBytes": 2196
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/2ksw53b1e5h06.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 776
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/open-cors",
+        "viewport": 1440,
+        "requestLog": "requests/security-open-cors@1440.json",
+        "requests": 35,
+        "transferBytes": 178550,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=KJM8G_bMYhtYNM4B",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=MJNgx138PUZlWnez",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 32,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 28,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3-ov5sdvme-qu.js",
+            "status": 200,
+            "ms": 11,
+            "transferBytes": 2353
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/secret-in-page",
+        "viewport": 375,
+        "requestLog": "requests/security-secret-in-page@375.json",
+        "requests": 35,
+        "transferBytes": 178462,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=2F-RboqOZWZ4z5fz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zqmTvIsyyo21kLrz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 24,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 23,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/secret-in-page",
+        "viewport": 768,
+        "requestLog": "requests/security-secret-in-page@768.json",
+        "requests": 35,
+        "transferBytes": 178462,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=2F-RboqOZWZ4z5fz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zqmTvIsyyo21kLrz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 8
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/security/secret-in-page",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 3035
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=zqmTvIsyyo21kLrz",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 723
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/secret-in-page",
+        "viewport": 1440,
+        "requestLog": "requests/security-secret-in-page@1440.json",
+        "requests": 35,
+        "transferBytes": 178462,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=2F-RboqOZWZ4z5fz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 6
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=zqmTvIsyyo21kLrz",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 7
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/secret-in-url",
+        "viewport": 375,
+        "requestLog": "requests/security-secret-in-url@375.json",
+        "requests": 36,
+        "transferBytes": 179300,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=8AWNQVSFMajS_Wvl",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=pxoTnaX2oKumqsjR",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/turbopack-2u1d16houkiyo.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 4305
+          }
+        ],
+        "thirdParty": {
+          "requests": 1,
+          "transferBytes": 515,
+          "share": 0.0029
+        }
+      },
+      {
+        "route": "/security/secret-in-url",
+        "viewport": 768,
+        "requestLog": "requests/security-secret-in-url@768.json",
+        "requests": 36,
+        "transferBytes": 179300,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=8AWNQVSFMajS_Wvl",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 5
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=pxoTnaX2oKumqsjR",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 19,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3bsm-r4zsk-jb.js",
+            "status": 200,
+            "ms": 17,
+            "transferBytes": 6704
+          }
+        ],
+        "thirdParty": {
+          "requests": 1,
+          "transferBytes": 515,
+          "share": 0.0029
+        }
+      },
+      {
+        "route": "/security/secret-in-url",
+        "viewport": 1440,
+        "requestLog": "requests/security-secret-in-url@1440.json",
+        "requests": 36,
+        "transferBytes": 179300,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=8AWNQVSFMajS_Wvl",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=pxoTnaX2oKumqsjR",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 13,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 8,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 1,
+          "transferBytes": 515,
+          "share": 0.0029
+        }
+      },
+      {
+        "route": "/security/server-disclosure",
+        "viewport": 375,
+        "requestLog": "requests/security-server-disclosure@375.json",
+        "requests": 35,
+        "transferBytes": 178479,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=k5p62AdDkrUPWzsf",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=qRCGKnjTtAAvQuyp",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/3_7zghu51mkak.js",
+            "status": 200,
+            "ms": 16,
+            "transferBytes": 8098
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/server-disclosure",
+        "viewport": 768,
+        "requestLog": "requests/security-server-disclosure@768.json",
+        "requests": 35,
+        "transferBytes": 178479,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=k5p62AdDkrUPWzsf",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 3
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=qRCGKnjTtAAvQuyp",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 4
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/17h5pc7ife6ls.js",
+            "status": 200,
+            "ms": 9,
+            "transferBytes": 72209
+          },
+          {
+            "method": "GET",
+            "path": "/_next/static/chunks/1mklauwdncj0z.js",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 46798
+          },
+          {
+            "method": "GET",
+            "path": "/about?_rsc=wRNJPqiyWHdbq4SO",
+            "status": 200,
+            "ms": 7,
+            "transferBytes": 2234
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/security/server-disclosure",
+        "viewport": 1440,
+        "requestLog": "requests/security-server-disclosure@1440.json",
+        "requests": 35,
+        "transferBytes": 178479,
+        "failedCount": 2,
+        "failed": [
+          {
+            "method": "GET",
+            "path": "/account?_rsc=k5p62AdDkrUPWzsf",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 0
+          },
+          {
+            "method": "GET",
+            "path": "/account?_rsc=qRCGKnjTtAAvQuyp",
+            "status": 200,
+            "failure": "net::ERR_ABORTED",
+            "ms": 2
+          }
+        ],
+        "slowest": [
+          {
+            "method": "GET",
+            "path": "/cart?_rsc=qRCGKnjTtAAvQuyp",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 723
+          },
+          {
+            "method": "GET",
+            "path": "/compare?_rsc=qRCGKnjTtAAvQuyp",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 725
+          },
+          {
+            "method": "GET",
+            "path": "/products?_rsc=qRCGKnjTtAAvQuyp",
+            "status": 200,
+            "ms": 18,
+            "transferBytes": 726
+          }
+        ],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": 0,
+          "share": 0
+        }
+      },
+      {
+        "route": "/slow",
+        "viewport": 375,
+        "requestLog": "requests/slow@375.json",
+        "requests": 1,
+        "transferBytes": null,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": null,
+          "share": null
+        }
+      },
+      {
+        "route": "/slow",
+        "viewport": 768,
+        "requestLog": "requests/slow@768.json",
+        "requests": 1,
+        "transferBytes": null,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": null,
+          "share": null
+        }
+      },
+      {
+        "route": "/slow",
+        "viewport": 1440,
+        "requestLog": "requests/slow@1440.json",
+        "requests": 1,
+        "transferBytes": null,
+        "failedCount": 0,
+        "failed": [],
+        "slowest": [],
+        "thirdParty": {
+          "requests": 0,
+          "transferBytes": null,
+          "share": null
+        }
+      }
+    ],
+    "notAnalyzed": []
+  },
+  "specs": [
+    {
+      "route": "/about",
+      "purpose": "Tell visitors what the shop is.",
+      "summary": "A short page about the shop and who runs it. It links to the performance and security test pages.",
+      "criticality": "low",
+      "tags": [
+        "content"
+      ],
+      "reviewed": {
+        "at": "2026-12-10",
+        "model": "reference-model"
+      }
+    },
+    {
+      "route": "/account",
+      "purpose": "Show the signed-in shopper their account."
+    },
+    {
+      "route": "/blog",
+      "purpose": "List blog posts."
+    },
+    {
+      "route": "/blog/hello",
+      "purpose": "Show the first blog post."
+    },
+    {
+      "route": "/cart",
+      "purpose": "Show what is in the cart and its subtotal.",
+      "tags": [
+        "checkout"
+      ]
+    },
+    {
+      "route": "/checkout",
+      "purpose": "Let a shopper review the order, enter shipping details and place the order.",
+      "summary": "The shopper checks the cart lines and the total, fills in a shipping address and picks a shipping method. Placing the order shows a confirmation with the order number.",
+      "criticality": "high",
+      "tags": [
+        "checkout",
+        "payments"
+      ],
+      "reviewed": {
+        "at": "2026-06-01",
+        "model": "reference-model"
+      }
+    },
+    {
+      "route": "/checkout/confirmation",
+      "purpose": "Confirm that an order was placed."
+    },
+    {
+      "route": "/compare",
+      "purpose": "Compare product prices side by side."
+    },
+    {
+      "route": "/deals",
+      "purpose": "Offer a coupon on camp gear."
+    },
+    {
+      "route": "/",
+      "purpose": "Welcome visitors and show featured gear."
+    },
+    {
+      "route": "/login",
+      "purpose": "Let a shopper sign in."
+    },
+    {
+      "route": "/members",
+      "purpose": "Planted case, a members page that sends an expired login back to /login."
+    },
+    {
+      "route": "/orders",
+      "purpose": "Show the signed-in shopper their past orders."
+    },
+    {
+      "route": "/perf",
+      "purpose": "List the performance lab pages."
+    },
+    {
+      "route": "/perf/heavy-page",
+      "purpose": "Planted case, a page that downloads 3.5 MB and goes over its transfer budget.",
+      "budgets": {
+        "transferKb": 1000
+      }
+    },
+    {
+      "route": "/perf/large-js",
+      "purpose": "Planted case, a script that transfers more than 300 KB."
+    },
+    {
+      "route": "/perf/lazy-offscreen",
+      "purpose": "Planted case, an image far below the fold that loads at once."
+    },
+    {
+      "route": "/perf/no-cache-static",
+      "purpose": "Planted case, a static image served with no-store."
+    },
+    {
+      "route": "/perf/ok",
+      "purpose": "Control page of near misses; no perf rule may fire on it.",
+      "budgets": {
+        "transferKb": 5000,
+        "requests": 500
+      }
+    },
+    {
+      "route": "/perf/oversized-image",
+      "purpose": "Planted case, a large image shown far smaller than its file."
+    },
+    {
+      "route": "/perf/render-blocking",
+      "purpose": "Planted case, a large stylesheet in the head that blocks rendering."
+    },
+    {
+      "route": "/perf/slow-api",
+      "purpose": "Planted case, an API call that takes 2.5 seconds."
+    },
+    {
+      "route": "/perf/slow-load",
+      "purpose": "Planted case, a page whose load waits 12 seconds for an image."
+    },
+    {
+      "route": "/perf/slow-load-warn",
+      "purpose": "Planted case, a page whose load waits 7 seconds for an image."
+    },
+    {
+      "route": "/perf/slow-ok",
+      "purpose": "Near miss, a page whose load waits 3 seconds for an image, under the warn limit."
+    },
+    {
+      "route": "/perf/slow-request",
+      "purpose": "Planted case, a request after load that takes 7 seconds."
+    },
+    {
+      "route": "/perf/uncompressed-text",
+      "purpose": "Planted case, a JSON answer sent with no compression."
+    },
+    {
+      "route": "/perf/unused-js",
+      "purpose": "Planted case, a large script of which almost nothing runs."
+    },
+    {
+      "route": "/products",
+      "purpose": "List every product with its price."
+    },
+    {
+      "route": "/products/[id]",
+      "purpose": "Show one product with its specification."
+    },
+    {
+      "route": "/security/cookie-flags",
+      "purpose": "Show a session cookie set with no flags."
+    },
+    {
+      "route": "/security",
+      "purpose": "List the security lab pages."
+    },
+    {
+      "route": "/security/missing-headers",
+      "purpose": "Show a page served with no security headers."
+    },
+    {
+      "route": "/security/ok",
+      "purpose": "Control page of near misses; no security rule may fire on it."
+    },
+    {
+      "route": "/security/open-cors",
+      "purpose": "Show a response open to every origin with credentials."
+    },
+    {
+      "route": "/security/secret-in-page",
+      "purpose": "Show a key printed in the page."
+    },
+    {
+      "route": "/security/secret-in-url",
+      "purpose": "Show a credential sent to another origin in a URL."
+    },
+    {
+      "route": "/security/server-disclosure",
+      "purpose": "Show a response that names the framework."
+    },
+    {
+      "route": "/slow",
+      "purpose": "Planted case, a page whose response never finishes loading."
+    }
+  ],
+  "perf": {
+    "heavyPageKb": 3072,
+    "gateBudgets": false,
+    "slowApiMs": 1000,
+    "slowWarnMs": 5000,
+    "slowFailMs": 10000
+  }
+}

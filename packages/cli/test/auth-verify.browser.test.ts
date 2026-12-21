@@ -4,6 +4,7 @@ import type { Browser } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
+import { preflightSignIn } from '../src/auth/preflight';
 import { shouldVerify, verifyBeforeSave, verifySignIn } from '../src/auth/verify';
 
 const STATE_OK = {
@@ -55,14 +56,17 @@ const verify = (server: TestServer, path: string, state: typeof STATE_OK | typeo
   verifySignIn({ browser, baseURL: `${server.url}${path}`, state, loginPaths });
 
 describe('verifySignIn', () => {
-  it('a state that gets in is ok, and the page was asked for once with the cookie', async () => {
+  it('a state that gets in is ok, and the page was asked by hand once, then loaded once, both with the cookie', async () => {
     const server = await startApp();
 
     const outcome = await verify(server, '/app', STATE_OK);
 
     expect(outcome.kind).toBe('ok');
     const asked = server.requests.filter((r) => r.url === '/app');
-    expect(asked.map((r) => r.headers.cookie)).toEqual(['sid=ok']);
+    expect(asked.map((r) => [r.method, r.headers.cookie])).toEqual([
+      ['HEAD', 'sid=ok'],
+      ['GET', 'sid=ok'],
+    ]);
   });
 
   it('a state that is sent to the login page is refused', async () => {
@@ -90,10 +94,96 @@ describe('verifySignIn', () => {
     expect(await verify(server, '/after-load', STATE_OK)).toEqual({ kind: 'refused', why: 'login' });
   });
 
-  it('a redirect to another origin is refused as offsite', async () => {
+  it('a redirect to another origin is refused as offsite, and the outcome names the origin it landed on', async () => {
     const server = await startApp();
 
-    expect(await verify(server, '/away', STATE_OK)).toEqual({ kind: 'refused', why: 'offsite' });
+    expect(await verify(server, '/away', STATE_OK)).toEqual({
+      kind: 'refused',
+      why: 'offsite',
+      landed: `http://localhost:${server.port}`,
+      via: 'probe', // the probe of the chain saw it: the browser never went there
+    });
+  });
+
+  it('verifySignIn reports the origin it landed on when the app redirects to another host, and no path or query of it', async () => {
+    const idp = await startServer({ routes: { '/authorize': respond.html('<h1>idp</h1>') } });
+    servers.push(idp);
+    const app = await startServer({
+      routes: { '/app': respond.redirect(`${idp.url}/authorize?client_id=abc&state=xyz`) },
+    });
+    servers.push(app);
+
+    const outcome = await verify(app, '/app', STATE_OK);
+
+    // the chain is asked by hand and stops at the first hop that leaves the origin (F4): the idp is never requested
+    expect(app.requests.map((r) => [r.method, r.url])).toEqual([['HEAD', '/app']]); // control: the app was asked
+    expect(idp.requests).toEqual([]);
+    expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url, via: 'probe' });
+  });
+
+  // F4 (D352): the check asks baseURL by hand first, hop by hop, with the person's session; the browser would not hand a redirect
+  // hop to the guard, so a chain that leaves the origin and comes back into a logout path would have signed the person out.
+  describe('the redirect chain of baseURL is asked by hand before the page loads (F4)', () => {
+    const chain = (name: string, last: number, end: string): Record<string, RouteHandler> =>
+      Object.fromEntries(Array.from({ length: last }, (_, i) => [`/${name}${i + 1}`, respond.redirect(i + 1 === last ? end : `/${name}${i + 2}`)]));
+    const startChains = async (): Promise<{ app: TestServer; idp: TestServer }> => {
+      let appUrl = '';
+      const idp = await startServer({ routes: { '/authorize': (req, res) => respond.redirect(`${appUrl}/logout`)(req, res) } });
+      servers.push(idp);
+      const app = await startServer({
+        routes: {
+          '/sso': respond.redirect(`${idp.url}/authorize`),
+          '/bye': respond.redirect('/logout'),
+          '/logout': respond.html('<h1>signed out</h1>'),
+          '/deleted-items': respond.html('<h1>deleted items</h1>'),
+          '/ok': respond.html('<h1>ok</h1>'),
+          ...chain('long', 7, '/logout'),
+          ...chain('five', 5, '/ok'),
+        },
+      });
+      appUrl = app.url;
+      servers.push(app);
+      return { app, idp };
+    };
+    const paths = (server: TestServer): string[] => server.requests.map((r) => r.url);
+
+    it('a baseURL that goes to another origin, which sends the person back to /logout, is refused as offsite and nobody is requested but the app', async () => {
+      const { app, idp } = await startChains();
+
+      const outcome = await verify(app, '/sso', STATE_OK);
+
+      expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url, via: 'probe' });
+      expect(app.requests.find((r) => r.url === '/sso')?.headers.cookie).toBe('sid=ok'); // control: the app was asked, with the session
+      expect(idp.requests).toEqual([]);
+      expect(paths(app)).not.toContain('/logout');
+    });
+
+    it('a baseURL that redirects to /logout is not confirmed, and /logout is never requested', async () => {
+      const { app } = await startChains();
+
+      const outcome = await verify(app, '/bye', STATE_OK);
+
+      expect(outcome).toEqual({ kind: 'unconfirmed', why: 'unsafe-redirect' });
+      expect(paths(app)).toContain('/bye');
+      expect(paths(app)).not.toContain('/logout');
+    });
+
+    it('a chain of seven redirects is not followed to its end: it did not load, and its end is never requested (five redirects are ok)', async () => {
+      const { app } = await startChains();
+
+      expect((await verify(app, '/five1', STATE_OK)).kind).toBe('ok');
+      expect(await verify(app, '/long1', STATE_OK)).toEqual({ kind: 'unconfirmed', why: 'did-not-load' });
+      expect(paths(app)).toContain('/long5');
+      expect(paths(app)).not.toContain('/long7');
+      expect(paths(app)).not.toContain('/logout');
+    });
+
+    it('a baseURL whose own path looks like a logout path is still checked: the person chose that page (control)', async () => {
+      const { app } = await startChains();
+
+      expect((await verify(app, '/deleted-items', STATE_OK)).kind).toBe('ok');
+      expect(app.requests.filter((r) => r.url === '/deleted-items').map((r) => r.method)).toEqual(['HEAD', 'GET']);
+    });
   });
 
   it('a page that does not load is unconfirmed', async () => {
@@ -117,7 +207,8 @@ describe('verifySignIn', () => {
     servers.push(server);
     const mine = await connectBrowser();
 
-    const visit = verifySignIn({ browser: mine, baseURL: `${server.url}/hang`, state: STATE_OK, loginPaths });
+    // the chain is asked by hand first, so the probe is what hangs: its limit ends the wait, and the closed browser says why
+    const visit = verifySignIn({ browser: mine, baseURL: `${server.url}/hang`, state: STATE_OK, loginPaths, timeouts: { navigationMs: 1500 } });
     await expect.poll(() => server.requests.some((r) => r.url === '/hang')).toBe(true);
     await mine.close();
 
@@ -144,6 +235,8 @@ describe('verifySignIn', () => {
       ({
         isConnected: () => connected,
         newContext: async () => ({
+          // the sign-out guard of the visit
+          route: async () => {},
           newPage: async () => ({
             goto: async () => ({ status: () => 200 }),
             url: () => 'http://127.0.0.1:1/app',
@@ -155,8 +248,9 @@ describe('verifySignIn', () => {
           close: async () => {},
         }),
       }) as unknown as Browser;
+    // this row is about the read-back, with a fake browser and no app: the ask by hand of the chain (F4) is not under test
     const visit = (connected: boolean) =>
-      verifySignIn({ browser: readBack(connected), baseURL: 'http://127.0.0.1:1/app', state: STATE_OK, loginPaths });
+      verifySignIn({ browser: readBack(connected), baseURL: 'http://127.0.0.1:1/app', state: STATE_OK, loginPaths, refuse: async () => undefined });
 
     expect(await visit(false)).toStrictEqual({ kind: 'lost' });
     expect(await visit(true)).toStrictEqual({ kind: 'unconfirmed', why: 'unreadable' });
@@ -251,7 +345,11 @@ describe('verifySignIn', () => {
       http: { headers: { 'x-bypass': 'k1' } },
     });
 
-    expect(server.requests.filter((r) => r.url === '/app').map((r) => r.headers['x-bypass'])).toEqual(['k1']);
+    // the probe by hand first, then the page
+    expect(server.requests.filter((r) => r.url === '/app').map((r) => [r.method, r.headers['x-bypass']])).toEqual([
+      ['HEAD', 'k1'],
+      ['GET', 'k1'],
+    ]);
   });
 
   it('the check leaves no context open', async () => {
@@ -305,6 +403,109 @@ describe('verifyBeforeSave', () => {
     const outcome = await verifyBeforeSave({ launch, baseURL: 'http://127.0.0.1:1/app', state: STATE_OK, loginPaths });
 
     expect(outcome).toStrictEqual({ kind: 'unconfirmed', why: 'no-browser' });
+  });
+});
+
+// The check loads baseURL with the person's own session, and the preflight loads it with the config's access headers: a
+// page that fetches a sign-out path on load (a framework prefetch, a script) must not reach the server from either.
+describe('a visit of baseURL sends no request to a sign-out path', () => {
+  const SIGNOUT = '/api/auth/signout';
+  /** a page that asks for a sign-out path and, as a control, for an ordinary path, both as soon as it loads */
+  async function startPrefetching(): Promise<TestServer> {
+    const server = await startServer({
+      routes: {
+        '/app': respond.html(`<script>fetch('/ping'); fetch('${SIGNOUT}?_rsc=1'); fetch('${SIGNOUT}', { method: 'POST' })</script>`),
+        '/ping': respond.status(200, 'ok'),
+        [SIGNOUT]: respond.status(200, 'signed out'),
+      },
+    });
+    servers.push(server);
+    return server;
+  }
+  const paths = (server: TestServer): string[] => server.requests.map((r) => r.url.split('?')[0] as string);
+
+  it('the check after the copy asks the page and its ordinary request with the cookie, and the sign-out path never', async () => {
+    const server = await startPrefetching();
+
+    const outcome = await verify(server, '/app', STATE_OK);
+
+    expect(outcome.kind).toBe('ok');
+    // positive control: the page ran, and its own request carried the copied session
+    expect(server.requests.filter((r) => r.url === '/ping').map((r) => r.headers.cookie)).toEqual(['sid=ok']);
+    expect(paths(server)).not.toContain(SIGNOUT);
+  });
+
+  it('the preflight asks the page and its ordinary request, and the sign-out path never', async () => {
+    const server = await startPrefetching();
+
+    const found = await preflightSignIn({ baseURL: `${server.url}/app`, loginPaths, launch: connectBrowser });
+
+    expect(found).toEqual({ kind: 'open' });
+    expect(paths(server)).toContain('/ping');
+    expect(paths(server)).not.toContain(SIGNOUT);
+  });
+});
+
+// F4 (D352): the preflight carries the config's headers or credentials, so it asks baseURL by hand first, as a run does
+describe('the preflight with http access asks the redirect chain by hand before the page loads', () => {
+  const HEADERS = { headers: { 'x-bypass': 'k1' } };
+  async function startAppAndIdp(): Promise<{ app: TestServer; idp: TestServer }> {
+    let appUrl = '';
+    const idp = await startServer({
+      routes: { '/authorize': (req, res) => respond.redirect(`${appUrl}/logout`)(req, res), '/plain': respond.html('<h1>sign in</h1>') },
+    });
+    servers.push(idp);
+    const app = await startServer({
+      routes: {
+        '/sso': respond.redirect(`${idp.url}/authorize`),
+        '/sso-plain': respond.redirect(`${idp.url}/plain`),
+        '/bye': respond.redirect('/logout'),
+        '/logout': respond.html('<h1>signed out</h1>'),
+        '/app': respond.html('<h1>app</h1>'),
+      },
+    });
+    appUrl = app.url;
+    servers.push(app);
+    return { app, idp };
+  }
+
+  it('a baseURL that goes to another origin is elsewhere, and neither that origin nor /logout is requested', async () => {
+    const { app, idp } = await startAppAndIdp();
+
+    const found = await preflightSignIn({ baseURL: `${app.url}/sso`, loginPaths, http: HEADERS, launch: connectBrowser });
+
+    expect(found).toEqual({ kind: 'elsewhere', landed: idp.url });
+    expect(app.requests.find((r) => r.url === '/sso')?.headers['x-bypass']).toBe('k1'); // control: the app was asked, with the header
+    expect(idp.requests).toEqual([]);
+    expect(app.requests.map((r) => r.url)).not.toContain('/logout');
+  });
+
+  it('a baseURL that redirects to /logout is unreachable, and /logout is never requested', async () => {
+    const { app } = await startAppAndIdp();
+
+    const found = await preflightSignIn({ baseURL: `${app.url}/bye`, loginPaths, http: HEADERS, launch: connectBrowser });
+
+    expect(found).toEqual({ kind: 'unreachable' });
+    expect(app.requests.map((r) => r.url)).toEqual(['/bye']);
+  });
+
+  it('with no header and no credential nothing is asked by hand: the visit is the one of 0.3 (control)', async () => {
+    const { app, idp } = await startAppAndIdp();
+
+    const found = await preflightSignIn({ baseURL: `${app.url}/sso-plain`, loginPaths, launch: connectBrowser });
+
+    expect(found).toEqual({ kind: 'elsewhere', landed: idp.url });
+    expect(app.requests.some((r) => r.method === 'HEAD')).toBe(false);
+    expect(idp.requests.map((r) => r.url)).toEqual(['/plain']); // the browser went there, as it always did
+  });
+
+  it('a page behind the header that opens is open: asked by hand, then loaded (control)', async () => {
+    const { app } = await startAppAndIdp();
+
+    const found = await preflightSignIn({ baseURL: `${app.url}/app`, loginPaths, http: HEADERS, launch: connectBrowser });
+
+    expect(found).toEqual({ kind: 'open' });
+    expect(app.requests.map((r) => [r.method, r.url])).toEqual([['HEAD', '/app'], ['GET', '/app']]);
   });
 });
 

@@ -1,8 +1,21 @@
 export { renderJson } from './json';
 export { renderHtml } from './html';
-export type { NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras } from './html/extras';
+export type {
+  NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
+  PreviousDelta, PreviousNone, PreviousPage, PreviousRun,
+} from './html/extras';
+export { PREVIOUS_SCAN_LIMIT } from './html/extras';
 export { escapeHtml } from './escape';
+export {
+  CATEGORIES, LEVELS, analysisState, categoryOf, isSecretLeak, levelOf, reviewState,
+  type AnalysisState, type Category, type Level, type ReviewState,
+} from './classify';
+export { COPY, titleOf, whatToDo } from './html/copy';
+export { TAG_CONTROL_PATTERN } from './html/tab-routes';
+export { FAVICON_HREF, FAVICON_SVG } from './html/favicon';
+export { THEME, TOKEN_NAMES, themeCss, type Theme, type TokenName } from './html/theme';
 export { COMMENT_MARKER, GitHubError, upsertPrComment, readPullRequestContext, type UpsertPrCommentOptions } from './github';
 export { renderJunit } from './junit';
 export { renderMarkdown, renderAnomaliesMarkdown, type MarkdownOptions } from './markdown';
 export { ANOMALIES_START, ANOMALIES_END, spliceAnomalies } from './anomalies';
+export { REVIEW_START, REVIEW_END, renderReviewLine, spliceReview } from './review-line';

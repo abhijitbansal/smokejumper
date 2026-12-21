@@ -1,10 +1,11 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { RunApp } from './app-version';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
+import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -39,6 +40,8 @@ export interface LinkStatus {
   finalUrl?: string;
   /** The probe stopped at a redirect whose Location is on another origin; `finalUrl` is that Location, never fetched. */
   leftOrigin?: true;
+  /** The probe stopped before requesting `finalUrl` because the `skip` predicate named it; `status` is null and nothing was sent to it. */
+  skipped?: true;
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {
@@ -56,6 +59,12 @@ export interface CheckContext {
   readonly phase: () => string;
   readonly links: LinkStatusCache;
   readonly excludes: readonly string[];
+  /**
+   * Whether a link to `pathname` is left alone: an exclude glob matches it, or the pass carries credentials (a saved
+   * sign-in, http access) and the path is a logout or delete path (`isDestructivePath`). A check that requests or
+   * follows links asks this before it requests one.
+   */
+  readonly isSkippedPath: (pathname: string) => boolean;
   /** Origins of an API on another host (config `apiOrigins`): failed fetch and XHR requests to them are reported like same-origin ones. */
   readonly apiOrigins?: readonly string[];
   /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
@@ -119,6 +128,8 @@ export interface Finding {
   gating: boolean;
   route: string;
   url: string;
+  /** The distinct URLs of the group's raw findings, sorted, at most 20; written only when there are two or more (D311). */
+  urls?: string[];
   viewports: number[];
   message: string;
   selector?: string;
@@ -220,7 +231,8 @@ export interface RunPlan {
   mode: 'crawl' | 'run';
   baseURL: string;
   targets: SpecTarget[];
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
   specs: Spec[];
   excludes: string[];
   concurrency: number;
@@ -236,10 +248,32 @@ export interface RunPlan {
   /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass. Absent means off. */
   capture?: { fullPage: boolean };
   /** Config `perf`: the thresholds of the `perf` check's audits. Absent means `DEFAULT_PERF`. */
-  perf?: { thresholds: PerfThresholds; gateBudgets?: boolean };
+  perf?: { thresholds: PerfThresholds; gateBudgets?: boolean; longRequests?: readonly string[] };
   /** Config `checks.security.rules`. Absent means every rule is on. */
   security?: SecurityContext;
 }
+/**
+ * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
+ * redacted like every URL in the report. An event holds labels, redacted URLs, counts and times, never the message of a finding.
+ */
+export type RunEvent =
+  | { type: 'round'; round: number; pages: number }
+  | { type: 'pass-start'; label: string; route: string; url: string; width: number; kind: 'page' | 'flows'; scheduled: number }
+  | {
+      type: 'pass-end';
+      label: string;
+      route: string;
+      url: string;
+      width: number;
+      kind: 'page' | 'flows';
+      /** `skipped`: the time budget ran out before the pass began; `not-loaded`: the pass has a finding of check `page`. */
+      outcome: 'ok' | 'findings' | 'not-loaded' | 'skipped';
+      findings: number;
+      durationMs: number;
+      finished: number;
+      scheduled: number;
+    };
+
 export interface RunDeps {
   checks: CheckPlugin[];
   browser?: Browser;
@@ -249,6 +283,8 @@ export interface RunDeps {
   /** Save the judge's input for specs with invariants when no model verdict is made (`judgeInputs`, D236); off for `--no-judge`. */
   captureJudgeInputs?: boolean;
   log: Logger;
+  /** Called with each `RunEvent`. A listener that throws is ignored: it never stops a run (D341). */
+  onEvent?: (event: RunEvent) => void;
 }
 export interface PageResult {
   route: string;
@@ -269,6 +305,11 @@ export interface PageResult {
   /** The Lighthouse run of this route (`--lighthouse`), on the narrowest page entry for mobile and the widest for desktop. Advisory. */
   lighthouse?: LighthouseSummary;
   skipped?: 'time';
+  /**
+   * Pathnames (no query, masked by `maskPath`, sorted, distinct) this pass did not request because it carries
+   * credentials and they are logout or delete paths. Absent when none.
+   */
+  skippedPaths?: string[];
   /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
   incomplete?: string[];
 }
@@ -294,6 +335,30 @@ export interface RunOutcome {
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
   warnings: string[];
+  /**
+   * Every pathname (masked by `maskPath`, sorted, distinct) the run did not request because it carried credentials and
+   * the path is a logout or delete path: each page's `skippedPaths` and the ones crawl admission skipped (D304).
+   * Absent when none; `buildReport` writes it as `run.safety`.
+   */
+  skippedPaths?: string[];
+  /**
+   * Pathnames (masked, sorted, distinct) crawl admission did not visit because an exclude glob matched, in any crawl.
+   * A path in `skippedPaths` is not listed here. Absent when none; `buildReport` writes one warning, no report field.
+   */
+  excludedPaths?: string[];
+  /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
+  crawlAuth?: string;
+  /**
+   * Present for every crawl, absent in a run. `maxPages` is the page limit; `moreFound` is the number of distinct URLs
+   * (hash removed) that passed every admission test and were not visited only because of it, so a floor, 0 when the
+   * crawl ended on its own (D309).
+   */
+  crawl?: { maxPages: number; moreFound: number };
+  /**
+   * The version the page pass that was asked to read it found (`readAppVersion`: the first page job), already cleaned by
+   * `cleanAppVersion` (D347). Absent when none was asked or none was found.
+   */
+  appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -325,6 +390,28 @@ export interface ImpactSummary {
   warnings: string[];
 }
 
+/**
+ * The git state of the working tree a run read (D346). `changedFiles` is a count, never a list of names. `dirty: null` with
+ * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed). `notCompared`: how many
+ * git-lfs files (`filter=lfs`) read modified in the work tree and were not compared, so are not in `changedFiles` (D346 (6));
+ * absent when there are none, and set only with `dirty` true or with `dirty` null and the reason `filters`.
+ */
+export interface RunGit {
+  commit: string;
+  branch: string | null;
+  dirty: boolean | null;
+  changedFiles: number | null;
+  notCompared?: number;
+}
+/**
+ * Why something about the git state is not known (`ReportMeta.gitReason`). `index-flags`: an entry of the index is marked
+ * assume-unchanged or skip-worktree and its file is there, so `status` cannot say whether the file was edited (D346 (3a)).
+ * `filters`: every file that reads modified in the work tree is a git-lfs file (`filter=lfs`), and with every filter off such a
+ * file cannot be compared with what git stored (D346 (6)).
+ */
+export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error', 'index-flags', 'filters'] as const;
+export type GitReason = (typeof GIT_REASONS)[number];
+
 export interface ReportMeta {
   toolVersion: string;
   runId: string;
@@ -336,7 +423,15 @@ export interface ReportMeta {
   baseURL: string;
   devServer: boolean;
   judge: 'off' | 'advisory';
+  /** the run sent a header or basic auth to the site (`hasHttpAccess` of the run's `http`); `buildReport` writes it as `run.httpAccess` (D357) */
+  httpAccess?: true;
   changed?: { base: string };
+  /** Absent: git was not read. `null`: it was read and is not known (`gitReason` says why). */
+  git?: RunGit | null;
+  /** Set when `git` is null or `git.dirty` is null, and never otherwise. */
+  gitReason?: GitReason;
+  /** The version of the app under test and where it came from; absent when nothing gave one (D347). */
+  app?: RunApp;
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
@@ -362,6 +457,20 @@ export interface Report {
     devServer: boolean;
     changed?: { base: string };
     judge: 'off' | 'advisory';
+    /** The paths a run with credentials did not request (D304): at most 50, sorted; `more` counts the rest. Absent when none. */
+    safety?: { skippedPaths: string[]; more: number };
+    /** The key of the config's `auth` that a crawl requested its pages with (D322). Absent when it used none. */
+    crawlAuth?: string;
+    /** `true` when the run sent `http.headers` or `http.credentials` (`SMOKEJUMPER_HEADERS` included) to the site (D357). Absent otherwise, and in a report written before 0.3.0. */
+    httpAccess?: true;
+    /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
+    crawl?: { maxPages: number; moreFound: number };
+    /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */
+    git?: RunGit | null;
+    /** Why `git` is null or `git.dirty` is null. Absent otherwise. */
+    gitReason?: GitReason;
+    /** The version of the app under test and where it came from (D347). Absent when nothing gave one, and in a report written before 0.3.0. */
+    app?: RunApp;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;
@@ -398,9 +507,24 @@ export interface Report {
     reviewer: { model?: string; harness?: string };
     /** ISO time */
     ingestedAt: string;
+    /** `pages`: a review of a pack of routes; `judge-only`: verdicts only, no page reviewed (D314). Absent in a review stored before 0.3.0. */
+    kind?: 'pages' | 'judge-only';
     findings: ReviewFinding[];
+    /** what the pack offered and what the reviewer said it looked at (D314); absent for a judge-only review and when the run had no readable `review/pack.json` */
+    coverage?: StoredReviewCoverage;
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */
     judgments?: StoredReviewJudgment[];
+  };
+  /**
+   * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could
+   * answer (CI, a scheduled or headless run), `declined` when a person was asked and said no or did not answer. Absent when nobody
+   * recorded a status. A full `review --ingest` removes it; a judge-only ingest keeps it. Never gates.
+   */
+  reviewStatus?: {
+    state: 'not-run';
+    reason: 'unattended' | 'declined';
+    /** ISO time */
+    recordedAt: string;
   };
   /**
    * an agent's advisory analysis of the run statistics, attached by `smokejumper analyze --ingest`; never gates (D269).
@@ -412,6 +536,16 @@ export interface Report {
     ingestedAt: string;
     compare: string | null;
     anomalies: StoredAnomaly[];
+  };
+  /**
+   * what `smokejumper analyze --print` counted, recorded so the report can say the code found nothing odd without a model (D318):
+   * `passes` is the number of page passes with a request log it read, `flags` the number of flagged items. Never gates.
+   */
+  analysisStats?: {
+    /** ISO time */
+    computedAt: string;
+    passes: number;
+    flags: number;
   };
 }
 

@@ -1,0 +1,587 @@
+import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
+import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
+import { PREVIOUS_SCAN_LIMIT } from './extras';
+
+/**
+ * Every sentence the page says, in one place, from `.scratch/mocks/copy.md` (Task 5): one group per tab, then the groups the
+ * tabs share. A sentence that holds a number is a function, so the one rule for "1 route" and "2 routes" is written once.
+ * One name per thing: route (a pattern such as /products/[id]), URL (one real address), screen size, check, user journey,
+ * Must fix, fails the run, suggestion, limit, could not be checked.
+ */
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+const listOf = (n: number, one: string, items: readonly string[]): string => `${plural(n, one)} (${items.join(', ')})`;
+
+/** A crawl keeps at most this many URLs of a grouped finding (`Finding.urls`). */
+const KEPT_URLS = 20;
+
+const widthsAll = 'at every screen size';
+const widthsNamed = (names: readonly string[]): string => `on ${names.join(', ')}`;
+const widthsPx = (width: number): string => `at ${width} px`;
+
+/** The names of the three screen sizes a run has by default; no other size has a name. */
+const WIDTH_NAMES: Readonly<Record<number, string>> = { 375: 'phone', 768: 'tablet', 1440: 'desktop' };
+const DEFAULT_WIDTHS = [375, 768, 1440];
+
+/**
+ * Where a finding was seen, in words. `runWidths` are the screen sizes of the run. A finding at every size of a run that has
+ * two or more says "at every screen size"; the three default sizes, and only those, get their names; any other set is said in pixels.
+ */
+function widthsSentence(viewports: readonly number[], runWidths: readonly number[]): string {
+  const at = [...new Set(viewports)].sort((a, b) => a - b);
+  if (at.length === 0) return '';
+  if (runWidths.length > 1 && runWidths.every((w) => at.includes(w))) return widthsAll;
+  const run = [...new Set(runWidths)].sort((a, b) => a - b);
+  const isDefaultRun = run.length === DEFAULT_WIDTHS.length && run.every((w, i) => w === DEFAULT_WIDTHS[i]);
+  if (isDefaultRun && at.every((w) => WIDTH_NAMES[w] !== undefined)) return widthsNamed(at.map((w) => WIDTH_NAMES[w] as string));
+  return at.length === 1 ? widthsPx(at[0] as number) : `at ${at.join(', ')} px`;
+}
+
+const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${plural(n, unit)} checked`;
+const checkedNot = (checked: number, total: number, unit: 'route' | 'URL' = 'route'): string =>
+  `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`;
+
+/** The state of a route at one screen size, in words (a mark is a number in a box). */
+const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out' } as const;
+
+export const COPY = {
+  widths: widthsSentence,
+  level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
+  category: {
+    a11y: 'Accessibility', layout: 'Layout', errors: 'Errors', network: 'Network', links: 'Links',
+    performance: 'Performance', security: 'Security', unchecked: 'Could not be checked',
+  } satisfies Record<Category, string>,
+
+  /** The header, the legend and the counts on the tab labels. Each count says what it counts. */
+  shell: {
+    legendTitle: 'What the marks mean',
+    legendLong: {
+      must: 'Fails the run. Fix these first.',
+      should: 'Does not fail the run. Fix these soon.',
+      look: 'Low importance. Look when you have time.',
+      ignored: 'Hidden on purpose by your config.',
+    } satisfies Record<Level, string>,
+    legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden by config' } satisfies Record<Level, string>,
+    legendAi: 'AI: written by a model, advisory, never fails the run.',
+    /** The masthead: the address that was scanned, the run facts that stay under it, and the switch between Day and Night. */
+    scanned: 'Scanned',
+    scannedNone: 'not recorded',
+    runReference: 'Run reference',
+    command: 'Command',
+    modeToggle: 'Night mode',
+    /** The stats line under the address: the run's own numbers, each with its unit, in the names of the rest of the page. */
+    stat: {
+      urls: (n: number) => `${plural(n, 'URL')} visited`,
+      routes: (n: number) => plural(n, 'route'),
+      widths: (n: number) => plural(n, 'screen size'),
+      checks: (n: number) => plural(n, 'check'),
+      must: (n: number) => `${n} Must fix`,
+      should: (n: number) => `${n} Should fix`,
+      took: (duration: string) => `took ${duration}`,
+    },
+    tab: {
+      findings: (mustFix: number) => `${mustFix} must fix`,
+      routes: (n: number) => plural(n, 'route'),
+      performance: (n: number) => plural(n, 'tip'),
+      network: (n: number) => plural(n, 'problem'),
+      reviewNotRun: 'not run',
+      reviewItems: (n: number) => plural(n, 'suggestion'),
+      reviewJudged: (n: number) => `${n} judged`,
+    },
+  },
+
+  /** The one sentence of the verdict. `unit` is `URL` for a crawl of one pattern route. */
+  verdict: {
+    word: { fail: 'Failed', pass: 'Passed', incomplete: 'Incomplete' },
+    passClean: (routes: number) => `Nothing to fix: every check passed on all ${plural(routes, 'route')}.`,
+    /** An incomplete run that ran out of budget: how much was checked. The causes follow in `incompleteBecause`; a crash has `crashed`. */
+    incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
+    /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
+    incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
+    incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
+    incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
+    crashed: (message: string) => `The run stopped early after an error: ${message}.`,
+    incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
+    failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>
+      `${plural(problems, 'problem')} must be fixed; ${plural(unchecked, unit)} could not be checked`,
+    mustFixOnly: (problems: number) => `${plural(problems, 'problem')} must be fixed`,
+    uncheckedOnly: (unchecked: number, unit: 'route' | 'URL' = 'route') => `${plural(unchecked, unit)} could not be checked`,
+    passWithSuggestions: (suggestions: number, routes: number) =>
+      `Nothing must be fixed. ${plural(suggestions, 'suggestion')} on ${plural(routes, 'route')}.`,
+  },
+
+  overview: {
+    fixTitle: 'Fix these first',
+    fixTitleSuggestions: 'Suggestions',
+    fixRest: (n: number) => `Show ${n} more on Findings`,
+    /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
+    whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
+    kindTitle: 'Problems by kind',
+    routeTitle: 'Routes with the most findings',
+    speedLabel: 'Speed',
+    speedRequestOnly: (slowest: string) => `Page load: not measured. Slowest request: ${slowest}, nothing slow.`,
+    speedOk: (slowest: string) => `Nothing is slow: the slowest page loaded in ${slowest}.`,
+    /** `limit` is the limit the findings carry (the config sets it); with none stored the sentence names no limit. */
+    speedWarn: (n: number, worst: string, limit: string | undefined) =>
+      `Slow in places: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This does not fail the run.`,
+    speedNone: 'Not measured: this run did not record a page load time.',
+    allClear: 'Nothing to fix.',
+    kindHead: 'Kind',
+    secretTitleMany: (n: number) => `${n} secrets exposed`,
+    secretLinkMany: (n: number) => `See all ${n} on Findings`,
+    limitTime: (n: number) => `${plural(n, 'check')} skipped because the time ran out.`,
+    /** What kept a route from being checked, after a count: "2 needs a sign-in" reads "1 needs a sign-in, 1 did not load". */
+    kindWord: {
+      unreachable: 'did not load',
+      'redirected-offsite': 'sent to another site',
+      'redirected-to-login': 'needs a sign-in',
+      'redirected-elsewhere': 'sent to another page',
+    },
+    kindWordUnknown: 'was not checked',
+    /** `gates` is whether some finding over the fail limit fails the run: not on a dev server, not a baselined one, not on a draft spec. */
+    speedFail: (n: number, worst: string, limit: string | undefined, gates: boolean) =>
+      `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This ${gates ? 'fails' : 'does not fail'} the run.`,
+    secretTitle: 'A secret is exposed',
+    secretLead:
+      'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',
+    secretLink: 'See where',
+    secretWhat: { 'secret-in-page': 'a key in the page HTML', 'secret-in-url': 'a key in a web address' },
+    limitsTitle: 'What limited this run',
+    pageLimit: (checked: number, more: number, max: number) =>
+      `Page limit reached: checked ${plural(checked, 'page')} and found at least ${more} more. Raise it with --max-pages <n> (up to ${max}).`,
+    safety: (paths: readonly string[]) => `Not requested, because a signed-in run never touches destructive addresses: ${paths.join(', ')}.`,
+    notChecked: (n: number, unit: 'route' | 'URL', why: string) => `${plural(n, unit)} could not be checked: ${why}.`,
+    aiTitle: 'Did an AI look?',
+    aiReview: 'Review of the pages',
+    aiAnalysis: 'Anomalies in the numbers',
+    detailsTitle: 'Run details',
+  },
+
+  findings: {
+    title: 'Findings',
+    intro: (n: number) => `${plural(n, 'finding')}. Each says what it is, where, why it matters and what to do.`,
+    where: 'Where',
+    why: 'What was seen',
+    todo: 'What to do',
+    copy: 'Copy',
+    copied: 'Copied',
+    more: 'More',
+    check: 'Check',
+    severity: 'Importance',
+    target: 'Target',
+    routes: 'Routes',
+    id: 'Id',
+    /** The reason a config rule gave for ignoring a finding. */
+    suppressed: (reason: string) => `suppressed: ${reason}`,
+    ignoredToggle: (n: number) => `Show ${n} ignored`,
+    /** The summary of the closed fold that holds the ignored cards. */
+    ignoredFold: (n: number) => `${plural(n, 'finding')} ignored by a rule of the config`,
+    /** The label of the row that says whether a finding is new, in the baseline or ignored. */
+    status: 'Status',
+    widthsAll,
+    widthsNamed,
+    widthsPx,
+    urls: (n: number) => plural(n, 'URL'),
+    onUrls: (n: number) => `on ${plural(n, 'URL')}`,
+    showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
+    urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
+  },
+
+  a11y: {
+    title: 'Accessibility',
+    impact: {
+      critical: 'Critical: blocks some people completely',
+      serious: 'Serious: a major barrier',
+      moderate: 'Moderate: causes friction',
+      minor: 'Minor: a small annoyance',
+    },
+    element: 'Element',
+    html: 'HTML',
+    help: 'How to fix',
+    helpLink: (rule: string) => `Read the axe guide for ${rule}`,
+  },
+
+  routes: {
+    title: 'Routes',
+    howTo:
+      'Each row is a route: an address pattern such as /products/[id]. Boxes show the screen sizes; open a row for the load times. Routes with a problem come first; the rest are folded.',
+    checkedAll,
+    checkedNot,
+    clean: (n: number) => `${plural(n, 'route')} with no Must fix or Should fix items`,
+    /** The findings cell of a route row: only the levels that are not zero, or `none`. */
+    items: (must: number, should: number, look: number) =>
+      [must > 0 ? `${must} must fix` : '', should > 0 ? `${should} should fix` : '', look > 0 ? `${look} worth a look` : '']
+        .filter((part) => part !== '')
+        .join(', ') || 'none',
+    loadAt: 'Page load at each size',
+    lcpAt: 'Main content shown (LCP) at each size',
+    journeys: 'User journeys',
+    /** The strip above the rows: every route, or how many could not be checked (`notChecked` is the number `countRun` gives). */
+    checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
+      notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
+    more: 'Details',
+    /** The checks of a route that did not complete (D140), by id. */
+    incomplete: (ids: readonly string[]) => `incomplete: ${ids.join(', ')}`,
+    tags: 'Tags',
+    tagFilter: 'Show only routes with a tag',
+    /** The number after a tag in the filter: the routes of the run that hold it. */
+    tagCount: (n: number) => plural(n, 'route'),
+    /** The page lists the first URLs of a route with many, as text. */
+    urlsShown: (shown: number, total: number) => `Showing the first ${shown} of ${plural(total, 'URL')}.`,
+    /** What a mark of a screen size says, in words: the mark itself is a number in a box. */
+    mark: MARK_WORDS,
+    widthMark: (width: number, mark: keyof typeof MARK_WORDS) => `${width} px: ${MARK_WORDS[mark]}`,
+  },
+
+  performance: {
+    notMeasured: 'not measured',
+    /** `exceeded` and `tips` count the findings of the speed checks that are not ignored (a slow warning is a tip), so the three numbers can be checked against Findings (Fable F28). */
+    verdict: ({ exceeded, tips, routes }: { exceeded: number; tips: number; routes: number }) =>
+      `${plural(exceeded, 'limit')} exceeded, ${plural(tips, 'tip')}, on ${plural(routes, 'route')}`,
+    /** `fail` is the fail limit the run was judged by (`10 s`); with none stored the sentence names no number. */
+    verdictOk: (fail: string | undefined) => `No page or request went over the fail limit${fail === undefined ? '' : ` of ${fail}`}. Tips never fail the run.`,
+    verdictBad: 'A page or request went over the fail limit, so the run fails.',
+    vitalsTitle: 'How fast pages feel',
+    vitalsIntro: 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
+    limitLine: (good: string, poor: string) => `Good: ${good} or less. Poor: over ${poor}.`,
+    inpNote:
+      'INP was not measured. It needs a click or a key press on the page, and a plain page load has none. A user journey that clicks gives a value.',
+    cleanFold: (n: number, unit: 'route' | 'URL' = 'route') => `${plural(n, unit)} with every measure good`,
+    measuresCaption: "The worst value of each measure over all pages and screen sizes, against Google's limits",
+    problemCaption: (n: number, unit: 'route' | 'URL' = 'route') => `${plural(n, unit)} with a measure that is not good`,
+    /** The band of a value against Google's limits, in a word (the colour is never the only sign). */
+    word: { good: 'Good', 'needs-work': 'Needs work', poor: 'Poor' },
+    cols: { measure: 'Measure', meaning: 'What it means', limits: "Google's limits", worst: 'Worst value', verdict: 'Verdict', route: 'Route', url: 'URL' },
+    /** The plain name of each vital, what it means and Google's limits (TBT: Lighthouse's own pair); `limitLine` joins `good` and `poor`. */
+    vital: {
+      lcp: { name: 'LCP: main content shown', plain: 'How long until the biggest thing on the page (a headline or a picture) is on screen.', good: '2.5 s', poor: '4 s' },
+      cls: {
+        name: 'CLS: layout jumping',
+        plain: 'How much the page moves around while it loads, like a button that slides away as you tap it. No unit.',
+        good: '0.1',
+        poor: '0.25',
+      },
+      inp: { name: 'INP: reaction to a click', plain: 'How long the page takes to respond after a tap or key press.', good: '200 ms', poor: '500 ms' },
+      ttfb: { name: 'TTFB: server reply', plain: 'How long until the server sends the first byte of the page.', good: '0.8 s', poor: '1.8 s' },
+      tbt: {
+        name: 'TBT: page too busy to react',
+        plain: 'How long the page was too busy to react to a tap or key press while it loaded.',
+        good: '200 ms',
+        poor: '600 ms',
+      },
+    },
+    slowTitle: 'Slow pages and requests',
+    /** `warn` and `fail` are the limits of the run (`perf.slowWarnMs`, `perf.slowFailMs`); a limit that is not stored is named in words. */
+    slowIntro: (warn: string | undefined, fail: string | undefined) =>
+      `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns.`,
+    slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
+    slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
+    /** `where` is what the request asked for, such as `GET /api/feed`. */
+    slowRequest: (where: string, took: string, limit: string) => `${where} took ${took} (over ${limit})`,
+    /** `limit` is the fail limit the check wrote on the finding (`details.threshold`). */
+    slowPending: (request: string, limit: string) => `${request} did not finish within ${limit}`,
+    slowFails: 'fails the run',
+    slowWarning: 'warning',
+    slowNeverFinished: 'never finished',
+    slowOtherSite: 'another site, so it does not fail the run',
+    glossaryTitle: 'Glossary',
+    glossaryNoPrint: 'The glossary does not print.',
+    /** The change since the previous run (D337). */
+    previousTitle: 'Since the previous run',
+    /** `how` is how the run was picked; `command` is the command of both runs (a site's run is the previous one of the same command). */
+    previousRun: (ref: string, how: 'group' | 'command-and-base-url', command = 'run') =>
+      `Compared with run ${ref}, the previous ${how === 'group' ? 'run of this group' : `${command} of this site`}`,
+    previousSummary: ({ compared, worse, newPages, gonePages }: { compared: number; worse: number; newPages: number; gonePages: number }) => {
+      const lead =
+        compared === 0
+          ? 'No page is in both runs, so none could be compared.'
+          : `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
+      // "not in" and not "new" or "gone": a run that did not visit every page (`run --changed`) has the others of the earlier run left over
+      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} not in the earlier run.`;
+      const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} not in this run.`;
+      return `${lead}${added}${removed}`;
+    },
+    previousMore: (n: number) => `and ${n} more that got slower or heavier than the limits`,
+    previousLcp: (now: string, up: string) => `LCP ${now}, up ${up}`,
+    previousTransfer: (now: string, up: string) => `transfer ${now}, up ${up}`,
+    previousNone: {
+      'no-earlier-run': `No earlier run of this group or site is among the ${PREVIOUS_SCAN_LIMIT} newest runs.`,
+      'outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
+      unreadable: 'The earlier run could not be read.',
+      'no-pages': 'No page of this run was measured, so there is nothing to compare.',
+    },
+  },
+
+  network: {
+    title: 'Network problems',
+    intro:
+      'Only requests that went wrong are listed: a call that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total.',
+    failed: (status: number) => `returned ${status}`,
+    suppressed: 'allowed by your config',
+    slowApi: (took: string, limit: string) => `took ${took} (the limit for a call is ${limit})`,
+    heavy: (transferred: string, limit: string) => `${transferred} transferred (the limit is ${limit})`,
+    /** `requests` is the count already written with its thousands separators (`3,707`). */
+    totals: (checks: number, requests: string, moved: string) => `${plural(checks, 'check')} made ${requests} ${requests === '1' ? 'request' : 'requests'} and moved ${moved}.`,
+    /** The totals of a run whose request logs hold no size. */
+    totalsNoSize: (checks: number, requests: string) => `${plural(checks, 'check')} made ${requests} ${requests === '1' ? 'request' : 'requests'}.`,
+    /** The three limits are the run's own (`perf.slowApiMs`, `perf.slowWarnMs`, `perf.slowFailMs`), each as a time such as `1.2 s`. */
+    limits: (slowApi: string, warn: string, fail: string) =>
+      `Limits used: a call over ${slowApi} is a tip; a request over ${warn} warns and over ${fail} fails the run.`,
+    clear: 'No request went wrong.',
+    kind: { failed: 'Failed call', 'slow-api': 'Slow call', 'slow-request': 'Slow request', 'heavy-page': 'Heavy page' },
+    /** A page pass whose failed calls the summary does not list. */
+    failedNone: (n: number) => `${plural(n, 'call')} failed`,
+    failedMore: (n: number) => `and ${n} more in the request log`,
+    log: 'Request log',
+    noSummary: 'No request-log summary is available for this report.',
+    noSummaryWhy: 'The summary is computed from the files in requests/ when the report is written; this report was written without them.',
+    notAnalyzedTitle: 'Not analyzed',
+    /** The words after the route of a page pass with no usable request log. */
+    notAnalyzed: (viewport: number, reason: string) => `at ${viewport} px: ${reason}`,
+  },
+
+  /** The AI review tab. */
+  review: {
+    title: 'AI review of pages',
+    notRecorded:
+      'Nothing recorded whether a review ran. The run was made without the smokejumper skill, or before 0.3. To add one, ask your coding agent to review this run.',
+    who: 'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
+    looks: 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
+    difference: 'How it differs from AI anomalies: this tab looks at pages; AI anomalies looks at numbers.',
+    ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
+    ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',
+    /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
+    judgeOnly: (reason?: 'unattended' | 'declined') => `The spec rules were judged by an AI, but the pages were not reviewed${reason === 'declined' ? ' (declined)' : ''}.`,
+    notRunUnattended:
+      'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
+    notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',
+    model: (model: string) => `Reviewer: ${model}`,
+    coverageTitle: 'What the AI looked at',
+    coverageHint: "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
+    /** `urls` is shown only when it is more than the routes; `widths` are the screen sizes the AI was offered. */
+    offered: (routes: number, urls: number, widths: readonly number[]) =>
+      `Offered: ${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}${widths.length > 0 ? ` at ${widths.join(', ')} px` : ''}`,
+    reviewedCount: (routes: number, urls: number) =>
+      `Reviewed (reported by the reviewer): ${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
+    notReported: (routes: readonly string[]) => `Offered but not reported as reviewed: ${listOf(routes.length, 'route', routes)}`,
+    /** `more` routes beyond the named ones are counted and not named (the report keeps at most 200 names). */
+    leftOut: (routes: readonly string[], more = 0) =>
+      `Left out of the pack: ${plural(routes.length + more, 'route')} (${routes.join(', ')}${more > 0 ? `${routes.length > 0 ? ', ' : ''}and ${more} more` : ''})`,
+    /** The count a coverage line starts with: routes, and the URLs they stand for when that is more. */
+    routes: (routes: number, urls: number) => `${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
+    atWidths: (widths: readonly number[]) => `at ${widths.join(', ')} px`,
+    notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
+  },
+
+  /** The AI anomalies tab. */
+  anomalies: {
+    title: 'AI anomalies in the numbers',
+    who: 'Who runs it: smokejumper analyze --print computes the numbers with no model and costs nothing; the skill runs it after every QA run. An AI explains the flags only when you ask.',
+    looks: 'What it looks at: numbers only. No screenshot or page text leaves your machine for this step.',
+    difference: 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
+    passes: (n: number) => `Compared ${plural(n, 'group')} of numbers.`,
+  },
+
+  /** One line per AI state, used on Overview, Routes and both AI tabs. */
+  ai: {
+    badge: 'AI',
+    notRun: (reason: 'unattended' | 'declined') => (reason === 'unattended' ? 'not run (no one to approve sending pages)' : 'not run (declined)'),
+    notRecorded: 'not run (no review was recorded for this run)',
+    judgeOnly: 'spec rules judged, pages not reviewed',
+    inPack: 'in the AI review pack',
+    reviewed: 'reviewed (reported by the reviewer)',
+    noCoverage: 'routes covered: not recorded',
+    lineRan: (reviewed: number, offered: number, suggestions: number) =>
+      `${reviewed} of ${plural(offered, 'route')} reviewed, ${plural(suggestions, 'suggestion')}`,
+    /** The reviewer gave no list of what it looked at: only what the pack held is said. */
+    lineRanPack: (offered: number, suggestions: number) => `${plural(offered, 'route')} in the pack, ${plural(suggestions, 'suggestion')}`,
+    lineRanEmpty: (reviewed: number, offered: number) => `${reviewed} of ${plural(offered, 'route')} reviewed, nothing to suggest`,
+    lineRanEmptyPack: (offered: number) => `${plural(offered, 'route')} in the pack, nothing to suggest`,
+    /** A review with no stored coverage. */
+    lineNoCoverage: (suggestions: number) => `${suggestions === 0 ? 'nothing to suggest' : plural(suggestions, 'suggestion')}; routes covered: not recorded`,
+  },
+
+  analysis: {
+    nothingOdd: 'code found nothing odd',
+    flagged: (n: number) => `code flagged ${plural(n, 'number')}; the AI was not asked`,
+    analysed: (odd: number) => `an AI looked at the flagged numbers and found ${plural(odd, 'odd thing')}`,
+    notComputed: 'not computed for this run',
+  },
+
+  /**
+   * What the spec fields of a route say (D336). "changed", never "reviewed": the date is the day an AI refresh last wrote the spec,
+   * and a spec the AI looked at and found right keeps its old date (docs/specs.md).
+   */
+  specs: {
+    refresh: ({ total, fresh, stale, never }: { total: number; fresh: number; stale: number; never: number }) =>
+      `${plural(total, 'spec')}: ${fresh} last changed by an AI refresh in the ${REVIEWED_STALE_DAYS} days before this run, ${stale} longer ago, ${never} never.`,
+    criticality: { high: 'High criticality', low: 'Low criticality' },
+    summaryCut: 'The summary is cut here; the spec file holds all of it.',
+    /** `who` is the harness of the refresh, else its model, else nothing; the date is the day an AI refresh last wrote the spec. */
+    reviewedOn: (at: string, who: string | undefined) => `last changed by an AI refresh on ${at}${who === undefined ? '' : ` (${who})`}`,
+    reviewedLongAgo: (at: string, days: number) => `last changed by an AI refresh on ${at}, ${plural(days, 'day')} before this run`,
+  },
+
+  /** How the run was made: the crawl's sign-in, the commit, the app version, the tool. */
+  run: {
+    label: {
+      started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Mode', widths: 'Screen sizes', signIn: 'Sign-in',
+      commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', notCompared: 'Not compared', git: 'Git', app: 'App', tool: 'Made by',
+    },
+    crawlAuth: (key: string) => `crawled signed in as "${key}"`,
+    commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),
+    dirty: (changedFiles: number | null) =>
+      changedFiles === null
+        ? 'dirty: files were not committed when this run was made'
+        : `dirty: ${changedFiles === 1 ? '1 file was' : `${changedFiles} files were`} not committed when this run was made`,
+    /** git-lfs files that read modified and were not compared (`run.git.notCompared`, at least 1). */
+    notCompared: (count: number) => `${count === 1 ? '1 git-lfs file was' : `${count} git-lfs files were`} not compared`,
+    /** The commit was read and the uncommitted changes were not. p6 writes `timeout`, `error`, `index-flags` and `filters` here; any other value, or none, gives the sentence with no reason. */
+    dirtyUnknown: (reason: GitReason | undefined) => {
+      const why = reason === undefined ? undefined : DIRTY_UNKNOWN[reason];
+      return why === undefined ? 'uncommitted changes were not checked' : `uncommitted changes were not checked: ${why}`;
+    },
+    /** `run.git` is null: one sentence per reason, and the `error` one when a hand-edited report gives none. */
+    gitUnknown: (reason: GitReason | undefined) => GIT_UNKNOWN[reason ?? 'error'],
+    app: (version: string, source: AppVersionSource) =>
+      source === 'ai' ? `app version ${version} (${appSourceLabel(source)})` : `app version ${version} (from ${appSourceLabel(source)})`,
+    tool: (version: string) => `smokejumper ${version}`,
+  },
+
+  /** The "i" hint under the heading of each panel. */
+  hint: {
+    label: 'About this section',
+    fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
+    fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
+    kind: 'The same findings counted by kind, so you see where trouble clusters. Counts only; each row opens Findings.',
+    route: 'The routes with the most findings. Counts only; the findings are on Findings.',
+    limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
+    ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
+    details: 'When and how this run was made.',
+    findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
+    journeys: 'Scripted sequences of clicks and whether they worked.',
+    perfVerdict: 'Did anything go over a limit, and how many tips are there. The counts match Findings.',
+    slow: (warn: string | undefined) => `Pages and requests that took longer than ${warn ?? 'the warn limit'}. A slow request sits under the page load it belongs to.`,
+    vitals: "How fast the pages feel to a visitor, using Google's limits for a good page.",
+    network: 'Only the requests that went wrong. The total shows how much was fine.',
+    analysisStatus: 'Whether code found odd numbers, and whether an AI was asked about them.',
+    reviewStatus: 'Whether an AI looked at the pages, and why or why not.',
+    reviewCoverage: 'Which routes the AI was offered and which it says it reviewed.',
+    reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
+    analysisItems: 'Numbers an AI judged odd, with the reason.',
+    notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
+    judgments: 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
+    drafts: 'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
+    impact: 'Which specs this change touches, and why they were picked.',
+    warnings: 'Things the run noticed that did not stop it.',
+    newRoutes: 'Routes the crawl found that no spec covers yet.',
+    audits: 'Advice from the speed audits, one row per audit. They are suggestions and never fail the run.',
+    budgets: 'The limits your specs set for a route, against what was measured.',
+    lighthouse: 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
+    previous: 'Pages that got slower or heavier than the limits since the previous run. A small change is not listed.',
+  },
+} as const;
+
+const GIT_UNKNOWN: Record<GitReason, string> = {
+  'not-a-repo': 'not a git repository',
+  'no-git': 'git was not found',
+  'no-commit': 'the repository has no commit yet',
+  timeout: 'git did not answer in time',
+  error: 'git could not be read',
+  // p6 writes these two beside `dirty: null` (the commit is known), never with `git: null`; a `Record`, so a new reason does not compile without a sentence
+  'index-flags': 'git does not report edits to some files',
+  filters: 'git-lfs files cannot be compared',
+};
+
+/** Why the uncommitted changes were not checked, for the reasons p6 writes beside `dirty: null`; the other reasons give no clause. */
+const DIRTY_UNKNOWN: Partial<Record<GitReason, string>> = {
+  timeout: 'git did not answer in time',
+  error: 'git could not be read',
+  'index-flags': 'a file is marked so that git does not report edits to it',
+  filters: 'the changed files use git-lfs, which is not compared',
+};
+
+interface RuleCopy {
+  title: string;
+  todo: string;
+}
+
+/** One title and one "What to do" sentence for every source; a `Record`, so a new source does not compile without them. */
+const SOURCES: Record<Finding['source'], RuleCopy> = {
+  overflow: {
+    title: 'Content does not fit the screen',
+    todo: 'Make the content fit the screen width. Let a wide table scroll inside its own box and give long text or images a maximum width.',
+  },
+  'duplicate-requests': {
+    title: 'The same request is sent twice',
+    todo: 'Find the code that sends this request twice (often two components, or an effect that runs again) and send it once.',
+  },
+  console: {
+    title: 'An error shows in the browser console',
+    todo: 'Open the page, read the error and its line in the console, and fix the code that throws it.',
+  },
+  'failed-requests': {
+    title: 'A request failed',
+    todo: 'Open the request log. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.',
+  },
+  a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
+  'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },
+  perf: { title: 'Speed tip', todo: 'Read the tip and decide whether the page needs the change. A tip does not fail the run.' },
+  vitals: {
+    title: 'A speed measure is over its limit',
+    todo: 'Open the Performance tab for the value and its limit, then fix the largest cause on that route.',
+  },
+  security: { title: 'Security tip', todo: 'Read the finding, then fix it on the server or in the page. A leaked secret also needs a new key.' },
+  flow: {
+    title: 'A user journey broke',
+    todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
+  },
+  page: {
+    title: 'The page could not be checked',
+    todo: 'Fix what blocks the page (sign-in, address, server) and run again. Nothing was checked on it.',
+  },
+};
+
+/** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the security rules and the perf rules. */
+const RULES = new Map<string, RuleCopy>([
+  ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
+  ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
+  ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
+  ['page/redirected-elsewhere', { title: 'The page sent the run to another page', todo: 'If the move is intended, update the route in the spec. If not, fix the redirect.' }],
+  ['security/secret-in-url', { title: 'A secret is in a web address', todo: 'Send it in a header or the request body instead, and replace the secret.' }],
+  ['security/secret-in-page', { title: 'A secret is in the page', todo: 'Remove it from the page source and replace the secret. Keep keys on the server.' }],
+  ['security/mixed-content', { title: 'A secure page loads something over http', todo: 'Change the address of the file to https.' }],
+  ['security/cookie-flags', { title: 'A cookie is missing safety flags', todo: 'Set HttpOnly, Secure and SameSite on the cookie.' }],
+  ['security/missing-headers', { title: 'A safety header is missing', todo: 'Add the header named in the finding in your server or hosting settings.' }],
+  ['security/open-cors', { title: "Any site may read this page's data", todo: 'Allow only your own origins, and never together with credentials.' }],
+  ['security/server-disclosure', { title: 'The server names its software', todo: 'Remove the version from the X-Powered-By or Server header.' }],
+  ['perf/oversized-image', { title: 'An image is bigger than it needs to be', todo: 'Resize the image to the size it is shown at, or serve a smaller copy for small screens.' }],
+  ['perf/uncompressed-text', { title: 'Text is sent without compression', todo: 'Turn on gzip or brotli for text responses on the server.' }],
+  ['perf/no-cache-static', { title: 'A static file is not cached', todo: 'Send a long Cache-Control on files whose name changes with their content.' }],
+  ['perf/large-js', { title: 'A script file is large', todo: 'Split the script, load it only where it is used, or drop what you do not need.' }],
+  ['perf/heavy-page', { title: 'The page is heavy', todo: 'Remove or shrink the largest files, and load the rest later.' }],
+  ['perf/slow-api', { title: 'A call is slow', todo: 'Look at what the call does on the server; add an index, cache the result, or return less.' }],
+  ['perf/render-blocking', { title: 'A file holds up the first paint', todo: 'Load it later (defer a script, inline the key CSS) so the page can draw first.' }],
+  ['perf/lazy-offscreen', { title: 'An image far down the page loads at once', todo: 'Add loading="lazy" so it loads when the visitor scrolls near it.' }],
+  ['perf/unused-js', { title: 'Most of a script is never used', todo: 'Split the script by page or remove the unused library.' }],
+  ['perf/budget-lcp', { title: 'The main content shows later than your budget', todo: 'Make the largest element load first: a smaller image, a faster server reply.' }],
+  ['perf/budget-cls', { title: 'The layout jumps more than your budget', todo: 'Give images, ads and embeds a fixed size so nothing moves when they load.' }],
+  ['perf/budget-transfer', { title: 'The page moves more data than your budget', todo: 'Remove or shrink the largest files on the route.' }],
+  ['perf/budget-requests', { title: 'The page makes more requests than your budget', todo: 'Combine, remove or defer requests you do not need.' }],
+  ['perf/slow-load', { title: 'The page takes a long time to load', todo: 'Find the slowest file or call in the request list and fix or defer it.' }],
+  ['perf/slow-request', { title: 'A request takes a long time', todo: 'Find out why this call is slow, or add its path to perf.longRequests if it is meant to stay open.' }],
+]);
+
+/** The copy of a rule when it has one of its own, else that of its source. */
+function copyOf(source: Finding['source'], rule: string | undefined): RuleCopy {
+  return (rule === undefined ? undefined : RULES.get(`${source}/${rule}`)) ?? SOURCES[source];
+}
+
+/** The title of a finding. `rule` is its `details.ruleId`, or `details.kind` for a page finding. */
+export function titleOf(source: Finding['source'], rule?: string): string {
+  return copyOf(source, rule).title;
+}
+
+/** The "What to do" sentence of a finding; never empty, and an unknown rule gets the sentence of its source. */
+export function whatToDo(source: Finding['source'], rule?: string): string {
+  return copyOf(source, rule).todo;
+}

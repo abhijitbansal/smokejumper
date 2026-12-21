@@ -204,26 +204,38 @@ export const CacheFileSchema = z
 // ---------------------------------------------------------------------------------------------
 // Model outputs. Each is the only valid answer for its prompt (see prompts/*.ts).
 
-const PlannerFlowSchema = z
+/** The limits of a drafted spec's text. The planner's output and a spec refresh's update (and the pack that tells a model of them) share these. */
+export const PLANNER_LIMITS = { purposeChars: 300, flows: 5, steps: 12, textChars: 300, invariants: 8 } as const;
+
+export const PlannerFlowSchema = z
   .object({
     id: z.string().regex(FLOW_ID, FLOW_ID_MESSAGE),
-    steps: z.array(nonEmpty(300)).min(1).max(12),
-    expect: nonEmpty(300).nullish(), // models often write null for "none"
+    steps: z.array(nonEmpty(PLANNER_LIMITS.textChars)).min(1).max(PLANNER_LIMITS.steps),
+    expect: nonEmpty(PLANNER_LIMITS.textChars).nullish(), // models often write null for "none"
   })
   .transform(({ expect, ...flow }): Flow => (expect == null ? flow : { ...flow, expect }));
 
+/** The second and later uses of a flow id, in order. The planner's rule, shared with the spec refresh (a member schema cannot hold it). */
+export function duplicateFlowIds(flows: ReadonlyArray<{ id: string }>): Array<{ index: number; id: string }> {
+  const seen = new Set<string>();
+  const duplicates: Array<{ index: number; id: string }> = [];
+  flows.forEach((flow, index) => {
+    if (seen.has(flow.id)) duplicates.push({ index, id: flow.id });
+    seen.add(flow.id);
+  });
+  return duplicates;
+}
+
 export const PlannerOutputSchema = z
   .object({
-    purpose: nonEmpty(300),
-    flows: z.array(PlannerFlowSchema).max(5).default([]),
-    invariants: z.array(nonEmpty(300)).max(8).default([]),
+    purpose: nonEmpty(PLANNER_LIMITS.purposeChars),
+    flows: z.array(PlannerFlowSchema).max(PLANNER_LIMITS.flows).default([]),
+    invariants: z.array(nonEmpty(PLANNER_LIMITS.textChars)).max(PLANNER_LIMITS.invariants).default([]),
   })
   .superRefine((out, ctx) => {
-    const seen = new Set<string>();
-    out.flows.forEach((flow, i) => {
-      if (seen.has(flow.id)) ctx.addIssue({ code: 'custom', path: ['flows', i, 'id'], message: `duplicate flow id "${flow.id}"` });
-      seen.add(flow.id);
-    });
+    for (const { index, id } of duplicateFlowIds(out.flows)) {
+      ctx.addIssue({ code: 'custom', path: ['flows', index, 'id'], message: `duplicate flow id "${id}"` });
+    }
   }) satisfies z.ZodType<{ purpose: string; flows: Flow[]; invariants: string[] }>;
 export type PlannerOutput = z.infer<typeof PlannerOutputSchema>;
 

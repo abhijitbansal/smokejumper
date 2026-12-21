@@ -1,8 +1,8 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { redactText, type RequestLogEntry } from '@smokejumper/core';
+import { fingerprint, redactText, type RequestLogEntry } from '@smokejumper/core';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfRuleId } from '@smokejumper/spec';
-import { auditBudgets, auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample } from '../src/perf-audits';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample } from '../src/perf-audits';
 
 const e = (over: Partial<RequestLogEntry> = {}): RequestLogEntry => ({
   method: 'GET',
@@ -12,7 +12,7 @@ const e = (over: Partial<RequestLogEntry> = {}): RequestLogEntry => ({
   phase: 'load',
   ...over,
 });
-const opts = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, thresholds: DEFAULT_PERF };
+const opts = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, thresholds: DEFAULT_PERF, longRequests: [] as string[] };
 
 /** The rule ids one rule gave: a script row also meets `no-cache-static` and the like, which is not what the row is about. */
 const only = (rule: PerfRuleId, log: RequestLogEntry[]): string[] =>
@@ -198,6 +198,161 @@ describe('auditRequests: slow-api', () => {
   it('keeps a POST and a GET of one path apart', () => {
     const issues = auditRequests([e({ url: 'http://app.test/api/a', ms: 2000 }), e({ method: 'POST', url: 'http://app.test/api/a', ms: 2000 })], opts);
     expect(issues.map((i) => i.target)).toEqual(['slow-api GET /api/a', 'slow-api POST /api/a']);
+  });
+});
+
+describe('auditRequests: slow-request', () => {
+  // a finished same-origin fetch of /api/x?v=1; a finished script of another site; an own fetch with no `ms` that is still open
+  const own = (ms: number, extra: Partial<RequestLogEntry> = {}): RequestLogEntry => e({ url: 'http://app.test/api/x?v=1', ms, ...extra });
+  const thirdParty = (ms: number): RequestLogEntry => e({ url: 'https://cdn.example.test/lib.js?v=9', resourceType: 'script', ms });
+  const pending = (pendingMs: number, extra: Partial<RequestLogEntry> = {}): RequestLogEntry =>
+    e({ url: 'http://app.test/api/x?v=1', status: undefined, pendingMs, ...extra });
+  const slow = (log: RequestLogEntry[], extra: Partial<typeof opts> = {}) => auditRequests(log, { ...opts, ...extra }).filter((i) => i.ruleId === 'slow-request');
+  const targets = (log: RequestLogEntry[], extra: Partial<typeof opts> = {}) => slow(log, extra).map((i) => i.target);
+
+  it.each<[number, string[]]>([
+    [5000, []],
+    [5001, ['slow-request warn GET /api/x']],
+    [10000, ['slow-request warn GET /api/x']],
+    [10001, ['slow-request fail GET /api/x']],
+  ])('slowRequest at %i ms gives %j, with no query in the target', (ms, expected) => expect(targets([own(ms)])).toEqual(expected));
+
+  it('a warning over the warn limit words the duration with one decimal and the limit it went over', () => {
+    expect(slow([own(7000)])[0]).toMatchObject({
+      severity: 'medium', band: 'warn', actual: 7000, threshold: 5000, unit: 'ms',
+      message: 'GET /api/x took 7.0 s (over 5 s)', path: '/api/x?v=1', url: 'http://app.test/api/x?v=1',
+    });
+    expect(slow([own(7000)])[0]!.gates).toBeUndefined();
+  });
+
+  it('a finished request over the limit on the page origin gates', () => {
+    expect(slow([own(12000)])[0]).toMatchObject({
+      severity: 'high', gates: true, band: 'fail', actual: 12000, threshold: 10000, unit: 'ms',
+      message: 'GET /api/x took 12.0 s (over 10 s)', path: '/api/x?v=1',
+    });
+  });
+  it('a finished request over the limit on a configured API origin gates', () => {
+    const [issue] = slow([thirdParty(12000)], { apiOrigins: ['https://cdn.example.test'] });
+    expect(issue).toMatchObject({ target: 'slow-request fail GET cdn.example.test/lib.js', gates: true });
+  });
+  it('a slow request to another site is a warning however long it takes', () => {
+    const [issue] = slow([thirdParty(12000)]);
+    expect(issue).toMatchObject({
+      target: 'slow-request warn GET cdn.example.test/lib.js', severity: 'medium', band: 'warn', threshold: 5000,
+      message: 'GET cdn.example.test/lib.js took 12.0 s (over 5 s; another site, so it does not fail the run)',
+    });
+    expect(issue!.gates).toBeUndefined();
+  });
+  it('a request still pending after the limit warns and never gates', () => {
+    const [issue] = slow([pending(11200)]);
+    expect(issue).toMatchObject({
+      target: 'slow-request warn GET /api/x', severity: 'medium', band: 'warn', pending: true, actual: 11200, threshold: 10000,
+      message: 'GET /api/x did not finish within 10 s',
+    });
+    expect(issue!.gates).toBeUndefined();
+  });
+  it('a request pending under the limit is not judged', () => expect(targets([pending(9000)])).toEqual([]));
+  it('a request pending exactly at the limit is not judged', () => expect(targets([pending(10000)])).toEqual([]));
+  it('the limits move with the thresholds', () => {
+    const thresholds = { ...DEFAULT_PERF, slowWarnMs: 2000, slowFailMs: 3000 };
+    expect(targets([own(2500), pending(3500)], { thresholds })).toEqual(['slow-request warn GET /api/x']);
+    expect(slow([own(2500)], { thresholds })[0]).toMatchObject({ message: 'GET /api/x took 2.5 s (over 2 s)', threshold: 2000 });
+    expect(slow([pending(3500)], { thresholds })[0]).toMatchObject({ message: 'GET /api/x did not finish within 3 s', threshold: 3000 });
+  });
+  it.each<[string, RequestLogEntry]>([
+    ['a failed request', own(12000, { failure: 'net::ERR_FAILED' })],
+    ['an EventSource', own(12000, { resourceType: 'eventsource' })],
+    ['a WebSocket', own(12000, { resourceType: 'websocket' })],
+    ['a finished event stream', own(12000, { contentType: 'text/event-stream; charset=utf-8' })],
+    ['an open event stream', pending(60000, { status: 200, contentType: 'text/event-stream' })],
+    ['media', own(12000, { resourceType: 'media' })],
+    ['a failed pending-looking request', pending(60000, { failure: 'net::ERR_ABORTED' })],
+  ])('slowRequest does not count %s', (_n, entry) => expect(targets([entry])).toEqual([]));
+  // The browser reports a request finished only once the page has read the body, so an answered request with an unread
+  // body (a fire-and-forget fetch, a framework prefetch) is open for ever: it is not hung and is not warned about.
+  // Known limit (D313): a body that stalls after its headers looks the same from the browser, so it is not warned about either.
+  it('a request that was answered and has not finished is not "did not finish", whatever its type', () => {
+    expect(targets([pending(11200, { status: 200, contentType: 'application/x-ndjson' })])).toEqual([]);
+    expect(targets([pending(61_000, { status: 200, contentType: 'application/json' })])).toEqual([]);
+    expect(targets([pending(11200, { status: 404 })])).toEqual([]);
+    // positive control: the same request with no response yet is the one that warns
+    expect(targets([pending(11200)])).toEqual(['slow-request warn GET /api/x']);
+  });
+  it('a path of perf.longRequests is never counted, finished or pending, and other paths still are', () => {
+    const log = [own(12000), pending(60000), { ...own(12000), url: 'http://app.test/api/other' }];
+    expect(targets(log, { longRequests: ['/API/x'] })).toEqual(['slow-request fail GET /api/other']);
+    // positive control: with no list all three are counted, the first two under one target
+    expect(targets(log)).toEqual(['slow-request fail GET /api/other', 'slow-request fail GET /api/x', 'slow-request warn GET /api/x']);
+  });
+  it('a longRequests glob matches the pathname, not the query', () => {
+    expect(targets([own(12000)], { longRequests: ['/api/*'] })).toEqual([]);
+    expect(targets([own(12000, { url: 'http://app.test/other?next=/api/x' })], { longRequests: ['/api/x'] })).toEqual(['slow-request fail GET /other']);
+  });
+  it('gives one issue per target with the slowest time, whatever the query', () => {
+    const log = [own(6000), { ...own(8000), url: 'http://app.test/api/x?v=2' }];
+    expect(slow(log).map((i) => [i.target, i.actual])).toEqual([['slow-request warn GET /api/x', 8000]]);
+  });
+  it('a warning and a failure of one path have different targets', () => {
+    const log = [own(6000), { ...own(12000), url: 'http://app.test/api/x?v=2' }];
+    expect(targets(log)).toEqual(['slow-request fail GET /api/x', 'slow-request warn GET /api/x']);
+  });
+  it('slow-api is not raised for a request that slow-request reports', () => {
+    const rules = auditRequests([own(7000)], opts).map((i) => i.ruleId);
+    expect(rules).toContain('slow-request');
+    expect(rules).not.toContain('slow-api');
+  });
+  it('slow-api is still raised for a 2 s API call (positive control)', () => {
+    expect(auditRequests([own(2000)], opts).map((i) => i.ruleId)).toEqual(['slow-api']);
+  });
+  it('slow-api is still raised for a 7 s call that slow-request does not count (an event stream or a listed path)', () => {
+    const stream = own(7000, { contentType: 'text/event-stream' });
+    expect(auditRequests([stream], opts).map((i) => i.ruleId)).toEqual(['slow-api']);
+    expect(auditRequests([own(7000)], { ...opts, longRequests: ['/api/**'] }).map((i) => i.ruleId)).toEqual(['slow-api']);
+  });
+  it('slow-request still reports with devServer', () => {
+    expect(targets([own(12000)], { devServer: true })).toEqual(['slow-request fail GET /api/x']);
+  });
+});
+
+describe('slowLoadIssue', () => {
+  it.each<[number | null, string | null]>([
+    [null, null],
+    [0, null],
+    // the time is read in the page's own world, so a page can hand back a value that is no time at all
+    [NaN, null],
+    [Infinity, null],
+    [5000, null],
+    [5001, 'slow-load warn'],
+    [10000, 'slow-load warn'],
+    [10001, 'slow-load fail'],
+  ])('slowLoadIssue(%s) has target %s', (ms, target) => expect(slowLoadIssue(ms, DEFAULT_PERF)?.target ?? null).toBe(target));
+
+  it('a warning words the time with one decimal and the limit it went over, and does not gate', () => {
+    const issue = slowLoadIssue(7000, DEFAULT_PERF)!;
+    expect(issue).toMatchObject({
+      ruleId: 'slow-load', severity: 'medium', band: 'warn', actual: 7000, threshold: 5000, unit: 'ms',
+      message: 'Page took 7.0 s to load (over 5 s)',
+    });
+    expect(issue.gates).toBeUndefined();
+  });
+
+  it('a failure is high, gates, and carries the fail limit', () => {
+    expect(slowLoadIssue(12000, DEFAULT_PERF)).toMatchObject({
+      ruleId: 'slow-load', severity: 'high', band: 'fail', gates: true, actual: 12000, threshold: 10000, unit: 'ms',
+      message: 'Page took 12.0 s to load (over 10 s)',
+    });
+  });
+
+  it('the band is part of the target, so a baselined warning does not cover a failure', () => {
+    const warn = slowLoadIssue(7000, DEFAULT_PERF)!;
+    const fail = slowLoadIssue(12000, DEFAULT_PERF)!;
+    expect(fingerprint('perf', '/p', warn.target)).not.toBe(fingerprint('perf', '/p', fail.target));
+  });
+
+  it('the limits move with the thresholds, and a half second shows in the message', () => {
+    const thresholds = { ...DEFAULT_PERF, slowWarnMs: 1000, slowFailMs: 2500 };
+    expect(slowLoadIssue(1500, thresholds)).toMatchObject({ target: 'slow-load warn', threshold: 1000, message: 'Page took 1.5 s to load (over 1 s)' });
+    expect(slowLoadIssue(3000, thresholds)).toMatchObject({ target: 'slow-load fail', threshold: 2500, message: 'Page took 3.0 s to load (over 2.5 s)' });
   });
 });
 
@@ -654,10 +809,11 @@ describe('auditRequests properties', () => {
       method: fc.constantFrom('GET', 'POST'),
       url: fc.constantFrom(...urls),
       status: fc.integer({ min: 100, max: 599 }),
-      resourceType: fc.constantFrom('script', 'stylesheet', 'image', 'font', 'media', 'fetch', 'xhr', 'document'),
+      resourceType: fc.constantFrom('script', 'stylesheet', 'image', 'font', 'media', 'fetch', 'xhr', 'document', 'websocket', 'eventsource'),
       phase: fc.constant('load'),
       failure: fc.constant('net::ERR_FAILED'),
       ms: fc.integer({ min: 0, max: 60_000 }),
+      pendingMs: fc.integer({ min: 0, max: 60_000 }),
       transferBytes: fc.integer({ min: 0, max: 5_000_000 }),
       bodyBytes: fc.integer({ min: 0, max: 5_000_000 }),
       contentType: fc.constantFrom('application/json', 'text/css', 'image/png', 'text/event-stream'),
@@ -674,6 +830,44 @@ describe('auditRequests properties', () => {
     const ruleIds = auditRequests(log, { ...opts, devServer: true }).map((i) => i.ruleId);
     expect(ruleIds.filter((id) => skipped.includes(id))).toEqual([]);
   });
+
+  const neverCounted: Array<(e: RequestLogEntry) => RequestLogEntry> = [
+    (x) => ({ ...x, failure: 'net::ERR_FAILED' }),
+    (x) => ({ ...x, resourceType: 'media' }),
+    (x) => ({ ...x, resourceType: 'websocket' }),
+    (x) => ({ ...x, resourceType: 'eventsource' }),
+    (x) => ({ ...x, contentType: 'text/event-stream' }),
+  ];
+
+  test.prop([fc.array(fc.tuple(entry, fc.constantFrom(...neverCounted)), { maxLength: 12 })], { numRuns: 300 })(
+    'slow-request never reads a failed request, media, a stream or a path of perf.longRequests, finished or not',
+    (pairs) => {
+      const log = pairs.map(([x, never]) => never(x));
+      expect(auditRequests(log, opts).filter((i) => i.ruleId === 'slow-request')).toEqual([]);
+    },
+  );
+
+  test.prop([fc.array(entry, { maxLength: 12 })], { numRuns: 300 })('slow-request reads nothing when perf.longRequests lists every path', (log) => {
+    expect(auditRequests(log, { ...opts, longRequests: ['/**'] }).filter((i) => i.ruleId === 'slow-request')).toEqual([]);
+  });
+
+  test.prop([fc.array(entry, { maxLength: 12 }), fc.boolean()], { numRuns: 300 })(
+    'slow-request gates only for a finished own-origin request over the fail limit, and a pending one only warns',
+    (log, devServer) => {
+      const issues = auditRequests(log, { ...opts, devServer }).filter((i) => i.ruleId === 'slow-request');
+      for (const issue of issues) {
+        expect(issue.target.startsWith(`slow-request ${issue.band} `)).toBe(true);
+        if (issue.pending) expect([issue.band, issue.gates, issue.severity]).toEqual(['warn', undefined, 'medium']);
+        if (issue.gates) {
+          expect([issue.band, issue.severity, issue.pending]).toEqual(['fail', 'high', undefined]);
+          expect(issue.actual).toBeGreaterThan(opts.thresholds.slowFailMs);
+          expect([opts.origin, ...opts.apiOrigins]).toContain(new URL(issue.url as string).origin);
+        } else {
+          expect(issue.band).toBe('warn');
+        }
+      }
+    },
+  );
 
   test.prop([fc.array(entry, { maxLength: 12 }), fc.boolean()], { numRuns: 300 })('issues are unique by rule and target and ordered by PERF_AUDITS', (log, devServer) => {
     const issues = auditRequests(log, { ...opts, devServer });

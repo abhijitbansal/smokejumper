@@ -1,11 +1,13 @@
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Report } from '@smokejumper/core';
+import type { Finding, Report } from '@smokejumper/core';
 import { ANOMALIES_START, renderMarkdown } from '@smokejumper/report';
+import { textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
 import { twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { richReport } from './report-fixture';
 
 /** An anomaly the pack of `twoRuns` can back: /a at 1440, citing flag F1 and the request log of that page. */
 const GOOD = {
@@ -89,6 +91,37 @@ describe('analyze --ingest attaches an answer', () => {
     expect(html).toContain('One request per plan');
   });
 
+  describe('and the shareable copy of the run (D339)', () => {
+    const id = (dir: string): string => dir.split('/').at(-1) as string;
+    const copiesOf = async (dir: string) => (await readdir(dir)).filter((n) => n.startsWith('smokejumper-')).sort();
+
+    it('attaching an answer rewrites the shareable copy to the bytes of the new report.html', async () => {
+      const p = await ingestProject();
+      const copy = `smokejumper-dev-mbp-${id(p.dir)}.html`;
+      await writeFile(join(p.dir, copy), 'the page as the run wrote it');
+      expect((await ingest(p, GOOD)).code).toBe(0);
+      const page = await read(p.dir, 'report.html');
+      expect(page).toContain('One request per plan');
+      expect(await read(p.dir, copy)).toBe(page);
+      expect(await copiesOf(p.dir)).toEqual([copy]);
+    });
+
+    it('attaching an answer to a run folder with no copy makes none (control)', async () => {
+      const p = await ingestProject();
+      expect((await ingest(p, GOOD)).code).toBe(0);
+      expect(await copiesOf(p.dir)).toEqual([]);
+    });
+
+    it('analyze --print rewrites the copy too, and no other run folder gets one', async () => {
+      const p = await ingestProject();
+      const copy = `smokejumper-${id(p.dir)}.html`;
+      await writeFile(join(p.dir, copy), 'the page as the run wrote it');
+      expect((await analyze(p.cwd, [p.dir, '--print'])).code).toBe(0);
+      expect(await read(p.dir, copy)).toBe(await read(p.dir, 'report.html'));
+      expect(await copiesOf(p.dir)).toEqual([copy]);
+    });
+  });
+
   /** The Network tab of a page: from its opening tag to the next section. */
   const networkTab = (html: string): string => {
     const start = html.indexOf('<section id="network" class="tab"');
@@ -102,10 +135,8 @@ describe('analyze --ingest attaches an answer', () => {
     const r = await ingest(p, GOOD);
     expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(p.dir, 'report.html')}\n` });
     const network = networkTab(await read(p.dir, 'report.html'));
-    expect(network).toContain('<tr data-w="1440"><th scope="row"><code>/a</code></th>');
-    // /a calls twice in the newer run (its fixture), /b once: the counts are the logs'
-    expect(network).toMatch(/<code>\/a<\/code><\/th><td>1440<\/td><td class="n">2<\/td>/);
-    expect(network).toMatch(/<code>\/b<\/code><\/th><td>1440<\/td><td class="n">1<\/td>/);
+    // /a calls twice in the newer run (its fixture), /b once: the total is the logs'
+    expect(textOf(network)).toContain('2 checks made 3 requests');
   });
 
   // The trust model of D271 part 15, kept honest: a run reference needs `runsDir`, which the config gives, so every command that
@@ -126,7 +157,7 @@ describe('analyze --ingest attaches an answer', () => {
     const withConfig = await ingest(p, GOOD);
     expect(withConfig.code).toBe(0);
     // the page still has the network summary: only the spec and perf facts are left out
-    expect(networkTab(await read(p.dir, 'report.html'))).toContain('<tr data-w="1440">');
+    expect(textOf(networkTab(await read(p.dir, 'report.html')))).toContain('2 checks made 3 requests');
     // control: the same ingest with no config file prints the same
     await rm(join(p.cwd, 'smokejumper.config.mjs'));
     const without = await ingest(p, GOOD);
@@ -179,6 +210,23 @@ describe('analyze --ingest attaches an answer', () => {
     expect((await analyze(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answer)])).code).toBe(0);
     for (const name of ['report.json', 'report.html', 'summary.md']) expect(await read(p.dir, name), name).not.toMatch(/abc123|zzz/);
     expect(await read(p.dir, 'report.json')).toContain('token=REDACTED');
+  });
+
+  it('draws the page and the shareable copy from the redacted report: a token in a field of report.json that the page shows is masked (S1)', async () => {
+    const p = await ingestProject();
+    const planted = JSON.parse(await read(p.dir, 'report.json')) as Report;
+    planted.findings = [{ ...richReport().findings[1], urls: ['http://localhost:3100/cb?token=sk9x-planted'] } as Finding];
+    await writeFile(join(p.dir, 'report.json'), `${JSON.stringify(planted, null, 2)}\n`);
+    const copy = `smokejumper-${p.dir.split('/').at(-1)}.html`;
+    await writeFile(join(p.dir, copy), 'the page as the run wrote it');
+
+    expect((await ingest(p, GOOD)).code).toBe(0);
+
+    const page = await read(p.dir, 'report.html');
+    // booleans, so that a failure does not print the whole page
+    expect(page.includes('/cb?token=REDACTED')).toBe(true);
+    expect(page.includes('sk9x-planted')).toBe(false);
+    expect((await read(p.dir, copy)) === page).toBe(true);
   });
 
   it('redacts the compare run the pack names, which is input too', async () => {

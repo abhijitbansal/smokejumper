@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseSpec, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
@@ -119,10 +120,80 @@ describe('run --changed', () => {
         'impact: 2 of 2 specs affected (a, b); framework generic',
         "impact: escalation unmapped site/extra.txt: no spec's sources glob matches it",
         `warning: ${warning}`,
+        // site/extra.txt is not committed; printImpact printed the three lines above before the run read git (D346)
+        'warning: 1 file is not committed; the report is marked dirty',
       ]);
       const { report } = await latestRun(dir);
+      // the dirty sentence is not a report warning
       expect(report.warnings).toEqual([warning]);
       expect(report.impact.warnings).toEqual([warning]);
+    });
+
+    it('a run with one uncommitted file warns once, records the commit and the count, and runs and exits as the same run on a clean tree does (D346)', async () => {
+      // the same run in both: spec `a` (site/a.html changed in the last commit); the second tree also holds one uncommitted file,
+      // README.md, which no spec reads
+      const committedChange = async (): Promise<string> => {
+        const folder = await make();
+        await write(folder, 'site/a.html', '<h1>a changed</h1>');
+        git(folder, 'commit', '-q', '-am', 'change a');
+        return folder;
+      };
+      const cleanDir = await committedChange();
+      const clean = await runCli(['run', '--changed', '--base', 'HEAD~1', '--no-model'], { cwd: cleanDir });
+      // control: a clean tree runs spec a, says nothing and records no dirty state
+      const cleanRun = (await latestRun(cleanDir)).report;
+      expect(clean.code).toBe(0);
+      expect(clean.stderr).not.toContain('not committed');
+      expect(cleanRun.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+      expect(cleanRun.pages.map((p: { route: string }) => p.route)).toEqual(['/a.html']);
+
+      dir = await committedChange();
+      await write(dir, 'README.md', '# docs changed\n');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD~1', '--no-model'], { cwd: dir });
+
+      expect(r.code).toBe(clean.code);
+      expect((await latestRun(dir)).report.pages.map((p: { route: string }) => p.route)).toEqual(['/a.html']);
+      const head = git(dir, 'rev-parse', 'HEAD').trim();
+      expect(r.stderr.split('\n').filter((l) => l === 'warning: 1 file is not committed; the report is marked dirty')).toHaveLength(1);
+      expect(r.stderr).toContain(`  dirty: 1 file is not committed (commit ${head.slice(0, 7)} on main)\n`);
+      const { report } = await latestRun(dir);
+      // the files of the run folder (report.json, screenshots) are not counted
+      expect(report.run.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+      expect(report.run).not.toHaveProperty('gitReason');
+    });
+
+    it('the run folder of an earlier run, which git does not ignore, is not counted as an uncommitted file (D346)', async () => {
+      dir = await make();
+      // `make()` ignores the runs folder: here nothing but the run itself says that its files are not the owner's
+      await write(dir, '.gitignore', 'node_modules/\n');
+      git(dir, 'commit', '-q', '-am', 'stop ignoring the runs folder');
+      const first = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(first.code).toBe(0);
+      // a new file of the action cache (`cache.dir` is `.smokejumper/cache` by default), which nothing has committed
+      await write(dir, '.smokejumper/cache/entry.json', '{}');
+      // control: git itself sees the files of the first run, and the cache file, as not committed
+      expect(git(dir, 'status', '--porcelain')).toContain('?? .smokejumper/');
+
+      const second = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+
+      expect(second.code).toBe(0);
+      expect(second.stderr).not.toContain('not committed');
+      expect((await latestRun(dir)).report.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+    });
+
+    it('an edit of a committed file of the action cache is counted, and a new cache file is not (D346)', async () => {
+      dir = await make();
+      await write(dir, '.smokejumper/cache/entry.json', '{"v":1}');
+      git(dir, 'add', '-f', '.smokejumper/cache/entry.json');
+      git(dir, 'commit', '-q', '-m', 'commit the action cache');
+      await write(dir, '.smokejumper/cache/entry.json', '{"v":2}');
+      await write(dir, '.smokejumper/cache/new.json', '{}');
+
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+
+      expect(r.code).toBe(0);
+      expect(r.stderr.split('\n').filter((l) => l === 'warning: 1 file is not committed; the report is marked dirty')).toHaveLength(1);
+      expect((await latestRun(dir)).report.run.git).toMatchObject({ dirty: true, changedFiles: 1 });
     });
 
     it('--spec that excludes every affected spec is exit 2 and starts no browser run; --allow-empty makes it exit 0', async () => {
@@ -294,6 +365,14 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       routes: {
         '/': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>home</p>')); },
         '/brand-new': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><html lang="en"><head><title>Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example</title></head><body><main><h1>Brand new</h1></main></body></html>'); },
+        '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
+        '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
+        '/bye': (q, r) => respond.redirect('/logout')(q, r),
+        // a redirect into a path that `crawl.exclude` names (F2, D352)
+        '/fwd': (q, r) => respond.redirect('/admin/reset')(q, r),
+        '/admin/reset': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Reset</h1>')); },
+        // seven redirects to /logout: more than the probe follows to the end (B1)
+        ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`/long${i + 1}`, respond.redirect(i === 6 ? '/logout' : `/long${i + 2}`)])),
       },
     });
     fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
@@ -319,8 +398,11 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     const { report, dir: runDir } = await latestRun(dir);
     expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
     const draft = await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8');
-    expect(draft).toContain('status: draft');
-    expect(draft).toContain('TODO');
+    const spec = parseSpec(draft, join(runDir, 'drafts', 'brand-new.md'), runDir).spec;
+    expect([spec.frontmatter.status, spec.body.includes('TODO')]).toEqual(['draft', true]);
+    // a file a user copies into the specs folder has the legend and says where its purpose came from (D351)
+    expect(draft).toContain('smokejumper legend');
+    expect(readMarks(draft, 'md').purpose).toEqual({ source: 'plan skeleton' });
     expect(await readdir(join(dir, 'smokejumper', 'specs'))).toEqual(['index.md']);
     const md = await readFile(join(runDir, 'summary.md'), 'utf8');
     expect(md).toContain('<details>');
@@ -328,11 +410,100 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(md).toContain('Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /brand-new`');
     expect(md).not.toContain('<script>');
     // inside <pre> the page-controlled text is escaped but verbatim (D164), so the URL stays copyable
-    expect(md).toContain('purpose: Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example\n');
+    expect(md).toContain('purpose: Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example # from: plan skeleton\n');
     // everywhere else a URL is still defused
     expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
     expect(report.summary.exitCode).toBe(0);
     expect(report.summary.gating).toBe(0);
+  });
+
+  // D304: the visit of a new route sends http.headers like a run does, so it never asks for a logout or delete path with them
+  describe('a new route on a logout or delete path', () => {
+    const WHY = 'it is a logout or delete path, which a run that sends http.headers or http.credentials never requests';
+    const hits = (path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+    const newPages = async (dir: string) => {
+      for (const p of ['brand-new', 'account/delete', 'logout']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+    };
+
+    it('is not visited when http.headers are sent: no draft, a warning that says why, and the ordinary new route is drafted with the header', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      await newPages(dir);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/account/delete')).toBe(0);
+      expect(hits('/logout')).toBe(0);
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(site.requests.find((q) => q.url === '/brand-new')?.headers.authorization).toBe('Bearer t'); // positive control
+      expect(report.warnings).toContain(`no draft for /account/delete: ${WHY}`);
+      expect(report.warnings).toContain(`no draft for /logout: ${WHY}`);
+    });
+
+    it('a new route that the server redirects into one is not followed there when http.headers are sent: no draft, a warning that says why (R1)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      for (const p of ['brand-new', 'bye']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/logout')).toBe(0);
+      expect(site.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(report.warnings).toContain('no draft for /bye: it redirects to a logout or delete path (/logout), which a run that sends http.headers or http.credentials never requests');
+    });
+
+    it('a new route whose redirect chain the probe cannot follow to its end is not loaded when http.headers are sent: no draft, a warning that says why (B1)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      for (const p of ['brand-new', 'long1']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/logout')).toBe(0);
+      expect(hits('/long7')).toBe(0);
+      expect(site.requests.find((q) => q.url === '/long1')?.headers.authorization).toBe('Bearer t'); // positive control: the chain was asked
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(report.warnings).toContain(
+        'no draft for /long1: its redirect chain could not be followed to its end, and a run that sends http.headers or http.credentials never loads a page it cannot see the end of',
+      );
+    });
+
+    // F2 (D352): an exclude glob is the user's never-visit list, so a draft visit that sends the header stops before such a hop
+    it('a new route that the server redirects into an excluded path is not followed there when http.headers are sent: no draft, a warning that says why (F2)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }, crawl: { exclude: ['/admin/reset*'] }");
+      for (const p of ['brand-new', 'fwd']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/admin/reset')).toBe(0);
+      expect(site.requests.find((q) => q.url === '/fwd')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(report.warnings).toContain('no draft for /fwd: redirected to the excluded path /admin/reset');
+    });
+
+    it('the same new route is drafted where it lands when no exclude names it (control for the row above)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      for (const p of ['brand-new', 'fwd']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(site.requests.find((q) => q.url === '/admin/reset')?.headers.authorization).toBe('Bearer t');
+      expect(report.drafts.map((d: { route: string }) => d.route).sort()).toEqual(['/brand-new', '/fwd']);
+    });
+
+    it('is visited and drafted as before when nothing is sent with the request (control, 0.2 behaviour)', async () => {
+      const dir = await make();
+      await newPages(dir);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/account/delete')).toBeGreaterThan(0);
+      expect(report.drafts.map((d: { route: string }) => d.route)).toEqual(expect.arrayContaining(['/account/delete', '/brand-new']));
+      expect(report.warnings.filter((w: string) => w.includes(WHY))).toEqual([]);
+    });
   });
 
   it('a dynamic new route is listed as needing a concrete url and gets no draft', async () => {
@@ -367,6 +538,85 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: broke });
     expect((await latestRun(broke)).report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  // Owner ruling of 2026-12-20: every flow change is a proposal (D372). The draft a user copies from <run>/drafts/ has no flow; the flows the model
+  // drafted are in spec-proposals.json of the run folder, and apply to the copy once it is in the specs folder.
+  describe('the flows of a model draft are a proposal, never written into <run>/drafts/ (B1, D372)', () => {
+    const FLOW = { id: 'open-home', steps: ['Click Home'], expect: 'shows "home"' };
+    let flowFake: FakeOpenAI;
+    beforeAll(async () => {
+      flowFake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [FLOW], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
+    });
+    afterAll(async () => {
+      await flowFake.close();
+    });
+    const modelOf = (f: FakeOpenAI) => `, model: { baseURL: '${f.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
+
+    it('writes the draft with no flow, proposes the flows in the run folder, and names the proposal in a warning', async () => {
+      const dir = await make(modelOf(flowFake));
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'model' }]);
+      const draft = await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8');
+      expect(draft).toContain('Model drafted purpose.');
+      expect(draft).not.toContain('Click Home');
+      expect(parseSpec(draft, join(runDir, 'drafts', 'brand-new.md'), runDir).spec.frontmatter.flows).toEqual([]);
+      const stored = JSON.parse(await readFile(join(runDir, 'spec-proposals.json'), 'utf8')) as { source: string; proposals: Array<Record<string, any>> };
+      expect(stored.source).toBe('plan');
+      expect(stored.proposals.map((p) => [p.specId, p.status, p.why, p.changes])).toEqual([['brand-new', 'draft', 'flows', [{ field: 'flows', before: [], after: [FLOW] }]]]);
+      expect(report.warnings.some((w: string) => w.includes('drafts/brand-new.md') && w.includes('flows') && w.includes('proposal'))).toBe(true);
+    });
+
+    // N1 of the second security re-review: the warning goes into report.json, the shareable copy, summary.md and the pull request comment, so it names the run
+    // by its reference and never by the absolute path, which holds the name of the account; the reference it gives is one `spec proposals` resolves
+    it('names the run by its reference in the report, the summary and the shareable copy, never by the absolute path, and the reference resolves', async () => {
+      const dir = await make(modelOf(flowFake));
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      const { report, dir: runDir } = await latestRun(dir);
+      const warning = report.warnings.find((w: string) => w.includes('drafts/brand-new.md') && w.includes('proposal')) as string;
+      expect(warning).toBeDefined();
+      expect(JSON.stringify(report)).not.toContain(dir);
+      expect(await readFile(join(runDir, 'summary.md'), 'utf8')).not.toContain(dir);
+      expect(await readFile(join(runDir, 'report.html'), 'utf8')).not.toContain(dir);
+      const ref = /smokejumper spec proposals '?([^'\s]+)'?$/.exec(warning)?.[1] as string;
+      expect(ref).toBe(report.run.id);
+      const listed = await runCli(['spec', 'proposals', ref, '--json'], { cwd: dir });
+      expect(listed.code).toBe(0);
+      expect((JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals[0]).toMatchObject({ specId: 'brand-new', why: 'flows' });
+    });
+
+    it('once the draft is copied into the specs folder, spec proposals lists the flows as pending and spec accept writes them after the yes', async () => {
+      const dir = await make(modelOf(flowFake));
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      const { dir: runDir } = await latestRun(dir);
+      // before the copy there is no spec to apply it to
+      const before = await runCli(['spec', 'proposals', runDir, '--json'], { cwd: dir });
+      expect((JSON.parse(before.stdout) as { proposals: Array<Record<string, any>> }).proposals[0]).toMatchObject({ specId: 'brand-new', state: 'stale' });
+      await write(dir, 'smokejumper/specs/brand-new.md', await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8'));
+      const listed = await runCli(['spec', 'proposals', runDir, '--json'], { cwd: dir });
+      const [item] = (JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals;
+      expect(item).toMatchObject({ specId: 'brand-new', why: 'flows', state: 'pending', changes: [{ field: 'flows', after: [FLOW] }] });
+      const accepted = await runCli(['spec', 'accept', runDir, 'brand-new', '--proposal', item!.digest as string], { cwd: dir });
+      expect(accepted.code).toBe(0);
+      const specText = await readFile(join(dir, 'smokejumper', 'specs', 'brand-new.md'), 'utf8');
+      expect(parseSpec(specText, join(dir, 'smokejumper', 'specs', 'brand-new.md'), join(dir, 'smokejumper', 'specs')).spec.frontmatter.flows).toEqual([FLOW]);
+    });
+
+    it('a model that drafts no flow leaves no spec-proposals.json and no warning about one (control)', async () => {
+      fake.requests.length = 0;
+      const dir = await make(`, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`);
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'model' }]);
+      expect(existsSync(join(runDir, 'spec-proposals.json'))).toBe(false);
+      expect(report.warnings.filter((w: string) => w.includes('proposal'))).toEqual([]);
+    });
   });
 
   it('a new page that redirects to another origin gets no draft and no model call, and the report warns why', async () => {
@@ -447,7 +697,8 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
 
   /** Approve the draft (copy it into the specs folder with `status: approved`) and run it; the URLs of the pages that ran. */
   async function runApproved(dir: string, text: string): Promise<string[]> {
-    await write(dir, 'smokejumper/specs/docs-about.md', text.replace('status: draft', 'status: approved'));
+    // the line of the key: the legend at the top of the file explains `status: draft` in a comment too (D351)
+    await write(dir, 'smokejumper/specs/docs-about.md', text.replace(/^status: draft/m, 'status: approved'));
     const r = await runCli(['run', '--no-model'], { cwd: dir });
     expect(r.code).toBe(0);
     return (await latestRun(dir)).report.pages.map((p: { url: string }) => p.url);
@@ -457,8 +708,8 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
     const baseURL = `${site.url}/docs`;
     site.requests.length = 0;
     const { dir, text } = await draftIn(baseURL);
-    expect(text).toContain('route: /docs/about\n');
-    expect(text).toContain('url: /about\n');
+    const { frontmatter } = parseSpec(text, '/x/docs-about.md', '/x').spec;
+    expect([frontmatter.route, frontmatter.url]).toEqual(['/docs/about', '/about']);
     // the draft visited the page where it lives
     expect(site.requests.map((q) => q.url)).toContain('/docs/about');
     site.requests.length = 0;
@@ -469,8 +720,8 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
 
   it('with a baseURL that has no path the draft carries no url and runs at /docs/about (control)', async () => {
     const { dir, text } = await draftIn(site.url);
-    expect(text).toContain('route: /docs/about\n');
-    expect(text).not.toContain('url:');
+    const { frontmatter } = parseSpec(text, '/x/docs-about.md', '/x').spec;
+    expect([frontmatter.route, frontmatter.url]).toEqual(['/docs/about', undefined]);
     expect(await runApproved(dir, text)).toEqual([`${site.url}/docs/about`]);
   });
 });

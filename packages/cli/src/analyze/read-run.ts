@@ -2,7 +2,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { PageResult, Report } from '@smokejumper/core';
 import { checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun } from '../commands/review-paths';
-import { buildPageStats, parseRequestLog } from './stats';
+import { buildPageStats, parseRequestLog, passId } from './stats';
 import type { AnalysisStats, PageStats } from './types';
 
 /** The largest request log that is read; a larger file is a page that was not analyzed, not a memory problem. */
@@ -19,6 +19,7 @@ const REASON = {
   tooLarge: 'request log larger than 20 MB',
   unreadable: 'request log could not be read',
   notAList: 'request log is not a JSON array',
+  shared: 'request log already read for another page',
   linkedOut: 'resolves outside the run folder and is left out of the pack',
 } as const;
 
@@ -81,14 +82,27 @@ async function withSafeScreenshots(realRunDir: string, runDir: string, page: Pag
  * is unsafe, absolute or leaves the run directory (a symbolic link included) is never opened, a file over `MAX_LOG_BYTES`
  * is not read, and a log that is missing, a folder or not a list leaves one page out, never the run. Flow passes are not listed.
  * `report` should be redacted: its URLs end up in the statistics.
+ *
+ * A log file is opened once: a second page that names a file already read is left out (a run never has two pages with one log,
+ * so a report that does is not one to read the same file for again and again). With `only` (page identities, `passId`), a
+ * page of any other identity is not looked at and not listed, and each identity is read for one page at most, so the number of
+ * files opened is bounded by `only` and not by what the report lists (D337: the report may be an artifact of unknown size).
  */
-export async function readRunPages(dir: string, report: Report): Promise<{ pages: PageStats[]; notAnalyzed: AnalysisStats['notAnalyzed']; warnings: string[] }> {
+export async function readRunPages(
+  dir: string,
+  report: Report,
+  options: { only?: ReadonlySet<string> } = {},
+): Promise<{ pages: PageStats[]; notAnalyzed: AnalysisStats['notAnalyzed']; warnings: string[] }> {
   const pages: PageStats[] = [];
   const notAnalyzed: NotAnalyzed[] = [];
   const warnings: string[] = [];
   const realRunDir = await realpath(dir).catch(() => resolve(dir));
+  const openedFiles = new Set<string>();
+  const takenIds = new Set<string>();
   for (const page of report.pages) {
     if (page.kind !== 'page') continue;
+    const id = options.only === undefined ? null : passId(page);
+    if (id !== null && !options.only?.has(id)) continue;
     const where = `${page.route} at ${page.viewport}`;
     const leave = (reason: string, warnAbout?: string): void => {
       notAnalyzed.push({ route: page.route, viewport: page.viewport, reason });
@@ -107,6 +121,14 @@ export async function readRunPages(dir: string, report: Report): Promise<{ pages
       leave(located.reason, located.warn ? page.requestLog : undefined);
       continue;
     }
+    // an identity that was read for one page is not read again, and neither is a file: this is what bounds the files opened
+    if (id !== null && takenIds.has(id)) continue;
+    if (openedFiles.has(located.file)) {
+      leave(REASON.shared);
+      continue;
+    }
+    if (id !== null) takenIds.add(id);
+    openedFiles.add(located.file);
     const read = await readLogText(located.file);
     if ('reason' in read) {
       leave(read.reason, page.requestLog);

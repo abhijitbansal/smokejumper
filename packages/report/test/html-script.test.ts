@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { CATEGORIES, LEVELS } from '../src/classify';
 import { renderHtml } from '../src/index';
 import { dataBlock, embedJson } from '../src/html/embed';
 import { csp, SCRIPT, scriptHash } from '../src/html/script';
@@ -7,7 +8,7 @@ import { finding, pageScripts, report } from './helpers';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('base64');
 const POLICY = (hash: string): string =>
-  `default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'`;
+  `default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'`;
 
 /** The width options of the page: the values of the `<option>`s of `<select id="w">`. */
 function widthOptions(html: string): string[] {
@@ -28,7 +29,7 @@ describe('the content security policy and the inline script', () => {
     expect(code).toHaveLength(1);
     const hash = createHash('sha256').update(code[0]!).digest('base64');
     const content = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)?.[1];
-    expect(content).toBe(`default-src &#39;none&#39;; img-src &#39;self&#39; file:; style-src &#39;unsafe-inline&#39;; script-src &#39;sha256-${hash}&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;`);
+    expect(content).toBe(`default-src &#39;none&#39;; img-src &#39;self&#39; file: data:; style-src &#39;unsafe-inline&#39;; script-src &#39;sha256-${hash}&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;`);
   });
 
   it('csp() is the policy, unescaped', () => {
@@ -54,10 +55,11 @@ describe('the content security policy and the inline script', () => {
     for (const tag of tags) expect(tag).not.toMatch(/\bsrc\s*=/i);
   });
 
-  it('the script is the last element of the body, and the page carries its text unchanged', () => {
+  // the stored Day or Night is applied before the first paint, so the one script runs in the head (html-mode.test.ts); the rest of it waits for the body
+  it('the script is in the head, after the style, and the page carries its text unchanged', () => {
     const html = renderHtml(report());
-    expect(html).toContain(`<script>${SCRIPT}</script>\n</body>`);
-    expect(html.lastIndexOf('<script>')).toBeGreaterThan(html.indexOf('</footer>'));
+    expect(html).toContain(`</style>\n<script>${SCRIPT}</script>\n</head>`);
+    expect(html.indexOf('<script>')).toBeLessThan(html.indexOf('<body>'));
   });
 
   it('the script is the same text for any report', () => {
@@ -89,6 +91,28 @@ describe('the content security policy and the inline script', () => {
     const html = renderHtml(report([hostile]));
     expect(pageScripts(html).code).toEqual([SCRIPT]);
     expect(SCRIPT).not.toContain('alert(1)');
+  });
+});
+
+describe('the hash grammar of the script', () => {
+  it('knows the level and cat keys and still knows the old ones', () => {
+    for (const key of ['level', 'cat', 'gate', 'sev', 'check', 'q', 'w', 'route', 'sup', 'sort', 'dir']) expect(SCRIPT).toContain(`'${key}'`);
+  });
+
+  it('knows the tag key of the Routes tab, and compares it with the tags of the controls instead of building a selector from it', () => {
+    expect(/var KEYS = \[[^\]]*'tag'/.test(SCRIPT)).toBe(true);
+    expect(SCRIPT).toContain("getAttribute('data-tag')");
+    expect(SCRIPT).not.toMatch(/querySelector(All)?\([^)]*state\.tag/); // the address is input: it is compared with known values and never made into a selector
+  });
+
+  it('accepts exactly the levels and categories of the classifier, in its order', () => {
+    const listOf = (key: string): unknown => JSON.parse(new RegExp(`${key}: (\\[[^\\]]*\\])`).exec(SCRIPT)?.[1]?.replace(/'/g, '"') ?? 'null');
+    expect(listOf('level')).toEqual([...LEVELS]);
+    expect(listOf('cat')).toEqual([...CATEGORIES]);
+  });
+
+  it('sorts by level by default and keeps flag as its alias', () => {
+    expect(JSON.parse(/sort: (\[[^\]]*\])/.exec(SCRIPT)?.[1]?.replace(/'/g, '"') ?? 'null')).toEqual(['level', 'flag', 'route', 'width', 'check']);
   });
 });
 

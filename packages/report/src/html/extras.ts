@@ -44,21 +44,73 @@ export interface NetworkSummary {
   notAnalyzed: Array<{ route: string; viewport: number; reason: string }>;
 }
 
-/** What a spec says about its route; `budgets` has the shape of the spec package's `PerfBudgets`. */
+/**
+ * What a spec says about its route. `budgets`, `criticality` and `reviewed` have the shapes of `PerfBudgets`, `Criticality`
+ * and `SpecReviewed` of the spec package (`SpecFrontmatter`); `report` cannot import `spec`, so they are written out here.
+ */
 export interface RouteSpecFacts {
   route: string;
   purpose?: string;
+  summary?: string;
+  criticality?: 'high' | 'normal' | 'low';
+  tags?: string[];
   budgets?: { lcpMs?: number; cls?: number; transferKb?: number; requests?: number };
+  reviewed?: { at: string; model?: string; harness?: string };
 }
 
-/** The two performance settings of the config that the report shows. */
+/** The performance settings of the config that the report shows: the limits a Network row names are the run's own (Fable F42). */
 export interface PerfConfigFacts {
   heavyPageKb: number;
   gateBudgets: boolean;
+  /** `perf.slowApiMs`: a call over this many ms is a tip */
+  slowApiMs: number;
+  /** `perf.slowWarnMs`: a page load or request over this many ms warns */
+  slowWarnMs: number;
+  /** `perf.slowFailMs`: over this many ms it fails the run */
+  slowFailMs: number;
 }
+
+/**
+ * How many of the newest runs of the runs directory are looked at for the run to compare with (D337). It is here and not in
+ * the CLI because the sentence "No earlier run ... is among the 20 newest runs" says it; the CLI takes it from here, so the
+ * number is written once.
+ */
+export const PREVIOUS_SCAN_LIMIT = 20;
+
+/** A measure of a page in this run and in the earlier one. The shape of `NumberDelta` of the CLI, which `report` cannot import. */
+export interface PreviousDelta {
+  current: number;
+  previous: number;
+  delta: number;
+}
+
+/** A page that got slower or heavier than the limits since the earlier run; `lcpMs` and `transferBytes` are null when a run has no value. */
+export interface PreviousPage {
+  route: string;
+  path: string;
+  viewport: number;
+  lcpMs: PreviousDelta | null;
+  transferBytes: PreviousDelta | null;
+  /** the rules that fired: the ones of `CompareFlag` that say a page got worse; at least one */
+  flags: Array<'regression-lcp' | 'regression-transfer'>;
+}
+
+/** `no-pages`: no page of this run was measured (a `run --changed` that selected nothing, pages skipped or with no request log), so a comparison would only count the earlier run's pages as missing. */
+export type PreviousNone = 'no-earlier-run' | 'outside-runs-dir' | 'unreadable' | 'no-pages';
+
+/**
+ * The change since the run `analyze` would compare with (D337). `worse` lists at most 20 pages, `worseTotal` counts them all;
+ * `compared` is the pages both runs have, `newPages` those only this run has, `gonePages` those only the earlier one has (a run
+ * that did not visit every page, such as `run --changed`, has the rest of the earlier run in `gonePages`: the copy says "not in this run").
+ * Made when the page is rendered, from the runs on disk then; never a key of `report.json`.
+ */
+export type PreviousRun =
+  | { ref: string; startedAt: string; how: 'group' | 'command-and-base-url'; compared: number; worseTotal: number; worse: PreviousPage[]; newPages: number; gonePages: number }
+  | { none: PreviousNone };
 
 export interface ReportExtras {
   network?: NetworkSummary;
   specs?: RouteSpecFacts[];
   perf?: PerfConfigFacts;
+  previous?: PreviousRun;
 }

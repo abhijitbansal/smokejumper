@@ -59,7 +59,7 @@ describe('renderSkillCommands', () => {
 });
 
 describe('SKILL_COMMAND_GUIDANCE', () => {
-  it('has one line of at most 240 characters for each of the 16 leaf commands, in the order of the CLI', () => {
+  it('has one line of at most 240 characters for each of the 18 leaf commands, in the order of the CLI', () => {
     expect(Object.keys(SKILL_COMMAND_GUIDANCE)).toEqual([
       'init',
       'auth from-chrome',
@@ -71,9 +71,13 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
       'baseline',
       'report',
       'runs',
+      'logs list',
+      'logs show',
       'review',
       'analyze',
       'plan',
+      'spec proposals',
+      'spec accept',
       'comment',
       'skills install',
       'skills status',
@@ -105,7 +109,7 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
     expect(cli.commands.get('plan')?.has('--routes-file')).toBe(true);
     expect(cli.commands.get('routes')?.has('--routes-file')).toBe(false);
     // positive control: the check reads flags from a line that has some
-    expect([...(SKILL_COMMAND_GUIDANCE.run ?? '').matchAll(/--[a-z][\w-]*/g)].map((m) => m[0])).toEqual(['--changed', '--base', '--spec', '--json']);
+    expect([...(SKILL_COMMAND_GUIDANCE.run ?? '').matchAll(/--[a-z][\w-]*/g)].map((m) => m[0])).toEqual(['--changed', '--base', '--spec', '--tag', '--json']);
   });
 });
 

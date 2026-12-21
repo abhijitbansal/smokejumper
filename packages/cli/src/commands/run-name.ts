@@ -1,8 +1,38 @@
+import os from 'node:os';
 import { runNameProblem, RUN_NAME_RULE } from '@smokejumper/core';
+import { ConfigError, type ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { plainLine } from '../text';
 
 export const RUN_ID_ENV = 'SMOKEJUMPER_RUN_ID';
+
+/** `SMOKEJUMPER_RUN_ID_HOST`: `0` leaves the computer's name out of every run id, whatever the config says (D374). */
+export const RUN_ID_HOST_ENV = 'SMOKEJUMPER_RUN_ID_HOST';
+
+/**
+ * What `SMOKEJUMPER_RUN_ID_HOST` says: `{ off: true }` for `0`, `{ off: false }` when it is unset or empty (the config decides, as for
+ * `SMOKEJUMPER_RUN_ID`; a CI file that writes a blank templated value must not fail every job, D374 as amended), else an error that lists the
+ * accepted values. `1` and `false` stay errors: a value that looks like "on" never silently means "the config decides" (D374).
+ */
+export function runIdHostEnv(env: Io['env']): { off: boolean } | { error: string } {
+  const value = env[RUN_ID_HOST_ENV];
+  if (value === undefined || value === '') return { off: false };
+  if (value === '0') return { off: true };
+  return { error: `${RUN_ID_HOST_ENV} "${plainLine(value)}": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config's runIdHost decides, default on)` };
+}
+
+/**
+ * The name of this computer when the host is on (`runIdHost`, and not `SMOKEJUMPER_RUN_ID_HOST=0`, which wins, D374), else null; a
+ * value of the variable other than `0` throws a ConfigError (exit 2) (D339). The only place the name is read. A command that makes a
+ * run folder passes it to `createRunDir` and `shareName`; a logged command passes it to `Session.setRunHost` for the name of its own
+ * log file. No other use: `review` and `analyze` never put it into a run folder that exists. Called on the default import so a test can replace it.
+ */
+export function runHost(config: Pick<ResolvedConfig, 'runIdHost'>, env: Io['env']): string | null {
+  const fromEnv = runIdHostEnv(env);
+  if ('error' in fromEnv) throw new ConfigError(fromEnv.error);
+  if (fromEnv.off) return null;
+  return config.runIdHost ? os.hostname() : null;
+}
 
 /**
  * The run name a command was given: `--run-id` wins; otherwise `SMOKEJUMPER_RUN_ID`, where an unset or empty value means

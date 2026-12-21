@@ -1,0 +1,43 @@
+name: site
+# Builds the showcase site in site/ and checks the commands it shows against the docs, on a pull request that touches the site, the
+# files that check reads or this file (D375, final review of 0.3.0: skill-site F8). The site is outside the workspace, so ci.yml never
+# reaches it, and pages.yml deploys only after a merge to main. This job deploys nothing.
+on:
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'docs/cli.md'
+      - 'docs/review.md'
+      - 'docs/quickstart.md'
+      - 'README.md'
+      - 'skills/smokejumper/SKILL.md'
+      - '.github/workflows/site.yml'
+permissions:
+  contents: read
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out smokejumper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Install the site
+        working-directory: site
+        run: pnpm install --ignore-workspace --frozen-lockfile
+      - name: Build the site
+        working-directory: site
+        run: pnpm run build
+      - name: Check the commands the site shows
+        working-directory: site
+        run: pnpm run check:commands
+      - name: Check the built pages and the Try it link
+        working-directory: site
+        run: pnpm run check:build

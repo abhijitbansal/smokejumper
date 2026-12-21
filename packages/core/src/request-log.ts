@@ -1,4 +1,5 @@
 import type { Page, Request as PwRequest } from 'playwright';
+import { matchesPathGlobs } from '@smokejumper/spec';
 import { capText } from './redact';
 
 /** The most characters of a URL or a header value that the log keeps: a page chooses both, and the log is one string. */
@@ -34,6 +35,30 @@ export interface RequestLogEntry {
   /** Resource Timing; page passes only */
   initiatorType?: string;
   renderBlocking?: boolean;
+  /** Set by `settle` on a request that has neither finished nor failed: the milliseconds since it started. */
+  pendingMs?: number;
+}
+
+/**
+ * A request that is meant to stay open: a WebSocket, an `EventSource`, or a response with the content type
+ * `text/event-stream`. The owner's list of known streams: any other request that stays open is only "still pending".
+ */
+export function isStream(entry: RequestLogEntry): boolean {
+  if (entry.resourceType === 'websocket' || entry.resourceType === 'eventsource') return true;
+  return (entry.contentType ?? '').trim().toLowerCase().startsWith('text/event-stream');
+}
+
+/**
+ * Whether the pathname of `url` (the query is not looked at) matches a glob of `perf.longRequests`, in any letter case.
+ * A URL that cannot be read matches nothing.
+ */
+export function isLongRequest(url: string, longRequests: readonly string[]): boolean {
+  if (longRequests.length === 0) return false;
+  try {
+    return matchesPathGlobs(longRequests, new URL(url).pathname, { nocase: true });
+  } catch {
+    return false;
+  }
 }
 
 /** Every key a request log entry may hold, in the order the docs list them. */
@@ -54,6 +79,7 @@ export const REQUEST_LOG_KEYS: readonly (keyof RequestLogEntry)[] = [
   'timing',
   'initiatorType',
   'renderBlocking',
+  'pendingMs',
 ];
 
 /** The only response headers read. `set-cookie`, `cookie` and `authorization` are never stored (D178). */
@@ -80,6 +106,16 @@ const RESOURCE_TIMING_READ_MS = 5000;
 
 /** Longest `settle` waits for the size and header reads: a read that never answers (Playwright can hang `sizes()`) is abandoned. */
 export const READ_SETTLE_MS = 5000;
+
+/** How much longer than the limit `settlePending` lets a request stay pending, so one that ends just past the limit is seen to end. */
+export const PENDING_MARGIN_MS = 1000;
+
+/**
+ * How long `settlePending` keeps waiting for a request whose response has started. The browser reports a request finished
+ * only when the page has read its body, so an answered request that nobody reads (a fire-and-forget `fetch`, a framework
+ * prefetch) never ends; one that is read ends within moments of its answer.
+ */
+const RESPONSE_GRACE_MS = 1000;
 
 function phaseMs(start: number, end: number): number | null {
   if (start < 0 || end < 0 || end - start < 0) return null;
@@ -136,6 +172,14 @@ export interface RequestRecorder {
   readonly entries: RequestLogEntry[];
   /** Waits up to `READ_SETTLE_MS` for every pending read of sizes, timing and headers, then abandons the rest; never rejects. */
   settle(): Promise<void>;
+  /**
+   * Resolves when every request that is pending at the call, is not a stream and is not named by `ignore`, has finished,
+   * failed, turned out to be a stream (its response started with the stream content type), been pending for more than
+   * `limitMs + PENDING_MARGIN_MS`, or been answered for more than `RESPONSE_GRACE_MS` without finishing. A request that
+   * starts after the call is not waited for, and a stream never is. Only the requests open at the call get a `pendingMs`
+   * from the next `settle`: one that started later is judged only if it finished.
+   */
+  settlePending(limitMs: number, ignore?: (entry: RequestLogEntry) => boolean): Promise<void>;
   /** Joins Resource Timing onto the entries (page passes only); never rejects, and leaves the fields out when the page cannot be read. */
   attachResourceTiming(page: Page): Promise<void>;
 }
@@ -169,7 +213,9 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
   const log: RequestLogEntry[] = [];
   /** The raw URL of `log[i]`, in memory only: Resource Timing names carry the credential the log redacts. */
   const rawUrls: string[] = [];
-  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
+  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number; responseAt?: number }>();
+  /** The requests that were open when `settlePending` was last called: only those get a `pendingMs` (a later one is judged only if it finished). */
+  let waitedFor: Set<RequestLogEntry> | undefined;
   const pending = new Set<Promise<void>>();
 
   /** Reads that can fail (page closed, request gone) leave their fields out and never reject. */
@@ -193,17 +239,14 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
     } catch {
       // sizes() rejects when the page closed first: the fields stay out
     }
-    try {
-      const headers = (await req.response())?.headers();
-      if (!headers) return;
-      for (const name of KEPT_RESPONSE_HEADERS) {
-        const value = headers[name];
-        if (value !== undefined) entry[HEADER_FIELD[name]] = logged(value);
-      }
-    } catch {
-      // no response object: the header fields stay out
-    }
   };
+
+  /** Called whenever a request changes state, so a `settlePending` re-reads what is still open. */
+  const watchers = new Set<() => void>();
+  const notify = (): void => {
+    for (const watcher of [...watchers]) watcher();
+  };
+  const isOpen = (entry: RequestLogEntry): boolean => entry.ms === undefined && entry.failure === undefined;
 
   page.on('request', (req) => {
     const entry: RequestLogEntry = {
@@ -217,26 +260,70 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
     log.push(entry);
     rawUrls.push(req.url());
   });
+  // the headers are read here, when the response starts, so a response that never ends (a stream) still has its content type
   page.on('response', (res) => {
     const e = entries.get(res.request());
-    if (e) e.entry.status = res.status();
+    if (!e) return;
+    e.entry.status = res.status();
+    e.responseAt ??= Date.now();
+    const headers = res.headers();
+    for (const name of KEPT_RESPONSE_HEADERS) {
+      const value = headers[name];
+      if (value !== undefined) e.entry[HEADER_FIELD[name]] = logged(value);
+    }
+    notify();
   });
   page.on('requestfinished', (req) => {
     const e = entries.get(req);
     if (!e) return;
     e.entry.ms = Date.now() - e.t0;
+    delete e.entry.pendingMs;
     track(readFinished(req, e.entry));
+    notify();
   });
   page.on('requestfailed', (req) => {
     const e = entries.get(req);
     if (e) {
       e.entry.failure = logged(req.failure()?.errorText ?? 'failed');
       e.entry.ms = Date.now() - e.t0;
+      delete e.entry.pendingMs;
+      notify();
     }
   });
+  page.on('close', notify);
   return {
     entries: log,
+    async settlePending(limitMs, ignore) {
+      const budgetMs = limitMs + PENDING_MARGIN_MS;
+      const open = [...entries.values()].filter(({ entry }) => isOpen(entry));
+      waitedFor = new Set(open.map(({ entry }) => entry));
+      const watched = open.filter(({ entry }) => !isStream(entry) && ignore?.(entry) !== true);
+      if (watched.length === 0) return;
+      /** When this request stops being waited for: its own limit, or a moment after its answer if that comes sooner. */
+      const deadlineOf = ({ t0, responseAt }: { t0: number; responseAt?: number }): number =>
+        Math.min(t0 + budgetMs, responseAt === undefined ? Infinity : responseAt + RESPONSE_GRACE_MS);
+      await new Promise<void>((resolve) => {
+        let timer: NodeJS.Timeout | undefined;
+        const check = (): void => {
+          clearTimeout(timer);
+          const now = Date.now();
+          const waiting = watched.filter((w) => isOpen(w.entry) && !isStream(w.entry) && now < deadlineOf(w));
+          if (waiting.length === 0 || page.isClosed()) {
+            watchers.delete(check);
+            resolve();
+            return;
+          }
+          timer = setTimeout(check, Math.min(...waiting.map(deadlineOf)) - now);
+        };
+        watchers.add(check);
+        check();
+      });
+    },
     async settle() {
+      const now = Date.now();
+      for (const { entry, t0 } of entries.values()) {
+        if (isOpen(entry) && (waitedFor === undefined || waitedFor.has(entry))) entry.pendingMs = now - t0;
+      }
       let timer: NodeJS.Timeout | undefined;
       const drained = (async () => {
         while (pending.size > 0) await Promise.allSettled([...pending]);

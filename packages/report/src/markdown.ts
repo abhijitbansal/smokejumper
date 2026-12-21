@@ -1,9 +1,12 @@
-import { redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
+import { levelOf } from './classify';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { COPY } from './html/copy';
 import { incompleteCauses, joinCauses } from './incomplete';
+import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
 export interface MarkdownOptions {
   /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
@@ -112,13 +115,50 @@ function draftPre(text: string): { pre: string; cut: boolean } {
 /**
  * A one-line value inside an inline code span (already `oneLine`d or `clip`ped by the caller): markup is
  * literal there, so no escaping; the fence is one backtick longer than the longest run of
- * backticks in the text, which keeps the text from ending the span.
+ * backticks in the text, which keeps the text from ending the span. An empty text becomes one space: two bare
+ * backticks are an unclosed fence that could pair with a later fence and pull the text between them out of its span.
  */
 function codeSpan(text: string): string {
+  if (text === '') return '` `';
   const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   if (longestRun === 0) return `\`${text}\``;
   const fence = '`'.repeat(longestRun + 1);
   return `${fence} ${text} ${fence}`;
+}
+
+const SHORT_COMMIT_CHARS = 7;
+
+/**
+ * The line about the commit, the dirty tree and the app version (D346, D347), or null when the run has neither `git` as an
+ * object nor `app`. Every value from the report is a code span of a one-line text, so none can end the span, make a link, an
+ * image or a mention, or start a new line (the schema holds the commit and the version to their patterns when a report is
+ * read; the span is the second defence for a report object that did not come through it).
+ */
+function provenanceLine(run: Report['run']): string | null {
+  const sentences: string[] = [];
+  const git = run.git;
+  if (git !== undefined && git !== null) {
+    const commit = codeSpan(oneLine(String(git.commit).slice(0, SHORT_COMMIT_CHARS)));
+    const place = git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
+    // git-lfs files that read modified and were left out of the count (D346 (6)): a count only, read as a positive whole number
+    const left = Number.isInteger(git.notCompared) && (git.notCompared as number) >= 1 ? (git.notCompared as number) : 0;
+    const notCompared = left === 0 ? '' : `${left} git-lfs ${left === 1 ? 'file was' : 'files were'} not compared`;
+    if (git.dirty === true) {
+      const count = git.changedFiles === null ? 'some files were' : `${git.changedFiles} ${git.changedFiles === 1 ? 'file was' : 'files were'}`;
+      sentences.push(`Commit ${commit} ${place}, **dirty: ${count} not committed**${notCompared === '' ? '' : `, and ${notCompared}`}.`);
+    } else if (git.dirty === null) {
+      sentences.push(`Commit ${commit} ${place} (uncommitted changes were not checked${notCompared === '' ? '' : `: ${notCompared}`}).`);
+    } else {
+      sentences.push(`Commit ${commit} ${place}.`);
+    }
+  }
+  if (run.app !== undefined) {
+    const label = appSourceLabel(run.app.source);
+    // `ai` reads "read from the page ..." on its own; the code sources read "from <where>"
+    const where = run.app.source === 'ai' ? label : `from ${label}`;
+    sentences.push(`App version ${codeSpan(oneLine(run.app.version))} (${where}).`);
+  }
+  return sentences.length === 0 ? null : sentences.join(' ');
 }
 
 /** The specs folder as the adopt line names it: no trailing slash, then one. */
@@ -303,9 +343,19 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
     lead = `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
   }
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
-  let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
+  const reviewLine = renderReviewLine(report);
+  if (reviewLine !== null) {
+    // one block, dropped whole by a size cut: one marker without the other would break `spliceReview`
+    const block = [REVIEW_START, reviewLine, REVIEW_END];
+    blocks.push(block);
+    whole.add(block);
+  }
+  // after the review block: `spliceReview` puts that block right after the summary sentence, and a render must agree with it
+  const provenance = provenanceLine(report.run);
+  if (provenance !== null) blocks.push([provenance]);
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
 
   const fresh = report.findings.filter((f) => f.status === 'new');
@@ -316,8 +366,8 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   } else {
     blocks.push(
       table(
-        ['Gates', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
-        listed.map((g) => [g.gating ? 'yes' : 'no', g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
+        ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
         maxRows,
       ),
     );
@@ -332,7 +382,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
 
   if (incompletePages.length > 0) {
     blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
-    blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
+    blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
     more(incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
   }
 

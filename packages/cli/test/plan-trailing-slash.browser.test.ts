@@ -86,8 +86,9 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     expect((await runCli(['plan', '/about/', '--no-model'], { cwd })).code).toBe(0);
     const file = join(specsDir(cwd), 'specs.yaml');
     const draft = await readFile(file, 'utf8');
-    expect(draft).toContain('status: draft');
-    await writeFile(file, draft.replace('status: draft', 'status: approved'));
+    // the entry's own line: the legend at the top of the file explains `status: draft` in a comment too (D351)
+    expect(draft).toMatch(/^\s+status: draft/m);
+    await writeFile(file, draft.replace(/^(\s+)status: draft/m, '$1status: approved'));
     const spec = (await draftsOf(cwd))[0]!;
     // the target the run resolves, as run.ts does it (positive control for the request log below)
     expect(resolveSpecUrl(slashOnly.url, spec.frontmatter.url ?? spec.frontmatter.route)).toBe(`${slashOnly.url}/about/`);

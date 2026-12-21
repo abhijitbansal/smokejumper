@@ -1,5 +1,9 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { comparePages, pickCompareRun } from '../src/analyze/compare';
+import { listRuns } from '../src/commands/runs';
 import { buildFlags, buildStats, renderFlagTable } from '../src/analyze/flags';
 import type { Flag, Outlier, PageDelta, PageStats, StatusMix } from '../src/analyze/types';
 import type { RunEntry } from '../src/commands/runs';
@@ -252,6 +256,25 @@ describe('pickCompareRun', () => {
     const newerOther = entry('20261205-000000-0002', 'run');
     const current = { id: '20261210-000000-0003', name: 'pr-1', command: 'run' as const, baseURL: 'http://localhost:3000' };
     expect(pickCompareRun(current, [newerOther, sameGroup])).toEqual({ entry: sameGroup, how: 'group' });
+  });
+
+  it('takes the old-shape run as the earlier run of a new-shape run of the same group (D339)', async () => {
+    // real entries, read from two run folders by `listRuns`
+    const runsDir = join(await makeTempDir('sj-compare-'), 'runs');
+    const write = async (rel: string, startedAt: string): Promise<void> => {
+      const run = { id: rel.split('/').at(-1), mode: 'run', command: 'run', runName: 'pr-42', startedAt, baseURL: 'http://localhost:3000' };
+      await mkdir(join(runsDir, rel), { recursive: true });
+      await writeFile(join(runsDir, rel, 'report.json'), JSON.stringify({ schemaVersion: 1, run, summary: { exitCode: 0, pages: 3, findings: 0 } }));
+    };
+    await write('pr-42/20261219-221500-ffff', '2026-12-19T22:15:00.000Z');
+    await write('pr-42/20261219-221501-dev-macbook-pro-0000', '2026-12-19T22:15:01.000Z');
+    const { runs } = await listRuns(runsDir);
+    const [newest, earlier] = runs;
+    expect(newest?.id).toBe('20261219-221501-dev-macbook-pro-0000');
+    expect(pickCompareRun(of(newest as RunEntry), runs)).toEqual({ entry: earlier, how: 'group' });
+    expect(earlier?.id).toBe('20261219-221500-ffff');
+    // control: the other way round, the old-shape run has nothing earlier
+    expect(pickCompareRun(of(earlier as RunEntry), runs)).toBeNull();
   });
 });
 

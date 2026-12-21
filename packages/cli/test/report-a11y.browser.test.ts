@@ -37,31 +37,40 @@ describe('rendered HTML report', () => {
     }
   });
 
-  it('the wide findings table scrolls inside its own container at 375 px', async () => {
+  // The Findings tab is cards, not a table (D320): a card wraps its long selector and URL, so nothing scrolls sideways.
+  it('the findings cards fit the screen at 375 px: no card and no page scrolls sideways', async () => {
     const { page, close } = await openFixture(375, 'light', '#findings');
     try {
-      const region = page.getByRole('region', { name: 'Findings table' });
-      const sizes = await region.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(sizes.scroll).toBeGreaterThan(sizes.client);
-      expect(await region.getAttribute('tabindex')).toBe('0');
+      const cards = page.locator('#findings [data-finding]');
+      expect(await cards.count()).toBeGreaterThan(0); // control: the tab has cards to measure
+      const wide = await cards.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.id));
+      expect(wide).toEqual([]);
+      const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.client);
     } finally {
       await close();
     }
   });
 
-  it('follows prefers-color-scheme: a dark page background in dark mode, a light one otherwise', async () => {
-    const brightness = async (scheme: 'light' | 'dark'): Promise<number> => {
-      const { page, close } = await openFixture(375, scheme);
+  // Day is the default whatever the computer prefers (owner, 2026-12-20); Night is the reader's own choice, kept in localStorage
+  it('is a light page by default on a light and on a dark computer, and a dark page once Night is chosen', async () => {
+    const brightness = async (scheme: 'light' | 'dark', storedMode?: 'night'): Promise<number> => {
+      const context = await browser.newContext({ viewport: { width: 375, height: PHONE_HEIGHT }, colorScheme: scheme });
+      await blockNonLoopback(context);
+      if (storedMode !== undefined) await context.addInitScript((m) => { localStorage.setItem('sj-report-mode', m); }, storedMode);
       try {
+        const page = await context.newPage();
+        await page.goto(`${fixtureServer.url}/report.html`);
         return await page.evaluate(() => {
           const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number);
           return (r! + g! + b!) / 3;
         });
       } finally {
-        await close();
+        await context.close();
       }
     };
     expect(await brightness('light')).toBeGreaterThan(200);
-    expect(await brightness('dark')).toBeLessThan(60);
+    expect(await brightness('dark')).toBeGreaterThan(200);
+    expect(await brightness('light', 'night')).toBeLessThan(60);
   });
 });

@@ -173,7 +173,7 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
+        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
         'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
@@ -181,11 +181,21 @@ describe('review with invariants to judge (D236)', () => {
     });
 
     // the control for the two tests above: with judgeInputs there, a loadable config is read and its specs are used
-    it('stays quiet and loads no config for a run without judgeInputs, even when the config is broken', async () => {
+    // (moved by D332: the pack loads the config to offer specs for refresh, so only --no-spec-refresh reads none)
+    it('stays quiet and loads no config for a run without judgeInputs with --no-spec-refresh, even when the config is broken', async () => {
+      const { cwd, dir } = await judgeProject(TWO_ROUTES());
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
+      const r = await review(cwd, [dir, '--no-spec-refresh']);
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+    });
+
+    it('builds the pack and warns that no spec is offered when the config of a run without judgeInputs is not valid JavaScript', async () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
       const r = await review(cwd, [dir]);
-      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toMatch(/^warning: no spec offered for refresh: could not load .*smokejumper\.config\.mjs: .*\n$/);
+      expect((await readJson(join(dir, 'review', 'pack.json'))).refreshable).toEqual([]);
     });
 
     it('redacts a token that a spec holds, in pack.json and pack.md', async () => {
@@ -289,7 +299,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(rest.judgments).toEqual(originalRest.judgments);
       expect(rest.summary).toEqual(originalRest.summary);
       expect(rest.summary.exitCode).toBe(1);
-      expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'findings', 'judgments']);
+      expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings', 'coverage', 'judgments']);
       expect(attached.judgments).toEqual([
         { specId: 'pricing', route: '/pricing', invariant: INVARIANTS[0], verdict: 'pass', reason: 'Reason 0', evidence: 'heading "Pricing"' },
         { specId: 'pricing', route: '/pricing', invariant: INVARIANTS[1], verdict: 'fail', reason: 'Reason 1', evidence: 'heading "Pricing"' },
@@ -360,7 +370,7 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: {}, findings: [GOOD_FINDING] })]);
       expect(r).toMatchObject({ code: 0, stderr: '' });
       const stored = (await readJson(join(dir, 'report.json'))).review;
-      expect(Object.keys(stored)).toEqual(['reviewer', 'ingestedAt', 'findings']);
+      expect(Object.keys(stored)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings']);
     });
 
     it('lists the invariants with no verdict and writes nothing', async () => {
@@ -427,6 +437,87 @@ describe('review with invariants to judge (D236)', () => {
       expect(stored.judgments).toHaveLength(2);
     });
 
+    // D314: the coverage and the kind are those of the review that looked at the pages; a judge-only pack looked at none
+    it('keeps the findings, the coverage and the kind of an earlier full review (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir]);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
+      const before = (await readJson(join(dir, 'report.json'))).review;
+      expect(before.coverage.offered.map((o: { route: string }) => o.route)).toEqual(['/about', '/pricing']);
+      await review(cwd, [dir, '--judge-only']);
+      const second = verdicts(2).map((v) => ({ ...v, verdict: 'unsure', reason: 'Second pass' }));
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(second), 'second.json')])).code).toBe(0);
+      const after = (await readJson(join(dir, 'report.json'))).review;
+      expect(after.findings).toEqual(before.findings);
+      expect(after.coverage).toEqual(before.coverage);
+      expect(after.kind).toBe('pages');
+      expect(after.judgments.map((j: { reason: string }) => j.reason)).toEqual(['Second pass', 'Second pass']);
+    });
+
+    // D314 (4): `reviewer` and `ingestedAt` name the latest ingest, the agent that wrote the judgments; the kept findings and
+    // coverage carry the earlier reviewer's own `reviewed` list and the kind says they came from pages, so the pair is documented, not hidden
+    it('names the agent of the latest ingest as the reviewer, and keeps the earlier reviewed list under it (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir]);
+      const full = { ...answerWith(verdicts(2), [GOOD_FINDING]), reviewed: [{ route: '/about' }] };
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, full)]);
+      await review(cwd, [dir, '--judge-only']);
+      const judge = { reviewer: { model: 'judge-model' }, findings: [], judgments: verdicts(2) };
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, judge, 'judge.json')])).code).toBe(0);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored.reviewer).toEqual({ model: 'judge-model' });
+      expect(stored.coverage.reviewed).toEqual([{ route: '/about' }]);
+      expect(stored.kind).toBe('pages');
+    });
+
+    it('is kind judge-only with no coverage when there was no earlier review (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored).toMatchObject({ kind: 'judge-only', findings: [] });
+      expect(stored).not.toHaveProperty('coverage');
+    });
+
+    it('keeps a review stored before 0.3.0 as it was: its findings, no kind and no coverage (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      const legacy = { reviewer: { model: 'old' }, ingestedAt: '2026-12-01T09:00:00.000Z', findings: [GOOD_FINDING] };
+      await writeFile(join(dir, 'report.json'), JSON.stringify({ ...(await readJson(join(dir, 'report.json'))), review: legacy }));
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored.findings).toEqual([GOOD_FINDING]);
+      expect(stored).not.toHaveProperty('kind');
+      expect(stored).not.toHaveProperty('coverage');
+    });
+
+    it('a second judge-only ingest stays kind judge-only (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
+      await review(cwd, [dir, '--judge-only']);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2, { reason: 'Again' })), 'again.json')]);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored).toMatchObject({ kind: 'judge-only', findings: [] });
+      expect(stored).not.toHaveProperty('coverage');
+    });
+
+    // D315: a judge-only review looked at no page, so a recorded "no page review" status still holds; a full ingest drops it
+    it('keeps the reviewStatus a --not-run recorded, and a full ingest after it removes it (D315)', async () => {
+      const { cwd, dir } = await judgeProject();
+      expect((await review(cwd, [dir, '--not-run', 'declined'])).code).toBe(0);
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      const kept = await readJson(join(dir, 'report.json'));
+      expect(kept.reviewStatus).toMatchObject({ state: 'not-run', reason: 'declined' });
+      expect(kept.review.kind).toBe('judge-only');
+      await review(cwd, [dir]);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]), 'full.json')])).code).toBe(0);
+      const full = await readJson(join(dir, 'report.json'));
+      expect(full).not.toHaveProperty('reviewStatus');
+      expect(full.review.kind).toBe('pages');
+    });
+
     it('rejects findings in the answer, since the pack has no routes, and writes nothing', async () => {
       const { cwd, dir } = await judgeProject();
       await review(cwd, [dir, '--judge-only']);
@@ -435,6 +526,38 @@ describe('review with invariants to judge (D236)', () => {
       expect(r.code).toBe(2);
       expect(r.stderr).toContain('findings: a judge-only pack has no routes to review; write "findings": []');
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    // D348: a judge-only pack looked at no page, so it has no version to report and never touches run.app
+    it('refuses an answer that names appVersion, exits 2 and leaves report.json byte for byte', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      const before = await readFile(join(dir, 'report.json'), 'utf8');
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: '2.14.0' })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('does not print a secret-shaped appVersion that it refuses, and writes nothing', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      const before = await readFile(join(dir, 'report.json'), 'utf8');
+      const secret = 'AKIA' + 'IOSFODNN7EXAMPLE'; // built from parts (D283)
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: secret })]);
+      // positive control: it is refused for the key, by the same line as any other version
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(`${r.stdout}${r.stderr}`).not.toContain(secret);
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('keeps an ai run.app as it was when the answer has none', async () => {
+      const base = { ...TWO_ROUTES(), judgeInputs: [judgeInput()] };
+      const { cwd, dir } = await judgeProject({ ...base, run: { ...base.run, app: { version: '2.14.0', source: 'ai' } } } as Report);
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      expect((await readJson(join(dir, 'report.json'))).run.app).toEqual({ version: '2.14.0', source: 'ai' });
     });
 
     it('a full-pack ingest after a judge-only one replaces the whole review', async () => {

@@ -6,8 +6,8 @@ The numbers come from code: the request logs, sizes, timings and vitals that a r
 
 1. Check the CLI as [SKILL.md](../SKILL.md) says.
 2. A run must exist: `npx --no-install smokejumper runs --json` lists them. To compare a change with what was there before, run the checks with one name before and after it: `npx --no-install smokejumper run --run-id <name>`.
-3. `npx --no-install smokejumper analyze <run> --print`: read the flagged items on stderr. No model is involved. If the user only wants the numbers, stop here and report them with the path of `stats.json`.
-4. Consent: the pack names request paths, page purposes and screenshots of the site, which go to the model that reads it. Apply "Page data and your model" of [SKILL.md](../SKILL.md) before the next step.
+3. `npx --no-install smokejumper analyze <run> --print`: read the flagged items on stderr. No model is involved. If the user only wants the numbers, stop here and report them with the path of `stats.json`. It also records what the code counted in `report.json` (`analysisStats`), so the QA flow runs it after every run: no model, nothing leaves the machine.
+4. Consent: the pack names request paths, page purposes and screenshots of the site, which go to the model that reads it. Apply "Page data and your model" of [SKILL.md](../SKILL.md) (What counts as the yes) before the next step: no yes, no pack. A yes given for the page review of a run does not cover this pack unless the user's answer said it did.
 5. `npx --no-install smokejumper analyze <run>`: it prints the path of `pack.md`. Read `pack.md` fully and do what it says: open the request logs it names before claiming a pattern.
 6. Write the answer to the path `pack.md` gives. Each anomaly cites a flag id or a file of the pack.
 7. Run the ingest command `pack.md` prints. On exit 2 fix the lines it lists and run it again.

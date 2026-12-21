@@ -6,14 +6,16 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 
 ## What it does
 
-- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, see [docs/checks.md](checks.md#perf)) and advisory security audits (secrets in the page or a URL, missing headers, cookie flags and more, see [docs/checks.md](checks.md#security)).
+- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, a page loads in over 10 s or a request to your own origin takes over 10 s, see [docs/checks.md](checks.md#perf)) and advisory security audits (secrets in the page or a URL, missing headers, cookie flags and more, see [docs/checks.md](checks.md#security)).
 - **Crawl** any site with no setup (`crawl <url>`), or run **page specs** (`run`) with per-route suppressions, auth states and a baseline for an existing app.
 - **Impact map**: `impact` and `run --changed` run only the specs a git diff touches, failing open to every spec; new routes get a draft spec in the run directory.
 - **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants (with no API key, your coding agent's model judges them: `review --judge-only`).
 - **`plan`** drafts specs for routes that have none (with no API key, `plan --pack` and `plan --ingest` let your coding agent's model draft them).
 - **`routes`** lists every route the CLI can find and the spec that covers it; **`runs`** lists the runs on disk (`--run-id <name>` groups the runs of one task); **`analyze`** computes network statistics for a run, compares them with the previous run and writes a pack for your agent to find anomalies ([docs/analyze.md](analyze.md)).
-- **Reports**: `report.json`, a self-contained `report.html`, `junit.xml` and a pull request comment `summary.md`.
-- A **Claude Code skill** and an `init` command.
+- **Reports**: `report.json`, a self-contained `report.html` (the address that was scanned and the numbers of the run under the title, four levels of findings that say what to fix first, a Day page with a Night switch), `junit.xml` and a pull request comment `summary.md` ([docs/cli.md](cli.md#reporthtml)).
+- **Signed in**: `auth from-chrome` or `auth login` saves a sign-in, and `crawl --auth <name>` crawls with it; a run that signs in never requests a logout or delete path ([docs/cli.md](cli.md#signed-in-safety)).
+- **Logs**: `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` write a private run log in `~/.smokejumper/logs`; `logs` lists them and shows the slowest passes ([docs/cli.md](cli.md#logs)).
+- A **Claude Code skill** and an `init` command. The whole tool on one page: [docs/guide.md](guide.md).
 
 How it fits together: [docs/architecture.md](architecture.md) (with an [interactive diagram](diagrams/architecture.html)). Every doc: [docs/README.md](README.md).
 
@@ -39,7 +41,7 @@ These steps work for a Next.js app or any other web app that serves pages over H
 
 To let your coding agent do the running, start with its skill. With the package installed (step 1), run `npx smokejumper skills install`: it copies the skill the package carries into your repository (step 10).
 
-Or start from the skill alone, before the package: `npx skills add abhijitbansal/smokejumper --skill smokejumper`. Name the skill: without `--skill`, the command also installs `test-quality`, a skill for contributors to this repository. The skill holds no CLI, so on first use it asks before it installs the pinned version.
+Or start from the skill alone, before the package: `npx skills add abhijitbansal/smokejumper --skill smokejumper`. Name the skill: without `--skill`, the command also installs `test-quality`, a skill for contributors to this repository. The skill holds no CLI, so on first use it asks before it installs the pinned version. A step-by-step run of this route, with prompts to try, is on the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/).
 
 ### 1. Install
 
@@ -63,7 +65,7 @@ npm links the `playwright` package the CLI depends on (1.64.1), so this installs
 npx smokejumper init
 ```
 
-It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "module"`), `smokejumper/specs/.gitkeep`, and `smokejumper/auth.setup.ts` (`.mts` likewise), and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `astro` when it lists `astro`, else `vite` when it lists `vite`, else `generic`; `--framework` picks one (`nextjs-app`, `astro`, `vite` or `generic`), and the first line `init` prints names the one it wrote.
+It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "module"`), `smokejumper/specs/.gitkeep`, `smokejumper/specs/specs.yaml` (the legend of the spec keys and no spec), and `smokejumper/auth.setup.ts` (`.mts` likewise), and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `astro` when it lists `astro`, else `vite` when it lists `vite`, else `generic`; `--framework` picks one (`nextjs-app`, `astro`, `vite` or `generic`), and the first line `init` prints names the one it wrote.
 
 In a package without `"type": "module"`, `init` writes `.mts` files so Node prints no `MODULE_TYPELESS_PACKAGE_JSON` warning.
 
@@ -101,6 +103,8 @@ status: approved
 
 A spec without `status: approved` is a draft: it runs and reports, but never fails the build. Dynamic routes add a concrete `url`, for example `route: /products/[id]` with `url: /products/1`. Every key, suppression grammar and validation rule is in [docs/specs.md](specs.md).
 
+A spec may also carry `summary`, `criticality` (`high`, `normal` or `low`), `tags` and a `reviewed` stamp: the report shows them and `--tag` picks specs by tag ([docs/specs.md](specs.md#frontmatter-keys)). The AI review refreshes the tool-written fields of a draft in place; a change to an approved spec, to a field you wrote or to `flows` is a proposal that `smokejumper spec proposals` shows and `smokejumper spec accept` applies on your yes ([docs/specs.md](specs.md#refreshing-specs)). `smokejumper plan --refresh` does the same for specs no review covered, and `smokejumper review --no-spec-refresh` leaves the spec files alone.
+
 For a page behind a login, give the spec `auth: user`. `npx smokejumper auth from-chrome user` saves the sign-in of your running Chrome for it (delete `setup` from the `auth.user` entry first). For a sign-in that cannot be copied, `npx smokejumper auth login user` opens a window where you sign in by hand. See [config.md](config.md#auth-sign-in-states).
 
 ### 6. Run the specs
@@ -111,7 +115,7 @@ npx smokejumper run
 
 It loads every spec in `smokejumper/specs/` and runs the checks on each spec's URL at each viewport, against the config's `baseURL` (`PREVIEW_URL` when set, else the dev-server address `init` wrote: `http://localhost:3000` for Next and `generic`, `http://localhost:4321` for Astro, `http://localhost:5173` for Vite; edit it if your app runs elsewhere). `--base-url` overrides it and `--spec <glob>` picks specs by id. A finding on an approved spec that gates makes the exit code 1. Add `--dev-server` against a development server, as with the crawl.
 
-Without `SMOKEJUMPER_API_KEY` (the config's `model.apiKeyEnv`) the report carries the warning `no model: ...`: flows replay from the cache and the judge is skipped; the `smokejumper` skill has your coding agent's own model judge the invariants and draft specs instead ([docs/review.md](review.md#judging-invariants-with-your-agent-no-api-key)). The summary counts it in a line `N warning(s) (see the report, or use --verbose)`, where N includes every other warning. Code checks are unaffected; `--no-model` silences the warning.
+Without `SMOKEJUMPER_API_KEY` (the config's `model.apiKeyEnv`) the report carries the warning `no model: SMOKEJUMPER_API_KEY is not set, so the CLI calls no model: flows replay from the action cache, and spec rules that need judgment are left to your coding agent`; the `smokejumper` skill has your coding agent's own model judge the invariants and draft specs instead ([docs/review.md](review.md#judging-invariants-with-your-agent-no-api-key)). The summary counts it in a line `N warning(s) (see the report, or use --verbose)`, where N includes every other warning. Code checks are unaffected; `--no-model` silences the warning.
 
 When a run fails, the summary lists up to 10 gating findings, one per line as `[severity] source route@viewports: message`. Open `report.html` for the evidence, then fix the app, suppress the finding in the spec with a reason (a 403 on an admin link or a poller that asks again on purpose are typical: [docs/specs.md](specs.md#suppressions)), or record it in the baseline (step 7).
 
@@ -137,4 +141,4 @@ CI support (a GitHub Action) is not released yet and will come in a later releas
 
 ### 10. Use the skill
 
-One skill ships in `skills/`. [skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings; with no API key it then has the agent's own model judge the invariants and draft specs for new routes. Its review reference ([skills/smokejumper/references/review.md](../skills/smokejumper/references/review.md)) has any coding agent review the pages like a manual tester after a run and attach the findings to the report ([docs/review.md](review.md) says where each agent loads it from). Install it with `npx smokejumper skills install`, which copies it into `.claude/skills/` and `.agents/skills/` at your repository root and never overwrites a file you edited; `npx smokejumper skills install --global` installs it for every project, under your home directory. This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`) that carries it.
+One skill ships in `skills/`. [skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings; with no API key it then has the agent's own model judge the invariants and draft specs for new routes. Its review reference ([skills/smokejumper/references/review.md](../skills/smokejumper/references/review.md)) has any coding agent review the pages like a manual tester after a run and attach the findings to the report ([docs/review.md](review.md) says where each agent loads it from). Install it with `npx smokejumper skills install`, which copies it into `.claude/skills/` and `.agents/skills/` at your repository root and never overwrites a file you edited; `npx smokejumper skills install --global` installs it for every project, under your home directory. Before its first run the skill also asks, as a separate question from the review, whether to draft specs for the routes that have none; it drafts them only on your yes, and every draft is `status: draft` until you approve it. This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`) that carries it.

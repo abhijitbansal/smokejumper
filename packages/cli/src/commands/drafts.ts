@@ -1,10 +1,24 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { draftSpec, type ModelClient } from '@smokejumper/ai';
-import type { ReportDraft } from '@smokejumper/core';
-import { resolveSpecUrl, serializeSpec, specFileName, type ResolvedConfig } from '@smokejumper/spec';
+import { join, resolve } from 'node:path';
+import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
+import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
+import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
-import { OFF_ORIGIN_ERROR, visit } from './page-data';
+import { plainLine } from '../text';
+import { fitProposals, leftOutLine } from './plan-ingest-flows';
+import { draftText, todayUtc, type DraftWho } from './plan-write';
+import { shellQuote } from './review-pack';
+import { writeRunFiles } from './run-files';
+import type { RefreshItem } from './spec-refresh-plan';
+import { PROPOSALS_FILE, proposalsFileOf, proposalsText } from './spec-refresh-write';
+import {
+  DESTRUCTIVE_WITH_ACCESS,
+  OFF_ORIGIN_ERROR,
+  REDIRECT_CHAIN_NOT_FOLLOWED,
+  REDIRECTS_INTO_DESTRUCTIVE,
+  REDIRECTS_INTO_EXCLUDED,
+  visit,
+} from './page-data';
 
 /**
  * The URL a draft visits for a new route. The impact step reports a route as the browser sees it, with
@@ -42,6 +56,15 @@ export function draftSpecUrl(baseURL: string, route: string): string | undefined
 }
 
 /**
+ * The text of one file of `<run>/drafts/`. A user copies it into the specs folder, so it is a spec file smokejumper wrote: it
+ * has the legend and the `from:` marks (D351). Pure. `who` names the model of the planner call; without it a mark reads "the
+ * planner model", and a skeleton names nobody.
+ */
+export function runDraftText(baseURL: string, route: string, draft: DraftSpecResult, day: string, who: DraftWho | null = null): string {
+  return draftText(baseURL, route, draft, who, day);
+}
+
+/**
  * A draft spec for each new route of a changed-only run (PLAN.md: never silently skipped). Drafts go
  * to `<runDir>/drafts/`, never into the specs folder; a dynamic route has no concrete URL, so it gets none.
  * They are reported but never gate.
@@ -53,17 +76,32 @@ export async function draftNewRoutes(opts: {
   browser: Browser;
   client: ModelClient | null;
   runDir: string;
+  /** the run id, or `<name>/<id>`: how a warning names this run (never its absolute path) */
+  runRef: string;
 }): Promise<{ drafts: ReportDraft[]; texts: Record<string, string>; warnings: string[] }> {
   const drafts: ReportDraft[] = [];
   const texts: Record<string, string> = {};
   const warnings: string[] = [];
   const taken = new Set<string>();
-  const concrete = opts.routes.filter((r) => !/\[.+\]/.test(r));
-  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route),opts.client !== null, opts.config.http) })));
-  // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151)
+  // A visit that sends http.headers or http.credentials never asks for a logout or delete path, nor for an excluded one (D304)
+  const carriesAccess = hasHttpAccess(opts.config.http);
+  const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude];
+  const concrete = opts.routes.filter((route) => {
+    if (/\[.+\]/.test(route)) return false;
+    if (!carriesAccess) return true;
+    const { pathname } = new URL(draftUrl(opts.baseURL, route));
+    if (isDestructivePath(pathname)) warnings.push(`no draft for ${route}: ${DESTRUCTIVE_WITH_ACCESS}`);
+    else if (matchesExcludeGlobs(excludes, pathname)) warnings.push(`no draft for ${route}: it matches an exclude glob (a built-in exclude or crawl.exclude), so it is not visited`);
+    else return true;
+    return false;
+  });
+  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes) })));
+  // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151); nor is
+  // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   const pages = visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;
-    if (!error?.startsWith(OFF_ORIGIN_ERROR)) return true;
+    const refused = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, REDIRECT_CHAIN_NOT_FOLLOWED].some((start) => error?.startsWith(start));
+    if (!refused) return true;
     warnings.push(`no draft for ${route}: ${error}`);
     return false;
   });
@@ -86,14 +124,73 @@ export async function draftNewRoutes(opts: {
     }),
   );
   if (made.length > 0) await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
+  const day = todayUtc();
+  const specsDir = resolve(opts.config.root, opts.config.specsDir);
+  const withFlows: Array<{ name: string; text: string; flows: Flow[] }> = [];
   for (const { route, draft } of made) {
     const name = specFileName(route, taken);
     taken.add(name);
-    const url = draftSpecUrl(opts.baseURL, route);
-    const text = serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body);
+    // the flows the model drafted are not in the file a user copies: every flow change is a proposal (D372)
+    const text = runDraftText(opts.baseURL, route, { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } }, day, { model: opts.config.model.planner });
     await writeFile(join(opts.runDir, 'drafts', name), text);
     drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
     texts[`drafts/${name}`] = text;
+    withFlows.push({ name, text, flows: draft.frontmatter.flows });
   }
+  warnings.push(...(await proposeDraftFlows({ runDir: opts.runDir, runRef: opts.runRef, specsDir, day, model: opts.config.model.planner, drafted: withFlows })));
   return { drafts, texts, warnings };
+}
+
+/**
+ * The flows of the drafts of a changed-only run, kept as proposals in `spec-proposals.json` of the run folder (D372). Returns the
+ * warnings of the report: one for each proposal, the one that names the flows left out by the cap (D371), and one for each fault. A
+ * fault (a draft that does not parse as the spec it becomes, a run folder that cannot be written) is a warning and never a throw, so
+ * the report of the run is still written (N2). A warning names the run by its reference, never by the path of the run folder: the
+ * report, the shareable copy and the pull request comment would otherwise carry the name of the account (N1), and a fault is said by
+ * its code, not by a message that holds a path.
+ */
+export async function proposeDraftFlows(opts: {
+  runDir: string;
+  runRef: string;
+  specsDir: string;
+  day: string;
+  model: string;
+  drafted: ReadonlyArray<{ name: string; text: string; flows: Flow[] }>;
+}): Promise<string[]> {
+  const warnings: string[] = [];
+  const items: RefreshItem[] = [];
+  for (const { name, text, flows } of opts.drafted) {
+    if (flows.length === 0) continue;
+    try {
+      // against the spec as it will be read once the file is copied into the specs folder under this name
+      const spec = parseSpec(text, join(opts.specsDir, name), opts.specsDir).spec;
+      items.push({
+        specId: spec.id,
+        relFile: `drafts/${name}`,
+        status: 'draft',
+        outcome: 'propose',
+        why: 'flows',
+        base: specFingerprint(spec),
+        changes: [{ field: 'flows', before: [], after: flows }],
+        patch: { flows },
+      });
+    } catch {
+      warnings.push(`drafts/${name}: the flows the model drafted could not be kept: the draft does not parse as a spec`);
+    }
+  }
+  if (items.length === 0) return warnings;
+  const file = proposalsFileOf('plan', { at: opts.day, model: opts.model }, items);
+  const fitted = fitProposals([], file.proposals);
+  const lost = 'the flows the model drafted for the new routes could not be kept';
+  try {
+    const written = await writeRunFiles(opts.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...file, proposals: fitted.all })]]);
+    if (!written.ok) return [...warnings, `${lost}: ${PROPOSALS_FILE} could not be written in the run folder (a link or a folder is in the way)`];
+  } catch (e) {
+    return [...warnings, `${lost}: the run folder could not be written (${plainLine((e as NodeJS.ErrnoException).code ?? 'error')})`];
+  }
+  for (const proposal of fitted.taken) {
+    warnings.push(`${proposal.relFile}: the flows the model drafted are a proposal and not in the draft: copy the draft into the specs folder, then show them with: smokejumper spec proposals ${shellQuote(opts.runRef)}`);
+  }
+  if (fitted.leftOut.length > 0) warnings.push(leftOutLine(fitted.leftOut, 'not kept').replace(/^warning: /, ''));
+  return warnings;
 }

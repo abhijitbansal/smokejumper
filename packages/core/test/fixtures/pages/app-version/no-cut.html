@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page that makes the read of a version cut nothing</title>
+    <script>
+      // The page replaces the two ways to cut a string, so a read that trusts the page to cut gets 100,000 characters back.
+      String.prototype.slice = function () {
+        return String(this);
+      };
+      String.prototype.substring = function () {
+        return String(this);
+      };
+      const long = document.createElement('meta');
+      long.name = 'version';
+      // a value the pattern would accept if it were cut to 64 characters or fewer
+      long.content = '1'.repeat(100000);
+      document.head.append(long);
+    </script>
+    <meta name="build" content="ok-8" />
+  </head>
+  <body>
+    <main>
+      <h1>Nothing is cut</h1>
+    </main>
+  </body>
+</html>

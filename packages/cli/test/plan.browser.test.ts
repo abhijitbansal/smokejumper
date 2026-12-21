@@ -67,8 +67,8 @@ describe('plan command', () => {
     await runCli(['plan', '--all', '--no-model'], { cwd });
     const file = join(cwd, 'smokejumper/specs/specs.yaml');
     const first = await readFile(file, 'utf8');
-    expect(first).toContain('purpose: Contact\n');
-    const edited = first.replace('purpose: Contact\n', 'purpose: Contact form, edited by a person\n');
+    expect(first).toContain('purpose: Contact # from: plan skeleton\n');
+    const edited = first.replace('purpose: Contact # from: plan skeleton\n', 'purpose: Contact form, edited by a person\n');
     await writeFile(file, edited);
     const again = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(again.code).toBe(0);
@@ -116,6 +116,91 @@ describe('plan command', () => {
     expect((await readFile(join(runsDir, runId!, 'llm.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(2);
     const planPrompt = JSON.stringify(fake.requests[0]!.body.messages);
     expect(planPrompt).toContain('heading');
+  });
+
+  // Owner ruling of 2026-12-20: every flow change is a proposal, with no exception for the tool's own planner model (D372). A draft spec runs like
+  // any other, and the model reads the same page text that may steer a flow to `Click Cancel subscription`.
+  describe('the flows a model drafts are a proposal, never written into the draft (B1, D372)', () => {
+    const FLOW = { id: 'open-contact', steps: ['Click Contact'], expect: 'shows "Contact us"' };
+    let flowFake: FakeOpenAI;
+    beforeAll(async () => {
+      flowFake = await startFakeOpenAI(() => ({
+        body: chatCompletion(JSON.stringify({ purpose: 'Drafted with a flow.', flows: [FLOW], invariants: ['The page has a heading'] }), { prompt_tokens: 500, completion_tokens: 50 }),
+      }));
+    });
+    afterAll(async () => {
+      await flowFake.close();
+    });
+    const withFlows = () => project({}, `, model: { baseURL: '${flowFake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const runDirOf = async (cwd: string): Promise<string> => {
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      const id = (await readdir(runsDir)).find((n) => n !== 'latest.txt');
+      return join(runsDir, id!);
+    };
+    const specsOf2 = async (cwd: string) => (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.filter((s) => s.id !== 'about');
+
+    it('writes each draft with no flow and puts the flow into spec-proposals.json of the run folder, as a pending proposal', async () => {
+      const cwd = await withFlows();
+      const r = await runCli(['plan', '--all'], { cwd });
+      expect(r.code).toBe(0);
+      expect((await specsOf2(cwd)).map((s) => [s.id, s.frontmatter.status, s.frontmatter.purpose, s.frontmatter.flows])).toEqual([
+        ['index', 'draft', 'Drafted with a flow.', []],
+        ['contact', 'draft', 'Drafted with a flow.', []],
+      ]);
+      expect(await readFile(join(cwd, 'smokejumper/specs/specs.yaml'), 'utf8')).not.toContain('Click Contact');
+      const run = await runDirOf(cwd);
+      const stored = JSON.parse(await readFile(join(run, 'spec-proposals.json'), 'utf8')) as { source: string; stamp: Record<string, string>; proposals: Array<Record<string, any>> };
+      expect(stored.source).toBe('plan');
+      expect(stored.stamp.model).toBe('claude-sonnet-5-5'); // the planner model of the config (its default), the one the drafts name
+      expect(stored.proposals.map((p) => [p.specId, p.status, p.why, p.changes])).toEqual([
+        ['contact', 'draft', 'flows', [{ field: 'flows', before: [], after: [FLOW] }]],
+        ['index', 'draft', 'flows', [{ field: 'flows', before: [], after: [FLOW] }]],
+      ]);
+      expect(r.stderr).toContain('spec contact: proposal (flows)');
+      expect(r.stderr).toContain(`smokejumper spec proposals '${run}'`);
+    });
+
+    it('lists them as pending, and spec accept with the digest writes the flow into the draft after the yes', async () => {
+      const cwd = await withFlows();
+      await runCli(['plan', '/contact'], { cwd });
+      const run = await runDirOf(cwd);
+      const listed = await runCli(['spec', 'proposals', run, '--json'], { cwd });
+      expect(listed.code).toBe(0);
+      const [item] = (JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals;
+      expect(item).toMatchObject({ specId: 'contact', why: 'flows', state: 'pending' });
+      const accepted = await runCli(['spec', 'accept', run, 'contact', '--proposal', item!.digest as string], { cwd });
+      expect(accepted.code).toBe(0);
+      expect((await specsOf2(cwd)).map((s) => [s.id, s.frontmatter.flows])).toEqual([['contact', [FLOW]]]);
+    });
+
+    it('--format md writes a .md draft with no flow as well', async () => {
+      const cwd = await withFlows();
+      const r = await runCli(['plan', '/contact', '--format', 'md'], { cwd });
+      expect(r.code).toBe(0);
+      expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md']);
+      expect(await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).not.toContain('Click Contact');
+      expect((await specsOf2(cwd))[0]!.frontmatter.flows).toEqual([]);
+      expect(JSON.parse(await readFile(join(await runDirOf(cwd), 'spec-proposals.json'), 'utf8')).proposals).toHaveLength(1);
+    });
+
+    it('a model that drafts no flow leaves no spec-proposals.json and no proposal line (control)', async () => {
+      fake.requests.length = 0;
+      const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+      const r = await runCli(['plan', '--all'], { cwd });
+      expect(r.code).toBe(0);
+      expect(fake.requests).toHaveLength(2);
+      expect(await readdir(await runDirOf(cwd))).toEqual(['llm.jsonl']);
+      expect(r.stderr).not.toContain('proposal (flows)');
+    });
+
+    it('--no-model drafts a skeleton and makes no run folder (control)', async () => {
+      flowFake.requests.length = 0;
+      const cwd = await withFlows();
+      const r = await runCli(['plan', '/contact', '--no-model'], { cwd });
+      expect(r.code).toBe(0);
+      expect(r.stderr).not.toContain('proposal (flows)');
+      expect(flowFake.requests.length).toBe(0);
+    });
   });
 
   describe('a page that redirects to another origin', () => {
@@ -211,6 +296,16 @@ describe('plan command', () => {
     const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
     await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it('without a key, the no-model warning says specs are drafted as skeletons, not the run wording about flows and judgment', async () => {
+    const cwd = await project();
+    const r = await runCli(['plan', '--all'], { cwd, env: { SMOKEJUMPER_API_KEY: '' } });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('warning: no model: SMOKEJUMPER_API_KEY is not set, so the CLI calls no model: specs are drafted as skeletons\n');
+    expect(r.stderr).not.toContain('flows replay');
+    expect(r.stderr).not.toContain('coding agent');
+    expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)'); // positive control: the run reached the drafts
   });
 
   it('plans one route given as a path or a full URL', async () => {

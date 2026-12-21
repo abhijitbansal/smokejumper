@@ -92,6 +92,11 @@ export interface ComputeImpactOptions {
   ignore?: string[];
   /** Added to BUILT_IN_GLOBAL. */
   global?: string[];
+  /**
+   * What the caller's command adds to the warning about git-lfs files that were not compared (`run --changed`: how to test
+   * every spec); the warning names no flag of its own, because each command has other flags (D346 (11), round 5).
+   */
+  notComparedHint?: string;
 }
 
 type Escalation = ImpactResult['escalations'][number];
@@ -216,6 +221,15 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       untrackedFrom: projectRoot,
       ...(opts.workingTree === undefined ? {} : { workingTree: opts.workingTree }),
     });
+    // true of every command; the caller's own way to cover the files, if it has one, follows (D346 (6))
+    const left = changes.notCompared.length;
+    if (left > 0) {
+      const one = left === 1;
+      const hint = opts.notComparedHint === undefined ? '' : `; ${opts.notComparedHint}`;
+      warnings.push(
+        `${left} ${one ? 'file uses' : 'files use'} git-lfs (filter=lfs) and ${one ? 'was' : 'were'} not compared; only a staged or committed edit of such a file is compared${hint}`,
+      );
+    }
     // The graph and the specs come from the checkout, so a head that is another commit diffs one tree and reads another.
     if (opts.head !== undefined && opts.head !== 'HEAD') {
       const commitOf = async (ref: string) => (await runGit(projectRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();

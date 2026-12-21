@@ -71,6 +71,9 @@ const CACHED = 'max-age=600';
 /** A 1x1 24-bit BMP. */
 const BMP = Buffer.from('424d3a000000000000003600000028000000010000000100000001001800000000000400000000000000000000000000000000000000ffffff00', 'hex');
 
+/** A 1x1 PNG. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
 const send =
   (headers: Record<string, string>, body: string | Buffer, status = 200): RouteHandler =>
   (_req: IncomingMessage, res: ServerResponse) => {
@@ -103,6 +106,11 @@ const routes: Record<string, RouteHandler> = {
   '/perf/photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(400, 300, 5)),
   '/perf/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)),
   '/perf/used.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(USED_JS)),
+  // a 1x1 PNG after `?ms=` milliseconds (none: at once); cacheable, so only its time is worth a finding
+  '/img': (req, res) => {
+    const ms = Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('ms') ?? 0);
+    return respond.delay(ms, send({ 'content-type': 'image/png', 'cache-control': CACHED }, PNG))(req, res);
+  },
   // no text, no image: the browser has no element to report as the largest contentful paint
   '/perf/no-lcp.html': send({ 'content-type': 'text/html; charset=utf-8' }, '<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body></body></html>'),
 };
@@ -539,6 +547,103 @@ describe('perf check', () => {
     });
   });
 
+  // These tests wait on real delays: the slow image of the trigger page takes 2.5 s or 5.5 s to answer, and the load time and
+  // the request time are the very things under test, so there is nothing to fake. Six of them wait 2.5 s to 5.5 s each (about
+  // 30 s in all, run in parallel with other files), so they carry a 60 s timeout where the default would be tight. The limits
+  // sit at least 1 s from every delay and from a fast page's load, so a slow CI runner does not move a page over a limit.
+  describe('slow-load and slow-request', () => {
+    const LIMITS = { slowWarnMs: 1500, slowFailMs: 4000 };
+    const slowRun = (page: string, extra: Partial<Parameters<Env['run']>[0]> = {}, perfExtra: Partial<PerfContext> = {}) =>
+      env.run({ path: `/perf/${page}`, checks: [perf], timeouts: { networkIdleMs: 8000, settleMs: 100 }, perf: { ...withThresholds(LIMITS), ...perfExtra }, ...extra });
+    const slowRules = (r: Result) => r.findings.filter((f) => String(f.details?.ruleId).startsWith('slow-') && f.details?.ruleId !== 'slow-api');
+
+    it('a page whose load takes 5.5 s with a 4 s limit gives slow-load fail and gates', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=5500');
+      expect(ofRule(r, 'slow-load').map((f) => [f.target, f.severity, f.gating])).toEqual([['slow-load fail', 'high', true]]);
+    });
+
+    it('a load of 2.5 s with a 1.5 s warn limit gives slow-load warn and does not gate', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=2500');
+      expect(ofRule(r, 'slow-load').map((f) => [f.target, f.gating])).toEqual([['slow-load warn', false]]);
+    });
+
+    it('the slow image of that page is a second finding, with the measured time in the details', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=5500');
+      const request = ofRule(r, 'slow-request')[0]!;
+      expect([request.target, request.severity, request.gating]).toEqual(['slow-request fail GET /img', 'high', true]);
+      expect(request.details).toMatchObject({ band: 'fail', threshold: 4000, unit: 'ms' });
+      expect(request.details!.actual).toBeGreaterThanOrEqual(5500);
+      const loads = ofRule(r, 'slow-load').map((f) => Number(f.details?.actual));
+      expect(loads).toHaveLength(1);
+      expect(loads[0]).toBeGreaterThanOrEqual(5500);
+    });
+
+    it('no slow finding gates on a dev server, and both are still reported', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=5500', { devServer: true });
+      expect(slowRules(r).map((f) => f.target).sort()).toEqual(['slow-load fail', 'slow-request fail GET /img']);
+      expect(slowRules(r).every((f) => f.gating === false)).toBe(true);
+    });
+
+    it('a request the config lists in perf.longRequests is not a finding, and the load still is', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=5500', {}, { longRequests: ['/img'] });
+      expect(slowRules(r).map((f) => f.target)).toEqual(['slow-load fail']);
+    });
+
+    it('a fast page gives no slow finding, and the check did run', async () => {
+      const r = await slowRun('clean-slow-load.html');
+      const log = await requestLog(r);
+      // positive control: the page's image was requested and read, so the audits had something to judge
+      expect(log.find((e) => e.url.includes('/img'))).toMatchObject({ status: 200 });
+      expect(slowRules(r)).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('the page keeps the load time it judged as metrics.loadMs, a slow page and a fast one alike', { timeout: 60_000 }, async () => {
+      const slow = await slowRun('trigger-slow-load.html?ms=2500');
+      const judged = Number(ofRule(slow, 'slow-load')[0]?.details?.actual);
+      expect(judged).toBeGreaterThanOrEqual(2500);
+      expect(slow.page.metrics.loadMs).toBe(Math.round(judged));
+      // positive control: a fast page keeps its own, much smaller, load time and has no slow finding to read it from
+      const fast = await slowRun('clean-slow-load.html');
+      expect(slowRules(fast)).toEqual([]);
+      expect(fast.page.metrics.loadMs).toBeGreaterThan(0);
+      expect(fast.page.metrics.loadMs).toBeLessThan(slow.page.metrics.loadMs as number);
+    });
+
+    it('a load time the page cannot give is a warning and no slow-load finding', { timeout: 60_000 }, async () => {
+      const context = await env.browser.newContext();
+      try {
+        await blockNonLoopback(context);
+        const page = await context.newPage();
+        const url = `${env.server.url}/perf/trigger-slow-load.html?ms=2500`;
+        const session = () =>
+          perf.create({
+            route: '/perf/trigger-slow-load.html', url, origin: env.server.url, viewport: viewportFor(1440), suppressions: [], devServer: false,
+            phase: () => 'load', links: { check: async () => ({ status: 200, method: 'GET' as const }) }, excludes: [], isSkippedPath: () => false,
+            perf: withThresholds(LIMITS),
+          });
+        const readable = session();
+        const unreadable = session();
+        await page.goto(url);
+        await readable.collect(page);
+        // positive control: while the page is open the same load is read and judged
+        expect((await readable.evaluate()).filter((f) => f.details?.ruleId === 'slow-load').map((f) => f.target)).toEqual(['slow-load warn']);
+        expect(readable.warnings?.()).toEqual([]);
+        expect(readable.metrics?.().loadMs).toBeGreaterThanOrEqual(2500);
+
+        await page.close();
+        await unreadable.collect(page);
+        // no number, not a made-up one: the Overview reads null as "not measured"
+        expect(unreadable.metrics?.()).toEqual({ loadMs: null });
+        expect((await unreadable.evaluate()).filter((f) => f.details?.ruleId === 'slow-load')).toEqual([]);
+        expect((unreadable.warnings?.() ?? []).some((w) => w.startsWith('perf: the load time could not be read: '))).toBe(true);
+      } finally {
+        await context.close();
+      }
+    });
+  });
+
   it('without a request log the check reports nothing and does not throw', async () => {
     const context = await env.browser.newContext();
     try {
@@ -555,6 +660,7 @@ describe('perf check', () => {
         phase: () => 'load',
         links: { check: async () => ({ status: 200, method: 'GET' as const }) },
         excludes: [],
+        isSkippedPath: () => false,
       };
       const logged: RequestLogEntry[] = [{ method: 'GET', url: `${url}.js`, status: 200, resourceType: 'script', phase: 'load', transferBytes: 400_000 }];
 

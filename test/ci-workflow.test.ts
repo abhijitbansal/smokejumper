@@ -26,3 +26,74 @@ describe('ci workflow', () => {
     expect(ci.on.push).toEqual({ branches: ['main'] });
   });
 });
+
+// Final review (skill-site F8): the site is outside the workspace and `ci.yml` never touches it, and `pages.yml` runs only on a push
+// to main, so a pull request that broke the site, or that renamed a flag the site shows, merged green. This workflow builds the site
+// and checks its commands on a pull request that touches the site or the docs the check reads.
+const SITE_FILE = join(root, '.github', 'workflows', 'site.yml');
+const siteText = readFileSync(SITE_FILE, 'utf8');
+interface Step {
+  name?: string;
+  uses?: string;
+  run?: string;
+  'working-directory'?: string;
+}
+const site = parse(siteText) as { on: { pull_request?: { paths?: string[] } } & Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, { steps: Step[] }> };
+const siteSteps = Object.values(site.jobs).flatMap((job) => job.steps);
+
+describe('site workflow', () => {
+  it('only reads the repository, at the workflow level', () => {
+    expect(site.permissions).toEqual({ contents: 'read' });
+  });
+
+  it('pins every action to a full commit id with the tag in a comment, as ci.yml and pages.yml do (D153)', () => {
+    const lines = siteText.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toMatch(/@[0-9a-f]{40} # v\d+/);
+  });
+
+  it('runs on pull requests that touch the site, the docs its commands are checked against and itself, and on nothing else', () => {
+    expect(Object.keys(site.on)).toEqual(['pull_request']);
+    // the exact list: a file `check-commands.mjs` reads that is left out would let a pull request that breaks the check merge green
+    expect([...(site.on.pull_request?.paths ?? [])].sort()).toEqual(
+      ['site/**', 'docs/cli.md', 'docs/review.md', 'docs/quickstart.md', 'README.md', 'skills/smokejumper/SKILL.md', '.github/workflows/site.yml'].sort(),
+    );
+  });
+
+  it('installs the site on its own (--ignore-workspace), builds it and runs check:commands, all inside site/', () => {
+    const runs = siteSteps.filter((s) => s.run !== undefined);
+    const install = runs.find((s) => s.run?.includes('install'));
+    expect(install?.run).toContain('--ignore-workspace');
+    expect(install?.run).toContain('--frozen-lockfile');
+    expect(runs.find((s) => s.run === 'pnpm run build')).toBeDefined();
+    expect(runs.find((s) => s.run === 'pnpm run check:commands')).toBeDefined();
+    // check:build reads dist/, so it comes after the build (try-page review T26: removing it used to pass)
+    const order = runs.map((s) => s.run);
+    expect(order.indexOf('pnpm run check:build')).toBeGreaterThan(order.indexOf('pnpm run build'));
+    for (const step of runs) expect(step['working-directory']).toBe('site');
+  });
+
+  it('does not deploy: it has no pages permission and no deploy action', () => {
+    expect(siteText).not.toMatch(/deploy-pages|upload-pages-artifact|pages:\s*write/);
+  });
+});
+
+// Try-page review T26: pages.yml deployed with neither site check, so a push that broke a command or the markup went live.
+describe('pages workflow', () => {
+  const pages = parse(readFileSync(join(root, '.github', 'workflows', 'pages.yml'), 'utf8')) as { jobs: Record<string, { steps: Step[] }> };
+  const buildSteps = pages.jobs.build?.steps ?? [];
+  const runs = buildSteps.map((s) => s.run ?? s.uses ?? '');
+
+  it('builds, checks the commands and the build, and only then uploads the site', () => {
+    const at = (needle: string): number => runs.findIndex((r) => r.startsWith(needle));
+    expect(at('pnpm run build'), 'the build step').toBeGreaterThan(-1);
+    expect(at('pnpm run check:commands')).toBeGreaterThan(at('pnpm run build'));
+    expect(at('pnpm run check:build')).toBeGreaterThan(at('pnpm run build'));
+    expect(at('actions/upload-pages-artifact')).toBeGreaterThan(at('pnpm run check:build'));
+    expect(at('actions/upload-pages-artifact')).toBeGreaterThan(at('pnpm run check:commands'));
+  });
+
+  it('runs the checks inside site/', () => {
+    for (const step of buildSteps.filter((s) => s.run?.startsWith('pnpm run check:'))) expect(step['working-directory']).toBe('site');
+  });
+});

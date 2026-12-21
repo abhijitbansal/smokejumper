@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { RUN_ID_PATTERN } from '@smokejumper/core';
 import { runCli, tempProject } from './helpers';
 
 async function projectWithRuns(ids: string[], latest?: string): Promise<string> {
@@ -42,12 +43,14 @@ describe('report command', () => {
   });
 
   it('an unknown run id exits 2 and lists the 5 most recent ids, newest first', async () => {
-    const many = Array.from({ length: 7 }, (_, i) => `2026120${i + 1}-100000-000${i}`);
+    // the newest one carries a computer name, as a run of 0.3 does by default
+    const many = Array.from({ length: 7 }, (_, i) => (i === 6 ? `2026120${i + 1}-100000-dev-mbp-000${i}` : `2026120${i + 1}-100000-000${i}`));
     const cwd = await projectWithRuns(many, many[6]);
     const r = await runCli(['report', 'nope', '--print'], { cwd });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('unknown run "nope"');
-    const listed = r.stderr.match(/\d{8}-\d{6}-\w{4}/g);
+    // the id pattern of the code, without its anchors: an id of either shape
+    const listed = r.stderr.match(new RegExp(RUN_ID_PATTERN.source.slice(1, -1), 'g'));
     expect(listed).toEqual([many[6], many[5], many[4], many[3], many[2]]);
   });
 

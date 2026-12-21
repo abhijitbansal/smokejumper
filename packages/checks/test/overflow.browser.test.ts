@@ -68,7 +68,7 @@ describe('overflow check', () => {
         const session = overflow.create({
           route: '/overflow/trigger-transient', url: page.url(), origin: env.server.url,
           viewport: { width: 375, height: 812, isMobile: true }, suppressions: [], devServer: false,
-          phase: () => 'load', links: { check: async () => ({ status: 200, method: 'HEAD' }) }, excludes: [],
+          phase: () => 'load', links: { check: async () => ({ status: 200, method: 'HEAD' }) }, excludes: [], isSkippedPath: () => false,
         });
         await session.collect(clockless);
         return { findings: await session.evaluate(), waitsSeen };

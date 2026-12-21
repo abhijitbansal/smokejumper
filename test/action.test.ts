@@ -600,6 +600,18 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       });
     });
 
+    it('the action accepts a run id that carries a computer name', async () => {
+      const id = '20261219-221500-runner-7-a1b2';
+      const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: id } });
+      expect(ran.code).toBe(0);
+      expect(parseOutputs(outputFile)).toEqual({
+        'exit-code': '0',
+        'run-id': id,
+        'artifact-name': `smokejumper-${id}`,
+        report: join(work, `.smokejumper/runs/${id}/report.json`),
+      });
+    });
+
     it('finds a named run, whose latest.txt holds <name>/<id>, and names an artifact without a slash', async () => {
       const ref = 'pr-42/20261213-101500-a1b2';
       const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: ref } });

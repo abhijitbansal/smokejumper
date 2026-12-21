@@ -209,6 +209,13 @@ function pageOriginOf(url: string): { origin: string; path: string | null } {
   }
 }
 
+/**
+ * The identity of a page pass across two runs: route, path and width (the base URL may differ between two runs of one group).
+ * The same text `comparePages` matches `PageStats` by, so a page of a report can be told apart before its log is opened.
+ */
+export const passId = (page: Pick<PageResult, 'route' | 'url' | 'viewport'>): string =>
+  `${page.route}\n${pageOriginOf(page.url).path ?? page.route}\n${page.viewport}`;
+
 /** The statistics of one page pass from its (already parsed) request log and the run's findings. Pure. */
 export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[]): PageStats {
   const { origin, path } = pageOriginOf(page.url);

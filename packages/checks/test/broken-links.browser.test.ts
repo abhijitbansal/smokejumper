@@ -13,6 +13,8 @@ describe('broken-links check', () => {
         '/basic-auth': respond.status(401),
         '/digest-auth': respond.status(401),
         '/logout': respond.status(404),
+        '/bye': respond.redirect('/logout'),
+        '/only-here': respond.html('<!doctype html><html lang="en"><title>ok</title><main><h1>ok</h1></main></html>'),
         '/account/sign-out': respond.status(404),
       },
     });
@@ -69,6 +71,44 @@ describe('broken-links check', () => {
       await site.close();
       await elsewhere.close();
     }
+  });
+
+  describe('a pass that carries credentials (signed-in safety)', () => {
+    const requested = () => env.server.requests.map((q) => q.url);
+
+    it('does not probe or report a destructive link when the pass guards, and reports it when it does not (positive control)', async () => {
+      env.server.requests.length = 0;
+      const guarded = await run('clean-destructive-link.html', { guardDestructive: true });
+      expect(guarded.warnings).toEqual([]);
+      expect(guarded.findings).toEqual([]);
+      expect(requested()).toContain('/only-here'); // positive control: the other link was probed (no other test uses this path)
+      expect(requested()).not.toContain('/account/delete');
+      expect(requested()).not.toContain('/users/sign_out');
+      expect(guarded.page.skippedPaths).toEqual(['/account/delete', '/users/sign_out']);
+
+      const open = await run('clean-destructive-link.html');
+      expect(open.findings.map((f) => f.target).sort()).toEqual(['link:/account/delete', 'link:/users/sign_out']);
+      expect(open.page.skippedPaths).toBeUndefined();
+    });
+
+    it('still reports a broken link on a pass that guards', async () => {
+      const r = await run('trigger-broken-links.html', { guardDestructive: true });
+      expect(r.findings.map((f) => f.target).sort()).toEqual(['link:/blog/missing-post', 'link:/server-error']);
+      expect(r.page.skippedPaths).toBeUndefined();
+    });
+
+    it('reports no finding for a link whose redirect leads to a destructive path, and never requests that path', async () => {
+      env.server.requests.length = 0;
+      const guarded = await run('clean-redirect-to-destructive.html', { guardDestructive: true });
+      expect(guarded.warnings).toEqual([]);
+      expect(guarded.findings).toEqual([]);
+      expect(requested()).toContain('/bye'); // the link itself was probed
+      expect(requested()).not.toContain('/logout');
+      expect(guarded.page.skippedPaths).toEqual(['/logout']);
+
+      const open = await run('clean-redirect-to-destructive.html');
+      expect(open.findings.map((f) => f.target)).toEqual(['link:/bye']); // the same page without the guard: the hop is followed and 404s
+    });
   });
 
   it('honours extra excludes', async () => {

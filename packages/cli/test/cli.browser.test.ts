@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { access, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { startWsCutter } from '../../../test/helpers/ws-cutter';
 import { BUGGY_PAGE, CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
 
@@ -192,6 +192,77 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
         expect(anonymous.code, 'known findings of the project must not hide a foreign site\'s').toBe(1);
         const optIn = await runCli(['crawl', `${foreign.url}/buggy`, '--viewports', '375', '--project'], { cwd });
         expect(optIn.code, 'positive control: the baseline does apply with --project').toBe(0);
+      });
+    });
+
+    describe('--auth: a crawl signed in with a saved sign-in (D322)', () => {
+      let gated: TestServer;
+      beforeAll(async () => {
+        // every page needs the `sid=1` cookie; the others are sent to /login
+        const behindLogin = (body: string): RouteHandler => (req, res) =>
+          /(^|;\s*)sid=1(;|$)/.test(req.headers.cookie ?? '') ? respond.html(page(body))(req, res) : respond.redirect('/login')(req, res);
+        gated = await startServer({
+          routes: { '/': behindLogin('<a href="/inside">inside</a>'), '/inside': behindLogin('<p>Inside.</p>'), '/login': respond.html(page('<h1>Sign in</h1>')) },
+        });
+      });
+      afterAll(() => gated.close());
+
+      const signedInProject = (extra = '') =>
+        tempProject(
+          {
+            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${gated.url}', viewports: [1440], auth: { user: { storageState: 'auth/user.json' } }${extra} });\n`,
+            'auth/user.json': `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`,
+          },
+          { linkCli: true },
+        );
+
+      it('crawls the pages behind the login, names the sign-in on stderr and in the report', async () => {
+        const cwd = await signedInProject();
+        const r = await runCli(['crawl', `${gated.url}/`, '--auth', 'user', '--json'], { cwd });
+        expect(r.code).toBe(0);
+        expect(r.stderr).toContain('crawling signed in as "user"');
+        const report = JSON.parse(r.stdout);
+        expect(report.run.crawlAuth).toBe('user');
+        expect(report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/', '/inside']);
+        expect(report.findings.filter((f: { source: string }) => f.source === 'page')).toEqual([]);
+      });
+
+      it('the same crawl without --auth is sent to the login page, one gating page finding, and names no sign-in (positive control)', async () => {
+        const cwd = await signedInProject();
+        const r = await runCli(['crawl', `${gated.url}/`, '--json'], { cwd });
+        expect(r.code).toBe(1);
+        expect(r.stderr).not.toContain('crawling signed in');
+        const report = JSON.parse(r.stdout);
+        expect('crawlAuth' in report.run).toBe(false);
+        expect(report.findings.filter((f: { source: string }) => f.source === 'page').map((f: { message: string }) => f.message)).toEqual([
+          'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)',
+        ]);
+      });
+
+      it('crawl.auth in the config signs in with no flag', async () => {
+        const cwd = await signedInProject(", crawl: { auth: 'user' }");
+        const r = await runCli(['crawl', `${gated.url}/`, '--json'], { cwd });
+        expect(r.code).toBe(0);
+        expect(r.stderr).toContain('crawling signed in as "user"');
+        expect(JSON.parse(r.stdout).run.crawlAuth).toBe('user');
+      });
+
+      it('exits 2 for an unknown name before a browser starts, listing the accepted ones', async () => {
+        const r = await runCli(['crawl', `${gated.url}/`, '--auth', 'root'], { cwd: await signedInProject() });
+        expect(r.code).toBe(2);
+        expect(r.stderr).toBe('error: --auth "root": unknown auth; accepted: user\n');
+      });
+
+      it('exits 2 for another origin, and the server there is never asked', async () => {
+        const other = await startServer({ routes: { '/': respond.html(CLEAN_PAGE) } });
+        try {
+          const r = await runCli(['crawl', `${other.url.replace('127.0.0.1', 'localhost')}/`, '--auth', 'user'], { cwd: await signedInProject() });
+          expect(r.code).toBe(2);
+          expect(r.stderr).toContain('--auth is refused:');
+          expect(other.requests).toEqual([]);
+        } finally {
+          await other.close();
+        }
       });
     });
 
@@ -388,6 +459,38 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
   });
 
+  describe('crawl stopped by the page limit (D309)', () => {
+    let six: TestServer;
+    beforeAll(async () => {
+      // block links with room around them, so the target-size rule has nothing to say
+      const links = [0, 1, 2, 3, 4, 5].map((i) => `<p><a href="/p${i}" style="display:inline-block;padding:12px">page number ${i}</a></p>`).join('');
+      const routes: Record<string, RouteHandler> = {};
+      for (let i = 0; i < 6; i++) routes[`/p${i}`] = respond.html(page(`<p>page ${i}</p>${links}`));
+      six = await startServer({ routes });
+    });
+    afterAll(() => six.close());
+    const SENTENCE = (checked: number, more: number) =>
+      `page limit reached: checked ${checked} pages and found at least ${more} more; raise it with --max-pages <n> (up to 1000)`;
+
+    it('reports run.crawl in the report and the sentence on stderr, and still exits by its findings', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${six.url}/p0`, '--max-pages', '2', '--viewports', '1440', '--json'], { cwd });
+      const report = JSON.parse(r.stdout);
+      expect(r.code).toBe(0); // the pages are clean: the limit alone does not fail a run
+      expect(report.run.crawl).toEqual({ maxPages: 2, moreFound: 4 });
+      expect(report.pages).toHaveLength(2); // positive control: the limit stopped the crawl
+      expect(report.warnings).toContain(SENTENCE(2, 4));
+      expect(r.stderr).toContain(SENTENCE(2, 4));
+    });
+
+    it('a crawl that fits the limit says nothing on stderr and reports moreFound 0 (positive control)', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${six.url}/p0`, '--max-pages', '6', '--viewports', '1440', '--json'], { cwd });
+      expect(JSON.parse(r.stdout).run.crawl).toEqual({ maxPages: 6, moreFound: 0 });
+      expect(r.stderr).not.toContain('page limit reached');
+    });
+  });
+
   it('crawl --max-pages takes 1 to 1000, like crawl.maxPages in the config (Lane G item 12)', async () => {
     const cwd = await tempProject();
     for (const bad of ['0', '1001', 'many']) {
@@ -476,7 +579,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       expect(progressLines(quiet.stderr)).toEqual([]);
       const lines = quiet.stderr.trim().split('\n');
       expect(lines).toHaveLength(2);
-      expect(lines[0]).toMatch(/^smokejumper FAIL \(exit 1\): 6 pages, \d+ findings/);
+      expect(lines[0]).toMatch(/^smokejumper FAIL \(exit 1\): 3 routes at 2 screen sizes = 6 checks; \d+ findings \(\d+ fail the run,/);
       expect(lines[1]).toMatch(/^report: .*report\.html$/);
     });
 

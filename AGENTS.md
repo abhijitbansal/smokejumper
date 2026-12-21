@@ -14,7 +14,7 @@ smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Acti
 - Every check ships with a fixture page that triggers it and one that must not.
 - Never weaken a planted-trap expectation to make a test pass; fix the check.
 - No network in unit tests: `vitest.setup.ts` blocks `fetch` to any non-loopback host, and test browser contexts abort non-loopback requests.
-- One browser at a time: browser tests connect to one browser server from vitest `globalSetup`; check `pgrep -fl chrome-headless-shell` before a browser run.
+- At most five browser runs at a time on this machine (owner, 2026-12-20; was one): each browser test run connects to one browser server from vitest `globalSetup`; check `pgrep -fl chrome-headless-shell` and count the browsers (processes without `--type=`) before a browser run. Two `eval` runs at once need different `FIXTURE_PORT` values.
 - Agent-facing CLI: unknown flags, commands and config keys are errors that list the accepted ones (exit 2). No prompts.
 - Exact dependency versions (D6); a new dependency needs a DECISIONS.md entry first. Install scripts stay off (D41).
 - TDD: a failing test first, seen failing, then the code.
@@ -23,7 +23,7 @@ smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Acti
 - `eval` is a gate: recall 100 percent and 0 false positives in both modes against the planted bugs and traps of `fixtures/buggy-shop` and `fixtures/held-out-vite`, and 0 model calls. Fix the check, never the expectation.
 - `eval` scores `perf` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: perf` items of its manifest; a perf finding need not gate to count.
 - `eval` scores `security` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: security` items of its manifest; a security finding never gates.
-- Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. Run one browser-heavy command at a time.
+- Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. At most five browser-heavy commands at a time.
 
 ## Commands
 Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D43). Root scripts never call `pnpm` by name (D42).
@@ -33,6 +33,7 @@ Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D
 - `npx -y pnpm@12.23.0 build`
 - `npx -y pnpm@12.23.0 eval`
 - `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
+- The showcase site in `site/` is outside the workspace (D375): the commands above never reach it. In `site/`, run `npx -y pnpm@12.23.0 install --ignore-workspace --frozen-lockfile`, then `npm run build`, `npm run check:commands` (every command and prompt on its two pages against `docs/cli.md`, `docs/review.md` and the skill) and `npm run check:build` (after the build). The `site` workflow runs the same on a pull request that touches `site/`; `pages` deploys it from `main`.
 
 ## Commits
 Conventional messages, one logical change each, named files staged (never `git add -A`). No attribution trailer: no `Generated with ...` line and no agent `Co-Authored-By:` line. Never push to `main`.
