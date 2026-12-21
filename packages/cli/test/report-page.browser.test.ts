@@ -1597,7 +1597,7 @@ describe('the Overview of report.html after the finish review', () => {
 
   /**
    * The strip of tabs: whether the last tab is beyond the nav's right edge (as scrolled now), and whether the arrow is drawn:
-   * its box (content `›`) exists at every width under 900 px and takes no room in the strip, and its glyph, rule and
+   * its box (content `›`) exists at every width on screen and takes no room in the strip, and its glyph, rule and
    * background are transparent unless more tabs lie beyond the edge (`.more`).
    */
   const stripState = (page: Page) =>
@@ -1617,6 +1617,8 @@ describe('the Overview of report.html after the finish review', () => {
   it('when the tabs fit, the strip does not scroll and has no arrow, even where the arrow box alone would not fit (D271 part 17)', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
+      // small tabs: with a wide fallback face (Linux) the seven tabs at their own size are wider than 900 px, where the page's side padding is another one
+      await page.addStyleTag({ content: '.tabs a, .tabs a b, .tabs a .tab-c { font-size: 10px !important }' });
       // the width of the seven tabs, from the left edge of the strip to the right edge of the last tab; it does not depend on the viewport
       const tabsWidth = await page.locator('nav.tabs').evaluate((nav) => {
         const last = nav.querySelector('li:last-child') as HTMLElement;
@@ -1644,8 +1646,12 @@ describe('the Overview of report.html after the finish review', () => {
 
   it.each([
     ['390', PHONE, true],
-    ['600', 600, null], // the seven tabs are about this wide: the arrow must agree with the strip, whichever way it falls
-    ['899', 899, false],
+    // whether the seven tabs fit depends on the computer's fonts: the arrow must agree with the strip, whichever way it falls
+    ['600', 600, null],
+    ['899', 899, null],
+    ['900', 900, null],
+    ['1100', 1100, null],
+    ['1440', WIDE, null],
   ])('at %s px the arrow is drawn exactly when the last tab is out of reach', async (_label, width, overflows) => {
     const { page, close } = await open(width, 844);
     try {
@@ -1657,10 +1663,29 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
-  it('at 1440 the strip has no arrow', async () => {
-    const { page, close } = await open(WIDE);
+  // a laptop window beside an editor is this wide: the labels broke inside a word ("Ove / rvie / w") when the tabs were squeezed
+  it.each([
+    [900, null], [1000, null], [1100, null], [WIDE, null],
+    [900, 'monospace'], [WIDE, 'monospace'], // a wide face, as on a computer with none of the named ones
+  ] as const)('at %d px (face: %s) every tab label is on one line and the last tab can be reached', async (width, face) => {
+    const { page, close } = await open(width, 844);
     try {
-      expect((await stripState(page)).arrowContent).toBe('none');
+      if (face !== null) {
+        await page.addStyleTag({ content: `.tabs a, .tabs a b, .tabs a .tab-c { font-family: ${face} !important }` });
+        await page.setViewportSize({ width: width + 1, height: 844 }); // a resize, so the page measures the strip again
+        await page.setViewportSize({ width, height: 844 });
+      }
+      const lines = await page.locator('nav.tabs [role=tab]').evaluateAll((tabs) => tabs.map((tab) => {
+        const range = document.createRange();
+        range.selectNodeContents(tab.firstChild!);
+        return { label: tab.firstChild!.textContent!.trim(), lines: range.getClientRects().length };
+      }));
+      expect(lines).toHaveLength(7);
+      expect(lines.filter((tab) => tab.label === '' || tab.lines !== 1)).toEqual([]);
+      // the page itself never scrolls sideways: a strip that does not fit scrolls inside its own box
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+      expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
     } finally {
       await close();
     }
