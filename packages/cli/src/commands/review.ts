@@ -309,7 +309,7 @@ async function writeReport(
   // From here the spec files may be rewritten and the review is not stored yet: a failure of the render or of the write must say so.
   // The lines of the refresh, with the list of the files that changed, were printed before this point.
   try {
-    // the folder is input (D270): the page, and the shareable copies that hold the same bytes, are drawn from the redacted report (S1)
+    // the folder is input (D270): the page, and the shareable copies made from it, are drawn from the redacted report (S1)
     const shown = redactDeep(parsed);
     const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place, onWarning: (text) => io.err(text) }));
     const files: Array<readonly [string, string]> = [];

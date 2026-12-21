@@ -82,7 +82,7 @@ export async function runCompare(runArg: string | undefined, options: CompareOpt
     if (older === null) return usageError(io, 'no earlier run to compare with; name one with --with <run>');
     setOutcome(io, 'compare', { runRef: refOfSide(now), withRef: older.rec.ref });
 
-    // the folder is input (D270): the page, and the shareable copies that hold the same bytes, are drawn from the redacted report
+    // the folder is input (D270): the page, and the shareable copies made from it, are drawn from the redacted report
     const shown = redactDeep(now.report);
     const place = placeOf(now.found);
     const extras = await buildReportExtras(now.found.dir, shown, { ...(await loadExtrasSources(io, options)), place, chosen: older, onWarning: (text) => io.err(text) });
