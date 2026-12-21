@@ -98,7 +98,8 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   },
   {
     id: 'run-crawl-make-config',
-    when: (o, c) => o.command === 'crawl' && o.verdict !== null && !c.hasConfig,
+    // not after a stopped lookup: a config is there, and `init` would make a second one in this folder (R5)
+    when: (o, c) => o.command === 'crawl' && o.verdict !== null && !c.hasConfig && c.configStopped !== true,
     reason: () => 'to keep specs, a baseline and the history of runs for this app, make a config',
     command: () => words('init'),
   },

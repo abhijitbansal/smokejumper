@@ -24,16 +24,23 @@ type ProjectIo = Pick<Io, 'cwd' | 'invocation' | 'err' | 'env' | 'platform' | 'u
  * The line `config: <path>` goes to stderr before the file runs, once per command line, and only for a file that was found above the
  * working directory (one the person did not point at, and that runs when any command is typed in a repository); `--quiet` hides the
  * line and nothing else, and a command with a run log records the file whatever the flags say. A file that was found and refused
- * (another user owns it) is a warning, and the command goes on with no config. Throws what loading throws, and records nothing then.
+ * (another user owns it) is a warning, and the command goes on with no config. A command that cannot go on without one passes
+ * `needed`: it prints no warning, because its "no config" error (`noConfigMessage`) says the same. Throws what loading throws, and
+ * records nothing then.
  */
-export async function loadProjectConfig(io: ProjectIo, options: { config?: string | undefined; cwd?: string | undefined; quiet?: boolean | undefined }, seams: ConfigSeams = {}): Promise<ProjectConfig> {
+export async function loadProjectConfig(
+  io: ProjectIo,
+  options: { config?: string | undefined; cwd?: string | undefined; quiet?: boolean | undefined; needed?: boolean | undefined },
+  seams: ConfigSeams = {},
+): Promise<ProjectConfig> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const search: ConfigSearch =
     options.config !== undefined
       ? { file: explicitConfigFile(cwd, options.config), found: 'flag', lookedUpTo: null }
       : await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }), ...seams });
   const invocation = io.invocation;
-  const stopped = stopWarning(cwd, search);
+  // a command that ends with the "no config" error (`needed`) says the reason there, once: the error holds the same sentence (R12)
+  const stopped = options.needed === true ? undefined : stopWarning(cwd, search);
   if (stopped !== undefined && !(invocation?.configWarned.includes(stopped) ?? false)) {
     invocation?.configWarned.push(stopped);
     io.err(`warning: ${stopped}\n`);

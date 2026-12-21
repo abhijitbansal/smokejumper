@@ -56,7 +56,8 @@ export const SKILLS_RULES: readonly Rule<'skills'>[] = [
   },
   {
     id: 'skills-make-config',
-    when: (o, c) => o.sub === 'install' && !c.hasConfig,
+    // not after a stopped lookup: a config is there, and `init` would make a second one in this folder (R5)
+    when: (o, c) => o.sub === 'install' && !c.hasConfig && c.configStopped !== true,
     reason: () => 'this folder has no smokejumper config yet',
     command: () => words('init'),
   },

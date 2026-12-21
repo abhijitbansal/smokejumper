@@ -164,13 +164,16 @@ async function updateGitignore(cwd: string): Promise<string> {
 /**
  * True when a config of the project above `cwd` is the one commands use here: init then writes nothing and names it, with the way to
  * a config of its own (`--cwd`, which is a folder chosen on purpose, as the app of a monorepo). It only looks for the file: init
- * never runs the config of another folder. A walk that stopped for safety is said on stderr, and init goes on in `cwd`.
+ * never runs the config of another folder. A walk that a safety rule stopped where a config stands above (`search.stopped` is only
+ * set then) is a config that is there but not used: init writes nothing here either, says why, and names the way to a config of
+ * this folder's own (R5). Where no config stands above, init goes on in `cwd`.
  */
 async function configAbove(cwd: string, io: Io, say: (line: string) => void): Promise<boolean> {
   const search = await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) });
   if (search.file === null) {
-    if (search.stopped !== undefined) io.err(`warning: ${plainLine(search.stopped)}\n`);
-    return false;
+    if (search.stopped === undefined) return false;
+    say(`skipped smokejumper.config.* (one stands above, but ${plainLine(search.stopped)})`);
+    return true;
   }
   say(`skipped smokejumper.config.* (${plainLine(relative(cwd, search.file))} is the config used here)`);
   return true;

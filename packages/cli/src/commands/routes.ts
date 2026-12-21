@@ -59,7 +59,7 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
     };
     if (options.baseUrl !== undefined && options.crawl !== true) return fail('--base-url only applies together with --crawl');
 
-    const { cwd, config: found, search } = await loadProjectConfig(io, options);
+    const { cwd, config: found, search } = await loadProjectConfig(io, { ...options, needed: true });
     if (!found) return fail(noConfigMessage(cwd, 'init', search));
     const config = applyEnvHeaders(found, io.env);
     let baseURL = config.baseURL;

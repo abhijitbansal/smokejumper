@@ -224,7 +224,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     io.err(`error: ${named.error}\n`);
     return 2;
   }
-  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, options);
+  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, { ...options, needed: true });
   if (!loadedConfig) {
     io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
     return 2;

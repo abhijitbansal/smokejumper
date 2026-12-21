@@ -43,6 +43,6 @@ a scanner), and anything that needs a person to run a hostile config file, since
   is refused; and a config that is a link is taken only when its target is a file of yours under the same folder, with no
   folder between them that others can write to), stops at
   `GIT_CEILING_DIRECTORIES` and at the `.git` folder, and is not done on Windows; `--config` never searches. A config in the working folder itself is loaded as before, with none of these checks. It says why
-  when it stops: every command that would have used a config prints a warning on stderr with the folder, the reason and the way out (run it from the project root, or pass `--config <path>`). One gap remains: the file is checked and then imported, so another process that can write to that
+  when it stops where a file with a config name stands above (only the names are looked for; nothing is loaded): every command that would have used a config says so on stderr with the folder, the reason and the way out (run it from the project root, or pass `--config <path>`), as a warning or in its "no config" error. One gap remains: the file is checked and then imported, so another process that can write to that
   folder can swap the file between the two steps. The folder is then not safe to share with that process anyway.
 - Dependency install scripts are off, and dependencies are pinned to exact versions.

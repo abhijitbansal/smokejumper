@@ -144,7 +144,7 @@ type Project = { ok: true; specs: Map<string, Spec> } | { ok: false; message: st
 /** The specs of the project the command runs in. A config or spec folder that cannot be read is a message, not a throw. */
 async function loadProject(io: Io, options: GlobalOptions): Promise<Project> {
   try {
-    const { cwd, config, search } = await loadProjectConfig(io, options);
+    const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
     if (config === null) return { ok: false, message: noConfigMessage(cwd, 'run-made-for', search) };
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read\n`);

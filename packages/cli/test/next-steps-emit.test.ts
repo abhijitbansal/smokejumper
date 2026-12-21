@@ -1,6 +1,6 @@
 // What a hint reads of the machine (`contextOf`) and the cheap exits before it reads (`hintsFor`), with real folders: a config, a git
 // repository, a launcher. The rules themselves are tested on a plain context in next-steps-rules.test.ts.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -61,6 +61,33 @@ describe('contextOf: whether a config is there', () => {
     const notLoaded = await contextOf(fakeIo(dir).io, outcomeOf('runs', {}, { hasConfig: false }), { ...GIVEN, config: 'elsewhere/x.mjs' });
 
     expect([loaded.hasConfig, notLoaded.hasConfig]).toEqual([true, false]);
+  });
+});
+
+describe('contextOf: a lookup that a rule stopped (R5)', () => {
+  /** A project with `.git`, a config at its root (when `config`), and an app folder; a user id that is not the owner stops the walk. */
+  async function stoppedProject(config: boolean): Promise<string> {
+    const dir = await folder(config ? { 'smokejumper.config.mjs': CONFIG } : {}, ['app', '.git']);
+    await chmod(dir, 0o755);
+    await chmod(join(dir, 'app'), 0o755);
+    return join(dir, 'app');
+  }
+  const stoppedIo = (cwd: string): Io => {
+    const io = fakeIo(cwd).io;
+    io.uid = (process.getuid?.() ?? 0) + 1;
+    return io;
+  };
+
+  it('says that a config is there but not used, so no hint advises init', async () => {
+    const ctx = await contextOf(stoppedIo(await stoppedProject(true)), outcomeOf('skills', {}, { hasConfig: false }), GIVEN);
+
+    expect([ctx.hasConfig, ctx.configStopped]).toEqual([false, true]);
+  });
+
+  it('says nothing of a stop where no config stands above (control)', async () => {
+    const ctx = await contextOf(stoppedIo(await stoppedProject(false)), outcomeOf('skills', {}, { hasConfig: false }), GIVEN);
+
+    expect([ctx.hasConfig, ctx.configStopped]).toEqual([false, false]);
   });
 });
 
