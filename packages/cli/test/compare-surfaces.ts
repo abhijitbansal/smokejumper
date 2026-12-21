@@ -20,6 +20,8 @@ export interface Surfaces {
   terminal: string;
   closing: string;
   markdown: string;
+  /** the whole report, for what must never be markup in it */
+  html: string;
 }
 
 const ENTITIES: Readonly<Record<string, string>> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
@@ -56,5 +58,6 @@ export async function surfaces(now: Report, ...earlier: Report[]): Promise<Surfa
     terminal: compareLines(run, now.run.id, recordOf(now).verdict).join('\n'),
     closing: compareText(extras) ?? '',
     markdown: renderMarkdown(now, { comparison: run }),
+    html,
   };
 }

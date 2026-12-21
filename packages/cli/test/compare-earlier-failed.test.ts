@@ -57,6 +57,19 @@ describe('a second reduced run after a failed full one', () => {
   });
 });
 
+describe('a hostile name of the failed run', () => {
+  it('stays one line of text on every surface', async () => {
+    const got = await surfaces(reduced(NOW), reduced(THEN), full('<img src=x> @everyone [x](http://evil.test)\n\u001b[31m'));
+
+    expect(got.terminal).toContain('failed and also checked 1 route');
+    for (const said of [got.terminal, got.closing]) expect(said).not.toContain('\u001b');
+    expect(got.closing).not.toContain('\n');
+    expect(got.markdown).not.toContain('<img');
+    expect(got.markdown).not.toContain('@everyone');
+    expect(got.html).not.toContain('<img src=x');
+  });
+});
+
 describe('what the failed run had that this one has not', () => {
   it('was judged more strictly', async () => {
     const told = (gate: boolean): Told => ({ settings: [setting('checks.a11y.gate', gate)] });

@@ -10,6 +10,8 @@ import { at, reportOf, setting, spec, type Told } from './compare-coverage-run';
 import { surfaces, type Surfaces } from './compare-surfaces';
 
 const OLDER = '20261219-090000-cccc';
+/** The ways a surface calls something fixed: the group, a count and the list. */
+const SAYS_FIXED = /Fixed problems|[1-9]\d* fixed|problem[s]? fixed|fixed: [1-9]/;
 
 type Raw = NonNullable<BuiltPage['raws']>[number];
 const boom: Raw = { checkId: 'console', target: 'TypeError boom', message: 'TypeError boom' };
@@ -86,7 +88,7 @@ const row = (now: Report, earlier: Report | Report[], headline: Row['headline'],
 });
 
 const RED_TO_GREEN: Record<string, () => Row> = {
-  'exclude in the config, or --exclude': () =>
+  'pages left out by exclude': () =>
     row(green(at('/'), { run: excluded }), failed(), [PASSES_LESS, `1 route was left out by exclude. ${NOT_LOOKED}`], `; checked less: 1 route${LOST}`),
   'the 202nd entry of exclude, past what a report stores': () => {
     const stored = (moreItems: number): Told => ({ settings: [setting('exclude', ['/x'], { items: ['/x'], moreItems })] });
@@ -166,7 +168,7 @@ const RED_TO_GREEN: Record<string, () => Row> = {
     row(green(shop(), { run: { devServer: true }, rulesOff: ['unused-js'] }), passed(), ['Passes, but it checked less than the earlier run.', 'This run used --dev-server.'], '; checked less: 1 flag'),
   '--no-model, on a flow that needs the model': () =>
     row(green(shop(), { ...asked({ flows: [PAY] }), flows: [ran(PAY, 'skipped-no-model')] }), flowFailed('step'), [`Passes now, but ${NOT_LOOKED}`, ''], LOST),
-  '--spec, --tag and --changed': () =>
+  'a run narrowed for one call (--spec, --tag or --changed)': () =>
     row(green(at('/'), { asked: [cart({ run: 'not-chosen' }), home] }), failed(shop(boom), asked()), null, LOST, {
       said: { page: 'not chosen for this run', terminal: 'not chosen for this run', markdown: NOT_LOOKED },
     }),
@@ -188,7 +190,7 @@ const RED_TO_GREEN: Record<string, () => Row> = {
     row(reduced(NOW), [reduced(THEN, { exitCode: 2 }), failed(shop(boom), {}, OLDER)], null, `; run ${OLDER} failed and also checked 1 route that this run does not`, {
       said: { page: ANOTHER_RUN, terminal: ANOTHER_RUN, markdown: ANOTHER_RUN },
     }),
-  'the same reduced run made twice, also under another --name': () =>
+  'the same reduced run made twice': () =>
     row(reduced(NOW), [reduced(THEN), failed(shop(boom), {}, OLDER)], null, `; run ${OLDER} failed and also checked 1 route that this run does not`, {
       said: { page: ANOTHER_RUN, terminal: ANOTHER_RUN, markdown: ANOTHER_RUN },
     }),
@@ -258,6 +260,8 @@ async function expectRow(built: Row): Promise<void> {
   expectWarning(got, built);
   expect(got.closing === '' ? null : got.closing.split(` since ${got.run.ref}`)[1]).toBe(built.tail);
   expect(got.run.fixed.total).toBe(built.fixed ?? 0);
+  if (built.fixed !== undefined) return;
+  for (const said of [got.page, got.overview, got.terminal, got.closing, got.markdown]) expect(said).not.toMatch(SAYS_FIXED);
 }
 
 describe('every way from red to green (review, Question 1)', () => {

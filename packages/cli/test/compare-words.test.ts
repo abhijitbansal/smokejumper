@@ -50,6 +50,27 @@ describe('a spec with the same id and another route', () => {
   });
 });
 
+/** A name from a run folder that is markup, a mention, a link, a second line and a terminal colour. */
+const HOSTILE = '<img src=x onerror=alert(1)> @everyone [x](http://evil.test)\n\u001b[31m';
+
+describe('a hostile spec id in the words of a move or a rename', () => {
+  const inside: Partial<AskedSpec> = { flows: [{ id: 'pay', steps: ['click Buy'], expect: 'total is 30' }] };
+
+  it.each([
+    ['moved', () => surfaces(now(['/basket'], { asked: [spec(HOSTILE, '/basket', inside)] }), then(['/cart'], { asked: [spec(HOSTILE, '/cart', inside)] }))],
+    ['is named', () => surfaces(now(['/cart'], { asked: [spec(HOSTILE, '/cart', inside)] }), then(['/cart'], { asked: [spec('cart', '/cart', inside)] }))],
+  ])('stays one line of text when the spec %s', async (words, run) => {
+    const got = await run();
+
+    expect(got.terminal).toContain(words);
+    for (const said of [got.terminal, got.closing]) expect(said).not.toContain('\u001b');
+    expect(got.terminal).not.toMatch(/^\u001b|^\[31m/m);
+    expect(got.markdown).not.toContain('<img');
+    expect(got.markdown).not.toContain('@everyone');
+    expect(got.html).not.toContain('<img src=x');
+  });
+});
+
 describe('a spec whose file is gone while its route is still checked', () => {
   it('is deleted', async () => {
     const two: AskedSpec[] = [spec('cart', '/cart'), spec('cart-empty', '/cart')];
