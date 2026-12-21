@@ -35,6 +35,8 @@ export const COMPARE_CSS = `
 .cmp-config{list-style:none;margin:6px 0 0;padding:0}
 .cmp-config li{padding:5px 0;border-bottom:1px solid var(--hair)}
 .cmp-config code,.cmp-list code{word-break:normal;overflow-wrap:anywhere}
+/* a command breaks at a space first: the code rule of the page breaks anywhere, so "smokejumper compare" came out as "smokejumper comp" and "are" on a phone */
+#compare [data-part="cmp-command"] code{word-break:normal;overflow-wrap:break-word}
 .cmp-this{display:inline-block;padding:0 6px;border:2px solid var(--ink);font-size:12px;white-space:nowrap}
 .cmp-history tr[data-current] th,.cmp-history tr[data-current] td{font-weight:700;background:var(--track)}
 .cmp-history th[scope="row"]{min-width:12rem;font-size:14px;letter-spacing:0;text-transform:none;color:var(--ink)}

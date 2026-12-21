@@ -219,6 +219,26 @@ describe('the Compare tab of report.html in a browser', () => {
     }
   });
 
+  it.each([['none', 320], ['none', 390], ['three', 320], ['three', 390]] as const)('breaks a command at a space, never inside a word (%s, %i px)', async (name, width) => {
+    const page = await open(name, width);
+    try {
+      const split = await page.locator('[data-part="cmp-command"] code').evaluateAll((codes) => codes.map((code) => {
+        const text = code.firstChild as Text;
+        return (text.data.match(/\S+/g) ?? []).filter((word) => {
+          const at = text.data.indexOf(word);
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + word.length);
+          return range.getClientRects().length > 1; // a word on two lines was broken inside
+        });
+      }));
+      expect(split.flat()).toEqual([]);
+      expect(split.length).toBeGreaterThan(0); // control: there is a command to look at
+    } finally {
+      await close(page);
+    }
+  });
+
   it('says why there is no comparison, and names the command, when the report has none', async () => {
     const page = await open('none', 390);
     try {
