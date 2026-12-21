@@ -49,7 +49,7 @@ import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '..
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
-import { draftNewRoutes } from './drafts';
+import { draftInOwnBrowser } from './drafts';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
@@ -572,20 +572,15 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   if (passes.crash || !args.changed || args.mode !== 'run' || !args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) return none;
   const made = clientFromConfig(io, config, setup.cli, () => join(folder.runDir, 'llm.jsonl'));
   const draftClient = passes.ai ? passes.ai.client : made.client;
-  const draftBrowser = await launchBrowser(io);
-  try {
-    const result = await draftNewRoutes({
-      routes: args.changed.impact.newRoutes, baseURL: args.baseURL, browser: draftBrowser, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
-      // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
-      deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
-      // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
-      config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
-    });
-    passes.outcome.warnings.push(...result.warnings);
-    return { drafts: result.drafts, draftTexts: result.texts, draftClient };
-  } finally {
-    await draftBrowser.close();
-  }
+  const result = await draftInOwnBrowser(() => launchBrowser(io), {
+    routes: args.changed.impact.newRoutes, baseURL: args.baseURL, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+    // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
+    deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
+    // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
+    config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
+  });
+  passes.outcome.warnings.push(...result.warnings);
+  return { drafts: result.drafts, draftTexts: result.texts, draftClient };
 }
 
 /** The run's own warnings, after the model's: what the run left out, so a PASS is not read as the project's. */

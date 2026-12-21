@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
-import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
+import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import { plainLine } from '../text';
@@ -14,6 +14,7 @@ import { PROPOSALS_FILE, proposalsFileOf, proposalsText } from './spec-refresh-w
 import {
   DESTRUCTIVE_WITH_ACCESS,
   OFF_ORIGIN_ERROR,
+  PAGE_NOT_READ,
   REDIRECT_CHAIN_NOT_FOLLOWED,
   REDIRECTS_INTO_DESTRUCTIVE,
   REDIRECTS_INTO_EXCLUDED,
@@ -76,7 +77,15 @@ interface NewRouteDrafts {
   runRef: string;
   /** `Date.now()` at the end of the run's time budget: the probe of a redirect asks nothing after it */
   deadline: number;
+  /** how long each read of a new route's page may take; by default what a page pass gives its own */
+  readMs?: number;
 }
+
+/** The start of the `error` of a page the browser did not open at all. */
+const PAGE_NOT_OPENED = 'the browser could not open the page';
+/** How long a browser for the drafts is given to start, and to close. */
+const LAUNCH_MS = 60_000;
+const CLOSE_MS = 10_000;
 
 /** The routes a draft can be made of: not a dynamic one, and, with http access, not a logout, a delete or an excluded path (D304); each one left out is a warning. */
 function concreteRoutes(opts: NewRouteDrafts, excludes: string[], warnings: string[]): string[] {
@@ -93,40 +102,62 @@ function concreteRoutes(opts: NewRouteDrafts, excludes: string[], warnings: stri
   });
 }
 
-/** The pages of the routes, visited; one that lands elsewhere is left out with a warning. */
-async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], excludes: string[], warnings: string[]): Promise<Array<{ route: string; page: Awaited<ReturnType<typeof visit>> }>> {
-  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes, opts.config.exclude, opts.deadline) })));
+type VisitedRoute = { route: string; page: Awaited<ReturnType<typeof visit>> };
+
+/** The visit of one new route. A fault of the browser is an `error` of this page, so the other routes go on. */
+async function visitRoutePage(opts: NewRouteDrafts, route: string, excludes: string[]): Promise<VisitedRoute> {
+  try {
+    const page = await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes, opts.config.exclude, opts.deadline, opts.readMs);
+    return { route, page };
+  } catch {
+    return { route, page: { status: null, error: PAGE_NOT_OPENED } };
+  }
+}
+
+/** The pages of the routes, visited; one that lands elsewhere or cannot be read is left out with a warning. */
+async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], excludes: string[], warnings: string[]): Promise<VisitedRoute[]> {
+  const visited = await Promise.all(concrete.map((route) => visitRoutePage(opts, route, excludes)));
   // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151); nor is
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   return visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;
-    const refused = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, REDIRECT_CHAIN_NOT_FOLLOWED].some((start) => error?.startsWith(start));
-    if (!refused) return true;
+    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
+    if (!starts.some((start) => error?.startsWith(start))) return true;
     warnings.push(`no draft for ${route}: ${error}`);
     return false;
   });
 }
 
-/** The draft of each page: the model's, or a skeleton without a model. */
-function draftPageSpecs(opts: NewRouteDrafts, pages: Array<{ route: string; page: Awaited<ReturnType<typeof visit>> }>): Promise<Array<{ route: string; draft: DraftSpecResult }>> {
-  return Promise.all(
-    pages.map(async ({ route, page }) => {
-      const known = 'title' in page;
-      return {
-        route,
-        draft: await draftSpec({
-          route,
-          url: draftUrl(opts.baseURL, route),
-          title: known ? page.title : '',
-          ariaSnapshot: known ? page.ariaSnapshot : '',
-          links: known ? page.links : [],
-          ...(known && page.screenshot ? { screenshot: page.screenshot } : {}),
-          client: opts.client,
-          model: opts.config.model.planner,
-        }),
-      };
-    }),
+/** The draft of one page: the model's, or a skeleton without a model. */
+function draftPageSpec(opts: NewRouteDrafts, { route, page }: VisitedRoute): Promise<DraftSpecResult> {
+  const known = 'title' in page;
+  return draftSpec({
+    route,
+    url: draftUrl(opts.baseURL, route),
+    title: known ? page.title : '',
+    ariaSnapshot: known ? page.ariaSnapshot : '',
+    links: known ? page.links : [],
+    ...(known && page.screenshot ? { screenshot: page.screenshot } : {}),
+    client: opts.client,
+    model: opts.config.model.planner,
+  });
+}
+
+/** The draft of each page; one that cannot be made is left out with a warning. */
+async function draftPageSpecs(opts: NewRouteDrafts, pages: VisitedRoute[], warnings: string[]): Promise<Array<{ route: string; draft: DraftSpecResult }>> {
+  const made = await Promise.all(
+    pages.map((visited) =>
+      draftPageSpec(opts, visited).then(
+        (draft) => ({ route: visited.route, draft }),
+        () => ({ route: visited.route, draft: null }),
+      ),
+    ),
   );
+  return made.flatMap(({ route, draft }) => {
+    if (draft !== null) return [{ route, draft }];
+    warnings.push(`no draft for ${route}: the draft could not be made`);
+    return [];
+  });
 }
 
 /**
@@ -142,23 +173,55 @@ export async function draftNewRoutes(opts: NewRouteDrafts): Promise<{ drafts: Re
   const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude, ...opts.config.exclude];
   const concrete = concreteRoutes(opts, excludes, warnings);
   const pages = await visitRoutePages(opts, concrete, excludes, warnings);
-  const made = await draftPageSpecs(opts, pages);
-  if (made.length > 0) await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
+  const made = await draftPageSpecs(opts, pages, warnings);
   const day = todayUtc();
   const specsDir = resolve(opts.config.root, opts.config.specsDir);
   const withFlows: Array<{ name: string; text: string; flows: Flow[] }> = [];
   for (const { route, draft } of made) {
     const name = specFileName(route, taken);
     taken.add(name);
-    // the flows the model drafted are not in the file a user copies: every flow change is a proposal (D372)
-    const text = runDraftText(opts.baseURL, route, { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } }, day, { model: opts.config.model.planner });
-    await writeFile(join(opts.runDir, 'drafts', name), text);
-    drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
-    texts[`drafts/${name}`] = text;
-    withFlows.push({ name, text, flows: draft.frontmatter.flows });
+    try {
+      // the flows the model drafted are not in the file a user copies: every flow change is a proposal (D372)
+      const text = runDraftText(opts.baseURL, route, { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } }, day, { model: opts.config.model.planner });
+      await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
+      await writeFile(join(opts.runDir, 'drafts', name), text);
+      drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
+      texts[`drafts/${name}`] = text;
+      withFlows.push({ name, text, flows: draft.frontmatter.flows });
+    } catch (e) {
+      warnings.push(`no draft for ${route}: it could not be written (${plainLine((e as NodeJS.ErrnoException).code ?? 'error')})`);
+    }
   }
   warnings.push(...(await proposeDraftFlows({ runDir: opts.runDir, runRef: opts.runRef, specsDir, day, model: opts.config.model.planner, drafted: withFlows })));
   return { drafts, texts, warnings };
+}
+
+/**
+ * `draftNewRoutes` in a browser of its own, which this starts and closes. It never throws and does not wait without end:
+ * the passes are finished when it runs, and their report is written after it. A browser that does not start and any other
+ * fault are warnings that name the routes.
+ */
+export async function draftInOwnBrowser(
+  launch: () => Promise<Browser>,
+  opts: Omit<NewRouteDrafts, 'browser'>,
+  limits: { launchMs: number; closeMs: number } = { launchMs: LAUNCH_MS, closeMs: CLOSE_MS },
+): ReturnType<typeof draftNewRoutes> {
+  const concrete = opts.routes.filter((route) => !/\[.+\]/.test(route));
+  const none = (why: string) => ({ drafts: [], texts: {}, warnings: concrete.map((route) => `no draft for ${route}: ${why}`) });
+  const starting = launch();
+  let browser: Browser;
+  try {
+    browser = await bounded(starting, limits.launchMs);
+  } catch {
+    // one that starts after the limit is closed, not left running
+    starting.then((late) => late.close()).catch(() => undefined);
+    return none('the browser could not be started; is it installed (npx playwright install chromium)?');
+  }
+  const result = await draftNewRoutes({ ...opts, browser }).catch(() => none('the drafting failed'));
+  await bounded(browser.close(), limits.closeMs).catch(() => {
+    result.warnings.push(`the browser that drafted ${concrete.join(', ')} did not close`);
+  });
+  return result;
 }
 
 /**

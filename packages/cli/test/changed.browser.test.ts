@@ -371,6 +371,8 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
         '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
         '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
         '/bye': (q, r) => respond.redirect('/logout')(q, r),
+        // a page whose read throws: `visit` asks it for its anchors
+        '/boom': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>boom</p>', '<script>document.querySelectorAll = () => { throw new Error("no") }</script>')); },
         // a redirect into a path that `crawl.exclude` names (F2, D352)
         '/fwd': (q, r) => respond.redirect('/admin/reset')(q, r),
         '/admin/reset': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Reset</h1>')); },
@@ -418,6 +420,29 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
     expect(report.summary.exitCode).toBe(0);
     expect(report.summary.gating).toBe(0);
+  });
+
+  it('a new route whose page cannot be read costs its own draft only: the run is reported and the other new route is drafted', async () => {
+    const dir = await make();
+    for (const p of ['brand-new', 'boom']) await write(dir, `app/${p}/page.tsx`, page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.drafts.map((d: { route: string }) => d.route)).toEqual(['/brand-new']);
+    expect(report.warnings).toContain('no draft for /boom: the page could not be read: the browser reported an error');
+    expect(['report.html', 'summary.md'].map((name) => existsSync(join(runDir, name)))).toEqual([true, true]);
+  });
+
+  it('a browser that does not start for the drafts is a warning that names the routes, and the run is still reported', async () => {
+    const dir = await make();
+    for (const p of ['brand-new', 'boom']) await write(dir, `app/${p}/page.tsx`, page0);
+    // the diff affects no spec, so the only browser of this run is the one of the drafts; port 1 refuses the connection
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir, env: { SMOKEJUMPER_BROWSER_WS: 'ws://127.0.0.1:1' } });
+    expect(r.code).toBe(0);
+    const { report } = await latestRun(dir);
+    expect(report.pages).toEqual([]);
+    const WHY = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+    expect(report.warnings).toEqual(expect.arrayContaining([`no draft for /boom: ${WHY}`, `no draft for /brand-new: ${WHY}`]));
   });
 
   // D304: the visit of a new route sends http.headers like a run does, so it never asks for a logout or delete path with them
