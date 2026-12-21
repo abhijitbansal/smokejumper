@@ -105,7 +105,7 @@ export async function runCompare(runArg: string | undefined, options: CompareOpt
       io.out(`${jsonText({ now: refOfSide(now), then: older.rec.ref, persisted, comparison })}\n`);
       io.err(reportLine);
     } else {
-      io.out(`${compareLines(comparison, refOfSide(now)).join('\n')}\n${reportLine}`);
+      io.out(`${compareLines(comparison, refOfSide(now), now.rec.verdict).join('\n')}\n${reportLine}`);
     }
     return 0;
   });
