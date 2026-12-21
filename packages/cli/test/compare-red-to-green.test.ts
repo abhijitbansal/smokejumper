@@ -217,7 +217,7 @@ const RED_TO_GREEN: Record<string, () => Row> = {
 const NOTHING_TAKEN: Record<string, () => Row> = {
   'the links of a crawl changed': () =>
     row(green(at('/', '/new'), crawl()), passed(at('/', '/old'), crawl()), null, '', { said: { page: 'no longer found by the crawl: /old', terminal: 'no longer found by the crawl: /old' } }),
-  // the renames ran their flow in both runs: without the flow results the look-up under the new names is never reached (L7, L17)
+  // a rename that ran its flow in both runs (L17); only with a problem fixed in the same step is the flow looked up under its new name (L7)
   'a spec file renamed': () =>
     row(green(shop(), basket()), passed(shop(), { ...asked({ flows: [PAY] }), flows: [ran(PAY, 'passed')] }), null, '', {
       said: { page: 'the spec cart is named basket now', terminal: 'the spec cart is named basket now' },
