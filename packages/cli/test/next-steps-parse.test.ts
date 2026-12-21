@@ -4,7 +4,7 @@ import { MAX_HINTS } from '../src/next-steps';
 import { COMMAND_NEEDS } from '../src/next-steps/needs';
 import { shWords, shellSplit } from './next-steps-shell';
 import { parseHint, parseWords } from './next-steps-parse';
-import { ALL_VARIANTS, CONTEXTS, ctxOf, HOSTILE_VALUES, outcomeOf } from './next-steps-scenarios';
+import { ALL_VARIANTS, CONTEXTS, ctxOf, HOSTILE_VALUES, NEVER_PRINTED_VALUES, outcomeOf } from './next-steps-scenarios';
 
 const NEEDS_CONFIG = Object.entries(COMMAND_NEEDS).filter(([, needs]) => needs.config === true).map(([name]) => name);
 
@@ -50,8 +50,7 @@ describe('every hinted command is one the real program accepts (design 2)', () =
       if (!parsed.ok) continue;
       // the program got exactly the value, or the placeholder when it could not be made safe: never anything else
       expect([value, '<url>']).toContain(parsed.args[0]);
-      if (/[\u0000-\u001f]|^-/.test(value)) expect(parsed.args[0]).toBe('<url>');
-      else expect(parsed.args[0]).toBe(value);
+      expect(parsed.args[0]).toBe(NEVER_PRINTED_VALUES.has(value) || value.includes('?') ? '<url>' : value);
     }
   });
 
@@ -63,9 +62,9 @@ describe('every hinted command is one the real program accepts (design 2)', () =
     // a placeholder is a redirect to a shell, so the second opinion is asked only of a command that is all values
     const route = words[3];
     if (route !== '<route>') expect(shWords(command)).toEqual(words);
-    // the route is one word, the original, or the placeholder; a leading dash and control characters never get through
+    // the route is one word, the original, or the placeholder; a quote, a backslash, a leading dash and control characters never get through
     expect([value, '<route>']).toContain(route);
-    if (/[\u0000-\u001f]|^-/.test(value)) expect(route).toBe('<route>');
+    expect(route).toBe(NEVER_PRINTED_VALUES.has(value) ? '<route>' : value);
   });
 
   it.each(HOSTILE_VALUES)('carries the hostile folder %j as one --cwd value, or leaves it as a placeholder', async (value) => {
@@ -73,9 +72,18 @@ describe('every hinted command is one the real program accepts (design 2)', () =
     const parsed = await parseHint(first?.command ?? '');
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    const unsafe = /[\u0000-\u001f]|^-/.test(value);
+    const unsafe = NEVER_PRINTED_VALUES.has(value);
     expect(parsed.opts['cwd']).toBe(unsafe ? '<dir>' : value);
     expect(parsed.opts['config']).toBe(unsafe ? '<file>' : value);
+  });
+
+  it.each(HOSTILE_VALUES)('on Windows puts nothing but a plain word or a placeholder for the hostile route %j, and never quotes', (value) => {
+    const [only] = nextSteps(outcomeOf('run', { verdict: 'PASS', specs: 3, newRoutes: [value] }), ctxOf({ platform: 'win32' }));
+    const command = only?.command ?? '';
+    const route = command.split(' ').slice(3).join(' ');
+    expect(command).not.toMatch(/['"`\\%!^&]/);
+    // none of these is a plain word, so each is the placeholder (the words test holds the positive control: `/a-b` stays)
+    expect(route).toBe('<route>');
   });
 });
 

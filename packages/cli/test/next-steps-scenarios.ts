@@ -2,7 +2,7 @@ import { COMMAND_NAMES, finishOutcome, newInvocation, type CommandName, type Fac
 import type { HintContext } from '../src/next-steps/types';
 
 /** The context of a person at a terminal in a project with a config and git, who started the tool with npx. */
-export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
+export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', platform: 'linux', hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
 
 export const ctxOf = (over: Partial<HintContext> = {}): HintContext => ({ ...BASE_CTX, ...over });
 
@@ -26,7 +26,13 @@ export const HOSTILE_VALUES = [
   '--config=evil',
   'a b',
   'x;y',
+  'x\u2019;calc;\u2018y',
+  '/a&calc',
+  '%PATH%',
 ] as const;
+
+/** The hostile values a hint never prints, on any platform: it names the placeholder in their place. The others are quoted, on a POSIX machine. */
+export const NEVER_PRINTED_VALUES: ReadonlySet<string> = new Set([`it's`, '`touch /tmp/pwned`', 'a\nb', 'a\u001b[31mb', '-rf', '--config=evil', 'x\u2019;calc;\u2018y', '/a&calc', '%PATH%']);
 
 interface Variant {
   name: string;
@@ -79,7 +85,8 @@ const initVariants = (): Variant[] => [
 
 const authVariants = (): Variant[] => [
   v('auth: saved a sign-in', outcomeOf('auth', { saved: true, name: 'admin' })),
-  v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: "o'brien" })),
+  v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: 'o brien' })),
+  v('auth: saved under a name with a quote', outcomeOf('auth', { saved: true, name: "o'brien" })),
   v('auth: saved under a name with a control character', outcomeOf('auth', { saved: true, name: 'a\nb' })),
   v('auth: saved nothing', outcomeOf('auth', { saved: false }, { code: 1 })),
 ];
@@ -184,5 +191,6 @@ export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
   { name: 'no git', ctx: ctxOf({ hasGit: false }) },
   { name: 'not a terminal', ctx: ctxOf({ terminal: false }) },
   { name: 'nothing, bare prefix', ctx: ctxOf({ hasConfig: false, hasGit: false, terminal: false, prefix: 'smokejumper' }) },
-  { name: 'cwd and config carried', ctx: ctxOf({ cwd: '../my app', config: "conf'ig.mts" }) },
+  { name: 'cwd and config carried', ctx: ctxOf({ cwd: '../my app', config: 'conf ig.mts' }) },
+  { name: 'windows', ctx: ctxOf({ platform: 'win32', cwd: '..', config: 'c.mts' }) },
 ];

@@ -115,6 +115,16 @@ describe('nextSteps: the other commands', () => {
     ]);
   });
 
+  it('init prints no user info and no query of the address of an existing config (S11)', () => {
+    const hinted = (startURL: string): string[] => lines(outcomeOf('init', { configExisted: true, startURL })).filter((l) => l.includes(' crawl ') || l.includes(' plan '));
+
+    expect(hinted('https://ci:hunter2longpw@preview.test/?token=abc')).toEqual(['start your app, then crawl it: npx smokejumper crawl <url>', 'or draft a spec for a page: npx smokejumper plan <url>']);
+    expect(hinted('https://ci:hunter2longpw@preview.test/app')).toEqual([
+      'start your app, then crawl it: npx smokejumper crawl https://preview.test/app',
+      'or draft a spec for a page: npx smokejumper plan https://preview.test/app',
+    ]);
+  });
+
   it('init in a folder below a project says how to give the folder its own config', () => {
     expect(lines(outcomeOf('init', { configExisted: true, configAbove: true }))).toEqual(['to give this folder its own config: npx smokejumper init --cwd .']);
   });

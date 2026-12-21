@@ -25,6 +25,8 @@ export interface Given {
 export interface HintContext {
   /** how the person typed the tool: `npx smokejumper`, or `smokejumper` when it is on the path */
   prefix: string;
+  /** the machine's platform: on `win32` a value goes into a command only as a plain word, with no quoting (cmd.exe has no safe quote) */
+  platform?: NodeJS.Platform;
   /** a config file is there for the working directory (found by the same walk the commands use) */
   hasConfig: boolean;
   /** the working directory is in a git repository: `--changed` and `impact` need one */

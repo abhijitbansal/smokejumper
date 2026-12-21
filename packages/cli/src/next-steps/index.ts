@@ -55,7 +55,7 @@ function carried(words: readonly Word[], ctx: HintContext): Word[] {
 function hintOf(rule: Rule<CommandName>, outcome: Outcome, ctx: HintContext): Hint | null {
   const made = rule.command?.(outcome as never, ctx);
   if (made !== undefined && (!isUsable(made, outcome, ctx) || repeatsCommand(made, outcome, ctx))) return null;
-  return { reason: rule.reason(outcome as never, ctx), command: made === undefined ? null : renderCommand(ctx.prefix, carried(made, ctx)) };
+  return { reason: rule.reason(outcome as never, ctx), command: made === undefined ? null : renderCommand(ctx.prefix, carried(made, ctx), ctx.platform) };
 }
 
 /** The rows that fired for this result, in table order, before the cut to `MAX_HINTS` and the removal of a repeated command. */

@@ -20,6 +20,7 @@ export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise
   ]);
   return {
     prefix,
+    platform: io.platform,
     hasConfig: found,
     hasGit: git.root !== null,
     terminal: io.stderrIsTTY === true,
