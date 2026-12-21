@@ -33,6 +33,7 @@ import {
   pageLimitSentence,
   leftOutPaths,
   type AuthStates,
+  type Baseline,
   type FlowExecutor,
   type ImpactSummary,
   type ReportDraft,
@@ -410,6 +411,8 @@ interface RunSetup {
   lighthouse: LighthouseRun | null;
   blockedByHttp: boolean;
   ignores: RunIgnores;
+  /** the baseline the findings are compared with, or null for a run that reads none or has no file */
+  baseline: Baseline | null;
 }
 
 /** The run folder and what was read from git for it. */
@@ -439,7 +442,7 @@ interface Drafted {
  * and the reachability of the site. Lighthouse is imported before the reachability check and before any browser starts: a
  * missing package is an exit 2 up front. `baseline` records findings, which Lighthouse never makes, so it never runs it.
  */
-async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
+async function checkRunSetup(args: ExecuteArgs, useBaseline: boolean): Promise<RunSetup> {
   const { io, opts: cli, config, session } = args;
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
@@ -458,9 +461,11 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   const blockedByHttp = hasHttpAccess(config.http);
   // an ignore file that cannot be used stops the command before a browser starts (D413)
   const ignores = await runIgnores(args);
+  // the same for a baseline that cannot be read: found after the passes it would cost the report of the whole run
+  const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs, pages), config.http);
-  return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores };
+  return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores, baseline };
 }
 
 /**
@@ -602,8 +607,8 @@ function excludedOf(exclusion: Exclusion, scrub: (text: string) => string): NonN
   return { patterns: patterns.map(scrub), paths: paths.map(scrub), ...(patternCount !== undefined ? { patternCount } : {}) };
 }
 
-/** The report of the run: the app version and the baseline are read, and everything the run and the CLI know goes into `buildReport`. */
-async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes, drafted: Drafted, useBaseline: boolean): Promise<Report> {
+/** The report of the run: the app version is read, and everything the run and the CLI know goes into `buildReport`. */
+async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes, drafted: Drafted): Promise<Report> {
   const { io, config } = args;
   const { outcome, ai, crash } = passes;
   const app = await resolveAppVersion({
@@ -613,7 +618,6 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     ...(outcome.appVersion ? { page: outcome.appVersion } : {}),
     ...(args.anonymous === true ? { anonymous: true } : {}),
   });
-  const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
   const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
   const built = buildReport(
@@ -644,7 +648,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
     },
-    { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
+    { baseline: setup.baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
   );
   return scrubFound(built, savedTextScrubberOf(config, io.env));
 }
@@ -696,12 +700,12 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
 }
 
 export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
-  const setup = await checkRunSetup(args);
+  const setup = await checkRunSetup(args, opts.useBaseline);
   const folder = await openRunFolder(args, setup);
   const passes = await runPasses(args, setup, folder);
   const drafted = await draftForNewRoutes(args, setup, folder, passes);
   addRunWarnings(args, passes);
-  const report = await makeReport(args, setup, folder, passes, drafted, opts.useBaseline);
+  const report = await makeReport(args, setup, folder, passes, drafted);
   return finishRun(args, setup, folder, passes, drafted, report);
 }
 
