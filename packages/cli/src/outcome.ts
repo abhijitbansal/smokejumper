@@ -28,7 +28,7 @@ export interface AuthFacts {
   name: string | null;
   /** a storage state file was written */
   saved: boolean;
-  /** how many specs the project holds; null when they were not read. `run` is offered after a sign-in only when there is one */
+  /** how many specs of the project use this sign-in (`auth: <name>`); null when a spec could not be read. `run` is offered after a sign-in only when there is one */
   specs: number | null;
 }
 
@@ -171,6 +171,8 @@ export interface SkillsFacts {
   edited: number;
   /** status: copies in the home folder that are older and not edited (`skills install --global` updates them) */
   outdatedHome: number;
+  /** status: copies of the project that are there (current, older or edited): `skills install` is offered only when the project holds one, and not to a project that has none and was only asked about */
+  installed: number;
 }
 
 export interface FactsByCommand {
@@ -233,7 +235,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   plan: { mode: 'draft', drafted: 0 },
   spec: { sub: 'proposals', proposals: null, accepted: false },
   comment: { action: null },
-  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0 },
+  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0, installed: 0 },
 };
 
 /**

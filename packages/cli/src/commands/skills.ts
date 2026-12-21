@@ -194,10 +194,11 @@ interface CommandRows {
  * edited (in the project; the home folder needs `--global`), and leaves an edited one, which only `--force` replaces. An obsolete file
  * is none of these: install never removes it, so it is not counted (L2, L3).
  */
-function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[]): Pick<SkillsFacts, 'changed' | 'missing' | 'outdated' | 'edited' | 'outdatedHome'> {
+function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[]): Pick<SkillsFacts, 'changed' | 'missing' | 'outdated' | 'edited' | 'outdatedHome' | 'installed'> {
   const found = [...rows.map(({ row, scope }) => ({ state: row.state as string, scope })), ...groups.flatMap((g) => g.rows.map((row) => ({ state: row.state as string, scope: g.scope })))];
   const count = (state: string, scope?: 'project' | 'home'): number => found.filter((f) => f.state === state && (scope === undefined || f.scope === scope)).length;
-  const facts = { missing: count('missing', 'project'), outdated: count('outdated', 'project'), edited: count('modified'), outdatedHome: count('outdated', 'home') };
+  const installed = count('current', 'project') + count('outdated', 'project') + count('modified', 'project');
+  const facts = { missing: count('missing', 'project'), outdated: count('outdated', 'project'), edited: count('modified'), outdatedHome: count('outdated', 'home'), installed };
   return { ...facts, changed: facts.missing + facts.outdated + facts.edited + facts.outdatedHome };
 }
 

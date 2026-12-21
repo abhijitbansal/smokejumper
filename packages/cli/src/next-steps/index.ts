@@ -1,5 +1,5 @@
 import type { CommandName, Outcome } from '../outcome';
-import { carriedFlags, crawledAddress, lacksNoModel, pathOfWords } from './carry';
+import { carriedFlags, crawledAddress, lacksNoModel, pathOfWords, widensWithout } from './carry';
 import { takesGlobal } from './globals';
 import { isUsable, litOf, repeatsCommand } from './needs';
 import type { Rule, RuleTable } from './rule';
@@ -65,7 +65,7 @@ function hintOf(rule: Rule<CommandName>, outcome: Outcome, ctx: HintContext): Hi
   if (made === undefined) return { reason, command: null };
   // a command that would make the person's consent or address mean something else is not offered; the reason still is
   const toward = crawledAddress(made, outcome, ctx);
-  if (toward === null || lacksNoModel(made, ctx)) return { reason, command: null };
+  if (toward === null || lacksNoModel(made, ctx) || widensWithout(made, ctx)) return { reason, command: null };
   return { reason, command: renderCommand(ctx.prefix, carried([...made, ...toward], outcome, ctx), ctx.platform) };
 }
 

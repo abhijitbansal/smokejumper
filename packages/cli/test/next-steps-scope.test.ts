@@ -10,7 +10,7 @@ import { runHintFacts } from '../src/commands/run-hints';
 import type { ExecuteArgs } from '../src/commands/shared';
 import type { GivenFlag } from '../src/given-flags';
 import { hintText, nextSteps } from '../src/next-steps';
-import { CALLS_A_MODEL, CALLS_NO_MODEL, KEEPS_THE_SCOPE, NARROWS_THE_RUN } from '../src/next-steps/scope';
+import { CALLS_A_MODEL, CALLS_NO_MODEL, KEEPS_THE_SCOPE, LOSING_IT_WIDENS, NARROWS_THE_RUN } from '../src/next-steps/scope';
 import type { HintContext, OptionTable } from '../src/next-steps/types';
 import { fakeIo } from './fake-io';
 import { ctxOf, OPTIONS, outcomeOf, RUN_REF } from './next-steps-scenarios';
@@ -97,6 +97,24 @@ describe('a command that can call a model is not offered after --no-model withou
       `2 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN_REF}`,
       '2 problems are new or fixed since the last run: npx smokejumper compare',
     ]);
+  });
+});
+
+describe('an option whose loss would make the hinted command do more than the person agreed to leaves the reason and no command (H18)', () => {
+  const passing = outcomeOf('crawl', { verdict: 'PASS', specs: 0, runRef: RUN_REF, via: 'crawl', url: 'http://localhost:3000' });
+  const reason = 'no specs yet; draft some for the pages found';
+
+  it('lists only options that the hinted command really lacks', () => {
+    expect(Object.keys(LOSING_IT_WIDENS).filter((pair) => OPTIONS.get(pair.split(' ').slice(1).join(' '))?.has(pair.split(' ')[0] ?? '') !== false)).toEqual([]);
+    expect(Object.values(LOSING_IT_WIDENS).filter((why) => why.length < 20)).toEqual([]);
+  });
+
+  it.each([['--auth', 'admin'], ['--max-pages', '40']])('offers plan --all with no command after crawl %s, because plan crawls without it', (flag, value) => {
+    expect(nextSteps(passing, ctxOf({ given: [{ flag, value }] }))).toEqual([{ reason, command: null }]);
+  });
+
+  it('offers plan --all after a crawl that kept to the same scope (control)', () => {
+    expect(lines(passing, { given: [{ flag: '--viewports', value: '375' }] })).toEqual([`${reason}: npx smokejumper plan --all`]);
   });
 });
 

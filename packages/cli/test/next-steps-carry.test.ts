@@ -100,13 +100,13 @@ describe('a hint repeats the flags of the run that the hinted command also has (
     expect(lines(run, [{ flag: '--base-url', value: 'https://preview.test/?token=abc' }])[0]).toContain('baseline --base-url <url>');
   });
 
-  it('carries nothing a flag lacks on the hinted command: --viewports does not reach baseline, --auth does not reach plan', () => {
-    const given = [{ flag: '--viewports', value: '375' }, { flag: '--auth', value: 'admin' }, { flag: '--max-pages', value: '5' }];
+  it('carries nothing a flag lacks on the hinted command: --viewports does not reach plan (a flag whose loss would widen the command leaves no command: H18)', () => {
+    const given = [{ flag: '--viewports', value: '375' }, { flag: '--dev-server', value: true as const }];
 
     const all = lines(outcomeOf('crawl', { verdict: 'PASS', specs: 0, url: 'http://localhost:3000' }), given).join('\n');
 
     expect(all).toContain('npx smokejumper plan --all');
-    expect(all).not.toMatch(/plan --all .*--(viewports|auth|max-pages)/);
+    expect(all).not.toMatch(/plan --all .*--(viewports|auth|max-pages|dev-server)/);
   });
 
   it('carries nothing when the context has no table of options (a command that skips runCli): the hint is as it was', () => {

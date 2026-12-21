@@ -83,7 +83,7 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
 
   it('a new route with no draft offers a spec for that route, quoted', () => {
     expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/new page'] }))[0]).toBe("1 new route has no spec: npx smokejumper plan '/new page'");
-    expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b'] }))[0]).toBe('2 new routes have no spec: npx smokejumper plan --all');
+    expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b'] }))[0]).toBe('2 new routes have no spec; plan --all drafts every route with no spec: npx smokejumper plan --all');
   });
 
   it('a draft for a new route is read, not drafted again: the hint has no command', () => {

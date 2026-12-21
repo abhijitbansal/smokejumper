@@ -28,6 +28,16 @@ export const KEEPS_THE_SCOPE: Readonly<Record<string, string>> = {
   '--project': 'whose specs, sign-in and baseline a crawl of another address uses, not which pages it visits',
 };
 
+/**
+ * `<flag> <command>`: an option the person typed that the hinted command lacks, and whose loss makes it do more than they agreed to
+ * (`plan --all` crawls the app from the base URL, with no sign-in and no page cap). The hint keeps its reason and has no command. A
+ * pair is here only when the command lacks the flag, which a test checks against the real options.
+ */
+export const LOSING_IT_WIDENS: Readonly<Record<string, string>> = {
+  '--auth plan': 'plan --all crawls signed out, so it would draft only what a signed-out crawl finds and not the pages the signed-in crawl saw',
+  '--max-pages plan': 'plan --all crawls from the base URL with no page cap, so it would visit more pages than the person allowed',
+};
+
 /** The first flag of a narrowing kind that the person typed on this command line, or undefined: what stops a hint from taking in more than they looked at. */
 export function narrowedBy(ctx: Pick<HintContext, 'given'>): string | undefined {
   return ctx.given.map((g) => g.flag).find((flag) => flag in NARROWS_THE_RUN);

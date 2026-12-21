@@ -1,4 +1,4 @@
-import { noSpecReason, planWords } from './new-routes';
+import { noSpecReason, planIsAll, planWords } from './new-routes';
 import { gave, givenValue, plural, runWords, words, type Rule } from './rule';
 import { ext, ph } from './words';
 
@@ -6,8 +6,13 @@ export const IMPACT_RULES: readonly Rule<'impact'>[] = [
   {
     id: 'impact-run-changed',
     when: (o) => (o.affected ?? 0) > 0,
-    reason: (o) => `${plural(o.affected ?? 0, 'spec is', 'specs are')} affected by this diff; run only those`,
+    // `run --changed` has no `--no-working-tree` and counts uncommitted changes, so after the person left them out it would run other specs: the reason stays, the command does not (H9)
+    reason: (o, c) =>
+      gave(c, '--no-working-tree')
+        ? `${plural(o.affected ?? 0, 'spec is', 'specs are')} affected by this diff; run --changed would also count uncommitted changes`
+        : `${plural(o.affected ?? 0, 'spec is', 'specs are')} affected by this diff; run only those`,
     command: (_o, c) => {
+      if (gave(c, '--no-working-tree')) return undefined;
       const head = givenValue(c, '--head');
       return words('run', '--changed', '--base', ext(givenValue(c, '--base') ?? '', 'ref'), ...(head === undefined ? [] : ['--head', ext(head, 'ref')]));
     },
@@ -15,7 +20,7 @@ export const IMPACT_RULES: readonly Rule<'impact'>[] = [
   {
     id: 'impact-new-routes',
     when: (o) => o.newRoutes > 0,
-    reason: (o) => noSpecReason(o.newRoutes - o.newDynamic, o.newDynamic),
+    reason: (o) => noSpecReason(o.newRoutes - o.newDynamic, o.newDynamic, planIsAll(o.newRoutes - o.newDynamic, undefined)),
     command: (o) => planWords(o.newRoutes - o.newDynamic, undefined),
   },
 ];

@@ -1,5 +1,5 @@
 import { isDynamicRoute } from '@smokejumper/spec';
-import { noSpecReason, planWords } from './new-routes';
+import { noSpecReason, planIsAll, planWords } from './new-routes';
 import { gave, plural, runWords, words, type OutcomeOf, type Rule } from './rule';
 import { narrowedBy } from './scope';
 import { ext, ph } from './words';
@@ -87,7 +87,7 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   {
     id: 'run-new-routes',
     when: (o, c) => o.drafts === 0 && o.newRoutes.length > 0 && !o.anonymous && c.hasConfig,
-    reason: (o) => noSpecReason(plainRoutesOf(o).length, o.newRoutes.length - plainRoutesOf(o).length),
+    reason: (o) => noSpecReason(plainRoutesOf(o).length, o.newRoutes.length - plainRoutesOf(o).length, planIsAll(plainRoutesOf(o).length, plainRoutesOf(o)[0])),
     command: (o) => planWords(plainRoutesOf(o).length, plainRoutesOf(o)[0]),
   },
   {

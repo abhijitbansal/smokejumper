@@ -1,7 +1,7 @@
 import type { GivenFlag } from '../given-flags';
 import type { Outcome } from '../outcome';
 import { COMMAND_NEEDS, litOf } from './needs';
-import { CALLS_A_MODEL } from './scope';
+import { CALLS_A_MODEL, LOSING_IT_WIDENS } from './scope';
 import type { HintContext, OptionInfo, Word } from './types';
 import { ext, lit } from './words';
 
@@ -56,6 +56,13 @@ export function lacksNoModel(words: readonly Word[], ctx: HintContext): boolean 
   if (!ctx.given.some((g) => g.flag === '--no-model') || words.some((w) => litOf(w) === '--no-model')) return false;
   const path = pathOfWords(words, ctx);
   return CALLS_A_MODEL.has(path) && ctx.options?.get(path)?.has('--no-model') !== true;
+}
+
+/** A command that would do more than the person agreed to, because an option they typed is one that it lacks (`LOSING_IT_WIDENS`). */
+export function widensWithout(words: readonly Word[], ctx: HintContext): boolean {
+  const path = pathOfWords(words, ctx);
+  const options = ctx.options?.get(path);
+  return options !== undefined && ctx.given.some((g) => `${g.flag} ${path}` in LOSING_IT_WIDENS && !options.has(g.flag) && !words.some((w) => litOf(w) === g.flag));
 }
 
 /** The path of the command that just ran: its name and, for `auth` and `skills`, the subcommand. */

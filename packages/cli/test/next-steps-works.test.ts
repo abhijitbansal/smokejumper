@@ -268,13 +268,23 @@ describe('init leads to commands that have a config, and skills install works', 
 });
 
 describe('skills status names what skills install does', () => {
-  it('says that nothing is installed, and the install it offers installs it', async () => {
+  it('offers no install where nothing is installed: the person asked what is there, not to install (H13)', async () => {
     const cwd = await makeTempDir('sj-works-skills-');
+
+    const before = await cli(cwd, ['skills', 'status']);
+
+    expect(before.code).toBe(0);
+    expect(before.stderr).toBe('');
+  });
+
+  it('says that copies are not installed when the project holds others, and the install it offers installs them', async () => {
+    const cwd = await makeTempDir('sj-works-skills-');
+    expect((await cli(cwd, ['skills', 'install', '--agent', 'claude'], { CI: 'true' })).code).toBe(0);
 
     const before = await cli(cwd, ['skills', 'status']);
     const hinted = hintedArgv(before.stderr);
 
-    expect(before.stderr).toMatch(/^next: \d+ copies are not installed here: npx smokejumper skills install\n$/);
+    expect(before.stderr).toMatch(/^next: \d+ cop(y is|ies are) not installed here: npx smokejumper skills install\n$/);
     expect(hinted).toEqual([['skills', 'install']]);
     expect((await cli(cwd, ['skills', 'install'], { CI: 'true' })).code).toBe(0);
     expect((await cli(cwd, ['skills', 'status'])).stderr).toBe('');
@@ -390,9 +400,25 @@ describe('the state a hint for run needs is there', () => {
   }
 
   it('counts the specs of the project, as the hint after a saved sign-in reads them (M10 b)', async () => {
-    const count = async (cwd: string): Promise<number | null> => specCountOf(resolveConfig({ baseURL: 'http://localhost:3000' }, cwd, null));
+    const count = async (cwd: string, name = 'admin'): Promise<number | null> => specCountOf(resolveConfig({ baseURL: 'http://localhost:3000' }, cwd, null), name);
 
+    // a spec that does not sign in with it is not one that uses the sign-in (H10)
     expect(await count(await projectWith(false))).toBe(0);
-    expect(await count(await projectWith(true))).toBe(1);
+    expect(await count(await projectWith(true))).toBe(0);
+  });
+
+  it('counts only the specs that sign in with this name, and none when a spec cannot be read (H10)', async () => {
+    const cwd = await projectWith(true);
+    const specs = join(cwd, 'smokejumper', 'specs');
+    const count = async (name: string): Promise<number | null> => specCountOf(resolveConfig({ baseURL: 'http://localhost:3000' }, cwd, null), name);
+    await writeFile(join(specs, 'signed-in.yaml'), 'dash:\n  route: /dash\n  purpose: The dashboard\n  status: draft\n  auth: admin\n');
+    await writeFile(join(specs, 'other.yaml'), 'billing:\n  route: /billing\n  purpose: Bills\n  status: draft\n  auth: staff\n');
+
+    expect(await count('admin')).toBe(1);
+    expect(await count('staff')).toBe(1);
+    expect(await count('nobody')).toBe(0);
+
+    await writeFile(join(specs, 'broken.yaml'), 'bad:\n  route: no slash\n  status: nonsense\n');
+    expect(await count('admin')).toBeNull();
   });
 });

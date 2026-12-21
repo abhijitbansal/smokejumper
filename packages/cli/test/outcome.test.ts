@@ -147,7 +147,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('skills: an agent that does not exist installs nothing', async () => {
     const { outcome } = await outcomeOf(['skills', 'install', '--agent', 'bogus'], await project());
 
-    expect(outcome).toEqual({ command: 'skills', code: 2, hasConfig: null, sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0 });
+    expect(outcome).toEqual({ command: 'skills', code: 2, hasConfig: null, sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0, installed: 0 });
   });
 });
 
