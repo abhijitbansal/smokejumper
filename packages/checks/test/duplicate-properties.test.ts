@@ -1,6 +1,6 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
-import { findDuplicateRequests, type DuplicateLogEntry } from '../src/duplicate-requests';
+import { findDuplicateRequests, sentTimes, type DuplicateLogEntry } from '../src/duplicate-requests';
 
 const entry = (t: number): DuplicateLogEntry => ({ t, method: 'GET', url: 'http://x.test/api/poll', bodyHash: '', phase: 'load', headers: {} });
 const opts = { windowMs: 1000, allow: [] };
@@ -37,6 +37,25 @@ describe('findDuplicateRequests properties', () => {
       expect(findDuplicateRequests(log.map(({ t, heardOnly }) => ({ ...entry(t), heardOnly })), opts)).toHaveLength(1);
     },
   );
+
+  // D385: GitHub's runners heard a poll late and unevenly, and reported it. Every request here was sent on the schedule and was answered, so the browser
+  // timed each one: however late this process heard of each (0 to 5 s, a different lateness for each), the sent times decide, and they are even.
+  const answeredPoll = fc
+    .record({
+      interval: fc.integer({ min: 200, max: 3000 }),
+      start: fc.integer({ min: 0, max: 100_000 }),
+      late: fc.array(fc.integer({ min: 0, max: 5000 }), { minLength: 3, maxLength: 12 }),
+    })
+    .map(({ interval, start, late }) =>
+      late.map((lateness, i): DuplicateLogEntry & { sentAt: number } => {
+        const sentAt = start + i * interval;
+        return { ...entry(sentAt + lateness), sentAt, status: 200 };
+      }),
+    );
+
+  test.prop([answeredPoll], { numRuns: 1000 })('never flags an even poll of which every request was answered, whatever the lateness of each one heard', (log) => {
+    expect(findDuplicateRequests(sentTimes(log), opts)).toEqual([]);
+  });
 
   test.prop([fc.integer({ min: 0, max: 100_000 }), fc.integer({ min: 1001, max: 60_000 })], { numRuns: 300 })(
     'never flags exactly two identical requests that are further apart than the window',
