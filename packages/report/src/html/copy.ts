@@ -454,8 +454,8 @@ export const COPY = {
   setup: {
     line: (parts: readonly string[]) => `Run setup: ${parts.join(' · ')}`,
     partRun: (command: string, ref: string) => `${command} ${ref}`,
-    partConfig: (file: string, changed: number) => `${file}, ${changed} changed`,
-    partNoConfig: 'no config file',
+    /** Only a setting in the state `changed` counts: baseURL and concurrency are always `set`, and are no change. */
+    partChanged: (n: number) => (n === 0 ? 'no setting changed' : n === 1 ? '1 setting changed' : `${n} settings changed`),
     partGit: (short: string, files: number | null) =>
       files === null ? `${short}, files not committed` : `${short}, ${files === 1 ? '1 file' : `${files} files`} not committed`,
     partGitClean: (short: string) => `${short}, clean`,
@@ -473,9 +473,10 @@ export const COPY = {
     },
     noRecord: 'This report holds no record of the config, the flags or the environment variables.',
     configFile: 'Config file',
-    noConfigFile: 'none: every setting is its default',
-    differHeading: (n: number) => `Settings that differ from the default (${n})`,
-    nothingDiffers: 'No setting differs from the default.',
+    /** A crawl of another site leaves the file name out on purpose, so "none" would be false there. */
+    noConfigFile: 'No config file is named in this report.',
+    differHeading: (n: number) => `Settings set in the config or not at the default (${n})`,
+    nothingDiffers: 'No setting is set in the config or differs from the default.',
     stateKey: 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
     defaultsFold: (n: number) => `Every other setting (${n}), all at the default`,
     state: { default: 'default', changed: 'changed', set: 'set' },

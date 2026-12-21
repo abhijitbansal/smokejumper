@@ -251,7 +251,6 @@ const STRINGS: Record<string, string> = {
   'hint.lighthouse': 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
 
   // the Run setup fold under the masthead (v0.4)
-  'setup.partNoConfig': 'no config file',
   'setup.heading.git': 'Git status',
   'setup.heading.config': 'Config',
   'setup.heading.flags': 'Flags',
@@ -272,8 +271,8 @@ const STRINGS: Record<string, string> = {
   'setup.fileState.unknown': 'unknown status',
   'setup.noRecord': 'This report holds no record of the config, the flags or the environment variables.',
   'setup.configFile': 'Config file',
-  'setup.noConfigFile': 'none: every setting is its default',
-  'setup.nothingDiffers': 'No setting differs from the default.',
+  'setup.noConfigFile': 'No config file is named in this report.',
+  'setup.nothingDiffers': 'No setting is set in the config or differs from the default.',
   'setup.stateKey': 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
   'setup.state.default': 'default',
   'setup.state.changed': 'changed',
@@ -655,11 +654,12 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['run.tool', () => COPY.run.tool('0.3.0'), 'smokejumper 0.3.0'],
 
   // the one line of the closed Run setup fold (v0.4): each part, and the line they make
-  ['setup.line', () => COPY.setup.line(['crawl shop-42', 'smokejumper.config.mts, 3 changed']), 'Run setup: crawl shop-42 · smokejumper.config.mts, 3 changed'],
+  ['setup.line', () => COPY.setup.line(['3 settings changed', 'crawl shop-42']), 'Run setup: 3 settings changed · crawl shop-42'],
   ['setup.line', () => COPY.setup.line(['crawl shop-42']), 'Run setup: crawl shop-42'],
   ['setup.partRun', () => COPY.setup.partRun('crawl', 'shop-42'), 'crawl shop-42'],
-  ['setup.partConfig', () => COPY.setup.partConfig('smokejumper.config.mts', 3), 'smokejumper.config.mts, 3 changed'],
-  ['setup.partConfig', () => COPY.setup.partConfig('smokejumper.config.mts', 0), 'smokejumper.config.mts, 0 changed'],
+  ['setup.partChanged', () => COPY.setup.partChanged(3), '3 settings changed'],
+  ['setup.partChanged', () => COPY.setup.partChanged(1), '1 setting changed'],
+  ['setup.partChanged', () => COPY.setup.partChanged(0), 'no setting changed'],
   ['setup.partGit', () => COPY.setup.partGit('5aa3f21', 2), '5aa3f21, 2 files not committed'],
   ['setup.partGit', () => COPY.setup.partGit('5aa3f21', 1), '5aa3f21, 1 file not committed'],
   ['setup.partGit', () => COPY.setup.partGit('5aa3f21', null), '5aa3f21, files not committed'],
@@ -669,8 +669,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   // the open fold
   ['setup.more', () => COPY.setup.more(412), 'and 412 more'],
   ['setup.more', () => COPY.setup.more(1), 'and 1 more'],
-  ['setup.differHeading', () => COPY.setup.differHeading(3), 'Settings that differ from the default (3)'],
-  ['setup.differHeading', () => COPY.setup.differHeading(0), 'Settings that differ from the default (0)'],
+  ['setup.differHeading', () => COPY.setup.differHeading(3), 'Settings set in the config or not at the default (3)'],
+  ['setup.differHeading', () => COPY.setup.differHeading(0), 'Settings set in the config or not at the default (0)'],
   ['setup.defaultsFold', () => COPY.setup.defaultsFold(153), 'Every other setting (153), all at the default'],
 ];
 

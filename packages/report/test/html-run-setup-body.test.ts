@@ -117,6 +117,15 @@ describe('the config of the open Run setup', () => {
     const none = textOf(section(renderHtml(setupReport({ config: defaultsOnly() })), 'config'));
     expect(none).toContain(`Config file ${COPY.setup.noConfigFile}`);
     expect(none).toContain(COPY.setup.nothingDiffers);
+    // a crawl of another site stores no file name on purpose and may differ from its defaults: the words must be true for both
+    expect(none).toContain('Config file No config file is named in this report.');
+    expect(none).not.toContain('every setting is its default');
+  });
+
+  it('heads the first list with words that are true for a setting that is set and for one that is not at its default', () => {
+    const config = textOf(section(renderHtml(exampleReport()), 'config'));
+    expect(config).toContain('Settings set in the config or not at the default (3)');
+    expect(config).not.toContain('differ from the default');
   });
 
   it('holds all 200 settings once, and counts the ones that differ', () => {

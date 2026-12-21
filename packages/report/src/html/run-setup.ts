@@ -20,17 +20,19 @@ function gitPart(git: Report['run']['git']): string | undefined {
   return git.dirty === false ? COPY.setup.partGitClean(short) : COPY.setup.partGitUnchecked(short);
 }
 
-/** The config part of the line, or undefined for a report that holds no config. A setting that differs from its default counts as changed. */
-function configPart(config: Report['run']['config']): string | undefined {
-  if (config === undefined) return undefined;
-  if (config.file === null) return COPY.setup.partNoConfig;
-  return COPY.setup.partConfig(config.file, config.settings.filter((s) => s.state !== 'default').length);
+/** How many settings changed, or undefined for a report that holds no config. Only the state `changed` counts; `set` is no change. */
+function changedPart(config: Report['run']['config']): string | undefined {
+  return config === undefined ? undefined : COPY.setup.partChanged(config.settings.filter((s) => s.state === 'changed').length);
 }
 
-/** The one line of the closed fold: the command and the run, the config, the git state. A part that is not known is left out. */
+/**
+ * The one line of the closed fold. What matters comes first, because the style cuts the end at a narrow width: the settings that
+ * changed, the git state, the config file, and last the command and the run reference. A part that is not known is left out.
+ */
 export function setupLine(report: Report): string {
   const { run } = report;
-  const parts = [COPY.setup.partRun(run.command ?? run.mode, runRef(report)), configPart(run.config), gitPart(run.git)];
+  const file = run.config?.file ?? undefined;
+  const parts = [changedPart(run.config), gitPart(run.git), file, COPY.setup.partRun(run.command ?? run.mode, runRef(report))];
   return COPY.setup.line(parts.filter((part): part is string => part !== undefined));
 }
 

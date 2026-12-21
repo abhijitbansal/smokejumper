@@ -98,9 +98,9 @@ export function setupReport(setup: Setup = {}): Report {
   return { ...base, run };
 }
 
-/** The run of the design's example: `Run setup: crawl shop-42 · smokejumper.config.mts, 3 changed · 5aa3f21, 2 files not committed`. */
+/** The run of the design's example (config, git, the file, then the command and the run last). */
 export const exampleReport = (): Report => setupReport({ config: exampleConfig(), git: gitOf() });
-export const EXAMPLE_LINE = 'Run setup: crawl shop-42 · smokejumper.config.mts, 3 changed · 5aa3f21, 2 files not committed';
+export const EXAMPLE_LINE = 'Run setup: 2 settings changed · 5aa3f21, 2 files not committed · smokejumper.config.mts · crawl shop-42';
 
 /** A report of 0.3: no `config`, a git of three keys and a count, and no file names. */
 export function v03Report(): Report {

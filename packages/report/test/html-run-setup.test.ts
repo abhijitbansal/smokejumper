@@ -37,13 +37,21 @@ describe('the closed line of the Run setup', () => {
   });
 
   it('holds only the command, the run reference and the git facts for a report of 0.3', () => {
-    expect(lineOf(v03Report())).toBe('Run setup: crawl shop-42 · 5aa3f21, 3 files not committed');
+    expect(lineOf(v03Report())).toBe('Run setup: 5aa3f21, 3 files not committed · crawl shop-42');
   });
 
-  it('leaves out the git part when git was not read or is not known, and the config part when the report has none', () => {
+  it('leaves out the git part when git was not read or is not known, and the config parts when the report has none', () => {
     expect(lineOf(setupReport())).toBe('Run setup: crawl shop-42');
     expect(lineOf(setupReport({ git: null, gitReason: 'not-a-repo' }))).toBe('Run setup: crawl shop-42');
-    expect(lineOf(setupReport({ config: exampleConfig() }))).toBe('Run setup: crawl shop-42 · smokejumper.config.mts, 3 changed');
+    expect(lineOf(setupReport({ config: exampleConfig() }))).toBe('Run setup: 2 settings changed · smokejumper.config.mts · crawl shop-42');
+  });
+
+  it('puts the run reference last, so a cut at 390 px takes the reference and not the config or the git state', () => {
+    const line = lineOf(setupReport({ runName: 'r'.repeat(120), config: exampleConfig(), git: gitOf() }));
+    expect(line.indexOf('settings changed')).toBeLessThan(line.indexOf('5aa3f21'));
+    expect(line.indexOf('5aa3f21')).toBeLessThan(line.indexOf('smokejumper.config.mts'));
+    expect(line.indexOf('smokejumper.config.mts')).toBeLessThan(line.indexOf('crawl '));
+    expect(line.endsWith(`crawl ${'r'.repeat(120)}/shop-42`)).toBe(true);
   });
 
   it.each([
@@ -51,17 +59,23 @@ describe('the closed line of the Run setup', () => {
     ['a clean tree', gitOf({ dirty: false, changedFiles: 0, files: undefined }), '5aa3f21, clean'],
     ['changes that were not read', gitOf({ dirty: null, changedFiles: null, files: undefined }), '5aa3f21, changes not checked'],
   ])('says %s in the git part', (_name, git, part) => {
-    expect(lineOf(setupReport({ git }))).toBe(`Run setup: crawl shop-42 · ${part}`);
+    expect(lineOf(setupReport({ git }))).toBe(`Run setup: ${part} · crawl shop-42`);
   });
 
-  it('says "no config file" for a run with no config file, and counts no change for its defaults', () => {
-    expect(lineOf(setupReport({ config: defaultsOnly() }))).toBe('Run setup: crawl shop-42 · no config file');
+  it('names no config file for a run that has none named, and counts no change for its defaults', () => {
+    const line = lineOf(setupReport({ config: defaultsOnly() }));
+    expect(line).toBe('Run setup: no setting changed · crawl shop-42');
+    expect(line).not.toContain('no config file'); // the file is also left out on purpose, for a crawl of another site: say nothing false
   });
 
-  it('counts the settings that differ from the default, a setting that has no default included', () => {
+  it('counts only the settings in the state changed: a setting that is set (baseURL, concurrency) is not a change', () => {
     const config = exampleConfig();
     expect(config.settings.filter((s) => s.state === 'set')).toHaveLength(1); // control: the fixture has a `set` row
-    expect(lineOf(setupReport({ config }))).toContain('smokejumper.config.mts, 3 changed');
+    expect(lineOf(setupReport({ config }))).toContain('2 settings changed');
+    const fresh = { ...defaultsOnly(), settings: [{ key: 'baseURL', value: '"http://localhost:3100"', state: 'set' as const }, { key: 'concurrency', value: '4', state: 'set' as const }] };
+    expect(lineOf(setupReport({ config: fresh }))).toBe('Run setup: no setting changed · crawl shop-42');
+    const one = { ...fresh, settings: [{ key: 'viewports', value: '[390]', state: 'changed' as const }, ...fresh.settings] };
+    expect(lineOf(setupReport({ config: one }))).toBe('Run setup: 1 setting changed · crawl shop-42');
   });
 
   it('names the run by its name and its id, and the command that made it', () => {
