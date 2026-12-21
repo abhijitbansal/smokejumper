@@ -102,6 +102,52 @@ export function setupReport(setup: Setup = {}): Report {
 export const exampleReport = (): Report => setupReport({ config: exampleConfig(), git: gitOf() });
 export const EXAMPLE_LINE = 'Run setup: 2 settings changed · 5aa3f21, 2 files not committed · smokejumper.config.mts · crawl shop-42';
 
+/**
+ * The shapes task B really writes (the run of its `run-setup-leak` test, `.scratch/reports/b.md`): a branch and a path with the
+ * mask `REDACTED`, the cut note `…[+208 characters #hash]`, `set` rows that hold a word and not a value (`http.credentials`),
+ * `outside the project` for a path, `baseURL` and `concurrency` always `set`, flags whose value is `set`, and the names of variables.
+ */
+export function taskBReport(): Report {
+  return setupReport({
+    runName: 'nightly',
+    config: {
+      file: 'smokejumper.config.mjs',
+      settings: [
+        { key: 'baseURL', value: 'https://app.example.test:8443', state: 'set' },
+        { key: 'viewports', value: '[375,768,1440]', state: 'default' },
+        { key: 'auth', value: '["admin"]', state: 'set' },
+        { key: 'http.headers', value: '["x-vercel-protection-bypass","x-token","x-env-header"]', state: 'set' },
+        { key: 'http.credentials', value: 'set', state: 'set' },
+        { key: 'model.baseURL', value: 'https://models.example.test', state: 'changed' },
+        { key: 'model.apiKeyEnv', value: 'set', state: 'changed' },
+        { key: 'model.pricing', value: 'set', state: 'set' },
+        { key: 'cache.dir', value: 'outside the project', state: 'changed' },
+        { key: 'budget.maxUsdPerRun', value: '0.37', state: 'changed' },
+        { key: 'crawl.maxPages', value: '17', state: 'changed' },
+        { key: 'crawl.exclude', value: '["/internal/acme-payroll/*"]', state: 'changed' },
+        { key: 'baseline.file', value: 'outside the project', state: 'changed' },
+        { key: 'impact.ignore', value: '["**"]', state: 'changed' },
+        { key: 'runsDir', value: '.smokejumper/runs', state: 'default' },
+        { key: 'concurrency', value: '8', state: 'set' },
+      ],
+      flags: [
+        { name: '--json', value: 'true' }, { name: '--no-model', value: 'true' }, { name: '--changed', value: 'true' }, { name: '--base', value: 'HEAD' },
+        { name: '--run-id', value: 'nightly' }, { name: '--config', value: 'set' }, { name: '--cwd', value: 'set' },
+      ],
+      env: ['SMOKEJUMPER_HEADERS', 'SMOKEJUMPER_API_KEY', 'PREVIEW_URL'],
+    },
+    git: {
+      commit: '80d2c7c4'.padEnd(40, '1'), branch: 'feature/REDACTED-ghp_…REDACTED', dirty: true, changedFiles: 4,
+      files: [
+        { status: ' A', path: `${'d'.repeat(30)}/eeeeeeeeeee/…[+208 characters #242fb6e0]` },
+        { status: '??', path: 'ghp_…REDACTED.txt' },
+        { status: '??', path: 'REDACTED.txt' },
+        { status: '??', path: 'notes-quarterly.txt' },
+      ],
+    },
+  });
+}
+
 /** A report of 0.3: no `config`, a git of three keys and a count, and no file names. */
 export function v03Report(): Report {
   return setupReport({ git: { commit: COMMIT, branch: 'main', dirty: true, changedFiles: 3 } });

@@ -4,7 +4,7 @@ import { renderHtml } from '../src/index';
 import { COPY } from '../src/html/copy';
 import { dataValues, textOf } from './helpers';
 import {
-  bigConfig, bigFiles, COMMIT, defaultsOnly, exampleReport, fullReport, gitOf, hostileGitStatus, hostileReport, HOSTILE, longName, setupReport, v03Report,
+  bigConfig, bigFiles, COMMIT, defaultsOnly, exampleReport, fullReport, gitOf, hostileGitStatus, hostileReport, HOSTILE, longName, setupReport, taskBReport, v03Report,
 } from './run-setup-fixture';
 
 /** The open fold, tags and all: from its opening tag to the printed copy. */
@@ -29,6 +29,32 @@ const rows = (html: string, name: string): string[] => [...html.matchAll(new Reg
 describe('the real shapes of the setup fixtures', () => {
   it.each([['the example', exampleReport()], ['the full one', fullReport()], ['a run with no config file', setupReport({ config: defaultsOnly() })]] as const)('%s parses with the report schema', (_name, report) => {
     expect(() => ReportSchema.parse(report)).not.toThrow();
+  });
+});
+
+describe('a report as the capture of task B writes it', () => {
+  const html = renderHtml(taskBReport());
+  it('parses with the report schema', () => {
+    expect(() => ReportSchema.parse(taskBReport())).not.toThrow();
+  });
+
+  it('counts the 8 settings in the state changed, and not the 6 that are set (baseURL, concurrency, auth, headers, credentials, pricing)', () => {
+    const line = textOf(/<span class="rs-line"[^>]*>([\s\S]*?)<\/span>/.exec(html)![1]!);
+    expect(line).toBe('Run setup: 8 settings changed · 80d2c7c, 4 files not committed · smokejumper.config.mjs · crawl nightly/shop-42');
+    const config = section(html, 'config');
+    expect(dataValues(config, 'state').filter((s) => s === 'changed')).toHaveLength(8);
+    expect(dataValues(config, 'state').filter((s) => s === 'set')).toHaveLength(6);
+  });
+
+  it('shows the masks, the cut note and the words that stand for a value exactly as written, once each in the fold', () => {
+    const text = textOf(foldOf(html));
+    expect(text).toContain('feature/REDACTED-ghp_…REDACTED');
+    expect(text).toContain('…[+208 characters #242fb6e0]');
+    expect(text).toContain('http.credentials set set'); // the key, the state word and the value word
+    expect(text).toContain('baseline.file changed outside the project');
+    expect(text).toContain('--config set');
+    expect(dataValues(section(html, 'env'), 'part')).toEqual(['run-setup-env']);
+    expect(textOf(section(html, 'env'))).toContain('SMOKEJUMPER_HEADERS SMOKEJUMPER_API_KEY PREVIEW_URL');
   });
 });
 
