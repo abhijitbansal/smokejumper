@@ -10,7 +10,9 @@
 export const COMPARE_PART = `  var cmpSelect = document.getElementById('cmp-run');
   var cmpPick = document.querySelector('#compare [data-part="cmp-pick"]');
   var cmpRuns = Array.prototype.slice.call(document.querySelectorAll('#compare [data-compare-run]'));
-  var cmpCount = document.querySelector('nav.tabs a[href="#compare"] .tab-c');
+  var cmpTab = document.querySelector('nav.tabs a[href="#compare"]');
+  var cmpCount = cmpTab ? cmpTab.querySelector('.tab-c') : null;
+  var cmpLabel = cmpTab && cmpTab.firstChild ? cmpTab.firstChild.textContent.trim() : '';
   if (cmpPick && cmpSelect && cmpRuns.length > 0) cmpPick.hidden = false;
 
   // Shows the comparison against the run the select holds, and hides the others. A value that no comparison has shows the first.
@@ -19,6 +21,8 @@ export const COMPARE_PART = `  var cmpSelect = document.getElementById('cmp-run'
     var chosen = cmpRuns.filter(function (run) { return run.getAttribute('data-compare-run') === cmpSelect.value; })[0] || cmpRuns[0];
     cmpRuns.forEach(function (run) { run.hidden = run !== chosen; });
     var label = chosen.getAttribute('data-count-label');
+    var name = chosen.getAttribute('data-count-name');
     if (cmpCount && label) cmpCount.textContent = label;
+    if (cmpTab && name) cmpTab.setAttribute('aria-label', cmpLabel + ' ' + name);
   }
   if (cmpSelect) cmpSelect.addEventListener('change', applyCompare);`;

@@ -245,12 +245,16 @@ describe('the theme, the icon and the policy of the shell', () => {
 describe('the legend', () => {
   const twoLevels = report([finding({ id: 'must00000001', gating: true }), finding({ id: 'look00000002', gating: false, severity: 'low' })]);
 
-  it.runIf(THEME.layout.legend === 'all')('lists all four levels', () => {
-    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
+  it('lists all four levels in the mode "all"', () => {
+    expect(dataValues(legend(ctxOf(twoLevels), 'all'), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
   });
 
-  it.runIf(THEME.layout.legend === 'present')('lists only the levels that have a finding', () => {
-    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'look']);
+  it('lists only the levels that have a finding in the mode "present"', () => {
+    expect(dataValues(legend(ctxOf(twoLevels), 'present'), 'level')).toEqual(['must', 'look']);
+  });
+
+  it('the page uses the mode that THEME picks', () => {
+    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(dataValues(legend(ctxOf(twoLevels), THEME.layout.legend), 'level'));
   });
 
   it('gives every entry its word and its line', () => {
@@ -311,6 +315,18 @@ describe('the counts of the tabs', () => {
   it('the Performance tab counts the performance findings that are not ignored', () => {
     const counts = countsOf(report([perf('perf00000001', 'oversized-image'), perf('perf00000002', 'large-js'), perf('perf00000003', 'large-js', { status: 'suppressed' }), finding()]));
     expect(counts.performance).toEqual({ count: 2, countLabel: COPY.shell.tab.performance(2) });
+  });
+
+  it('the Performance tab counts the findings its verdict counts, with the gating and the vitals ones, and does not call them tips (F6)', () => {
+    const sameDefect = ['/a', '/b', '/c', '/d', '/e'].map((route, i) => perf(`slowapi${i}0000`, 'slow-api', { route, groupKey: 'g'.repeat(64) }));
+    const gating = perf('slowload10000', 'slow-load', { gating: true, severity: 'high', route: '/g', details: { ruleId: 'slow-load', band: 'fail' } });
+    const vitals = finding({ id: 'vitals000001', fingerprint: 'v'.repeat(64), source: 'vitals', gating: false, route: '/v' });
+    const run = report([...sameDefect, gating, vitals]);
+    const counted = countsOf(run).performance;
+    expect(counted).toEqual({ count: 7, countLabel: COPY.shell.tab.performance(7) }); // one defect on 5 routes is 5 findings here, as in the verdict
+    expect(counted.countLabel).not.toMatch(/tip/);
+    const verdict = /(\d+) limits? exceeded, (\d+) tips?/.exec(textOf(tab(renderHtml(run), 'performance')));
+    expect(Number(verdict?.[1]) + Number(verdict?.[2])).toBe(7); // the number of the tab is the sum of the two numbers of the verdict
   });
 
   it('the Network tab has no count when nothing was summarised and no finding is about the network', () => {

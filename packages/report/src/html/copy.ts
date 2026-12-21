@@ -1,7 +1,7 @@
 import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 import { COMPARE_COPY } from './copy-compare';
-import { PREVIOUS_SCAN_LIMIT } from './extras';
+import { PREVIOUS_SCAN_FOLDERS } from './extras';
 
 /**
  * Every sentence the page says, in one place, from `.scratch/mocks/copy.md` (Task 5): one group per tab, then the groups the
@@ -69,6 +69,8 @@ export const COPY = {
     runReference: 'Run reference',
     command: 'Command',
     modeToggle: 'Night mode',
+    /** The name of the arrow at the right edge of the tab strip, shown while tabs lie beyond it. */
+    tabsNext: 'Show more tabs',
     /** The stats line under the address: the run's own numbers, each with its unit, in the names of the rest of the page. */
     stat: {
       urls: (n: number) => `${plural(n, 'URL')} visited`,
@@ -82,7 +84,8 @@ export const COPY = {
     tab: {
       findings: (mustFix: number) => `${mustFix} must fix`,
       routes: (n: number) => plural(n, 'route'),
-      performance: (n: number) => plural(n, 'tip'),
+      /** What the verdict of the tab sums: the limits exceeded and the tips, so the word is not "tip". */
+      performance: (n: number) => plural(n, 'finding'),
       network: (n: number) => plural(n, 'problem'),
       reviewNotRun: 'not run',
       reviewItems: (n: number) => plural(n, 'suggestion'),
@@ -129,7 +132,9 @@ export const COPY = {
     kindHead: 'Kind',
     secretTitleMany: (n: number) => `${n} secrets exposed`,
     secretLinkMany: (n: number) => `See all ${n} on Findings`,
-    limitTime: (n: number) => `${plural(n, 'check')} skipped because the time ran out.`,
+    /** A check is a page pass; a journey pass is a user journey, as the run line says (F15). */
+    limitTime: (checks: number, journeys: number) =>
+      `${[checks > 0 ? plural(checks, 'check') : '', journeys > 0 ? plural(journeys, 'user journey') : ''].filter((part) => part !== '').join(' and ')} skipped because the time ran out.`,
     /** What kept a route from being checked, after a count: "2 needs a sign-in" reads "1 needs a sign-in, 1 did not load". */
     kindWord: {
       unreachable: 'did not load',
@@ -159,7 +164,8 @@ export const COPY = {
 
   findings: {
     title: 'Findings',
-    intro: (n: number) => `${plural(n, 'finding')}. Each says what it is, where, why it matters and what to do.`,
+    /** `fixes` is the number of cards: a defect found on 20 routes is 20 findings and one fix, which the header and the tab labels count (F7). */
+    intro: (n: number, fixes: number) => `${plural(n, 'finding')}${fixes === n ? '' : `, ${plural(fixes, 'fix', 'fixes')}`}. Each says what it is, where, why it matters and what to do.`,
     where: 'Where',
     why: 'What was seen',
     todo: 'What to do',
@@ -274,6 +280,8 @@ export const COPY = {
     /** `warn` and `fail` are the limits of the run (`perf.slowWarnMs`, `perf.slowFailMs`); a limit that is not stored is named in words. */
     slowIntro: (warn: string | undefined, fail: string | undefined) =>
       `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns.`,
+    /** The same fact as the Overview's speed line: a run with no page load time says "not measured", never "nothing slow". */
+    slowNotMeasured: 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
     slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */
@@ -294,10 +302,10 @@ export const COPY = {
     previousSummary: ({ compared, worse, newPages, gonePages }: { compared: number; worse: number; newPages: number; gonePages: number }) => {
       const lead =
         compared === 0
-          ? 'No page is in both runs, so none could be compared.'
-          : `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
+          ? 'No check is in both runs, so none could be compared.'
+          : `Of ${plural(compared, 'check')} in both runs, ${worse === 0 ? 'no check' : worse} got slower or heavier than the limits.`;
       // "not in" and not "new" or "gone": a run that did not visit every page (`run --changed`) has the others of the earlier run left over
-      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} not in the earlier run.`;
+      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'check is' : 'checks are'} not in the earlier run.`;
       const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} not in this run.`;
       return `${lead}${added}${removed}`;
     },
@@ -305,7 +313,7 @@ export const COPY = {
     previousLcp: (now: string, up: string) => `LCP ${now}, up ${up}`,
     previousTransfer: (now: string, up: string) => `transfer ${now}, up ${up}`,
     previousNone: {
-      'no-earlier-run': `No earlier run of this group or site is among the ${PREVIOUS_SCAN_LIMIT} newest runs.`,
+      'no-earlier-run': `No earlier run of this group or site was found in the ${PREVIOUS_SCAN_FOLDERS} newest run folders.`,
       'outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
       unreadable: 'The earlier run could not be read.',
       'no-pages': 'No page of this run was measured, so there is nothing to compare.',
@@ -462,7 +470,8 @@ export const COPY = {
     partGitClean: (short: string) => `${short}, clean`,
     partGitUnchecked: (short: string) => `${short}, changes not checked`,
     heading: { git: 'Git status', config: 'Config', flags: 'Flags', env: 'Environment variables' },
-    gitNone: 'This report holds no git facts.',
+    /** `openRunFolder` of the CLI reads git for neither of the two crawls named here (`packages/cli/test/report-setup-copy.test.ts` holds the claim). */
+    gitNone: "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
     detached: 'none (detached HEAD)',
     clean: 'No uncommitted changes.',
     filesNotRecorded: 'This report says how many files were not committed, and not which.',
@@ -474,11 +483,13 @@ export const COPY = {
     },
     noRecord: 'This report holds no record of the config, the flags or the environment variables.',
     configFile: 'Config file',
-    /** A crawl of another site leaves the file name out on purpose, so "none" would be false there. */
-    noConfigFile: 'No config file is named in this report.',
-    differHeading: (n: number) => `Settings set in the config or not at the default (${n})`,
-    nothingDiffers: 'No setting is set in the config or differs from the default.',
-    stateKey: 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
+    /** A crawl of another site leaves the file name out on purpose, and a crawl with no config file has none, so "none" would be false for the first. */
+    noConfigFile:
+      "No config file is named in this report. A crawl of an address that is not the project's baseURL does not record it, and a crawl with no config file of its own has none to name.",
+    /** The first list holds the settings in the state `changed` and `set`; `set` is a value this run used that has no fixed default (the address, the machine's concurrency), set in the config or not. */
+    differHeading: (n: number) => `Settings with no fixed default, or not at the default (${n})`,
+    nothingDiffers: 'No setting differs from its default, and none is without a fixed default.',
+    stateKey: 'changed: not the default. set: the value this run used; it has no fixed default. default: not changed.',
     defaultsFold: (n: number) => `Every other setting (${n}), all at the default`,
     state: { default: 'default', changed: 'changed', set: 'set' },
     emptyValue: 'empty',
@@ -496,7 +507,7 @@ export const COPY = {
     label: 'About this section',
     fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
-    kind: 'The same findings counted by kind, so you see where trouble clusters. Counts only; each row opens Findings.',
+    kind: 'The same findings counted by kind, so you see where trouble clusters. A defect counts on each route it is found; the header and the tabs count it once. Each row opens Findings.',
     route: 'The routes with the most findings. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
@@ -522,6 +533,8 @@ export const COPY = {
     budgets: 'The limits your specs set for a route, against what was measured.',
     lighthouse: 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
     previous: 'Pages that got slower or heavier than the limits since the previous run. A small change is not listed.',
+    /** The same panel when the page also lists the pages that got faster (a comparison against the same run is in the page). */
+    previousFaster: 'Pages that got slower or heavier than the limits since the previous run, then the pages that got faster. A small change is not listed.',
   },
 } as const;
 

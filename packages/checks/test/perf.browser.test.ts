@@ -632,6 +632,14 @@ describe('perf check', () => {
         expect(readable.warnings?.()).toEqual([]);
         expect(readable.metrics?.().loadMs).toBeGreaterThanOrEqual(2500);
 
+        // a load that has not ended has a `loadEventEnd` of 0 in the browser: that is no load time, and never "0 ms"
+        const pending = session();
+        await page.evaluate(() => {
+          performance.getEntriesByType = () => [{ loadEventEnd: 0 }] as unknown as PerformanceEntryList;
+        });
+        await pending.collect(page);
+        expect(pending.metrics?.()).toEqual({ loadMs: null });
+
         await page.close();
         await unreadable.collect(page);
         // no number, not a made-up one: the Overview reads null as "not measured"

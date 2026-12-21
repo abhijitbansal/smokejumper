@@ -5,6 +5,7 @@ import { startServer, type TestServer } from '../../../test/helpers/static-serve
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { ReportExtras } from '@smokejumper/report';
 import { writeReportFixture } from './report-fixture';
+import { referenceReport } from './reference-fixture';
 import { busyRun, calmRun, compareOf, historyOf, pageReport, problem, runId, trend } from '../../report/test/compare-fixture';
 
 /**
@@ -56,7 +57,11 @@ describe('the Compare tab of report.html in a browser', () => {
   /** The references of the comparisons that are on screen now. */
   const shown = (page: Page): Promise<string[]> => page.locator(RUNS).evaluateAll((runs) => runs.filter((r) => (r as HTMLElement).offsetHeight > 0).map((r) => r.getAttribute('data-compare-run') ?? ''));
   const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const compareTabText = (page: Page): Promise<string> => page.getByRole('tab', { name: /^Compare/ }).innerText();
+  /** What the tab says: its two words, and its name for a screen reader after them. */
+  const compareTabText = async (page: Page): Promise<string> => {
+    const tab = page.getByRole('tab', { name: /^Compare/ });
+    return `${await tab.innerText()} | ${await tab.getAttribute('aria-label')}`;
+  };
 
   it('shows the first comparison and the picker when the script runs, and the count of its new problems on the tab', async () => {
     const page = await open('three', 1280);
@@ -102,26 +107,35 @@ describe('the Compare tab of report.html in a browser', () => {
       const filterBefore = await page.locator('#q').inputValue();
       expect(filterBefore).toBe('content'); // control: the address set the filter
       await page.getByRole('tab', { name: /^Compare/ }).click();
+      await page.locator('#compare').waitFor({ state: 'visible' }); // the tab changes on `hashchange`, after the click returns
       const hashBefore = await page.evaluate(() => location.hash);
       await page.locator(SELECT).selectOption(runId(2));
       expect(await page.evaluate(() => location.hash)).toBe(hashBefore);
       await page.getByRole('tab', { name: /^Findings/ }).click();
+      await page.locator('#findings').waitFor({ state: 'visible' });
       expect(await page.locator('#q').inputValue()).toBe('content');
     } finally {
       await close(page);
     }
   });
 
-  it('is reached with the keyboard: Tab to the select, the arrow keys change the choice', async () => {
+  it('is reached with the keyboard: Tab reaches the select, the ring shows, and a changed choice shows the other comparison', async () => {
     const page = await open('three', 1280);
     try {
-      await page.locator(SELECT).focus();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe('cmp-run');
-      await page.keyboard.press('ArrowDown');
-      expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
-      expect(await shown(page)).toEqual([runId(2)]);
+      // Tab from the top of the page; the select is in the reach of the keyboard when some Tab stops on it (no key whose effect depends on the platform)
+      const MOST_STOPS = 60;
+      let reached = false;
+      for (let stop = 0; stop < MOST_STOPS && !reached; stop++) {
+        await page.keyboard.press('Tab');
+        reached = await page.evaluate(() => document.activeElement?.id === 'cmp-run');
+      }
+      expect(reached, 'Tab never stopped on the select').toBe(true);
       // the focus ring is the one of the page: an outline that is drawn
       expect(await page.locator(SELECT).evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+      expect(await shown(page)).toEqual([runId(3)]); // control: the first comparison before the change
+      await page.locator(SELECT).selectOption(runId(2));
+      expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
+      expect(await shown(page)).toEqual([runId(2)]);
     } finally {
       await close(page);
     }
@@ -202,13 +216,62 @@ describe('the Compare tab of report.html in a browser', () => {
     }
   });
 
+  it.each([390, 1280] as const)('puts the state word, the level and the title of a row on one baseline at %i px', async (width) => {
+    const page = await open('three', width);
+    try {
+      // the baseline of the first text in an element: the bottom of its text box less the descent of its font
+      const baselines = await page.locator('[data-cmp-row="fresh"]').first().evaluate((row) => {
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        const baselineOf = (el: Element): number => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent!.trim() === '' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+          const text = walker.nextNode()!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const style = getComputedStyle(text.parentElement!);
+          canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          return range.getBoundingClientRect().bottom - canvas.measureText('x').fontBoundingBoxDescent;
+        };
+        const parts = ['.cmp-state', '[data-level]', '.cmp-text'].map((selector) => row.querySelector(selector)!);
+        // on a phone the title may wrap to a line of its own: only parts that start on the first line share its baseline
+        const firstLine = parts[0]!.getBoundingClientRect();
+        return parts.filter((part) => part.getBoundingClientRect().top < firstLine.bottom).map(baselineOf);
+      });
+      expect(baselines.length).toBeGreaterThanOrEqual(width === 1280 ? 3 : 2);
+      for (const b of baselines) expect(Math.abs(b - baselines[0]!), `baselines ${baselines.join(', ')}`).toBeLessThanOrEqual(1);
+    } finally {
+      await close(page);
+    }
+  });
+
   it('goes from a new problem to its card on Findings', async () => {
     const page = await open('three', 1280);
     try {
       await page.locator('[data-cmp-row="fresh"] a').first().click();
+      // the tab changes on `hashchange`, which comes after the click returns: wait for the panel, never a fixed time
+      await page.locator('#findings').waitFor({ state: 'visible' });
+      await page.locator('#finding-abc123def456').waitFor({ state: 'visible' });
       expect(await page.evaluate(() => location.hash)).toBe('#finding-abc123def456');
-      expect(await page.locator('#findings').isVisible()).toBe(true);
-      expect(await page.locator('#finding-abc123def456').isVisible()).toBe(true);
+    } finally {
+      await close(page);
+    }
+  });
+
+  it.each([['none', 320], ['none', 390], ['three', 320], ['three', 390]] as const)('breaks a command at a space, never inside a word (%s, %i px)', async (name, width) => {
+    const page = await open(name, width);
+    try {
+      const split = await page.locator('[data-part="cmp-command"] code').evaluateAll((codes) => codes.map((code) => {
+        const text = code.firstChild as Text;
+        // a run id may break after one of its hyphens, as any text does: copied, it is still whole
+        return (text.data.match(/[^\s-]+/g) ?? []).filter((word) => {
+          const at = text.data.indexOf(word);
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + word.length);
+          return range.getClientRects().length > 1; // a word on two lines was broken inside
+        });
+      }));
+      expect(split.flat()).toEqual([]);
+      expect(split.length).toBeGreaterThan(0); // control: there is a command to look at
     } finally {
       await close(page);
     }
@@ -218,7 +281,7 @@ describe('the Compare tab of report.html in a browser', () => {
     const page = await open('none', 390);
     try {
       expect(await page.locator('[data-part="cmp-none"]').isVisible()).toBe(true);
-      expect(await page.locator('[data-part="cmp-command"] code').first().innerText()).toBe('smokejumper compare');
+      expect(await page.locator('[data-part="cmp-command"] code').first().innerText()).toBe('smokejumper compare --with <run>');
       expect(await page.locator(SELECT).count()).toBe(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     } finally {
@@ -272,9 +335,52 @@ describe('the trends and the faster pages on the Performance tab in a browser', 
       expect(previous).not.toBeNull();
       expect(faster).not.toBeNull();
       expect(faster!.y).toBeGreaterThan(previous!.y);
-      expect(await page.locator('[data-part="perf-faster"] [data-cmp-row="faster"]').count()).toBe(1);
+      // a row of the faster pages is a `li` with `data-faster-page` (the rows of the Compare tab carry `data-cmp-row`, these do not)
+      const rows = page.locator('[data-part="perf-faster"] ul.slowlist > li[data-faster-page]');
+      expect(await rows.count()).toBe(1);
+      expect(await rows.first().getAttribute('data-faster-page')).toBe('/shop/route-7@375');
+      expect(await rows.first().innerText()).toContain('/shop/route-7');
     } finally {
       await page.context().close();
+    }
+  });
+});
+
+/** The strip of the eight tabs at 1280 px, with the counts of the reference reports and a Compare tab on each. */
+describe('the strip of the tabs at 1280 px in a browser', () => {
+  const NAMES = ['buggy-shop', 'buggy-shop-pass', 'catch-all'] as const;
+  let browser: Browser;
+  const servers = new Map<string, TestServer>();
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    for (const name of NAMES) {
+      const { report, extras } = referenceReport(name);
+      const withCompare: ReportExtras = { ...extras, compare: compareOf([busyRun(3), calmRun(1)], { history: historyOf(5) }) };
+      servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-strip-${name}-`), report, withCompare) }));
+    }
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  it.each(NAMES)('holds all eight tabs without a scroll, the last one fully in view (%s)', async (name) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    try {
+      await page.goto(`${servers.get(name)!.url}/report.html`);
+      const strip = await page.locator('nav.tabs ul').evaluate((ul) => {
+        const last = ul.querySelector('li:last-child a')!.getBoundingClientRect();
+        const box = ul.closest('.tabs-strip')!.getBoundingClientRect();
+        return { tabs: ul.querySelectorAll('a').length, lastRight: last.right, boxRight: box.right, scrollable: ul.scrollWidth > ul.clientWidth };
+      });
+      expect(strip.tabs).toBe(8);
+      expect(strip.lastRight).toBeLessThanOrEqual(strip.boxRight);
+      expect(await page.locator('nav.tabs a[href="#review"]').evaluate((a) => a.getBoundingClientRect().width)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.querySelector('nav.tabs')!.classList.contains('more'))).toBe(false);
+    } finally {
+      await context.close();
     }
   });
 });

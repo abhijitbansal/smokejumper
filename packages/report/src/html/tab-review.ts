@@ -6,6 +6,7 @@
 import type { Report } from '@smokejumper/core';
 import { reviewState, type ReviewState } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
+import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
@@ -47,15 +48,12 @@ const coverageItem = (kind: string, label: string | null, text: string): string 
 
 /** What the pack offered and what the reviewer says it reviewed are two facts, each on its own line; the reviewer's is its own word. */
 function coverageLines(c: Coverage): string[] {
-  const offeredUrls = c.offered.reduce((n, o) => n + o.urls.length, 0);
+  const facts = coverageFacts(c);
   const widths = c.widths.length > 0 ? ` ${e(COPY.review.atWidths(c.widths))}` : '';
-  const lines = [coverageItem('offered', COPY.ai.inPack, `${e(COPY.review.routes(c.offered.length, offeredUrls))}${widths}`)];
-  if (c.reviewed !== undefined) {
-    const routes = new Set(c.reviewed.map((r) => r.route));
-    const urls = new Set(c.reviewed.map((r) => r.url ?? r.route));
-    const unreported = c.offered.map((o) => o.route).filter((route) => !routes.has(route));
-    const note = unreported.length === 0 ? '' : ` <span class="muted">${e(COPY.review.notReported(unreported))}</span>`;
-    lines.push(coverageItem('reviewed', COPY.ai.reviewed, `${e(COPY.review.routes(routes.size, urls.size))}${note}`));
+  const lines = [coverageItem('offered', COPY.ai.inPack, `${e(COPY.review.routes(facts.offeredRoutes, facts.offeredUrls))}${widths}`)];
+  if (facts.reviewedRoutes !== null && facts.reviewedUrls !== null) {
+    const note = facts.unreported.length === 0 ? '' : ` <span class="muted">${e(COPY.review.notReported(facts.unreported))}</span>`;
+    lines.push(coverageItem('reviewed', COPY.ai.reviewed, `${e(COPY.review.routes(facts.reviewedRoutes, facts.reviewedUrls))}${note}`));
   }
   if (c.leftOut.length + c.leftOutMore > 0) lines.push(coverageItem('left-out', null, e(COPY.review.leftOut(c.leftOut, c.leftOutMore))));
   if (c.notReviewable.length > 0) lines.push(coverageItem('not-reviewable', null, e(COPY.review.notReviewable(c.notReviewable))));

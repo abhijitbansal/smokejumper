@@ -419,21 +419,43 @@ ${COMPARE_PART}
     write();
   });
 
-  // Tabs that do not fit scroll sideways: the class "more" (an arrow at its right edge, in the stylesheet) is set while there is more to scroll to.
+  // Tabs that do not fit scroll sideways inside the strip (the list's own box; the search is outside it): the arrow button is shown, and the
+  // class "more" is set on the bar, while there is more to scroll to. A click on the arrow scrolls the strip by nearly its width.
+  var stripBox = list.parentNode;
+  var next = nav.querySelector('.tabs-next');
+  var ARROW = 32; // the arrow's 28 px and a gap: a tab is brought into view clear of it
   function strip() {
-    nav.classList.toggle('more', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
+    var more = stripBox.scrollLeft + stripBox.clientWidth < stripBox.scrollWidth - 1;
+    nav.classList.toggle('more', more);
+    if (next) next.hidden = !more;
   }
-  nav.addEventListener('scroll', strip);
-  window.addEventListener('resize', strip);
+  stripBox.addEventListener('scroll', strip);
+  if (next) {
+    next.addEventListener('click', function () {
+      stripBox.scrollLeft += Math.max(stripBox.clientWidth - 2 * ARROW, ARROW);
+      strip();
+    });
+  }
 
-  // Scrolls the strip to the open tab when another one opens (an address or a link can open a tab that is out of view), clear of the 28 px arrow.
+  // Scrolls the strip so that the open tab is in view, clear of the arrow.
+  function keepInView() {
+    var tab = tabs[tabIndexOf(state.tab)].link.getBoundingClientRect();
+    var box = stripBox.getBoundingClientRect();
+    if (tab.left < box.left) stripBox.scrollLeft -= box.left - tab.left;
+    else if (tab.right > box.right - ARROW) stripBox.scrollLeft += tab.right - box.right + ARROW;
+    strip();
+  }
+  // The window got narrower (or wider): the strip keeps its place, so the open tab can be out of view now.
+  window.addEventListener('resize', function () {
+    strip();
+    keepInView();
+  });
+
+  // Scrolls the strip to the open tab when another one opens (an address or a link can open a tab that is out of view).
   function reveal() {
     if (state.tab === revealed) return;
     revealed = state.tab;
-    var tab = tabs[tabIndexOf(state.tab)].link.getBoundingClientRect();
-    var box = nav.getBoundingClientRect();
-    if (tab.left < box.left) nav.scrollLeft -= box.left - tab.left;
-    else if (tab.right > box.right - 32) nav.scrollLeft += tab.right - box.right + 32;
+    keepInView();
   }
 
   // The Run setup is a closed fold under the masthead. An address that names it (#run-setup) and the link in Run details open it. The link

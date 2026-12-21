@@ -783,7 +783,8 @@ describe('the AI review line (D317)', () => {
     [{ review: pagesReview({ offered: 1, suggestions: 1 }) }, 'AI review (advisory): 1 route in the pack, 1 suggestion'],
     [{ review: oldReview(3) }, 'AI review (advisory): 3 suggestions'],
     [{ review: judgeOnlyReview() }, 'AI review (advisory): spec rules judged, pages not reviewed'],
-    [{ review: judgeOnlyReview(), reviewStatus: notRun('declined') }, 'AI review (advisory): spec rules judged, pages not reviewed'],
+    [{ review: judgeOnlyReview(), reviewStatus: notRun('declined') }, 'AI review (advisory): spec rules judged, pages not reviewed (declined)'], // F8: as the Review tab says it
+    [{ review: judgeOnlyReview(), reviewStatus: notRun('unattended') }, 'AI review (advisory): spec rules judged, pages not reviewed'],
     [{ reviewStatus: notRun('unattended') }, 'AI review (advisory): not run (no one to approve sending pages)'],
     [{ reviewStatus: notRun('declined') }, 'AI review (advisory): not run (declined)'],
   ])('renderReviewLine(%j) is %s', (part, line) => expect(renderReviewLine(reportWith(part))).toBe(line));

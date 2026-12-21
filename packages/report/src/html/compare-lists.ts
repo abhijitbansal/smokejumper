@@ -1,7 +1,7 @@
 /**
  * The lists of one comparison on the Compare tab: problems that fail the run now, new, fixed, and the pages that got slower or
  * faster. Every list is cut to the caps of `extras.ts` here as well as by the CLI, so a hand-edited report cannot make the page large.
- * A list with no row is one short line, and a cut list says how many more there are. Every text is a report's text and is escaped.
+ * A list with no row is left out (the comparison closes with one sentence that names the empty ones), and a cut list says how many more there are. Every text is a report's text and is escaped.
  */
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
@@ -17,15 +17,15 @@ export function cut(text: string, max = COMPARE_MESSAGE_MAX): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}${ELLIPSIS}`;
 }
 
-/** What the list titles and the empty line say, by list. */
-const WORDS = {
-  gating: { title: COPY.compare.lists.gating, empty: COPY.compare.lists.emptyGating },
-  fresh: { title: COPY.compare.lists.fresh, empty: COPY.compare.lists.emptyFresh },
-  fixed: { title: COPY.compare.lists.fixed, empty: COPY.compare.lists.emptyFixed },
-  slower: { title: COPY.compare.lists.slower, empty: COPY.compare.lists.emptySlower },
-  faster: { title: COPY.compare.lists.faster, empty: COPY.compare.lists.emptyFaster },
+/** The title of each list. */
+const TITLES = {
+  gating: COPY.compare.lists.gating,
+  fresh: COPY.compare.lists.fresh,
+  fixed: COPY.compare.lists.fixed,
+  slower: COPY.compare.lists.slower,
+  faster: COPY.compare.lists.faster,
 } as const;
-export type ListKind = keyof typeof WORDS;
+export type ListKind = keyof typeof TITLES;
 
 /** What every list of one page needs, worked out once: the card of each finding of this run, and the screen sizes of this run. */
 export interface ListEnv {
@@ -67,14 +67,16 @@ function pageRow(kind: 'slower' | 'faster', page: ComparePage, env: ListEnv): st
   return `<li data-cmp-page="${e(`${page.path}@${page.viewport}`)}" data-cmp-row="${kind}"><code>${e(page.path)}</code>${where === '' ? '' : ` <span class="muted">${e(where)}</span>`} ${e(metricWords(page))}</li>`;
 }
 
-/** One titled list: the title with the whole count, then the rows (at most the cap), then "and N more" when the list was cut; or one short line when it is empty. */
+/** How many a list holds: the whole count the data gives, or the rows it has when that is more. */
+export const sizeOf = (list: ProblemList | PageList): number => Math.max(list.total, list.rows.length);
+
+/** One titled list: the title with the whole count, then the rows (at most the cap), then "and N more" when the list was cut. An empty list is `''`: the comparison names it once, in one closing sentence. */
 function titled(kind: ListKind, given: number, rows: readonly string[]): string {
-  const { title, empty } = WORDS[kind];
   const total = Math.max(given, rows.length);
-  if (total === 0) return `<h4>${e(title(0))}</h4><p data-cmp-empty="${kind}">${e(empty)}</p>`;
+  if (total === 0) return '';
   const left = total - rows.length;
   const more = left > 0 ? `<p class="muted" data-cmp-more="${kind}">${e(COPY.compare.lists.more(left))}</p>` : '';
-  return `<h4>${e(title(total))}</h4><ul class="cmp-list" data-cmp-list="${kind}">${rows.join('')}</ul>${more}`;
+  return `<h4>${e(TITLES[kind](total))}</h4><ul class="cmp-list" data-cmp-list="${kind}">${rows.join('')}</ul>${more}`;
 }
 
 export function problemList(kind: 'gating' | 'fresh' | 'fixed', list: ProblemList, env: ListEnv): string {

@@ -7,10 +7,13 @@ import { levelOf, reviewState } from '../classify';
 import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
 import { incompleteCauses, incompleteReasons, joinCauses, reasonCauses } from '../incomplete';
+import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
+import { secs } from './perf-slow';
+import { slowestLoad, slowestRequest } from './speed-facts';
 import { THEME } from './theme';
 
 const icon = (path: string): string => `<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(path)}"/></svg>`;
@@ -54,8 +57,10 @@ function incompleteView(report: Report, counts: ReturnType<typeof countRun>): In
   if (report.summary.exitCode === 2) return { sentence: COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes), cause: COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings') };
   const why = incompleteReasons(report);
   const checked = checkedRoutes(counts.routes, counts.notChecked);
-  // routes skipped for the budget are the budget's cause already, so they are not a second one
-  const causes = [...(counts.notChecked > 0 && !why.budget ? [COPY.verdict.uncheckedOnly(counts.notChecked)] : []), ...reasonCauses(why)];
+  // routes skipped for the budget are the budget's cause already, so they are not a second one; routes that a page finding names (unreachable, sent to a login) are another (R11)
+  const unchecked = uncheckedFacts(report);
+  const uncheckedCause = counts.notChecked > 0 && !why.budget ? [COPY.verdict.uncheckedOnly(counts.notChecked)] : why.budget && unchecked.total > 0 ? [COPY.verdict.uncheckedOnly(unchecked.total, unchecked.unit)] : [];
+  const causes = [...uncheckedCause, ...reasonCauses(why)];
   const stoppedEarly = why.budget || causes.length === 0;
   const sentence = stoppedEarly
     ? COPY.verdict.incomplete(checked, counts.routes)
@@ -96,7 +101,11 @@ function slowFindings(report: Report): SlowFinding[] {
   return found;
 }
 
-const worstOf = (values: ReadonlyArray<number | null>): number => Math.max(0, ...values.filter((v): v is number => v !== null));
+/** The worst time as the Performance tab says its rows: milliseconds under a second, else `secs` (`12 s`, `12.4 s`), never `12.0 s` (F11). */
+function worstOf(values: ReadonlyArray<number | null>): string {
+  const worst = Math.max(0, ...values.filter((v): v is number => v !== null));
+  return worst < MS_PER_SECOND ? fmtMs(worst) : secs(worst);
+}
 
 /**
  * The limit the sentence names, as written in the config (`5 s`, `2.5 s`, `800 ms`), or undefined when no finding stored one. The limits
@@ -110,35 +119,16 @@ function limitText(slow: readonly SlowFinding[]): string | undefined {
   return ms < MS_PER_SECOND ? `${ms} ms` : `${ms / MS_PER_SECOND} s`;
 }
 
-/**
- * The slowest page load a page pass stored, or null. The `perf` check keeps the load time it judged as `metrics.loadMs`
- * (`PerfSession.metrics` in `packages/checks/src/perf.ts`); a run without `perf`, or a page whose load time could not be read,
- * has none and the line says "not measured". The page duration and the LCP are not a load time and are not read.
- */
-function slowestLoad(report: Report): number | null {
-  const loads = report.pages
-    .filter((p) => p.kind === 'page' && p.skipped === undefined)
-    .map((p) => p.metrics.loadMs)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  return loads.length === 0 ? null : Math.max(...loads);
-}
-
-/** The slowest request the network summary names, in ms, or null. */
-function slowestRequest(ctx: PageCtx): number | null {
-  const times = (ctx.extras.network?.pages ?? []).flatMap((p) => p.slowest.map((c) => c.ms)).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  return times.length === 0 ? null : Math.max(...times);
-}
-
 function speedLine(ctx: PageCtx): string {
   const slow = slowFindings(ctx.report);
   const failed = slow.filter((s) => s.band === 'fail');
   const warned = slow.filter((s) => s.band === 'warn');
   const label = `<b>${e(COPY.overview.speedLabel)}</b> `;
   if (failed.length > 0) {
-    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual))), limitText(failed), failed.some((s) => s.gating)))}</li>`;
+    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, worstOf(failed.map((s) => s.actual)), limitText(failed), failed.some((s) => s.gating)))}</li>`;
   }
   if (warned.length > 0) {
-    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, fmtMs(worstOf(warned.map((s) => s.actual))), limitText(warned)))}</li>`;
+    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, worstOf(warned.map((s) => s.actual)), limitText(warned)))}</li>`;
   }
   const load = slowestLoad(ctx.report);
   if (load !== null) return `<li data-part="speed" data-band="ok">${label}${e(COPY.overview.speedOk(fmtMs(load)))}</li>`;
@@ -147,15 +137,10 @@ function speedLine(ctx: PageCtx): string {
   return `<li data-part="speed">${label}${e(text)}</li>`;
 }
 
-/**
- * The distinct offered routes a review says it looked at, or null when the reviewer gave no list. The list is the reviewer's
- * own words: a route the pack did not hold is not one of the offered routes, so it is not counted ("N of M" never has N above M).
- */
+/** The distinct offered routes a review says it looked at, or null when the reviewer gave no list (`coverageFacts` counts it for every place that says it). */
 function reviewedRoutes(report: Report): number | null {
   const coverage = report.review?.coverage;
-  if (coverage?.reviewed === undefined) return null;
-  const offered = new Set(coverage.offered.map((o) => o.route));
-  return new Set(coverage.reviewed.map((r) => r.route).filter((route) => offered.has(route))).size;
+  return coverage === undefined ? null : coverageFacts(coverage).reviewedRoutes;
 }
 
 /** The one sentence of the review's state, with the coverage it can name. */

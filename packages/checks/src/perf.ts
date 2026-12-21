@@ -179,9 +179,9 @@ class PerfSession implements CheckSession {
     return this.notes.length > 0 ? ['perf'] : [];
   }
 
-  /** The load time the slow-load audit judged, in whole milliseconds, or null when the page could not give one. */
+  /** The load time the slow-load audit judged, in whole milliseconds, or null when the page could not give one or the load had not ended (0). */
   metrics(): Record<string, number | null> {
-    return { loadMs: this.loadMs === null || !Number.isFinite(this.loadMs) ? null : Math.round(this.loadMs) };
+    return { loadMs: this.loadMs === null || !Number.isFinite(this.loadMs) || this.loadMs <= 0 ? null : Math.round(this.loadMs) };
   }
 
   async evaluate(): Promise<RawFinding[]> {

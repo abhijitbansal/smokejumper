@@ -6,13 +6,14 @@ import { CSS } from './css';
 import { FAVICON_HREF } from './favicon';
 import { header } from './header';
 import { levelChip, verdictOf } from './parts';
+import { speedCounts } from './perf-slow';
 import { runSetup } from './run-setup';
 import { csp, SCRIPT } from './script';
 import { compareCount } from './tab-compare';
 import { networkRowCount } from './tab-network';
 import { THEME } from './theme';
 
-type TabCount = { count: number | null; countLabel?: string };
+type TabCount = { count: number | null; countLabel?: string; countName?: string };
 
 /** The Review tab: suggestions when a review ran, the agent's verdicts when it only judged, the CLI's own verdicts when no review ran, else "not run". */
 function reviewCount(ctx: PageCtx): TabCount {
@@ -35,22 +36,23 @@ function reviewCount(ctx: PageCtx): TabCount {
 
 /**
  * What each tab counts, one meaning per count, said in the label (`COPY.shell.tab`). Findings counts the Must fix groups (one
- * defect on 20 routes is one); Routes counts routes; Performance counts performance findings; Network counts problem rows.
+ * defect on 20 routes is one); Routes counts routes; Performance counts the speed findings that are not ignored, as its verdict does; Network counts problem rows.
  */
 export function tabCounts(ctx: PageCtx): Record<TabId, TabCount> {
   const { report, groups } = ctx;
   const { tab } = COPY.shell;
   const mustFix = groups.filter((g) => g.gating).length;
   const routes = new Set(report.pages.map((p) => p.route)).size;
-  // a perf budget finding can gate, so this is not "advisory"
-  const tips = groups.filter((g) => g.first.source === 'perf' && g.status !== 'suppressed').length;
+  // the verdict of the Performance tab counts the same way: every speed finding that is not ignored, a gating one too (F6)
+  const speed = speedCounts(report);
+  const speedTotal = speed.exceeded + speed.tips;
   const problems = networkRowCount(ctx);
   return {
     overview: { count: null },
     findings: { count: mustFix, countLabel: tab.findings(mustFix) },
     compare: compareCount(ctx.extras.compare) ?? { count: null },
     routes: { count: routes, countLabel: tab.routes(routes) },
-    performance: { count: tips, countLabel: tab.performance(tips) },
+    performance: { count: speedTotal, countLabel: tab.performance(speedTotal) },
     network: problems === null ? { count: null } : { count: problems, countLabel: tab.network(problems) },
     anomalies: { count: report.analysis ? report.analysis.anomalies.length : null },
     review: reviewCount(ctx),
@@ -58,9 +60,9 @@ export function tabCounts(ctx: PageCtx): Record<TabId, TabCount> {
 }
 
 /** The key to the marks: each level's chip with its line, and the AI mark. `THEME.layout.legend` picks all four levels or only those the run has. */
-export function legend(ctx: PageCtx): string {
+export function legend(ctx: PageCtx, mode: 'all' | 'present' = THEME.layout.legend): string {
   const present = new Set(ctx.report.findings.map(levelOf));
-  const shown = THEME.layout.legend === 'all' ? LEVELS : LEVELS.filter((level) => present.has(level));
+  const shown = mode === 'all' ? LEVELS : LEVELS.filter((level) => present.has(level));
   const items = shown.map((level) => `<li>${levelChip(level)}<span class="lg-line">${e(COPY.shell.legendLong[level])}</span><span class="lg-short">${e(COPY.shell.legendShort[level])}</span></li>`);
   const ai = `<li class="lg-ai"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(THEME.icons.ai)}"/></svg><span>${e(COPY.shell.legendAi)}</span></li>`;
   return `<div data-part="legend" role="group" aria-label="${e(COPY.shell.legendTitle)}"><ul>${items.join('')}${ai}</ul></div>`;
@@ -84,9 +86,13 @@ function tabIndex(ctx: PageCtx, tabs: readonly Tab[]): string {
   const items = tabs.map((t) => {
     // a count with a label says what it counts in one phrase; the phrase holds the number, so it is written once
     const count = t.countLabel !== undefined ? ` <span class="tab-c">${e(t.countLabel)}</span>` : t.count === null ? '' : ` <b>${e(t.count)}</b>`;
-    return `<li><a href="#${t.id}">${e(t.label)}${count}</a></li>`;
+    // a short count has its full words as the name of the tab; the name starts with the visible words (the label and the count)
+    const name = t.countName !== undefined ? ` aria-label="${e(`${t.label} ${t.countName}`)}"` : '';
+    return `<li><a href="#${t.id}"${name}>${e(t.label)}${count}</a></li>`;
   });
-  return `<nav class="tabs" aria-label="Report sections"><ul>${items.join('')}</ul>${tools(ctx)}</nav>`;
+  // the strip scrolls and the arrow is a real button over its right edge; the search is outside the strip, so it holds still while the tabs scroll (D385)
+  const arrow = `<button type="button" class="tabs-next" aria-label="${e(COPY.shell.tabsNext)}" hidden>›</button>`;
+  return `<nav class="tabs" aria-label="Report sections"><div class="tabs-wrap"><div class="tabs-strip"><ul>${items.join('')}</ul></div>${arrow}</div>${tools(ctx)}</nav>`;
 }
 
 /** A tab section; the HTML never hides one (only a script does), so without a script they stack. */

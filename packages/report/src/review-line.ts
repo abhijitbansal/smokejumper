@@ -1,4 +1,5 @@
 import type { Report } from '@smokejumper/core';
+import { coverageFacts } from './review-coverage';
 
 /** The two lines that delimit the AI review line of a Markdown summary (D317). No import: `markdown.ts` takes them from here. */
 export const REVIEW_START = '<!-- smokejumper:review:start -->';
@@ -20,14 +21,13 @@ function count(n: number, singular: string, pluralForm = `${singular}s`): string
 export function renderReviewLine(report: Report): string | null {
   const review = report.review;
   if (review !== undefined) {
-    if (review.kind === 'judge-only') return `${PREFIX}spec rules judged, pages not reviewed`;
+    // the same words as the Review tab: only a person's refusal is named
+    if (review.kind === 'judge-only') return `${PREFIX}spec rules judged, pages not reviewed${report.reviewStatus?.reason === 'declined' ? ' (declined)' : ''}`;
     const suggestions = count(review.findings.length, 'suggestion');
     const coverage = review.coverage;
     if (coverage === undefined) return `${PREFIX}${suggestions}`;
-    const offered = coverage.offered.length;
-    const urls = new Set(coverage.offered.flatMap((o) => o.urls)).size;
+    const { offeredRoutes: offered, offeredUrls: urls, reviewedRoutes: reviewed } = coverageFacts(coverage);
     const urlNote = urls > offered ? ` (${count(urls, 'URL')})` : '';
-    const reviewed = coverage.reviewed === undefined ? null : new Set(coverage.reviewed.map((r) => r.route)).size;
     const left = coverage.leftOut.length + coverage.leftOutMore;
     const head =
       reviewed === null

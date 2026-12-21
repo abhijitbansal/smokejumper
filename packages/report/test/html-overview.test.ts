@@ -344,6 +344,15 @@ describe('the verdict', () => {
       expect(incompleteOf({ budgetExhausted: true })).toContain(STOPPED);
     });
 
+    it('a spent budget does not hide a route that could not be checked for another reason (R11)', () => {
+      const text = incompleteOf({ budgetExhausted: true }, { findings: [pageFinding('unreachable', { route: '/products' })] });
+      expect(text).toContain(STOPPED);
+      expect(text).toMatch(/because .*the budget ran out/);
+      expect(text).toContain(COPY.verdict.uncheckedOnly(1)); // "1 route could not be checked"
+      // control: with no page finding the budget is the only cause named
+      expect(incompleteOf({ budgetExhausted: true })).not.toContain('could not be checked');
+    });
+
     it('with more than one cause the sentence names the first and the line under it lists all of them', () => {
       const pages = [pass('/a', 375, vitals(100), { incomplete: ['perf'] })];
       const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1 } }, { pages });
@@ -422,7 +431,7 @@ describe('the speed line', () => {
 
     it('a warn names the warn limit of the config, not 5 s', () => {
       const text = speedText([limited('slow-request', 'warn', 3_000, 2_000)]);
-      expect(text).toContain('over 2 s (worst 3.0 s)');
+      expect(text).toContain('over 2 s (worst 3 s)');
       expect(text).not.toContain('5 s');
     });
 
@@ -433,19 +442,19 @@ describe('the speed line', () => {
     });
 
     it('a limit that is not a whole number of seconds is said as written in the config', () => {
-      expect(speedText([limited('slow-request', 'warn', 3_000, 2_500)])).toContain('over 2.5 s (worst 3.0 s)');
+      expect(speedText([limited('slow-request', 'warn', 3_000, 2_500)])).toContain('over 2.5 s (worst 3 s)');
       expect(speedText([limited('slow-request', 'warn', 900, 800)])).toContain('over 800 ms (worst 900 ms)');
     });
 
     it('with warnings under two limits, the sentence names the lowest, which every one of them is over', () => {
       const text = speedText([limited('slow-request', 'warn', 6_200, 5_000), limited('slow-request', 'warn', 12_000, 10_000, { id: 'pending', details: { ruleId: 'slow-request', band: 'warn', pending: true, actual: 12_000, threshold: 10_000, unit: 'ms' } })]);
-      expect(text).toContain('2 pages or requests over 5 s (worst 12.0 s)');
+      expect(text).toContain('2 pages or requests over 5 s (worst 12 s)');
     });
 
     it('a request from another site that is over the fail limit warns, and the line does not say nothing is over it', () => {
       // perf-audits.ts: another site past slowFailMs still only warns, with the warn limit as its threshold
       const text = speedText([limited('slow-request', 'warn', 12_000, 5_000)]);
-      expect(text).toContain('over 5 s (worst 12.0 s)');
+      expect(text).toContain('over 5 s (worst 12 s)');
       expect(text).not.toMatch(/nothing is over/i);
       expect(text).toContain('This does not fail the run.');
     });
@@ -917,7 +926,16 @@ describe('what limited the run', () => {
 
   it('counts the checks skipped for time', () => {
     const r = report([], { pages: [pass('/a', 375, vitals(1)), pass('/b', 375, vitals(null), { skipped: 'time' }), pass('/c', 375, vitals(null), { skipped: 'time' })] });
-    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.limitTime(2));
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.limitTime(2, 0));
+  });
+
+  it('calls a skipped user journey a user journey, not a check, as the run line does (F15)', () => {
+    const r = report([], { pages: [pass('/a', 375, vitals(null), { skipped: 'time' }), pass('/b', 375, vitals(null), { skipped: 'time', kind: 'flows' }), pass('/c', 375, vitals(null), { skipped: 'time', kind: 'flows' })] });
+    const text = textOf(limitsBlock(ctxOf(r)));
+    expect(text).toContain('1 check and 2 user journeys skipped because the time ran out.');
+    const onlyJourney = report([], { pages: [pass('/a', 375, vitals(null), { skipped: 'time', kind: 'flows' })] });
+    expect(textOf(limitsBlock(ctxOf(onlyJourney)))).toContain('1 user journey skipped because the time ran out.');
+    expect(textOf(limitsBlock(ctxOf(onlyJourney)))).not.toContain('check');
   });
 
   it('a warning text alone limits nothing', () => {

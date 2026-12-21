@@ -36,12 +36,14 @@ function missing(compare: CompareExtras | undefined): string {
   return `<p data-part="cmp-none">${e(COPY.compare.none[reason])}</p>${otherRunLine()}`;
 }
 
-const otherRunLine = (): string => `<p class="muted" data-part="cmp-command">${e(COPY.compare.otherRun)} <code>${e(COPY.compare.command)}</code>.</p>`;
+const otherRunLine = (): string => `<p class="muted" data-part="cmp-command">${e(COPY.compare.otherRun)} <code>${e(COPY.compare.commandOther)}</code>.</p>`;
 
 /** The words of the tab strip: what the number counts is new problems against the run that shows first. */
-export function compareCount(compare: CompareExtras | undefined): { count: number; countLabel: string } | null {
+export function compareCount(compare: CompareExtras | undefined): { count: number; countLabel: string; countName: string } | null {
   const run = chosenRun(compare);
-  return run === undefined ? null : { count: newCount(run), countLabel: COPY.compare.tabCount(newCount(run)) };
+  if (run === undefined) return null;
+  const n = newCount(run);
+  return { count: n, countLabel: COPY.compare.tabCount(n), countName: COPY.compare.tabName(n) };
 }
 
 export function renderCompare(ctx: PageCtx): string {

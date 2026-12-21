@@ -151,10 +151,10 @@ describe('the tools of the tab bar', () => {
     expect(widthOptions(html)).toEqual(['', '375', '1440']);
   });
 
-  it('the tools sit in the tab bar after the list, with labelled controls', () => {
+  it('the tools sit in the tab bar after the strip of the list and its arrow, with labelled controls', () => {
     const html = renderHtml(report());
     expect(html).toContain(
-      '</ul><div class="tools" hidden><label class="vh" for="q">Search findings</label><input id="q" type="search" placeholder="Search route, check, URL" autocomplete="off"><label class="vh" for="w">Width</label><select id="w"><option value="">All widths</option>',
+      '</button></div><div class="tools" hidden><label class="vh" for="q">Search findings</label><input id="q" type="search" placeholder="Search route, check, URL" autocomplete="off"><label class="vh" for="w">Width</label><select id="w"><option value="">All widths</option>',
     );
     const nav = /<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
     expect(nav).toContain('<div class="tools" hidden>');

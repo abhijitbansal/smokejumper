@@ -5,6 +5,7 @@
 import { countRun, type Report } from '@smokejumper/core';
 import { analysisState, isSecretLeak, reviewedState, reviewState } from '../classify';
 import { escapeHtml as e } from '../escape';
+import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { reviewSentence } from './overview-health';
@@ -32,14 +33,9 @@ export function secretCallout(ctx: PageCtx): string {
 function coverageLine(report: Report): string {
   const coverage = report.review?.coverage;
   if (coverage === undefined) return '';
-  const offeredUrls = coverage.offered.reduce((n, o) => n + o.urls.length, 0);
-  const sentences = [COPY.review.offered(coverage.offered.length, offeredUrls, coverage.widths)];
-  const reviewed = coverage.reviewed;
-  if (reviewed !== undefined) {
-    const routes = new Set(reviewed.map((r) => r.route)).size;
-    const urls = new Set(reviewed.map((r) => r.url ?? r.route)).size;
-    sentences.push(COPY.review.reviewedCount(routes, urls));
-  }
+  const facts = coverageFacts(coverage);
+  const sentences = [COPY.review.offered(facts.offeredRoutes, facts.offeredUrls, coverage.widths)];
+  if (facts.reviewedRoutes !== null && facts.reviewedUrls !== null) sentences.push(COPY.review.reviewedCount(facts.reviewedRoutes, facts.reviewedUrls));
   return `<br><span class="muted">${e(sentences.join('; '))}</span>`;
 }
 

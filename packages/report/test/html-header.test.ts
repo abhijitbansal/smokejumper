@@ -143,8 +143,13 @@ describe('the stats line under the URL', () => {
     expect(headerOf(odd)).not.toContain('<b>soon</b>');
   });
 
-  it('colours no level: a run with nothing to fix shows no level mark in the header', () => {
-    expect(headerOf(renderHtml(report([])))).not.toContain('data-level');
+  it('colours no level: the header of a run with a Must fix and a Should fix finding shows the words and no level mark (F18)', () => {
+    const run = report([finding({ id: 'must00000001', gating: true }), finding({ id: 'should0000002', fingerprint: 's'.repeat(64), groupKey: 's'.repeat(64), gating: false, severity: 'medium' })]);
+    const html = renderHtml(run);
+    expect(statOf(html, 'must')).toBe('1 Must fix'); // control: the header does count the findings, so a mark could have been drawn
+    expect(statOf(html, 'should')).toBe('1 Should fix');
+    expect(headerOf(html)).not.toContain('data-level');
+    expect(headerOf(html)).not.toContain('<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="M5.2 1h5.6'); // the Must fix chip icon
   });
 });
 

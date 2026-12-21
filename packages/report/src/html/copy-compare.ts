@@ -7,14 +7,18 @@ import type { PreviousNone } from './extras';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-type Note = 'tool-version' | 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
+type NoteSentence = 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
 
 export const COMPARE_COPY = {
-  /** The number in the tab strip: what it counts is new problems, against the run the picker shows. */
-  tabCount: (n: number) => plural(n, 'new problem'),
+  /** The number in the tab strip, short so that all eight tabs fit at 1280 px: what it counts is new problems, against the run the picker shows. */
+  tabCount: (n: number) => `${n} new`,
+  /** The same count in full, for a screen reader (the name of the tab after its label). */
+  tabName: (n: number) => plural(n, 'new problem'),
   hint: 'Problems that are new, fixed or still there since an earlier run, and pages that got slower or faster.',
   /** The command that compares any two runs; the page names it where it explains why a comparison is missing and under the picker. */
   command: 'smokejumper compare',
+  /** The command that names the other run: `--with` takes any run of the runs folder. */
+  commandOther: 'smokejumper compare --with <run>',
   otherRun: 'To compare with any other run, use',
   repeatRun: 'To repeat this comparison, use',
   commandWith: (run: string, other: string) => `smokejumper compare ${run} --with ${other}`,
@@ -38,10 +42,11 @@ export const COMPARE_COPY = {
     chosen: 'chosen with smokejumper compare',
   },
   commitOn: (short: string, branch: string | undefined) => (branch === undefined ? short : `${short} on ${branch}`),
-  /** Each note says what it means for the reader, before the result. `then` and `now` are the two values that differ. */
+  /**
+   * Each note says what it means for the reader, before the result. `then` and `now` are the two values that differ. A change of tool
+   * version has no note: it is said once, in the heading of the lists (`lists.headingTool`), which is where the reader acts on it.
+   */
   note: {
-    'tool-version': (then: string, now: string) =>
-      `The two runs were made by different versions of smokejumper (then ${then}, now ${now}). A change in how problems are matched can show as fixed and new at once.`,
     'base-url': (then: string, now: string) =>
       `The two runs scanned different addresses (then ${then}, now ${now}). A page that exists on one site only counts as new or as fixed.`,
     command: (then: string, now: string) =>
@@ -53,7 +58,7 @@ export const COMPARE_COPY = {
     viewports: 'The two runs used different screen sizes. Only a problem at a size that both used can be called fixed.',
     'no-record':
       'The earlier run was made before 0.4 and does not record which checks ran, so this comparison is weaker: a problem that is gone may be one that was not looked for.',
-  } satisfies { [K in Note]: string | ((then: string, now: string) => string) },
+  } satisfies { [K in NoteSentence]: string | ((then: string, now: string) => string) },
   /** One sentence with the result; Fixed is a count here, never a verdict on the run. */
   result: (c: { fresh: number; gating: number; fixed: number; slower: number; faster: number }) => {
     const parts: string[] = [];
@@ -66,17 +71,25 @@ export const COMPARE_COPY = {
   },
   lists: {
     heading: 'What changed',
-    headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}), so some of what changed may come from the tool`,
+    headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}): a change in how problems are matched can show as fixed and new at once`,
     gating: (n: number) => `Fail the run now, and did not then (${n})`,
     fresh: (n: number) => `New problems (${n})`,
     fixed: (n: number) => `Fixed problems (${n})`,
     slower: (n: number) => `Pages that got slower (${n})`,
     faster: (n: number) => `Pages that got faster (${n})`,
-    emptyGating: 'No problem fails the run now that did not before.',
-    emptyFresh: 'No new problems.',
-    emptyFixed: 'No problem was fixed.',
-    emptySlower: 'No page got slower.',
-    emptyFaster: 'No page got faster.',
+    /** The one sentence that closes the lists: what was looked for and is empty (an empty list has no heading of its own). */
+    nothingElse: (empty: readonly ('gating' | 'fresh' | 'fixed' | 'slower' | 'faster')[]): string => {
+      const parts: string[] = [];
+      if (empty.includes('gating')) parts.push('no problem that fails the run only now');
+      if (empty.includes('fresh')) parts.push('no new problem');
+      if (empty.includes('fixed')) parts.push('no problem fixed');
+      const slower = empty.includes('slower');
+      const faster = empty.includes('faster');
+      if (slower && faster) parts.push('no page slower or faster');
+      else if (slower) parts.push('no page slower');
+      else if (faster) parts.push('no page faster');
+      return `Nothing else: ${parts.join(', ')}.`;
+    },
     more: (n: number) => `and ${n} more, not listed`,
   },
   /** The word in front of a row: a state is a word as well as a mark. */

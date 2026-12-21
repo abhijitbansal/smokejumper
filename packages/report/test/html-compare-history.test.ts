@@ -163,6 +163,14 @@ describe('the faster pages beside the slower ones of the previous run', () => {
     expect(html.indexOf('data-part="perf-faster"')).toBeGreaterThan(html.indexOf('data-part="perf-previous"'));
   });
 
+  it('says in its hint that the faster pages follow the slower ones when it lists them, and speaks of the slower ones alone when it does not', () => {
+    const hintOf = (html: string): string => textOf(/<div data-part="perf-previous">[\s\S]*?<p data-part="hint">([\s\S]*?)<\/p>/.exec(html)![1]!);
+    expect(hintOf(performanceTab(compareOf([busyRun(2)]), previousOf(runId(2), 0)))).toBe(COPY.hint.previousFaster);
+    expect(hintOf(performanceTab(compareOf([busyRun(2)]), previousOf(runId(2), 0)))).toContain('got faster');
+    expect(hintOf(performanceTab(undefined, previousOf(runId(2), 0)))).toBe(COPY.hint.previous);
+    expect(COPY.hint.previous).not.toContain('faster'); // control: the plain hint is for a panel with no faster list
+  });
+
   it('says in a line that no page got faster, and says how many more are left out of a cut list', () => {
     expect(textOf(performanceTab(compareOf([calmRun(2)]), previousOf(runId(2), 0)))).toContain('No page got faster.');
     const cut = performanceTab(compareOf([calmRun(2, { faster: { rows: [pageRow(1)], total: 9 } })]), previousOf(runId(2), 0));
@@ -190,6 +198,12 @@ describe('the script of the picker', () => {
     expect(COMPARE_PART).toContain("run.getAttribute('data-compare-run') === cmpSelect.value");
     expect(COMPARE_PART).not.toMatch(/querySelector\([^)]*\+/);
     expect(COMPARE_PART).not.toMatch(/innerHTML|insertAdjacentHTML|eval\(|Function\(/);
+  });
+
+  it('puts the two words and the full name of the count on the tab when the choice changes', () => {
+    expect(COMPARE_PART).toContain("getAttribute('data-count-label')");
+    expect(COMPARE_PART).toContain("getAttribute('data-count-name')");
+    expect(COMPARE_PART).toContain("setAttribute('aria-label', cmpLabel + ' ' + name)");
   });
 
   it('keeps the choice out of the state and the address, so no filter of another tab is touched', () => {

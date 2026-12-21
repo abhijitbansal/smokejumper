@@ -13,7 +13,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import type { NetworkCall, NetworkPage, NetworkSummary } from './extras';
 import { fmtBytes, isRunPath, panel } from './parts';
-import { runWidths, secs, slowRequestText, whatWasAsked } from './perf-slow';
+import { runWidths, secs, slowLimits, slowRequestText, whatWasAsked } from './perf-slow';
 
 /**
  * What a failed row shows of its calls. The summary keeps 3 failed calls of up to 120 characters each, and a failure text of any
@@ -120,7 +120,10 @@ function totalsLine(summary: NetworkSummary): string {
 
 function limitsLine(ctx: PageCtx): string {
   const perf = ctx.extras.perf;
-  return perf === undefined ? '' : `<p class="muted" data-part="network-limits">${e(COPY.network.limits(secs(perf.slowApiMs), secs(perf.slowWarnMs), secs(perf.slowFailMs)))}</p>`;
+  if (perf === undefined) return '';
+  // the warn and fail limits are the ones the Performance tab names (the findings' own first, then the config), so the two tabs never differ (R12)
+  const limits = slowLimits(ctx);
+  return `<p class="muted" data-part="network-limits">${e(COPY.network.limits(secs(perf.slowApiMs), limits.warn ?? secs(perf.slowWarnMs), limits.fail ?? secs(perf.slowFailMs)))}</p>`;
 }
 
 function notAnalyzedPanel(items: NetworkSummary['notAnalyzed']): string {

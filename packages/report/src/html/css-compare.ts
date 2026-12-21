@@ -26,8 +26,9 @@ export const COMPARE_CSS = `
 .cmp-list [data-cmp-row="fixed"] .cmp-state,.tr-state-faster{border-style:dashed}
 .cmp-level{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 .cmp-text{flex:1 1 14rem;font-weight:600}
-#compare span[data-level]{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
-#compare span[data-level] svg{flex:none;fill:currentColor}
+/* the text of the chip is what sits on the baseline of the row; the mark has none of its own, so it is centred on the text and does not decide where the chip's baseline is */
+#compare span[data-level]{display:inline-flex;align-items:baseline;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
+#compare span[data-level] svg{flex:none;align-self:center;fill:currentColor}
 #compare span[data-level="must"]{color:var(--sj-must)}
 #compare span[data-level="should"]{color:var(--sj-should)}
 #compare span[data-level="look"]{color:var(--sj-look)}
@@ -35,6 +36,8 @@ export const COMPARE_CSS = `
 .cmp-config{list-style:none;margin:6px 0 0;padding:0}
 .cmp-config li{padding:5px 0;border-bottom:1px solid var(--hair)}
 .cmp-config code,.cmp-list code{word-break:normal;overflow-wrap:anywhere}
+/* a command breaks at a space first: the code rule of the page breaks anywhere, so "smokejumper compare" came out as "smokejumper comp" and "are" on a phone */
+#compare [data-part="cmp-command"] code{word-break:normal;overflow-wrap:break-word}
 .cmp-this{display:inline-block;padding:0 6px;border:2px solid var(--ink);font-size:12px;white-space:nowrap}
 .cmp-history tr[data-current] th,.cmp-history tr[data-current] td{font-weight:700;background:var(--track)}
 .cmp-history th[scope="row"]{min-width:12rem;font-size:14px;letter-spacing:0;text-transform:none;color:var(--ink)}

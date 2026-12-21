@@ -6,7 +6,7 @@ export type {
   CompareProblem, ProblemList, ComparePage, PageList, CompareNote, ComparedRun, HistoryPoint, PageTrend, CompareExtras,
 } from './html/extras';
 export {
-  PREVIOUS_SCAN_LIMIT, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
+  PREVIOUS_SCAN_FOLDERS, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
 } from './html/extras';
 export { escapeHtml } from './escape';
 export {

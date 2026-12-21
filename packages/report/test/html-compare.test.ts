@@ -23,16 +23,27 @@ describe('the Compare tab in the strip', () => {
   it('stands right after Findings, with the id compare', () => {
     expect(TAB_IDS).toEqual(['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review']);
     const html = renderHtml(pageReport(), { compare: compareOf([busyRun(1)]) });
-    const links = [...html.matchAll(/<li><a href="#([a-z]+)">/g)].map((m) => m[1]);
+    const links = [...html.matchAll(/<li><a href="#([a-z]+)"/g)].map((m) => m[1]);
     expect(links.slice(0, 3)).toEqual(['overview', 'findings', 'compare']);
     expect(html).toContain('<section id="compare" class="tab" aria-labelledby="t-compare"><p class="tab-title" id="t-compare">Compare</p>');
   });
 
-  it('counts the new problems against the run it shows, and says so in words', () => {
+  it('counts the new problems against the run it shows: two words on the tab, and the full words as the name of the tab', () => {
     const html = renderHtml(pageReport(), { compare: compareOf([busyRun(2), busyRun(1, { fresh: { rows: [problem(9)], total: 1 } })]) });
-    expect(html).toContain('<a href="#compare">Compare <span class="tab-c">2 new problems</span></a>');
+    expect(html).toContain('<a href="#compare" aria-label="Compare 2 new problems">Compare <span class="tab-c">2 new</span></a>');
     const picked = renderHtml(pageReport(), { compare: compareOf([busyRun(2), busyRun(1, { fresh: { rows: [problem(9)], total: 1 } })], { selected: runId(1) }) });
-    expect(picked).toContain('<a href="#compare">Compare <span class="tab-c">1 new problem</span></a>');
+    expect(picked).toContain('<a href="#compare" aria-label="Compare 1 new problem">Compare <span class="tab-c">1 new</span></a>');
+  });
+
+  it('says the same two words and the same name in the data that the script puts on the tab when the choice changes', () => {
+    const html = compareTab(compareOf([busyRun(2), calmRun(1)]));
+    expect(dataValues(html, 'count-label')).toEqual(['2 new', '0 new']);
+    expect(dataValues(html, 'count-name')).toEqual(['2 new problems', '0 new problems']);
+  });
+
+  it('gives no other tab a name of its own: their counts are short enough to be read as they stand', () => {
+    const html = renderHtml(pageReport(), { compare: compareOf([busyRun(2)]) });
+    expect(html.match(/<a href="#[a-z]+" aria-label=/g)).toHaveLength(1);
   });
 
   it('shows no number when there is no comparison to count', () => {
@@ -48,7 +59,7 @@ describe('the Compare tab without a comparison', () => {
     const html = compareTab(undefined);
     expect(dataValues(html, 'part')).toEqual(expect.arrayContaining(['hint', 'cmp-none', 'cmp-command']));
     expect(textOf(html)).toContain(COPY.compare.none.absent);
-    expect(textOf(html)).toContain('To compare with any other run, use smokejumper compare.');
+    expect(textOf(html)).toContain('To compare with any other run, use smokejumper compare --with <run>.'); // names the flag: the bare command does not say how
     expect(html).not.toContain('cmp-pick');
     expect(html).not.toContain('data-compare-run');
   });
@@ -56,7 +67,7 @@ describe('the Compare tab without a comparison', () => {
   it.each<[PreviousNone | undefined]>([['no-earlier-run'], ['outside-runs-dir'], ['unreadable'], ['no-pages'], [undefined]])('says its own sentence for a comparison with no run and the reason %s', (none) => {
     const html = compareTab(compareOf([], none === undefined ? {} : { none }));
     expect(textOf(html)).toContain(COPY.compare.none[none ?? 'no-earlier-run']);
-    expect(textOf(html)).toContain('smokejumper compare');
+    expect(textOf(html)).toContain('smokejumper compare --with <run>');
   });
 
   it('gives each reason words of its own', () => {
@@ -110,13 +121,54 @@ describe('what a comparison says, in order', () => {
     expect(sentence).not.toMatch(/\b(good|better|worse|passed|clean|green)\b/i);
   });
 
-  it('says that nothing changed in one line for a calm comparison, with one short line for each empty list and no empty box', () => {
+  it('says that nothing changed in the result sentence alone for a calm comparison: no list, no heading of one, no count, and one short line for what was not checked and for the settings', () => {
     const calm = sectionsOf(compareTab(compareOf([calmRun(4)])))[0]!;
     expect(textOf(/<p class="cmp-result"[^>]*>([\s\S]*?)<\/p>/.exec(calm)![1]!)).toBe('Nothing is new, fixed, slower or faster since then.');
-    expect(dataValues(calm, 'cmp-empty')).toEqual(['gating', 'fresh', 'fixed', 'slower', 'faster', 'not-checked', 'config']);
-    expect(calm).not.toContain('<ul class="cmp-list"');
+    expect(dataValues(calm, 'cmp-empty')).toEqual(['not-checked', 'config']);
+    expect(calm).not.toContain('<h4');
+    expect(calm).not.toContain('data-cmp-list');
+    expect(calm).not.toContain('cmp-nothing-else');
+    expect(calm).not.toContain('data-part="cmp-lists"');
+    expect(calm).not.toContain('cmp-counts');
+    expect(textOf(calm)).not.toContain('Counts');
+    expect(textOf(calm)).not.toContain('(0)');
     expect(calm).not.toContain('<ul data-part="cmp-not-checked">');
-    expect(textOf(calm)).toContain('No new problems.');
+  });
+
+  it('leaves out an empty list and closes the lists with one sentence that names what was looked for and is empty', () => {
+    const some = sectionsOf(compareTab(compareOf([busyRun(4, { nowGating: { rows: [], total: 0 }, slower: { rows: [], total: 0 }, faster: { rows: [], total: 0 } })])))[0]!;
+    expect(dataValues(some, 'cmp-list')).toEqual(['fresh', 'fixed']);
+    expect(textOf(some)).not.toContain('(0)');
+    expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(some)![1]!)).toBe('Nothing else: no problem that fails the run only now, no page slower or faster.');
+    // the sentence closes the lists: it stands after the last of them and before the counts
+    expect(some.indexOf('data-cmp-list="fixed"')).toBeLessThan(some.indexOf('data-part="cmp-nothing-else"'));
+    expect(some.indexOf('data-part="cmp-nothing-else"')).toBeLessThan(some.indexOf('data-part="cmp-counts"'));
+  });
+
+  it.each<[string, Partial<ComparedRun>, string]>([
+    ['slower', { slower: { rows: [], total: 0 } }, 'Nothing else: no page slower.'],
+    ['faster', { faster: { rows: [], total: 0 } }, 'Nothing else: no page faster.'],
+    ['new problems', { fresh: { rows: [], total: 0 } }, 'Nothing else: no new problem.'],
+    ['fixed problems', { fixed: { rows: [], total: 0 } }, 'Nothing else: no problem fixed.'],
+  ])('names a single empty list in its own words (%s)', (_name, over, sentence) => {
+    const html = sectionsOf(compareTab(compareOf([busyRun(4, over)])))[0]!;
+    expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(html)![1]!)).toBe(sentence);
+  });
+
+  it('writes no closing sentence when every list has rows', () => {
+    expect(sectionsOf(compareTab(compareOf([busyRun(4)])))[0]).not.toContain('cmp-nothing-else');
+  });
+
+  it('keeps the heading of the lists when the tool changed, also when no list has a row (the change of tool is the news)', () => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(4, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
+    expect(html).toContain('data-tool-changed');
+    expect(html).not.toContain('<h4');
+  });
+
+  it('leaves out a count of zero, and the whole block when all four are zero', () => {
+    const html = sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0 })])))[0]!;
+    expect(textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(html)![1]!)).toBe('Ignored now 1 in both runs, and hidden by your config in this one Not compared 3 a list was cut in one of the runs, so they cannot be told apart');
+    expect(sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0, nowIgnored: 0, notCompared: 0 })])))[0]).not.toContain('cmp-counts');
   });
 
   it('counts the problems that are still there, ignored now, not seen before and not compared, each with what it means', () => {
@@ -217,7 +269,6 @@ function pageOf(): ComparedRun['slower']['rows'][number] {
 
 describe('the notes of a comparison', () => {
   const notes: Array<[ComparedRun['notes'][number], string]> = [
-    ['tool-version', 'The two runs were made by different versions of smokejumper (then 0.2.0, now 0.0.0).'],
     ['base-url', 'The two runs scanned different addresses (then http://old.test, now http://localhost:3100).'],
     ['command', 'The two runs were made by different commands (then run, now crawl).'],
     ['incomplete', 'At least one of the two runs did not finish.'],
@@ -244,11 +295,20 @@ describe('the notes of a comparison', () => {
 
   it('puts the lists under a heading that says the tool changed when the version differs, and under a plain one when it does not', () => {
     const changed = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
-    expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(changed)![1]!)).toBe('The tool changed between these runs (then 0.2.0, now 0.0.0), so some of what changed may come from the tool');
+    expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(changed)![1]!)).toBe('The tool changed between these runs (then 0.2.0, now 0.0.0): a change in how problems are matched can show as fixed and new at once');
     expect(changed).toContain('data-tool-changed');
-    const plain = sectionsOf(compareTab(compareOf([calmRun(2)])))[0]!;
+    const plain = sectionsOf(compareTab(compareOf([busyRun(2)])))[0]!;
     expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(plain)![1]!)).toBe('What changed');
     expect(plain).not.toContain('data-tool-changed');
+  });
+
+  it('says that the tool changed once, in the heading of the lists, and not again as a note before the result', () => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version', 'auth'], toolVersion: '0.2.0' })])))[0]!;
+    expect(dataValues(html, 'note')).toEqual(['auth']);
+    expect(html).not.toContain('different versions of smokejumper');
+    expect(html.match(/0\.2\.0/g)).toHaveLength(1);
+    const alone = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
+    expect(alone).not.toContain('data-part="cmp-notes"'); // no empty list of notes when this was the only one
   });
 
   it('says once, for the whole tab, that one comparison is one sample and that AI review results are not compared', () => {
@@ -259,24 +319,26 @@ describe('the notes of a comparison', () => {
 });
 
 describe('the commands the tab prints', () => {
+  /** The line under the picker, as the markup holds it (the angle brackets of the placeholder are escaped). */
+  const OTHER_RUN = 'smokejumper compare --with &lt;run&gt;';
   const commands = (html: string): string[] => [...html.matchAll(/<p class="muted" data-part="cmp-command">[\s\S]*?<code>([^<]*)<\/code>/g)].map((m) => m[1]!);
 
   it('holds the id of a run only when it matches the pattern of one', () => {
     const named = { ...pageReport(), run: { ...pageReport().run, id: runId(9), runName: 'pr-42' } };
     const html = tab(renderHtml(named, { compare: compareOf([calmRun(4)]) }), 'compare');
-    expect(commands(html)).toEqual(['smokejumper compare', `smokejumper compare pr-42/${runId(9)} --with ${runId(4)}`]);
+    expect(commands(html)).toEqual([OTHER_RUN, `smokejumper compare pr-42/${runId(9)} --with ${runId(4)}`]);
   });
 
   it('prints the plain command for a reference that does not match, and never a reference with markup in it', () => {
     const html = compareTab(compareOf([calmRun(4, { ref: HOSTILE }), calmRun(5, { ref: 'x y' }), calmRun(6, { ref: '../../etc' })]));
-    expect(commands(html)).toEqual(['smokejumper compare', 'smokejumper compare', 'smokejumper compare', 'smokejumper compare']);
+    expect(commands(html)).toEqual([OTHER_RUN, 'smokejumper compare', 'smokejumper compare', 'smokejumper compare']);
     expect(html).not.toContain('--with <img');
   });
 
   it('prints the plain command when this run has no id of the right shape', () => {
     const odd = { ...pageReport(), run: { ...pageReport().run, id: 'shop-42' } };
     const html = tab(renderHtml(odd, { compare: compareOf([calmRun(4)]) }), 'compare');
-    expect(commands(html)).toEqual(['smokejumper compare', 'smokejumper compare']);
+    expect(commands(html)).toEqual([OTHER_RUN, 'smokejumper compare']);
   });
 });
 

@@ -70,10 +70,10 @@ export function findingRows(ctx: PageCtx): FindingRow[] {
   return ctx.groups.map(rowOf);
 }
 
-/** What every card reads from the run: its screen sizes, and the first page pass of each route and width. */
+/** What every card reads from the run: its screen sizes, and the page passes of each route and width (a pattern route is visited at several URLs). */
 interface RunFacts {
   widths: number[];
-  passes: Map<string, PageResult>;
+  passes: Map<string, PageResult[]>;
 }
 
 const FACTS = new WeakMap<Report, RunFacts>();
@@ -81,10 +81,11 @@ const FACTS = new WeakMap<Report, RunFacts>();
 function factsOf(report: Report): RunFacts {
   const known = FACTS.get(report);
   if (known !== undefined) return known;
-  const passes = new Map<string, PageResult>();
+  const passes = new Map<string, PageResult[]>();
   for (const p of report.pages) {
+    if (p.kind !== 'page') continue;
     const key = `${p.viewport} ${p.route}`;
-    if (p.kind === 'page' && !passes.has(key)) passes.set(key, p);
+    passes.set(key, [...(passes.get(key) ?? []), p]);
   }
   const facts = { widths: countRun(report).widths, passes };
   FACTS.set(report, facts);
@@ -125,13 +126,21 @@ function whereOf(ctx: PageCtx, g: FindingGroup, urlCount: number): string {
 }
 
 /**
+ * The page pass of the finding's own URL; a route visited at one URL only lends its pass whatever way the URL is written. A pattern route
+ * visited at several URLs lends none to a finding of a URL it did not visit: a screenshot of another URL is not evidence (F9).
+ */
+function passOf(passes: readonly PageResult[], url: string): PageResult | undefined {
+  return passes.find((p) => p.url === url) ?? (passes.length === 1 ? passes[0] : undefined);
+}
+
+/**
  * The screenshot of the finding's own route at its smallest width (the first member's smallest), else the one the finding names.
  * The full page of the same pass is linked; a path outside the run is neither linked nor shown.
  */
 function evidenceOf(ctx: PageCtx, g: FindingGroup): string {
   const f = g.first;
   const smallest = f.viewports.length === 0 ? undefined : Math.min(...f.viewports);
-  const pass = smallest === undefined ? undefined : factsOf(ctx.report).passes.get(`${smallest} ${f.route}`);
+  const pass = smallest === undefined ? undefined : passOf(factsOf(ctx.report).passes.get(`${smallest} ${f.route}`) ?? [], f.url);
   const passShot = pass?.screenshot;
   const shot = isRunPath(passShot) ? passShot : f.evidence.screenshot;
   const links = evidenceLinks({ ...f.evidence, screenshot: shot }, true, pass?.screenshotFull);
@@ -261,7 +270,7 @@ export function renderFindings(ctx: PageCtx): string {
   const { report, groups } = ctx;
   if (report.findings.length === 0) return panel(COPY.findings.title, '<p>No findings.</p>', { hint: COPY.hint.findings });
   const rows = findingRows(ctx);
-  const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length))}</p>`;
+  const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length, groups.length))}</p>`;
   const body = intro + a11yLink(groups) + controls(rows) + LEVELS.map((level) => levelGroup(ctx, level)).join('') + dataBlock('sj-findings', rows);
   return panel(COPY.findings.title, body, { hint: COPY.hint.findings });
 }

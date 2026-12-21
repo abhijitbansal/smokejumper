@@ -8,7 +8,7 @@ import { RUN_ID_PATTERN, RUN_NAME_PATTERN } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { cut, pageList, problemList, type ListEnv } from './compare-lists';
+import { cut, pageList, problemList, sizeOf, type ListEnv } from './compare-lists';
 import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from './extras';
 import { fmtCollected, runRef } from './parts';
 
@@ -29,11 +29,10 @@ export function commandFor(thisRef: string, otherRef: string): string {
 }
 
 /** The sentence of a note: it says what the difference means for the reader. */
-function noteSentence(note: CompareNote, run: ComparedRun, ctx: PageCtx): string {
+function noteSentence(note: Exclude<CompareNote, 'tool-version'>, run: ComparedRun, ctx: PageCtx): string {
   const { run: now } = ctx.report;
   const text = COPY.compare.note[note];
   if (typeof text === 'string') return text;
-  if (note === 'tool-version') return text(run.toolVersion, ctx.report.tool.version);
   if (note === 'base-url') return text(run.baseURL, now.baseURL ?? COPY.shell.scannedNone);
   return text(run.command, now.command ?? now.mode);
 }
@@ -45,10 +44,12 @@ function meta(run: ComparedRun): string {
   return `<dl class="cmp-meta">${row(m.made, e(fmtCollected(run.startedAt)))}${row(m.result, e(COPY.compare.verdict[run.verdict]))}${row(m.command, e(run.command))}${row(m.address, e(run.baseURL))}${commit}${row(m.picked, e(COPY.compare.how[run.how]))}</dl>`;
 }
 
+/** The counts that are not zero; with none, nothing (no heading of an empty block). */
 function counts(run: ComparedRun): string {
   const c = COPY.compare.counts;
-  const row = (word: { term: string; means: string }, n: number): string => `<div><dt>${e(word.term)}</dt><dd><b class="fig">${e(n)}</b> <span class="muted">${e(word.means)}</span></dd></div>`;
-  return `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${row(c.still, run.still)}${row(c.nowIgnored, run.nowIgnored)}${row(c.unseen, run.unseen)}${row(c.notCompared, run.notCompared)}</dl>`;
+  const row = (word: { term: string; means: string }, n: number): string => (n === 0 ? '' : `<div><dt>${e(word.term)}</dt><dd><b class="fig">${e(n)}</b> <span class="muted">${e(word.means)}</span></dd></div>`);
+  const rows = [row(c.still, run.still), row(c.nowIgnored, run.nowIgnored), row(c.unseen, run.unseen), row(c.notCompared, run.notCompared)].join('');
+  return rows === '' ? '' : `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${rows}</dl>`;
 }
 
 function notChecked(run: ComparedRun): string {
@@ -77,13 +78,22 @@ function settings(run: ComparedRun): string {
   return `${head}<ul class="cmp-config" data-part="cmp-config">${items.join('')}</ul>${more}`;
 }
 
-/** The lists stand under one heading; with a change of tool version it says that the tool changed. */
+/**
+ * The lists stand under one heading; with a change of tool version it says that the tool changed. An empty list is left out, and one
+ * closing sentence names what was looked for and is empty. With no list at all the result sentence says so, and the section is left
+ * out too, unless the tool changed (that is news of its own) or the transfer was not compared (a line that belongs to the page lists).
+ */
 function lists(run: ComparedRun, ctx: PageCtx, env: ListEnv, at: number): string {
-  const then = run.toolVersion;
-  const heading = run.notes.includes('tool-version') ? COPY.compare.lists.headingTool(then, ctx.report.tool.version) : COPY.compare.lists.heading;
-  const body = [problemList('gating', run.nowGating, env), problemList('fresh', run.fresh, env), problemList('fixed', run.fixed, env), pageList('slower', run.slower, env), pageList('faster', run.faster, env)];
+  const toolChanged = run.notes.includes('tool-version');
+  const heading = toolChanged ? COPY.compare.lists.headingTool(run.toolVersion, ctx.report.tool.version) : COPY.compare.lists.heading;
+  const kinds = [['gating', run.nowGating], ['fresh', run.fresh], ['fixed', run.fixed], ['slower', run.slower], ['faster', run.faster]] as const;
+  const body = [problemList('gating', run.nowGating, env), problemList('fresh', run.fresh, env), problemList('fixed', run.fixed, env), pageList('slower', run.slower, env), pageList('faster', run.faster, env)].join('');
+  const empty = kinds.filter(([, list]) => sizeOf(list) === 0).map(([kind]) => kind);
+  const shown = empty.length < kinds.length;
+  const closing = shown && empty.length > 0 ? `<p class="muted" data-part="cmp-nothing-else">${e(COPY.compare.lists.nothingElse(empty))}</p>` : '';
   const transfer = run.transferCompared ? '' : `<p class="muted" data-part="cmp-transfer">${e(COPY.compare.page.transferNotCompared)}</p>`;
-  return `<section data-part="cmp-lists"${run.notes.includes('tool-version') ? ' data-tool-changed' : ''} aria-labelledby="cmp-l-${at}"><h3 id="cmp-l-${at}">${e(heading)}</h3>${body.join('')}${transfer}</section>`;
+  if (!shown && !toolChanged && transfer === '') return '';
+  return `<section data-part="cmp-lists"${toolChanged ? ' data-tool-changed' : ''} aria-labelledby="cmp-l-${at}"><h3 id="cmp-l-${at}">${e(heading)}</h3>${body}${closing}${transfer}</section>`;
 }
 
 /** The number the tab strip shows for this comparison: the new problems against this run. */
@@ -97,7 +107,9 @@ export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: Lis
     slower: Math.max(run.slower.total, run.slower.rows.length),
     faster: Math.max(run.faster.total, run.faster.rows.length),
   });
-  const notes = run.notes.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${run.notes.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
+  // the change of tool is said in the heading of the lists, not here
+  const sentences = run.notes.filter((n): n is Exclude<CompareNote, 'tool-version'> => n !== 'tool-version');
+  const notes = sentences.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${sentences.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
   const command = `<p class="muted" data-part="cmp-command">${e(COPY.compare.repeatRun)} <code>${e(commandFor(runRef(ctx.report), run.ref))}</code></p>`;
-  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
+  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
 }
