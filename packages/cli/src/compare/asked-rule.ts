@@ -58,8 +58,16 @@ export function reachDiffers(a: RunRec, b: RunRec, route: string, key: 'auth' | 
   const [x, y] = [ranOn(a, route), ranOn(b, route)];
   if (x === null || y === null) return false;
   if (joined(x.map((s) => s.digest)) === joined(y.map((s) => s.digest))) return false;
-  const values = (specs: readonly AskedSpec[]): string => joined(specs.flatMap((s) => (s[key] === undefined ? [] : [String(s[key])])));
-  return values(x) !== values(y);
+  return joined(valuesOf(x, key)) !== joined(valuesOf(y, key));
+}
+
+const valuesOf = (specs: readonly AskedSpec[], key: 'auth' | 'crossOrigin'): string[] => specs.flatMap((s) => (s[key] === undefined ? [] : [String(s[key])]));
+
+/** Whether the specs of a route sign in `now` with every state they signed in with `then`, and with one more: a sign-in was added. */
+export function signInAdded(then: RunRec, now: RunRec, route: string): boolean {
+  if (!reachDiffers(then, now, route, 'auth')) return false;
+  const have = new Set(valuesOf(ranOn(now, route) ?? [], 'auth'));
+  return valuesOf(ranOn(then, route) ?? [], 'auth').every((state) => have.has(state));
 }
 
 const holds = (flow: FlowRec, at: FailedAt): boolean => (at.part === 'expect' ? flow.expect === at.text : (flow.steps.get(at.text) ?? 0) >= at.nth);

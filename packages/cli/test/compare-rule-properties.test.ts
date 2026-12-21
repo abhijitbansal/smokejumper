@@ -118,6 +118,33 @@ const totals = (c: Comparison): Record<'fixedFindings' | 'fixedProblems' | 'fres
 
 const arbitraryTaking = fc.record({ kind: fc.constantFrom('page', 'width', 'check', 'flow', 'progress'), index: fc.nat(11) });
 
+/**
+ * Whether `now` looked where the finding `t` of `then` is: its check ran, its pages were loaded, and every flow of its route that
+ * `then` started (all flows are at 375, a width of every finding) got at least as far.
+ */
+function lookedAgain(now: Spec, then: Spec, t: Template): boolean {
+  const first = ROUTES.indexOf(t.route as (typeof ROUTES)[number]) * FLOW_IDS.length;
+  const asFar = FLOW_IDS.every((_, k) => {
+    const before = RANK[then.flows[first + k] as number] as number;
+    return before < 2 || (RANK[now.flows[first + k] as number] as number) >= before;
+  });
+  return now.checks.includes(t.source) && t.viewports.every((w) => now.pages[pageIndex(t.route, w)] === true) && asFar;
+}
+
+/**
+ * The defects of both runs that are lost, not "still there" (L10): nothing of them fails now, and a failing finding of the earlier run
+ * is not in this one and was not looked for again. A slow request or load is never lost here: all of them are on `/a`, where any band
+ * of it stands for the others.
+ */
+function lostThere(then: Spec, now: Spec, earlier: RunRec, later: RunRec): Set<string> {
+  const lost = [...defectsOf(earlier.findings)].filter((defect) => {
+    const [had, has] = [earlier.findings, later.findings].map((all) => all.filter((f) => defectOf(f) === defect)) as [FindingRec[], FindingRec[]];
+    if (has.length === 0 || has.some((f) => f.gating || f.measured !== null)) return false;
+    return had.some((f) => f.gating && !has.some((g) => g.id === f.id) && !lookedAgain(now, then, TEMPLATES.find((t) => t.id === f.id) as Template));
+  });
+  return new Set(lost);
+}
+
 /** `spec` without one page, one width, one check or one flow, or with one flow that got one step less far */
 function without(spec: Spec, take: { kind: string; index: number }): Spec {
   const next: Spec = { ...spec, pages: [...spec.pages], checks: [...spec.checks], flows: [...spec.flows] };
@@ -150,10 +177,11 @@ describe('the comparison of two runs, over any run', () => {
     const c = compareRuns(then, now);
     const [earlier, later] = [defectsOf(then.findings), defectsOf(now.findings)];
     for (const p of [...c.fixed, ...c.fresh, ...c.nowGating]) expect(defectsOf(p.findings).size).toBe(1);
-    const both = [...earlier].filter((d) => later.has(d)).length;
+    const shared = [...earlier].filter((d) => later.has(d));
+    const both = shared.length - lostThere(a, b, then, now).size;
     expect(c.still).toBe(both);
     expect(c.fixed.length + c.notChecked).toBe(earlier.size - both);
-    expect(c.fresh.length + c.unseen).toBe(later.size - both);
+    expect(c.fresh.length + c.unseen).toBe(later.size - shared.length);
     expect(c.notCompared + c.nowIgnored).toBe(0);
   });
 

@@ -82,6 +82,68 @@ describe('a landing when the login paths changed (C1)', () => {
   });
 });
 
+describe('which change of the login paths stands in the way (L13)', () => {
+  const paths = (items: string[], over: { moreItems?: number } = {}): Told => ({ settings: [setting('loginPaths', items, { items, ...over })] });
+
+  it('a path added beside the repair does not deny the fix', async () => {
+    const got = await gone([landing('redirected-to-login')], paths(['/login']), paths(['/login', '/sso']));
+
+    expect(got.run.fixed.total).toBe(1);
+  });
+
+  it('a path taken out does not deny that a landing is new', async () => {
+    const got = await surfaces(report(NOW, cartWith(landing('redirected-to-login')), paths(['/login'])), report(THEN, at('/cart'), paths(['/login', '/sso'])));
+
+    expect(got.run.fresh.total).toBe(1);
+  });
+
+  it('a list that was cut cannot say that nothing was taken out', async () => {
+    const got = await gone([landing('redirected-to-login')], paths(['/login'], { moreItems: 3 }), paths(['/login', '/sso']));
+
+    expect(got.run.notCompared).toBe(1);
+  });
+
+  it('a redirect that an added path turns into a login wall is not fixed', async () => {
+    const got = await surfaces(report(NOW, cartWith(landing('redirected-to-login')), paths(['/login', '/session'])), report(THEN, cartWith(landing('redirected-elsewhere')), paths(['/login'])));
+
+    expect(got.run.fixed.total).toBe(0);
+  });
+});
+
+describe('a landing or another origin against a run that stored no settings or no specs (L14)', () => {
+  const stored: Told = { asked: [cart()], settings: [setting('loginPaths', ['/login'], { items: ['/login'] })] };
+  const noSpecs: Told = { settings: stored.settings };
+  const noSettings: Told = { asked: stored.asked };
+
+  it.each([
+    ['a landing, no specs', landing('redirected-to-login'), noSpecs],
+    ['a landing, no settings', landing('redirected-to-login'), noSettings],
+    ['a landing, neither', landing('redirected-to-login'), {}],
+    ['a request to another origin', duplicate('http://api.test/x'), noSpecs],
+  ])('is not compared: %s', async (_what, raw, earlier) => {
+    const got = await gone([raw], earlier, stored);
+
+    saysNotFixed(got);
+    expect(got.run.notCompared).toBe(1);
+    expect(got.terminal).toContain('a list was cut, or a setting that decides it differs or was not recorded');
+  });
+
+  it('is still new when it appears, as it fails the run', async () => {
+    const got = await surfaces(report(NOW, cartWith(landing('redirected-to-login')), stored), report(THEN, at('/cart'), noSpecs));
+
+    expect(got.run.fresh.total).toBe(1);
+  });
+
+  it.each([
+    ['both runs stored both', landing('redirected-to-login'), stored, stored],
+    ['neither run stored anything', landing('redirected-to-login'), {}, {}],
+    ['a page that did not load', landing('unreachable'), noSpecs, stored],
+    ['a request to its own origin', duplicate('http://localhost:3000/api'), noSpecs, stored],
+  ])('is still fixed: %s', async (_what, raw, then, now) => {
+    expect((await gone([raw], then, now)).run.fixed.total).toBe(1);
+  });
+});
+
 describe('the sign-in of a spec (C2)', () => {
   const signedIn = (auth?: string): Told => ({ asked: [cart(auth === undefined ? {} : { auth })] });
 
@@ -114,10 +176,69 @@ describe('the sign-in of a spec (C2)', () => {
     expect(lines(got.run.coverage!)).toEqual(['more auth cart 1 admin']);
   });
 
-  it('decides only page problems: another check is still fixed', async () => {
-    const got = await gone([duplicate('http://localhost:3000/api')], signedIn('admin'), signedIn());
+});
+
+describe('another sign-in of a spec and what any check found on its route (L2)', () => {
+  const signedIn = (auth?: string): Told => ({ asked: [cart(auth === undefined ? {} : { auth })] });
+  const boom: Raw = { checkId: 'console', target: 'TypeError boom', message: 'TypeError boom' };
+  const WHY = 'its spec signs in another way now';
+
+  it.each([
+    ['taken out', signedIn('admin'), signedIn()],
+    ['another state', signedIn('admin'), signedIn('clerk')],
+    ['added', signedIn(), signedIn('admin')],
+  ])('does not call a console error fixed when the sign-in was %s', async (_how, then, now) => {
+    const got = await gone([boom], then, now);
+
+    saysNotFixed(got);
+    expect(got.run.notChecked.problems).toBe(1);
+    expect(got.run.coverage?.softened.rows.map((row) => row.because)).toEqual(['spec-auth']);
+    for (const said of [got.page, got.terminal]) expect(said).toContain(WHY);
+  });
+
+  it.each([
+    ['taken out', signedIn('admin'), signedIn()],
+    ['another state', signedIn('admin'), signedIn('clerk')],
+    ['added', signedIn(), signedIn('admin')],
+  ])('does not call a console error new when the sign-in was %s', async (_how, then, now) => {
+    const got = await surfaces(report(NOW, cartWith(boom), now), report(THEN, at('/cart'), then));
+
+    expect(got.run.fresh.total).toBe(0);
+    expect(got.run.unseen).toBe(1);
+  });
+
+  it('keeps a console error fixed when both runs sign in as the same state', async () => {
+    const got = await gone([boom], signedIn('admin'), signedIn('admin'));
 
     expect(got.run.fixed.total).toBe(1);
+  });
+
+  it.each(['redirected-to-login', 'redirected-elsewhere'])('calls a %s problem fixed when the spec now signs in', async (kind) => {
+    const got = await gone([landing(kind)], signedIn(), signedIn('admin'));
+
+    expect(got.run.fixed.total).toBe(1);
+    expect(got.run.coverage?.softened.total).toBe(0);
+    expect(got.warn).toBe('');
+  });
+
+  it.each(['redirected-to-login', 'redirected-elsewhere'])('does not call a %s problem new when the sign-in was taken out', async (kind) => {
+    const got = await surfaces(report(NOW, cartWith(landing(kind)), signedIn()), report(THEN, at('/cart'), signedIn('admin')));
+
+    expect(got.run.fresh.total).toBe(0);
+    expect(got.run.unseen).toBe(1);
+  });
+
+  it.each([
+    ['unreachable', 'taken out', signedIn('admin'), signedIn()],
+    ['unreachable', 'added', signedIn(), signedIn('admin')],
+    ['redirected-offsite', 'taken out', signedIn('admin'), signedIn()],
+    ['redirected-offsite', 'another state', signedIn('admin'), signedIn('clerk')],
+  ])('judges a page that was %s without the sign-in, %s', async (kind, _how, then, now) => {
+    const fixed = await gone([landing(kind)], then, now);
+    const fresh = await surfaces(report(NOW, cartWith(landing(kind)), now), report(THEN, at('/cart'), then));
+
+    expect(fixed.run.fixed.total).toBe(1);
+    expect(fresh.run.fresh.total).toBe(1);
   });
 });
 

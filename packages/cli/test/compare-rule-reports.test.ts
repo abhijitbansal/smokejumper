@@ -102,12 +102,28 @@ interface Expected {
 
 const empty = (): Expected => ({ fixed: 0, fresh: 0, still: 0, notChecked: 0, unseen: 0, failsNow: [] });
 
+/**
+ * A request that failed a route and fails nothing now is lost, not "still there", when that route has no slow request of it now and a
+ * width it failed at was not loaded: nothing says it is gone there, and it is no longer seen to fail anywhere (L10).
+ */
+function lostRequest(then: Spec, now: Spec, name: string): boolean {
+  const k = REQUESTS.indexOf(name as (typeof REQUESTS)[number]);
+  const slowIn = (s: Spec, place: number): number => (s.loaded[place] === true ? (SLOW[s.slow[place * 3 + k] as number] as number) : 0);
+  if (requestsSeen(now, name).fails) return false;
+  return ROUTES.some((route) => {
+    const places = WIDTHS.map((w) => placeOf(route, w));
+    const failed = places.filter((p) => slowIn(then, p) >= FAIL_AT);
+    return places.every((p) => slowIn(now, p) === 0) && failed.some((p) => now.loaded[p] !== true);
+  });
+}
+
 /** a request is one problem on all pages: still when it is slow somewhere in both runs, and it fails now when it did not fail anywhere then */
 function expectedRequests(then: Spec, now: Spec, into: Expected): void {
   for (const name of REQUESTS) {
     const [a, b] = [requestsSeen(then, name), requestsSeen(now, name)];
     if (a.places.size > 0 && b.places.size > 0) {
-      into.still++;
+      if (lostRequest(then, now, name)) into.notChecked++;
+      else into.still++;
       if (b.fails && !a.fails) into.failsNow.push(name);
     } else if (a.places.size > 0) {
       if (loadedAll(now, a.places)) into.fixed++;
@@ -143,7 +159,10 @@ function expectedLoads(then: Spec, now: Spec, into: Expected): void {
     const thenRoutes = ROUTES.filter((r) => bands.includes(bandOf(then, r)));
     const nowRoutes = ROUTES.filter((r) => bands.includes(bandOf(now, r)));
     if (thenRoutes.length > 0 && nowRoutes.length > 0) {
-      into.still++;
+      // no page of it fails now, and a page that failed then was not loaded: lost there, not "still there" (L10)
+      const lost = !nowRoutes.some((r) => bandOf(now, r) === 'fail') && thenRoutes.some((r) => bandOf(then, r) === 'fail' && bandOf(now, r) === 'none');
+      if (lost) into.notChecked++;
+      else into.still++;
       for (const r of nowRoutes) if (bandOf(now, r) === 'fail' && bandOf(then, r) !== 'fail' && bandOf(then, r) !== 'none') into.failsNow.push(`load ${r}`);
     } else if (thenRoutes.length > 0) {
       if (thenRoutes.every((r) => bandOf(now, r) !== 'none')) into.fixed++;

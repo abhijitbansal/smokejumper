@@ -203,6 +203,42 @@ describe('a hostile message of such a problem', () => {
   });
 });
 
+describe('a lost problem that is also on a route where it never failed (L10)', () => {
+  const on = (route: string): BuiltPage => ({ route, w: 375, raws: [boom] });
+  /** The findings on these routes accepted in the baseline; the others stay as they are. */
+  const acceptedOn = (report: Report, ...routes: string[]): Report => ({
+    ...report,
+    findings: report.findings.map((f) => (routes.includes(f.route) ? { ...f, status: 'baseline', gating: false } : f)),
+  });
+  const leftOut = (route: string): Told => ({ exitCode: 0, run: { excluded: { patterns: [route], paths: [route], more: 0 } } });
+  const then = (failing: string, other: string): Report => acceptedOn(reportOf(THEN, [on(failing), on(other)], { exitCode: 1 }), other);
+
+  it('is shown on the route where it failed, and is not counted as still there', async () => {
+    const earlier = then('/c', '/b');
+    const got = await surfaces(acceptedOn(reportOf(NOW, [on('/b')], leftOut('/c')), '/b'), earlier);
+    const id = earlier.findings.find((f) => f.route === '/c')?.id;
+
+    expect(got.run.coverage?.softened.rows).toMatchObject([{ route: '/c', routes: 1, id, because: 'exclude' }]);
+    expect({ still: got.run.still, notChecked: got.run.notChecked.problems }).toEqual({ still: 0, notChecked: 1 });
+    expect(got.terminal).toContain(`must console /c (375): TypeError boom [${id}]: its page was left out`);
+    expect(got.closing).toContain('0 still there');
+  });
+
+  it('that is accepted where it failed is shown there, and is still there', async () => {
+    const got = await surfaces(acceptedOn(reportOf(NOW, [on('/a'), on('/c')], { exitCode: 0 }), '/a', '/c'), then('/c', '/a'));
+
+    expect(got.run.coverage?.softened.rows).toMatchObject([{ route: '/c', routes: 1, because: 'baseline' }]);
+    expect(got.run.still).toBe(1);
+  });
+
+  it('that was fixed where it failed is still there on the other route, and is no lost problem (near miss)', async () => {
+    const got = await surfaces(acceptedOn(reportOf(NOW, [...at('/c'), on('/b')], { exitCode: 0 }), '/b'), then('/c', '/b'));
+
+    expect(got.run.still).toBe(1);
+    expect(got.run.coverage?.softened.total).toBe(0);
+  });
+});
+
 describe('a problem that still fails the run (near miss)', () => {
   it('is named nowhere', async () => {
     const got = await surfaces(reportOf(NOW, cartWith(boom), { exitCode: 1 }), failed());

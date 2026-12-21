@@ -36,6 +36,8 @@ export interface BuiltPage {
   skipped?: boolean;
   /** the rules or checks whose findings of this pass are not all there */
   capped?: string[];
+  /** what the pass left undone: a check that did not finish, or `links` for the unread links of a start page */
+  incomplete?: string[];
   /** the budgets the pass was judged by; with `lcpMs` over them the real audit makes the finding */
   budgets?: PerfBudgets;
   lcpMs?: number;
@@ -107,6 +109,7 @@ function pageOf(p: BuiltPage, base: string): PageResult {
     ...(p.specId === undefined ? {} : { specId: p.specId }),
     ...(p.skipped === true ? { skipped: 'time' as const } : {}),
     ...(p.capped === undefined ? {} : { capped: p.capped }),
+    ...(p.incomplete === undefined ? {} : { incomplete: p.incomplete }),
   };
 }
 

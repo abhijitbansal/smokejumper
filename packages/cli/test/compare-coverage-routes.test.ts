@@ -1,5 +1,6 @@
 // Routes, screen sizes, checks and rules of `ComparedRun.coverage` (D419): each change has a case that shows it and a near miss.
 import { describe, expect, it } from 'vitest';
+import { coverageHeadline } from '@smokejumper/report';
 import { ALL_CHECKS } from './compare-fixture';
 import { at, between, lines, spec } from './compare-coverage-run';
 
@@ -46,6 +47,17 @@ describe('a route that is gone', () => {
   it('was past the page limit of the crawl', () => {
     const got = between([THREE], [at('/a', '/b'), { run: { mode: 'crawl', crawl: { maxPages: 2, moreFound: 1 } } }]);
     expect(lines(got)).toEqual(['less route 1 /c page-limit']);
+  });
+
+  it('of a crawl that could not read the links of its start page is gone for that, not for the crawl (L15)', () => {
+    const crawl = { run: { mode: 'crawl' as const } };
+    // the start page also fails the run, so the run is FAIL and not INCOMPLETE, and draws its headline
+    const start = { route: '/a', w: 375, incomplete: ['links'], raws: [{ checkId: 'console' as const, target: 'boom' }] };
+    const got = between([THREE, crawl], [[start], { ...crawl }]);
+
+    expect(lines(got)).toEqual(['less route 2 /b|/c unread-links']);
+    expect(got.comparable).toBe(true);
+    expect(coverageHeadline(got, 'PASS', 'FAIL')?.detail).toBe('2 routes were left out because the links of the start page could not be read.');
   });
 
   it('a new route is more', () => {

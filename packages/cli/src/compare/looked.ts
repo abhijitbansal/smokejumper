@@ -1,6 +1,7 @@
-import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers } from './asked-rule';
-import { entriesDiffer } from './coverage-settings';
+import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers, signInAdded } from './asked-rule';
+import { entriesDiffer, listOf } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
+import { nowNamed } from './renames';
 import { storedGlobsMatcher } from './stored-globs';
 
 /**
@@ -9,9 +10,10 @@ import { storedGlobsMatcher } from './stored-globs';
  * did not answer 2xx or 3xx, had a `page` finding, or did not finish the check. `width`: the route was loaded, but not at every width
  * of the finding. `flow`: a flow of that route and width did not get as far, or its pass did not finish the check. `auth` and
  * `http-access`: the two runs did not sign in the same way. `spec`: the run was not asked for it (D419): the budget is gone from
- * the spec of the route, or the step or expectation a flow failed at is gone from that flow.
+ * the spec of the route, or the step or expectation a flow failed at is gone from that flow. `spec-auth`: the spec of the route
+ * signs in another way, or no more, or for the first time.
  */
-export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'auth' | 'http-access';
+export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access';
 export type Looked = { looked: true } | { looked: false; why: NotLooked };
 
 const YES: Looked = { looked: true };
@@ -137,7 +139,24 @@ const flowAsks = new WeakMap<RunRec, WeakMap<RunRec, Map<string, FlowsAsked>>>()
 /** A flow is a spec and a flow id: two specs of one route can have a flow of one id. */
 const flowOfSpec = (fl: FlowRec): string => `${fl.specId}\u0000${fl.flowId}`;
 
-/** Every flow of the route and width that `origin` started, against the flow of the same spec and id in `observer`; made once for each pair of runs. */
+const namers = new WeakMap<RunRec, WeakMap<RunRec, ReturnType<typeof nowNamed>>>();
+
+/** A flow of `origin` under the names `observer` gives it and its spec: a renamed one is the same flow (D423). Made once for each pair of runs. */
+function namedIn(observer: RunRec, origin: RunRec): ReturnType<typeof nowNamed> {
+  const byOrigin = namers.get(observer) ?? new WeakMap<RunRec, ReturnType<typeof nowNamed>>();
+  namers.set(observer, byOrigin);
+  const named = byOrigin.get(origin) ?? nowNamed(origin.asked, observer.asked);
+  byOrigin.set(origin, named);
+  return named;
+}
+
+/** The ids `observer` has for the flow that `origin` calls `flowId` on a route and width. */
+function flowIdsIn(observer: RunRec, origin: RunRec, at: string, flowId: string | null): ReadonlySet<string | null> {
+  const ids = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.flowId === flowId).map((fl) => namedIn(observer, origin)(fl).flowId);
+  return new Set(ids.length === 0 ? [flowId] : ids);
+}
+
+/** Every flow of the route and width that `origin` started, against the same flow in `observer`; made once for each pair of runs. */
 function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: number): FlowsAsked {
   const byOrigin = flowAsks.get(observer) ?? new WeakMap<RunRec, Map<string, FlowsAsked>>();
   flowAsks.set(observer, byOrigin);
@@ -146,7 +165,7 @@ function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: n
   const at = key(route, viewport);
   const known = cache.get(at);
   if (known !== undefined) return known;
-  const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null);
+  const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null).map(namedIn(observer, origin));
   const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [flowOfSpec(fl), fl] as const));
   const result = asked.length === 0 ? 'none' : howFar(asked, have);
   cache.set(at, result);
@@ -165,7 +184,8 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
   if (asked === 'short' || (asked === 'shorter' && FOUND_ON_THE_WAY.has(f.source))) return true;
   const index = indexOf(observer);
   // a finding names the file of its spec, not the id, so every flow of that id on the route and width must have finished: another spec's flow of the same id may be the one that failed
-  const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => fl.flowId === f.flowId);
+  const ids = flowIdsIn(observer, origin, key(f.route, viewport), f.flowId);
+  const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => ids.has(fl.flowId));
   const own = f.source === 'flow' && (sameId.length === 0 || !sameId.every((fl) => fl.finished));
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
   return own || (asked !== 'none' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
@@ -188,14 +208,21 @@ function budgetGone(observer: RunRec, f: FindingRec): boolean {
 const budgetKeyOf = (f: FindingRec) => (f.source === 'perf' && f.rule !== null ? (BUDGET_KEYS[f.rule] ?? null) : null);
 
 /**
- * Whether the two runs were asked the same of this finding by the specs of its route: the sign-in decides what a `page` finding
- * says, and `crossOrigin` whether a request to another origin is counted (D423).
+ * Why the specs of the route did not ask the same of this finding in the two runs, or null. Another sign-in is another view of the
+ * page, so it decides what every check finds there; a page that did not load or went to another site is what it is, signed in or
+ * not. `crossOrigin` decides whether a request to another origin is counted (D423).
  */
-function askedOtherwise(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
-  if (budgetGone(observer, f)) return true;
-  if (f.source === 'page') return reachDiffers(observer, origin, f.route, 'auth');
-  return f.source === 'duplicate-requests' && f.otherOrigin && reachDiffers(observer, origin, f.route, 'crossOrigin');
+function askedOtherwise(observer: RunRec, origin: RunRec, f: FindingRec): NotLooked | null {
+  if (budgetGone(observer, f)) return 'spec';
+  if ((f.source !== 'page' || f.landing) && reachDiffers(observer, origin, f.route, 'auth')) return 'spec-auth';
+  return f.source === 'duplicate-requests' && f.otherOrigin && reachDiffers(observer, origin, f.route, 'crossOrigin') ? 'spec' : null;
 }
+
+/**
+ * Whether a landing problem that is gone was repaired by the sign-in its spec has now: the finding itself asks for one. Only for
+ * "fixed": a problem of a spec that signs in no longer is never "new" for it.
+ */
+export const repairedBySignIn = (then: RunRec, now: RunRec, f: FindingRec): boolean => f.landing && signInAdded(then, now, f.route);
 
 /**
  * Whether the run left out, or may have left out, one path the finding was seen at or the page its broken link points to. A page
@@ -248,7 +275,8 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }
   // last: a route that was not loaded says so first
-  return askedOtherwise(observer, origin, f) ? no('spec') : YES;
+  const why = askedOtherwise(observer, origin, f);
+  return why === null ? YES : no(why);
 }
 
 /**
@@ -299,7 +327,7 @@ function readsApiOrigins(f: FindingRec): boolean {
  * no longer named is checked as if it were the page (D423).
  */
 export function decidingSettings(f: FindingRec): readonly string[] {
-  if (f.landing) return ['loginPaths'];
+  if (f.landing) return [LOGIN_PATHS_SETTING];
   const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
   return readsApiOrigins(f) ? [...limits, API_ORIGINS_SETTING] : limits;
 }
@@ -314,30 +342,55 @@ function budgetsDiffer(a: RunRec, b: RunRec, f: FindingRec, budget: NonNullable<
   return x.size > 0 && y.size > 0 && (x.size !== y.size || [...x].some((value) => !y.has(value)));
 }
 
+const LOGIN_PATHS_SETTING = 'loginPaths';
+
 /**
- * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, and `apiOrigins` for a
- * finding about a request. Only a setting that both runs recorded counts. A budget rule has no setting: a spec carries the budget,
- * which `run.asked` records (`budgetsDiffer`).
+ * Whether `origin`, the run that has a landing problem, had a login path that `observer` has not, or a list that cannot tell. Only
+ * such a path can hide the problem: a path that `observer` added can only make it stricter (D423).
  */
-function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
+function loginPathLost(observer: RunRec, origin: RunRec): boolean {
+  const [had, has] = [origin.settings?.get(LOGIN_PATHS_SETTING), observer.settings?.get(LOGIN_PATHS_SETTING)];
+  if (had === undefined || has === undefined || (had === has && !entriesDiffer(observer, origin, LOGIN_PATHS_SETTING))) return false;
+  const [before, after] = [listOf(origin, LOGIN_PATHS_SETTING), listOf(observer, LOGIN_PATHS_SETTING)];
+  if (before === null || after === null || !before.complete) return true;
+  const kept = new Set(after.items);
+  return before.items.some((path) => !kept.has(path));
+}
+
+/**
+ * Whether one run stored no settings or no specs, so that nothing says whether the login paths, the sign-in or what counts as a
+ * duplicate request were the same: a landing or a request to another origin that is gone is then not "fixed" (D423).
+ */
+export function unrecorded(a: RunRec, b: RunRec, f: FindingRec): boolean {
+  if (!f.landing && !(f.source === 'duplicate-requests' && f.otherOrigin)) return false;
+  return (a.settings === null) !== (b.settings === null) || (a.asked === null) !== (b.asked === null);
+}
+
+/**
+ * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, `apiOrigins` for a finding
+ * about a request, and a login path that `origin` had and `observer` has not. Only a setting that both runs recorded counts. A
+ * budget rule has no setting: a spec carries the budget, which `run.asked` records (`budgetsDiffer`).
+ */
+function limitsDiffer(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
   const budget = budgetKeyOf(f);
-  if (budget !== null) return budgetsDiffer(a, b, f, budget);
-  const [x, y] = [a.settings, b.settings];
+  if (budget !== null) return budgetsDiffer(observer, origin, f, budget);
+  if (f.landing) return loginPathLost(observer, origin);
+  const [x, y] = [observer.settings, origin.settings];
   if (x === null || y === null) return false;
   return decidingSettings(f).some((setting) => {
     const [then, now] = [x.get(setting), y.get(setting)];
-    return then !== undefined && now !== undefined && (then !== now || entriesDiffer(a, b, setting));
+    return then !== undefined && now !== undefined && (then !== now || entriesDiffer(observer, origin, setting));
   });
 }
 
 /**
  * Whether a list was cut for this finding in either run, or a limit that can hide it differs, so that its absence says nothing: the
  * finding lists as many addresses as the report keeps, an a11y cap dropped nodes of it, a page of its route in either run names its
- * rule or its check in `capped`, or a perf limit of the config differs (`limitsDiffer`).
+ * rule or its check in `capped`, or a setting that decides it differs (`limitsDiffer`). `origin` is the run that has `f`.
  */
-export function isCut(a: RunRec, b: RunRec, f: FindingRec): boolean {
-  if (f.pathsCut || f.omitted || limitsDiffer(a, b, f)) return true;
-  return [a, b].some((run) => {
+export function isCut(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
+  if (f.pathsCut || f.omitted || limitsDiffer(observer, origin, f)) return true;
+  return [observer, origin].some((run) => {
     const marks = indexOf(run).capped.get(f.route);
     return marks !== undefined && (marks.has(f.source) || (f.rule !== null && marks.has(f.rule)));
   });

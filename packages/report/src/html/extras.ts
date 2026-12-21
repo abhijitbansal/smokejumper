@@ -204,9 +204,10 @@ export type CoverageKind =
  * Why it changed, as far as the two reports tell. `exclude`: left out by a glob; `spec-gone`: its spec was deleted; `not-chosen`: by
  * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: between two
  * crawls, not known; `not-run`: not known, and no crawl could have found it; `moved`: a spec that names another route now;
- * `renamed`: a spec or a flow under another name; `tool-default`: a setting that is the default in both runs, of two tool versions.
+ * `renamed`: a spec or a flow under another name; `tool-default`: a setting that is the default in both runs, of two tool versions;
+ * `unread-links`: the crawl could not read the links of its start page.
  */
-export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
+export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'unread-links' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
 
 /**
  * One change, structured, so that the page, the terminal and the Markdown say it with the same words. `subject` is what it is
@@ -250,12 +251,12 @@ export interface SpecDiff {
 /**
  * Why a problem that failed the earlier run does not fail this one and is not called fixed (D423). Still there: `baseline`, `draft`,
  * `setting` (a setting that decides it differs), `unknown` (the reports do not tell) and `ignored`. Not looked for: `exclude` (its page
- * was left out), `page`, `width`, `check`, `rule`, `flow`, `spec`, `auth`, `http-access`. `not-compared`: a list was cut, or a
- * setting that decides whether it is there differs.
+ * was left out), `page`, `width`, `check`, `rule`, `flow`, `spec`, `spec-auth` (its spec signs in another way), `auth`,
+ * `http-access`. `not-compared`: a list was cut, or a setting that decides whether it is there differs or was not recorded.
  */
 export type LostReason =
   | 'baseline' | 'draft' | 'setting' | 'unknown' | 'ignored'
-  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'auth' | 'http-access' | 'not-compared';
+  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access' | 'not-compared';
 
 /** A failed earlier run that says what the chosen comparison does not: the line is `Run <ref> <what>.` (D423). */
 export interface FailedRun {
