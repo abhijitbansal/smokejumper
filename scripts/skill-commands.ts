@@ -15,7 +15,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   'auth login':
     'Opens a browser window for the user to sign in by hand and saves the state when they close it. For sites that refuse copied cookies. Needs a display: it exits 2 in CI.',
   crawl:
-    "For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously. Add `--auth <name>` to crawl signed in with a saved sign-in.",
+    "For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).",
   impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',
   routes:
     'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',

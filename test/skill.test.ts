@@ -1010,6 +1010,31 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
       expect(definition()).toContain(token);
     });
 
+    // N5 of the second re-review: a rule by syntax gave a definite "public" to hosts that anyone cannot open, so the reachability test is the first sentence
+    it('says a host is public only if anyone on the internet can open it without a VPN, tunnel or sign-in', () => {
+      expect(definition()).toContain('A host is public only if anyone on the internet can open it without a VPN, tunnel or sign-in.');
+    });
+
+    it.each([
+      '`nip.io`',
+      '`sslip.io`',
+      '`loca.lt`',
+      '`localhost.run`',
+      '`*.home.arpa`',
+      '`*.localdomain`',
+      '`*.intranet`',
+      '`100.64.0.0/10`',
+      '`sandbox`',
+      '`beta`',
+      '`-git-`',
+    ])('names %s as not public', (token) => {
+      expect(definition()).toContain(token);
+    });
+
+    it('names the Vercel branch preview, whose name carries -git-, as not public', () => {
+      expect(definition()).toMatch(/Vercel[^.]*`-git-`/);
+    });
+
     it.each(['references/qa-change.md', 'references/review.md', 'references/bootstrap-specs.md'])('%s points at the definition and does not repeat the host list', (file) => {
       const text = read(file);
       expect(text).toContain('What counts as public, in [SKILL.md](../SKILL.md)');
@@ -1030,6 +1055,15 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
       expect(line, 'positive control: the pointer line exists').not.toBe('');
       expect(line).not.toContain('`*.internal`');
       expect(line).not.toContain('a loopback address');
+    });
+
+    // N6: the docs gave a reachability test and SKILL.md a syntax rule, so a reader and an agent could differ; the docs line is a pointer
+    it('docs/review.md points at the paragraph of SKILL.md by a link and gives no standard of its own', () => {
+      const docs = readFileSync(join(root, 'docs', 'review.md'), 'utf8');
+      const line = docs.split('\n').find((l) => l.includes('What counts as public')) ?? '';
+      expect(line).toContain('[SKILL.md](../skills/smokejumper/SKILL.md)');
+      expect(line).not.toContain('anyone can open');
+      expect(line).not.toContain('an intranet name');
     });
   });
 
@@ -1082,6 +1116,14 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
       const block = section(qaChange, 'When the report\'s `run.crawl.moreFound` is over 0', '\n\n');
       expect(block).toContain('Signed-in crawl, in [SKILL.md](../SKILL.md)');
       expect(block).toContain('follows links with the session');
+    });
+
+    // N7 of the second re-review: an agent that read only the command reference offered a signed-in crawl without asking
+    it('commands.md: the line that offers --auth sends the reader to the signed-in crawl question', () => {
+      const line = read('references/commands.md').split('\n').find((l) => l.includes('Add `--auth <name>`') || l.includes('`--auth <name>`')) ?? '';
+      expect(line, 'positive control: the --auth guidance line exists').not.toBe('');
+      expect(line).toContain('ask first');
+      expect(line).toContain('Signed-in crawl, in [SKILL.md](../SKILL.md)');
     });
 
     it('is a statement about what the CLI does: the state file mode and the trace cookie are in cli.md', () => {
