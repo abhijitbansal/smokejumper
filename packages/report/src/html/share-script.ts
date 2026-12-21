@@ -40,6 +40,8 @@ html:not(.sc-on) img[data-sc-img]{display:none}
 #sc-view pre{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace}
 #sc-view p{margin:0;padding:12px}
 #sc-view [hidden]{display:none}
+/* on a phone the name takes its own line, so that Save and Close stay together */
+@media (max-width:480px){.sc-bar h2{flex-basis:100%}}
 `;
 
 /** The viewer. Its words are filled by the script with `textContent` only. */

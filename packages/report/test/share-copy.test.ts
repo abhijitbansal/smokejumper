@@ -230,6 +230,19 @@ describe('renderShareCopy', () => {
   });
 });
 
+describe('renderShareCopy and the command that opens a trace', () => {
+  it('is left out, since the copy holds no trace and its reader has no run folder', () => {
+    const page = renderHtml(report([finding()]));
+
+    const copy = renderShareCopy(page, parts({ gone: new Map([['traces/products@375.zip', 'never']]) }));
+
+    expect(textOf(markup(page))).toContain('npx playwright show-trace traces/products@375.zip'); // control: the page has it
+    expect(textOf(markup(copy))).not.toContain('show-trace');
+    expect(textOf(markup(copy))).not.toContain('From the run folder');
+    expect(textOf(markup(copy))).toContain('trace (not in this copy)');
+  });
+});
+
 describe('withSendNote', () => {
   it('says near the tools which file to send and what it holds', () => {
     const page = withSendNote(renderHtml(run()), 'smokejumper-20261203-120000-abcd.html');

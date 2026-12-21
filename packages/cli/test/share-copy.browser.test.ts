@@ -184,6 +184,9 @@ describe('the copy to send, alone in a folder', () => {
       }));
       const box = (await viewer(page).boundingBox())!;
 
+      // Save and Close stay together on one line
+      const [save, shut] = await Promise.all([page.locator('#sc-save').boundingBox(), page.locator('#sc-close').boundingBox()]);
+      expect(shut!.y).toBe(save!.y);
       expect(colours.dialog).toBe(colours.page);
       expect(colours.text).toBe(colours.ink);
       expect(box.x).toBeGreaterThanOrEqual(0);

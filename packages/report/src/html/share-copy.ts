@@ -231,9 +231,12 @@ function copyPolicy(page: string): string {
 /** Puts `text` before the tabs of the page, which is near its tools. */
 const beforeTabs = (page: string, text: string): string => page.replace('<nav class="tabs"', () => `${text}<nav class="tabs"`);
 
+/** The command that opens a trace, as `evidenceLinks` writes it: the copy holds no trace and its reader has no run folder. */
+const TRACE_COMMAND = /<br><span class="muted">From the run folder[^<]*<\/span><br><code>npx playwright show-trace [^<]*<\/code>/g;
+
 /** The copy of `page`: the same page, holding its files. */
 export function renderShareCopy(page: string, parts: ShareParts): string {
-  const linked = inMarkup(copyPolicy(page), (markup) => markup.replace(ANCHOR, anchor(parts.files)).replace(IMAGE, loneImage(parts.files)));
+  const linked = inMarkup(copyPolicy(page), (markup) => markup.replace(TRACE_COMMAND, '').replace(ANCHOR, anchor(parts.files)).replace(IMAGE, loneImage(parts.files)));
   const noted = beforeTabs(linked, note(parts)).replace('</head>', () => `<style>${SHARE_CSS}</style>\n</head>`);
   const elements = [...parts.files.values()].map((file) => file.element).join('\n');
   const end = noted.lastIndexOf('</body>');
