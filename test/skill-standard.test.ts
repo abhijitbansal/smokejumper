@@ -97,6 +97,16 @@ describe('the reference files', () => {
   });
 });
 
+describe('the size of the browser download', () => {
+  const sizes = ['SKILL.md', ...references.map((file) => `references/${file}`)].flatMap((file) =>
+    [...readFileSync(join(root, 'skills', 'smokejumper', file), 'utf8').matchAll(/[a-z]+ \d+ ?MB/g)].map((m) => `${file}: ${m[0]}`),
+  );
+
+  it('is given as about 300 MB wherever the skill gives it: in the compatibility line and in the question', () => {
+    expect(sizes).toEqual(['SKILL.md: about 300 MB', 'SKILL.md: about 300 MB']);
+  });
+});
+
 describe('SKILL.md size', () => {
   it('is under 500 lines and under 5,000 tokens', () => {
     expect(skill.raw.trimEnd().split('\n').length).toBeLessThan(MAX_BODY_LINES);
