@@ -169,11 +169,11 @@
       "title": "Then your agent's own model",
       "style": "steps",
       "items": [
-        "It asks you first",
+        "It asks first, unless the site is public",
         "It reads the pages",
         "It advises, never fails a run"
       ],
-      "say": "Then your agent's own model can review the pages. It asks you first. It looks for wrong words and odd layout. And it only advises. It never fails a run.",
+      "say": "Then your agent's own model can review the pages. It asks you first, unless the site is public. It looks for wrong words and odd layout. And it only advises. It never fails a run.",
       "cut": "cover"
     },
     {
