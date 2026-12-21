@@ -235,13 +235,13 @@ describe('the Network tab', () => {
   });
 
   it('text of a request log is escaped', () => {
-    const hostile = { method: '<i>M</i>', path: '/<img src=x onerror=1>', resourceType: '<u>t</u>', status: undefined, failure: '"><b>' };
+    const hostile = { method: '<i>M</i>', path: '/<img src=x onerror=1>', resourceType: '<u>t</u>', status: undefined, failure: '"><zz>' };
     const html = networkTab({
       run: report([]),
       extras: {
         network: {
           pages: [net({ route: '/<img src=x onerror=1>', failedCount: 1, failed: [call(hostile)], cancelledCount: 1, cancelled: [call({ ...hostile, failure: 'net::ERR_ABORTED <s>' })] })],
-          notAnalyzed: [{ route: '/<img src=x onerror=1>', viewport: 375, reason: '"><b>' }],
+          notAnalyzed: [{ route: '/<img src=x onerror=1>', viewport: 375, reason: '"><zz>' }],
         },
         perf: PERF,
       },
@@ -249,9 +249,10 @@ describe('the Network tab', () => {
     expect(html).toContain('&lt;img src=x onerror=1&gt;');
     expect(html).toContain('&lt;i&gt;M&lt;/i&gt;');
     expect(html).toContain('&lt;u&gt;t&lt;/u&gt;');
-    expect(html).toContain('&quot;&gt;&lt;b&gt;');
+    expect(html).toContain('&quot;&gt;&lt;zz&gt;');
     expect(html).toContain('net::ERR_ABORTED &lt;s&gt;');
-    for (const raw of ['<img src=x', '<b>"', '<i>M', '<u>t', '<s>']) expect(html).not.toContain(raw);
+    // tags the page never writes itself: one of them on the page is a text of the log that was not escaped
+    for (const raw of ['<img src=x', '<zz>', '<i>M', '<u>t', '<s>']) expect(html).not.toContain(raw);
   });
 
   it('a log path that leaves the run is not linked', () => {
