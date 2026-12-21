@@ -190,7 +190,7 @@ function moreFold(g: FindingGroup, urls: readonly string[]): string {
   const shown = urls.slice(0, LISTED_URLS);
   const more = urls.length > LISTED_URLS ? `<p class="muted">${e(COPY.findings.urlsMore(urls.length))}</p>` : '';
   // the note belongs to the first member; on a group whose status is not `suppressed` it would contradict the status
-  const note = f.suppression && g.status === 'suppressed' ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern))}</p>` : '';
+  const note = f.suppression && g.status === 'suppressed' ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern, f.suppression.by ?? 'spec'))}</p>` : '';
   const body = [
     row(COPY.findings.check, `<code>${e(f.source)}</code>${rule === '' ? '' : ` <code>${e(rule)}</code>`}`),
     row(COPY.findings.severity, e(g.severity)),
