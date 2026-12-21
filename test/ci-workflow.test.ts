@@ -56,7 +56,18 @@ describe('site workflow', () => {
     expect(Object.keys(site.on)).toEqual(['pull_request']);
     // the exact list: a file `check-commands.mjs` reads that is left out would let a pull request that breaks the check merge green
     expect([...(site.on.pull_request?.paths ?? [])].sort()).toEqual(
-      ['site/**', 'docs/cli.md', 'docs/review.md', 'docs/quickstart.md', 'README.md', 'skills/smokejumper/SKILL.md', '.github/workflows/site.yml'].sort(),
+      [
+        'site/**',
+        'docs/cli.md',
+        'docs/review.md',
+        'docs/quickstart.md',
+        'README.md',
+        'skills/smokejumper/SKILL.md',
+        'commands/**',
+        'packages/cli/src/init/config-template.ts',
+        'packages/spec/src/config-reference.ts',
+        '.github/workflows/site.yml',
+      ].sort(),
     );
   });
 

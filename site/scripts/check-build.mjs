@@ -15,6 +15,9 @@ const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
 const { tryNav, tryMeta, tryCommandLines, tryPrompts, tryFooter } = await import('../src/try-content.ts');
+const { nav, slash, captures } = await import('../src/content.ts');
+const { menuAfter } = await import('../src/lib/menu.ts');
+const { mayAutoplay } = await import('../src/lib/motion.ts');
 
 for (const file of ['index.html', 'try.html']) {
   if (!existsSync(join(dist, file))) problems.push(`dist/${file} is missing: run npm run build first`);
@@ -78,6 +81,58 @@ if (!problems.length) {
     for (const m of html.matchAll(/\b(?:href|src)="(\/[^"]*)"/g)) {
       if (!m[1].startsWith('//')) problems.push(`dist/${name}: root-absolute link ${m[0]}`);
     }
+  }
+
+  // T24, the section menu under 62 rem: a <details> in the markup of the try page, so it opens with scripts off, and it
+  // holds a link to every section of the main page. The main page draws its own menu by script from the same component.
+  const menu = /<details[^>]*class="nav__menu"[^>]*>([\s\S]*?)<\/details>/.exec(tryPage)?.[1];
+  if (!menu) problems.push('dist/try.html: no <details class="nav__menu"> in the markup, so there is no menu without a script');
+  else {
+    if (!/<summary[^>]*class="nav__menu-btn"/.test(menu)) problems.push('dist/try.html: the menu has no <summary> button');
+    if (!/<nav[^>]*aria-label=/.test(menu)) problems.push('dist/try.html: the menu list is not a nav landmark with a label');
+    for (const l of nav.links) {
+      const href = `${tryNav.home.href}${l.href}`;
+      if (!menu.includes(`href="${href}"`)) problems.push(`dist/try.html: the menu has no link to ${href}`);
+    }
+  }
+  if (/<details[^>]*class="nav__menu"[^>]*\bhidden\b/.test(tryPage)) problems.push('dist/try.html: the menu is hidden in the markup');
+  for (const file of ['src/components/Nav.tsx', 'src/components/TryNav.tsx']) {
+    if (!/<SectionsMenu\b/.test(read(file))) problems.push(`${file} does not render <SectionsMenu>`);
+  }
+  // Escape closes the menu and puts focus back on its button; a click or focus outside closes it and leaves focus alone.
+  if (menuAfter(true, 'escape').open !== false || menuAfter(true, 'escape').focusButton !== true) problems.push('lib/menu.ts: Escape on an open menu must close it and return focus to the button');
+  for (const event of ['outside', 'link']) {
+    const r = menuAfter(true, event);
+    if (r.open !== false || r.focusButton !== false) problems.push(`lib/menu.ts: "${event}" on an open menu must close it and not move focus`);
+  }
+  if (menuAfter(false, 'escape').focusButton !== false) problems.push('lib/menu.ts: Escape on a closed menu must not take focus');
+  const menuSrc = read('src/components/SectionsMenu.tsx');
+  for (const need of ["'Escape'", 'menuAfter', 'pointerdown', 'focusin']) {
+    if (!menuSrc.includes(need)) problems.push(`src/components/SectionsMenu.tsx does not handle ${need}`);
+  }
+
+  // F15, the recording: it starts only when the reader has not asked for reduced motion, and has a button to pause it.
+  if (mayAutoplay(true) !== false || mayAutoplay(false) !== true) problems.push('lib/motion.ts: mayAutoplay must be false under reduced motion and true otherwise');
+  const captureSrc = read('src/components/Capture.tsx');
+  if (/\bautoPlay\b/.test(captureSrc)) problems.push('src/components/Capture.tsx: the video has an autoPlay attribute, which plays under reduced motion before any script runs');
+  if (!captureSrc.includes('REDUCED_MOTION_QUERY') || !captureSrc.includes('mayAutoplay')) problems.push('src/components/Capture.tsx does not decide on autoplay from the reduced-motion query');
+  if (!/<button[^>]*capture__control/.test(captureSrc)) problems.push('src/components/Capture.tsx: the video has no pause button');
+  if (!captureSrc.includes('poster={c.poster}')) problems.push('src/components/Capture.tsx: the video has no poster, so a reader who never plays it sees a blank frame');
+
+  // The three captures of 0.4.0 have no file yet: the frame must be a card with words, and every file named must exist.
+  for (const [id, c] of Object.entries(captures)) {
+    if (c.src) {
+      if (!existsSync(join(root, 'public', c.src.replace(/^\.\//, '')))) problems.push(`captures.${id}: src "${c.src}" is not a file of public/`);
+    } else if (!c.card?.title || !c.card?.caption) problems.push(`captures.${id}: no src and no card (title and caption), so the frame would be empty`);
+    if (!c.alt && c.src) problems.push(`captures.${id}: no alt text`);
+  }
+  const listed = [...read('CAPTURES.md').matchAll(/^\| `([a-z0-9-]+)` \|/gm)].map((m) => m[1]).sort();
+  const known = Object.keys(captures).sort();
+  if (JSON.stringify(listed) !== JSON.stringify(known)) problems.push(`CAPTURES.md lists [${listed.join(', ')}] but content.ts has [${known.join(', ')}]`);
+
+  // The slash table is in the markup of the try page (no script) with each cell of content.ts.
+  for (const row of slash.rows) {
+    for (const cell of row) if (!tryPage.includes(escapeHtml(cell))) problems.push(`dist/try.html: the slash table lacks "${cell}"`);
   }
 }
 
