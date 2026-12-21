@@ -37,7 +37,7 @@ The rules for the yes are those of What counts as the yes, in [SKILL.md](../SKIL
 
 ## What the comments mean
 
-Every spec file the tool writes has a `# from:` mark on the fields it filled. `# from: ai` and `# from: plan` mark a value a tool wrote: a refresh may change it in a draft. `# from: you`, or no mark, marks a value of the user's: a refresh only proposes a change. The user keeps a field as it is by writing `# from: you` on it. Never change or remove a `# from:` comment yourself, and never edit a spec file by hand to apply a refresh: a refresh is written only by `smokejumper plan --ingest` (the tool-written fields of a draft) and `smokejumper spec accept` (after the user's yes to that proposal). Never accept a proposal on your own.
+Every spec file the tool writes has a `# from:` mark on the fields it filled. `# from: ai` and `# from: plan` mark a value a tool wrote: a refresh may change it in a draft. A flow is always a proposal. `# from: you`, or no mark, marks a value of the user's: a refresh only proposes a change. The user keeps a field as it is by writing `# from: you` on it. Never change or remove a `# from:` comment yourself, and never edit a spec file by hand to apply a refresh: a refresh is written only by `smokejumper plan --ingest` (the tool-written fields of a draft) and `smokejumper spec accept` (after the user's yes to that proposal). Never accept a proposal on your own.
 
 ## Data
 

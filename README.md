@@ -111,7 +111,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 ### 0.4.0
 
 - **New: compare runs.** What is new, fixed, slower and faster, with charts: a Compare tab, `smokejumper compare` and `smokejumper history`.
-- **New: one file to send.** The shareable copy of a report holds its screenshots and logs. `smokejumper report --zip` packs a whole run.
+- **New: one file to send.** The shareable copy of a report holds its screenshots and logs. `smokejumper report --zip` packs a run.
 - **New: ignore and exclude.** An Ignore button on each finding writes the command that hides it; under `smokejumper report --live` one click saves it. `exclude` in the config leaves pages out.
 - **New:** the report shows how a run was set up, every setting with its default, and `init` writes them all, commented out and explained.
 - **New:** a layout problem shows a picture with a box round the element, a failed request says why, and every run checks its own numbers for anything odd, with no AI.
