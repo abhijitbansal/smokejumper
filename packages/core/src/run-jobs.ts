@@ -4,7 +4,7 @@ import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pas
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
-import type { PassWarning } from './pass-warnings';
+import { UNREAD_LINKS, type PassWarning } from './pass-warnings';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -20,6 +20,8 @@ export interface Job {
   key: string;
   /** Set on exactly one job of a run, the first one scheduled: its page pass reads the app's version (D347). */
   readAppVersion?: boolean;
+  /** Set on the job of a crawl's start page that reads its links: without them the crawl looks for no other page. */
+  startsCrawl?: boolean;
 }
 
 const BUDGET_TARGET = /^budget:(.+)$/;
@@ -96,6 +98,19 @@ function recordLeftOut(s: RunSession, url: string, warning: PassWarning): void {
   s.passWarnings.push(warning);
 }
 
+/**
+ * A crawl that could not read the links of its start page is incomplete, never a pass: its page lists `links` in
+ * `incomplete`. Not when the page did not load or landed elsewhere and gates for that, which fails the run already.
+ */
+function withStartLinks(s: RunSession, job: Job, result: PagePassResult, page: PageResult): PageResult {
+  if (job.startsCrawl !== true || result.linksUnread !== true) return page;
+  const gates = job.spec?.frontmatter.status !== 'draft' && result.findings.some((f) => f.checkId === 'page' && f.gating);
+  if (gates) return page;
+  const message = 'the links of the start page could not be read, so no other page was looked for and the crawl is incomplete';
+  s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
+  return { ...page, incomplete: [...(page.incomplete ?? []), UNREAD_LINKS] };
+}
+
 /** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
 function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   if (result.movedTo !== undefined) {
@@ -103,7 +118,7 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
     return;
   }
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
-  s.pages.push(page);
+  s.pages.push(withStartLinks(s, job, result, page));
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
   for (const message of result.warnings) s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
   for (const f of result.findings) {

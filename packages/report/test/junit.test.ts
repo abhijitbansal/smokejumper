@@ -348,6 +348,15 @@ describe('renderJunit', () => {
     expect(root.attrs).toMatchObject({ tests: '18', failures: '0', errors: '3' });
   });
 
+  it('says of the unread links of a crawl start page that they were not read, not that a check threw', () => {
+    const base = report([], { pages: [page('/', 1440, { incomplete: ['links'] })] });
+    const root = parse(renderJunit({ ...base, summary: { ...base.summary, exitCode: 3 as const } }));
+    expect(testcase(root, '/', 'links@1440').children.map((c) => c.attrs.message)).toEqual([
+      'the links of the start page could not be read, so no other page was looked for (see the report warnings)',
+    ]);
+    expect(testcase(root, 'smokejumper', 'run').children.map((c) => c.attrs.message)).toEqual(['run did not complete: the links of the start page of a crawl could not be read']);
+  });
+
   it('counts an incomplete check once as an error when a gating finding already fails its testcase', () => {
     const gating = make(1, { source: 'console', viewports: [375], route: '/cart', message: 'Console error' });
     const root = parse(renderJunit(report([gating], { pages: [page('/cart', 375, { incomplete: ['console'] })] })));

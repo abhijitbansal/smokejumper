@@ -438,6 +438,7 @@ function roundJobs(c: Crawler, frontier: string[], round: number, widest: number
   });
   // the first page job scheduled: the start URL at its first width
   if (round === 1 && jobs[0]) jobs[0].readAppVersion = true;
+  if (round === 1) for (const job of jobs) if (job.discover) job.startsCrawl = true;
   return jobs;
 }
 

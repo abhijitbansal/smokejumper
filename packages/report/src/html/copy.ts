@@ -156,6 +156,7 @@ export const COPY = {
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
     incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
     incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
+    incompleteLinks: 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
     incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,

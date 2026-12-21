@@ -1,4 +1,4 @@
-import { fingerprint, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { fingerprint, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
 
@@ -209,7 +209,9 @@ function testcaseLines(tc: TestCase, route: string): { lines: string[]; failed: 
     lines.push(`      <error message="${xmlAttr(tc.notRun)}" type="incomplete">${xmlText(tc.notRun)}</error>`);
   }
   if (tc.incomplete) {
-    const message = `${tc.name.replace(/@\d+$/, '')} did not complete: the check threw, or the page stopped answering, while it ran (see the report warnings)`;
+    const id = tc.name.replace(/@\d+$/, '');
+    const why = id === UNREAD_LINKS ? 'the links of the start page could not be read, so no other page was looked for' : `${id} did not complete: the check threw, or the page stopped answering, while it ran`;
+    const message = `${why} (see the report warnings)`;
     lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);
   }
   for (const f of tc.errors) {

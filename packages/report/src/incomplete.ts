@@ -1,4 +1,4 @@
-import type { Report } from '@smokejumper/core';
+import { UNREAD_LINKS, type Report } from '@smokejumper/core';
 
 function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
   return `${n} ${n === 1 ? singular : pluralForm}`;
@@ -12,6 +12,8 @@ export interface IncompleteReasons {
   budget: boolean;
   /** page passes with a check that did not complete */
   pagesThrew: number;
+  /** a crawl could not read the links of its start page */
+  unreadLinks: boolean;
   /** flows that need a model or a cached action */
   needModel: number;
 }
@@ -22,8 +24,9 @@ export function incompleteReasons(report: Report): IncompleteReasons {
     report.pages.some((p) => p.skipped !== undefined) ||
     report.flows.some((f) => f.status === 'skipped-budget') ||
     report.judgments.some((j) => j.verdict === 'skipped-budget');
-  const pagesThrew = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0).length;
-  return { budget, pagesThrew, needModel: report.summary.flows.needModel ?? 0 };
+  const pagesThrew = report.pages.filter((p) => p.incomplete?.some((id) => id !== UNREAD_LINKS)).length;
+  const unreadLinks = report.pages.some((p) => p.incomplete?.includes(UNREAD_LINKS));
+  return { budget, pagesThrew, unreadLinks, needModel: report.summary.flows.needModel ?? 0 };
 }
 
 /** One clause per recorded reason, in the order the budget, a check that threw, a flow that needs a model; empty when the report records none. */
@@ -31,6 +34,7 @@ export function reasonCauses(why: IncompleteReasons): string[] {
   const causes: string[] = [];
   if (why.budget) causes.push(BUDGET_CAUSE);
   if (why.pagesThrew > 0) causes.push(`${plural(why.pagesThrew, 'page pass', 'page passes')} had a check that did not complete`);
+  if (why.unreadLinks) causes.push('the links of the start page of a crawl could not be read');
   if (why.needModel > 0) causes.push(`${plural(why.needModel, 'flow')} ${why.needModel === 1 ? 'needs' : 'need'} a model or a cached action`);
   return causes;
 }
