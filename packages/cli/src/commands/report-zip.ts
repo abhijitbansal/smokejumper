@@ -9,7 +9,7 @@ import { redactText } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
-import { readReport, readRunBytes, runFileInfo, RunFileTooLarge, shareCopies } from './run-files';
+import { MAX_RUN_FILE_BYTES, readReport, runFileInfo, RunFileTooLarge, shareCopies } from './run-files';
 
 export interface ZipOptions {
   zip: string | true;
@@ -73,11 +73,16 @@ export function zipRefusal(files: ReadonlyArray<{ size: number }>, limits: ZipLi
 
 const nameOf = (entry: Dirent): string => (entry.isDirectory() ? `${entry.name}/` : entry.name);
 
+/** What a model or an agent wrote (draft specs, answer files) is not masked where it is written, so it is masked on the way in. */
+const WRITTEN_BY_A_MODEL = /^(?:drafts|analysis|review)\//;
+
 async function take(runDir: string, rel: string, contents: Contents): Promise<void> {
+  // a file that is masked is read whole, so it has the limit of such a file and is left out over it
+  const masked = WRITTEN_BY_A_MODEL.test(rel);
   try {
-    contents.files.push({ rel, ...(await runFileInfo(runDir, rel, LIMITS.maxBytes)) });
+    contents.files.push({ rel, ...(await runFileInfo(runDir, rel, masked ? MAX_RUN_FILE_BYTES : LIMITS.maxBytes)) });
   } catch (e) {
-    if (e instanceof RunFileTooLarge) throw new Error(`${rel} alone is larger than a zip here takes (${sizeText(LIMITS.maxBytes)})`);
+    if (e instanceof RunFileTooLarge && !masked) throw new Error(`${rel} alone is larger than a zip here takes (${sizeText(LIMITS.maxBytes)})`);
     contents.leftOut.push(rel);
   }
 }
@@ -141,17 +146,16 @@ async function save(file: string, entries: readonly ZipEntry[], force: boolean):
   }
 }
 
-/** What a model or an agent wrote (draft specs, answer files) is not masked where it is written, so it is masked on the way in. */
-const WRITTEN_BY_A_MODEL = /^(?:drafts|analysis|review)\//;
+const maskedText = (content: Buffer): Buffer => Buffer.from(redactText(content.toString('utf8')));
 
-async function entryOf(runDir: string, folder: string, file: Found): Promise<ZipEntry> {
-  const from = WRITTEN_BY_A_MODEL.test(file.rel) ? { content: Buffer.from(redactText((await readRunBytes(runDir, file.rel)).toString('utf8'))) } : { path: file.path };
+function entryOf(folder: string, file: Found): ZipEntry {
+  const from = { path: file.path, ...(WRITTEN_BY_A_MODEL.test(file.rel) ? { change: maskedText } : {}) };
   return { name: `${folder}/${file.rel}`, mtime: file.mtime, from };
 }
 
 async function entriesOf(runDir: string, name: string, contents: Contents, withTraces: boolean): Promise<ZipEntry[]> {
   const [copy] = await shareCopies(runDir, name);
-  const files = await Promise.all(contents.files.map((file) => entryOf(runDir, `smokejumper-${name}`, file)));
+  const files = contents.files.map((file) => entryOf(`smokejumper-${name}`, file));
   const note: ZipEntry = { name: `smokejumper-${name}/README.txt`, mtime: new Date(), from: { content: readme(contents, copy, withTraces) } };
   return [...files, note].sort((a, b) => (a.name < b.name ? -1 : 1));
 }

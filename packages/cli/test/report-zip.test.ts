@@ -150,6 +150,16 @@ describe('report --zip', () => {
     expect(readZip(await readFile(zip)).find((f) => f.name === inRun('requests/big.json'))?.data.length).toBe(big.length);
   });
 
+  it('leaves out, by name, a file it has to mask that is over the limit of a file that is read whole', async () => {
+    const { cwd, zip } = await project({ 'report.html': 'page', 'review/answer.json': Buffer.alloc(21 * 1024 * 1024, 'a') });
+
+    const result = await cli(cwd, ['--zip']);
+
+    expect(result.code).toBe(0);
+    expect(await namesIn(zip)).toEqual([inRun('README.txt'), inRun('report.html')]);
+    expect(result.stdout).toContain('not in it: review/answer.json\n');
+  });
+
   it('adds the traces with --with-traces, and warns what they hold before it writes', async () => {
     const { cwd, zip } = await project();
 

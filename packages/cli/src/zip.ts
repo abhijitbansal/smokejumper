@@ -3,7 +3,7 @@
  * The sizes and the CRC of a file are written into its local header after its content, so no data descriptor is needed.
  */
 import { createReadStream } from 'node:fs';
-import type { FileHandle } from 'node:fs/promises';
+import { type FileHandle, readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { crc32, createDeflateRaw } from 'node:zlib';
@@ -12,8 +12,8 @@ export interface ZipEntry {
   /** with `/` between folders, relative, no `..` */
   name: string;
   mtime: Date;
-  /** a file to read, or the content itself */
-  from: { path: string } | { content: Buffer };
+  /** a file to read, with `change` to read it whole and rewrite it when its turn comes, or the content itself */
+  from: { path: string; change?: (content: Buffer) => Buffer } | { content: Buffer };
 }
 
 /** Compressed already: stored as they are. */
@@ -88,9 +88,15 @@ async function writeAt(handle: FileHandle, bytes: Buffer, position: number): Pro
   while (done < bytes.length) done += (await handle.write(bytes, done, bytes.length - done, position + done)).bytesWritten;
 }
 
+/** A file as it is on disk is streamed; one that is changed is read here, so only one of them is in memory at a time. */
+async function sourceOf(from: ZipEntry['from']): Promise<Readable> {
+  if ('content' in from) return Readable.from([from.content]);
+  return from.change === undefined ? createReadStream(from.path) : Readable.from([from.change(await readFile(from.path))]);
+}
+
 /** Writes the content of `entry` at `start` and fills in its CRC and sizes. */
 async function writeContent(handle: FileHandle, entry: ZipEntry, written: Written, start: number): Promise<void> {
-  const source = 'path' in entry.from ? createReadStream(entry.from.path) : Readable.from([entry.from.content]);
+  const source = await sourceOf(entry.from);
   const counted = async function* (chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
     for await (const chunk of chunks) {
       written.crc = crc32(chunk, written.crc);
