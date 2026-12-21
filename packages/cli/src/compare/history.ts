@@ -20,12 +20,13 @@ const lcpOfRun = (rec: RunRec): number[] => rec.pages.filter((p) => p.kind === '
 
 /** What a run was asked to check (D419): the routes it loaded, and the flows and steps of the specs it ran where the run recorded them all. */
 function checkedOf(rec: RunRec): CheckedCounts {
-  const routes = routesOf(rec).size;
+  const loaded = routesOf(rec);
+  const size = { routes: loaded.size, sizes: new Set([...loaded.values()].flat().map((pass) => pass.viewport)).size };
   const asked = rec.asked;
   const ran = asked?.specs.filter((s) => s.run === 'yes') ?? [];
-  if (asked === null || asked.more > 0 || ran.some((s) => s.cut === true)) return { routes, flows: null, steps: null };
+  if (asked === null || asked.more > 0 || ran.some((s) => s.cut === true)) return { ...size, flows: null, steps: null };
   const flows = rec.crawl ? [] : ran.flatMap((s) => s.flows);
-  return { routes, flows: flows.length, steps: flows.reduce((sum, flow) => sum + flow.steps.length, 0) };
+  return { ...size, flows: flows.length, steps: flows.reduce((sum, flow) => sum + flow.steps.length, 0) };
 }
 
 /**

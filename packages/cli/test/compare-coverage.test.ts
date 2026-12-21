@@ -118,15 +118,21 @@ describe('the history', () => {
     const asked = [home({ flows: [{ id: 'f', steps: ['1', '2'] }] }), spec('other', '/b', { run: 'not-chosen', flows: [{ id: 'g', steps: ['1'] }] })];
     const now = recordOf(reportOf(NOW, at('/a', '/b'), { asked }));
     const earlier = recordOf(reportOf(THEN, at('/a')));
-    expect(historyOf(now, [earlier]).points.map((p) => p.checked)).toEqual([{ routes: 1, flows: null, steps: null }, { routes: 2, flows: 1, steps: 2 }]);
+    expect(historyOf(now, [earlier]).points.map((p) => p.checked)).toEqual([{ routes: 1, sizes: 1, flows: null, steps: null }, { routes: 2, sizes: 1, flows: 1, steps: 2 }]);
+  });
+
+  it('counts the screen sizes a run loaded its pages at, not those it skipped', () => {
+    const pages: BuiltPage[] = [{ route: '/a', w: 375 }, { route: '/a', w: 1440 }, { route: '/b', w: 375 }, { route: '/b', w: 768, skipped: true }];
+
+    expect(historyOf(recordOf(reportOf(NOW, pages)), []).points[0]?.checked).toMatchObject({ routes: 2, sizes: 2 });
   });
 
   it('counts no flows of a crawl, and none of a list that is not whole', () => {
     const asked = [home({ flows: [{ id: 'f', steps: ['1'] }] })];
     const checked = (told: Told) => historyOf(recordOf(reportOf(NOW, at('/a'), told)), []).points[0]?.checked;
-    expect(checked({ asked, run: { mode: 'crawl' } })).toEqual({ routes: 1, flows: 0, steps: 0 });
-    expect(checked({ asked, moreSpecs: 1 })).toEqual({ routes: 1, flows: null, steps: null });
-    expect(checked({ asked: [home({ cut: true })] })).toEqual({ routes: 1, flows: null, steps: null });
+    expect(checked({ asked, run: { mode: 'crawl' } })).toEqual({ routes: 1, sizes: 1, flows: 0, steps: 0 });
+    expect(checked({ asked, moreSpecs: 1 })).toEqual({ routes: 1, sizes: 1, flows: null, steps: null });
+    expect(checked({ asked: [home({ cut: true })] })).toEqual({ routes: 1, sizes: 1, flows: null, steps: null });
   });
 });
 
@@ -136,7 +142,7 @@ describe('the comparison the page is drawn from', () => {
     const scan = { runs: [{ rec: then, dir: '/nowhere' }], how: 'group' as const, warnings: [], cut: false };
     const got = await buildCompareExtras({ report: reportOf(NOW, at('/a')), place: { runsDir: '/nowhere', id: NOW, name: null }, stats: null, scan, chosen: null });
     expect(got.runs[0]?.coverage?.totals.less).toBe(1);
-    expect(got.history.at(-1)?.checked).toEqual({ routes: 1, flows: null, steps: null });
+    expect(got.history.at(-1)?.checked).toEqual({ routes: 1, sizes: 1, flows: null, steps: null });
   });
 });
 

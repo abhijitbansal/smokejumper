@@ -371,7 +371,9 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
 
 export const softenedWords = (because: SoftenedProblem['because']): string => BECAUSE[because];
 
-/** `12 routes, 3 flows, 27 steps`; a count that the run did not record is left out, never 0. */
-export function checkedWords({ routes, flows, steps }: CheckedCounts): string {
-  return [plural(routes, 'route'), flows === null ? '' : plural(flows, 'flow'), steps === null ? '' : plural(steps, 'step')].filter((part) => part !== '').join(', ');
+/** `12 routes at 3 sizes, 3 flows, 27 steps`; a count of nothing, or one the run did not record, is left out, but never the routes. */
+export function checkedWords({ routes, sizes, flows, steps }: CheckedCounts): string {
+  const at = sizes === undefined || sizes === 0 ? '' : ` at ${plural(sizes, 'size')}`;
+  const some = (n: number | null, noun: string): string => (n === null || n === 0 ? '' : plural(n, noun));
+  return [`${plural(routes, 'route')}${at}`, some(flows, 'flow'), some(steps, 'step')].filter((part) => part !== '').join(', ');
 }

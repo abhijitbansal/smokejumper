@@ -278,8 +278,11 @@ describe('the lines of a spec, and the sentences beside them', () => {
   it.each<[Parameters<typeof checkedWords>[0], string]>([
     [{ routes: 12, flows: 3, steps: 27 }, '12 routes, 3 flows, 27 steps'],
     [{ routes: 1, flows: 1, steps: 1 }, '1 route, 1 flow, 1 step'],
-    [{ routes: 0, flows: 0, steps: 0 }, '0 routes, 0 flows, 0 steps'],
+    [{ routes: 0, flows: 0, steps: 0 }, '0 routes'],
     [{ routes: 4, flows: null, steps: null }, '4 routes'],
+    [{ routes: 2, sizes: 3, flows: 0, steps: 0 }, '2 routes at 3 sizes'],
+    [{ routes: 1, sizes: 1, flows: 2, steps: 9 }, '1 route at 1 size, 2 flows, 9 steps'],
+    [{ routes: 0, sizes: 0, flows: null, steps: null }, '0 routes'],
   ])('writes what a run was asked to check: %o', (counts, words) => {
     expect(checkedWords(counts)).toBe(words);
   });

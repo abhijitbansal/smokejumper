@@ -295,6 +295,8 @@ export interface CoverageDiff {
 /** What a run was asked to check, for the history: null where the run did not record its specs. */
 export interface CheckedCounts {
   routes: number;
+  /** the screen widths the run loaded a page at (D423) */
+  sizes?: number;
   flows: number | null;
   steps: number | null;
 }
