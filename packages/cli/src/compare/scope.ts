@@ -44,7 +44,28 @@ const SECURITY: Readonly<Record<SecurityRuleId, boolean>> = {
 
 const NAMES_A_THING = (): boolean => false;
 
-/** By source: perf and security say it by rule; every other check names a thing in its target, and `flow` and `page` have the route in their group key. */
+/**
+ * The axe rules that the a11y check runs and whose selector matches one element that a document has once: the document element, the
+ * body or a meta tag of its head. Its target is `<rule> <selector>`, the same on every page, so the page as a whole is the thing. Every
+ * other rule of axe has a selector of many elements, and its target names the element. A test holds this set to the rules of axe.
+ * `frame-focusable-content` is not here: its selector is `html`, but axe matches it only in a child frame, where the target names the frame.
+ */
+const DOCUMENT_RULES: ReadonlySet<string> = new Set([
+  'aria-hidden-body',
+  'bypass',
+  'css-orientation-lock',
+  'document-title',
+  'html-has-lang',
+  'html-lang-valid',
+  'html-xml-lang-mismatch',
+  'landmark-one-main',
+  'meta-refresh',
+  'meta-viewport',
+  'meta-viewport-large',
+  'page-has-heading-one',
+]);
+
+/** By source: perf, security and a11y say it by rule; every other check names a thing in its target, and `flow` and `page` have the route in their group key. */
 const BY_SOURCE: Readonly<Record<FindingSource, (rule: string | null) => boolean>> = {
   perf: (rule) => rule !== null && PERF[rule as PerfRuleId] === true,
   security: (rule) => rule !== null && SECURITY[rule as SecurityRuleId] === true,
@@ -52,7 +73,7 @@ const BY_SOURCE: Readonly<Record<FindingSource, (rule: string | null) => boolean
   'duplicate-requests': NAMES_A_THING,
   console: NAMES_A_THING,
   'failed-requests': NAMES_A_THING,
-  a11y: NAMES_A_THING,
+  a11y: (rule) => rule !== null && DOCUMENT_RULES.has(rule),
   'broken-links': NAMES_A_THING,
   vitals: NAMES_A_THING,
   flow: NAMES_A_THING,
@@ -66,4 +87,4 @@ export function isAboutPageAsWhole(f: Pick<FindingRec, 'source' | 'rule'>): bool
 }
 
 /** The ids the tables classify, for a test to hold them to the ids of the audits. */
-export const CLASSIFIED = { perf: Object.keys(PERF), security: Object.keys(SECURITY), sources: Object.keys(BY_SOURCE) } as const;
+export const CLASSIFIED = { perf: Object.keys(PERF), security: Object.keys(SECURITY), a11y: [...DOCUMENT_RULES], sources: Object.keys(BY_SOURCE) } as const;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
+import { SAME_ORIGIN } from '../../checks/src/security-audits';
 import { recordOf } from '../src/compare/record';
 import { pageOf } from './analyze-fixture';
 import { overflow, reportOn } from './compare-world';
@@ -38,6 +39,34 @@ describe('what a perf finding measured: the method, the host (relative to the ru
     const preview = reportOn({ day: 2, findings: [perfFinding('GET /api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'https://preview.example.com/api/a' })] });
     preview.run = { ...preview.run, baseURL: 'https://preview.example.com' };
     expect([measuredOf(local), measuredOf(preview)]).toEqual([['GET /api/a'], ['GET /api/a']]);
+  });
+});
+
+describe('R2: whether a finding is about another origin than the run, which is where apiOrigins counts', () => {
+  const otherOriginOf = (f: ReturnType<typeof overflow>): boolean[] => recordOf(reportOn({ day: 1, findings: [f] })).findings.map((r) => r.otherOrigin);
+  const request = (url: string) => ({ method: 'GET', url, status: 500 });
+
+  it.each([
+    ['a failed request to the own origin (request.url)', overflow(1, { source: 'failed-requests', request: request('http://localhost:3000/api/me') }), false],
+    ['a failed request to another origin (request.url)', overflow(1, { source: 'failed-requests', request: request('https://api.other.test/me') }), true],
+    ['a failed request to the same host on another port is another origin', overflow(1, { source: 'failed-requests', request: request('http://localhost:4000/me') }), true],
+    ['a slow request of the own origin (details.url)', overflow(1, { source: 'perf', details: { ruleId: 'slow-request', url: 'http://localhost:3000/api/a' } }), false],
+    ['a slow request of another origin (details.url)', overflow(1, { source: 'perf', details: { ruleId: 'slow-request', url: 'https://api.other.test/a' } }), true],
+    ['a finding whose address does not parse: the origin is not known', overflow(1, { source: 'failed-requests', request: request('not a url') }), true],
+    ['a finding with no address: the origin is not known', overflow(1, { source: 'perf', details: { ruleId: 'uncompressed-text' } }), true],
+    // the list changes only whether an exception gates, never whether it is reported, so an exception that names no foreign script is the app's own
+    ['an exception of the app: no script of another origin is named, so it is the own origin', overflow(1, { source: 'console', details: { count: 1, phase: 'load' } }), false],
+    ['a console error with the address of its own script', overflow(1, { source: 'console', details: { count: 1, phase: 'load', location: 'http://localhost:3000/app.js' } }), false],
+    ['an exception from the script of another origin (details.scriptOrigin)', overflow(1, { source: 'console', details: { count: 1, phase: 'load', scriptOrigin: 'https://cdn.test' } }), true],
+    // security findings carry no address: the host of a secret in a URL and of an open CORS header is `details.subject`, the page's own origin is `same-origin` there
+    ['a secret in the address of a request to the own host (details.subject)', overflow(1, { source: 'security', details: { ruleId: 'secret-in-url', subject: 'localhost:3000' } }), false],
+    ['a secret in the address of a request to another host', overflow(1, { source: 'security', details: { ruleId: 'secret-in-url', subject: 'api.other.test' } }), true],
+    ['an open CORS header of the page itself', overflow(1, { source: 'security', details: { ruleId: 'open-cors', subject: SAME_ORIGIN } }), false],
+    ['an open CORS header of another host', overflow(1, { source: 'security', details: { ruleId: 'open-cors', subject: 'api.other.test' } }), true],
+    ['a cookie names no origin: not known', overflow(1, { source: 'security', details: { ruleId: 'cookie-flags', subject: 'session' } }), true],
+    ['a server header names no origin: not known', overflow(1, { source: 'security', details: { ruleId: 'server-disclosure', subject: 'x-powered-by' } }), true],
+  ])('%s', (_name, f, expected) => {
+    expect(otherOriginOf(f)).toEqual([expected]);
   });
 });
 

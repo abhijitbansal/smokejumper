@@ -52,6 +52,12 @@ export interface FindingRec {
   message: string;
   /** a11y findings of the rule past the cap were dropped (`details.omittedNodes`) */
   omitted: boolean;
+  /**
+   * The finding is about another origin than the run's own, or its origin is not known (a finding with no address, one that does not
+   * parse; a cookie or a server header of a security finding, which names no host). The setting `apiOrigins` decides only such a
+   * finding; a request to the page's own origin is judged the same whatever the list holds. See `isOtherOrigin` for what it reads.
+   */
+  otherOrigin: boolean;
 }
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
@@ -167,6 +173,30 @@ const originOf = (url: string): string | null => {
   }
 };
 
+/** What `details.subject` of an `open-cors` finding says for the page's own origin (`SAME_ORIGIN` of the security audits; a test holds it to that). */
+const SAME_ORIGIN_SUBJECT = 'same-origin';
+
+/** The security rules that name a host in `details.subject`: a secret in a URL sent to it, and its open CORS header (`SAME_ORIGIN_SUBJECT` for the page itself). */
+function securityOtherOrigin(rule: string | null, subject: string | null, runOrigin: string): boolean {
+  if (rule === 'open-cors') return subject !== SAME_ORIGIN_SUBJECT;
+  if (rule === 'secret-in-url') return subject === null || subject !== new URL(runOrigin).host;
+  return true;
+}
+
+/**
+ * Whether a finding is about another origin than the run's own. A finding that does not tell is taken to be about another one, so
+ * that a change of `apiOrigins` never makes it look fixed. A request says so by `details.url` or `request.url`; a security finding
+ * by `details.subject` where it names a host (a cookie or a server header names none). A console finding: the list changes only
+ * whether an exception gates, never whether it is reported, so only one that names a script of another origin (`scriptOrigin`) is.
+ */
+function isOtherOrigin(f: Finding, runOrigin: string | null): boolean {
+  if (runOrigin === null) return true;
+  if (f.source === 'console') return text(f.details?.scriptOrigin) !== null;
+  if (f.source === 'security') return securityOtherOrigin(text(f.details?.ruleId), text(f.details?.subject), runOrigin);
+  const address = text(f.details?.url) ?? f.request?.url;
+  return address === undefined || originOf(address) !== runOrigin;
+}
+
 /**
  * The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands
  * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request. The text
@@ -209,6 +239,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     suppressed: f.status === 'suppressed',
     message: safe(f.message, DIGEST_MESSAGE_MAX),
     omitted: typeof omitted === 'number' && omitted > 0,
+    otherOrigin: isOtherOrigin(f, runOrigin),
   };
 }
 
