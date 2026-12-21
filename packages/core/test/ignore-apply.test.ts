@@ -1,4 +1,4 @@
-import type { IgnoreRule } from '@smokejumper/spec';
+import { matchTexts, REGEX_BUDGET_MS, type IgnoreRule } from '@smokejumper/spec';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildReport, entryText, type IgnoreEntry, type Report, type RunOutcome } from '../src/index';
@@ -273,6 +273,14 @@ describe('a rule of the config with a regular expression that runs over the time
   // a pattern of its own, since a pattern that runs over the limit is switched off for the rest of the process
   const slow = '/(q|q)+r$/';
   const rule = (over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
+
+  it('says that the time over all texts was spent when that, and not one text, switched the rule off', () => {
+    let at = 0;
+    matchTexts('/boom( at)?/', ['warm'], () => (at += REGEX_BUDGET_MS)); // the pattern's whole time, by a clock of the test
+    const { report } = reportOf([console_()], { rules: [rule({ match: '/boom( at)?/' })] });
+    expect([report.findings[0]?.status, report.findings[0]?.gating]).toEqual(['new', true]);
+    expect(report.warnings).toEqual(['ignore: config ignore[0] (check=console match=/boom( at)?/) took more than 2000 ms on all its texts together, so it is switched off']);
+  });
 
   it('does not hang: that text counts as not matched, one warning names the rule, and the other rules still apply', () => {
     const findings = [console_({ message: `${'q'.repeat(45)}!`, target: 'console:a' }), console_({ message: 'TypeError: boom at x', target: 'console:b' })];

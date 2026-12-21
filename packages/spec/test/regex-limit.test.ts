@@ -33,6 +33,32 @@ describe('matchTexts', () => {
     expect(again).toEqual({ hits: [false], timedOut: true });
   });
 
+  // a clock of the test's own, which moves `step` milliseconds every time it is read: each call of the expression takes one step
+  const clock = (step: number) => {
+    let at = 0;
+    return () => (at += step);
+  };
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `text ${i} w`);
+
+  it('switches a pattern off when its time over all texts is spent, and leaves the rest unmatched', () => {
+    // three calls of 750 ms are over the budget, so the fourth is not made
+    const result = matchTexts('/w$/', many(1600), clock(750));
+    expect([result.timedOut, result.spent]).toEqual([true, true]);
+    expect([result.hits.length, result.hits.filter(Boolean).length, result.hits.lastIndexOf(true)]).toEqual([1600, 1500, 1499]);
+    expect(matchTexts('/w$/', ['a w'])).toEqual({ hits: [false], timedOut: true, spent: true });
+  });
+
+  it('adds up the time of a pattern from one call to the next', () => {
+    expect(matchTexts('/w$|a/', ['a w'], clock(1500))).toEqual({ hits: [true], timedOut: false });
+    expect(matchTexts('/w$|a/', ['a w'], clock(1500))).toEqual({ hits: [true], timedOut: false });
+    expect(matchTexts('/w$|a/', ['a w'], clock(1500))).toEqual({ hits: [false], timedOut: true, spent: true });
+  });
+
+  it('keeps a pattern on while its time is under the budget, and says nothing when the last text is answered (controls)', () => {
+    expect(matchTexts('/w$|b/', many(1000), clock(750)).timedOut).toBe(false);
+    expect(matchTexts('/w$|c/', many(1500), clock(750)).timedOut).toBe(false);
+  });
+
   it('keeps the matches of a long list when only one text is slow', () => {
     const texts = Array.from({ length: 300 }, (_, i) => `item ${i} z`);
     const result = matchTexts('/z$/', texts);

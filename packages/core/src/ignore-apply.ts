@@ -1,5 +1,5 @@
 // Which findings the ignore file and the config's `ignore` suppress (D413). It runs in the report builder, once fingerprints and group keys exist.
-import { matchesRouteGlobs, matchTexts, REGEX_LIMIT_MS, type IgnoreRule } from '@smokejumper/spec';
+import { matchesRouteGlobs, matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS, type IgnoreRule } from '@smokejumper/spec';
 import { entryRuleText, entryText, IGNORE_FILE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, type IgnoreEntry } from './ignore-file';
 import { capText, MAX_REPORT_STRING_CHARS, redactText } from './redact';
 import type { Finding, FindingSuppression } from './types';
@@ -22,8 +22,8 @@ interface Candidate {
   refusal: (finding: Finding) => string | null;
   /** of a rule: whether it covers one of the raw findings folded into a finding */
   covers?: (part: Finding) => boolean;
-  /** set when the rule's regular expression ran over the time limit */
-  timedOut?: boolean;
+  /** set when the rule's regular expression ran over a time limit: what it took too long on */
+  slow?: string;
 }
 
 const SECRET_RULES: ReadonlySet<string> = new Set(['secret-in-url', 'secret-in-page']);
@@ -93,11 +93,12 @@ function ruleAppliesTo(rule: IgnoreRule, f: Finding): boolean {
   return rule.route === undefined || matchesRouteGlobs([rule.route], f.route, pathnameOf(f.url));
 }
 
-/** The findings of `pool` that a text of the pattern matches, and whether the expression ran over the time limit. */
-function findingsWithText(match: string, pool: readonly Finding[], texts: Map<Finding, string[]>): { hit: Set<Finding>; timedOut: boolean } {
+/** The findings of `pool` that a text of the pattern matches, and what the expression took too long on, if it did. */
+function findingsWithText(match: string, pool: readonly Finding[], texts: Map<Finding, string[]>): { hit: Set<Finding>; slow?: string } {
   const flat = pool.flatMap((f) => (texts.get(f) ?? texts.set(f, textsOf(f)).get(f) ?? []).map((text) => ({ f, text })));
-  const { hits, timedOut } = matchTexts(match, flat.map((item) => item.text));
-  return { hit: new Set(flat.filter((_, i) => hits[i]).map((item) => item.f)), timedOut };
+  const { hits, timedOut, spent } = matchTexts(match, flat.map((item) => item.text));
+  const slow = spent ? `${REGEX_BUDGET_MS} ms on all its texts together` : `${REGEX_LIMIT_MS} ms on a text`;
+  return { hit: new Set(flat.filter((_, i) => hits[i]).map((item) => item.f)), ...(timedOut ? { slow } : {}) };
 }
 
 /**
@@ -132,7 +133,7 @@ function ruleCandidate(rule: IgnoreRule, index: number, findings: readonly Findi
       const refused = neverIgnored(f, everywhere);
       return refused === null || !everywhere ? refused : `${refused}: name the page with route`;
     },
-    ...(text?.timedOut ? { timedOut: true } : {}),
+    ...(text?.slow !== undefined ? { slow: text.slow } : {}),
   };
 }
 
@@ -175,7 +176,7 @@ export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | 
   const { scrub } = ignoring;
   const candidates = scrub ? found.map((c) => scrubbed(c, scrub)) : found;
   const used = new Set<Candidate>();
-  const warnings = new Set<string>(candidates.filter((c) => c.timedOut).map((c) => `ignore: ${c.name} took more than ${REGEX_LIMIT_MS} ms on a text, so it is switched off`));
+  const warnings = new Set<string>(candidates.filter((c) => c.slow !== undefined).map((c) => `ignore: ${c.name} took more than ${c.slow}, so it is switched off`));
   const applied = findings.map((finding) => {
     let suppression: FindingSuppression | undefined;
     for (const candidate of candidates) {
