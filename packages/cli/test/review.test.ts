@@ -1724,6 +1724,32 @@ describe('review writes its run log (D344)', () => {
     });
   });
 
+  // N4 of the second security re-review: a typed directory used to swallow the ConfigError of a bad SMOKEJUMPER_RUN_ID_HOST (D374 (3))
+  describe('a bad SMOKEJUMPER_RUN_ID_HOST (D374)', () => {
+    const MESSAGE = 'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config\'s runIdHost decides, default on)\n';
+    const withEnv = async (args: (dir: string) => string[], env: Record<string, string>) => {
+      const { cwd, dir } = await project();
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+      const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir(), ...env });
+      return { code: await runCli(args(dir), f.io), stderr: f.stderr() };
+    };
+
+    it.each([
+      ['review of a typed run directory', (dir: string) => ['review', dir]],
+      ['review of the latest run', () => ['review']],
+      ['analyze of a typed run directory', (dir: string) => ['analyze', dir]],
+    ])('%s exits 2 with the accepted values and does not go on', async (_name, args) => {
+      const r = await withEnv(args, { SMOKEJUMPER_RUN_ID_HOST: '1' });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toBe(MESSAGE);
+    });
+
+    it('the same review of a typed run directory runs with the variable unset or 0 (control)', async () => {
+      expect((await withEnv((dir) => ['review', dir], {})).code).toBe(0);
+      expect((await withEnv((dir) => ['review', dir], { SMOKEJUMPER_RUN_ID_HOST: '0' })).code).toBe(0);
+    });
+  });
+
   it('exits with the code it has without a malformed SMOKEJUMPER_HEADERS, and prints no error line', async () => {
     const { cwd } = await project();
     await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);

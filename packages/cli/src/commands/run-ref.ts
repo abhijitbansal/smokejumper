@@ -5,6 +5,7 @@ import { loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { useConfig, type Session } from '../session';
 import { plainLine } from '../text';
+import { runIdHostEnv } from './run-name';
 import type { GlobalOptions } from './shared';
 
 export type RunRef =
@@ -271,7 +272,8 @@ export async function resolveRunArg(io: Io, options: GlobalOptions, ref: string 
   try {
     runsDir = await runsDirOf(io, options, session);
   } catch (e) {
-    if (parseRunRef(ref).kind !== 'dir') throw e;
+    // a bad SMOKEJUMPER_RUN_ID_HOST is the user's mistake in the environment, not a config that cannot be loaded: it is refused for a typed directory too (D374 (3))
+    if (parseRunRef(ref).kind !== 'dir' || 'error' in runIdHostEnv(io.env)) throw e;
     runsDir = resolve(cwd, '.smokejumper/runs');
   }
   return resolveRunRef({ runsDir, cwd, ref, file });
