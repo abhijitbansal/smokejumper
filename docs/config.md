@@ -181,7 +181,7 @@ These are the sizes of the whole screen, not of a browser window with its toolba
 - A screen narrower than 768 px is emulated as a phone (mobile viewport, touch); from 768 up it is a desktop window.
 - Your own screen has a `name` (1 to 32 lower-case letters, digits or hyphens, not a built-in name) and a `width`, and a `height` or a `ratio` or neither. The report shows the name as you wrote it.
 - **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two entries of one width are refused. A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
-- Every page is loaded and checked once at each size, so more sizes make a run longer, roughly in proportion to their number. List fewer for a quicker run.
+- Every page is loaded and checked once at each size, so each size adds one page pass for every page and makes the run longer; by how much depends on the app. List fewer for a quicker run.
 
 ### `auth`: sign-in states
 
