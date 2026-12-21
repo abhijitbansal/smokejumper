@@ -183,7 +183,7 @@ export const command = {
       { from: 'browser', to: 'app', text: 'loads the pages, several at a time, and runs the checks on each' },
       { from: 'browser', to: 'cli', text: 'hands back findings, screenshots and request logs' },
       { from: 'cli', to: 'cli', text: 'merges the findings, applies suppressions and the baseline, and decides which fail the run' },
-      { from: 'cli', to: 'disk', text: 'writes report.json, report.html, junit.xml, summary.md and the run log' },
+      { from: 'cli', to: 'disk', text: 'writes report.json, report.html, junit.xml and summary.md. The run log has had a line written at each stage' },
       { from: 'cli', to: 'you', text: 'prints the verdict, a compare: line when there is an earlier run, next: steps and last the report: path' },
       { from: 'cli', to: 'you', text: 'exits with 0, 1, 2 or 3' },
     ],
