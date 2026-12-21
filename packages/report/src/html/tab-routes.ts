@@ -15,6 +15,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { criticalityChip, fmtMs, isRunPath, panel, scrollTable } from './parts';
 import { routeFacts, type Mark, type RouteFacts, type SpecView } from './routes-facts';
+import { isLoadTime } from './speed-facts';
 import { urlList } from './tab-findings';
 
 /** A summary is shown up to this many characters, then cut (a spec's summary may be 1,000). */
@@ -67,7 +68,7 @@ function aiMarks(route: string, ai: AiCoverage | undefined): string {
 
 /** The largest finite value of a metric over the page passes at one width (the passes of several URLs), or null. */
 function worstAt(passes: readonly PageResult[], width: number, metric: 'loadMs' | 'lcpMs'): number | null {
-  const values = passes.filter((p) => p.viewport === width).map((p) => p.metrics[metric]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const values = passes.filter((p) => p.viewport === width).map((p) => p.metrics[metric]).filter(metric === 'loadMs' ? isLoadTime : (v): v is number => typeof v === 'number' && Number.isFinite(v));
   return values.length === 0 ? null : Math.max(...values);
 }
 
