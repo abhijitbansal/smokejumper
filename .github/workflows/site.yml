@@ -38,3 +38,6 @@ jobs:
       - name: Check the commands the site shows
         working-directory: site
         run: pnpm run check:commands
+      - name: Check the built pages and the Try it link
+        working-directory: site
+        run: pnpm run check:build
