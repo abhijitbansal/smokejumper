@@ -137,22 +137,9 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
 
   const unknown = (reason: GitReason): GitRead => ({ git: { commit, branch, dirty: null, changedFiles: null }, reason });
 
-  // exit 1 is "no key matches": no filter
-  let names: string[] = [];
-  if (filters.kind === 'timeout') return unknown('timeout');
-  if (filters.kind === 'ok') {
-    names = filterNamesOf(filters.stdout);
-  } else if (filters.kind !== 'failed' || filters.code !== 1) {
-    return unknown('error');
-  }
-  const off = filterOffFlags(names);
-  if (off === null) return unknown('error');
-  if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return unknown(reasonOfSilence(topCall, 'error') ?? 'error');
-  const top = topCall.stdout.replace(/\n$/, '');
-  // exit 1 is "not set": not a sparse checkout
-  if (sparseCall.kind === 'timeout') return unknown('timeout');
-  if (sparseCall.kind !== 'ok' && !(sparseCall.kind === 'failed' && sparseCall.code === 1)) return unknown('error');
-  const sparse = sparseCall.kind === 'ok' && sparseCall.stdout.trim() === 'true';
+  const facts = repoFacts(filters, topCall, sparseCall);
+  if (typeof facts === 'string') return unknown(facts);
+  const { off, top, sparse } = facts;
 
   const ignored = (await Promise.all((opts.ignore ?? []).map((entry) => insidePath(cwd, entry)))).filter((p): p is string => p !== null);
   const counted = await countUncommitted(
@@ -169,6 +156,39 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
     ignored,
   );
   if (typeof counted === 'string') return unknown(counted);
+  return readOfCount(commit, branch, counted);
+}
+
+/** What the work tree is, as far as the first calls answered: the filters turned off, the top folder and whether it is sparse. */
+interface RepoFacts {
+  off: NonNullable<ReturnType<typeof filterOffFlags>>;
+  top: string;
+  sparse: boolean;
+}
+
+/** The facts of the work tree from the answers of its calls, or the reason that one of them did not give. */
+function repoFacts(filters: Call, topCall: Call, sparseCall: Call): RepoFacts | GitReason {
+  // exit 1 is "no key matches": no filter
+  let names: string[] = [];
+  if (filters.kind === 'timeout') return 'timeout';
+  if (filters.kind === 'ok') {
+    names = filterNamesOf(filters.stdout);
+  } else if (filters.kind !== 'failed' || filters.code !== 1) {
+    return 'error';
+  }
+  const off = filterOffFlags(names);
+  if (off === null) return 'error';
+  if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return reasonOfSilence(topCall, 'error') ?? 'error';
+  const top = topCall.stdout.replace(/\n$/, '');
+  // exit 1 is "not set": not a sparse checkout
+  if (sparseCall.kind === 'timeout') return 'timeout';
+  if (sparseCall.kind !== 'ok' && !(sparseCall.kind === 'failed' && sparseCall.code === 1)) return 'error';
+  const sparse = sparseCall.kind === 'ok' && sparseCall.stdout.trim() === 'true';
+  return { off, top, sparse };
+}
+
+/** The read of a count of uncommitted files: the commit and the branch stand whatever the count is. */
+function readOfCount(commit: string, branch: string | null, counted: Exclude<Awaited<ReturnType<typeof countUncommitted>>, string>): GitRead {
   const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
   // every file that reads modified is a git-lfs file: whether the tree is dirty is not known
   if (counted.changed === 0 && counted.notCompared > 0) return { git: { commit, branch, dirty: null, changedFiles: null, ...notCompared }, reason: 'filters' };
@@ -180,6 +200,26 @@ type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-
 /** The tag `ls-files -v` gives an entry that is skip-worktree (`S`), or assume-unchanged (the tag in lower case: `h`, `s`, `m`, ...). */
 const SKIP_WORKTREE_TAG = 0x53;
 const isFlaggedTag = (tag: number | undefined): boolean => tag === SKIP_WORKTREE_TAG || (tag !== undefined && tag >= 0x61 && tag <= 0x7a);
+
+/**
+ * `<tag> <path>`: whether the entry hides something from `status`. A lower-case tag (assume-unchanged) does, whether its file is
+ * there or not: git never removes such a file, and does not report a deletion of it. An `S` entry does when its file is there (any
+ * kind of file: a link is a file that is there), and when its file is gone unless this is a sparse checkout, where git removes the
+ * files outside the cone. Only ENOENT and ENOTDIR mean gone: a file that cannot be looked at is not taken for gone.
+ * `prefix` is the top of the work tree and a `/`: the path of an entry is relative to it.
+ */
+function hidesFromStatus(record: Buffer, prefix: Buffer, sparse: boolean): boolean {
+  const tag = record[0];
+  if (!isFlaggedTag(tag) || record[1] !== 0x20) return false;
+  if (tag !== SKIP_WORKTREE_TAG) return true;
+  try {
+    lstatSync(Buffer.concat([prefix, record.subarray(2)]));
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return !(sparse && (code === 'ENOENT' || code === 'ENOTDIR'));
+  }
+}
 
 /**
  * Whether the index has an entry marked assume-unchanged or skip-worktree that hides an edit or a deletion: `status` does not look at
@@ -205,30 +245,12 @@ function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string
       child.kill('SIGKILL');
       settle({ kind: 'timeout' });
     }, timeoutMs);
-    /**
-     * `<tag> <path>`: whether the entry hides something from `status`. A lower-case tag (assume-unchanged) does, whether its file is
-     * there or not: git never removes such a file, and does not report a deletion of it. An `S` entry does when its file is there (any
-     * kind of file: a link is a file that is there), and when its file is gone unless this is a sparse checkout, where git removes the
-     * files outside the cone. Only ENOENT and ENOTDIR mean gone: a file that cannot be looked at is not taken for gone.
-     */
-    const hides = (record: Buffer): boolean => {
-      const tag = record[0];
-      if (!isFlaggedTag(tag) || record[1] !== 0x20) return false;
-      if (tag !== SKIP_WORKTREE_TAG) return true;
-      try {
-        lstatSync(Buffer.concat([prefix, record.subarray(2)]));
-        return true;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        return !(sparse && (code === 'ENOENT' || code === 'ENOTDIR'));
-      }
-    };
     child.stdout.on('data', (chunk: Buffer) => {
       if (settled) return;
       const data = rest.length === 0 ? chunk : Buffer.concat([rest, chunk]);
       let start = 0;
       for (let end = data.indexOf(0, start); end !== -1; end = data.indexOf(0, start)) {
-        if (hides(data.subarray(start, end))) {
+        if (hidesFromStatus(data.subarray(start, end), prefix, sparse)) {
           child.kill('SIGKILL');
           settle({ kind: 'ok', hidden: true });
           return;
