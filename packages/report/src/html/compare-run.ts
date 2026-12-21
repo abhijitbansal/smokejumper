@@ -29,11 +29,10 @@ export function commandFor(thisRef: string, otherRef: string): string {
 }
 
 /** The sentence of a note: it says what the difference means for the reader. */
-function noteSentence(note: CompareNote, run: ComparedRun, ctx: PageCtx): string {
+function noteSentence(note: Exclude<CompareNote, 'tool-version'>, run: ComparedRun, ctx: PageCtx): string {
   const { run: now } = ctx.report;
   const text = COPY.compare.note[note];
   if (typeof text === 'string') return text;
-  if (note === 'tool-version') return text(run.toolVersion, ctx.report.tool.version);
   if (note === 'base-url') return text(run.baseURL, now.baseURL ?? COPY.shell.scannedNone);
   return text(run.command, now.command ?? now.mode);
 }
@@ -97,7 +96,9 @@ export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: Lis
     slower: Math.max(run.slower.total, run.slower.rows.length),
     faster: Math.max(run.faster.total, run.faster.rows.length),
   });
-  const notes = run.notes.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${run.notes.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
+  // the change of tool is said in the heading of the lists, not here
+  const sentences = run.notes.filter((n): n is Exclude<CompareNote, 'tool-version'> => n !== 'tool-version');
+  const notes = sentences.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${sentences.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
   const command = `<p class="muted" data-part="cmp-command">${e(COPY.compare.repeatRun)} <code>${e(commandFor(runRef(ctx.report), run.ref))}</code></p>`;
   return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
 }

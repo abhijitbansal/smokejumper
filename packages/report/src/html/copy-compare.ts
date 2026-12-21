@@ -7,7 +7,7 @@ import type { PreviousNone } from './extras';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-type Note = 'tool-version' | 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
+type NoteSentence = 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
 
 export const COMPARE_COPY = {
   /** The number in the tab strip, short so that all eight tabs fit at 1280 px: what it counts is new problems, against the run the picker shows. */
@@ -40,10 +40,11 @@ export const COMPARE_COPY = {
     chosen: 'chosen with smokejumper compare',
   },
   commitOn: (short: string, branch: string | undefined) => (branch === undefined ? short : `${short} on ${branch}`),
-  /** Each note says what it means for the reader, before the result. `then` and `now` are the two values that differ. */
+  /**
+   * Each note says what it means for the reader, before the result. `then` and `now` are the two values that differ. A change of tool
+   * version has no note: it is said once, in the heading of the lists (`lists.headingTool`), which is where the reader acts on it.
+   */
   note: {
-    'tool-version': (then: string, now: string) =>
-      `The two runs were made by different versions of smokejumper (then ${then}, now ${now}). A change in how problems are matched can show as fixed and new at once.`,
     'base-url': (then: string, now: string) =>
       `The two runs scanned different addresses (then ${then}, now ${now}). A page that exists on one site only counts as new or as fixed.`,
     command: (then: string, now: string) =>
@@ -55,7 +56,7 @@ export const COMPARE_COPY = {
     viewports: 'The two runs used different screen sizes. Only a problem at a size that both used can be called fixed.',
     'no-record':
       'The earlier run was made before 0.4 and does not record which checks ran, so this comparison is weaker: a problem that is gone may be one that was not looked for.',
-  } satisfies { [K in Note]: string | ((then: string, now: string) => string) },
+  } satisfies { [K in NoteSentence]: string | ((then: string, now: string) => string) },
   /** One sentence with the result; Fixed is a count here, never a verdict on the run. */
   result: (c: { fresh: number; gating: number; fixed: number; slower: number; faster: number }) => {
     const parts: string[] = [];
@@ -68,7 +69,7 @@ export const COMPARE_COPY = {
   },
   lists: {
     heading: 'What changed',
-    headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}), so some of what changed may come from the tool`,
+    headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}): a change in how problems are matched can show as fixed and new at once`,
     gating: (n: number) => `Fail the run now, and did not then (${n})`,
     fresh: (n: number) => `New problems (${n})`,
     fixed: (n: number) => `Fixed problems (${n})`,

@@ -228,7 +228,6 @@ function pageOf(): ComparedRun['slower']['rows'][number] {
 
 describe('the notes of a comparison', () => {
   const notes: Array<[ComparedRun['notes'][number], string]> = [
-    ['tool-version', 'The two runs were made by different versions of smokejumper (then 0.2.0, now 0.0.0).'],
     ['base-url', 'The two runs scanned different addresses (then http://old.test, now http://localhost:3100).'],
     ['command', 'The two runs were made by different commands (then run, now crawl).'],
     ['incomplete', 'At least one of the two runs did not finish.'],
@@ -255,11 +254,20 @@ describe('the notes of a comparison', () => {
 
   it('puts the lists under a heading that says the tool changed when the version differs, and under a plain one when it does not', () => {
     const changed = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
-    expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(changed)![1]!)).toBe('The tool changed between these runs (then 0.2.0, now 0.0.0), so some of what changed may come from the tool');
+    expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(changed)![1]!)).toBe('The tool changed between these runs (then 0.2.0, now 0.0.0): a change in how problems are matched can show as fixed and new at once');
     expect(changed).toContain('data-tool-changed');
     const plain = sectionsOf(compareTab(compareOf([calmRun(2)])))[0]!;
     expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(plain)![1]!)).toBe('What changed');
     expect(plain).not.toContain('data-tool-changed');
+  });
+
+  it('says that the tool changed once, in the heading of the lists, and not again as a note before the result', () => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version', 'auth'], toolVersion: '0.2.0' })])))[0]!;
+    expect(dataValues(html, 'note')).toEqual(['auth']);
+    expect(html).not.toContain('different versions of smokejumper');
+    expect(html.match(/0\.2\.0/g)).toHaveLength(1);
+    const alone = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
+    expect(alone).not.toContain('data-part="cmp-notes"'); // no empty list of notes when this was the only one
   });
 
   it('says once, for the whole tab, that one comparison is one sample and that AI review results are not compared', () => {
