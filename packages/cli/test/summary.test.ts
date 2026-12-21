@@ -41,6 +41,14 @@ describe('summary: the whole text of a run with no git data', () => {
   });
 });
 
+describe('summary: the count of findings', () => {
+  it.each<[number, string]>([[0, '0 findings ('], [1, '; 1 finding ('], [2, '2 findings (']])('says %i in words that fit the number', (findings, words) => {
+    const report = richReport();
+    const [first] = lines(summary({ ...report, summary: { ...report.summary, findings } }, '/r/report.html', {}));
+    expect(first).toContain(words);
+  });
+});
+
 describe('summary: a dirty working tree (D346)', () => {
   const sha = 'a'.repeat(40);
   const withGit = (git: NonNullable<Report['run']['git']>): Report => {

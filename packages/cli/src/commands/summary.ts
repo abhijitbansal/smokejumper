@@ -43,7 +43,7 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
   const lines = [
-    `smokejumper ${verdict} (exit ${s.exitCode}): ${countPhrase(countRun(report))}; ${s.findings} findings (${s.gating} fail the run, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
+    `smokejumper ${verdict} (exit ${s.exitCode}): ${countPhrase(countRun(report))}; ${s.findings} finding${s.findings === 1 ? '' : 's'} (${s.gating} fail the run, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
   ];
   lines.push(...incompleteLines(report));
   if (!opts.quiet) {
