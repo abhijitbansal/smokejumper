@@ -31,6 +31,7 @@ const PAGES: Record<string, string> = {
   '/fixed': page(`<div style="height:100vh"></div><div id="bar" style="position:fixed;left:20px;bottom:0;width:200px;height:40px;background:${FILL}"></div>`),
   '/hostile': page(`<div data-testid='a"}{ html{display:none} ' style="position:absolute;left:40px;top:300px;width:100px;height:50px;background:${FILL}"></div>`),
   '/hidden': page('<div id="gone" style="display:none">x</div>'),
+  '/text': page(`<h1>Total</h1><p>Your order</p>${block('wide', 20, 300, 600, 50)}`),
   // the element's own measure never returns: the page is stuck from the moment its picture is asked for
   '/stuck': page(`${block('t', 40, 300, 100, 50)}<script>document.getElementById('t').getBoundingClientRect = () => { for (;;) {} };</script>`),
   '/nodes': page(Array.from({ length: 30 }, (_, i) => block(`n${i}`, 0, i * 30, 20, 20)).join('') + block('wide', 0, 1000, 600, 50)),
@@ -193,6 +194,17 @@ describe('the pictures of the findings', () => {
     expect((await read(join(r.runDir, r.page.screenshotFull!))).red).toBe(0);
   });
 
+  it('saves the same page text whether or not a finding was pictured', async () => {
+    const textOfPage = async (findings: RawFinding[]): Promise<string> => {
+      const r = await pass('/text', findings);
+      return readFileSync(join(r.runDir, r.page.snapshot!), 'utf8');
+    };
+    const pictured = await textOfPage([scroll('#wide')]);
+    expect(pictured).toBe(await textOfPage([]));
+    // control: it is the text of this page
+    expect(pictured).toContain('Your order');
+  });
+
   it(`gives the sideways scroll a picture first when there are more than ${MAX_CROPS} findings, and keeps their order`, async () => {
     const nodes = Array.from({ length: 30 }, (_, i) => axe(`#n${i}`, i));
     const r = await pass('/nodes', [...nodes, scroll('#wide')]);
@@ -222,13 +234,14 @@ describe('the pictures of the findings', () => {
   });
 
   /** A flow pass over one page of this file, with one finding of a listener check. */
-  const flowPass = async (name: string, finding: RawFinding, readMs?: number) => {
-    const spec = parseSpec(`---\nroute: /${name}\npurpose: p\nflows:\n  - id: f\n    steps: [Look]\nstatus: approved\n---\n`, `/r/specs/${name}.md`, '/r').spec;
+  const flowPass = async (name: string, finding: RawFinding, readMs?: number, checked = 'flows:\n  - id: f\n    steps: [Look]\n') => {
+    const spec = parseSpec(`---\nroute: /${name}\npurpose: p\n${checked}status: approved\n---\n`, `/r/specs/${name}.md`, '/r').spec;
     const runDir = await makeTempDir('sj-pic-');
     const listener = { ...stubCheck({ id: 'console', findings: [finding] }), listener: true };
     const result = await runFlowPass({
       browser, spec, baseURL: server.url, width: 375, checks: [listener], devServer: false, links, excludes: [], runDir, key: `${name}@375-flows`,
       onContext: blockNonLoopback, timeouts: { networkIdleMs: 1500, settleMs: 0, ...(readMs === undefined ? {} : { readMs }) },
+      captureJudgeInputs: true,
       flows: { run: async () => ({ specId: name, route: `/${name}`, flowId: 'f', viewport: 375, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 }) },
     });
     return { ...result, runDir };
@@ -245,6 +258,15 @@ describe('the pictures of the findings', () => {
     const r = await flowPass('stuck', axe('#t'), 1000);
     expect(r.findings[0]!.evidence).not.toHaveProperty('pictures');
     expect(r.warnings).toContain('a picture of a finding was not taken: the page gave no answer within 1 s');
+  });
+
+  // with no flows the page is not loaded again before the judge's input is saved: it is the page the picture was taken on
+  it('saves no mark in what the judge would see, after the pictures of a flow pass', async () => {
+    const r = await flowPass('wide', scroll('#wide'), undefined, 'invariants: [It reads well]\n');
+    expect(r.judgeInputs).toHaveLength(1);
+    expect((await read(join(r.runDir, r.judgeInputs[0]!.screenshot))).red).toBe(0);
+    // control: the finding's own picture of the same pass has the marks
+    expect((await read(join(r.runDir, r.findings[0]!.evidence.screenshot!))).red).toBeGreaterThan(0);
   });
 
   it('gives a flow pass the same pictures, in files of its own', async () => {
