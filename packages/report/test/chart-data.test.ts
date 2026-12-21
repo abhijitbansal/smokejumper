@@ -178,6 +178,13 @@ describe('whatever the comparison holds', () => {
 });
 
 describe('when there is something to draw', () => {
+  it('says a screen size by the name the run gave it', () => {
+    const screens = [{ name: 'phone', width: 375, height: 812 }, { name: 'desk', width: 1920, height: 1080 }];
+    const slower = list([pageRow(1)]);
+    const made = chartData(compareOf([calmRun(1, { slower })]), [375, 1920], screens)!;
+    expect(made.pairs[0]!.time[0]!.where).toBe('on phone');
+  });
+
   it('is nothing for a page with no comparison, or with a comparison that holds nothing to draw', () => {
     expect(chartData(undefined, WIDTHS)).toBeNull();
     expect(chartData(compareOf([], { history: [] }), WIDTHS)).toBeNull();

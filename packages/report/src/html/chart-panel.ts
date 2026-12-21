@@ -10,7 +10,7 @@ import { COPY } from './copy';
 import { runWidths } from './perf-slow';
 
 /** What this page draws, or null: then it has no chart block, data, style or script. */
-export const chartsOf = (ctx: PageCtx): ChartData | null => chartData(ctx.extras.compare, runWidths(ctx.report));
+export const chartsOf = (ctx: PageCtx): ChartData | null => chartData(ctx.extras.compare, runWidths(ctx.report), ctx.report.run.screens);
 
 const chart = (kind: string, title: string, hint: string, label: string, extra = ''): string =>
   `<div class="sj-chart"><h3>${e(title)}</h3><p class="muted">${e(hint)}</p>${extra}<div class="sj-plot"><canvas data-chart="${e(kind)}" role="img" aria-label="${e(label)}"></canvas></div></div>`;

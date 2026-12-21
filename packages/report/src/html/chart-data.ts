@@ -3,10 +3,18 @@
  * chart writes is settled here, in words and units: the chart script only lays it out. Pure; a value that is missing is null, never
  * zero, and every list is capped here too, so a hand-edited report cannot make the page large.
  */
+import type { RunScreen } from '@smokejumper/core';
 import { cut } from './compare-lists';
 import { COPY } from './copy';
 import { COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX, type CompareExtras, type ComparePage, type ComparedRun, type HistoryPoint, type PageTrend } from './extras';
 import { fmtBytes, fmtCollected, fmtMs } from './parts';
+
+/** The screen sizes of the run, and their names when the report has them (D411). */
+interface RunSizes {
+  widths: readonly number[];
+  screens: readonly RunScreen[] | undefined;
+}
+const whereOf = (width: number, sizes: RunSizes): string => COPY.widths([width], sizes.widths, sizes.screens);
 
 /** The most pages a before-and-now chart shows: the ones that moved most. */
 export const PAIRS_MAX = 10;
@@ -130,7 +138,7 @@ type Measured = 'lcp' | 'transfer';
 const VALUE: Record<Measured, (side: ComparePage['now']) => number | null> = { lcp: (s) => s.lcpMs, transfer: (s) => s.transferBytes };
 
 /** The pairs of one measure: the pages whose measure changed and has both values, the ones that moved most first, at most `PAIRS_MAX`. */
-function pairsOf(pages: readonly ComparePage[], metric: Measured, widths: readonly number[]): ChartPair[] {
+function pairsOf(pages: readonly ComparePage[], metric: Measured, sizes: RunSizes): ChartPair[] {
   const moved = new Map<string, { moved: number; pair: ChartPair }>();
   for (const page of pages) {
     const before = VALUE[metric](page.before);
@@ -139,7 +147,7 @@ function pairsOf(pages: readonly ComparePage[], metric: Measured, widths: readon
     const up = now > before;
     const change = metric === 'lcp' ? (up ? 'slower' : 'faster') : up ? 'larger' : 'smaller';
     const pair: ChartPair = {
-      name: cut(page.path, NAME_MAX), where: COPY.widths([page.viewport], [...widths]), change, by: metricText(metric, Math.abs(now - before)),
+      name: cut(page.path, NAME_MAX), where: whereOf(page.viewport, sizes), change, by: metricText(metric, Math.abs(now - before)),
       before: onAxis(metric, before), now: onAxis(metric, now), beforeText: metricText(metric, before), nowText: metricText(metric, now),
     };
     moved.set(`${page.path}@${page.viewport}`, { moved: Math.abs(now - before), pair });
@@ -148,19 +156,19 @@ function pairsOf(pages: readonly ComparePage[], metric: Measured, widths: readon
   return sorted.slice(0, PAIRS_MAX).map(([, entry]) => entry.pair);
 }
 
-function chartPairs(run: ComparedRun, widths: readonly number[]): ChartPairs {
+function chartPairs(run: ComparedRun, sizes: RunSizes): ChartPairs {
   const pages = [...run.slower.rows, ...run.faster.rows];
-  const size = run.transferCompared ? pairsOf(pages, 'transfer', widths) : [];
+  const size = run.transferCompared ? pairsOf(pages, 'transfer', sizes) : [];
   const sizeCut = run.transferCompared && [run.slower, run.faster].some((l) => l.total > l.rows.length);
-  return { when: fmtCollected(run.startedAt), time: pairsOf(pages, 'lcp', widths), size, sizeCompared: run.transferCompared, sizeCut };
+  return { when: fmtCollected(run.startedAt), time: pairsOf(pages, 'lcp', sizes), size, sizeCompared: run.transferCompared, sizeCut };
 }
 
 /** The values of a trend end at this run, as the history does: lined up from the newest, with a null for a run it has no value for. */
-function chartTrend(t: PageTrend, runs: number, widths: readonly number[]): ChartTrend {
+function chartTrend(t: PageTrend, runs: number, sizes: RunSizes): ChartTrend {
   const own = t.values.slice(-runs);
   const raw = [...Array<null>(runs - own.length).fill(null), ...own].map((v) => (known(v) ? v : null));
   const c = COPY.compare.charts;
-  const name = `${cut(t.path, NAME_MAX)} ${COPY.widths([t.viewport], [...widths])}`;
+  const name = `${cut(t.path, NAME_MAX)} ${whereOf(t.viewport, sizes)}`;
   const metric = c.metric[t.metric];
   const texts = raw.map((v) => (v === null ? COPY.compare.page.notMeasured : metricText(t.metric, v)));
   const medianText = metricText(t.metric, t.median);
@@ -177,12 +185,13 @@ function chartTrend(t: PageTrend, runs: number, widths: readonly number[]): Char
 }
 
 /** What the charts draw, or null when there is nothing to draw: then the page carries no chart code at all. */
-export function chartData(compare: CompareExtras | undefined, widths: readonly number[]): ChartData | null {
+export function chartData(compare: CompareExtras | undefined, widths: readonly number[], screens?: readonly RunScreen[]): ChartData | null {
+  const sizes: RunSizes = { widths, screens };
   if (compare === undefined) return null;
   const history = oldestFirst(compare.history);
   const runs = history.length < 2 ? [] : history.map(chartRun);
-  const pairs = compare.runs.slice(0, COMPARE_RUNS_MAX).map((run) => chartPairs(run, widths));
-  const trends = runs.length === 0 ? [] : compare.trends.slice(0, TRENDS_MAX).map((t) => chartTrend(t, runs.length, widths));
+  const pairs = compare.runs.slice(0, COMPARE_RUNS_MAX).map((run) => chartPairs(run, sizes));
+  const trends = runs.length === 0 ? [] : compare.trends.slice(0, TRENDS_MAX).map((t) => chartTrend(t, runs.length, sizes));
   const nothing = runs.length === 0 && trends.length === 0 && pairs.every((p) => p.time.length === 0 && p.size.length === 0);
   return nothing ? null : { runs, pairs, trends };
 }
