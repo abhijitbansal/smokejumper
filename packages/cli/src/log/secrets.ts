@@ -15,6 +15,34 @@ function looseHeaderValues(raw: string): string[] {
     });
 }
 
+/** The text of `value` percent-encoded as a URL component, or null when it cannot be (a lone surrogate) or does not change. */
+function encodedForm(value: string): string | null {
+  try {
+    const encoded = encodeURIComponent(value);
+    return encoded === value ? null : encoded;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Each value of `values` and the other ways it shows up in a text: the part after its first word (the token of `Bearer x`, `Basic x`
+ * or `token x`, which a branch name, a flag or a file name may hold alone) and the `encodeURIComponent` form of each (a password
+ * in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a scheme word and a short token stay as they are.
+ */
+export function secretForms(values: readonly string[]): string[] {
+  const forms = new Set<string>();
+  for (const value of values) {
+    const afterScheme = /^\S+\s+(\S.*)$/s.exec(value.trim())?.[1];
+    for (const form of afterScheme === undefined ? [value] : [value, afterScheme]) {
+      forms.add(form);
+      const encoded = encodedForm(form);
+      if (encoded !== null) forms.add(encoded);
+    }
+  }
+  return [...forms];
+}
+
 /**
  * Every value that no log line may hold: the values of `config.http.headers` and of the headers the environment adds (a config
  * value they replace is still a secret), the password of `http.credentials`, and the value of the environment variable that

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONFIG_REFERENCE, configLeafPaths, ENV_NAME_PATTERN, NESTED_KEYS, resolveConfig, SECURITY_RULES } from '../src/index';
+import { CONFIG_REFERENCE, configLeafPaths, NESTED_KEYS, resolveConfig, SECURITY_RULES } from '../src/index';
 
 const resolved = resolveConfig({ baseURL: 'http://x' }, '/r', null) as unknown as Record<string, unknown>;
 
@@ -154,20 +154,5 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
   it('shows no path, origin or names row in a crawl of another site', () => {
     const leaking = CONFIG_REFERENCE.filter((row) => ['path', 'origin', 'names', 'set'].includes(row.report) && row.elsewhere !== 'none');
     expect(leaking.map((row) => row.path)).toEqual([]);
-  });
-});
-
-describe('ENV_NAME_PATTERN', () => {
-  it.each(['SMOKEJUMPER_API_KEY', 'MY_KEY', '_x1', 'a'])('accepts the variable name %s', (name) => {
-    expect(ENV_NAME_PATTERN.test(name)).toBe(true);
-  });
-
-  it.each(['sk-ant-api03-abcdef', 'process.env.KEY', 'KEY WITH SPACE', '1ABC', '', `A${'B'.repeat(64)}`])('refuses %j, which may be the key itself', (value) => {
-    expect(ENV_NAME_PATTERN.test(value)).toBe(false);
-  });
-
-  it('accepts a name of 64 characters and refuses one of 65', () => {
-    expect(ENV_NAME_PATTERN.test('A'.repeat(64))).toBe(true);
-    expect(ENV_NAME_PATTERN.test('A'.repeat(65))).toBe(false);
   });
 });

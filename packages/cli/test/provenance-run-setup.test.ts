@@ -39,6 +39,20 @@ describe('runSetupOf', () => {
     expect(out.git).toEqual({ ...git, branch: 'feature/REDACTED', files: [{ status: '??', path: 'REDACTED.txt' }, { status: ' M', path: 'src/ok.ts' }] });
   });
 
+  it('writes the home directory of HOME and USERPROFILE as ~ in the settings, the flags and the git strings (S7)', () => {
+    const config = configWith({ crawl: { exclude: ['/Users/alice/private/**'] } });
+    const flags = [{ flag: '--spec', value: 'C:\\Users\\Alice\\specs\\*' }];
+    const env = { HOME: '/Users/alice', USERPROFILE: 'C:\\Users\\Alice' };
+    const git = dirty({ branch: 'fix/Users-alice', files: [{ status: '??', path: '/Users/alice/notes.txt' }] });
+
+    const out = runSetupOf({ config, flags, env, gitRead: read(git) });
+
+    expect(out.config.settings.find((s) => s.key === 'crawl.exclude')?.value).toBe('["~/private/**"]');
+    expect(out.config.flags).toEqual([{ name: '--spec', value: '~\\specs\\*' }]);
+    expect(out.git).toEqual({ ...git, files: [{ status: '??', path: '~/notes.txt' }] });
+    expect(out.scrub('/Users/alice/x and /Users/alicia/y')).toBe('~/x and /Users/alicia/y');
+  });
+
   it('keeps the three cases of git apart: not read (no key), read with nothing known (null), read', () => {
     const base = { config: configWith(), env: {} };
 

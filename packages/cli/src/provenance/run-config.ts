@@ -5,7 +5,7 @@
 import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { RunConfig } from '@smokejumper/core';
-import { CONFIG_REFERENCE, ENV_NAME_PATTERN, type ConfigReportMode, type ConfigRow, type ResolvedConfig } from '@smokejumper/spec';
+import { CONFIG_REFERENCE, type ConfigReportMode, type ConfigRow, type ResolvedConfig } from '@smokejumper/spec';
 import { FLAG_REFERENCE, type FlagRow } from '../flag-reference';
 import type { GivenFlag } from '../given-flags';
 import { scrubberFor, type Scrub } from './known-secrets';
@@ -26,6 +26,8 @@ export interface RunConfigInput {
   env: Readonly<Record<string, string | undefined>>;
   /** the known secrets of the session (`knownSecrets`) */
   secrets: readonly string[];
+  /** the home directories of the user, which a stored text writes as `~` */
+  homes?: readonly string[];
 }
 
 /**
@@ -43,8 +45,8 @@ export const RUN_ENV_NAMES = [
   'PREVIEW_URL',
 ] as const;
 
-/** The rows whose value is shown as text only when it is the name of an environment variable: anything else may be the key itself. */
-const ENV_NAME_ROWS: ReadonlySet<string> = new Set(['model.apiKeyEnv']);
+/** The rows whose value is shown as text only when it is their default: a name that differs may be the key itself, so only `set` is stored (S5). */
+const DEFAULT_ONLY_ROWS: ReadonlySet<string> = new Set(['model.apiKeyEnv']);
 
 type Mode = ConfigReportMode | 'count';
 type Setting = RunConfig['settings'][number];
@@ -55,7 +57,7 @@ interface Ctx {
 }
 
 export function runConfigOf(input: RunConfigInput): RunConfig {
-  const scrub = scrubberFor(input.secrets);
+  const scrub = scrubberFor(input.secrets, input.homes ?? []);
   const ctx: Ctx = { root: input.config.root, scrub };
   return {
     file: input.scope === 'project' && input.config.file !== null ? scrub(basename(input.config.file)) : null,
@@ -104,7 +106,7 @@ function settingText(row: ConfigRow, raw: unknown, mode: Mode, ctx: Ctx): string
     case 'names':
       return JSON.stringify(namesOf(raw).map(ctx.scrub));
     case 'value':
-      if (ENV_NAME_ROWS.has(row.path) && !(typeof raw === 'string' && ENV_NAME_PATTERN.test(raw))) return 'set';
+      if (DEFAULT_ONLY_ROWS.has(row.path) && raw !== row.default) return 'set';
       // the secrets go out of the strings, record keys included, before the text is escaped: an escaped secret no longer matches
       return JSON.stringify(scrubLeaves(raw, ctx.scrub));
   }

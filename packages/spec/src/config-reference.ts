@@ -119,9 +119,6 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: '4' }),
 ];
 
-/** What `model.apiKeyEnv` must look like to be shown as a value: a variable name. Anything else may be the key itself, so only "set" is shown. */
-export const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-
 /**
  * Every dotted path that takes a setting of its own, in file order, derived from the key lists the loader checks a config
  * with (`TOP_KEYS`, `NESTED_KEYS`, `SECURITY_KEYS`, `SECURITY_RULES`) and never from `CONFIG_REFERENCE`. A record or an object
