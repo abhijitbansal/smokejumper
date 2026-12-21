@@ -15,6 +15,7 @@ import {
   INIT_FRAMEWORKS,
   type InitFramework,
 } from '../init/templates';
+import { refusedTarget } from '../init/targets';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
@@ -272,6 +273,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
 
   const say = (line: string) => io.out(`${line}\n`);
   try {
+    const linked = await refusedTarget(cwd, ['package.json']);
+    if (linked !== null) return fail(linked);
     const pkg = await readPackageJson(cwd);
     const configFile = configFileFor(pkg);
     // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
@@ -287,6 +290,9 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       setOutcome(io, 'init', { configExisted: true, configAbove: true });
       return 0;
     }
+    // every path the scaffold reads or writes, before the first write
+    const target = await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore']);
+    if (target !== null) return fail(target);
     setOutcome(io, 'init', { configExisted: existing !== null });
     if (existing !== null) await sayExistingConfig(options, io, say, existing, configFile);
     else await createConfig(cwd, io, say, pkg, chosen, configFile, authSetupFile);
