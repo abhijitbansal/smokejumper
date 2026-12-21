@@ -184,6 +184,7 @@ export const prompts = {
       check: [
         'It asked before it copied a sign-in from Chrome, named the sign-in, and suggested a test account.',
         'Chrome showed an Allow dialog. It needs remote debugging on: open `chrome://inspect/#remote-debugging` in Chrome 144 or later.',
+        'The sign-in name is a key of `auth` in `smokejumper.config.ts`.',
         'The agent never opened or printed a file in `.auth/`.',
         'The report lists the paths it did not request, such as `/users/sign_out`.',
       ],
@@ -282,7 +283,7 @@ export const snags = {
     },
     {
       title: 'Pages behind a sign-in',
-      body: 'When a run says \u201cPage was redirected to the login page\u201d, the skill offers `auth from-chrome`. It copies your Chrome session into `.auth/<name>.json`. `init` adds `.auth/` to `.gitignore`: if you have not run `init`, add it yourself.',
+      body: 'When a run says \u201cPage was redirected to the login page\u201d, the skill offers `auth from-chrome`. The name (`user` here) must be a key of `auth` in `smokejumper.config.ts`: `init` writes that entry, and you delete its `setup` line before you copy a sign-in. The command saves your Chrome session in `.auth/user.json`. `init` adds `.auth/` to `.gitignore`: if you have not run `init`, add it yourself.',
       lines: [{ text: 'npx smokejumper auth from-chrome user' }],
       after: 'If Chrome leaves no `DevToolsActivePort` file, the command stops and names `--default-port`. Add it only after your yes, and only if a browser you started with `--remote-debugging-port=9222` is the one you mean: such a browser may hand over the sign-in with no Allow dialog.',
       afterLines: [{ text: 'npx smokejumper auth from-chrome user --default-port' }],
@@ -308,7 +309,7 @@ export const remove = {
     {
       label: '1. Remove the skill',
       lines: [{ text: 'npx skills remove --skill smokejumper -a claude-code -y' }],
-      note: 'It removes the skill and its entry in `skills-lock.json`. If you used the fallback, delete `.claude/skills/smokejumper` and `.agents/skills/smokejumper` instead.',
+      note: 'It removes the skill and empties its entry in `skills-lock.json`. The file stays: delete it if you had none before. If you used the fallback, delete `.claude/skills/smokejumper` and `.agents/skills/smokejumper` instead.',
     },
     {
       label: '2. Remove the package',
@@ -323,7 +324,7 @@ export const remove = {
   ] satisfies Labelled[],
   auth: {
     title: 'Delete the saved sign-ins',
-    body: 'If you ran `auth from-chrome` or `auth login`, your session sits in `.auth/`, one file per sign-in, such as `.auth/user.json`. Delete those files. Look in the folder first: other tools, such as Playwright setups, use `.auth/` too.',
+    body: 'If you ran `auth from-chrome` or `auth login`, your session sits in `.auth/`, one file per sign-in, such as `.auth/user.json`. Delete those files. Look in the folder first: other tools, such as Playwright setups, use `.auth/` too. Turn remote debugging off again in Chrome after the copy.',
     lines: [{ text: 'ls .auth' }],
     logs: 'Run logs sit in `~/.smokejumper/logs`. They hold no cookies or headers. Delete that folder too if you like.',
   },
