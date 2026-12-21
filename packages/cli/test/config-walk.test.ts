@@ -317,6 +317,6 @@ describe('a config that imports the package smokejumper where none is installed'
 
     expect(code).toBe(2);
     expect(f.stderr()).toContain("Cannot find package 'smokejumper'");
-    expect(f.stderr()).toContain("install smokejumper in this project (npm install --save-dev smokejumper), or change the import to import type { SmokejumperConfig } from 'smokejumper'");
+    expect(f.stderr()).toContain("install smokejumper in this project (npm install --save-dev smokejumper), or change the import to a type-only one (import type { SmokejumperConfig })");
   });
 });

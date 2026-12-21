@@ -354,7 +354,7 @@ describe('missingPackageHint', () => {
     expect(hint !== null).toBe(hinted);
     if (hint !== null) {
       expect(hint).toContain('install smokejumper in this project');
-      expect(hint).toContain("import type { SmokejumperConfig } from 'smokejumper'");
+      expect(hint).toContain('import type { SmokejumperConfig }');
     }
   });
 

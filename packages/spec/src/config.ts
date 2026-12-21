@@ -545,7 +545,7 @@ const MISSING_SELF = /Cannot find (?:package|module) 'smokejumper'/;
  */
 export function missingPackageHint(message: string): string | null {
   if (!MISSING_SELF.test(message)) return null;
-  return "install smokejumper in this project (npm install --save-dev smokejumper), or change the import to import type { SmokejumperConfig } from 'smokejumper', which needs no install";
+  return "install smokejumper in this project (npm install --save-dev smokejumper), or change the import to a type-only one (import type { SmokejumperConfig }), which needs no install";
 }
 
 /** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
