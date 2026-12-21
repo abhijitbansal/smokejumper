@@ -14,6 +14,7 @@ import { ext, lit } from './words';
  */
 export const NOT_CARRIED_ACROSS: Readonly<Record<string, string>> = {
   '--json': 'it prints the result of the one command it is typed on, and no hint is printed with it, so a hint never has it to carry',
+  '--force': 'skills install: replace a changed skill file; report: write over a zip that is there',
   '--run-id': 'it files the one run it is typed on under a group name, and a hint for another command makes another run, which the person did not name',
   '--tag': 'run: which specs run; plan: only the specs to refresh, with --refresh; review: which routes are packed',
   '--limit': 'how many runs one listing shows; another listing is another question',

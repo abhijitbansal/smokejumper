@@ -21,6 +21,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   // consent
   '--no-model': 'consent',
   '--project': 'consent',
+  '--with-traces': 'consent',
   '--force': 'consent',
   '--dry-run': 'consent',
   '--prune': 'consent',
@@ -73,6 +74,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--verbose': 'other',
   '--version': 'other',
   '--print': 'other',
+  '--zip': 'other',
   '--print-config': 'other',
   '--format': 'other',
   '--limit': 'other',

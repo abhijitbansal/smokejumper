@@ -9,6 +9,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { RUN_ID, TWO_ROUTES, project, review } from './review-shared';
+import { heldReport } from './share-copy-helpers';
 
 describe('review --ingest', () => {
   const GOOD_FINDING = {
@@ -262,7 +263,10 @@ describe('review --ingest', () => {
     // booleans, so that a failure does not print the whole page
     expect(page.includes('/cb?token=REDACTED')).toBe(true);
     expect(page.includes('sk9x-planted')).toBe(false);
-    expect((await readFile(join(dir, copy), 'utf8')) === page).toBe(true);
+    const sent = await readFile(join(dir, copy), 'utf8');
+    expect(sent.includes('/cb?token=REDACTED')).toBe(true);
+    expect(sent.includes('sk9x-planted')).toBe(false);
+    expect(JSON.stringify(heldReport(sent)).includes('sk9x-planted')).toBe(false);
   });
 
   it('accepts a title that is exactly 120 characters once redacted, and stores it in full', async () => {

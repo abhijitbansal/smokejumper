@@ -9,6 +9,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
 import { cliDir, latestRun, page, runCli } from './helpers';
+import { heldFiles } from './share-copy-helpers';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -584,6 +585,9 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(JSON.stringify(report)).not.toContain(dir);
       expect(await readFile(join(runDir, 'summary.md'), 'utf8')).not.toContain(dir);
       expect(await readFile(join(runDir, 'report.html'), 'utf8')).not.toContain(dir);
+      const copy = await readFile(join(runDir, `smokejumper-${report.run.id}.html`), 'utf8');
+      expect(copy).not.toContain(dir);
+      for (const [name, bytes] of heldFiles(copy)) expect(bytes.toString('utf8'), name).not.toContain(dir);
       const ref = /smokejumper spec proposals '?([^'\s]+)'?$/.exec(warning)?.[1] as string;
       expect(ref).toBe(report.run.id);
       const listed = await runCli(['spec', 'proposals', ref, '--json'], { cwd: dir });

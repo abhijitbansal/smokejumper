@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { CLEAN_PAGE, latestRun, runCli, tempProject } from './helpers';
+import { heldFiles } from './share-copy-helpers';
 
 const SECRET = 'bypass-7d41c0e9a2';
 const USER = 'ci-user';
@@ -134,6 +135,11 @@ describe('protected previews through the CLI (D154)', () => {
     expect(files.map((f) => f.slice(dir.length + 1))).toEqual(expect.arrayContaining(['report.json', 'report.html', 'junit.xml', 'summary.md']));
     expect((await readdir(join(dir, 'requests'))).length).toBeGreaterThan(0);
     for (const file of files) expect(await readFile(file, 'utf8'), file).not.toContain(SECRET);
+    // the copy to send holds the logs and the page text packed, so they are unpacked and searched too
+    const [copy] = files.filter((f) => /smokejumper-[^/]*\.html$/.test(f));
+    const held = [...heldFiles(await readFile(copy as string, 'utf8'))];
+    expect(held.some(([name]) => name.startsWith('requests/'))).toBe(true);
+    for (const [name, bytes] of held) expect(bytes.toString('utf8'), name).not.toContain(SECRET);
     expect(r.stdout).not.toContain(SECRET);
     expect(r.stderr).not.toContain(SECRET);
   });

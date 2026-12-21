@@ -323,7 +323,7 @@ Options:
 
 ## report
 
-Opens `report.html` for the user; `--print` prints its path and opens nothing.
+Opens `report.html` for the user; `--print` prints its path and opens nothing. `--zip` writes one zip of the run to send, without browser traces: run it only when the user asks to send a run.
 
 ```text
 Usage: smokejumper report [options] [run]
@@ -332,12 +332,18 @@ open the HTML report of a run (prints its path with --print, in CI, or when
 stdout is not a terminal)
 
 Arguments:
-  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
-              (default)
+  run            a run directory, a run id, <name>, <name>/<id>, or "latest"
+                 (default)
 
 Options:
-  --print     print the report path instead of opening it
-  -h, --help  display help for command
+  --print        print the report path instead of opening it
+  --zip [file]   write one zip of the run to send, without browser traces
+                 (default: smokejumper-<run id>.zip here)
+  --force        with --zip: write over a file that is there
+  --with-traces  with --zip: add the browser traces, which hold the sign-in of
+                 the test session
+  --json         with --zip: print { file, bytes, files, leftOut }
+  -h, --help     display help for command
 ```
 
 ## runs

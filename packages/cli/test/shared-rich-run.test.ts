@@ -140,7 +140,8 @@ describe('executeAndReport: a --changed run with no affected spec', () => {
 describe('executeAndReport: the closing lines', () => {
   // the process gets a made-up user: the run id and the copy carry it, and no test reads the real one (D339, D409)
   afterEach(() => vi.restoreAllMocks());
-  const COPY_NAME = 'smokejumper-build-box-7-\\d{8}-\\d{6}-build-box-7-[0-9a-f]{4}\\.html';
+  // the run id holds the user's name, so the file name says it once (D416)
+  const COPY_NAME = 'smokejumper-\\d{8}-\\d{6}-build-box-7-[0-9a-f]{4}\\.html';
 
   it('on a terminal prints the summary box after the area is erased, and ends with the shareable copy line and the report line', async () => {
     vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);

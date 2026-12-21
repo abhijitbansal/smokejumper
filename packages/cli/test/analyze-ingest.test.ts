@@ -8,6 +8,7 @@ import { runCli } from '../src/program';
 import { twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { heldReport, redactedReport } from './share-copy-helpers';
 
 /** An anomaly the pack of `twoRuns` can back: /a at 1440, citing flag F1 and the request log of that page. */
 const GOOD = {
@@ -95,14 +96,15 @@ describe('analyze --ingest attaches an answer', () => {
     const id = (dir: string): string => dir.split('/').at(-1) as string;
     const copiesOf = async (dir: string) => (await readdir(dir)).filter((n) => n.startsWith('smokejumper-')).sort();
 
-    it('attaching an answer rewrites the shareable copy to the bytes of the new report.html', async () => {
+    it('attaching an answer draws the shareable copy again from the new report', async () => {
       const p = await ingestProject();
       const copy = `smokejumper-dev-mbp-${id(p.dir)}.html`;
       await writeFile(join(p.dir, copy), 'the page as the run wrote it');
       expect((await ingest(p, GOOD)).code).toBe(0);
       const page = await read(p.dir, 'report.html');
       expect(page).toContain('One request per plan');
-      expect(await read(p.dir, copy)).toBe(page);
+      expect(await read(p.dir, copy)).toContain('One request per plan');
+      expect(heldReport(await read(p.dir, copy))).toEqual(redactedReport(await read(p.dir, 'report.json')));
       expect(await copiesOf(p.dir)).toEqual([copy]);
     });
 
@@ -117,7 +119,8 @@ describe('analyze --ingest attaches an answer', () => {
       const copy = `smokejumper-${id(p.dir)}.html`;
       await writeFile(join(p.dir, copy), 'the page as the run wrote it');
       expect((await analyze(p.cwd, [p.dir, '--print'])).code).toBe(0);
-      expect(await read(p.dir, copy)).toBe(await read(p.dir, 'report.html'));
+      expect(await read(p.dir, copy)).toContain('Copy to send');
+      expect(heldReport(await read(p.dir, copy))).toEqual(redactedReport(await read(p.dir, 'report.json')));
       expect(await copiesOf(p.dir)).toEqual([copy]);
     });
   });
@@ -226,7 +229,10 @@ describe('analyze --ingest attaches an answer', () => {
     // booleans, so that a failure does not print the whole page
     expect(page.includes('/cb?token=REDACTED')).toBe(true);
     expect(page.includes('sk9x-planted')).toBe(false);
-    expect((await read(p.dir, copy)) === page).toBe(true);
+    const sent = await read(p.dir, copy);
+    expect(sent.includes('/cb?token=REDACTED')).toBe(true);
+    expect(sent.includes('sk9x-planted')).toBe(false);
+    expect(JSON.stringify(heldReport(sent)).includes('sk9x-planted')).toBe(false);
   });
 
   it('redacts the compare run the pack names, which is input too', async () => {

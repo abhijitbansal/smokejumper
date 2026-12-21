@@ -162,8 +162,8 @@ describe('--run-id on the commands that make a run', () => {
       expect(r.code).toBe(0);
       const id = (await top(cwd)).trim();
       expect(id).toMatch(new RegExp(`^\\d{8}-\\d{6}-${slug}-[0-9a-f]{4}$`));
-      expect((await shareFiles(cwd, id)).length).toBe(1);
-      expect((await shareFiles(cwd, id))[0]).not.toBe(`smokejumper-${id}.html`);
+      // one copy, named with the run id alone: the id holds the user name, so the file name says it once (D416)
+      expect(await shareFiles(cwd, id)).toEqual([`smokejumper-${id}.html`]);
       expect((await readRun(cwd, id)).run.id).toBe(id);
       expect(await titleId(cwd, id)).toBe(id);
     });

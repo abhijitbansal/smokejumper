@@ -6,6 +6,8 @@ import { runCli } from '../src/program';
 import { CHOICE_FILE } from '../src/compare/choice';
 import { fakeIo } from './fake-io';
 import { GROUP, id, overflow, refOf, writeDays, type Day } from './compare-world';
+import { tab } from '../../report/test/helpers';
+import { heldReport, redactedReport } from './share-copy-helpers';
 
 async function compare(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
@@ -57,12 +59,16 @@ describe('smokejumper compare: the latest run with the run the report would pick
     expect(await readdir(dirs.get(3) as string)).not.toContain(CHOICE_FILE);
   });
 
-  it('draws the shareable copy of the run again with the same bytes, when the folder has one', async () => {
+  it('draws the shareable copy of the run again from the report, when the folder has one', async () => {
     const { cwd, dirs } = await writeDays(DAYS);
     const copy = join(dirs.get(9) as string, `smokejumper-${id(9)}.html`);
     await writeFile(copy, 'old copy');
     await compare(cwd, []);
-    expect(await readFile(copy, 'utf8')).toBe(await readFile(join(dirs.get(9) as string, 'report.html'), 'utf8'));
+    const sent = await readFile(copy, 'utf8');
+    expect(sent).toContain('Copy to send');
+    // drawn from the report of this run, with the comparison that report.html now shows
+    expect(heldReport(sent)).toEqual(redactedReport(await readFile(join(dirs.get(9) as string, 'report.json'), 'utf8')));
+    expect(tab(sent, 'compare').replaceAll(/<[^>]*>|\(not in this copy\)/g, '')).toContain(id(5));
   });
 
   it('never gates and never opens a browser: a failing newer run still exits 0', async () => {

@@ -7,6 +7,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
 import { catchAllReport } from './report-fixture';
 import { RUN_ID, pg, report, TWO_ROUTES, project, review } from './review-shared';
+import { heldReport, redactedReport } from './share-copy-helpers';
 
 describe('review writes the pack', () => {
   it('writes the three files, prints the path of pack.md and exits 0', async () => {
@@ -373,13 +374,18 @@ describe('review and the shareable copy of a run (D339)', () => {
   }
   const copiesOf = async (dir: string) => (await readdir(dir)).filter((n) => n.startsWith('smokejumper-')).sort();
 
-  it('attaching an answer rewrites the shareable copy to the bytes of the new report.html', async () => {
+  /** The copy was drawn again from the report that is now on disk. */
+  const expectRedrawn = async (dir: string, name: string) =>
+    expect(heldReport(await readFile(join(dir, name), 'utf8'))).toEqual(redactedReport(await readFile(join(dir, 'report.json'), 'utf8')));
+
+  it('attaching an answer draws the shareable copy again from the new report', async () => {
     const { cwd, dir, answer } = await runWithCopies([WITH_NAME]);
     expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
     const page = await readFile(join(dir, 'report.html'), 'utf8');
     expect(page).not.toBe(OLD_PAGE);
     expect(page).not.toBe('<html></html>');
-    expect(await readFile(join(dir, WITH_NAME), 'utf8')).toBe(page);
+    expect(await readFile(join(dir, WITH_NAME), 'utf8')).toContain('Typo in the heading');
+    await expectRedrawn(dir, WITH_NAME);
     // the name the run folder holds is the name that is written, and no second copy appears
     expect(await copiesOf(dir)).toEqual([WITH_NAME]);
   });
@@ -387,9 +393,10 @@ describe('review and the shareable copy of a run (D339)', () => {
   it('writes every copy the folder holds, with and without a computer name, and never a copy that is not there', async () => {
     const { cwd, dir, answer } = await runWithCopies([WITH_NAME, WITHOUT_NAME]);
     expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
-    const page = await readFile(join(dir, 'report.html'), 'utf8');
-    expect(await readFile(join(dir, WITH_NAME), 'utf8')).toBe(page);
-    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).toBe(page);
+    const copy = await readFile(join(dir, WITH_NAME), 'utf8');
+    expect(copy).toContain('Copy to send');
+    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).toBe(copy);
+    await expectRedrawn(dir, WITH_NAME);
     expect(await copiesOf(dir)).toEqual([WITH_NAME, WITHOUT_NAME].sort());
   });
 
@@ -399,11 +406,10 @@ describe('review and the shareable copy of a run (D339)', () => {
     expect(await copiesOf(dir)).toEqual([]);
   });
 
-  it('--not-run rewrites the copy too', async () => {
+  it('--not-run draws the copy again too', async () => {
     const { cwd, dir } = await runWithCopies([WITHOUT_NAME]);
     expect((await review(cwd, [dir, '--not-run', 'declined'])).code).toBe(0);
-    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).toBe(await readFile(join(dir, 'report.html'), 'utf8'));
-    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).not.toBe(OLD_PAGE);
+    await expectRedrawn(dir, WITHOUT_NAME);
   });
 
   it('a copy that is a link is not written through', async () => {

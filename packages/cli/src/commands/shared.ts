@@ -43,7 +43,7 @@ import {
   type SpecTarget,
   type ReportMeta,
 } from '@smokejumper/core';
-import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
+import { renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { callsModelOf, runSetupOf } from '../provenance/run-setup';
@@ -55,6 +55,7 @@ import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
+import { shareCopyOf } from './share-copy';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
@@ -676,7 +677,8 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const extras = await buildReportExtras(runDir, scanned, { specs: args.specs, perf: config.perf, place, reads });
   // the caller reports the original error and exits 2
   if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.user);
-  await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
+  const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
+  if (warning !== undefined) setup.log.warn(warning);
   return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras };
 }
 
@@ -692,8 +694,8 @@ export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boo
 
 /**
  * The files of a run directory: `report.json`, `report.html` (with the request-log summary of `extras`), `junit.xml`, `summary.md`
- * and, beside the page with the same bytes, the shareable copy `shareName(run id, user)` (D339). `user` is the raw user name, or
- * null for a copy with no name in it.
+ * and, beside the page, the shareable copy `shareName(run id, user)` (D339): the same page holding its pictures and logs
+ * (D416). `user` is the raw user name, or null for a copy with no name in it. Resolves to the warning of the copy, if any.
  */
 export async function writeReportFiles(
   runDir: string,
@@ -702,13 +704,17 @@ export async function writeReportFiles(
   specsDir: string,
   extras?: ReportExtras,
   user: string | null = null,
-): Promise<void> {
-  await writeFile(join(runDir, 'report.json'), renderJson(report));
+): Promise<string | undefined> {
+  const json = renderJson(report);
+  await writeFile(join(runDir, 'report.json'), json);
   const page = renderHtml(report, extras);
-  await writeFile(join(runDir, 'report.html'), page);
-  await writeFile(join(runDir, shareName(report.run.id, user)), page);
+  const name = shareName(report.run.id, user);
+  await writeFile(join(runDir, 'report.html'), withSendNote(page, name));
+  const copy = await shareCopyOf(runDir, page, report, json);
+  await writeFile(join(runDir, name), copy.html);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
+  return copy.warning;
 }
 
 /**
@@ -726,7 +732,8 @@ export async function failWithPartialReport(
   user: string | null = null,
 ): Promise<never> {
   try {
-    await writeReportFiles(runDir, report, draftTexts, specsDir, extras, user);
+    const warning = await writeReportFiles(runDir, report, draftTexts, specsDir, extras, user);
+    if (warning !== undefined) io.err(`warning: ${warning}\n`);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
     io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
