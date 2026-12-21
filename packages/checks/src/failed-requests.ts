@@ -5,7 +5,8 @@ import {
   type ParsedRequestPattern,
   type Suppression,
 } from '@smokejumper/spec';
-import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { asOneFinding } from './folded';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
@@ -51,8 +52,15 @@ function isPrefetch(req: { headers(): Record<string, string> }): boolean {
   );
 }
 
+/** What happened to one target, by the message of it: a rule of the config must cover each one. */
+interface Target {
+  texts: Map<string, Seen>;
+  /** More distinct messages than `MAX_FOLDED_TEXTS` were seen. */
+  more: boolean;
+}
+
 class FailedRequestsSession implements CheckSession {
-  private readonly seen = new Map<string, Seen>();
+  private readonly seen = new Map<string, Target>();
   private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
 
   constructor(private readonly ctx: CheckContext) {
@@ -66,7 +74,11 @@ class FailedRequestsSession implements CheckSession {
   }
 
   private add(entry: Seen): void {
-    if (!this.seen.has(entry.target)) this.seen.set(entry.target, entry);
+    const target = this.seen.get(entry.target) ?? { texts: new Map<string, Seen>(), more: false };
+    this.seen.set(entry.target, target);
+    if (target.texts.has(entry.message)) return;
+    if (target.texts.size >= MAX_FOLDED_TEXTS) target.more = true;
+    else target.texts.set(entry.message, entry);
   }
 
   /** Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored (R2). */
@@ -174,29 +186,31 @@ class FailedRequestsSession implements CheckSession {
 
   async collect(): Promise<void> {}
 
+  private findingOf(s: Seen): RawFinding {
+    const match = s.cors
+      ? undefined
+      : this.patterns.find((p) =>
+          matchesRequestPattern(p.parsed, {
+            method: s.request.method,
+            url: s.request.url,
+            ...(s.request.status !== undefined ? { status: s.request.status } : {}),
+          }),
+        );
+    const finding: RawFinding = {
+      checkId: 'failed-requests',
+      severity: s.severity,
+      gating: s.gating && match === undefined,
+      message: s.message,
+      target: s.target,
+      request: s.request,
+      details: { phase: s.phase },
+    };
+    if (match) finding.suppressedBy = match.suppression;
+    return finding;
+  }
+
   async evaluate(): Promise<RawFinding[]> {
-    return [...this.seen.values()].map((s): RawFinding => {
-      const match = s.cors
-        ? undefined
-        : this.patterns.find((p) =>
-            matchesRequestPattern(p.parsed, {
-              method: s.request.method,
-              url: s.request.url,
-              ...(s.request.status !== undefined ? { status: s.request.status } : {}),
-            }),
-          );
-      const finding: RawFinding = {
-        checkId: 'failed-requests',
-        severity: s.severity,
-        gating: s.gating && match === undefined,
-        message: s.message,
-        target: s.target,
-        request: s.request,
-        details: { phase: s.phase },
-      };
-      if (match) finding.suppressedBy = match.suppression;
-      return finding;
-    });
+    return [...this.seen.values()].map(({ texts, more }) => asOneFinding([...texts.values()].map((s) => this.findingOf(s)), more));
   }
 }
 
