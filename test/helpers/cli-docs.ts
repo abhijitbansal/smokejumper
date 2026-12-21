@@ -126,6 +126,150 @@ function flagIn(word: string): string | null {
   return FLAG.exec(word.replace(/^[[({]+/, ''))?.[0] ?? null;
 }
 
+/** What follows `smokejumper` in a command line: the subcommand path it names, and whether a subcommand word was used up. */
+interface ResolvedCommand {
+  path: string;
+  usedNext: boolean;
+}
+
+/** One pass over a Markdown text: it collects the invocations it finds and the problems with them. */
+class MarkdownChecker {
+  readonly result: DocCheck = { invocations: [], problems: [] };
+  private readonly file: string;
+  private readonly cli: CliSurface;
+  private fence: string | null = null;
+  private continued: { text: string; line: number } | null = null;
+
+  constructor(file: string, cli: CliSurface) {
+    this.file = file;
+    this.cli = cli;
+  }
+
+  /** Every line of the text, in order; a fenced block is code, the rest is prose with code spans. */
+  scan(text: string): DocCheck {
+    text.split(/\r?\n/).forEach((raw, index) => {
+      const line = index + 1;
+      const opener = FENCE.exec(raw)?.[1];
+      if (this.fence !== null) this.scanFenced(raw, line, opener);
+      else if (opener !== undefined) this.fence = opener;
+      else this.scanProse(raw, line);
+    });
+    return this.result;
+  }
+
+  private problem(line: number, kind: Problem['kind'], name: string, message: string, command?: string): void {
+    this.result.problems.push({ file: this.file, line, kind, name, message, ...(command === undefined ? {} : { command }) });
+  }
+
+  private unknownCommand(line: number, word: string, where: string): void {
+    const registered = [...this.cli.commands.keys()].join(', ');
+    this.problem(
+      line,
+      'command',
+      word,
+      `"smokejumper ${word}"${where} names no smokejumper command; registered commands: ${registered}. In prose that is not a command, write Smokejumper or rephrase.`,
+    );
+  }
+
+  /** A line inside a fence: the closing line ends it, a line that ends in a backslash goes on in the next one. */
+  private scanFenced(raw: string, line: number, opener: string | undefined): void {
+    const fence = this.fence as string;
+    if (opener !== undefined && opener[0] === fence[0] && opener.length >= fence.length && raw.trim() === opener) {
+      if (this.continued) this.checkCode(this.continued.text, this.continued.line);
+      this.fence = null;
+      this.continued = null;
+      return;
+    }
+    const start: { text: string; line: number } = this.continued ?? { text: '', line };
+    const joined = `${start.text} ${raw}`;
+    // A shell line ending in a backslash goes on in the next line.
+    if (/\\$/.test(raw)) {
+      this.continued = { text: joined.slice(0, -1), line: start.line };
+      return;
+    }
+    this.continued = null;
+    this.checkCode(joined, start.line);
+  }
+
+  private scanProse(raw: string, line: number): void {
+    let prose = '';
+    let last = 0;
+    for (const span of raw.matchAll(CODE_SPAN)) {
+      this.checkCode(span[2] as string, line);
+      prose += `${raw.slice(last, span.index)} `;
+      last = (span.index ?? 0) + span[0].length;
+    }
+    this.checkProse(prose + raw.slice(last), line);
+  }
+
+  private checkProse(prose: string, line: number): void {
+    for (const match of prose.matchAll(PROSE_INVOCATION)) {
+      const command = match[1] as string;
+      if (this.cli.commands.has(command)) this.result.invocations.push({ file: this.file, line, command, flags: [] });
+      else this.unknownCommand(line, command, ' in prose');
+    }
+  }
+
+  private checkCode(code: string, line: number): void {
+    for (const match of code.matchAll(INVOCATION)) {
+      this.checkInvocation(commandWords(code.slice((match.index ?? 0) + match[0].length)), line);
+    }
+  }
+
+  private checkInvocation(words: string[], line: number): void {
+    let i = this.skipGlobalFlags(words, line);
+    const command = words[i];
+    if (command === undefined || !COMMAND_WORD.test(command)) return;
+    if (this.cli.commands.get(command) === undefined) {
+      this.unknownCommand(line, command, '');
+      return;
+    }
+    const resolved = this.resolve(command, words[i + 1], line);
+    if (resolved === null) return;
+    if (resolved.usedNext) i++;
+    const flags = this.checkFlags(words.slice(i + 1), resolved.path, line);
+    this.result.invocations.push({ file: this.file, line, command: resolved.path, flags });
+  }
+
+  /** The index of the command word: the global flags before it are checked, and the value of a valued one is skipped. */
+  private skipGlobalFlags(words: string[], line: number): number {
+    const { global, valued } = this.cli;
+    let i = 0;
+    for (; i < words.length && FLAG.test(words[i] as string); i++) {
+      const word = words[i] as string;
+      const flag = flagIn(word) ?? word;
+      if (!global.has(flag)) {
+        this.problem(line, 'global-flag', flag, `"smokejumper ${word}": ${flag} is not a global option; accepted before the command: ${[...global].join(', ')}`);
+      } else if (valued.has(flag) && !word.includes('=')) {
+        i++;
+      }
+    }
+    return i;
+  }
+
+  /** A group (`skills`) is followed by a subcommand, whose flags are then checked against the subcommand's own. */
+  private resolve(command: string, next: string | undefined, line: number): ResolvedCommand | null {
+    const subcommands = this.cli.groups.get(command);
+    if (subcommands === undefined || next === undefined || !COMMAND_WORD.test(next)) return { path: command, usedNext: false };
+    if (!subcommands.has(next)) {
+      this.problem(line, 'command', `${command} ${next}`, `"smokejumper ${command} ${next}" names no subcommand of ${command}; subcommands: ${[...subcommands].join(', ')}.`);
+      return null;
+    }
+    return { path: `${command} ${next}`, usedNext: true };
+  }
+
+  private checkFlags(words: string[], command: string, line: number): string[] {
+    const accepted = this.cli.commands.get(command) as Set<string>;
+    const flags = words.map(flagIn).filter((flag): flag is string => flag !== null);
+    for (const flag of flags) {
+      if (!accepted.has(flag)) {
+        this.problem(line, 'flag', flag, `"smokejumper ${command} ${flag}": ${command} has no option ${flag}; accepted: ${[...accepted].join(', ')}`, command);
+      }
+    }
+    return flags;
+  }
+}
+
 /**
  * Every `smokejumper <word>` in a Markdown text, and every flag written right after one in a code
  * span or a fenced code block. Prose counts for commands, so a sentence never shows a reader a
@@ -133,108 +277,7 @@ function flagIn(word: string): string | null {
  * command (`smokejumper --cwd app run`); a placeholder such as `<command>` is not checked.
  */
 export function checkMarkdown(text: string, file: string, cli: CliSurface): DocCheck {
-  const result: DocCheck = { invocations: [], problems: [] };
-  const registered = [...cli.commands.keys()].join(', ');
-  const problem = (line: number, kind: Problem['kind'], name: string, message: string, command?: string): void => {
-    result.problems.push({ file, line, kind, name, message, ...(command === undefined ? {} : { command }) });
-  };
-  const unknownCommand = (line: number, word: string, where: string): void =>
-    problem(
-      line,
-      'command',
-      word,
-      `"smokejumper ${word}"${where} names no smokejumper command; registered commands: ${registered}. In prose that is not a command, write Smokejumper or rephrase.`,
-    );
-
-  const checkCode = (code: string, line: number): void => {
-    for (const match of code.matchAll(INVOCATION)) {
-      const words = commandWords(code.slice((match.index ?? 0) + match[0].length));
-      let i = 0;
-      for (; i < words.length && FLAG.test(words[i] as string); i++) {
-        const word = words[i] as string;
-        const flag = flagIn(word) ?? word;
-        if (!cli.global.has(flag)) {
-          problem(line, 'global-flag', flag, `"smokejumper ${word}": ${flag} is not a global option; accepted before the command: ${[...cli.global].join(', ')}`);
-        } else if (cli.valued.has(flag) && !word.includes('=')) {
-          i++;
-        }
-      }
-      let command = words[i];
-      if (command === undefined || !COMMAND_WORD.test(command)) continue;
-      if (cli.commands.get(command) === undefined) {
-        unknownCommand(line, command, '');
-        continue;
-      }
-      // A group (`skills`) is followed by a subcommand, whose flags are then checked against the subcommand's own.
-      const subcommands = cli.groups.get(command);
-      const next = words[i + 1];
-      if (subcommands !== undefined && next !== undefined && COMMAND_WORD.test(next)) {
-        if (!subcommands.has(next)) {
-          problem(line, 'command', `${command} ${next}`, `"smokejumper ${command} ${next}" names no subcommand of ${command}; subcommands: ${[...subcommands].join(', ')}.`);
-          continue;
-        }
-        i++;
-        command = `${command} ${next}`;
-      }
-      const accepted = cli.commands.get(command) as Set<string>;
-      const flags = words
-        .slice(i + 1)
-        .map(flagIn)
-        .filter((flag): flag is string => flag !== null);
-      for (const flag of flags) {
-        if (!accepted.has(flag)) {
-          problem(line, 'flag', flag, `"smokejumper ${command} ${flag}": ${command} has no option ${flag}; accepted: ${[...accepted].join(', ')}`, command);
-        }
-      }
-      result.invocations.push({ file, line, command, flags });
-    }
-  };
-
-  const checkProse = (prose: string, line: number): void => {
-    for (const match of prose.matchAll(PROSE_INVOCATION)) {
-      const command = match[1] as string;
-      if (cli.commands.has(command)) result.invocations.push({ file, line, command, flags: [] });
-      else unknownCommand(line, command, ' in prose');
-    }
-  };
-
-  let fence: string | null = null;
-  let continued: { text: string; line: number } | null = null;
-  text.split(/\r?\n/).forEach((raw, index) => {
-    const line = index + 1;
-    const opener = FENCE.exec(raw)?.[1];
-    if (fence !== null) {
-      if (opener !== undefined && opener[0] === fence[0] && opener.length >= fence.length && raw.trim() === opener) {
-        if (continued) checkCode(continued.text, continued.line);
-        fence = null;
-        continued = null;
-        return;
-      }
-      const start: { text: string; line: number } = continued ?? { text: '', line };
-      const joined = `${start.text} ${raw}`;
-      // A shell line ending in a backslash goes on in the next line.
-      if (/\\$/.test(raw)) {
-        continued = { text: joined.slice(0, -1), line: start.line };
-        return;
-      }
-      continued = null;
-      checkCode(joined, start.line);
-      return;
-    }
-    if (opener !== undefined) {
-      fence = opener;
-      return;
-    }
-    let prose = '';
-    let last = 0;
-    for (const span of raw.matchAll(CODE_SPAN)) {
-      checkCode(span[2] as string, line);
-      prose += `${raw.slice(last, span.index)} `;
-      last = (span.index ?? 0) + span[0].length;
-    }
-    checkProse(prose + raw.slice(last), line);
-  });
-  return result;
+  return new MarkdownChecker(file, cli).scan(text);
 }
 
 export const describeProblems = (problems: Problem[]): string => problems.map((p) => `${p.file}:${p.line}: ${p.message}`).join('\n');
