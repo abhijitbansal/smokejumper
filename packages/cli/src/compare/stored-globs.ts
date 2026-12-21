@@ -9,10 +9,10 @@ const MAX_WORK = 50_000_000;
 // no parentheses, braces, pipe or backslash (so no extglob; a brace list is expanded first), and no bracket but `[name]`
 const PLAIN_PARTS = /^(?:[^()[\]{}|\\]|\[(?:\.\.\.)?[A-Za-z0-9_]+\])*$/;
 // what picomatch, which the run used, reads in ways of its own: a leading `!` or `./`, a `+` after `]`, `*`, `?` or `+` (a
-// quantifier to it), and a `**` that is not a whole segment
+// quantifier to it), a `**` that is not a whole segment, and two `**` segments in a row
 // a glob with no leading slash is read only as `**/` and a name that does not start with a star or a brace: picomatch reads `*`, `*/a`, `**/*` and `{,a}` on a path in ways of their own
 const ODD_START = /^(?!\/|\*\*$|\*\*\/[^*{])/;
-const ODD_PARTS = /^!|^\.\/|[\]*?+]\+|\*\*\*|[^/*]\*\*|\*\*[^/*]|\/\//;
+const ODD_PARTS = /^!|^\.\/|[\]*?+]\+|\*\*\*|[^/*]\*\*|\*\*[^/*]|\*\*\/\*\*|\/\//;
 
 /** The most alternatives that the brace lists of one glob expand to. */
 const MAX_ALTERNATIVES = 64;
@@ -31,6 +31,8 @@ function expandBraces(glob: string): string[] | null {
     const items = close < 0 ? [] : glob.slice(open + 1, close).split(',');
     // a star next to a brace group is left to picomatch: written out, it could become a segment by itself, which needs a character
     if (items.length < 2 || items.some((item) => /[{*]|\.\./.test(item)) || glob[open - 1] === '*' || glob[close + 1] === '*') return null;
+    // picomatch lets an empty item after `**/` take the slash before it too (`/*/**/{,a}` names `/b`), which the glob written out does not
+    if (items.includes('') && glob.slice(0, open).endsWith('**/')) return null;
     alternatives = alternatives.flatMap((start) => items.map((item) => `${start}${glob.slice(at, open)}${item}`));
     if (alternatives.length > MAX_ALTERNATIVES) return null;
     at = close + 1;
