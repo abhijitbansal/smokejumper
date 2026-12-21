@@ -233,6 +233,54 @@ function checkJudgments(judgments: unknown[], invariants: Map<string, number>, f
   return given;
 }
 
+/** The problems zod found in the answer, each filed under the group (findings, reviewed, judgments) of its path. */
+function schemaProblems(issues: z.core.$ZodIssue[], found: Found[]): void {
+  for (const issue of issues) {
+    const inJudgments = issue.path[0] === 'judgments';
+    const inReviewed = issue.path[0] === 'reviewed';
+    const group: Group = inJudgments ? 'judgments' : inReviewed ? 'reviewed' : 'findings';
+    const index = inJudgments ? judgmentIndex(issue.path) : inReviewed ? reviewedIndex(issue.path) : findingIndex(issue.path);
+    if (issue.code === 'unrecognized_keys') {
+      for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
+    } else {
+      found.push({ group, index, text: `${jsonPath(issue.path)}: ${issue.message}` });
+    }
+  }
+}
+
+/** Each finding's route is a route of the run and its viewport, when given, a width of it. */
+function checkFindingRoutes(findings: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
+  let badRoute = false;
+  findings.forEach((item: unknown, index) => {
+    const f = (typeof item === 'object' && item !== null ? item : {}) as { route?: unknown; viewport?: unknown };
+    if (typeof f.route === 'string' && f.route !== '' && !ctx.routes.includes(f.route)) {
+      badRoute = true;
+      found.push({ group: 'findings', index, text: `findings[${index}].route: ${JSON.stringify(f.route)} is not a route of this run` });
+    }
+    if (typeof f.viewport === 'number' && Number.isInteger(f.viewport) && f.viewport >= 1 && !ctx.widths.includes(f.viewport)) {
+      found.push({ group: 'findings', index, text: `findings[${index}].viewport: ${f.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})` });
+    }
+  });
+  // the routes once, first (index -1 sorts before every finding), so a long list is not repeated per error or cut off by a cap
+  if (badRoute) found.push({ group: 'findings', index: -1, text: routesLine(ctx.routes) });
+}
+
+/** Every invariant of the pack has one verdict; with no invariants in the pack, no verdicts are expected. */
+function checkJudgmentCoverage(given: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
+  if (ctx.invariants.length === 0) {
+    if (given.length > 0) found.push({ group: 'judgments', index: -1, text: 'judgments: this pack has no invariants to judge' });
+    return;
+  }
+  const invariants = new Map(ctx.invariants.map((i) => [i.specId, i.count]));
+  const slots = checkJudgments(given, invariants, found);
+  const specIds = [...invariants.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const specId of specIds) {
+    for (let i = 0; i < (invariants.get(specId) ?? 0); i += 1) {
+      if (!slots.has(`${specId}\u0000${i}`)) found.push({ group: 'missing', index: -1, text: `judgments: no verdict for spec ${specId} invariant ${i}` });
+    }
+  }
+}
+
 /**
  * Checks the answer a reviewer wrote against `reviewAnswerSchema`, then against the run: each finding's `route` is a
  * route of the run and its `viewport`, when given, a width of the run; each judgment names a spec of the pack and an
@@ -252,55 +300,15 @@ function checkJudgments(judgments: unknown[], invariants: Map<string, number>, f
 export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): ReviewAnswerResult {
   const found: Found[] = [];
   const parsed = reviewAnswerSchema.safeParse(raw);
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      const inJudgments = issue.path[0] === 'judgments';
-      const inReviewed = issue.path[0] === 'reviewed';
-      const group: Group = inJudgments ? 'judgments' : inReviewed ? 'reviewed' : 'findings';
-      const index = inJudgments ? judgmentIndex(issue.path) : inReviewed ? reviewedIndex(issue.path) : findingIndex(issue.path);
-      if (issue.code === 'unrecognized_keys') {
-        for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
-      } else {
-        found.push({ group, index, text: `${jsonPath(issue.path)}: ${issue.message}` });
-      }
-    }
-  }
+  if (!parsed.success) schemaProblems(parsed.error.issues, found);
   const answer = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { findings?: unknown; judgments?: unknown; reviewed?: unknown }) : undefined;
   const findings = answer?.findings;
   if (answer !== undefined) {
     checkPackReferences(Array.isArray(findings) ? findings : [], Array.isArray(answer.reviewed) ? answer.reviewed : [], ctx, found);
   }
-  if (Array.isArray(findings)) {
-    let badRoute = false;
-    findings.forEach((item: unknown, index) => {
-      const f = (typeof item === 'object' && item !== null ? item : {}) as { route?: unknown; viewport?: unknown };
-      if (typeof f.route === 'string' && f.route !== '' && !ctx.routes.includes(f.route)) {
-        badRoute = true;
-        found.push({ group: 'findings', index, text: `findings[${index}].route: ${JSON.stringify(f.route)} is not a route of this run` });
-      }
-      if (typeof f.viewport === 'number' && Number.isInteger(f.viewport) && f.viewport >= 1 && !ctx.widths.includes(f.viewport)) {
-        found.push({ group: 'findings', index, text: `findings[${index}].viewport: ${f.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})` });
-      }
-    });
-    // the routes once, first (index -1 sorts before every finding), so a long list is not repeated per error or cut off by a cap
-    if (badRoute) found.push({ group: 'findings', index: -1, text: routesLine(ctx.routes) });
-  }
+  if (Array.isArray(findings)) checkFindingRoutes(findings, ctx, found);
   const judgments = answer?.judgments;
-  if (answer !== undefined && (judgments === undefined || Array.isArray(judgments))) {
-    const given = judgments ?? [];
-    if (ctx.invariants.length === 0) {
-      if (given.length > 0) found.push({ group: 'judgments', index: -1, text: 'judgments: this pack has no invariants to judge' });
-    } else {
-      const invariants = new Map(ctx.invariants.map((i) => [i.specId, i.count]));
-      const slots = checkJudgments(given, invariants, found);
-      const specIds = [...invariants.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-      for (const specId of specIds) {
-        for (let i = 0; i < (invariants.get(specId) ?? 0); i += 1) {
-          if (!slots.has(`${specId}\u0000${i}`)) found.push({ group: 'missing', index: -1, text: `judgments: no verdict for spec ${specId} invariant ${i}` });
-        }
-      }
-    }
-  }
+  if (answer !== undefined && (judgments === undefined || Array.isArray(judgments))) checkJudgmentCoverage(judgments ?? [], ctx, found);
   if (found.length > 0 || !parsed.success) {
     const sorted = found.map((e, i) => ({ ...e, i })).sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || a.index - b.index || a.i - b.i);
     return { ok: false, errors: sorted.map((e) => e.text) };
