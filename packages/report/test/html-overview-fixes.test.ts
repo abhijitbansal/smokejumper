@@ -181,6 +181,11 @@ describe('the counts by kind and by route', () => {
     expect(dataValues(html, 'criticality')).toEqual(['high', 'low']);
   });
 
+  it('still draws the table when a hand-edited route holds half of a surrogate pair', () => {
+    const html = kindTable(ctxOf(report([mustFix({ route: '/shop\ud800/cart' })])));
+    expect(html).toContain('href="#findings?route=%2Fshop%EF%BF%BD%2Fcart"');
+  });
+
   it('by route lists at most the routes of the Overview, and links each to its findings', () => {
     const findings = times(OVERVIEW_ROUTES + 3, (i) => finding({ id: `r${i}`, groupKey: `r${i}`, route: `/r${i}` }));
     const html = asks(kindTable(ctxOf(report(findings))), 'by-route');

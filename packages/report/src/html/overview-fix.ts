@@ -97,6 +97,9 @@ function kindRows(report: Report): string {
 }
 
 
+/** A route as the value of a filter link. Half of a surrogate pair (a hand-edited report) cannot be encoded, so U+FFFD stands for it. */
+const routeQuery = (route: string): string => encodeURIComponent(route.replace(/\p{Surrogate}/gu, '\ufffd'));
+
 /** The routes with the most unsuppressed findings, most first, a more critical route before a less critical one on a tie. */
 function routeTable(ctx: PageCtx): string {
   const counts = new Map<string, { must: number; should: number; look: number; total: number }>();
@@ -115,7 +118,7 @@ function routeTable(ctx: PageCtx): string {
   const rows = listed
     .map(
       ({ route, c, criticality }) =>
-        `<tr><th scope="row"><a href="#findings?route=${encodeURIComponent(route)}"><code>${e(route)}</code></a>${criticalityChip(criticality)}</th><td>${e(COPY.routes.items(c.must, c.should, c.look))}</td></tr>`,
+        `<tr><th scope="row"><a href="#findings?route=${routeQuery(route)}"><code>${e(route)}</code></a>${criticalityChip(criticality)}</th><td>${e(COPY.routes.items(c.must, c.should, c.look))}</td></tr>`,
     )
     .join('');
   return `<div data-part="by-route">${panel(COPY.overview.routeTitle, `<table class="routes-count"><tbody>${rows}</tbody></table>`, { hint: COPY.hint.route })}</div>`;
