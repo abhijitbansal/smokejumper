@@ -323,7 +323,7 @@ Options:
 
 ## report
 
-Opens `report.html` for the user; `--print` prints its path and opens nothing.
+Opens `report.html` for the user; `--print` prints its path and opens nothing. Never run `--live`: it serves until Ctrl-C and does not end. Tell the user the command.
 
 ```text
 Usage: smokejumper report [options] [run]
@@ -337,6 +337,8 @@ Arguments:
 
 Options:
   --print     print the report path instead of opening it
+  --live      serve the report on this computer until Ctrl-C, with a Save button
+              that writes smokejumper/ignore.json
   -h, --help  display help for command
 ```
 

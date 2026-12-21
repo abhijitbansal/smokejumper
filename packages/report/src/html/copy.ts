@@ -275,6 +275,28 @@ export const COPY = {
     explain: 'The page cannot change your project, so paste this in the project’s folder. The next run then lists them under Ignored.',
   },
 
+  /**
+   * `report --live` (D413): `hint` is in the Ignore bar of the page on disk, the rest is what the live page writes. It is apart from
+   * `ignore`, whose whole text is part of the script of `report.html`.
+   */
+  live: {
+    hint: 'Or open the report with smokejumper report --live to save from the page.',
+    explain: 'Save writes the file smokejumper/ignore.json in your project. Nothing else changes.',
+    save: 'Save',
+    needReason: 'Type a reason, then save.',
+    undo: 'Undo',
+    ignored: 'Ignored from the next run',
+    everywhere: 'on every page',
+    reason: 'Reason',
+    savedOne: 'finding saved to',
+    savedMany: 'findings saved to',
+    removedOne: 'entry removed from',
+    removedMany: 'entries removed from',
+    effect: 'This takes effect with the next run. Commit the file.',
+    gone: 'The server did not answer. Check that smokejumper report --live is still running, then try again.',
+    trace: 'trace (open it from the run folder)',
+  },
+
   /** The picture of a finding and what its caption says is on it (D410). */
   picture: {
     show: 'Show the picture',

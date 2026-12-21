@@ -73,6 +73,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--verbose': 'other',
   '--version': 'other',
   '--print': 'other',
+  '--live': 'other',
   '--print-config': 'other',
   '--format': 'other',
   '--limit': 'other',

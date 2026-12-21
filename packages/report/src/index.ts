@@ -1,5 +1,7 @@
 export { renderJson } from './json';
 export { renderHtml } from './html';
+export { renderLiveHtml } from './html/live';
+export { isRunPath } from './html/parts';
 export type {
   NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
   PreviousDelta, PreviousNone, PreviousPage, PreviousRun,
