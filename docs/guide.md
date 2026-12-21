@@ -154,7 +154,7 @@ Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md]
 
 ## 10. The terminal and the run log
 
-**New in 0.3.0.** On a terminal, `run`, `crawl` and `baseline` show a banner, a live progress bar and a closing box (the verdict, the count of routes, screen sizes and checks, Must fix and Should fix, the first fixes, the slowest pages and the path of the report). `NO_COLOR`, `FORCE_COLOR` and `SMOKEJUMPER_PLAIN` change it; a pipe, CI and `--json` get the plain lines (the layout of 0.2, with the new `dirty:` and `shareable copy:` lines).
+**New in 0.3.0.** On a terminal, `run`, `crawl` and `baseline` show a banner, a live progress bar and a closing box (the verdict, the count of routes, screen sizes and checks, Must fix and Should fix, the first fixes, the slowest pages and the path of the report). `NO_COLOR`, `FORCE_COLOR` and `SMOKEJUMPER_PLAIN` change it; a pipe, CI and `--json` get the plain lines (the verdict line now counts routes, screen sizes and checks and says `fail the run` where 0.2 said `gating`, and there are new `dirty:`, `shareable copy:` and page limit lines).
 
 `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` (`from-chrome` and `login`) write a private log of what they did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
 
