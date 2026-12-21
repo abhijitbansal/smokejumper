@@ -20,6 +20,8 @@ interface Candidate {
   matches: (finding: Finding) => boolean;
   /** why it may not suppress a finding it matches, or null */
   refusal: (finding: Finding) => string | null;
+  /** of a rule: whether it covers one of the raw findings folded into a finding */
+  covers?: (part: Finding) => boolean;
   /** set when the rule's regular expression ran over the time limit */
   timedOut?: boolean;
 }
@@ -98,18 +100,34 @@ function findingsWithText(match: string, pool: readonly Finding[], texts: Map<Fi
   return { hit: new Set(flat.filter((_, i) => hits[i]).map((item) => item.f)), timedOut };
 }
 
-function ruleCandidate(rule: IgnoreRule, index: number, findings: readonly Finding[], texts: Map<Finding, string[]>): Candidate {
+/**
+ * The raw findings folded into each finding that has more than one (addresses, screen sizes, texts that differ in digits),
+ * each as a finding of its own.
+ */
+export type Parts = ReadonlyMap<Finding, readonly Finding[]>;
+
+/** What a rule must cover to cover a finding: each part of it that no spec file suppresses already. */
+function partsOf(f: Finding, parts: Parts): readonly Finding[] {
+  const all = parts.get(f) ?? [f];
+  const open = all.filter((part) => part.status !== 'suppressed');
+  return open.length > 0 ? open : all;
+}
+
+/** A rule covers a finding only when it covers every part of it: what it does not name would otherwise go unseen. */
+function ruleCandidate(rule: IgnoreRule, index: number, findings: readonly Finding[], parts: Parts, texts: Map<Finding, string[]>): Candidate {
   const pattern = (['check', 'rule', 'route', 'match'] as const)
     .filter((key) => rule[key] !== undefined)
     .map((key) => `${key}=${rule[key]}`)
     .join(' ');
   const everywhere = rule.route === undefined;
-  const applies = new Set(findings.filter((f) => ruleAppliesTo(rule, f)));
+  const applies = new Set(findings.flatMap((f) => partsOf(f, parts)).filter((part) => ruleAppliesTo(rule, part)));
   const text = rule.match === undefined ? undefined : findingsWithText(rule.match, [...applies], texts);
+  const covers = (part: Finding) => applies.has(part) && (text === undefined || text.hit.has(part));
   return {
     name: `config ignore[${index}] (${pattern})`,
     suppression: { pattern, reason: rule.reason, by: 'config' },
-    matches: (f) => applies.has(f) && (text === undefined || text.hit.has(f)),
+    matches: (f) => partsOf(f, parts).every(covers),
+    covers,
     refusal: (f) => {
       const refused = neverIgnored(f, everywhere);
       return refused === null || !everywhere ? refused : `${refused}: name the page with route`;
@@ -126,13 +144,34 @@ function scrubbed(candidate: Candidate, scrub: (text: string) => string): Candid
 }
 
 /**
+ * A finding that the rules cover only in part stays, and shows a part that none of them covers (one that gates first), so
+ * the report names what is still open. Its identity, severity, screen sizes and addresses stay those of the whole.
+ */
+function showingUncovered(finding: Finding, candidates: readonly Candidate[], parts: Parts): Finding {
+  const rules = candidates.flatMap((c) => c.covers ?? []);
+  const open = partsOf(finding, parts).filter((part) => !rules.some((covers) => covers(part)));
+  const part = open.find((p) => p.gating) ?? open[0];
+  if (part === undefined || part === finding || !partsOf(finding, parts).some((p) => rules.some((covers) => covers(p)))) return finding;
+  const { selector, request, details, ...whole } = finding;
+  return {
+    ...whole,
+    message: part.message,
+    url: part.url,
+    evidence: part.evidence,
+    ...(part.selector === undefined ? {} : { selector: part.selector }),
+    ...(part.request === undefined ? {} : { request: part.request }),
+    ...(part.details === undefined ? {} : { details: part.details }),
+  };
+}
+
+/**
  * The findings, those the file or a rule names as `suppressed`. The file wins over the config, and a suppression of a
  * spec file, which the finding already has, wins over both. A candidate that may not ignore its finding is a warning.
  */
-export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | undefined): { findings: Finding[]; warnings: string[] } {
+export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | undefined, parts: Parts = new Map()): { findings: Finding[]; warnings: string[] } {
   if (ignoring === undefined) return { findings: [...findings], warnings: [] };
   const texts = new Map<Finding, string[]>();
-  const found = [...ignoring.entries.map(entryCandidate), ...ignoring.rules.map((rule, index) => ruleCandidate(rule, index, findings, texts))];
+  const found = [...ignoring.entries.map(entryCandidate), ...ignoring.rules.map((rule, index) => ruleCandidate(rule, index, findings, parts, texts))];
   const { scrub } = ignoring;
   const candidates = scrub ? found.map((c) => scrubbed(c, scrub)) : found;
   const used = new Set<Candidate>();
@@ -140,13 +179,18 @@ export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | 
   const applied = findings.map((finding) => {
     let suppression: FindingSuppression | undefined;
     for (const candidate of candidates) {
-      if (!candidate.matches(finding)) continue;
+      if (!candidate.matches(finding)) {
+        // a rule that covers a part of the finding was not out of date
+        if (candidate.covers && partsOf(finding, parts).some(candidate.covers)) used.add(candidate);
+        continue;
+      }
       used.add(candidate);
       const refused = candidate.refusal(finding);
       if (refused !== null) warnings.add(`ignore: ${candidate.name} was not applied: ${refused}`);
       else suppression ??= candidate.suppression;
     }
-    if (suppression === undefined || finding.status === 'suppressed') return finding;
+    if (finding.status === 'suppressed') return finding;
+    if (suppression === undefined) return showingUncovered(finding, candidates, parts);
     return { ...finding, status: 'suppressed' as const, gating: false, suppression };
   });
   ignoring.onUnused?.(candidates.filter((c) => !used.has(c)).map((c) => c.name));

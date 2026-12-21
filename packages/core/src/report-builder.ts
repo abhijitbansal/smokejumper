@@ -249,9 +249,15 @@ function findingsOf(
   }
 
   const built: Finding[] = [];
-  for (const [fp, group] of groups) built.push(findingOfGroup(fp, group, specById, known));
+  const parts = new Map<Finding, Finding[]>();
+  for (const [fp, group] of groups) {
+    const finding = findingOfGroup(fp, group, specById, known);
+    built.push(finding);
+    // a rule of the config must cover each raw finding folded into it, so each is built as a finding of its own too
+    if (group.length > 1 && ignoring?.rules.length) parts.set(finding, group.map((raw) => findingOfGroup(fp, [raw], specById, known)));
+  }
 
-  const ignored = applyIgnores(built, ignoring);
+  const ignored = applyIgnores(built, ignoring, parts);
   const { findings, cutRules } = capA11yNodes(ignored.findings);
   findings.sort(
     (a, b) =>

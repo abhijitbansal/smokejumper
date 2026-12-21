@@ -186,8 +186,57 @@ describe('two raw findings of one target of which a spec suppresses one', () => 
   });
 });
 
-describe('a rule of the config', () => {
+describe('a rule of the config and a finding with several raw findings folded into it', () => {
   const rule = (over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
+  const at = (url: string, over: Partial<Raw> = {}) => console_({ route: '/p/:id', url: `http://localhost:3100${url}`, ...over });
+  const shown = (report: Report) => report.findings.map((f) => [f.status, f.gating, f.message, f.url]);
+  const sorted = (a: Raw, b: Raw) => [[a, b], [b, a]];
+
+  it.each(sorted(at('/p/1'), at('/p/2')))('stays when its route covers one address only, and shows the other one', (...findings) => {
+    const { report, unused } = reportOf(findings, { rules: [rule({ route: '/p/1' })] });
+    expect(shown(report)).toEqual([['new', true, 'TypeError: boom at x', 'http://localhost:3100/p/2']]);
+    expect([report.findings[0]?.urls, unused]).toEqual([['http://localhost:3100/p/1', 'http://localhost:3100/p/2'], []]);
+  });
+
+  it.each(sorted(at('/p/1', { message: 'code 404' }), at('/p/1', { message: 'code 500', viewport: 1440 })))(
+    'stays when its match covers the text of one screen size only, and shows the other text', (...findings) => {
+      const { report, unused } = reportOf(findings, { rules: [rule({ match: 'code 404' })] });
+      expect(shown(report)).toEqual([['new', true, 'code 500', 'http://localhost:3100/p/1']]);
+      expect([report.findings[0]?.viewports, report.findings[0]?.suppression, report.summary.exitCode, unused]).toEqual([[375, 1440], undefined, 1, []]);
+    });
+
+  it.each([
+    ['a route glob', rule({ route: '/p/*' })],
+    ['a text of both', rule({ match: 'code' })],
+    ['route and text of both', rule({ route: '/p/*', match: '/code \\d+/' })],
+  ])('is suppressed by %s', (_name, r) => {
+    const { report } = reportOf([at('/p/1', { message: 'code 404' }), at('/p/2', { message: 'code 500' })], { rules: [r] });
+    expect(report.findings.map((f) => [f.status, f.gating])).toEqual([['suppressed', false]]);
+  });
+
+  it('does not add up two rules that cover a part each', () => {
+    const findings = [at('/p/1', { message: 'code 404' }), at('/p/2', { message: 'code 500' })];
+    const { report, unused } = reportOf(findings, { rules: [rule({ route: '/p/1' }), rule({ route: '/p/2' })] });
+    expect(report.findings.map((f) => [f.status, f.gating])).toEqual([['new', true]]);
+    expect(unused).toEqual([]);
+  });
+
+  it('need not cover what a spec file already suppresses', () => {
+    const own = { pattern: '404', reason: 'known' };
+    const findings = [at('/p/1', { message: 'code 404', suppressedBy: own, gating: false }), at('/p/1', { message: 'code 500' })];
+    const { report } = reportOf(findings, { rules: [rule({ match: 'code 500' })] });
+    expect(report.findings.map((f) => [f.status, f.gating, f.message])).toEqual([['suppressed', false, 'code 500']]);
+  });
+
+  it('leaves an entry of the ignore file as it was: it names the finding as a whole', () => {
+    const findings = [at('/p/1', { message: 'code 404' }), at('/p/2', { message: 'code 500' })];
+    const { report } = reportOf(findings, { entries: [entryOf(first(findings))] });
+    expect(report.findings.map((f) => f.status)).toEqual(['suppressed']);
+  });
+});
+
+describe('a rule of the config', () => {
+  const rule =(over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
   const statusOf = (r: IgnoreRule, over: Partial<Raw> = {}) => reportOf([console_(over)], { rules: [r] }).report.findings[0]?.status;
 
   it.each([
