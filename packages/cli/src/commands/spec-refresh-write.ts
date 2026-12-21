@@ -120,6 +120,43 @@ function markFor(mode: WriteMode, stamp: RefreshStamp, old: FieldMark | undefine
   return { source: 'ai', detail: `${who}, ${stamp.at}, accepted` };
 }
 
+/** Why a refresh may not write a change, and, when it is proposed instead, why. */
+interface Refusal {
+  reason: WriteFailure;
+  detail: string;
+  proposeWhy?: ProposeWhy;
+}
+
+const refusing = (reason: WriteFailure, detail: string, proposeWhy?: ProposeWhy): Refusal => ({ reason, detail, ...(proposeWhy === undefined ? {} : { proposeWhy }) });
+
+/** The refusals of a refresh, which changes a draft that was read signed out and no field the user owns; null when the change is a plain refresh. */
+function refreshRefusal(
+  now: Exclude<ReturnType<typeof parsedSpec>, undefined>,
+  spec: Entry['spec'],
+  patch: Entry['patch'],
+  fields: ReturnType<typeof fieldsOf>,
+  marks: ReturnType<typeof readMarks>,
+  how: WriteHow,
+): Refusal | null {
+  if (now !== null && now.frontmatter.status !== 'draft') {
+    return refusing('needs-yes', `${spec.id} is ${now.frontmatter.status} now; a refresh changes a draft only, so this change needs the yes of \`spec accept\``);
+  }
+  // a page read signed in may show the account's data (D355, D356): the plan proposes it, and the writer refuses it as well
+  if (how.signedIn === true || now?.frontmatter.auth !== undefined) {
+    return refusing('needs-yes', `${spec.id} was read signed in (the spec has auth, or the run signed in); a refresh does not write it, so this change needs the yes of \`spec accept\``, 'auth');
+  }
+  // the patch is redacted above, so this is the text that would be written: a kept mask would replace the real secret (D357)
+  if (now !== null && keepsMask(now.frontmatter, fields.map((field) => patch[field]))) {
+    return refusing('needs-yes', `${spec.id} keeps a masked value, and writing it replaces the real value with the mask; a refresh does not write it, so this change needs the yes of \`spec accept\``, 'masked');
+  }
+  const yours = fields.filter((field) => ownerOf(marks[field], hasValue(now?.frontmatter ?? null, field)) === 'user');
+  if (yours.length > 0) {
+    const list = yours.join(' and ');
+    return refusing('marked-yours', `${list} ${yours.length > 1 ? 'are' : 'is'} marked as yours, or has no mark; a refresh does not change ${yours.length > 1 ? 'them' : 'it'}`);
+  }
+  return null;
+}
+
 type Applied = { ok: true; text: string } | { ok: false; result: WriteResult };
 
 /** One item applied to the running text of its file; the text is returned only when every step succeeded. */
@@ -140,24 +177,8 @@ function applyItem(text: string, kind: FileKind, entry: Entry, how: WriteHow): A
   // the spec as the bytes hold it now, not as the caller loaded it: what was planned from can have changed since
   const now = parsedSpec(text, kind, file, spec.id);
   if (now === undefined) return refuse('write-conflict', `${entry.spec.relFile} does not parse any more; nothing was written`);
-  if (how.mode === 'refresh') {
-    if (now !== null && now.frontmatter.status !== 'draft') {
-      return refuse('needs-yes', `${spec.id} is ${now.frontmatter.status} now; a refresh changes a draft only, so this change needs the yes of \`spec accept\``);
-    }
-    // a page read signed in may show the account's data (D355, D356): the plan proposes it, and the writer refuses it as well
-    if (how.signedIn === true || now?.frontmatter.auth !== undefined) {
-      return refuse('needs-yes', `${spec.id} was read signed in (the spec has auth, or the run signed in); a refresh does not write it, so this change needs the yes of \`spec accept\``, 'auth');
-    }
-    // the patch is redacted above, so this is the text that would be written: a kept mask would replace the real secret (D357)
-    if (now !== null && keepsMask(now.frontmatter, fields.map((field) => patch[field]))) {
-      return refuse('needs-yes', `${spec.id} keeps a masked value, and writing it replaces the real value with the mask; a refresh does not write it, so this change needs the yes of \`spec accept\``, 'masked');
-    }
-    const yours = fields.filter((field) => ownerOf(marks[field], hasValue(now?.frontmatter ?? null, field)) === 'user');
-    if (yours.length > 0) {
-      const list = yours.join(' and ');
-      return refuse('marked-yours', `${list} ${yours.length > 1 ? 'are' : 'is'} marked as yours, or has no mark; a refresh does not change ${yours.length > 1 ? 'them' : 'it'}`);
-    }
-  }
+  const refusal = how.mode === 'refresh' ? refreshRefusal(now, spec, patch, fields, marks, how) : null;
+  if (refusal !== null) return refuse(refusal.reason, refusal.detail, refusal.proposeWhy);
   // `null`: the file has no such entry, and the transform below refuses it with its own message
   if (now !== null && specFingerprint(now) !== (entry.base ?? specFingerprint(spec))) {
     return refuse('write-conflict', `${spec.id} is not what the change was made from; nothing was written`);
