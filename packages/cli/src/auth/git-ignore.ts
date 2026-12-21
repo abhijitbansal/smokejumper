@@ -1,7 +1,7 @@
 // Whether git would pick up a saved sign-in. A state file is a credential, and so is the temp file a killed run leaves.
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
-import { findGit, gitEnvFor } from '@smokejumper/spec';
+import { findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 
 /** `git check-ignore` exits 0 for an ignored path, 1 for one that is not, and 128 outside a work tree. */
 const NOT_IGNORED = 1;
@@ -12,9 +12,6 @@ export interface GitCheck {
   env: Readonly<Record<string, string | undefined>>;
   timeoutMs?: number;
 }
-
-/** Read from the index, `git check-ignore` asks the file system monitor of the repository's config, which is a command. */
-const NO_COMMANDS_FROM_CONFIG = ['-c', 'core.fsmonitor=false'];
 
 const isLeftOut = (path: string, { env, timeoutMs = GIT_TIMEOUT_MS }: GitCheck): Promise<boolean> =>
   new Promise((resolve) => {
@@ -27,7 +24,8 @@ const isLeftOut = (path: string, { env, timeoutMs = GIT_TIMEOUT_MS }: GitCheck):
     if (git === null) return resolve(false);
     execFile(
       git,
-      [...NO_COMMANDS_FROM_CONFIG, 'check-ignore', '--quiet', '--', path],
+      // the guards of every git the tool starts: read from the index, `check-ignore` would ask the file system monitor the config names
+      [...GIT_GUARDS, 'check-ignore', '--quiet', '--', path],
       { cwd, windowsHide: true, timeout: timeoutMs, env: gitEnv },
       // no work tree or no answer in time is not a finding
       (error) => resolve(error?.code === NOT_IGNORED),
