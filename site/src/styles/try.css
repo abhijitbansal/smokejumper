@@ -1,0 +1,305 @@
+/*
+ * The Try it page. A how-to, so it keeps the site's ground, one accent, type and curves but drops the pinned stages:
+ * every step reads as plain document flow, with scripts off, and the only motion is the site's own reveal.
+ */
+
+/* ------------------------------------------------------------ page */
+
+html:has(.try) {
+  scroll-padding-top: 5rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.try) {
+    scroll-behavior: smooth;
+  }
+}
+html:not(.js) .try .cmd__copy {
+  display: none;
+}
+
+.try {
+  display: block;
+}
+.try a:not(.btn):not(.nav__try) {
+  text-decoration-color: rgb(255 127 97 / 0.55);
+  text-underline-offset: 0.2em;
+}
+.try-code {
+  padding: 0.08em 0.4em;
+  border-radius: var(--r-tag);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.84em;
+  /* a flag or a path stays whole: a break after "--" reads as a different word */
+  white-space: nowrap;
+}
+.try-p {
+  color: var(--text-2);
+  font-size: 1rem;
+  line-height: 1.6;
+  max-width: 40rem;
+  text-wrap: pretty;
+}
+.try .note {
+  max-width: 40rem;
+}
+.try .note .try-code {
+  font-size: 0.95em;
+}
+
+.display--try {
+  font-size: clamp(2.3rem, 4.6vw, 4rem);
+}
+
+/* ------------------------------------------------------------ hero */
+
+.try-hero {
+  position: relative;
+  overflow: hidden;
+  padding: clamp(7rem, 16vw, 11rem) 0 clamp(2.5rem, 6vw, 4rem);
+  isolation: isolate;
+}
+.try-hero__still {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.8;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
+}
+.try-hero__still::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(11 7 21 / 0.92) 0%, rgb(11 7 21 / 0.55) 46%, transparent 78%);
+}
+.try-hero .still__glows {
+  opacity: 1;
+}
+.try-hero__inner {
+  display: grid;
+  gap: 1.3rem;
+  justify-items: start;
+}
+.try-hero .display {
+  max-width: 14ch;
+}
+.try-hero .lede {
+  max-width: 40rem;
+}
+
+/* ------------------------------------------------------------ on this page */
+
+.try-toc {
+  border-block: 1px solid var(--line-soft);
+  padding: 1rem 0 1.2rem;
+}
+.try-toc__label {
+  margin: 0 0 0.7rem;
+}
+.try-toc ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.try-toc a {
+  display: inline-block;
+  padding: 0.4rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s var(--ease-out);
+}
+.try-toc a:hover {
+  border-color: var(--accent);
+}
+
+/* ------------------------------------------------------------ sections */
+
+.try-sec {
+  padding-block: clamp(3.5rem, 8vw, 6.5rem);
+}
+.try-sec + .try-sec {
+  border-top: 1px solid var(--line-soft);
+}
+.try-sec__grid {
+  display: grid;
+  gap: 2rem;
+  align-items: start;
+}
+.try-sec__head {
+  display: grid;
+  gap: 1.1rem;
+  min-width: 0;
+}
+.try-sec__body {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+@media (min-width: 62rem) {
+  .try-sec__grid {
+    grid-template-columns: 5fr 7fr;
+    gap: 4rem;
+  }
+  .try-sec__head {
+    position: sticky;
+    top: 5.5rem;
+  }
+}
+
+.try-card {
+  min-width: 0;
+  display: grid;
+  gap: 0.9rem;
+  align-content: start;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: var(--r-card);
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+.try-card__title {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2vw, 1.55rem);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+/* work laptop */
+
+.try-points {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+@media (min-width: 62rem) {
+  .try-points {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* four steps */
+
+.try-steps {
+  display: grid;
+  gap: 1rem;
+  counter-reset: step;
+}
+.try-step {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem 1.25rem;
+}
+.try-step__n {
+  font-weight: 900;
+  font-stretch: 74%;
+  font-size: clamp(2.4rem, 5vw, 3.6rem);
+  line-height: 0.8;
+  letter-spacing: -0.04em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  min-width: 1.1ch;
+}
+.try-step__body {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.try-step__body .btn {
+  justify-self: start;
+}
+
+/* prompts */
+
+.try-prompts {
+  display: grid;
+  gap: 1rem;
+}
+.try-prompt {
+  gap: 1.4rem 2rem;
+}
+.try-prompt__ask,
+.try-prompt__check {
+  display: grid;
+  gap: 0.8rem;
+  align-content: start;
+  min-width: 0;
+}
+.try-prompt .label {
+  margin: 0;
+}
+@media (min-width: 80rem) {
+  .try-prompt {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.try-check {
+  display: grid;
+  gap: 0.55rem;
+}
+.try-check li {
+  position: relative;
+  padding-left: 1.5rem;
+  color: var(--text-2);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.try-check li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.32em;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 2px solid var(--cool);
+  border-radius: var(--r-tag);
+}
+
+/* option B, remove */
+
+.try-labelled {
+  gap: 1.6rem;
+}
+.try .step__label {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* snags */
+
+.try-snags {
+  display: grid;
+  gap: 1rem;
+}
+
+/* feedback */
+
+.try-card .btn {
+  justify-self: start;
+}
+
+/* footer */
+
+.try-foot {
+  padding: clamp(2rem, 5vw, 3.5rem) 0 2.5rem;
+  border-top: 1px solid var(--line-soft);
+}
+.try-foot p {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav__try,
+  .try-toc a {
+    transition: none;
+  }
+}
