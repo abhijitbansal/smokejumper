@@ -74,7 +74,7 @@ describe('runPagePass', () => {
     expect(r.findings).toHaveLength(1);
     const f = r.findings[0]!;
     expect(f).toMatchObject({ route: '/basic', viewport: 1440, checkId: 'overflow' });
-    expect(f.evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}@1440\.png$/);
+    expect(f.evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}-[0-9a-f]{8}@1440\.png$/);
     expect(f.evidence.requestLog).toBe('requests/basic@1440.json');
     expect(f.evidence.trace).toBe('traces/basic@1440.zip');
     for (const rel of [f.evidence.screenshot!, 'screenshots/basic@1440.png', 'requests/basic@1440.json', 'traces/basic@1440.zip']) {

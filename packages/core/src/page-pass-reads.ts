@@ -160,8 +160,8 @@ export async function takeSnapshot(st: PagePassState): Promise<string | undefine
 }
 
 /**
- * The app's version (D347), the last read of the page, so that a page which makes this read hang is not asked for
- * anything else. The read is an array of four values, each cut in the page and tested again in Node (`firstAppVersion`);
+ * The app's version (D347), the last read before the trace stops; only the pictures of the findings come after it, and a
+ * page which makes this read hang is closed and has none. The read is an array of four values, each cut in the page and tested again in Node (`firstAppVersion`);
  * the header of the document response needs no page. It makes no request. It is optional, so it has one read bound and
  * not the stall guard's patience: a page can make this one read, and no other, wait for ever while it answers every probe
  * (a `then` method that only an array of four entries has), and `guarded` would wait for a phase. A failure, a stall
