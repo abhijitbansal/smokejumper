@@ -56,7 +56,7 @@ describe('scanRun', () => {
       computedAt: NOW.toISOString(),
       passes: 5,
       flags: 1,
-      items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 1440, message: 'It transfers 488.3 KB. A typical page of this run transfers 1.0 KB.' }],
+      items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 1440, message: 'It transfers 488 KB. A typical page of this run transfers 1.0 KB.' }],
       compareNote: NO_EARLIER,
     });
     const { analysisStats: _added, ...rest } = scanned;

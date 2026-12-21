@@ -17,7 +17,7 @@ import {
 
 const BYTES_PER_KB = 1024;
 export const WATCHED_STATUS = ['4xx', '5xx', 'failed'] as const;
-export const kb = (bytes: number): string => (bytes / BYTES_PER_KB).toFixed(1);
+const kb = (bytes: number): string => (bytes / BYTES_PER_KB).toFixed(1);
 /** ` (+62.5 percent)` of growth; nothing when the previous value is 0, because a percent of nothing is undefined */
 export const percent = (change: NumberDelta): string => (change.previous === 0 ? '' : ` (+${((change.delta / change.previous) * 100).toFixed(1)} percent)`);
 

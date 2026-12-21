@@ -5,7 +5,7 @@
  * `analyze --print` keep the words of `flags.ts`.
  */
 import { capText, type AnalysisItem } from '@smokejumper/core';
-import { buildFlags, kb, percent, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
+import { buildFlags, percent, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
 import type { AnalysisStats, Flag, Outlier, PageDelta } from '../analyze/types';
 
 const ENDPOINT_MAX = 300;
@@ -17,10 +17,19 @@ const STATUS_CLASS: Record<(typeof WATCHED_STATUS)[number], string> = {
   failed: 'Requests the browser could not finish',
 };
 
+const KB = 1024;
+const WHOLE_FROM_KB = 10;
+
+/** `1.0 KB`, `175 KB`, `3.7 MB`: no more exact than a reader needs, so that sizes that differ by a few bytes read the same. */
+function size(bytes: number): string {
+  if (bytes >= KB * KB) return `${(bytes / KB / KB).toFixed(1)} MB`;
+  return bytes >= WHOLE_FROM_KB * KB ? `${Math.round(bytes / KB)} KB` : `${(bytes / KB).toFixed(1)} KB`;
+}
+
 function outlierSentence({ metric, value, median, samples, endpoint = '' }: Outlier): string {
   switch (metric) {
     case 'transfer':
-      return `It transfers ${kb(value)} KB. A typical page of this run transfers ${kb(median)} KB.`;
+      return `It transfers ${size(value)}. A typical page of this run transfers ${size(median)}.`;
     case 'requests':
       return `It makes ${value} requests. A typical page of this run makes ${median}.`;
     case 'lcp':
@@ -38,7 +47,7 @@ function statusSentence({ statusMix: { current, previous } }: PageDelta): string
 
 const PLAIN_WORDS: FlagWords = {
   outlier: outlierSentence,
-  transferGrew: (change) => `It transferred ${kb(change.previous)} KB in the earlier run and transfers ${kb(change.current)} KB now${percent(change)}.`,
+  transferGrew: (change) => `It transferred ${size(change.previous)} in the earlier run and transfers ${size(change.current)} now${percent(change)}.`,
   lcpGrew: (change) => `Its main content showed after ${change.previous} ms in the earlier run and shows after ${change.current} ms now${percent(change)}.`,
   endpointNew: (endpoint) => `${endpoint} is requested now. The earlier run did not request it.`,
   endpointGone: (endpoint) => `${endpoint} is not requested now. The earlier run requested it.`,

@@ -22,7 +22,7 @@ vi.mock('playwright', async (importOriginal) => {
 vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
 
 const LINE = 'anomalies: 1 flagged, see the Anomalies tab of the report';
-const MESSAGE = 'It transfers 488.3 KB. A typical page of this run transfers 1.0 KB.';
+const MESSAGE = 'It transfers 488 KB. A typical page of this run transfers 1.0 KB.';
 
 let server: Server;
 let baseURL: string;

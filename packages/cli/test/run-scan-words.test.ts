@@ -52,9 +52,16 @@ describe('the terminal line of the scan (G1)', () => {
 });
 
 describe('the items of analysisStats', () => {
+  it('say the same of two screen sizes whose typical page differs by less than a KB', () => {
+    const said = itemsOf([outlier({ median: 179_200 }), outlier({ median: 179_405 })]).map((i) => i.message);
+
+    expect(new Set(said).size).toBe(1);
+  });
+
   it.each<[string, Partial<Outlier>, string, string]>([
-    ['a heavy page', {}, 'outlier-transfer', 'It transfers 488.3 KB. A typical page of this run transfers 1.0 KB.'],
-    ['a light page', { value: 1024, median: 435_200, direction: 'low' }, 'outlier-transfer-low', 'It transfers 1.0 KB. A typical page of this run transfers 425.0 KB.'],
+    ['a heavy page', {}, 'outlier-transfer', 'It transfers 488 KB. A typical page of this run transfers 1.0 KB.'],
+    ['a light page', { value: 1024, median: 435_200, direction: 'low' }, 'outlier-transfer-low', 'It transfers 1.0 KB. A typical page of this run transfers 425 KB.'],
+    ['a page of several MB', { value: 3_866_726, median: 179_302 }, 'outlier-transfer', 'It transfers 3.7 MB. A typical page of this run transfers 175 KB.'],
     ['a page with many requests', { metric: 'requests', value: 71, median: 40 }, 'outlier-requests', 'It makes 71 requests. A typical page of this run makes 40.'],
     ['a page with few requests', { metric: 'requests', value: 3, median: 40, direction: 'low' }, 'outlier-requests-low', 'It makes 3 requests. A typical page of this run makes 40.'],
     ['a late main content', { metric: 'lcp', value: 1300, median: 900 }, 'outlier-lcp', 'Its main content shows after 1300 ms. On a typical page of this run it shows after 900 ms.'],
@@ -82,6 +89,6 @@ describe('the items of analysisStats', () => {
 
     const items = itemsOf([outlier({ page: 'two', route: '/p' })], [], pages);
 
-    expect(items.map((i) => i.message)).toEqual(['/p/2: It transfers 488.3 KB. A typical page of this run transfers 1.0 KB.']);
+    expect(items.map((i) => i.message)).toEqual(['/p/2: It transfers 488 KB. A typical page of this run transfers 1.0 KB.']);
   });
 });
