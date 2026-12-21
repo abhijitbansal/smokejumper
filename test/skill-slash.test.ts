@@ -135,3 +135,106 @@ describe('commands/', () => {
     expect(raw).not.toContain('smokejumper-review');
   });
 });
+
+describe('SKILL.md: the jobs by first word', () => {
+  const skill = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
+  const section = skill.split('## Jobs by first word')[1]?.split('\n## ')[0] ?? '';
+  /** The row of the table whose first cell holds `word` in backticks, as [word, the rest of the row]. */
+  const rows = section
+    .split('\n')
+    .filter((line) => /^\| `[a-z-]+[^`]*`/.test(line))
+    .map((line) => [/^\| `([a-z-]+)/.exec(line)?.[1] as string, line] as const);
+  const row = (word: string): string => rows.find(([first]) => first === word)?.[1] ?? '';
+
+  it('has a section with one row for each command of commands/, in the same words', () => {
+    expect(section.length, 'the section was found').toBeGreaterThan(0);
+    expect(rows.map(([word]) => word).sort()).toEqual(NAMES);
+  });
+
+  it.each([
+    ['setup', ['references/qa-change.md']],
+    ['qa', ['references/qa-change.md']],
+    ['crawl', ['references/qa-change.md']],
+    ['ai-review', ['references/review.md']],
+    ['compare', ['references/analyze.md']],
+    ['specs', ['references/bootstrap-specs.md', 'references/refresh-specs.md']],
+  ])('%s: points to its reference, and the file is there', (word, files) => {
+    for (const file of files) {
+      expect(row(word), `${word} -> ${file}`).toContain(`(${file})`);
+      expect(existsSync(join(SKILL_DIR, file)), file).toBe(true);
+    }
+  });
+
+  it('names the argument of crawl, and the two commands of compare as the design words them', () => {
+    expect(row('crawl')).toContain('`crawl <url>`');
+    expect(row('compare')).toContain('`smokejumper compare [run] --with <run>`');
+    expect(row('compare')).toContain('`smokejumper history`');
+  });
+
+  it('says what to type for each way of installing, and that a word that is no job is asked about', () => {
+    expect(section).toContain('`/smokejumper <job> ...` in any agent');
+    expect(section).toContain('`$smokejumper <job> ...` in Codex');
+    expect(section).toContain('`/smokejumper:<job>` (the plugin) or `/smokejumper-<job>` (`skills install`)');
+    expect(section).toMatch(/not in the table[^\n]*ask the user/i);
+  });
+
+  it('says that next: lines of the CLI are suggestions for a person and the agent follows the steps of the skill', () => {
+    const sentence = skill.split('\n').find((line) => line.includes('`next:`')) ?? '';
+    expect(sentence).toContain('`next:` lines');
+    expect(sentence).toContain('suggestions for a person');
+    expect(sentence).toMatch(/follow the steps of this skill/i);
+    expect(sentence).toMatch(/never (take|treat)[^.]*(a )?yes/i);
+  });
+
+  it('is under 120 lines, with the section', () => {
+    expect(skill.trimEnd().split('\n').length).toBeLessThan(120);
+  });
+});
+
+describe('references/analyze.md: comparing runs', () => {
+  const analyze = readFileSync(join(SKILL_DIR, 'references', 'analyze.md'), 'utf8');
+  const section = analyze.split('## Compare runs')[1]?.split('\n## ')[0] ?? '';
+
+  it('describes compare and history, makes no model call and no consent step for them, and reads "not checked" as not fixed', () => {
+    expect(section.length, 'the section was found').toBeGreaterThan(0);
+    expect(section).toContain('npx --no-install smokejumper compare [run] --with <run>');
+    expect(section).toContain('npx --no-install smokejumper history');
+    expect(section).toMatch(/no model call, so there is no consent step/i);
+    expect(section).toMatch(/not checked[^\n]*(never|not)[^\n]*fixed/i);
+    expect(section).toMatch(/one sample/i);
+  });
+});
+
+describe('references/qa-change.md: the questions come after impact (F24) and the change flow (D385)', () => {
+  const qa = readFileSync(join(SKILL_DIR, 'references', 'qa-change.md'), 'utf8');
+  const lines = qa.split('\n');
+  const when = lines.find((line) => line.startsWith('**When to ask.**')) ?? '';
+  const before = lines.find((line) => line.startsWith('**Before the first run**')) ?? '';
+  const step2 = lines.slice(lines.findIndex((l) => l.startsWith('2. **See what the change touches**')), lines.findIndex((l) => l.startsWith('3. **Check for another browser run')));
+
+  it('has a paragraph "When to ask" above the paragraph of the questions, which says after step 2, not before, and before the crawl for a crawl', () => {
+    expect(when.length, 'the paragraph was found').toBeGreaterThan(0);
+    expect(lines.indexOf(when)).toBeLessThan(lines.indexOf(before));
+    expect(when).toMatch(/after step 2, once `impact` shows that something will run, and not before it/);
+    expect(when).toMatch(/A change that runs nothing gets no question/);
+    expect(when).toMatch(/For a crawl the user asked for there is no step 2: ask before the crawl starts/);
+  });
+
+  it('step 2 asks the questions when something will run, before step 3 starts a server', () => {
+    const text = step2.join('\n');
+    expect(text).toMatch(/When `affected` is not empty, ask the questions of "Before the first run" now, before step 3/);
+  });
+
+  it('step 2 names a change whose only news is a route with no spec, and offers drafting and the crawl without asking the review question', () => {
+    const text = step2.join('\n');
+    expect(text).toMatch(/If `affected` is empty and `newRoutes` is not, the change touches only routes with no spec: name them/);
+    expect(text).toMatch(/`run --changed` has nothing to test/);
+    expect(text).toContain('(bootstrap-specs.md)');
+    expect(text).toMatch(/no review question is asked, since nothing is reviewed/);
+  });
+
+  it('a requested crawl skips routes --json and the first-spec question, so a missing config is not reported for it', () => {
+    expect(before).toMatch(/When the user asked for a crawl, do not run `routes --json` and do not ask the first-spec question/);
+    expect(before).toMatch(/a missing config is no news to a crawl/);
+  });
+});
