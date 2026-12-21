@@ -312,10 +312,10 @@ export { summary, type SummaryOptions } from './summary';
  * The findings of a spec with `status: draft` (also the default when `status` is absent, D19) never gate, so a project that
  * commits the specs `plan` wrote as they are gets a green run that tests nothing: the warning says so, with the counts.
  */
-function draftSpecsWarning(targets: SpecTarget[]): string | null {
-  const drafts = targets.filter((t) => t.spec.frontmatter.status === 'draft').length;
+function draftSpecsWarning(specs: readonly Spec[]): string | null {
+  const drafts = specs.filter((spec) => spec.frontmatter.status === 'draft').length;
   if (drafts === 0) return null;
-  const total = `${drafts} of ${targets.length} ${targets.length === 1 ? 'spec' : 'specs'}`;
+  const total = `${drafts} of ${specs.length} ${specs.length === 1 ? 'spec' : 'specs'}`;
   return drafts === 1
     ? `${total} is status: draft, so its findings do not gate; set status: approved if it should`
     : `${total} are status: draft, so their findings do not gate; set status: approved on the ones that should`;
@@ -588,13 +588,18 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   }
 }
 
+/** The specs that judge this run's pages: those it runs, or in a crawl those that cover a page it visited. */
+function coveringSpecs(args: ExecuteArgs, outcome: RunOutcome): Spec[] {
+  if (args.mode === 'run') return args.targets.map((t) => t.spec);
+  const visited = new Set(outcome.pages.map((page) => page.specId));
+  return args.specs.filter((spec) => visited.has(spec.id));
+}
+
 /** The run's own warnings, after the model's: what the run left out, so a PASS is not read as the project's. */
 function addRunWarnings(args: ExecuteArgs, passes: Passes): void {
   const { outcome, ai } = passes;
-  if (args.mode === 'run') {
-    const draftWarning = draftSpecsWarning(args.targets);
-    if (draftWarning !== null) outcome.warnings.push(draftWarning);
-  }
+  const draftWarning = draftSpecsWarning(coveringSpecs(args, outcome));
+  if (draftWarning !== null) outcome.warnings.push(draftWarning);
   if (ai) outcome.warnings.push(...ai.warnings);
   outcome.warnings.push(...(args.notices ?? []));
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
