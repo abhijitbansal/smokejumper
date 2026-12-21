@@ -22,6 +22,7 @@ export function finding(over: FindingOver = {}): FindingRec {
     rule,
     subject: over.subject ?? null,
     flowId: over.flowId ?? null,
+    specFile: over.specFile ?? null,
     measured: over.measured ?? null,
     paths: over.paths ?? [route],
     pathsCut: false,
@@ -43,10 +44,10 @@ export function page(route: string, viewport: number, over: Partial<PageRec> = {
 /** The steps of the flows of the fixture: a flow that ran to its end got through all of them. */
 export const FLOW_STEPS = 3;
 
-/** A flow that ran to its end; `finished: false` alone is a flow that never started, `{ finished: false, reached: 1 }` one that stopped after one step. */
+/** A flow of the spec `checkout` that ran to its end; `finished: false` alone is a flow that never started, `{ finished: false, reached: 1 }` one that stopped after one step. */
 export function flow(route: string, viewport: number, over: Partial<FlowRec> = {}): FlowRec {
   const finished = over.finished ?? true;
-  return { route, flowId: 'checkout', viewport, finished, reached: finished ? FLOW_STEPS : null, ...over };
+  return { route, specId: 'checkout', flowId: 'checkout', viewport, finished, reached: finished ? FLOW_STEPS : null, ...over };
 }
 
 export interface RunOver extends Partial<Omit<RunRec, 'looked' | 'pages'>> {

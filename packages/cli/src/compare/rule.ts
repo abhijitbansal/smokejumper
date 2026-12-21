@@ -185,7 +185,8 @@ function pairFindings(then: RunRec, now: RunRec): Pairing {
   linkRequests(then, now, links);
   const open = (list: readonly FindingRec[], visibleOnly: boolean): FindingRec[] =>
     list.filter((f) => !pairs.has(f) && !taken.has(f) && (!visibleOnly || isVisible(f)));
-  const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.flowId}` : null);
+  // a flow is a spec and a flow id; a finding names its spec by file, so two findings that name two files are two flows
+  const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.specFile ?? ''}\u0000${f.flowId}` : null);
   pairByKey(open(then.findings, true), open(now.findings, false), flowKey, () => true, pairs, taken);
   const renamed = (f: FindingRec): string | null => (f.source === 'flow' || f.source === 'page' ? null : f.groupKey);
   pairByKey(open(then.findings, true), open(now.findings, false), renamed, (a, b) => a.route !== b.route && samePath(a, b), pairs, taken);

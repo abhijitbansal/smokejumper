@@ -115,7 +115,10 @@ type FlowsAsked = 'none' | 'as-far' | 'short';
 
 const flowAsks = new WeakMap<RunRec, WeakMap<RunRec, Map<string, FlowsAsked>>>();
 
-/** Every flow of the route and width that `origin` started, against the flow of the same id in `observer`; made once for each pair of runs. */
+/** A flow is a spec and a flow id: two specs of one route can have a flow of one id. */
+const flowOfSpec = (fl: FlowRec): string => `${fl.specId}\u0000${fl.flowId}`;
+
+/** Every flow of the route and width that `origin` started, against the flow of the same spec and id in `observer`; made once for each pair of runs. */
 function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: number): FlowsAsked {
   const byOrigin = flowAsks.get(observer) ?? new WeakMap<RunRec, Map<string, FlowsAsked>>();
   flowAsks.set(observer, byOrigin);
@@ -125,8 +128,8 @@ function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: n
   const known = cache.get(at);
   if (known !== undefined) return known;
   const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null);
-  const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [fl.flowId, fl] as const));
-  const result: FlowsAsked = asked.length === 0 ? 'none' : asked.every((fl) => gotAsFar(have.get(fl.flowId), fl)) ? 'as-far' : 'short';
+  const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [flowOfSpec(fl), fl] as const));
+  const result: FlowsAsked = asked.length === 0 ? 'none' : asked.every((fl) => gotAsFar(have.get(flowOfSpec(fl)), fl)) ? 'as-far' : 'short';
   cache.set(at, result);
   return result;
 }
@@ -136,7 +139,9 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
   const asked = flowsAsked(observer, origin, f.route, viewport);
   if (asked === 'short') return true;
   const index = indexOf(observer);
-  const own = f.source === 'flow' && !(index.flows.get(key(f.route, viewport)) ?? []).some((fl) => fl.finished && fl.flowId === f.flowId);
+  // a finding names the file of its spec, not the id, so every flow of that id on the route and width must have finished: another spec's flow of the same id may be the one that failed
+  const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => fl.flowId === f.flowId);
+  const own = f.source === 'flow' && (sameId.length === 0 || !sameId.every((fl) => fl.finished));
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
   return own || (asked === 'as-far' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
 }

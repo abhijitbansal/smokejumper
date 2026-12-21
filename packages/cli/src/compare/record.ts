@@ -29,6 +29,11 @@ export interface FindingRec {
   /** `details.flowId`, for a finding of source `flow` */
   flowId: string | null;
   /**
+   * `evidence.specFile`: the file of the spec whose job found it, null for a crawl. A flow id is the id of a flow in a spec, so two
+   * specs of one route can have a flow of the same id; a finding does not record the id of its spec, only this file.
+   */
+  specFile: string | null;
+  /**
    * what a finding with a limit band (`details.band`: warn or fail), or a `slow-api` finding (the lowest band of a request), measured:
    * `METHOD host/path?name=*` of a request (the host only when it is not the address of the run, ids, hashes and query values
    * folded as a fingerprint folds them, the names of the query kept), `''` for the page itself; null for any other. The method is
@@ -70,6 +75,8 @@ export interface PageRec {
 
 export interface FlowRec {
   route: string;
+  /** the spec of the flow: a flow is a spec and a flow id, and two specs of one route may use one flow id */
+  specId: string;
   flowId: string;
   viewport: number;
   /**
@@ -178,6 +185,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
   const rule = text(f.details?.ruleId);
   const subject = text(f.details?.subject);
   const flowId = text(f.details?.flowId);
+  const specFile = text(f.evidence?.specFile);
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
@@ -187,6 +195,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     rule: rule === null ? null : safe(rule),
     subject: subject === null ? null : safe(subject),
     flowId: flowId === null ? null : safe(flowId),
+    specFile: specFile === null ? null : safe(specFile),
     measured: measuredOf(f, runOrigin),
     paths,
     pathsCut: urls.length >= FINDING_URLS_MAX,
@@ -230,6 +239,7 @@ function flowRec(f: Report['flows'][number]): FlowRec {
   const firstStop = f.steps.findIndex((s) => !STEP_RAN.has(s.status));
   return {
     route: safe(f.route),
+    specId: safe(f.specId),
     flowId: safe(f.flowId),
     viewport: f.viewport,
     finished: f.status === 'passed' || f.status === 'healed',

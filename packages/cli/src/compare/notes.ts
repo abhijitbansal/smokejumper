@@ -45,13 +45,14 @@ export function configRows(then: RunRec, now: RunRec): ComparedRun['config'] {
 const passId = (p: { route: string; path: string; viewport: number }): string => `${p.route}\n${p.path}\n${p.viewport}`;
 const pageOnly = (p: { route: string; path: string }): string => `${p.route}\n${p.path}`;
 
-const flowId = (f: { route: string; flowId: string; viewport: number }): string => `${f.route}\n${f.flowId}\n${f.viewport}`;
+/** A flow is a spec and a flow id: two specs of one route can have a flow of one id. */
+const flowId = (f: { route: string; specId: string; flowId: string; viewport: number }): string => `${f.route}\n${f.specId}\n${f.flowId}\n${f.viewport}`;
 
-/** The flows of the earlier run that this one did not get as far in, counted once each whatever the number of widths: route and flow id. */
+/** The flows of the earlier run that this one did not get as far in, counted once each whatever the number of widths: route, spec and flow id. */
 function flowsLost(then: RunRec, now: RunRec): number {
   const nowFlows = new Map(now.flows.map((f) => [flowId(f), f] as const));
   const lost = then.flows.filter((f) => f.reached !== null && !gotAsFar(nowFlows.get(flowId(f)), f));
-  return new Set(lost.map((f) => `${f.route}\n${f.flowId}`)).size;
+  return new Set(lost.map((f) => `${f.route}\n${f.specId}\n${f.flowId}`)).size;
 }
 
 /**
