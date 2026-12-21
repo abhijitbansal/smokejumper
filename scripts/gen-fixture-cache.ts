@@ -43,7 +43,7 @@ function run(cmd: string, args: string[], cwd: string): void {
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (exit ${r.status})`);
 }
 
-/** The CLI bundle and the fixture build, each only when it is not current. */
+/** The CLI bundle, built every time, and the fixture build, only when it is not current. */
 async function buildAll(): Promise<void> {
   run(join(root, 'node_modules', '.bin', 'tsup'), [], join(root, 'packages', 'cli'));
   const lock = join(root, 'pnpm-lock.yaml');
