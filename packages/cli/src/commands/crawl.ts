@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig } from '../project-config';
 import { redactTyped } from '../text';
@@ -57,7 +58,7 @@ async function signInFor(name: string | undefined, found: ResolvedConfig | null,
  * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
  * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
  */
-export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, session?: Session): Promise<ExecuteArgs | number> {
+export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
   const named = runNameFrom(options, io.env);
   if ('error' in named) return usageError(io, named.error);
   let start: URL;
@@ -140,12 +141,13 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
     },
     ...(session ? { session } : {}),
+    ...(flags ? { flags } : {}),
   };
 }
 
-export async function runCrawl(url: string, options: CrawlOptions, io: Io): Promise<number> {
+export async function runCrawl(url: string, options: CrawlOptions, io: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(io, options, 'crawl', async (session) => {
-    const prepared = await prepareCrawl(url, options, session.io, session);
+    const prepared = await prepareCrawl(url, options, session.io, session, flags);
     return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }
@@ -164,6 +166,6 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--auth <name>', "use this saved sign-in (a key of the config's auth) for every page")
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (url: string, _opts: CrawlOptions, cmd: Command) => {
-      setCode(await runCrawl(url, cmd.optsWithGlobals<CrawlOptions>(), io));
+      setCode(await runCrawl(url, cmd.optsWithGlobals<CrawlOptions>(), io, givenFlags(cmd)));
     });
 }
