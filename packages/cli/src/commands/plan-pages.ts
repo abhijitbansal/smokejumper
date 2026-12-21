@@ -10,6 +10,7 @@ import {
   type Spec,
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { excludeProblem } from '../exclude';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { useConfig, type Session } from '../session';
@@ -52,15 +53,18 @@ const isInBase = (prefix: string, pathname: string): boolean => prefix === '' ||
 
 const redirectedOutside = (prefix: string): string => `redirected outside the base path ${prefix}`;
 
-/** The built-in and configured exclude globs. They match the full path of a page, base path included (D230). */
-const excludesOf = (config: ResolvedConfig): string[] => [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
+/** The built-in and configured exclude globs, `exclude` and `--exclude` among them (D412). They match the full path of a page, base path included (D230). */
+const excludesOf = (config: ResolvedConfig): string[] => [...DEFAULT_EXCLUDES, ...config.crawl.exclude, ...config.exclude];
+
+/** Which list a glob comes from, for the refusal of a page that it names. */
+export const excludeListOf = (config: ResolvedConfig, glob: string): string => (config.exclude.includes(glob) ? 'exclude or --exclude' : 'a built-in exclude or crawl.exclude');
 
 /** The first exclude glob that names `pathname`, or undefined. */
 const excludingGlob = (excludes: readonly string[], pathname: string): string | undefined => excludes.find((g) => matchesExcludeGlobs([g], pathname));
 
 /** The refusal of a page that an exclude names: it is never visited, as in a crawl (run.ts, D129). */
-const excludedMessage = (pathname: string, glob: string): string =>
-  `cannot plan ${redactText(pathname)}: it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited`;
+const excludedMessage = (pathname: string, glob: string, list: string): string =>
+  `cannot plan ${redactText(pathname)}: it matches the exclude glob ${glob} (${list}), so it is not visited`;
 
 /** The refusal of a page on a logout or delete path when http.headers or http.credentials would go with the request (D304). */
 const destructiveMessage = (pathname: string): string => `cannot plan ${maskPath(pathname)}: ${DESTRUCTIVE_WITH_ACCESS}`;
@@ -117,7 +121,7 @@ async function visitFrontier(
   const worker = async (): Promise<void> => {
     for (let i = next++; i < frontier.length; i = next++) {
       const url = frontier[i] as string;
-      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes);
+      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes, config.exclude);
       const refused = 'title' in visited ? refusal(state.prefix, state.excludes, routeOf(visited)) : null;
       const r = refused === null ? visited : { status: null, error: refused };
       if ('title' in r) results[i] = r;
@@ -172,7 +176,7 @@ export async function crawlAll(
   };
   if (state.carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
   const startGlob = excludingGlob(excludes, start.pathname);
-  if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob));
+  if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob, excludeListOf(config, startGlob)));
   const pages: Crawled[] = [];
   let frontier = [start.href];
   while (frontier.length > 0 && pages.length < config.crawl.maxPages) {
@@ -205,6 +209,8 @@ export interface PlanSetup {
 export interface PlanFlags extends GlobalOptions {
   all?: boolean;
   baseUrl?: string;
+  /** path globs of pages to leave out, added to the config's `exclude` (repeatable, D412) */
+  exclude?: string[];
 }
 
 /**
@@ -217,6 +223,8 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
   if (found !== null) useConfig(session, found, io.env);
   const config = found === null ? null : applyEnvHeaders(found, io.env);
   if (!config) return { error: noConfigMessage(cwd, 'init', search) };
+  const badExclude = excludeProblem(options.exclude);
+  if (badExclude !== null) return { error: badExclude };
   if (!hasRoute && !options.all) return { error: 'give a route or URL to plan (for example /checkout), or use --all to crawl for routes without a spec' };
   let baseURL = config.baseURL;
   if (options.baseUrl !== undefined) {
@@ -233,7 +241,8 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
   const specsDir = resolve(config.root, config.specsDir);
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${err.message}\n`);
-  return { config, baseURL, specsDir, specs: loaded.specs };
+  // `plan` only visits and drafts, so `--exclude` is one more entry of the config's `exclude` here
+  return { config: { ...config, exclude: [...config.exclude, ...(options.exclude ?? [])] }, baseURL, specsDir, specs: loaded.specs };
 }
 
 /**
@@ -388,8 +397,11 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
     return { error: destructiveMessage(url.pathname), why: DESTRUCTIVE_WITH_ACCESS };
   }
   const glob = excludingGlob(excludes, url.pathname);
-  if (glob !== undefined) return { error: excludedMessage(url.pathname, glob), why: `it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited` };
-  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes);
+  if (glob !== undefined) {
+    const list = excludeListOf(config, glob);
+    return { error: excludedMessage(url.pathname, glob, list), why: `it matches the exclude glob ${glob} (${list}), so it is not visited` };
+  }
+  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes, config.exclude);
   const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
   if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}`, why: refused };
   if (!('title' in visited)) {

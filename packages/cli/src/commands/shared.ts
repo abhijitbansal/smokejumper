@@ -48,6 +48,7 @@ import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { callsModelOf, runSetupOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
+import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
@@ -111,9 +112,11 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
  * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
  * the origin's root answers instead, and admission then refuses the start with its own message.
  */
-export function reachableTarget(url: string, config: ResolvedConfig): string {
-  if (!hasHttpAccess(config.http)) return url;
+export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = []): string {
   const { origin, pathname } = new URL(url);
+  // a page that `exclude` names is not asked for by the reachability check either (D412), with or without access
+  if (matchesExcludeGlobs(leftOut, pathname)) return `${origin}/`;
+  if (!hasHttpAccess(config.http)) return url;
   const skipped = isDestructivePath(pathname) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], pathname);
   return skipped ? `${origin}/` : url;
 }
@@ -219,6 +222,8 @@ export interface ExecuteArgs {
   targets: SpecTarget[];
   /** a crawl of a URL that is not the project's baseURL: it reads no baseline (specs and auth are already left out) */
   anonymous?: boolean;
+  /** what `exclude`, `--exclude` and, in a crawl, `crawl.exclude` leave out (D412); absent when nothing tells the run to leave anything out */
+  exclusion?: Exclusion;
   /** a crawl with no config file: `config.root` is the working directory, not a project, so its git state is not the run's (D346 (8)) */
   noConfig?: boolean;
   /** a crawl of another origin than the project's baseURL (also with `--project`): that origin, which the crawl is not of (`baseline` names it in its refusal) */
@@ -436,7 +441,7 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
   // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
   const blockedByHttp = hasHttpAccess(config.http);
-  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config), config.http);
+  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs), config.http);
   return { cli, log, user, nothingToRun, lighthouse, blockedByHttp };
 }
 
@@ -480,7 +485,8 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     targets: args.targets,
     ...(args.crawl ? { crawl: args.crawl } : {}),
     specs: args.specs,
-    excludes: config.crawl.exclude,
+    excludes: [...config.crawl.exclude, ...(args.exclusion?.globs ?? [])],
+    ...(args.exclusion?.globs.length ? { leftOut: args.exclusion.globs } : {}),
     concurrency: config.concurrency,
     loginPaths: config.loginPaths,
     http: config.http,
@@ -550,7 +556,9 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   const draftBrowser = await launchBrowser(io);
   try {
     const result = await draftNewRoutes({
-      routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+      routes: args.changed.impact.newRoutes, baseURL: args.baseURL, browser: draftBrowser, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+      // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
+      config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
     });
     passes.outcome.warnings.push(...result.warnings);
     return { drafts: result.drafts, draftTexts: result.texts, draftClient };
@@ -609,6 +617,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
       ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
       ...(crash ? { crash: crash.message } : {}),
+      ...(args.exclusion ? { excluded: { patterns: args.exclusion.patterns.map(own.scrub), paths: args.exclusion.paths.map(own.scrub) } } : {}),
     },
     { baseline, specs: args.specs },
   );
@@ -636,6 +645,9 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   // it reports and never asks (D309)
   const limit = report.run.crawl;
   if (limit && limit.moreFound > 0 && !setup.cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
+  // how much was left out on purpose, so that a PASS is not read as covering it (D412)
+  const leftOut = excludedSentence(report.run.excluded, args.exclusion?.by ?? '');
+  if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
   // the request logs are on disk by now; they are read once, for the anomaly scan and for the page
   const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null };
   const reads = await readRunReads(runDir, report, place);
@@ -759,7 +771,9 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
     return 3;
   }
   const visited = new Set(report.pages.map((p) => p.route));
-  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true);
+  // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
+  const isLeftOut = leftOutRoute(args.exclusion, args.targets, report.run.excluded?.paths ?? [], args.baseURL);
+  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
   const n = baseline.entries.length;

@@ -4,7 +4,7 @@ import { InfraError } from './errors';
 import { apiContextOptions, httpContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
 import type { PagePassResult } from './page-pass';
-import { skipHop, type ProbeCache, type RunSession } from './run-session';
+import { isLeftOut, skipHop, type ProbeCache, type RunSession } from './run-session';
 import type { LinkStatusCache, RunOutcome } from './types';
 
 type LinkGuard = Parameters<typeof createLinkStatusCache>[1];
@@ -80,7 +80,9 @@ async function openProbeCache(s: RunSession, name: string | undefined, skipDestr
   // A cache that carries credentials never requests a logout or delete path, nor a redirect hop into one: a saved
   // sign-in (the state file is in `plain`, so the `without` cache below carries cookies too) or the http access of a
   // `secured` cache. Only a cache with neither keeps its 0.2 requests.
-  const guardOptions = name !== undefined || skipDestructiveHops ? { skip: (url: URL) => skipHop(s, url) } : {};
+  // With no credential, a probe stops only before a page that `exclude` or `--exclude` names (D412), when there is one.
+  const leftOutOnly = s.plan.leftOut?.length ? { skip: (url: URL) => isLeftOut(s, url.pathname) } : {};
+  const guardOptions = name !== undefined || skipDestructiveHops ? { skip: (url: URL) => skipHop(s, url) } : leftOutOnly;
   // With no header and no credential there is nothing to keep from another origin: one context serves them all.
   if (!s.hasAccess) return { api: plain, links: createLinkStatusCache(plain, guardOptions) };
   return openSecuredCache(s, plain, storageState, guardOptions);

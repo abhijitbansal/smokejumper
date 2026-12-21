@@ -8,6 +8,7 @@ import type { HintContext } from './types';
 export const NARROWS_THE_RUN: Readonly<Record<string, string>> = {
   '--spec': 'only the specs that match are run',
   '--tag': 'only the specs with the tag are run',
+  '--exclude': 'the pages it names are not visited, and `baseline` without it would visit them',
   '--changed': 'only the specs the diff touches are run',
   '--base': 'the ref of --changed, which narrows the run',
   '--head': 'the ref of --changed, which narrows the run',

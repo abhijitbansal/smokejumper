@@ -1,5 +1,6 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
+import { runExcludedOf } from './left-out';
 import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedConfig, boundedGit } from './run-record';
@@ -301,6 +302,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.app !== undefined ? { app: meta.app } : {}),
     ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
+    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths) } : {}),
   };
 }
 

@@ -140,7 +140,7 @@ Checks every same-origin `a[href]` on the page (http and https, hash removed, ea
 
 Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 
-Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude` are never requested, in `crawl` and in `run`.
+Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude`, the config's `exclude` or `--exclude` are never requested, in `crawl` and in `run`.
 
 Suppress with path globs in `checks.broken-links.ignore`.
 

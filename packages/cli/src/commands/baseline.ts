@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
+import { collectExclude, EXCLUDE_OPTION } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { prepareCrawl } from './crawl';
@@ -17,6 +18,8 @@ export interface BaselineOptions extends GlobalOptions {
   project?: boolean;
   /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
   runId?: string;
+  /** path globs of pages to leave out, added to the config's (repeatable, D412) */
+  exclude?: string[];
 }
 
 /** An error for a flag combination that makes no sense, or null when the flags agree. */
@@ -74,6 +77,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS, a slow page or request only warns')
     .option('--prune', 'also drop the entries of routes this run did not visit (a complete run only: not with --spec)')
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
+    .option(...EXCLUDE_OPTION, collectExclude)
     .action(async (_opts: BaselineOptions, cmd: Command) => {
       setCode(await runBaseline(cmd.optsWithGlobals<BaselineOptions>(), io, givenFlags(cmd)));
     });

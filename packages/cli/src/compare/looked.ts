@@ -1,4 +1,4 @@
-import { PERF_BUDGET_RULES } from '@smokejumper/spec';
+import { matchesExcludeGlobs, PERF_BUDGET_RULES } from '@smokejumper/spec';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 
 /**
@@ -147,6 +147,20 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
 }
 
 /**
+ * Whether the run left out a page the finding was seen at, or the page its broken link points to (D412): that page was not
+ * asked for, so the finding's absence says nothing, even when another page of the route was loaded.
+ */
+function wasLeftOut(run: RunRec, f: FindingRec): boolean {
+  const { excluded } = run;
+  if (excluded === null) return false;
+  const seen = f.linkPath === null ? f.paths : [...f.paths, f.linkPath];
+  return seen.some((path) => {
+    const pathname = path.split('?')[0] as string;
+    return excluded.paths.has(pathname) || matchesExcludeGlobs(excluded.globs, pathname);
+  });
+}
+
+/**
  * Whether `observer` looked for the finding `f` that `origin` has. One predicate for both directions: a finding is "fixed" when the
  * later run looked for what the earlier one found, and "new" when the earlier run looked for what the later one found (design,
  * section 4). It reads only what the two runs recorded, never the findings of `observer`:
@@ -162,6 +176,7 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
   if (observer.httpAccess !== origin.httpAccess) return no('http-access');
   const problem = checkProblem(observer, f);
   if (problem !== null) return no(problem);
+  if (wasLeftOut(observer, f)) return no('page');
   const index = indexOf(observer);
   const seenAt = new Set(f.paths);
   for (const w of f.viewports) {

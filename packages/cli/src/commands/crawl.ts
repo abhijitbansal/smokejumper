@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { collectExclude, EXCLUDE_OPTION, excludeProblem, exclusionOf } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig } from '../project-config';
@@ -23,6 +24,8 @@ export interface CrawlOptions extends GlobalOptions {
   runId?: string;
   /** a key of the config's `auth`: crawl every page with that saved sign-in (D322) */
   auth?: string;
+  /** path globs of pages to leave out, added to the config's `exclude` and `crawl.exclude` (repeatable, D412) */
+  exclude?: string[];
 }
 
 function usageError(io: Io, message: string): number {
@@ -129,6 +132,8 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   const values = crawlFlagValues(options, io);
   if (typeof values === 'number') return values;
   const { viewportsFlag, maxPagesFlag } = values;
+  const badExclude = excludeProblem(options.exclude);
+  if (badExclude !== null) return usageError(io, badExclude);
 
   const { cwd, config: found } = await loadProjectConfig(io, options);
   // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
@@ -147,6 +152,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
   const config = crawlConfig(found, start, foreign, cwd, io);
   const specs = found && !foreign ? await readSpecs(config, io) : [];
+  const exclusion = exclusionOf(config, options.exclude, { crawl: true, anonymous: foreign });
 
   return {
     io,
@@ -165,10 +171,11 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
-      excludes: config.crawl.exclude,
+      excludes: [...config.crawl.exclude, ...(exclusion?.globs ?? [])],
       viewports: viewportsFlag ?? config.screens.map((s) => s.width),
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
     },
+    ...(exclusion ? { exclusion } : {}),
     ...(session ? { session } : {}),
     ...(flags ? { flags } : {}),
   };
@@ -200,6 +207,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")
     .option('--auth <name>', "use this saved sign-in (a key of the config's auth) for every page")
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
+    .option(...EXCLUDE_OPTION, collectExclude)
     .action(async (url: string, _opts: CrawlOptions, cmd: Command) => {
       setCode(await runCrawl(url, cmd.optsWithGlobals<CrawlOptions>(), io, givenFlags(cmd)));
     });

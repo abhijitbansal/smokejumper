@@ -35,6 +35,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   // scope
   '--base-url': 'scope',
   '--spec': 'scope',
+  '--exclude': 'scope',
   '--tag': 'scope',
   '--changed': 'scope',
   '--base': 'scope',

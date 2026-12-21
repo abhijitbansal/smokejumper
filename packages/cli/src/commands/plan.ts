@@ -4,6 +4,7 @@ import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
+import { collectExclude, EXCLUDE_OPTION } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -308,6 +309,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--routes-file <file>', 'with --pack: a file with one route per line')
     .option('--tag <tag>', 'with --refresh: only the specs that carry this tag (repeat it for more: any of them)', collectTag)
     .option('--run-id <name>', 'with --pack or --refresh: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
+    .option(...EXCLUDE_OPTION, collectExclude)
     .addOption(
       new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml); a draft has no flow, its flows are a proposal').choices([
         'md',

@@ -257,7 +257,7 @@ sequenceDiagram
 [packages/core/src/run-crawl.ts](../packages/core/src/run-crawl.ts) is a breadth-first walk from the start URL:
 
 - **Only links lead anywhere.** The links are the `a[href]` elements of the loaded page, read by the pass at the widest screen size ([page-pass-reads.ts](../packages/core/src/page-pass-reads.ts)). Nothing is clicked or submitted. The routes of your specs are not added: a page that no other page links to is visited by `run`, not by a crawl. A crawled page that a spec covers is judged with that spec's suppressions and sign-in.
-- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
+- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, the `exclude` of the config and `--exclude` (specs left out before the run, redirects into them stopped by a probe), and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
 - **The probe** ([link-status.ts](../packages/core/src/link-status.ts)) follows at most 5 redirects by hand and never requests another origin. A link that answers 400 or more, or that is not HTML, is not visited.
 - **Redirects.** The start URL may move to another scheme or `www.` name of the same site, at most 3 times; a move to another site is an error. A link that redirects to another origin is not visited, unless a spec covers it: then the page is kept and the redirect is a finding.
 - **The same page** is the same URL without its `#` part. A query or a trailing slash makes another page.

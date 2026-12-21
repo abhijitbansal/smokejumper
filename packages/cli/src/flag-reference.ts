@@ -26,6 +26,7 @@ export const FLAG_REFERENCE: readonly FlagRow[] = [
   { flag: '--verbose', report: 'value', elsewhere: 'same' },
   { flag: '--spec', report: 'value', elsewhere: 'none' },
   { flag: '--tag', report: 'value', elsewhere: 'none' },
+  { flag: '--exclude', report: 'value', elsewhere: 'none' },
   { flag: '--base-url', report: 'origin', elsewhere: 'none' },
   { flag: '--dev-server', report: 'value', elsewhere: 'same' },
   { flag: '--lighthouse', report: 'value', elsewhere: 'same' },

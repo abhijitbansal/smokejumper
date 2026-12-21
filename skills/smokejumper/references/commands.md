@@ -182,6 +182,8 @@ Options:
                      every page
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>   leave out the pages this path glob matches, such as
+                     /admin/** (repeat it for more; adds to the config)
   -h, --help         display help for command
 ```
 
@@ -249,10 +251,12 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
-  --allow-empty     with --changed and --spec or --tag: exit 0, not 2, when they
-                    leave out every affected spec
+  --allow-empty     with --changed and --spec, --tag or an exclude: exit 0, not
+                    2, when they leave out every affected spec
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>  leave out the pages this path glob matches, such as
+                    /admin/** (repeat it for more; adds to the config)
   -h, --help        display help for command
 ```
 
@@ -281,6 +285,8 @@ Options:
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>  leave out the pages this path glob matches, such as
+                    /admin/** (repeat it for more; adds to the config)
   -h, --help        display help for command
 ```
 
@@ -487,6 +493,8 @@ Options:
                         (repeat it for more: any of them)
   --run-id <name>       with --pack or --refresh: file the pack run under
                         <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>      leave out the pages this path glob matches, such as
+                        /admin/** (repeat it for more; adds to the config)
   --format <format>     write every draft as a .md file or as an entry of
                         specs.yaml (default: specs.yaml); a draft has no flow,
                         its flows are a proposal (choices: "md", "yaml")

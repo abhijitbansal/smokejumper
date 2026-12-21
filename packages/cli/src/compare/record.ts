@@ -58,6 +58,8 @@ export interface FindingRec {
    * finding; a request to the page's own origin is judged the same whatever the list holds. See `isOtherOrigin` for what it reads.
    */
   otherOrigin: boolean;
+  /** the path (`pathname + search`) a broken link points to, which a run that left it out did not ask for (D412); else null */
+  linkPath: string | null;
 }
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
@@ -133,7 +135,12 @@ export interface RunRec {
   should: number;
   /** the settings of `run.config` by key, as text; null when the run stored none */
   settings: ReadonlyMap<string, string> | null;
+  /** what the run left out (`run.excluded`, D412); null when it was told to leave nothing out */
+  excluded: { paths: ReadonlySet<string>; globs: readonly string[] } | null;
 }
+
+/** A glob of a report is matched against its paths only when it is short and has few `*`: a report is input, and a long glob can stall a match. */
+const isSafeGlob = (glob: string): boolean => glob.length <= 200 && glob.split('*').length <= 11;
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 const safe = (text: string, max = DIGEST_TEXT_MAX): string => cut(redactText(text), max);
@@ -211,6 +218,17 @@ function measuredOf(f: Finding, runOrigin: string | null): string | null {
   return safe(normalizeTarget(`${method} ${hostOf(url, runOrigin)}${pathOf(url, url)}`));
 }
 
+function linkPathOf(f: Finding): string | null {
+  const url = f.source === 'broken-links' ? text(f.details?.url) : null;
+  return url === null ? null : safe(pathOf(url, url));
+}
+
+function excludedOf(report: Report): RunRec['excluded'] {
+  const excluded = report.run.excluded;
+  if (excluded === undefined) return null;
+  return { paths: new Set(excluded.paths.map((p) => safe(p))), globs: excluded.patterns.filter(isSafeGlob) };
+}
+
 function findingRec(f: Finding, runOrigin: string | null): FindingRec {
   const omitted = f.details?.omittedNodes;
   const urls = f.urls ?? [];
@@ -240,6 +258,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     message: safe(f.message, DIGEST_MESSAGE_MAX),
     omitted: typeof omitted === 'number' && omitted > 0,
     otherOrigin: isOtherOrigin(f, runOrigin),
+    linkPath: linkPathOf(f),
   };
 }
 
@@ -328,6 +347,7 @@ export function recordOf(report: Report): RunRec {
     must: counts.must,
     should: counts.should,
     settings: settingsOf(report),
+    excluded: excludedOf(report),
   };
 }
 

@@ -1,0 +1,203 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { latestRun, page, runCli, tempProject } from './helpers';
+
+/** `exclude` and `--exclude` (D412): the routes are not visited, the report says so, and nothing reads them as fixed. */
+let site: TestServer;
+
+beforeAll(async () => {
+  site = await startServer({
+    routes: {
+      '/': respond.html(page('<a href="/admin">admin</a> <a href="/reports">reports</a>')),
+      '/about': respond.html(page('<p>about</p> <a href="/admin/missing">admin page</a>')),
+      '/admin': respond.html(page('<p>admin</p> <img src="/admin/gone.png" alt="">')),
+      '/reports': respond.html(page('<p>reports</p>')),
+      '/products/1': respond.html(page('<p>one</p>')),
+      '/old': respond.redirect('/admin/landing'),
+      '/admin/landing': respond.html(page('<p>landing</p>')),
+      '/moves': respond.html(page('<p>moving</p><script>location.replace("/admin/landing")</script>')),
+      '/crawl': respond.html(page('<a href="/admin">admin</a> <a href="/reports">reports</a>')),
+    },
+  });
+});
+afterAll(() => site.close());
+beforeEach(() => {
+  site.requests.length = 0;
+});
+
+const requested = (): string[] => site.requests.map((q) => q.url);
+const config = (more = ''): string =>
+  `export default { baseURL: '${site.url}', viewports: [1440], ${more} };\n`;
+const spec = (route: string, more = ''): string => `---\nroute: ${route}\npurpose: p\nstatus: approved\n${more}---\n`;
+
+const project = (more: string, specs: Record<string, string>) =>
+  tempProject({ 'smokejumper.config.mjs': config(more), ...Object.fromEntries(Object.entries(specs).map(([id, text]) => [`smokejumper/specs/${id}.md`, text])) });
+
+const twoSpecs = { about: spec('/about'), admin: spec('/admin') };
+
+describe('run with exclude', () => {
+  it('visits an excluded route without the exclude (positive control)', async () => {
+    const cwd = await project('', twoSpecs);
+    await runCli(['run', '--no-model'], { cwd });
+    expect(requested()).toContain('/admin');
+    expect(requested()).toContain('/admin/missing');
+    expect((await latestRun(cwd)).report.run.excluded).toBeUndefined();
+  });
+
+  it('does not run or probe a route the config excludes, records it and says so in one line', async () => {
+    const cwd = await project("exclude: ['/admin/**']", twoSpecs);
+    const r = await runCli(['run', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(requested()).toContain('/about');
+    expect(requested().filter((u) => u.startsWith('/admin'))).toEqual([]);
+    const { report } = await latestRun(cwd);
+    expect(report.run.excluded).toEqual({ patterns: ['/admin/**'], paths: ['/admin'], more: 0 });
+    expect(report.pages.map((p: { route: string }) => p.route)).toEqual(['/about']);
+    expect(r.stderr).toContain('excluded: 1 route left out by exclude in the config: /admin\n');
+  });
+
+  it('adds --exclude to the config, and the flag may be repeated', async () => {
+    const cwd = await project("exclude: ['/admin/**']", { ...twoSpecs, reports: spec('/reports'), one: spec('/products/[id]', 'url: /products/1\n') });
+    const r = await runCli(['run', '--no-model', '--exclude', '/reports', '--exclude', '/products/[id]'], { cwd });
+    expect(r.code).toBe(0);
+    expect((await latestRun(cwd)).report.run.excluded).toEqual({ patterns: ['/admin/**', '/reports', '/products/[id]'], paths: ['/admin', '/products/1', '/reports'], more: 0 });
+    expect(r.stderr).toContain('excluded: 3 routes left out by exclude in the config and --exclude: /admin, /products/1, /reports\n');
+    expect(requested()).not.toContain('/reports');
+    expect(requested()).not.toContain('/products/1');
+  });
+
+  it('leaves a dynamic route out by the path of its page', async () => {
+    const cwd = await project('', { about: spec('/about'), one: spec('/products/[id]', 'url: /products/1\n') });
+    await runCli(['run', '--no-model', '--exclude', '/products/*'], { cwd });
+    expect(requested()).not.toContain('/products/1');
+    expect(requested()).toContain('/about');
+  });
+
+  it('exits 2 and says why when every selected spec is left out', async () => {
+    const cwd = await project("exclude: ['/a*', '/a*/**']", twoSpecs);
+    const r = await runCli(['run', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: every selected spec is left out by exclude in the config: nothing to run\n');
+    expect(requested()).toEqual([]);
+  });
+
+  it('keeps an exclude over --spec and says so', async () => {
+    const cwd = await project('', twoSpecs);
+    const r = await runCli(['run', '--no-model', '--spec', 'admin', '--exclude', '/admin'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: every selected spec is left out by --exclude: nothing to run (an exclude wins over --spec)\n');
+    expect(requested()).toEqual([]);
+  });
+
+  it('exits 2 for an --exclude that is no path glob', async () => {
+    const cwd = await project('', twoSpecs);
+    const r = await runCli(['run', '--no-model', '--exclude', 'admin'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: --exclude must be a path glob that starts with / or * (got "admin")\n');
+  });
+
+  it('does not request the excluded page a spec is redirected to, and leaves that route out', async () => {
+    const cwd = await project("exclude: ['/admin/**']", { about: spec('/about'), old: spec('/old') });
+    const r = await runCli(['run', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(requested()).toContain('/old');
+    expect(requested()).not.toContain('/admin/landing');
+    const { report } = await latestRun(cwd);
+    expect(report.pages.map((p: { route: string }) => p.route)).toEqual(['/about']);
+    expect(report.run.excluded.paths).toEqual(['/old']);
+    expect(report.warnings).toContain('route /old redirects to the excluded path /admin/landing; not checked');
+  });
+
+  it('leaves no page entry for a page whose script moves it to an excluded path', async () => {
+    const cwd = await project("exclude: ['/admin/**']", { about: spec('/about'), moves: spec('/moves') });
+    const r = await runCli(['run', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.pages.map((p: { route: string }) => p.route)).toEqual(['/about']);
+    expect(report.run.excluded.paths).toEqual(['/moves']);
+    expect(report.warnings).toContain('/moves@1440: the page moves to the excluded path /admin/landing; not checked');
+  });
+
+  it('exits 2 when every page of the run is redirected to an excluded path', async () => {
+    const cwd = await project("exclude: ['/admin/**']", { old: spec('/old') });
+    const r = await runCli(['run', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('every selected page redirects to an excluded path, so nothing was checked');
+  });
+});
+
+describe('crawl with exclude', () => {
+  it('does not visit a path of the config or of --exclude, and names them', async () => {
+    const cwd = await project("exclude: ['/admin']", {});
+    const r = await runCli(['crawl', `${site.url}/crawl`, '--viewports', '1440', '--exclude', '/reports'], { cwd });
+    expect(r.code).toBe(0);
+    expect(requested()).toContain('/crawl');
+    expect(requested()).not.toContain('/admin');
+    expect(requested()).not.toContain('/reports');
+    expect((await latestRun(cwd)).report.run.excluded).toEqual({ patterns: ['/admin', '/reports'], paths: ['/admin', '/reports'], more: 0 });
+    expect(r.stderr).toContain('excluded: 2 routes left out by exclude in the config and --exclude: /admin, /reports\n');
+  });
+
+  it('stores no glob of the project in a crawl of another site', async () => {
+    const cwd = await tempProject({ 'smokejumper.config.mjs': `export default { baseURL: 'http://127.0.0.1:1', viewports: [1440], exclude: ['/admin', '/secret-area/**'] };\n` });
+    await runCli(['crawl', `${site.url}/crawl`], { cwd });
+    const { report } = await latestRun(cwd);
+    expect(requested()).not.toContain('/admin');
+    expect(report.run.excluded).toEqual({ patterns: [], paths: ['/admin'], more: 0 });
+    expect(JSON.stringify(report)).not.toContain('secret-area');
+  });
+});
+
+describe('plan with exclude', () => {
+  const drafted = async (cwd: string): Promise<string> => readFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), 'utf8');
+
+  it('drafts no excluded page of a crawl and does not request it', async () => {
+    const cwd = await project("exclude: ['/admin']", {});
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await drafted(cwd)).toContain('route: /reports');
+    expect(await drafted(cwd)).not.toContain('route: /admin');
+    expect(requested()).not.toContain('/admin');
+  });
+
+  it('refuses a route that --exclude names, and says which list did', async () => {
+    const cwd = await project('', {});
+    const r = await runCli(['plan', '/admin', '--no-model', '--exclude', '/admin'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: cannot plan /admin: it matches the exclude glob /admin (exclude or --exclude), so it is not visited\n');
+    expect(requested()).not.toContain('/admin');
+  });
+
+  it('does not request the excluded page a route redirects to', async () => {
+    const cwd = await project("exclude: ['/admin/**']", {});
+    const r = await runCli(['plan', '/old', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('cannot plan /old: redirected to the excluded path /admin/landing');
+    expect(requested()).toContain('/old');
+    expect(requested()).not.toContain('/admin/landing');
+  });
+});
+
+describe('after a route is left out', () => {
+  it('baseline --prune keeps the entries of the excluded route', async () => {
+    const cwd = await project('', twoSpecs);
+    await runCli(['baseline'], { cwd });
+    const file = join(cwd, 'smokejumper', 'baseline.json');
+    const routesOf = async () => [...new Set((JSON.parse(await readFile(file, 'utf8')).entries as Array<{ route: string }>).map((e) => e.route))].sort();
+    expect(await routesOf()).toEqual(['/about', '/admin']);
+    const r = await runCli(['baseline', '--prune', '--exclude', '/admin'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await routesOf()).toEqual(['/about', '/admin']);
+  });
+
+  it('a comparison counts its problems as not checked, never as fixed', async () => {
+    const cwd = await project('', twoSpecs);
+    await runCli(['run', '--no-model'], { cwd });
+    await runCli(['run', '--no-model', '--exclude', '/admin'], { cwd });
+    const r = await runCli(['compare'], { cwd });
+    expect(r.stdout).toContain('not checked in this run: 1 problem');
+    expect(r.stdout).toContain('fixed: none\n');
+  });
+});

@@ -294,6 +294,11 @@ export interface RunPlan {
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
   specs: Spec[];
   excludes: string[];
+  /**
+   * The globs of `exclude` and `--exclude` (D412), which `excludes` and `crawl.excludes` hold as well: a page that a redirect
+   * leads into one of them is not checked, and no probe follows a redirect into one.
+   */
+  leftOut?: string[];
   concurrency: number;
   devServer: boolean;
   runDir: string;
@@ -541,6 +546,8 @@ export interface ReportMeta {
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
+  /** What the run was told to leave out (D412): the globs to store and the paths left out before it started; `buildReport` writes `run.excluded`. */
+  excluded?: { patterns: string[]; paths: string[] };
   modelCalls: number;
   costUsd: number;
   /** the message of the error that stopped the run early; the report then has exit code 2 */

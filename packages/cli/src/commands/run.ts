@@ -6,10 +6,12 @@ import {
   applyEnvHeaders,
   loadSpecs,
   matchesPathGlobs,
+  matchesRouteGlobs,
   type Framework,
   type ResolvedConfig,
 } from '@smokejumper/spec';
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
+import { collectExclude, everySpecLeftOut, EXCLUDE_OPTION, excludeProblem, exclusionOf, leaveOutSpecs, type Exclusion } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -40,6 +42,8 @@ export interface RunOptions extends GlobalOptions {
   allowEmpty?: boolean;
   /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
   runId?: string;
+  /** path globs of pages to leave out, added to the config's `exclude` (repeatable, D412) */
+  exclude?: string[];
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -123,6 +127,37 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
   return specs;
 }
 
+/** Without the specs that `exclude` or `--exclude` leaves out; an exit code when that leaves none of those that were to run. */
+function withoutExcluded(
+  options: RunOptions,
+  io: Io,
+  exclusion: Exclusion,
+  specs: LoadedSpecs['specs'],
+  baseURL: string,
+): { specs: LoadedSpecs['specs']; exclusion: Exclusion } | number {
+  const left = leaveOutSpecs(specs, exclusion, baseURL);
+  if (specs.length === 0 || left.specs.length > 0) return left;
+  const line = everySpecLeftOut(exclusion.by, options.spec !== undefined);
+  // the diff's affected specs are all left out: as with --spec and --tag, --allow-empty says an empty run is fine
+  if (options.changed && options.allowEmpty) {
+    if (!options.quiet) io.err(`impact: ${line}\n`);
+    return 0;
+  }
+  io.err(`error: ${line}\n`);
+  return 2;
+}
+
+/** A new route that is left out gets no draft and is not listed as one without a spec. */
+function withoutExcludedRoutes(impact: ImpactSummary, globs: readonly string[]): ImpactSummary {
+  const out = impact.newRoutes.filter((r) => matchesRouteGlobs(globs, r));
+  if (out.length === 0) return impact;
+  return {
+    ...impact,
+    newRoutes: impact.newRoutes.filter((r) => !out.includes(r)),
+    warnings: [...impact.warnings, ...out.map((r) => `new route ${r} is left out by exclude; no draft`)],
+  };
+}
+
 /** The diff affects specs and `--spec` or `--tag` leaves every one of them out: nothing would run, and a quiet PASS would read as "checked". Exit 2 unless the caller said an empty run is fine. */
 function exitForUnselected(options: RunOptions, tags: readonly string[], impact: ImpactSummary, io: Io): number {
   const flags = [...(options.spec !== undefined ? [`--spec ${options.spec}`] : []), ...tags.map((t) => `--tag ${t}`)].join(' ');
@@ -176,6 +211,7 @@ async function narrowToChange(
   config: ResolvedConfig,
   all: LoadedSpecs['specs'],
   specs: LoadedSpecs['specs'],
+  exclude: readonly string[],
 ): Promise<{ specs: LoadedSpecs['specs']; changed?: ExecuteArgs['changed'] } | number> {
   if (!options.changed) {
     if (options.base !== undefined || options.head !== undefined) {
@@ -193,12 +229,12 @@ async function narrowToChange(
     io.err('error: --changed needs --base <ref> (the git ref the change is compared with, such as origin/main)\n');
     return 2;
   }
-  // --allow-empty excuses a --spec or --tag that leaves out every affected spec; without either it would do nothing, quietly
-  if (options.allowEmpty && options.spec === undefined && tags.length === 0) {
+  // --allow-empty excuses a --spec, --tag or exclude that leaves out every affected spec; without any it would do nothing, quietly
+  if (options.allowEmpty && options.spec === undefined && tags.length === 0 && exclude.length === 0) {
     io.err('error: --allow-empty only applies together with --spec or --tag\n');
     return 2;
   }
-  const impact = await impactOf(options, options.base, config, all);
+  const impact = withoutExcludedRoutes(await impactOf(options, options.base, config, all), exclude);
   // No spec and no new page in the diff: the check has nothing to do, and a failing first pull request would
   // only teach the user to switch it off. A new page falls through to the drafting path (a draft is not a gate).
   // Exit 0 stays (D159), but nothing was tested and the run says so, for a misnamed specsDir as for a fresh project (D180).
@@ -234,6 +270,11 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
   // Also `logs.keep`: with 0 no exit from here on (a bad flag, an invalid spec) writes a log
   useConfig(session, loadedConfig, io.env);
   const found = applyEnvHeaders(loadedConfig, io.env);
+  const badExclude = excludeProblem(options.exclude);
+  if (badExclude !== null) {
+    io.err(`error: ${badExclude}\n`);
+    return 2;
+  }
   const baseURL = baseUrlFor(options, found.baseURL, io);
   if (typeof baseURL === 'number') return baseURL;
   const config: ResolvedConfig = { ...found, baseURL };
@@ -243,11 +284,14 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
 
   const selected = selectSpecs(options, loaded, config, io);
   if (typeof selected === 'number') return selected;
-  const narrowed = await narrowToChange(options, io, config, loaded.specs, selected);
+  const exclusion = exclusionOf(config, options.exclude);
+  const narrowed = await narrowToChange(options, io, config, loaded.specs, selected, exclusion?.globs ?? []);
   if (typeof narrowed === 'number') return narrowed;
-  const { specs, changed } = narrowed;
+  const { changed } = narrowed;
+  const left = exclusion === undefined ? undefined : withoutExcluded(options, io, exclusion, narrowed.specs, baseURL);
+  if (typeof left === 'number') return left;
 
-  const targets: SpecTarget[] = specs.map((spec) => ({
+  const targets: SpecTarget[] = (left?.specs ?? narrowed.specs).map((spec) => ({
     spec,
     url: spec.frontmatter.url ?? spec.frontmatter.route,
     viewports: spec.frontmatter.viewports ?? config.screens.map((s) => s.width),
@@ -263,6 +307,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     reachableURL: baseURL,
     specs: loaded.specs,
     targets,
+    ...(left ? { exclusion: left.exclusion } : {}),
     ...(changed ? { changed } : {}),
     ...(session ? { session } : {}),
     ...(flags ? { flags } : {}),
@@ -297,8 +342,9 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--changed', 'run only the specs the git diff affects (needs --base)')
     .option('--base <ref>', 'with --changed: the git ref the change is compared with')
     .option('--head <ref>', 'with --changed: the git ref with the change (default: HEAD plus the working tree)')
-    .option('--allow-empty', 'with --changed and --spec or --tag: exit 0, not 2, when they leave out every affected spec')
+    .option('--allow-empty', 'with --changed and --spec, --tag or an exclude: exit 0, not 2, when they leave out every affected spec')
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
+    .option(...EXCLUDE_OPTION, collectExclude)
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io, givenFlags(cmd)));
     });

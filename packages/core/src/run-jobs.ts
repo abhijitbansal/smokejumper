@@ -1,4 +1,5 @@
 import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { maskPath } from './destructive-paths';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
@@ -76,13 +77,27 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
     ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
     excludes: plan.excludes,
+    ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key: job.key,
   };
 }
 
+/**
+ * A page that a script moved to an excluded one has no page entry and no finding (D412): a comparison must read its
+ * route as not checked, never as clean. True when the pass ended so.
+ */
+function recordLeftOut(s: RunSession, job: Job, result: PagePassResult): boolean {
+  if (result.movedTo === undefined) return false;
+  s.movedToLeftOut++;
+  s.excludedByAdmission.add(maskPath(new URL(job.url).pathname));
+  s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
+  return true;
+}
+
 /** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
 function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
+  if (recordLeftOut(s, job, result)) return;
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
   s.pages.push(page);
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
