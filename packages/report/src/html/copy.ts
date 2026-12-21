@@ -69,6 +69,8 @@ export const COPY = {
     runReference: 'Run reference',
     command: 'Command',
     modeToggle: 'Night mode',
+    /** The name of the arrow at the right edge of the tab strip, shown while tabs lie beyond it. */
+    tabsNext: 'Show more tabs',
     /** The stats line under the address: the run's own numbers, each with its unit, in the names of the rest of the page. */
     stat: {
       urls: (n: number) => `${plural(n, 'URL')} visited`,

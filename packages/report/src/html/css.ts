@@ -312,17 +312,14 @@ h2{margin-top:12px}
 }
 /* The strip of tabs, at every width on screen: a label never breaks, and tabs that do not fit (a phone, a laptop window beside an editor, a wide fallback face) scroll inside the strip. */
 @media screen{
-.tabs{overflow-x:auto;scroll-padding-inline-end:32px}
-/* the strip clips what sticks out of it, so a focus ring in it is drawn inside the tab, the search and the width */
+/* only the strip of the tabs scrolls, not the bar: the search and the width are outside it and hold still */
+.tabs-wrap{position:relative;min-width:0;max-width:100%}
+.tabs-strip{overflow-x:auto;scroll-padding-inline-end:32px}
+/* the strip clips what sticks out of it, so a focus ring in it is drawn inside the tab */
 .tabs :focus-visible{outline-offset:-3px}
-/* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
-   The arrow takes no room in the strip: its negative margin (its width plus the 4 px gap) cancels its box, so the strip is as wide as its tabs, scrolls only when the tabs do not fit,
-   and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent. The box is 28 px wide and always there; it takes no pointer events, so a tap on the last tab reaches the tab */
 .tabs ul{width:max-content;flex:none}
-/* the search and the width never leave the strip while the tabs scroll: they stop at its left edge */
-.tools{position:sticky;left:0}
-.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;pointer-events:none;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
-.tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
+/* the arrow is a button over the right edge of the strip, there while the script finds more tabs to the right (it takes the pointer: a click scrolls the strip); a solid box, no gradient, no motion */
+.tabs-next{position:absolute;top:0;right:0;bottom:0;width:28px;padding:0;border:0;border-left:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
 }
 @media screen and (min-width:900px) and (max-width:1199px){
 .tabs a{padding:12px 9px 9px;font-size:16px}
@@ -441,6 +438,7 @@ ${COMPARE_CSS}
 .rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
 .tab[hidden]{display:block!important}
 .tools{display:none}
+.tabs-next{display:none}
 .tabs ul{flex-wrap:wrap}
 .no-print{display:none!important}
 }

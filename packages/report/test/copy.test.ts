@@ -40,6 +40,7 @@ const STRINGS: Record<string, string> = {
   'shell.runReference': 'Run reference',
   'shell.command': 'Command',
   'shell.modeToggle': 'Night mode',
+  'shell.tabsNext': 'Show more tabs',
   'shell.tab.reviewNotRun': 'not run',
 
   'verdict.word.fail': 'Failed',

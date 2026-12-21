@@ -1652,35 +1652,40 @@ describe('the Overview of report.html after the finish review', () => {
   it('under print the phone rules do not apply: there is no arrow on the tab strip', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
-      // control: on screen at this width the arrow box exists
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content)).not.toBe('none');
+      // control: on screen at this width the arrow button is there and drawn
+      await page.locator('nav.tabs .tabs-next').waitFor({ state: 'visible' });
       await page.emulateMedia({ media: 'print' });
-      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content)).toBe('none');
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs .tabs-next')!).display)).toBe('none');
     } finally {
       await close();
     }
   });
 
   /**
-   * The strip of tabs: whether the last tab is beyond the nav's right edge (as scrolled now), and whether the arrow is drawn:
-   * its box (content `›`) exists at every width on screen and takes no room in the strip, and its glyph, rule and
-   * background are transparent unless more tabs lie beyond the edge (`.more`).
+   * The strip of tabs (`.tabs-strip`, the box of the list that scrolls; the search is outside it): whether the last tab is beyond the
+   * strip's right edge (as scrolled now), and whether the arrow button is drawn: it is a real button, there (not `hidden`, not
+   * `display:none`) only while more tabs lie beyond the edge (`.more`), and it takes no room in the strip.
    */
   const stripState = (page: Page) =>
     page.locator('nav.tabs').evaluate((nav) => {
-      const list = nav.querySelector('ul')!;
+      const strip = nav.querySelector('.tabs-strip')!;
+      const next = nav.querySelector('.tabs-next') as HTMLElement;
       const last = nav.querySelector('li:last-child a')!.getBoundingClientRect();
-      const after = getComputedStyle(list, '::after');
       return {
-        lastTabBeyondEdge: last.right > nav.getBoundingClientRect().right + 0.5,
-        arrowContent: after.content,
-        arrowDrawn: after.content !== 'none' && after.color !== 'rgba(0, 0, 0, 0)',
-        scrollWidth: nav.scrollWidth,
-        clientWidth: nav.clientWidth,
+        lastTabBeyondEdge: last.right > strip.getBoundingClientRect().right + 0.5,
+        arrowDrawn: !next.hidden && getComputedStyle(next).display !== 'none',
+        scrollWidth: strip.scrollWidth,
+        clientWidth: strip.clientWidth,
       };
     });
+  /** Scrolls the strip to its end (or its start). */
+  const scrollStrip = (page: Page, to: 'end' | 'start') =>
+    page.locator('nav.tabs .tabs-strip').evaluate((strip, where) => { strip.scrollLeft = where === 'end' ? strip.scrollWidth : 0; }, to);
+  /** Resolves when the arrow is gone (`hidden`), or drawn: the script answers the scroll event, so wait for it, no timer. */
+  const arrowIs = (page: Page, drawn: boolean) =>
+    page.waitForFunction((want) => !(document.querySelector('nav.tabs .tabs-next') as HTMLElement).hidden === want, drawn);
 
-  it('when the tabs fit, the strip does not scroll and has no arrow, even where the arrow box alone would not fit (D271 part 17)', async () => {
+  it('when the tabs fit, the strip does not scroll and has no arrow (D271 part 17)', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
       // small tabs: with a wide fallback face (Linux) the seven tabs at their own size are wider than 900 px, where the page's side padding is another one
@@ -1691,16 +1696,16 @@ describe('the Overview of report.html after the finish review', () => {
         return last.offsetLeft + last.offsetWidth;
       });
       const BODY_PADDING = 32; // 16 px each side under 900 px
-      // 5 px more than the tabs need: they fit, but the arrow box (padding, glyph and rule) would not
+      // 5 px more than the tabs need: they fit, and the strip has no arrow
       await page.setViewportSize({ width: tabsWidth + BODY_PADDING + 5, height: 844 });
-      await page.waitForFunction((want) => document.querySelector('nav.tabs')!.clientWidth === want && !document.querySelector('nav.tabs')!.classList.contains('more'), tabsWidth + 5);
+      await page.waitForFunction((want) => document.querySelector('nav.tabs .tabs-strip')!.clientWidth === want && !document.querySelector('nav.tabs')!.classList.contains('more'), tabsWidth + 5);
       const seen = await stripState(page);
       expect(seen.lastTabBeyondEdge).toBe(false);
       expect(seen.scrollWidth).toBeLessThanOrEqual(seen.clientWidth);
       expect(seen.arrowDrawn).toBe(false);
       // control: 5 px less than the tabs need, and the same page scrolls and draws the arrow
       await page.setViewportSize({ width: tabsWidth + BODY_PADDING - 5, height: 844 });
-      await page.waitForFunction((want) => document.querySelector('nav.tabs')!.clientWidth === want && document.querySelector('nav.tabs')!.classList.contains('more'), tabsWidth - 5);
+      await page.waitForFunction((want) => document.querySelector('nav.tabs .tabs-strip')!.clientWidth === want && document.querySelector('nav.tabs')!.classList.contains('more'), tabsWidth - 5);
       const tight = await stripState(page);
       expect(tight.lastTabBeyondEdge).toBe(true);
       expect(tight.scrollWidth).toBeGreaterThan(tight.clientWidth);
@@ -1750,7 +1755,7 @@ describe('the Overview of report.html after the finish review', () => {
       expect(lines.filter((tab) => tab.label === '' || tab.lines !== 1)).toEqual([]);
       // the page itself never scrolls sideways: a strip that does not fit scrolls inside its own box
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+      await scrollStrip(page, 'end');
       expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
     } finally {
       await close();
@@ -1762,16 +1767,15 @@ describe('the Overview of report.html after the finish review', () => {
     try {
       const start = await stripState(page);
       expect(start.arrowDrawn).toBe(true);
-      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
-      // the script answers the scroll event; poll the style, no timer
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color === 'rgba(0, 0, 0, 0)');
-      const end = await page.locator('nav.tabs').evaluate((nav) => ({ atEnd: nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 1, scrollWidth: nav.scrollWidth }));
+      await scrollStrip(page, 'end');
+      await arrowIs(page, false);
+      const end = await page.locator('nav.tabs .tabs-strip').evaluate((strip) => ({ atEnd: strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1, scrollWidth: strip.scrollWidth }));
       expect(end.atEnd).toBe(true);
-      // the arrow's box stays, so the strip is as wide as it was and the tabs do not jump
+      // the arrow takes no room in the strip, so the strip is as wide as it was and the tabs do not jump
       expect(end.scrollWidth).toBe(start.scrollWidth);
       // control: back at the start the arrow returns
-      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = 0; });
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color !== 'rgba(0, 0, 0, 0)');
+      await scrollStrip(page, 'start');
+      await arrowIs(page, true);
     } finally {
       await close();
     }
@@ -1781,19 +1785,79 @@ describe('the Overview of report.html after the finish review', () => {
     const { page, close } = await open(PHONE, 844);
     try {
       await page.getByRole('tab', { name: /^Review/ }).click();
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color === 'rgba(0, 0, 0, 0)');
+      await arrowIs(page, false);
       expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
     } finally {
       await close();
     }
   });
 
-  it('a tap on the right edge of the last tab reaches the tab: the arrow box takes no pointer events (D271 part 17)', async () => {
+  it('the arrow is a button: a click scrolls the strip, the keyboard works it too, and the strip reaches its last tab (D385)', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
-      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color === 'rgba(0, 0, 0, 0)');
-      // a point 5 px inside the right edge of the last tab: under the arrow box, whose width is 28 px
+      const arrow = page.locator('nav.tabs .tabs-next');
+      expect(await arrow.evaluate((el) => el.tagName)).toBe('BUTTON');
+      expect(await arrow.getAttribute('aria-label')).toBe('Show more tabs');
+      const scrolled = (): Promise<number> => page.locator('nav.tabs .tabs-strip').evaluate((strip) => strip.scrollLeft);
+      expect(await scrolled()).toBe(0);
+      await arrow.click();
+      await page.waitForFunction(() => (document.querySelector('nav.tabs .tabs-strip') as HTMLElement).scrollLeft > 0);
+      // the keyboard: focus the button and press Enter, which presses a button on every platform
+      const afterClick = await scrolled();
+      await arrow.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((before) => (document.querySelector('nav.tabs .tabs-strip') as HTMLElement).scrollLeft > before, afterClick);
+      // a few more presses bring the last tab in view and the arrow goes
+      const MOST_PRESSES = 10;
+      for (let press = 0; press < MOST_PRESSES && (await stripState(page)).arrowDrawn; press++) await arrow.click();
+      await arrowIs(page, false);
+      expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the search and the width hold still while the tabs scroll (D385)', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      const search = async () => {
+        const found = await box(page, '#q');
+        return { x: Math.round(found.x), y: Math.round(found.y) };
+      };
+      const before = await search();
+      await scrollStrip(page, 'end');
+      await arrowIs(page, false); // the scroll was done and answered
+      expect(await search()).toEqual(before);
+      const width = await box(page, '#w');
+      await scrollStrip(page, 'start');
+      await arrowIs(page, true);
+      expect(await box(page, '#w')).toEqual(width);
+    } finally {
+      await close();
+    }
+  });
+
+  it('after the window gets narrower the strip shows the open tab (D385)', async () => {
+    const { page, close } = await open(WIDE, 844, '#review');
+    try {
+      await page.setViewportSize({ width: PHONE, height: 844 });
+      await page.waitForFunction(() => {
+        const open = document.querySelector('nav.tabs a[aria-selected="true"]')!.getBoundingClientRect();
+        const strip = document.querySelector('nav.tabs .tabs-strip')!.getBoundingClientRect();
+        return open.left >= strip.left - 0.5 && open.right <= strip.right + 0.5;
+      });
+      expect(await page.locator('nav.tabs a[aria-selected="true"]').getAttribute('href')).toBe('#review');
+    } finally {
+      await close();
+    }
+  });
+
+  it('a tap on the right edge of the last tab reaches the tab: at the end of the scroll the arrow is gone (D271 part 17)', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      await scrollStrip(page, 'end');
+      await arrowIs(page, false);
+      // a point 5 px inside the right edge of the last tab: the arrow button was over it before the end, and is hidden now
       const point = await page.locator('nav.tabs li:last-child a').evaluate((link) => {
         const box = link.getBoundingClientRect();
         const x = box.right - 5;

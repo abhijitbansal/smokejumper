@@ -367,7 +367,7 @@ describe('the strip of the tabs at 1280 px in a browser', () => {
       await page.goto(`${servers.get(name)!.url}/report.html`);
       const strip = await page.locator('nav.tabs ul').evaluate((ul) => {
         const last = ul.querySelector('li:last-child a')!.getBoundingClientRect();
-        const box = (ul.closest('.tabs-strip') ?? ul.closest('nav'))!.getBoundingClientRect();
+        const box = ul.closest('.tabs-strip')!.getBoundingClientRect();
         return { tabs: ul.querySelectorAll('a').length, lastRight: last.right, boxRight: box.right, scrollable: ul.scrollWidth > ul.clientWidth };
       });
       expect(strip.tabs).toBe(8);

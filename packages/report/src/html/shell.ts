@@ -90,7 +90,9 @@ function tabIndex(ctx: PageCtx, tabs: readonly Tab[]): string {
     const name = t.countName !== undefined ? ` aria-label="${e(`${t.label} ${t.countName}`)}"` : '';
     return `<li><a href="#${t.id}"${name}>${e(t.label)}${count}</a></li>`;
   });
-  return `<nav class="tabs" aria-label="Report sections"><ul>${items.join('')}</ul>${tools(ctx)}</nav>`;
+  // the strip scrolls and the arrow is a real button over its right edge; the search is outside the strip, so it holds still while the tabs scroll (D385)
+  const arrow = `<button type="button" class="tabs-next" aria-label="${e(COPY.shell.tabsNext)}" hidden>›</button>`;
+  return `<nav class="tabs" aria-label="Report sections"><div class="tabs-wrap"><div class="tabs-strip"><ul>${items.join('')}</ul></div>${arrow}</div>${tools(ctx)}</nav>`;
 }
 
 /** A tab section; the HTML never hides one (only a script does), so without a script they stack. */
