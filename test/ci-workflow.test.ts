@@ -26,3 +26,48 @@ describe('ci workflow', () => {
     expect(ci.on.push).toEqual({ branches: ['main'] });
   });
 });
+
+// Final review (skill-site F8): the site is outside the workspace and `ci.yml` never touches it, and `pages.yml` runs only on a push
+// to main, so a pull request that broke the site, or that renamed a flag the site shows, merged green. This workflow builds the site
+// and checks its commands on a pull request that touches the site or the docs the check reads.
+const SITE_FILE = join(root, '.github', 'workflows', 'site.yml');
+const siteText = readFileSync(SITE_FILE, 'utf8');
+interface Step {
+  name?: string;
+  uses?: string;
+  run?: string;
+  'working-directory'?: string;
+}
+const site = parse(siteText) as { on: { pull_request?: { paths?: string[] } } & Record<string, unknown>; permissions?: Record<string, string>; jobs: Record<string, { steps: Step[] }> };
+const siteSteps = Object.values(site.jobs).flatMap((job) => job.steps);
+
+describe('site workflow', () => {
+  it('only reads the repository, at the workflow level', () => {
+    expect(site.permissions).toEqual({ contents: 'read' });
+  });
+
+  it('pins every action to a full commit id with the tag in a comment, as ci.yml and pages.yml do (D153)', () => {
+    const lines = siteText.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).toMatch(/@[0-9a-f]{40} # v\d+/);
+  });
+
+  it('runs on pull requests that touch the site, the docs its commands are checked against and itself, and on nothing else', () => {
+    expect(Object.keys(site.on)).toEqual(['pull_request']);
+    expect(site.on.pull_request?.paths).toEqual(expect.arrayContaining(['site/**', 'docs/cli.md', 'docs/review.md', 'README.md', '.github/workflows/site.yml']));
+  });
+
+  it('installs the site on its own (--ignore-workspace), builds it and runs check:commands, all inside site/', () => {
+    const runs = siteSteps.filter((s) => s.run !== undefined);
+    const install = runs.find((s) => s.run?.includes('install'));
+    expect(install?.run).toContain('--ignore-workspace');
+    expect(install?.run).toContain('--frozen-lockfile');
+    expect(runs.find((s) => s.run === 'pnpm run build')).toBeDefined();
+    expect(runs.find((s) => s.run === 'pnpm run check:commands')).toBeDefined();
+    for (const step of runs) expect(step['working-directory']).toBe('site');
+  });
+
+  it('does not deploy: it has no pages permission and no deploy action', () => {
+    expect(siteText).not.toMatch(/deploy-pages|upload-pages-artifact|pages:\s*write/);
+  });
+});
