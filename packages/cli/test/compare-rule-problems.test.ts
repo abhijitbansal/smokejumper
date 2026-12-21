@@ -143,3 +143,26 @@ describe('finding M4: a problem with an unsuppressed finding in both runs is sti
     expect(shape(compareRuns(then, now))).toMatchObject({ ignored: 1, still: 0, fixed: [] });
   });
 });
+
+describe('R6a: a page that now fails at a width is listed only when the earlier run loaded the page at that width', () => {
+  const slowLoad = (id: string, gating: boolean, viewports: number[]) =>
+    finding({ id, source: 'perf', rule: 'slow-load', measured: '', gating, viewports, fingerprint: 'fp-slow-load', groupKey: 'gk-slow-load' });
+
+  it('the earlier run loaded / at 375 only, and it warned there; now / fails at 1440: the earlier run did not look there, so it is not listed', () => {
+    const then = run({ routes: ['/a'], widths: [375], findings: [slowLoad('w', false, [375])] });
+    const now = run({ routes: ['/a'], widths: [375, 1440], findings: [slowLoad('f', true, [1440])] });
+    expect(shape(compareRuns(then, now))).toMatchObject({ gating: [], still: 1 });
+  });
+
+  it('the earlier run loaded / at both widths and it warned at 375 only; now / fails at 1440: listed (control)', () => {
+    const then = run({ routes: ['/a'], widths: [375, 1440], findings: [slowLoad('w', false, [375])] });
+    const now = run({ routes: ['/a'], widths: [375, 1440], findings: [slowLoad('f', true, [1440])] });
+    expect(shape(compareRuns(then, now))).toMatchObject({ gating: [['f']], still: 1 });
+  });
+
+  it('the earlier run warned at 375 and / fails at 375 now: listed (control)', () => {
+    const then = run({ routes: ['/a'], widths: [375], findings: [slowLoad('w', false, [375])] });
+    const now = run({ routes: ['/a'], widths: [375], findings: [slowLoad('f', true, [375])] });
+    expect(shape(compareRuns(then, now))).toMatchObject({ gating: [['f']], still: 1 });
+  });
+});

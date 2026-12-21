@@ -316,16 +316,21 @@ interface Runs {
  * The findings of a problem that is in both runs, that fail the run now and did not then. A finding about a thing (a request, an
  * element, a link) is the same defect on any page, so it counts when the problem failed nowhere in the earlier run. A finding about
  * a page as a whole (`isAboutPageAsWhole`: a slow load, a heavy page, a budget) is about its own route: it counts when no finding of
- * the problem failed on that route then, and the earlier run looked there (it had a finding of the problem there, or loaded the page).
+ * the problem failed on that route then, and the earlier run looked there: at every width of the finding it had a finding of the
+ * problem on the route, or it loaded the page (`lookedFor`). A page that was not loaded at that width then has nothing to compare with.
  */
 function failingNow({ then, now }: Runs, items: readonly ThenOutcome[], present: readonly FindingRec[]): FindingRec[] {
   const failedThen = items.some((i) => i.finding.gating);
   const there = (g: FindingRec) => items.filter((i) => i.finding.route === g.route || i.with === g);
+  const lookedThere = (g: FindingRec, earlier: readonly ThenOutcome[]): boolean => {
+    const seenAt = new Set(earlier.flatMap((i) => i.finding.viewports));
+    return (earlier.length > 0 && g.viewports.every((w) => seenAt.has(w))) || lookedFor(then, now, g).looked;
+  };
   return present.filter((g) => {
     if (!g.gating) return false;
     if (!isAboutPageAsWhole(g)) return !failedThen;
     const earlier = there(g);
-    return !earlier.some((i) => i.finding.gating) && (earlier.length > 0 || lookedFor(then, now, g).looked);
+    return !earlier.some((i) => i.finding.gating) && lookedThere(g, earlier);
   });
 }
 
