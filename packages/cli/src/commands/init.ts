@@ -1,8 +1,8 @@
 import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
-import { withLegend } from '@smokejumper/spec';
+import { CONFIG_NAMES, findConfig, withLegend } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
@@ -20,10 +20,9 @@ import type { GlobalOptions } from './shared';
 
 export interface InitOptions extends GlobalOptions {
   framework?: string;
+  printConfig?: boolean;
 }
 
-/** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
-const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
 const SPECS_YAML_FILE = 'smokejumper/specs/specs.yaml';
 
@@ -163,6 +162,22 @@ async function updateGitignore(cwd: string): Promise<string> {
 }
 
 /**
+ * True when a config of the project above `cwd` is the one commands use here: init then writes nothing and names it, with the way to
+ * a config of its own (`--cwd`, which is a folder chosen on purpose, as the app of a monorepo). It only looks for the file: init
+ * never runs the config of another folder. A walk that stopped for safety is said on stderr, and init goes on in `cwd`.
+ */
+async function configAbove(cwd: string, io: Io, say: (line: string) => void): Promise<boolean> {
+  const search = await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) });
+  if (search.file === null) {
+    if (search.stopped !== undefined) io.err(`warning: ${plainLine(search.stopped)}\n`);
+    return false;
+  }
+  say(`skipped smokejumper.config.* (${plainLine(relative(cwd, search.file))} is the config used here)`);
+  say('next: to give this folder its own config, run npx smokejumper init --cwd .');
+  return true;
+}
+
+/**
  * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
  * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the
  * legend of the spec keys and no entry, D351) and smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
@@ -200,6 +215,12 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     const configFile = configFileFor(pkg);
     // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
     const authSetupFile = configFile.endsWith('.mts') ? 'smokejumper/auth.setup.mts' : 'smokejumper/auth.setup.ts';
+    if (options.printConfig === true) {
+      const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
+      if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
+      io.out(configTemplate(detection.framework, authSetupFile));
+      return 0;
+    }
     let createdFramework: InitFramework | null = null;
     let existing: string | null = null;
     for (const name of CONFIG_NAMES) {
@@ -207,6 +228,10 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
         existing = name;
         break;
       }
+    }
+    if (existing === null && options.cwd === undefined && (await configAbove(cwd, io, say))) {
+      setOutcome(io, 'init', { configExisted: true });
+      return 0;
     }
     setOutcome(io, 'init', { configExisted: existing !== null });
     if (existing !== null) {
@@ -258,6 +283,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('init')
     .description('write a starter config, the specs folder, an auth setup stub and .gitignore lines (never overwrites)')
     .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
+    .option('--print-config', 'print the starter config to stdout and write nothing')
     .action(async (_opts: InitOptions, cmd: Command) => {
       setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
     });
