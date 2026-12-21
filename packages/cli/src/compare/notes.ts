@@ -1,4 +1,5 @@
 import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from '@smokejumper/report';
+import { gotAsFar } from './looked';
 import type { RunRec } from './record';
 import type { Comparison } from './rule';
 
@@ -43,10 +44,20 @@ export function configRows(then: RunRec, now: RunRec): ComparedRun['config'] {
 const passId = (p: { route: string; path: string; viewport: number }): string => `${p.route}\n${p.path}\n${p.viewport}`;
 const pageOnly = (p: { route: string; path: string }): string => `${p.route}\n${p.path}`;
 
+const flowId = (f: { route: string; flowId: string; viewport: number }): string => `${f.route}\n${f.flowId}\n${f.viewport}`;
+
+/** The flows of the earlier run that this one did not get as far in, counted once each whatever the number of widths: route and flow id. */
+function flowsLost(then: RunRec, now: RunRec): number {
+  const nowFlows = new Map(now.flows.map((f) => [flowId(f), f] as const));
+  const lost = then.flows.filter((f) => f.reached !== null && !gotAsFar(nowFlows.get(flowId(f)), f));
+  return new Set(lost.map((f) => `${f.route}\n${f.flowId}`)).size;
+}
+
 /**
- * What the earlier run had that this one did not: `pages` (a page, at any width, that this run did not load), `widths` (a page that this
- * run loaded, but not at that width), `flows` (a finished flow it did not finish), `checks` (a check that did not run), and `problems`
- * (those that could not be called fixed for it). A sign-in or HTTP access that differs is a note, not a count.
+ * What the earlier run had that this one did not: `pages` (a page, at any width, that this run did not load), `widths` (the screen sizes
+ * at which this run did not load a page that it did load at another size, each size once), `flows` (a flow it started that this run did
+ * not get as far in, each flow once), `checks` (a check that did not run), and `problems` (those that could not be called fixed for it).
+ * A sign-in or HTTP access that differs is a note, not a count.
  */
 export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Comparison, 'notChecked'>): ComparedRun['notChecked'] {
   const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped;
@@ -56,9 +67,7 @@ export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Compari
   const before = then.pages.filter(loaded);
   const gone = new Map(before.filter((p) => !nowPasses.has(passId(p))).map((p) => [passId(p), p]));
   const pages = new Set([...gone.values()].filter((p) => !nowPages.has(pageOnly(p))).map(pageOnly)).size;
-  const widths = [...gone.values()].filter((p) => nowPages.has(pageOnly(p))).length;
-  const flowsNow = new Set(now.flows.filter((f) => f.finished).map((f) => `${f.route}\n${f.flowId}\n${f.viewport}`));
-  const flows = then.flows.filter((f) => f.finished && !flowsNow.has(`${f.route}\n${f.flowId}\n${f.viewport}`)).length;
+  const widths = new Set([...gone.values()].filter((p) => nowPages.has(pageOnly(p))).map((p) => p.viewport)).size;
   const checks = [...then.looked.checks].filter((c) => !now.looked.checks.has(c)).length;
-  return { problems: comparison.notChecked, pages, widths, checks, flows };
+  return { problems: comparison.notChecked, pages, widths, checks, flows: flowsLost(then, now) };
 }
