@@ -9,8 +9,10 @@ import { delimiter, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { GIT_GUARDS, GIT_PROTOCOLS, gitEnvFor } from '@smokejumper/spec';
-import { dirtyWarning, readRunGit, type GitRead } from '../src/provenance/git';
+import { dirtyWarning, type GitRead } from '../src/provenance/git';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
+// the counts and flags are pinned here; the names of the files (v0.4) are pinned in provenance-git-files.test.ts
+import { readRunGitCounts as readRunGit } from './read-git-counts';
 
 scrubGitEnv();
 

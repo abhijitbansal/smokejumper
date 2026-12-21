@@ -74,7 +74,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('model.planner', 'value', 'none', 'The model that drafts specs for plan.', { default: 'claude-sonnet-5-5' }),
   row('model.apiKeyEnv', 'value', 'none', 'The environment variable that holds the model key; never the key.', { default: 'SMOKEJUMPER_API_KEY' }),
   row('model.judge', 'value', 'same', 'Whether the model judges invariants: off, or advisory.', { default: 'advisory' }),
-  row('model.pricing', 'value', 'none', 'US dollars per million tokens for a model the built-in prices lack.', {
+  row('model.pricing', 'set', 'none', 'US dollars per million tokens for a model the built-in prices lack.', {
     noDefault: true,
     example: "{ 'my-model': { inputPerMTok: 1, outputPerMTok: 5 } }",
   }),

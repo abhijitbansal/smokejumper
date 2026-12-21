@@ -65,7 +65,8 @@ describe.skipIf(process.platform === 'win32')('the dirty line of a run, and run.
     const { stderr, git: recorded } = await runIn(repo);
 
     expect(stderr).toBe('warning: 1 file is not committed; the report is marked dirty; 1 file uses git-lfs (filter=lfs) and was not compared\n');
-    expect(recorded).toEqual({ commit: head(repo), branch: 'main', dirty: true, changedFiles: 1, notCompared: 1 });
+    // v0.4: the names beside the count; the lfs file is in neither
+    expect(recorded).toEqual({ commit: head(repo), branch: 'main', dirty: true, changedFiles: 1, notCompared: 1, files: [{ status: ' M', path: 'b.txt' }] });
   });
 
   it('control: the same edits with no .gitattributes give the plain line, and the report has no notCompared', async () => {
@@ -74,7 +75,10 @@ describe.skipIf(process.platform === 'win32')('the dirty line of a run, and run.
     const { stderr, git: recorded } = await runIn(repo);
 
     expect(stderr).toBe('warning: 2 files are not committed; the report is marked dirty\n');
-    expect(recorded).toEqual({ commit: head(repo), branch: 'main', dirty: true, changedFiles: 2 });
+    expect(recorded).toEqual({
+      commit: head(repo), branch: 'main', dirty: true, changedFiles: 2,
+      files: [{ status: ' M', path: 'a.bin' }, { status: ' M', path: 'b.txt' }],
+    });
   });
 
   it('--quiet prints no line, and the report still says how many lfs files were not compared', async () => {
@@ -83,6 +87,6 @@ describe.skipIf(process.platform === 'win32')('the dirty line of a run, and run.
     const { stderr, git: recorded } = await runIn(repo, true);
 
     expect(stderr).toBe('');
-    expect(recorded).toEqual({ commit: head(repo), branch: 'main', dirty: true, changedFiles: 1, notCompared: 1 });
+    expect(recorded).toEqual({ commit: head(repo), branch: 'main', dirty: true, changedFiles: 1, notCompared: 1, files: [{ status: ' M', path: 'b.txt' }] });
   });
 });
