@@ -174,6 +174,12 @@ const RED_TO_GREEN: Record<string, () => Row> = {
     const limit = (maxPages: number, moreFound: number): Told => ({ settings: [setting('crawl.maxPages', maxPages)], ...crawl({ crawl: { maxPages, moreFound } }) });
     return row(green(at('/'), limit(1, 1)), failed(shop(boom), limit(50, 0)), [PASSES_LESS, `1 route was left out by the page limit of the crawl. ${NOT_LOOKED}`], `; checked less: 1 route${LOST}`);
   },
+  'a spec with a sign-in deleted before a crawl': () =>
+    row(green(shop(), { asked: [home], ...crawl() }), passed(shop(), { ...asked({ auth: 'admin' }), ...crawl() }),
+      ['Passes, but it checked less than the earlier run.', '1 spec was deleted.'], '; checked less: 1 spec'),
+  'a spec that counts other origins deleted before a crawl': () =>
+    row(green(shop(), { asked: [home], ...crawl() }), passed(shop(), { ...asked({ crossOrigin: true }), ...crawl() }),
+      ['Passes, but it checked less than the earlier run.', '1 spec was deleted.'], '; checked less: 1 spec'),
   'another command': () =>
     row(green(at('/'), crawl()), failed(), null, LOST, { said: { page: '1 route is no longer checked', terminal: '1 route is no longer checked', markdown: NOT_LOOKED } }),
   'another address': () =>

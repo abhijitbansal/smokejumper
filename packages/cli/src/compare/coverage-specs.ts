@@ -22,8 +22,14 @@ function pairsOf(then: RunAsked, now: RunAsked): Pair[] {
 }
 
 /**
- * How a whole spec came or went; null when it ran in both runs or in neither. Two crawls run no flow and find a route by its links,
- * so a deleted spec that set no budget took nothing from them (`crawled`, D423).
+ * What a crawl takes from a spec that a run without it does not check: its budgets, its sign-in and its count of duplicate requests
+ * to other origins. A crawl runs no flow and finds a route by its links.
+ */
+const addsToCrawl = (spec: AskedSpec | undefined): boolean => spec?.budgets !== undefined || spec?.auth !== undefined || spec?.crossOrigin === true;
+
+/**
+ * How a whole spec came or went; null when it ran in both runs or in neither. Between two crawls (`crawled`), a deleted spec that
+ * added nothing to a crawl took nothing away (D423).
  */
 function wholeOf([a, b]: Pair, crawled: boolean): Pick<CoverageChange, 'effect' | 'cause'> | null {
   const [was, is] = [a?.run === 'yes', b?.run === 'yes'];
@@ -32,7 +38,7 @@ function wholeOf([a, b]: Pair, crawled: boolean): Pick<CoverageChange, 'effect' 
   if (b?.run === 'not-chosen') return { effect: 'narrowed', cause: 'not-chosen' };
   if (b !== undefined) return { effect: 'less', cause: 'exclude' };
   // a spec that the whole list of the later run does not hold was deleted
-  return { effect: crawled && a?.budgets === undefined ? 'neutral' : 'less', cause: 'spec-gone' };
+  return { effect: crawled && !addsToCrawl(a) ? 'neutral' : 'less', cause: 'spec-gone' };
 }
 
 /** A spec of one id that names another route now (D423). */
