@@ -43,6 +43,7 @@ const STRINGS: Record<string, string> = {
   'shell.tabsNext': 'Show more tabs',
   'shell.tab.reviewNotRun': 'not run',
 
+  'verdict.incompleteLinks': 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
   'verdict.word.fail': 'Failed',
   'verdict.word.pass': 'Passed',
   'verdict.word.incomplete': 'Incomplete',

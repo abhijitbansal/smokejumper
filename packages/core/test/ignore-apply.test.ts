@@ -1,4 +1,4 @@
-import type { IgnoreRule } from '@smokejumper/spec';
+import { matchTexts, REGEX_BUDGET_MS, type IgnoreRule } from '@smokejumper/spec';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildReport, entryText, type IgnoreEntry, type Report, type RunOutcome } from '../src/index';
@@ -172,8 +172,71 @@ describe('a text of an ignore that holds a secret the run knows', () => {
   });
 });
 
-describe('a rule of the config', () => {
+describe('two raw findings of one target of which a spec suppresses one', () => {
+  const own = { pattern: '404', reason: 'known' };
+  const accepted = () => console_({ message: 'code 404', suppressedBy: own, gating: false });
+  const open = () => console_({ message: 'code 500' });
+
+  it.each([
+    ['the suppressed one comes first', [accepted(), open()]],
+    ['the suppressed one comes second', [open(), accepted()]],
+  ])('gate and show the unsuppressed text when %s', (_name, findings) => {
+    const { report } = reportOf(findings);
+    expect(report.findings.map((f) => [f.status, f.gating, f.message])).toEqual([['new', true, 'code 500']]);
+  });
+});
+
+describe('a rule of the config and a finding with several raw findings folded into it', () => {
   const rule = (over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
+  const at = (url: string, over: Partial<Raw> = {}) => console_({ route: '/p/:id', url: `http://localhost:3100${url}`, ...over });
+  const shown = (report: Report) => report.findings.map((f) => [f.status, f.gating, f.message, f.url]);
+  const sorted = (a: Raw, b: Raw) => [[a, b], [b, a]];
+
+  it.each(sorted(at('/p/1'), at('/p/2')))('stays when its route covers one address only, and shows the other one', (...findings) => {
+    const { report, unused } = reportOf(findings, { rules: [rule({ route: '/p/1' })] });
+    expect(shown(report)).toEqual([['new', true, 'TypeError: boom at x', 'http://localhost:3100/p/2']]);
+    expect([report.findings[0]?.urls, unused]).toEqual([['http://localhost:3100/p/1', 'http://localhost:3100/p/2'], []]);
+  });
+
+  it.each(sorted(at('/p/1', { message: 'code 404' }), at('/p/1', { message: 'code 500', viewport: 1440 })))(
+    'stays when its match covers the text of one screen size only, and shows the other text', (...findings) => {
+      const { report, unused } = reportOf(findings, { rules: [rule({ match: 'code 404' })] });
+      expect(shown(report)).toEqual([['new', true, 'code 500', 'http://localhost:3100/p/1']]);
+      expect([report.findings[0]?.viewports, report.findings[0]?.suppression, report.summary.exitCode, unused]).toEqual([[375, 1440], undefined, 1, []]);
+    });
+
+  it.each([
+    ['a route glob', rule({ route: '/p/*' })],
+    ['a text of both', rule({ match: 'code' })],
+    ['route and text of both', rule({ route: '/p/*', match: '/code \\d+/' })],
+  ])('is suppressed by %s', (_name, r) => {
+    const { report } = reportOf([at('/p/1', { message: 'code 404' }), at('/p/2', { message: 'code 500' })], { rules: [r] });
+    expect(report.findings.map((f) => [f.status, f.gating])).toEqual([['suppressed', false]]);
+  });
+
+  it('does not add up two rules that cover a part each', () => {
+    const findings = [at('/p/1', { message: 'code 404' }), at('/p/2', { message: 'code 500' })];
+    const { report, unused } = reportOf(findings, { rules: [rule({ route: '/p/1' }), rule({ route: '/p/2' })] });
+    expect(report.findings.map((f) => [f.status, f.gating])).toEqual([['new', true]]);
+    expect(unused).toEqual([]);
+  });
+
+  it('need not cover what a spec file already suppresses', () => {
+    const own = { pattern: '404', reason: 'known' };
+    const findings = [at('/p/1', { message: 'code 404', suppressedBy: own, gating: false }), at('/p/1', { message: 'code 500' })];
+    const { report } = reportOf(findings, { rules: [rule({ match: 'code 500' })] });
+    expect(report.findings.map((f) => [f.status, f.gating, f.message])).toEqual([['suppressed', false, 'code 500']]);
+  });
+
+  it('leaves an entry of the ignore file as it was: it names the finding as a whole', () => {
+    const findings = [at('/p/1', { message: 'code 404' }), at('/p/2', { message: 'code 500' })];
+    const { report } = reportOf(findings, { entries: [entryOf(first(findings))] });
+    expect(report.findings.map((f) => f.status)).toEqual(['suppressed']);
+  });
+});
+
+describe('a rule of the config', () => {
+  const rule =(over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
   const statusOf = (r: IgnoreRule, over: Partial<Raw> = {}) => reportOf([console_(over)], { rules: [r] }).report.findings[0]?.status;
 
   it.each([
@@ -211,11 +274,40 @@ describe('a rule of the config with a regular expression that runs over the time
   const slow = '/(q|q)+r$/';
   const rule = (over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
 
+  it('says that the time over all texts was spent when that, and not one text, switched the rule off', () => {
+    let at = 0;
+    matchTexts('/boom( at)?/', ['warm'], () => (at += REGEX_BUDGET_MS)); // the pattern's whole time, by a clock of the test
+    const { report } = reportOf([console_()], { rules: [rule({ match: '/boom( at)?/' })] });
+    expect([report.findings[0]?.status, report.findings[0]?.gating]).toEqual(['new', true]);
+    expect(report.warnings).toEqual(['ignore: config ignore[0] (check=console match=/boom( at)?/) took more than 2000 ms on all its texts together, so it is switched off']);
+  });
+
   it('does not hang: that text counts as not matched, one warning names the rule, and the other rules still apply', () => {
     const findings = [console_({ message: `${'q'.repeat(45)}!`, target: 'console:a' }), console_({ message: 'TypeError: boom at x', target: 'console:b' })];
     const { report } = reportOf(findings, { rules: [rule({ match: slow }), rule({ match: 'boom at' })] });
     expect(Object.fromEntries(report.findings.map((f) => [f.message.slice(0, 5), f.status]))).toEqual({ TypeE: 'suppressed', qqqqq: 'new' });
     expect(report.warnings).toEqual(['ignore: config ignore[0] (check=console match=/(q|q)+r$/) took more than 250 ms on a text, so it is switched off']);
+  });
+
+  it('ignores nothing once it is switched off, whatever was matched before the slow text, in either order', () => {
+    const quick = console_({ message: 'xxxr', target: 'console:a' });
+    const slowText = console_({ message: `${'x'.repeat(45)}!`, target: 'console:b' });
+    for (const [match, findings] of [['/(x|x)+r$/', [quick, slowText]], ['/(x|x)+r$/i', [slowText, quick]]] as const) {
+      const { report } = reportOf([...findings], { rules: [rule({ match })] });
+      expect(report.findings.map((f) => f.status)).toEqual(['new', 'new']);
+      expect(report.warnings).toEqual([expect.stringContaining('so it is switched off')]);
+      expect(report.summary.gating).toBe(2);
+    }
+  });
+
+  it('takes the matches of an earlier rule with the same expression with it', () => {
+    const match = '/(z|z)+r$|^early/';
+    const findings = [console_({ message: 'early warning', target: 'console:a' }), console_({ message: `${'z'.repeat(45)}!`, target: 'console:b', route: '/b', url: 'http://127.0.0.1:1/b' })];
+    const { report, unused } = reportOf(findings, { rules: [rule({ match, route: '/a' }), rule({ match, route: '/b' })] });
+    expect(report.findings.map((f) => f.status)).toEqual(['new', 'new']);
+    expect(report.warnings).toHaveLength(2);
+    // a rule that is off is not out of date
+    expect(unused).toEqual([]);
   });
 
   it('stays off for the next report of the process, and says so again', () => {

@@ -14,6 +14,9 @@ it.each([
   '/sign-in', '/logs', '/catalog', '/soft_delete', '/docs/log', '/sign', '/a%ZZb', '/100%', '',
 ])('isDestructivePath is false for %s', (p) => expect(isDestructivePath(p)).toBe(false));
 
+// a state word (items that were deleted) is skipped too: a segment that starts with a list word, the safe side of D304
+it.each(['/api/deleted-items', '/api/deletedItems', '/unsubscribed'])('isDestructivePath is true for the state %s', (p) => expect(isDestructivePath(p)).toBe(true));
+
 prop.prop([fc.constantFrom(...DESTRUCTIVE_WORDS), fc.array(fc.constantFrom('-', '_', ''), { minLength: 12, maxLength: 12 })])(
   'isDestructivePath ignores letter case and - or _ inside a list word',
   (word, seps) => {

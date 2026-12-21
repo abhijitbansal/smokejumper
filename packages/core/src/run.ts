@@ -53,9 +53,10 @@ async function excludedRedirect(s: RunSession, t: Target, globs: string[]): Prom
   const storageState = auth !== undefined && s.deps.auth ? await s.deps.auth.storageStatePath(auth) : undefined;
   const to = await redirectIntoLeftOut(url, { globs, deadline: s.plan.deadline, ...(http ? { http } : {}), ...(storageState !== undefined ? { storageState } : {}) });
   if (to === undefined) return undefined;
-  // a redirect to the login page is the finding of a page behind a sign-in, whatever the globs say
+  // a redirect to the login page, and for a spec with `auth` to another path (the expired sign-in, D181), is the finding
+  // of a page behind a sign-in, whatever the globs say
   const landing = classifyLanding(url, new URL(to, url).href, { loginPaths: s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: auth !== undefined });
-  return landing === 'redirected-to-login' ? undefined : to;
+  return landing === null ? to : undefined;
 }
 
 interface Redirects {

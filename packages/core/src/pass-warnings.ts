@@ -10,6 +10,12 @@ export interface PassWarning {
 export const STALL_WARNING_PREFIX = 'the page did not answer a read';
 
 /**
+ * What `pages[].incomplete` lists, beside check ids, when a crawl could not read the links of its start page: the crawl then
+ * looked for no other page. It stays on the page of a draft spec too, since it is not a finding of that page.
+ */
+export const UNREAD_LINKS = 'links';
+
+/**
  * The run's pass warnings as report lines, in an order that does not depend on which pass finished first (D203).
  * A message that does not depend on the width is one line for the route and kind, naming every width that gave it,
  * `/pricing@375,768,1440: <message>` (widths ascending; the flows pass reads `/pricing@1440 (flows): <message>`).

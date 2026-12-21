@@ -385,6 +385,36 @@ describe('executeRun', () => {
     });
   });
 
+  describe('a run with an exclude glob over the sign-in page (D181 wins over D412)', () => {
+    it('gates a spec with auth that is sent there, and leaves out only the spec without auth', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/account': respond.redirect('/session/new'),
+          '/promo': respond.redirect('/session/new'),
+          '/session/new': page('Sign in'),
+        },
+      });
+      try {
+        const stateFile = join(root, 'user.json');
+        await writeFile(stateFile, JSON.stringify({ cookies: [{ name: 'sid', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }));
+        const account = mkSpec('account', 'route: /account\npurpose: p\nauth: user\nstatus: approved');
+        const promo = mkSpec('promo', 'route: /promo\npurpose: p\nstatus: approved');
+        const targets = [account, promo].map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets, specs: [account, promo], leftOut: ['/session/**'] }), {
+          checks: [],
+          log: silentLogger,
+          browser,
+          auth: { storageStatePath: async () => stateFile },
+        });
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/account', 'page', 'redirected-elsewhere', true]]);
+        expect(outcome.warnings).toEqual(['route /promo redirects to the excluded path /session/new; not checked']);
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
   describe('crawl: a spec page that the link probe already saw redirected', () => {
     it('keeps a spec page that the probe saw sent to /login, so it gates; a link with no spec is still crawled where it lands', async () => {
       await fresh();

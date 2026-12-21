@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -146,6 +146,20 @@ describe('run with exclude', () => {
     expect(report.pages.map((p: { route: string }) => p.route)).toEqual(['/about']);
     expect(report.run.excluded.paths).toEqual(['/moves']);
     expect(report.warnings).toContain('/moves@1440: the page moves to the excluded path /admin/landing; not checked');
+  });
+
+  it('runs no flow and keeps no screenshot, judge input or finding of a start page that a script moves to an excluded path', async () => {
+    const flows = 'flows:\n  - id: buy\n    steps: [Click Buy]\n    expect: shows a receipt\ninvariants:\n  - Totals add up\n';
+    const cwd = await project("exclude: ['/admin/**']", { about: spec('/about'), moves: spec('/moves', flows) });
+    const r = await runCli(['run', '--no-model'], { cwd });
+    // a flow that ran with no model would be counted as needing one: exit 3
+    expect(r.code).toBe(0);
+    const { dir, report } = await latestRun(cwd);
+    const entries = [...report.pages, ...report.flows, ...report.findings, ...report.judgments, ...(report.judgeInputs ?? [])];
+    expect(entries.filter((e: { route?: string; specId?: string }) => e.route === '/moves' || e.specId === 'moves')).toEqual([]);
+    const files = (await readdir(dir, { recursive: true })).filter((name) => name.startsWith('screenshots') || name.startsWith('judge'));
+    expect(files.filter((name) => name.includes('moves'))).toEqual([]);
+    expect(files.some((name) => name.includes('about'))).toBe(true);
   });
 
   it('exits 2 when every page of the run is redirected to an excluded path', async () => {

@@ -82,6 +82,8 @@ export interface PagePassEnv {
   origin: string;
   guard: boolean;
   skippedPaths: ReturnType<typeof createSkippedPaths>;
+  /** The paths (masked) of the `fetch` and script requests the guard stopped: see `stoppedRequestWarning`. */
+  stoppedRequests: Set<string>;
   links: LinkStatusCache;
   isSkippedPath: (pathname: string) => boolean;
   context: BrowserContext;
@@ -144,6 +146,7 @@ export async function openPagePass(input: PagePassInput): Promise<PagePassEnv> {
     origin: new URL(input.url).origin,
     guard,
     skippedPaths,
+    stoppedRequests: new Set<string>(),
     links: recordSkippedProbes(input.links, skippedPaths),
     isSkippedPath: (pathname: string): boolean => matchesExcludeGlobs(excludes, pathname) || (guard && isDestructivePath(pathname)),
     incomplete: new Set<string>(),

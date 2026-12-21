@@ -31,9 +31,13 @@ export function classifyLanding(requested: string, landed: string, options: Land
   if (from.origin !== to.origin) return 'redirected-offsite';
   const landedPath = trimTrailingSlashes(to.pathname);
   if (landedPath === trimTrailingSlashes(from.pathname)) return null;
-  // login paths match in any letter case: `/Login` and `/LOGIN/` are sign-in pages too (D175)
-  if (matchesPathGlobs(options.loginPaths, landedPath, { nocase: true })) return 'redirected-to-login';
+  if (isLoginPath(landedPath, options.loginPaths)) return 'redirected-to-login';
   return options.signedIn === true ? 'redirected-elsewhere' : null;
+}
+
+/** Whether a path is a sign-in page by `loginPaths`, in any letter case: `/Login` and `/LOGIN/` are sign-in pages too (D175). */
+export function isLoginPath(pathname: string, loginPaths: readonly string[]): boolean {
+  return matchesPathGlobs(loginPaths, trimTrailingSlashes(pathname), { nocase: true });
 }
 
 function withoutWww(hostname: string): string {
