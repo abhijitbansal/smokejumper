@@ -112,6 +112,27 @@ describe('the docs checker', () => {
     expect(invocations.map((i) => i.command)).toEqual(['run', 'run', 'crawl', 'impact', 'report', 'help', 'init', 'baseline']);
   });
 
+  // `$smokejumper <job>` is how Codex names a skill, so it is a skill call and no CLI call (plan review 68)
+  it('reads $smokejumper <job> as a skill call, and a shell prompt before a command as a command', () => {
+    const sample = [
+      'In Codex type `$smokejumper qa`, `$smokejumper crawl http://localhost:3000` or $smokejumper specs.',
+      '```sh',
+      '$smokejumper setup',
+      '$ smokejumper frob',
+      '$ smokejumper run --nope-flag',
+      'echo $(smokejumper deploy)',
+      '```',
+    ].join('\n');
+    const { problems, invocations } = checkMarkdown(sample, 'sample.md', cli);
+    expect(problems.map(({ line, kind, command, name }) => ({ line, kind, command, name }))).toEqual([
+      { line: 4, kind: 'command', command: undefined, name: 'frob' },
+      { line: 5, kind: 'flag', command: 'run', name: '--nope-flag' },
+      { line: 6, kind: 'command', command: undefined, name: 'deploy' },
+    ]);
+    // positive control: the checker ran on this text, and the one invocation it kept is the real one (line 5)
+    expect(invocations.map((i) => ({ line: i.line, command: i.command }))).toEqual([{ line: 5, command: 'run' }]);
+  });
+
   it('reads nested commands with the flags of the subcommand', () => {
     expect([...(cli.groups.get('skills') ?? [])]).toEqual(['install', 'status']);
     expect(cli.groups.has('run')).toBe(false);

@@ -90,10 +90,14 @@ export interface DocCheck {
   problems: Problem[];
 }
 
-/** A `smokejumper` that starts an invocation: not part of a path, a file name or a package name. */
-const INVOCATION = /(?<![\w./@-])smokejumper(?=[ \t])/g;
+/**
+ * A `smokejumper` that starts an invocation: not part of a path, a file name or a package name, and not `$smokejumper`
+ * (how Codex names a skill: `$smokejumper qa` is a job of the skill, no CLI call). A shell prompt is `$ smokejumper`,
+ * with a space, and still counts.
+ */
+const INVOCATION = /(?<![\w./@$-])smokejumper(?=[ \t])/g;
 /** The same in prose, with the word after it. */
-const PROSE_INVOCATION = /(?<![\w./@-])smokejumper[ \t]+([a-z][\w-]*)/g;
+const PROSE_INVOCATION = /(?<![\w./@$-])smokejumper[ \t]+([a-z][\w-]*)/g;
 const COMMAND_WORD = /^[a-z][\w-]*$/;
 const FLAG = /^--?[A-Za-z][\w-]*/;
 /** Shell words that end one command: what follows belongs to another program. */
