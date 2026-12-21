@@ -39,6 +39,9 @@ async function project(options: { config?: string | false; git?: boolean } = {})
   if (options.git !== false) await mkdir(join(root, '.git'));
   const config = join(root, 'smokejumper.config.mjs');
   if (options.config !== false) writeFiles(root, { 'smokejumper.config.mjs': options.config ?? CONFIG });
+  // the walk refuses what others can write to: modes of a plain checkout, whatever the umask of the machine is
+  for (const folder of [base, root, join(root, 'apps'), sub]) await chmod(folder, 0o755);
+  if (options.config !== false) await chmod(config, 0o644);
   const dir = join(root, '.smokejumper', 'runs', RUN_ID);
   const report = { ...richReport(), run: { ...richReport().run, id: RUN_ID } };
   await mkdir(join(dir, 'screenshots'), { recursive: true });

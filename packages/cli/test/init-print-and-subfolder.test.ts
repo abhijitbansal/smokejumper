@@ -1,7 +1,7 @@
 // `init --print-config` (the template on stdout, nothing written) and `init` in a folder below a project that has a config (nothing
 // written; it says which config is used there and names --cwd). The template's own content is in init-template.test.ts.
-import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
@@ -32,6 +32,9 @@ async function monorepo(options: { git?: boolean } = {}): Promise<{ root: string
   if (options.git !== false) await mkdir(join(root, '.git'));
   await writeFile(join(root, 'smokejumper.config.mjs'), REPO_CONFIG);
   await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'web', dependencies: { vite: '7.1.0' } }));
+  // the walk above the folder refuses what others can write to: modes of a plain checkout, whatever the umask of the machine is
+  for (const dir of [dirname(root), root, join(root, 'apps'), app]) await chmod(dir, 0o755);
+  await chmod(join(root, 'smokejumper.config.mjs'), 0o644);
   return { root, app };
 }
 

@@ -117,12 +117,23 @@ async function folderProblem(dir: string, rules: Rules): Promise<string | null> 
   const owner = await rules.fileOwner(dir);
   if (owner === null) return `the owner of ${dir} cannot be read`;
   if (owner !== rules.uid) return `${dir} is owned by another user`;
-  const info = await rules.fileMode(dir);
-  if (info === null) return `the mode of ${dir} cannot be read`;
-  if ((info.mode & WORLD_WRITE) !== 0) return `${dir} can be written by everyone`;
+  const kind = await writeKind(dir, rules);
+  if (kind === null) return null;
+  return kind === 'unreadable' ? `the mode of ${dir} cannot be read` : `${dir} ${WRITE_WORDS[kind]}`;
+}
+
+const WRITE_WORDS = { everyone: 'can be written by everyone', group: 'can be written by its group, which is not your own' } as const;
+
+/**
+ * Who besides the user can write to `path` by its mode: everyone, or a group that is not the user's own private group; null when
+ * nobody can, `unreadable` when the mode is not known. The same rule for a folder on the way and for the config file (F12).
+ */
+async function writeKind(path: string, rules: Rules): Promise<'unreadable' | 'everyone' | 'group' | null> {
+  const info = await rules.fileMode(path);
+  if (info === null) return 'unreadable';
+  if ((info.mode & WORLD_WRITE) !== 0) return 'everyone';
   const privateGroup = info.gid === rules.gid && info.gid === rules.uid;
-  if ((info.mode & GROUP_WRITE) !== 0 && !privateGroup) return `${dir} can be written by its group, which is not your own`;
-  return null;
+  return (info.mode & GROUP_WRITE) !== 0 && !privateGroup ? 'group' : null;
 }
 
 /** `path` is `folder` or lies under it (both real paths). */
@@ -132,9 +143,11 @@ function isUnder(folder: string, path: string): boolean {
 }
 
 /**
- * The sentence that says why the config `file` of `dir` is not taken, or null. A regular file of the user's is taken. A link is
- * taken only when its target is a file under the same folder and the user's as well: a link to a file elsewhere would run code that
- * the folder does not hold, and the path the person sees would not name it.
+ * The sentence that says why the config `file` of `dir` is not taken, or null. A regular file of the user's that others cannot write
+ * to (`writeKind`) is taken. A link is taken only when its target is such a file under the same folder, the user's as well, and no
+ * folder between that folder and the target can be written to by others: a link to a file elsewhere would run code that the folder
+ * does not hold, and the path the person sees would not name it (F12: the file that runs is the target, so its mode and the
+ * folders it lies in are the ones that count).
  */
 async function fileProblem(file: string, dir: string, rules: Rules): Promise<string | null> {
   const owner = await rules.fileOwner(file);
@@ -145,11 +158,25 @@ async function fileProblem(file: string, dir: string, rules: Rules): Promise<str
   } catch {
     return `${file} cannot be read`;
   }
-  if (!isLink) return null;
-  const target = await realOr(file);
-  if (!isUnder(await realOr(dir), target)) return `it is a link to ${target}, which is not under ${dir}`;
+  const runs = isLink ? await realOr(file) : file;
+  const linkWhy = isLink ? await linkProblem(runs, dir, rules) : null;
+  if (linkWhy !== null) return linkWhy;
+  const kind = await writeKind(runs, rules);
+  if (kind === null) return null;
+  return kind === 'unreadable' ? `the mode of ${runs} cannot be read` : `it ${WRITE_WORDS[kind]}`;
+}
+
+/** Why the `target` of a config link in `dir` is not taken: not under `dir`, not the user's, or in a folder that others can write to. */
+async function linkProblem(target: string, dir: string, rules: Rules): Promise<string | null> {
+  const folder = await realOr(dir);
+  if (!isUnder(folder, target)) return `it is a link to ${target}, which is not under ${dir}`;
   const targetOwner = await rules.fileOwner(target);
-  return targetOwner === rules.uid ? null : `its target ${target} is ${targetOwner === null ? 'of an owner that cannot be read' : 'owned by another user'}`;
+  if (targetOwner !== rules.uid) return `its target ${target} is ${targetOwner === null ? 'of an owner that cannot be read' : 'owned by another user'}`;
+  for (let between = dirname(target); between !== folder && isUnder(folder, between); between = dirname(between)) {
+    const why = await folderProblem(between, rules);
+    if (why !== null) return why;
+  }
+  return null;
 }
 
 /** The first config in the folders from the one above `start` up to `root`, or why none could be taken. */

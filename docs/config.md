@@ -26,7 +26,8 @@ The search is a walk to a parent, and a config is code that runs, so it follows 
 
 - a folder on the way, or the config file itself, is not owned by the user who runs the command;
 - a folder on the way can be written by everyone (the sticky bit is no excuse), or by its group when that is not your own private group: the group id equals your user id and is the group of the process, as on systems that give each user a group of their own. A shared group such as `staff` on macOS has other members, so a folder it can write to stops the walk;
-- the config file is a link to a file that is not under the folder that holds the link, or to a file of another user (a link to a file of yours in the same folder or below it is taken, and the path printed is the link's);
+- the config file can be written by everyone, or by a group that is not your own private group (the same rule as for a folder; a file of mode 0644 or 0600 is taken, and so is 0664 in your private group with umask 002);
+- the config file is a link to a file that is not under the folder that holds the link, or to a file of another user, or the target (or a folder between the folder that holds the link and the target) can be written by everyone or by a group that is not your own (a link to a file of yours in the same folder or below it is taken, and the path printed is the link's);
 - the folder above is named in `GIT_CEILING_DIRECTORIES`;
 - the platform is Windows (it is never searched there).
 
