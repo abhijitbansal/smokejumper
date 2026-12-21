@@ -95,12 +95,14 @@ Run these from the repo root, with a clean tree, on the release branch `release/
    The `playwright@` pins move only when the `playwright` dependency of the package does. Run `npx -y pnpm@12.23.0 test` again, because step 1 ran on the old version: the tests fail until `plugin.json` and the `smokejumper@` pins name the new one. Review the changelog, then commit:
 
    ```sh
-   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json README.md skills/smokejumper/SKILL.md docs/review.md site/src/try-content.ts site/src/how-content.ts site/how.html site/index.html site/try.html site/src/content.ts site/package.json
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json README.md skills/smokejumper/SKILL.md docs/review.md packages/cli/src/skills/releases.ts packages/cli/test/fixtures/skill-<the release before> site/src/try-content.ts site/src/how-content.ts site/how.html site/index.html site/try.html site/src/content.ts site/package.json
    git add -u .changeset
    git commit
    ```
 
    Use the message `chore(release): smokejumper 0.2.0`, with no attribution trailer.
+
+   `openai` is bundled into `dist/` (D403), so `npm audit` in a user's project does not see it. Before a release, look for a security fix of it (`npm view openai version` and its advisories) and take it into the build.
 
 4. **Build.** `npx -y pnpm@12.23.0 build`, then `node packages/cli/dist/cli.js --version` must print `0.2.0`.
 

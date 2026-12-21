@@ -118,7 +118,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **Fixed:** a strict install (pnpm `strictPeerDependencies`, npm `--strict-peer-deps`) failed next to an older `ws` or Lighthouse.
 - **Fixed:** `skills install` skipped an unedited skill that `npx skills add` had copied. It now updates it.
 - **Fixed:** a page could hide text from you that your agent reads. The saved page text now shows such characters as codes.
-- **Fixed:** `latest` could name a folder with no report, and an unfinished page showed a load time of 0 ms.
+- **Fixed:** after a plain `plan`, `latest` named a folder with no report, and an unfinished page showed a load time of 0 ms.
 - **Fixed:** spec edits waiting for your yes are no longer lost when the list is full or its file cannot be read.
 - **Changed:** in a subfolder, a command uses the project's config and runs folder. `init` prints next steps on stderr.
 - **Changed:** the report and `report.json` now name your uncommitted files. Look before you send one.
