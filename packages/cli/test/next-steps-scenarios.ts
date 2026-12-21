@@ -1,8 +1,14 @@
 import { COMMAND_NAMES, finishOutcome, newInvocation, type CommandName, type FactsByCommand, type Outcome } from '../src/outcome';
+import { optionTableOf } from '../src/next-steps/options';
 import type { HintContext } from '../src/next-steps/types';
+import { buildProgram } from '../src/program';
+import { fakeIo } from './fake-io';
+
+/** The options of every command of the real program, as `runCli` gives them to the hints. */
+export const OPTIONS = optionTableOf(buildProgram(fakeIo('/tmp').io, () => {}));
 
 /** The context of a person at a terminal in a project with a config and git, who started the tool with npx. */
-export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', platform: 'linux', hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
+export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', platform: 'linux', options: OPTIONS, hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
 
 export const ctxOf = (over: Partial<HintContext> = {}): HintContext => ({ ...BASE_CTX, ...over });
 
@@ -193,6 +199,22 @@ export function variantsOf(command: CommandName): Variant[] {
 
 export const ALL_VARIANTS: Variant[] = COMMAND_NAMES.flatMap((c) => variantsOf(c));
 
+/** Flags a person may have typed on any of the commands, all at once: the walk checks that each hinted command still parses with the ones it carries. */
+const ALL_GIVEN_FLAGS: HintContext['given'] = [
+  { flag: '--base-url', value: 'http://localhost:4000' },
+  { flag: '--dev-server', value: true },
+  { flag: '--project', value: true },
+  { flag: '--spec', value: 'checkout*' },
+  { flag: '--viewports', value: '375' },
+  { flag: '--lighthouse', value: true },
+  { flag: '--auth', value: 'admin' },
+  { flag: '--run-id', value: 'pr-42' },
+  { flag: '--tag', value: ['smoke', 'nightly'] },
+  { flag: '--no-judge', value: true },
+  { flag: '--allow-empty', value: true },
+  { flag: '--crawl', value: true },
+];
+
 /** The contexts every variant is tried in: with and without a config, git and a terminal, and a bare or an npx prefix. */
 export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
   { name: 'project, git, terminal', ctx: ctxOf() },
@@ -201,5 +223,6 @@ export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
   { name: 'not a terminal', ctx: ctxOf({ terminal: false }) },
   { name: 'nothing, bare prefix', ctx: ctxOf({ hasConfig: false, hasGit: false, terminal: false, prefix: 'smokejumper' }) },
   { name: 'cwd and config carried', ctx: ctxOf({ cwd: '../my app', config: 'conf ig.mts' }) },
+  { name: 'flags of the run carried', ctx: ctxOf({ given: ALL_GIVEN_FLAGS }) },
   { name: 'windows', ctx: ctxOf({ platform: 'win32', cwd: '..', config: 'c.mts' }) },
 ];

@@ -12,9 +12,20 @@ export function hintText(hint: Hint): string {
   return hint.command === null ? hint.reason : `${hint.reason}: ${hint.command}`;
 }
 
+/** One option of a command, as a hint needs to know it: whether it takes a value, and the name of that value (`url` in `--base-url <url>`). */
+export interface OptionInfo {
+  takesValue: boolean;
+  arg: string | null;
+}
+
+/** The options of each command by its path (`run`, `skills install`; '' for the program's own), made from the real program by `optionTableOf`. */
+export type OptionTable = ReadonlyMap<string, ReadonlyMap<string, OptionInfo>>;
+
 /** What the person typed on the command line that a hint needs: set by `runCli` before the action runs (a test of a command that skips `runCli` passes it). */
 export interface Given {
   flags: readonly GivenFlag[];
+  /** the options of the commands, so a hint repeats a flag only onto a command that has it; none: nothing is carried but `--cwd` and `--config` */
+  options?: OptionTable;
   json: boolean;
   quiet: boolean;
   cwd?: string;
@@ -39,6 +50,8 @@ export interface HintContext {
   quiet: boolean;
   /** the flags the person typed, so a hint never offers what they just did */
   given: readonly GivenFlag[];
+  /** the options of every command: a flag the person typed is repeated onto a hinted command that has it too (`carry.ts`) */
+  options?: OptionTable;
   /** `--cwd` as typed, carried onto each command so it runs in the same place */
   cwd?: string;
   /** `--config` as typed, carried the same way */

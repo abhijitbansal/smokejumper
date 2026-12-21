@@ -20,7 +20,7 @@ const plainRoutesOf = (o: Ran): string[] => o.newRoutes.filter((route) => !isDyn
 export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   {
     id: 'run-baseline-first-run',
-    when: (o, c) => o.verdict === 'FAIL' && !o.earlierRun && o.gating >= MANY_FINDINGS && o.baselined === 0 && !o.anonymous && c.hasConfig,
+    when: (o, c) => o.verdict === 'FAIL' && !o.earlierRun && o.gating >= MANY_FINDINGS && o.baselined === 0 && !o.anonymous && c.hasConfig && !gave(c, '--auth'),
     reason: (o) => `${o.gating} findings fail a first run; baseline them, so only new ones fail`,
     command: (o) => (o.command === 'crawl' ? words('baseline', '--crawl', crawlUrl(o)) : words('baseline')),
   },

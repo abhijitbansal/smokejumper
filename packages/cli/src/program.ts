@@ -20,6 +20,7 @@ import { register as registerSpec } from './commands/spec';
 import { givenFlags } from './given-flags';
 import type { Io } from './io';
 import { hintsFor } from './next-steps/emit';
+import { optionTableOf } from './next-steps/options';
 import { nextLines } from './next-steps/print';
 import { type CommandName, finishOutcome, type Invocation, newInvocation } from './outcome';
 import { cliVersion } from './version';
@@ -91,6 +92,7 @@ function recordRan(program: Command, ran: { path: string[] | undefined }, invoca
     const typed = action.optsWithGlobals<{ json?: boolean; quiet?: boolean; cwd?: string; config?: string }>();
     invocation.given = {
       flags: givenFlags(action),
+      options: optionTableOf(program),
       json: typed.json === true,
       quiet: typed.quiet === true,
       ...(typed.cwd === undefined ? {} : { cwd: typed.cwd }),

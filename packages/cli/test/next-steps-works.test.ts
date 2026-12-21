@@ -102,6 +102,15 @@ describe('the hints of the commands that read runs lead to commands that work', 
     expect(ran.some((r) => r.code === 0)).toBe(true);
   });
 
+  it('history --limit keeps the limit on the hinted history, which the real program gets from runCli (M9)', async () => {
+    const { cwd } = await writeDays(THREE);
+
+    const asked = await cli(cwd, ['history', '--limit', '5']);
+
+    expect(asked.stderr).toContain('next: LCP, CLS and transfer of one route, run by run: npx smokejumper history --route <route> --limit 5\n');
+    expect(asked.stderr).toContain(': npx smokejumper compare\n');
+  });
+
   it('history offers compare only with an earlier run of the latest (the one it counts is the one compare picks)', async () => {
     const lone = await writeDays([{ day: 3, findings: [overflow(1)] }]);
 

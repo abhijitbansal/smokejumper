@@ -5,7 +5,7 @@ import { setOutcome } from '../outcome';
 import { plainLine } from '../text';
 import { scanFor } from '../compare/extras';
 import { placeOf } from './report-previous';
-import { resolveRunArg, runsDirOf, scanRuns, type RunLocation } from './run-ref';
+import { resolveRunRef, runsDirOf, scanRuns, type RunLocation } from './run-ref';
 import { readReport, readRunFile } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -156,9 +156,9 @@ function renderTable(runs: RunEntry[]): string {
  * Whether `compare` with no argument would find an earlier run for the latest one: the same scan that command and the report make
  * (the group, else the same command and address), so two runs of two sites are not "two runs to compare" (M10). False when it cannot be read.
  */
-async function latestHasEarlier(io: Io, options: RunsOptions): Promise<boolean> {
+async function latestHasEarlier(io: Io, runsDir: string): Promise<boolean> {
   try {
-    const found = await resolveRunArg(io, options, undefined, 'report.json');
+    const found = await resolveRunRef({ runsDir, cwd: io.cwd, ref: undefined, file: 'report.json' });
     if (!found.ok) return false;
     const read = await readReport(found.dir);
     if ('error' in read) return false;
@@ -182,7 +182,7 @@ export async function runRuns(options: RunsOptions, io: Io): Promise<number> {
     const runsDir = await runsDirOf(io, options);
     const { runs, warnings } = await listRuns(runsDir, { limit });
     for (const warning of warnings) io.err(`warning: ${plainLine(warning)}\n`);
-    setOutcome(io, 'runs', { runs: runs.length, comparable: !options.json && runs.length > 0 && (await latestHasEarlier(io, options)) });
+    setOutcome(io, 'runs', { runs: runs.length, comparable: !options.json && runs.length > 0 && (await latestHasEarlier(io, runsDir)) });
     if (options.json) {
       io.out(`${JSON.stringify({ runsDir, runs }, null, 2)}\n`);
     } else if (runs.length === 0) {
