@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { ConsoleMessage, Page, Request, Response } from 'playwright';
 import {
   matchesRequestPattern,
   parseRequestPattern,
@@ -103,64 +103,73 @@ class FailedRequestsSession implements CheckSession {
     return true;
   }
 
+  /** A response of status 400 or more: another origin counts only as a cross-origin or API-origin request, the own origin as a failed request. */
+  private onResponse(res: Response): void {
+    const status = res.status();
+    if (status < 400) return;
+    const req = res.request();
+    if (isPrefetch(req)) return;
+    if (new URL(req.url()).origin !== this.ctx.origin) {
+      if (!this.addApiOrigin(req, `${status}`, `returned ${status}`, { status })) this.addCrossOrigin(req, `${status}`, { status });
+      return;
+    }
+    const path = pathOf(req.url());
+    const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
+    const type = req.resourceType();
+    this.add({
+      target: `${req.method()} ${path} ${status}`,
+      message: `${req.method()} ${path} returned ${status} (${type})`,
+      severity: isFavicon ? 'low' : HIGH_TYPES.has(type) ? 'high' : 'medium',
+      gating: !isFavicon,
+      request: { method: req.method(), url: req.url(), status, resourceType: type },
+      phase: this.ctx.phase(),
+    });
+  }
+
+  /** A request that never got a response (an abort is not a failure). */
+  private onRequestFailed(req: Request): void {
+    if (isPrefetch(req)) return;
+    const failure = req.failure()?.errorText ?? 'failed';
+    if (failure.includes('ERR_ABORTED')) return;
+    if (new URL(req.url()).origin !== this.ctx.origin) {
+      if (!this.addApiOrigin(req, failure, `failed: ${failure}`, { failure })) this.addCrossOrigin(req, failure, { failure });
+      return;
+    }
+    const path = pathOf(req.url());
+    const type = req.resourceType();
+    this.add({
+      target: `${req.method()} ${path} ${failure}`,
+      message: `${req.method()} ${path} failed: ${failure} (${type})`,
+      severity: HIGH_TYPES.has(type) ? 'high' : 'medium',
+      gating: true,
+      request: { method: req.method(), url: req.url(), resourceType: type, failure },
+      phase: this.ctx.phase(),
+    });
+  }
+
+  /** A console error that says the browser blocked a request by CORS policy. */
+  private onConsole(msg: ConsoleMessage): void {
+    if (msg.type() !== 'error') return;
+    const text = msg.text();
+    if (!/blocked by CORS policy/.test(text)) return;
+    const url = CORS_URL.exec(text)?.[1];
+    // redact before the cut: a secret that crosses it would leave a prefix too short for its shape
+    const path = url ? pathOf(url) : redactText(text).slice(0, 120);
+    this.add({
+      target: `cors:${path}`,
+      message: `Request to ${url ?? 'another origin'} was blocked by CORS policy`,
+      severity: 'high',
+      gating: true,
+      request: { method: 'GET', url: url ?? '' },
+      phase: this.ctx.phase(),
+      cors: true,
+    });
+  }
+
   async setup(page: Page): Promise<void> {
-    page.on('response', (res) => {
-      const status = res.status();
-      if (status < 400) return;
-      const req = res.request();
-      if (isPrefetch(req)) return;
-      if (new URL(req.url()).origin !== this.ctx.origin) {
-        if (!this.addApiOrigin(req, `${status}`, `returned ${status}`, { status })) this.addCrossOrigin(req, `${status}`, { status });
-        return;
-      }
-      const path = pathOf(req.url());
-      const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
-      const type = req.resourceType();
-      this.add({
-        target: `${req.method()} ${path} ${status}`,
-        message: `${req.method()} ${path} returned ${status} (${type})`,
-        severity: isFavicon ? 'low' : HIGH_TYPES.has(type) ? 'high' : 'medium',
-        gating: !isFavicon,
-        request: { method: req.method(), url: req.url(), status, resourceType: type },
-        phase: this.ctx.phase(),
-      });
-    });
-    page.on('requestfailed', (req) => {
-      if (isPrefetch(req)) return;
-      const failure = req.failure()?.errorText ?? 'failed';
-      if (failure.includes('ERR_ABORTED')) return;
-      if (new URL(req.url()).origin !== this.ctx.origin) {
-        if (!this.addApiOrigin(req, failure, `failed: ${failure}`, { failure })) this.addCrossOrigin(req, failure, { failure });
-        return;
-      }
-      const path = pathOf(req.url());
-      const type = req.resourceType();
-      this.add({
-        target: `${req.method()} ${path} ${failure}`,
-        message: `${req.method()} ${path} failed: ${failure} (${type})`,
-        severity: HIGH_TYPES.has(type) ? 'high' : 'medium',
-        gating: true,
-        request: { method: req.method(), url: req.url(), resourceType: type, failure },
-        phase: this.ctx.phase(),
-      });
-    });
-    page.on('console', (msg) => {
-      if (msg.type() !== 'error') return;
-      const text = msg.text();
-      if (!/blocked by CORS policy/.test(text)) return;
-      const url = CORS_URL.exec(text)?.[1];
-      // redact before the cut: a secret that crosses it would leave a prefix too short for its shape
-      const path = url ? pathOf(url) : redactText(text).slice(0, 120);
-      this.add({
-        target: `cors:${path}`,
-        message: `Request to ${url ?? 'another origin'} was blocked by CORS policy`,
-        severity: 'high',
-        gating: true,
-        request: { method: 'GET', url: url ?? '' },
-        phase: this.ctx.phase(),
-        cors: true,
-      });
-    });
+    page.on('response', (res) => this.onResponse(res));
+    page.on('requestfailed', (req) => this.onRequestFailed(req));
+    page.on('console', (msg) => this.onConsole(msg));
   }
 
   async collect(): Promise<void> {}
