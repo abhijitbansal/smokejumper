@@ -2,8 +2,7 @@
  * A zip writer on node:zlib (D416): no zip64, UTF-8 names, one file at a time as a stream, so memory does not grow with the run.
  * The sizes and the CRC of a file are written into its local header after its content, so no data descriptor is needed.
  */
-import { createReadStream } from 'node:fs';
-import { type FileHandle, readFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { crc32, createDeflateRaw } from 'node:zlib';
@@ -12,8 +11,8 @@ export interface ZipEntry {
   /** with `/` between folders, relative, no `..` */
   name: string;
   mtime: Date;
-  /** a file to read, with `change` to read it whole and rewrite it when its turn comes, or the content itself */
-  from: { path: string; change?: (content: Buffer) => Buffer } | { content: Buffer };
+  /** the content itself, or a function that gives it as a stream when the entry's turn comes: one file is open at a time, so memory does not grow with the run */
+  from: { open: () => Promise<Readable> } | { content: Buffer };
 }
 
 /** Compressed already: stored as they are. */
@@ -35,10 +34,20 @@ interface Written {
   offset: number;
 }
 
-const dosTime = (at: Date): number => (at.getHours() << 11) | (at.getMinutes() << 5) | (at.getSeconds() >> 1);
-/** The DOS date starts in 1980: an older file gets 1980-01-01. */
-const dosDate = (at: Date): number =>
-  at.getFullYear() < 1980 ? (1 << 5) | 1 : ((at.getFullYear() - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate();
+/** The first and the last moment the two DOS fields can say, in local time (the seconds are in steps of two). */
+const FIRST_DOS = { date: (1 << 5) | 1, time: 0 };
+const LAST_DOS = { date: (127 << 9) | (12 << 5) | 31, time: (23 << 11) | (59 << 5) | 29 };
+
+/**
+ * The DOS date and time of a file. They run from 1980-01-01 00:00:00 to 2107-12-31 23:59:58: a file dated outside that gets the
+ * nearest end of it (date and time together), and the zip is written.
+ */
+function dosStamp(at: Date): { date: number; time: number } {
+  const year = at.getFullYear();
+  if (year < 1980) return FIRST_DOS;
+  if (year > 2107) return LAST_DOS;
+  return { date: ((year - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate(), time: (at.getHours() << 11) | (at.getMinutes() << 5) | (at.getSeconds() >> 1) };
+}
 
 /** The fields a local header and a central record share, from "version needed" to the length of the name. */
 function shared(entry: Written): Buffer {
@@ -88,15 +97,9 @@ async function writeAt(handle: FileHandle, bytes: Buffer, position: number): Pro
   while (done < bytes.length) done += (await handle.write(bytes, done, bytes.length - done, position + done)).bytesWritten;
 }
 
-/** A file as it is on disk is streamed; one that is changed is read here, so only one of them is in memory at a time. */
-async function sourceOf(from: ZipEntry['from']): Promise<Readable> {
-  if ('content' in from) return Readable.from([from.content]);
-  return from.change === undefined ? createReadStream(from.path) : Readable.from([from.change(await readFile(from.path))]);
-}
-
 /** Writes the content of `entry` at `start` and fills in its CRC and sizes. */
 async function writeContent(handle: FileHandle, entry: ZipEntry, written: Written, start: number): Promise<void> {
-  const source = await sourceOf(entry.from);
+  const source = 'content' in entry.from ? Readable.from([entry.from.content]) : await entry.from.open();
   const counted = async function* (chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
     for await (const chunk of chunks) {
       written.crc = crc32(chunk, written.crc);
@@ -114,16 +117,21 @@ async function writeContent(handle: FileHandle, entry: ZipEntry, written: Writte
   else await pipeline(source, counted, createDeflateRaw(), save);
 }
 
-/** Writes `entries`, in the order given, into the empty file of `handle`, and returns the size of the zip. */
-export async function writeZip(handle: FileHandle, entries: readonly ZipEntry[]): Promise<number> {
+/**
+ * Writes `entries`, in the order given, into the empty file of `handle`, and returns the size of the zip. A `signal` that is aborted
+ * stops it before the next entry, with the reason of the signal.
+ */
+export async function writeZip(handle: FileHandle, entries: readonly ZipEntry[], signal?: AbortSignal): Promise<number> {
   const records: Buffer[] = [];
   let offset = 0;
   for (const entry of entries) {
+    signal?.throwIfAborted();
+    const stamp = dosStamp(entry.mtime);
     const written: Written = {
       name: Buffer.from(entry.name, 'utf8'),
       method: STORED.test(entry.name) ? 0 : 8,
-      time: dosTime(entry.mtime),
-      date: dosDate(entry.mtime),
+      time: stamp.time,
+      date: stamp.date,
       crc: 0,
       packed: 0,
       size: 0,

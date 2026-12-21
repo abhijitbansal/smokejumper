@@ -9,7 +9,8 @@ import { loadProjectConfig } from '../project-config';
 import { resolveChoice } from '../compare/choice';
 import { buildCompareExtras, scanFor } from '../compare/extras';
 import type { EarlierRun, ScanResult } from '../compare/scan';
-import { previousRunFacts, type RunPlace } from './report-previous';
+import { placeOf, previousRunFacts, type RunPlace } from './report-previous';
+import type { RunLookup } from './run-ref';
 import type { GlobalOptions } from './shared';
 
 /** How many slow calls a page of the Network tab keeps: the tab is a summary, `analyze` has the rest. */
@@ -210,6 +211,21 @@ export async function buildReportExtras(runDir: string, report: Report, sources:
     // the same: a part that cannot be built is left out
   }
   return extras;
+}
+
+/**
+ * The extras that draw the page of a run found by `resolveRunArg` again, in memory, as `compare` and `report --live` draw it: the
+ * run folder's request logs, the project's specs and perf settings when there is a config, and the earlier runs. Never throws.
+ */
+export async function redrawExtras(
+  io: Io,
+  options: GlobalOptions,
+  found: Extract<RunLookup, { ok: true }>,
+  report: Report,
+  onWarning: (text: string) => void = (text) => io.err(text),
+): Promise<ReportExtras> {
+  const sources = { ...(await loadExtrasSources(io, options)), place: placeOf(found), onWarning };
+  return buildReportExtras(found.dir, report, sources);
 }
 
 /** The specs and perf settings of the project at `--cwd` and `--config`; `{}` with no config or one that cannot be loaded. Never throws, prints nothing. */
