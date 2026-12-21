@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { parseSpec } from '@smokejumper/spec';
 import { executeRun, silentLogger, type CheckPlugin, type FlowExecutor, type Judge, type RunPlan } from '../src/index';
 import { countFailedRequests, createRun, FLOWS, flowResult, nonListener, phaseRecorder, spec, startDroppedFirstLoadServer, startShopServer } from './flow-pass-harness';
 
@@ -499,6 +500,36 @@ describe('flow pass', () => {
       const finding = outcome.findings.find((f) => f.checkId === 'flow')!;
       expect(finding.message).toBe('Flow "leave" failed: expectation "shows the login page" not met');
     });
+  });
+
+  it('runs no flow on a page that a script moved to an excluded path, and keeps no flows page or finding for it (D412)', async () => {
+    const shop = (body = '') => respond.html(`<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main>${body}</body></html>`);
+    const site = await startServer({ routes: { '/old': shop("<script>location.replace('/admin/home')</script>"), '/admin/home': shop(), '/shop': shop() } });
+    try {
+      const specOf = (name: string) => parseSpec(`---\nroute: /${name}\npurpose: p\nflows:\n${FLOWS}status: approved\n---\n`, `/r/specs/${name}.md`, '/r').spec;
+      const ranOn: string[] = [];
+      const flows: FlowExecutor = {
+        async run(page, input) {
+          ranOn.push(new URL(page.url()).pathname);
+          return { ...flowResult(input.flow.id, 'passed'), specId: input.spec.id, route: input.spec.frontmatter.route };
+        },
+      };
+      const specs = [specOf('old'), specOf('shop')];
+      const targets = specs.map((s) => ({ spec: s, url: s.frontmatter.route, viewports: [1440], flowViewport: null }));
+      const plan: RunPlan = { mode: 'run', baseURL: site.url, targets, specs, excludes: [], leftOut: ['/admin/**'], concurrency: 2, devServer: false, runDir: await makeTempDir('sj-fp-left-'), deadline: Date.now() + 60_000 };
+      const outcome = await executeRun(plan, { checks: [], log: silentLogger, browser, flows });
+      expect(ranOn).toEqual(['/shop', '/shop']);
+      expect(outcome.flows.map((f) => [f.route, f.flowId])).toEqual([['/shop', 'buy'], ['/shop', 'pay']]);
+      expect(outcome.pages.map((p) => [p.route, p.kind])).toEqual([['/shop', 'flows'], ['/shop', 'page']]);
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.excludedPaths).toEqual(['/old']);
+      expect(outcome.warnings).toEqual([
+        '/old@1440 (flows): the page moves to the excluded path /admin/home; its flows did not run',
+        '/old@1440: the page moves to the excluded path /admin/home; not checked',
+      ]);
+    } finally {
+      await site.close();
+    }
   });
 
   it('runs the judge once per spec after the flows, and records skipped-budget as an exhausted budget', async () => {

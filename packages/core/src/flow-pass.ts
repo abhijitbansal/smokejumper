@@ -7,6 +7,7 @@ import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, saveJudgeInput } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
 import {
   DEFAULT_EXCLUDES,
@@ -55,6 +56,8 @@ export interface FlowPassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** The globs of `exclude` and `--exclude`, as `PagePassInput.leftOut`: no flow runs on a page that moved to one of them. */
+  leftOut?: string[];
   /** The pass carries credentials: see `PagePassInput.guardDestructive`. The flow pass collects no links, so the guard is the browser route and the checks' `isSkippedPath`. */
   guardDestructive?: boolean;
   runDir: string;
@@ -77,6 +80,8 @@ export interface FlowPassResult {
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
   warnings: string[];
+  /** The path (masked) of the excluded page that the flows' start page moved to: nothing ran, and nothing else here is to be recorded. */
+  movedTo?: string;
 }
 
 function failedStepIndex(flow: FlowResult): number {
@@ -506,10 +511,22 @@ async function takeScreenshot(st: FlowPassState): Promise<string | undefined> {
   }
 }
 
+/** The result of a start page that moved to an excluded one (D412), or undefined: no step runs there and no check is read. */
+function leftOutResult(st: FlowPassState): FlowPassResult | undefined {
+  const { input, spec, route, url } = st;
+  if (!st.navigated || !input.leftOut?.length) return undefined;
+  const movedTo = movedToExcluded(url, st.page.url(), { globs: input.leftOut, ...(input.loginPaths ? { loginPaths: input.loginPaths } : {}), signedIn: input.storageState !== undefined });
+  if (movedTo === undefined) return undefined;
+  const page: PageResult = { route, url, viewport: input.width, specId: spec.id, kind: 'flows', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
+  return { page, findings: [], flows: [], judgments: [], judgeInputs: [], warnings: st.warnings, movedTo };
+}
+
 async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const { input, spec, route, url } = st;
   st.landing = st.navigated ? classify(st) : null;
   if (st.navigated && st.landing === null) await settleLanding(st);
+  const leftOut = leftOutResult(st);
+  if (leftOut !== undefined) return leftOut;
   if (st.navigated && st.landing === null) await runFlows(st);
 
   const raw: RunOutcome['findings'] = [];

@@ -4,6 +4,7 @@ import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pas
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
+import type { PassWarning } from './pass-warnings';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -87,19 +88,20 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
 
 /**
  * A page that a script moved to an excluded one has no page entry and no finding (D412): a comparison must read its
- * route as not checked, never as clean. True when the pass ended so.
+ * route as not checked, never as clean. `warning` says what that means for the pass.
  */
-function recordLeftOut(s: RunSession, job: Job, result: PagePassResult): boolean {
-  if (result.movedTo === undefined) return false;
+function recordLeftOut(s: RunSession, url: string, warning: PassWarning): void {
   s.movedToLeftOut++;
-  recordLeftOutByRedirect(s, maskPath(new URL(job.url).pathname));
-  s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
-  return true;
+  recordLeftOutByRedirect(s, maskPath(new URL(url).pathname));
+  s.passWarnings.push(warning);
 }
 
 /** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
 function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
-  if (recordLeftOut(s, job, result)) return;
+  if (result.movedTo !== undefined) {
+    recordLeftOut(s, job.url, { route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
+    return;
+  }
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
   s.pages.push(page);
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
@@ -161,6 +163,7 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
     links,
     ...(state !== undefined || sendsAccessTo(s, url) ? { guardDestructive: true } : {}),
     excludes: plan.excludes,
+    ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key,
     flows: deps.flows as NonNullable<RunDeps['flows']>,
@@ -173,6 +176,10 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
 /** What a flow pass found goes into the run: its page, flows, judgments, warnings and findings. */
 function recordFlows(s: RunSession, spec: Spec, width: number, result: FlowPassResult): void {
   const route = spec.frontmatter.route;
+  if (result.movedTo !== undefined) {
+    recordLeftOut(s, result.page.url, { route, kind: 'flows', width, message: `the page moves to the excluded path ${result.movedTo}; its flows did not run` });
+    return;
+  }
   s.pages.push(result.page);
   s.flowResults.push(...result.flows);
   s.judgments.push(...result.judgments);

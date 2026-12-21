@@ -201,6 +201,7 @@ exclude: ['/admin/**', '/reports/live', '/products/[id]'],
 - Before a run starts, one request checks that the site answers. It asks no excluded page: the base URL, else the root, else a page of the run. When all of those are excluded it asks the root (`/`).
 - The report has `run.excluded` (the globs and the paths) and the terminal says how many routes were left out. A crawl of another site keeps the paths only.
 - `baseline --prune` keeps the entries of a page that was left out, and a comparison counts its problems as "not checked", never as fixed.
+- A page that a redirect or a script takes to an excluded page of the site is not checked, and the flows of its spec do not run there.
 - Not covered: a step of a flow that itself goes to an excluded page, and a request that a page's own script or markup makes to such a path (an image, a fetch).
 
 ### `ignore`
