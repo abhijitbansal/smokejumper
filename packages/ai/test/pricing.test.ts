@@ -104,4 +104,27 @@ describe('priceFor', () => {
     expect(priceFor('toString', REMOTE, {}).pricing).toEqual(FALLBACK_PRICING);
     expect(priceFor('constructor', REMOTE).pricing).toEqual(FALLBACK_PRICING);
   });
+
+  it.each([
+    ['claude-fable-5-2', 8, 40],
+    ['claude-fable-5-1', 10, 50],
+    ['claude-fable-5', 10, 50],
+    ['claude-opus-5-6', 4, 20],
+    ['claude-opus-5-5', 4, 20],
+    ['claude-opus-5', 5, 25],
+    ['claude-sonnet-5-6', 2, 10],
+    ['claude-sonnet-5', 2, 10],
+  ])('charges the list price of %s, without a warning', (model, inputPerMTok, outputPerMTok) => {
+    expect(priceFor(model, REMOTE)).toEqual({ pricing: { inputPerMTok, outputPerMTok } });
+  });
+
+  it.each(['claude-opus-5-9', 'claude-sonnet-5-10', 'claude-fable-5-3'])('does not take the later version %s for the model its name starts with', (model) => {
+    const r = priceFor(model, REMOTE);
+    expect(r.pricing).toEqual(FALLBACK_PRICING);
+    expect(r.warning).toContain(`unknown model "${model}"`);
+  });
+
+  it('still takes a dated id for its model when the model name ends in one number', () => {
+    expect(priceFor('claude-opus-5-20260401', REMOTE)).toEqual({ pricing: { inputPerMTok: 5, outputPerMTok: 25 } });
+  });
 });

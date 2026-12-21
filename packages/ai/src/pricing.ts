@@ -9,6 +9,14 @@ export interface Pricing {
 const BUILT_IN: ReadonlyMap<string, Pricing> = new Map([
   ['claude-haiku-5-5', { inputPerMTok: 0.1, outputPerMTok: 0.5 }],
   ['claude-sonnet-5-5', { inputPerMTok: 2, outputPerMTok: 10 }],
+  ['claude-sonnet-5-6', { inputPerMTok: 2, outputPerMTok: 10 }],
+  ['claude-sonnet-5', { inputPerMTok: 2, outputPerMTok: 10 }],
+  ['claude-opus-5-6', { inputPerMTok: 4, outputPerMTok: 20 }],
+  ['claude-opus-5-5', { inputPerMTok: 4, outputPerMTok: 20 }],
+  ['claude-opus-5', { inputPerMTok: 5, outputPerMTok: 25 }],
+  ['claude-fable-5-2', { inputPerMTok: 8, outputPerMTok: 40 }],
+  ['claude-fable-5-1', { inputPerMTok: 10, outputPerMTok: 50 }],
+  ['claude-fable-5', { inputPerMTok: 10, outputPerMTok: 50 }],
   ['claude-haiku-4-5', { inputPerMTok: 1, outputPerMTok: 5 }],
   ['claude-sonnet-4-5', { inputPerMTok: 3, outputPerMTok: 15 }],
   ['claude-opus-4-5', { inputPerMTok: 5, outputPerMTok: 25 }],
@@ -16,7 +24,7 @@ const BUILT_IN: ReadonlyMap<string, Pricing> = new Map([
   ['gpt-4.1-mini', { inputPerMTok: 0.4, outputPerMTok: 1.6 }],
 ]);
 
-/** What an unknown model on a remote endpoint is charged against the budget: conservative on purpose. */
+/** What an unknown model on a remote endpoint is charged against the budget. A large model can cost more: `model.pricing` sets the real price. */
 export const FALLBACK_PRICING: Readonly<Pricing> = Object.freeze({ inputPerMTok: 3, outputPerMTok: 15 });
 
 const FREE: Readonly<Pricing> = Object.freeze({ inputPerMTok: 0, outputPerMTok: 0 });
@@ -41,10 +49,11 @@ function builtInPrice(model: string): Pricing | undefined {
   const exact = BUILT_IN.get(model);
   if (exact) return exact;
   // Dated or tagged ids ("claude-haiku-4-5-20251001", "...@20251001") match their base id; the
-  // character after the base must not be a letter or digit, so "claude-haiku-4-50" stays unknown.
+  // character after the base must not be a letter or digit, so "claude-haiku-4-50" stays unknown. A short number after
+  // the base is a later version ("claude-opus-5-9" is not "claude-opus-5"): it stays unknown too, and warns.
   let best: { id: string; pricing: Pricing } | undefined;
   for (const [id, pricing] of BUILT_IN) {
-    if (model.length > id.length && model.startsWith(id) && !/[A-Za-z0-9]/.test(model[id.length] as string)) {
+    if (model.length > id.length && model.startsWith(id) && !/^(?:[A-Za-z0-9]|-\d{1,2}(?!\d))/.test(model.slice(id.length))) {
       if (!best || id.length > best.id.length) best = { id, pricing };
     }
   }

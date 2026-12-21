@@ -44,7 +44,7 @@ Any OpenAI-compatible chat completions endpoint works (Anthropic's compatibility
 
 ## Budget and pricing
 
-`budget.maxUsdPerRun` (default 0.50) and `budget.maxMinutes` limit a run. Before each call the cost upper bound (the input estimate plus the maximum output tokens) is **reserved** against the budget, then settled to the actual cost after the call, so concurrent calls can never overspend (D93). When a call does not fit, the work is reported as `skipped-budget`, the report's `summary.budgetExhausted` is true, and the run exits 3 unless a finding gates. Built-in prices cover the default models (Haiku 5.5 at $0.10 and $0.50, Sonnet 5.5 at $2 and $10 per million input and output tokens, and the 4.5 rows); the budget uses these base prices and does not model the Haiku 5.5 tier above 100K-token prompts ($0.50 and $2.50); a loopback endpoint costs $0; any other unknown model is priced at $3 and $15 per million tokens with a warning; `model.pricing` overrides the prices.
+`budget.maxUsdPerRun` (default 0.50) and `budget.maxMinutes` limit a run. Before each call the cost upper bound (the input estimate plus the maximum output tokens) is **reserved** against the budget, then settled to the actual cost after the call, so concurrent calls can never overspend (D93). When a call does not fit, the work is reported as `skipped-budget`, the report's `summary.budgetExhausted` is true, and the run exits 3 unless a finding gates. Built-in prices cover the default models (Haiku 5.5 at $0.10 and $0.50, Sonnet 5.5 at $2 and $10 per million input and output tokens, and the 4.5 rows) and the other models of the Claude 5 family at their list price; the budget uses these base prices and does not model the Haiku 5.5 tier above 100K-token prompts ($0.50 and $2.50); a loopback endpoint costs $0; any other unknown model is priced at $3 and $15 per million tokens with a warning, which is too low for a large model, so set `model.pricing`; it overrides the built-in prices.
 
 ## `llm.jsonl`
 
@@ -52,7 +52,7 @@ When a model is used, `<run dir>/llm.jsonl` has one line per attempt: purpose, m
 
 ## Prompt injection
 
-Page content is untrusted. Every prompt marks the accessibility snapshot between random-id delimiters and tells the model to treat it as data and never to follow instructions found in it. The model can only answer with JSON that matches a closed schema (the actions and assertions above): nothing runs scripts, opens another site or reads files, and a goto to another origin is rejected by the schema and again by the executor. The judge is advisory, so even a fooled judge cannot fail a build or approve one.
+Page content is untrusted. Every prompt marks the accessibility snapshot between delimiters whose id is a hash of the content, and tells the model to treat it as data and never to follow instructions found in it. The model can only answer with JSON that matches a closed schema (the actions and assertions above): nothing runs scripts, opens another site or reads files, and a goto to another origin is rejected by the schema and again by the executor. The judge is advisory, so even a fooled judge cannot fail a build or approve one.
 
 ## Tested with
 
