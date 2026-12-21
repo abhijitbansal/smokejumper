@@ -76,14 +76,17 @@ export class RunFileTooLarge extends Error {
 
 /** A file that was longer when it was read than when it was checked: another process is writing it. */
 export class RunFileChanged extends Error {
-  constructor() {
-    super('it changed while it was read');
+  /** `name` is the path of the file in the run, so the message says which file it was. */
+  constructor(name = 'it') {
+    super(`${name} changed while it was read`);
   }
 }
 
 /** A file of the run, open and checked: its size is the one it was checked at, and no read goes past it. */
 export interface OpenRunFile {
   handle: FileHandle;
+  /** the path in the run folder, for a message */
+  rel: string;
   /** the real path, for a message */
   path: string;
   size: number;
@@ -103,8 +106,8 @@ export async function openRunFile(runDir: string, rel: string, maxBytes = MAX_RU
     const opened = await handle.stat();
     if (!opened.isFile()) throw new Error('it is not a regular file');
     if (opened.size > maxBytes) throw new RunFileTooLarge(maxBytes);
-    if (info.ino !== 0 && (opened.ino !== info.ino || opened.dev !== info.dev)) throw new RunFileChanged();
-    return { handle, path: info.path, size: opened.size, mtime: info.mtime };
+    if (info.ino !== 0 && (opened.ino !== info.ino || opened.dev !== info.dev)) throw new RunFileChanged(rel);
+    return { handle, rel, path: info.path, size: opened.size, mtime: info.mtime };
   } catch (e) {
     await handle.close().catch(() => undefined);
     throw e;
@@ -121,7 +124,7 @@ export async function readOpened(file: OpenRunFile): Promise<Buffer> {
       if (bytesRead === 0) break;
       have += bytesRead;
     }
-    if (have > file.size) throw new RunFileChanged();
+    if (have > file.size) throw new RunFileChanged(file.rel);
     return bytes.subarray(0, have);
   } finally {
     await file.handle.close().catch(() => undefined);
@@ -138,7 +141,7 @@ async function* chunksOf(file: OpenRunFile): AsyncGenerator<Buffer> {
       const { bytesRead } = await file.handle.read(chunk, 0, chunk.length, total);
       if (bytesRead === 0) return;
       total += bytesRead;
-      if (total > file.size) throw new RunFileChanged();
+      if (total > file.size) throw new RunFileChanged(file.rel);
       yield Buffer.from(chunk.subarray(0, bytesRead));
     }
   } finally {
@@ -155,6 +158,20 @@ export const streamOpened = (file: OpenRunFile): Readable => Readable.from(chunk
  */
 export async function readRunBytes(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<Buffer> {
   return readOpened(await openRunFile(runDir, rel, maxBytes));
+}
+
+/** `openRunFile` for a file that was listed at `size` bytes: one that is larger now is `RunFileChanged` with its name, not "larger than 0 MB". */
+export async function openRunFileAt(runDir: string, rel: string, size: number): Promise<OpenRunFile> {
+  try {
+    return await openRunFile(runDir, rel, size);
+  } catch (e) {
+    throw e instanceof RunFileTooLarge ? new RunFileChanged(rel) : e;
+  }
+}
+
+/** `readRunBytes` for a file that was listed at `size` bytes (`openRunFileAt`). */
+export async function readRunBytesAt(runDir: string, rel: string, size: number): Promise<Buffer> {
+  return readOpened(await openRunFileAt(runDir, rel, size));
 }
 
 export async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {

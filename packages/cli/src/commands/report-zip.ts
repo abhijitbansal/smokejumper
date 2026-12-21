@@ -18,7 +18,7 @@ import { compactJsonText, firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
 import { maskedBytes, MAX_MASKED_BYTES } from './masked-file';
 import { redrawExtras } from './report-extras';
-import { openRunFile, readReport, readRunBytes, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
+import { openRunFileAt, readReport, readRunBytesAt, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
 import type { RunLookup } from './run-ref';
 import { withShareCopies } from './share-copy';
 import type { GlobalOptions } from './shared';
@@ -151,7 +151,7 @@ const runName = (report: Report, runDir: string): string => [report.run.id, base
 /** One file of the folder as an entry: a picture or a trace streamed as it is, a text read at its turn and masked. */
 function entryOf(runDir: string, folder: string, file: Found): ZipEntry {
   const open = async (): Promise<Readable> =>
-    file.text ? Readable.from([maskedBytes(file.rel, await readRunBytes(runDir, file.rel, file.size))]) : streamOpened(await openRunFile(runDir, file.rel, file.size));
+    file.text ? Readable.from([maskedBytes(file.rel, await readRunBytesAt(runDir, file.rel, file.size))]) : streamOpened(await openRunFileAt(runDir, file.rel, file.size));
   return { name: `${folder}/${file.rel}`, mtime: file.mtime, from: { open } };
 }
 

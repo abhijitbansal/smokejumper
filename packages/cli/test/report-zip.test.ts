@@ -97,7 +97,7 @@ describe('report --zip', () => {
     await cli(cwd, ['--zip']);
 
     const text = (await filesIn(zip)).find((f) => f.name === inRun(rel))?.data.toString('utf8');
-    expect(text).toBe(rel.endsWith('.json') ? '{\n  "note": "/cb?token=REDACTED"\n}\n' : 'a note: /cb?token=REDACTED\n');
+    expect(text).toBe(rel.endsWith('.json') ? '{"note":"/cb?token=REDACTED"}' : 'a note: /cb?token=REDACTED\n');
   });
 
   it('never follows a symbolic link, to a file or to a folder', async () => {
