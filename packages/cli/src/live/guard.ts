@@ -19,7 +19,7 @@ export const TOKEN_HEADER = 'x-smokejumper-token';
 /** The address under the key that reads and writes the ignore entries. */
 export const IGNORES_PATH = 'api/ignores';
 
-export type Refusal = { status: 403 | 404 | 405 | 415; message: string };
+export type Refusal = { status: 400 | 403 | 404 | 405 | 415; message: string };
 
 /** Compared by their digests, so the time taken says nothing about how much of a guess was right, whatever its length. */
 function sameSecret(given: string, secret: string): boolean {
@@ -36,8 +36,17 @@ function underKey(url: string, key: string): string[] | null {
 
 const forbidden = (message: string): Refusal => ({ status: 403, message });
 
+/** How many `Host` headers the request carries, as it was sent: `req.headers` holds the first only. */
+function hostHeaders(req: IncomingMessage): number {
+  let count = 0;
+  for (let i = 0; i < req.rawHeaders.length; i += 2) if ((req.rawHeaders[i] as string).toLowerCase() === 'host') count += 1;
+  return count;
+}
+
 /** What holds for every request: the name it was sent to, the key, and what the browser says about the page that sent it. */
 export function admit(req: IncomingMessage, at: GuardAt): { parts: string[] } | Refusal {
+  // Node keeps the first of two `Host` headers and drops the rest, so the one that was dropped was never looked at: HTTP answers 400
+  if (hostHeaders(req) > 1) return { status: 400, message: 'Bad request: more than one Host header' };
   if (req.headers.host !== `127.0.0.1:${at.port}`) return forbidden('Forbidden');
   const parts = underKey(req.url ?? '', at.key);
   if (parts === null) return { status: 404, message: 'Not found' };

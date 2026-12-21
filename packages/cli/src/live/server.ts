@@ -5,12 +5,20 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { MAX_IGNORE_ENTRIES } from '@smokejumper/core';
+import { MAX_IGNORE_REASON } from '@smokejumper/spec';
 import { servedFile } from './files';
 import { admit, IGNORES_PATH, tokenProblem, writeProblem, type GuardAt, type Refusal } from './guard';
 import { LiveRefusal, type LiveIgnores } from './ignores';
 
-/** The largest body of a write. */
-export const MAX_BODY_BYTES = 64 * 1024;
+/**
+ * The largest body of a write: room for a save of every entry that the file takes (one `{"id":…,"everywhere":false}` and its comma
+ * for each), a reason of the longest length with every character escaped to six bytes, and the rest of the object.
+ */
+const SAVE_ITEM_BYTES = JSON.stringify({ id: 'a'.repeat(12), everywhere: false }).length + 1;
+const ESCAPED_CHAR_BYTES = 6;
+const ENVELOPE_BYTES = 1024;
+export const MAX_BODY_BYTES = MAX_IGNORE_ENTRIES * SAVE_ITEM_BYTES + MAX_IGNORE_REASON * ESCAPED_CHAR_BYTES + ENVELOPE_BYTES;
 /** How long a request may take to arrive, its head included. */
 const REQUEST_TIMEOUT_MS = 10_000;
 const HEADERS_TIMEOUT_MS = 5_000;
@@ -83,7 +91,7 @@ async function write(req: IncomingMessage, res: ServerResponse, site: Site): Pro
   const text = await bodyOf(req);
   if (text === null) {
     res.shouldKeepAlive = false;
-    return json(res, 413, { error: 'The body is over 64 KB. Nothing was written' });
+    return json(res, 413, { error: `The body is over ${Math.ceil(MAX_BODY_BYTES / 1024)} KB. Nothing was written` });
   }
   let body: unknown;
   try {
