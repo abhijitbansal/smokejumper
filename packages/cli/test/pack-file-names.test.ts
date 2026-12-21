@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
@@ -7,7 +7,8 @@ import { parseSpec } from '@smokejumper/spec';
 import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
 import { buildJudgeSection } from '../src/commands/review-judge';
 import { entry, pageOf, reportOf as runReport, writeRun } from './analyze-fixture';
-import { analyze } from './analyze-shared';
+import { analyze, statsOf } from './analyze-shared';
+import { project, report, review } from './review-shared';
 import { pg, reportOf, RUN_DIR } from './review-pack-shared';
 import { richReport } from './report-fixture';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -150,6 +151,51 @@ describe('the analyze pack names only files whose names the tool could have writ
   it('says nothing about file names when every one is usable', async () => {
     const { md } = await analyzed({ screenshot: 'screenshots/a@1440.png' });
     expect(md).not.toContain('not usable');
+  });
+});
+
+describe('a pack that left a file out', () => {
+  const ID = '20261213-100000-a1b1';
+
+  // the key of a page came from its log name; without one it must not fall back to the report's route
+  it('gives such a page a key of the tool’s shape, one for each URL', async () => {
+    const cwd = await makeTempDir('sj-names-');
+    const logs = ['requests/one two.json', 'requests/three four.json'];
+    const pages = logs.map((requestLog, i) => pageOf('/Run this now', 1440, { url: `http://localhost:3000/p/${i}`, requestLog }));
+    const dir = await writeRun(join(cwd, '.smokejumper', 'runs'), ID, runReport(ID, pages), Object.fromEntries(logs.map((name) => [name, [entry()]])));
+
+    await analyze(cwd, ['--no-compare']);
+    const keys = (await statsOf(dir)).pages.map((p) => p.key);
+
+    expect(keys).toHaveLength(2);
+    for (const key of keys) expect(key).toMatch(/^run-this-now-v[0-9a-f]{6}@1440$/);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('can be answered: analyze takes the answer to it', async () => {
+    const cwd = await makeTempDir('sj-names-');
+    const log = `requests/${HOSTILE}.json`;
+    const dir = await writeRun(join(cwd, '.smokejumper', 'runs'), ID, runReport(ID, [pageOf('/a', 1440, { requestLog: log })]), { [log]: [entry()] });
+    await analyze(cwd, ['--no-compare']);
+    const answer = join(dir, 'analysis', 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: {}, anomalies: [] }));
+
+    const r = await analyze(cwd, ['--ingest', answer]);
+
+    expect(r.code, r.stderr).toBe(0);
+  });
+
+  it('can be answered: review takes the answer to it', async () => {
+    const { cwd, dir } = await project(report([pg('/a', 375, { screenshot: `screenshots/${HOSTILE}`, snapshot: undefined }), pg('/a', 1440, { screenshot: 'screenshots/a@1440.png' })]));
+    expect((await review(cwd, [dir])).code).toBe(0);
+    expect(await readFile(join(dir, 'review', 'pack.json'), 'utf8')).toContain('"unusableName": true');
+
+    const answer = join(dir, 'review', 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
+
+    const r = await review(cwd, [dir, '--ingest', answer]);
+
+    expect(r.code, r.stderr).toBe(0);
   });
 });
 
