@@ -86,6 +86,12 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .rs-env li{min-width:0;padding:1px 6px;border:1px solid var(--hair)}
 .rs-defaults{margin-top:10px}
 .rs-defaults>summary{cursor:pointer;font-weight:600}
+@media (min-width:721px){
+.rs-settings li{display:grid;grid-template-columns:minmax(0,2fr) 5.5rem minmax(0,3fr)}
+.rs-flags li{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.rs-files li{display:grid;grid-template-columns:10rem minmax(0,1fr)}
+.rs-tag{justify-self:start}
+}
 @media (max-width:720px){
 .rs-run{grid-template-columns:minmax(0,1fr)}
 .rs-facts{grid-template-columns:minmax(0,1fr);gap:0}
