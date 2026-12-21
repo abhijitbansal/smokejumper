@@ -9,6 +9,7 @@ import { buildStats, renderFlagTable } from '../analyze/flags';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
@@ -257,7 +258,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
  * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
  */
-export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, callerIo: Io): Promise<number> {
+export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, callerIo: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'analyze', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
@@ -342,7 +343,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     if (options.quiet !== true) io.err(`${comparedLine(compared, stats)}\n`);
     io.out(`${join(analysisDir, print ? 'stats.json' : 'pack.md')}\n`);
     return 0;
-  });
+  }, flags === undefined ? {} : { given: flags });
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
@@ -358,6 +359,6 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
       // `rawArgs` is set by every parse and is missing from Commander's typings
       const typed = (program as Command & { rawArgs: string[] }).rawArgs;
       const flags = { compareConflict: compareFlagConflict(typed), compareTyped: compareTyped(typed), noCompareTyped: noCompareTyped(typed) };
-      setCode(await runAnalyze(run, { ...cmd.optsWithGlobals<AnalyzeOptions>(), ...flags }, io));
+      setCode(await runAnalyze(run, { ...cmd.optsWithGlobals<AnalyzeOptions>(), ...flags }, io, givenFlags(cmd)));
     });
 }

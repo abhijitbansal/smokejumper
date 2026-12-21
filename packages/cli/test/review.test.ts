@@ -1629,8 +1629,8 @@ describe('review writes its run log (D344)', () => {
     expect(files[0]).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/);
     const lines = (await readFile(join(dir, files[0] as string), 'utf8')).trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(lines.map((l) => l['event'])).toEqual(['start', 'end']);
-    // option names only: `specRefresh` is the default value commander gives `--no-spec-refresh`
-    expect(lines[0]).toMatchObject({ command: 'review', flags: ['specRefresh'] });
+    // option names only, and only the ones typed: `--no-spec-refresh` is not named for a bare `review` (F18)
+    expect(lines[0]).toMatchObject({ command: 'review', flags: [] });
     expect(lines[1]).toMatchObject({ exitCode: 0 });
   });
 

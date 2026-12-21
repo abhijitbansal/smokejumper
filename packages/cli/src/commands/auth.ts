@@ -55,6 +55,7 @@ import {
   WS_REFUSAL,
 } from '../auth/window';
 import { DEBUG_VARIABLES } from '../debug-env';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { plainLine } from '../text';
@@ -345,7 +346,7 @@ async function readChrome(
   }
 }
 
-export async function runAuthFromChrome(name: string, options: FromChromeOptions, callerIo: Io, givenDeps: AuthDeps = {}): Promise<number> {
+export async function runAuthFromChrome(name: string, options: FromChromeOptions, callerIo: Io, givenDeps: AuthDeps = {}, flags?: readonly GivenFlag[]): Promise<number> {
   /** the read succeeded and the socket to Chrome did not close */
   let hung = false;
   /** the exit a failed read asks for: made below, once the run log has its `end`, so a log is never cut off by the exit */
@@ -417,7 +418,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     } finally {
       interrupt.release();
     }
-  });
+  }, flags === undefined ? {} : { given: flags });
   // out here, so the process is also ended when the save failed, and only once `guarded` has said why
   if (exitWith !== undefined) (givenDeps.exit ?? exitOnceDrained)(exitWith);
   else if (hung) (givenDeps.exit ?? exitOnceDrained)(code);
@@ -431,7 +432,7 @@ function noWindowHere(io: Io): string | null {
   return debugRefusal(io.env);
 }
 
-export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, deps: AuthDeps = {}): Promise<number> {
+export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, deps: AuthDeps = {}, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'auth login', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
@@ -472,7 +473,7 @@ export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, d
     } finally {
       interrupt.release();
     }
-  });
+  }, flags === undefined ? {} : { given: flags });
 }
 
 const collect =(value: string, previous: string[] | undefined): string[] => [...(previous ?? []), value];
@@ -498,11 +499,11 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     )
     .option(...BASE_URL_FLAG)
     .action(async (name: string, _opts: FromChromeOptions, cmd: Command) => {
-      setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps));
+      setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps, givenFlags(cmd)));
     });
   subcommand(auth, 'login', 'open a browser window to sign in by hand, and save the state when you close the window')
     .option(...BASE_URL_FLAG)
     .action(async (name: string, _opts: AuthOptions, cmd: Command) => {
-      setCode(await runAuthLogin(name, cmd.optsWithGlobals<AuthOptions>(), io, deps));
+      setCode(await runAuthLogin(name, cmd.optsWithGlobals<AuthOptions>(), io, deps, givenFlags(cmd)));
     });
 }

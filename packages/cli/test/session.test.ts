@@ -213,9 +213,14 @@ describe('withSession', () => {
 
   it('logs the names of the options and never a value', async () => {
     const { dir, fake, deps } = await setup();
-    await withSession(fake.io, { baseUrl: 'http://u:pw@h', maxPages: '9', json: undefined } as never, 'crawl', async () => 0, deps);
+    const given = [
+      { flag: '<url>', value: 'http://u:pw@h' },
+      { flag: '--base-url', value: 'http://u:pw@h' },
+      { flag: '--max-pages', value: '9' },
+    ] as const;
+    await withSession(fake.io, { baseUrl: 'http://u:pw@h', maxPages: '9', json: undefined } as never, 'crawl', async () => 0, { ...deps, given });
     const start = events(dir, OWN_ID)[0];
-    expect(start).toMatchObject({ event: 'start', flags: ['baseUrl', 'maxPages'] });
+    expect(start).toMatchObject({ event: 'start', flags: ['--base-url', '--max-pages'] });
     const text = readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8');
     expect(text).not.toContain('pw@');
     expect(text).not.toContain('http://u');

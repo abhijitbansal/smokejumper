@@ -4,6 +4,7 @@ import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { firstLine, plainLine, redactTyped } from '../text';
@@ -121,7 +122,7 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
   return runPlanRefresh(io, setup, specs, named.name, session);
 }
 
-export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io): Promise<number> {
+export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'plan', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
@@ -242,7 +243,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       left: 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)',
       io,
     });
-  });
+  }, flags === undefined ? {} : { given: flags });
 }
 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
@@ -266,6 +267,6 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
       ]),
     )
     .action(async (routes: string[], _opts: PlanOptions, cmd: Command) => {
-      setCode(await runPlan(routes, cmd.optsWithGlobals<PlanOptions>(), io));
+      setCode(await runPlan(routes, cmd.optsWithGlobals<PlanOptions>(), io, givenFlags(cmd)));
     });
 }
