@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { installCommandLines, statusCommandLines } from '../skills/command-lines';
@@ -24,6 +25,7 @@ import {
 } from '../skills/install';
 import { linkedFolders } from '../skills/linked';
 import { projectRoot } from '../skills/root';
+import { jsonText, plainLine } from '../text';
 import { bundledSkills, bundledSkillsDir, type SkillTree } from '../skills/tree';
 import { cliVersion } from '../version';
 import type { GlobalOptions } from './shared';
@@ -109,7 +111,8 @@ async function guarded(io: Io, body: () => Promise<number>): Promise<number> {
   try {
     return await body();
   } catch (e) {
-    io.err(`error: ${(e as Error).message}\n`);
+    // a folder name or a flag value in the message is outside text: one plain line (F13)
+    io.err(`error: ${errorText((e as Error).message)}\n`);
     return 2;
   }
 }
@@ -142,7 +145,7 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
       ...installCommandLines(commandResults, shown(join(root, COMMANDS_FOLDER), base), dryRun),
       ...obsolete.map((dir) => obsoleteLine(shown(dir, base))),
     ];
-    io.out(lines.map((line) => `${line}\n`).join(''));
+    io.out(lines.map((line) => `${plainLine(line)}\n`).join(''));
     return 0;
   });
 }
@@ -212,7 +215,7 @@ function statusJson(version: string, rows: StatusRow[], obsolete: string[], comm
   const files = commands.flatMap(({ scope, folder, rows: found }) =>
     found.map((row) => ({ file: row.file, scope, path: `${folder}/${row.file}`, state: row.state })),
   );
-  return `${JSON.stringify({ version, skills, obsolete, commands: files }, null, 2)}\n`;
+  return `${jsonText({ version, skills, obsolete, commands: files })}\n`;
 }
 
 export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: SkillsDeps = {}): Promise<number> {
@@ -249,7 +252,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
       ...commandGroups.flatMap((group) => statusCommandLines(group.rows, group.folder)),
       ...obsolete.map(obsoleteLine),
     ];
-    io.out(lines.map((line) => `${line}\n`).join(''));
+    io.out(lines.map((line) => `${plainLine(line)}\n`).join(''));
     return 0;
   });
 }

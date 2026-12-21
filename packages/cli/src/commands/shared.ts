@@ -74,6 +74,7 @@ import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
 import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
+import { errorText } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { summary } from './summary';
@@ -769,12 +770,6 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   if (compare !== undefined) args.io.err(`compare: ${plainLine(compare)}\n`);
   return 0;
 }
-
-/**
- * The text of an error as one plain line for a terminal: a credential in it is not printed (D178), and a control character, which a
- * message may carry from a report, a config or a file name, becomes a space, so it cannot move the cursor, set a title or forge a line.
- */
-const errorText = (text: string): string => plainLine(redactText(text));
 
 export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<number>): Promise<number> {
   try {
