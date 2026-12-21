@@ -74,7 +74,7 @@ export const PLAN_RULES: readonly Rule<'plan'>[] = [
   {
     id: 'plan-review-drafts',
     when: writesSpecs,
-    reason: (o) => `${plural(o.drafted, 'spec was', 'specs were')} written; read them, then set status to approved`,
+    reason: (o) => `${plural(o.drafted, 'spec was', 'specs were')} written; check the text, then set status to approved`,
   },
   {
     id: 'plan-run',

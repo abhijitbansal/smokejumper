@@ -64,6 +64,19 @@ describe('the next steps of a command run through runCli', () => {
     for (const ci of ['0', 'false']) expect((await cli(cwd, ['history'], { CI: ci })).stderr).toBe(HISTORY_HINTS);
   });
 
+  it('leave to the command the hints it has printed itself: a run marks them shown, and runCli adds none (control: unmarked prints them)', async () => {
+    const { cwd } = await writeDays(THREE_DAYS);
+    const marked = fakeIo(cwd, { CI: '' });
+    marked.invocation.hintsShown = true;
+    const unmarked = fakeIo(cwd, { CI: '' });
+
+    await runCli(['history'], marked.io);
+    await runCli(['history'], unmarked.io);
+
+    expect(marked.stderr()).toBe('');
+    expect(unmarked.stderr()).toBe(HISTORY_HINTS);
+  });
+
   it('print nothing after a usage error (exit 2), whose message already names the fix', async () => {
     const { cwd } = await writeDays(THREE_DAYS);
 

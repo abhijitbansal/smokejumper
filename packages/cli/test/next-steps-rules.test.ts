@@ -86,7 +86,7 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
 
   it('a draft for a new route is read, not drafted again: the hint has no command', () => {
     expect(nextSteps(outcomeOf('run', { ...PASS, drafts: 1, newRoutes: ['/new'] }), ctxOf())[0]).toEqual({
-      reason: '1 draft spec was written for new routes; read them, then set status to approved',
+      reason: '1 draft spec was written for new routes; check the text, then set status to approved',
       command: null,
     });
   });

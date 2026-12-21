@@ -13,9 +13,12 @@ const URL = 'http://localhost:3000';
 const REPORT_PATH = '/app/.smokejumper/runs/20261221-100000-a1b2/report.html';
 const STYLE_80 = styleFor({ layout: 'rich', color: false, unicode: true, links: false }, () => 81);
 
+/** 6 findings that fail the run, all of them listed: what the summary says (6) is what the findings hold */
 function failingReport(): Report {
   const base = richReport();
-  return { ...base, warnings: [], run: { ...base.run, git: undefined }, summary: { ...base.summary, exitCode: 1, findings: 6, gating: 6, new: 6, baseline: 0, suppressed: 0 }, findings: base.findings.slice(0, 2) };
+  const template = base.findings[0] as Report['findings'][number];
+  const findings = Array.from({ length: 6 }, (_, i) => ({ ...template, id: `f${String(i + 1).padStart(11, '0')}`, route: `/page-${i + 1}`, viewports: [375], message: `Problem ${i + 1}`, severity: 'high' as const, gating: true, status: 'new' as const }));
+  return { ...base, warnings: [], run: { ...base.run, git: undefined }, summary: { ...base.summary, exitCode: 1, findings: 6, gating: 6, new: 6, baseline: 0, suppressed: 0 }, findings };
 }
 
 function passingReport(): Report {
@@ -48,6 +51,79 @@ describe('a failing crawl of the project, plain (stderr is a pipe)', () => {
 
     expect(out.filter((l) => !l.startsWith('next:'))).toEqual(without);
     expect(out.indexOf(next0(out))).toBe(without.indexOf(`report: ${REPORT_PATH}`));
+  });
+});
+
+describe('the whole output (goldens, pasted in the report of task E)', () => {
+  const hintsOf = (outcome: Parameters<typeof nextSteps>[0], terminal: boolean) => nextSteps(outcome, ctxOf({ terminal }));
+
+  it('a failing crawl, plain', () => {
+    expect(summary(failingReport(), REPORT_PATH, { next: hintsOf(failingCrawl, false) })).toBe(
+      [
+        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey; 6 findings (6 fail the run, 0 suppressed, 0 baseline)',
+        '  [high] a11y /page-1@375: Problem 1',
+        '  [high] a11y /page-2@375: Problem 2',
+        '  [high] a11y /page-3@375: Problem 3',
+        '  [high] a11y /page-4@375: Problem 4',
+        '  [high] a11y /page-5@375: Problem 5',
+        '  [high] a11y /page-6@375: Problem 6',
+        'next: 6 findings fail a first run; baseline them, so only new ones fail: npx smokejumper baseline --crawl http://localhost:3000',
+        'next: 6 findings fail the run; the report named last has the fix for each',
+        `report: ${REPORT_PATH}`,
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('a failing crawl, box', () => {
+    expect(renderSummaryBox({ report: failingReport(), reportPath: REPORT_PATH, next: hintsOf(failingCrawl, true), rows: 30 }, STYLE_80)).toEqual([
+      '╭──────────────────────────────────────────────────────────────────────────────╮',
+      '│ FAIL  exit 1                                                                 │',
+      '│ 3 routes at 1 screen size, 1 check, plus 1 user journey                      │',
+      '│ Must fix 6   Should fix 0   0 suppressed, 0 baseline                         │',
+      '│ Fix first                                                                    │',
+      '│   1. [high] a11y /page-1@375: Problem 1                                      │',
+      '│   2. [high] a11y /page-2@375: Problem 2                                      │',
+      '│   3. [high] a11y /page-3@375: Problem 3                                      │',
+      '│   … and 3 more                                                               │',
+      '│ Slowest pages                                                                │',
+      '│   /shop/route-1@375  0.9s                                                    │',
+      '│ Next                                                                         │',
+      '│   6 findings fail a first run; baseline them, so only new ones fail          │',
+      '│     npx smokejumper baseline --crawl http://localhost:3000                   │',
+      '│   6 findings fail the run; the report has the fix for each                   │',
+      '│     npx smokejumper report                                                   │',
+      `│ open ${REPORT_PATH}                 │`,
+      '╰──────────────────────────────────────────────────────────────────────────────╯',
+      `report: ${REPORT_PATH}`,
+    ]);
+  });
+
+  it('a passing crawl, plain', () => {
+    expect(summary(passingReport(), REPORT_PATH, { next: hintsOf(passingCrawl, false) })).toBe(
+      [
+        'smokejumper PASS (exit 0): 3 routes at 1 screen size, 1 check, plus 1 user journey; 0 findings (0 fail the run, 0 suppressed, 0 baseline)',
+        'next: no specs yet; draft some for the pages found: npx smokejumper plan --all',
+        `report: ${REPORT_PATH}`,
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('a passing crawl, box', () => {
+    expect(renderSummaryBox({ report: passingReport(), reportPath: REPORT_PATH, next: hintsOf(passingCrawl, true), rows: 30 }, STYLE_80)).toEqual([
+      '╭──────────────────────────────────────────────────────────────────────────────╮',
+      '│ PASS  exit 0                                                                 │',
+      '│ 3 routes at 1 screen size, 1 check, plus 1 user journey                      │',
+      '│ Must fix 0   Should fix 0   0 suppressed, 0 baseline                         │',
+      '│ Slowest pages                                                                │',
+      '│   /shop/route-1@375  0.9s                                                    │',
+      '│ Next                                                                         │',
+      '│   no specs yet; draft some for the pages found: npx smokejumper plan --all   │',
+      `│ open ${REPORT_PATH}                 │`,
+      '╰──────────────────────────────────────────────────────────────────────────────╯',
+      `report: ${REPORT_PATH}`,
+    ]);
   });
 });
 

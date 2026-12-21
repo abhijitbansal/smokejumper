@@ -66,7 +66,7 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   {
     id: 'run-drafts-review',
     when: (o) => o.drafts > 0,
-    reason: (o) => `${plural(o.drafts, 'draft spec was', 'draft specs were')} written for new routes; read them, then set status to approved`,
+    reason: (o) => `${plural(o.drafts, 'draft spec was', 'draft specs were')} written for new routes; check the text, then set status to approved`,
   },
   {
     id: 'run-new-routes',

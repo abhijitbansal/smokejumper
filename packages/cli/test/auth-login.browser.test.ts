@@ -61,7 +61,8 @@ const visit = async (page: Page, url: string): Promise<void> => {
 
 /** Runs the command with `person` driving the window; counts how often the window's browser is closed. */
 async function login(cwd: string, person: (page: Page) => Promise<void>, options: AuthOptions = {}) {
-  const f: FakeIo = fakeIo(cwd, {});
+  // CI empty: a person's display, which the window of `auth login` needs (fakeIo sets CI like a GitHub runner)
+  const f: FakeIo = fakeIo(cwd, { CI: '' });
   f.io.platform = 'darwin';
   let closes = 0;
   const openWindow = async () => {
