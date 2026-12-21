@@ -93,6 +93,23 @@ describe('executeRun', () => {
         }
       });
 
+      /** A check that probes /probe on both the www. and the typed origin, recording each status. */
+      const probeBothOrigins = (site: TestServer, probed: Array<{ origin: string; status: number | null }>): CheckPlugin => ({
+        id: 'broken-links',
+        listener: false,
+        create: (ctx) => ({
+          async setup() {},
+          async collect() {
+            for (const origin of [`http://www.localhost:${site.port}`, `http://localhost:${site.port}`]) {
+              probed.push({ origin, status: (await ctx.links.check(`${origin}/probe`)).status });
+            }
+          },
+          async evaluate() {
+            return [];
+          },
+        }),
+      });
+
       // Mcore1 m2: a hop that answers 200 to the bare probe is trusted and probed again with the header; when only that
       // authorized probe shows a further move, the hop was never the last origin and must not stay trusted.
       it('a hop that redirects only when the header is present is not trusted after that move: a later probe of it carries no header', async () => {
@@ -110,21 +127,7 @@ describe('executeRun', () => {
           },
         });
         const probed: Array<{ origin: string; status: number | null }> = [];
-        const asker: CheckPlugin = {
-          id: 'broken-links',
-          listener: false,
-          create: (ctx) => ({
-            async setup() {},
-            async collect() {
-              for (const origin of [`http://www.localhost:${site.port}`, `http://localhost:${site.port}`]) {
-                probed.push({ origin, status: (await ctx.links.check(`${origin}/probe`)).status });
-              }
-            },
-            async evaluate() {
-              return [];
-            },
-          }),
-        };
+        const asker = probeBothOrigins(site, probed);
         try {
           const start = `http://localhost:${site.port}/`;
           const outcome = await executeRun(
