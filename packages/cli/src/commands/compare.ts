@@ -13,7 +13,8 @@ import { setOutcome } from '../outcome';
 import { jsonText, plainLine } from '../text';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf } from './report-previous';
-import { readReport, usageError, withShareCopies, writeRunFiles } from './run-files';
+import { readReport, usageError, writeRunFiles } from './run-files';
+import { withShareCopies } from './share-copy';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -94,7 +95,7 @@ export async function runCompare(runArg: string | undefined, options: CompareOpt
     const persisted = outside === null;
     const files: Array<readonly [string, string]> = [['report.html', renderHtml(shown, extras)]];
     if (persisted) files.push([CHOICE_FILE, choiceText(older.rec.ref)]);
-    const written = await writeRunFiles(now.found.dir, '', await withShareCopies(now.found.dir, shown.run.id, files));
+    const written = await writeRunFiles(now.found.dir, '', await withShareCopies(now.found.dir, shown.run.id, files, (text) => io.err(`warning: ${text}\n`)));
     if (!written.ok) return usageError(io, written.message);
     setOutcome(io, 'compare', { persisted });
     if (outside !== null) io.err(`warning: ${plainLine(outside.found.dir)} is outside the runs directory, so the choice was not kept in ${CHOICE_FILE}; a ${CHOICE_FILE} that is already there, if any, still applies to a later review or analyze, and without one they draw the page with the run they would pick\n`);

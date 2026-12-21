@@ -7,10 +7,15 @@ import { failWithPartialReport, writeReportFiles } from '../src/commands/shared'
 import { fakeIo } from './fake-io';
 import { tempProject } from './helpers';
 import { richReport, sheetExtras, sheetReport } from './report-fixture';
+import { heldReport } from './share-copy-helpers';
 
 describe('shareName', () => {
   it.each([
-    ['20261219-221500-pat-tester-a1b2', 'Pat.Tester', 'smokejumper-pat-tester-20261219-221500-pat-tester-a1b2.html'],
+    // the run id holds the name already: the file name says it once (D416)
+    ['20261219-221500-pat-tester-a1b2', 'Pat.Tester', 'smokejumper-20261219-221500-pat-tester-a1b2.html'],
+    ['20261219-221500-bartholomew-featheri-a1b2', 'bartholomew.featheringay', 'smokejumper-20261219-221500-bartholomew-featheri-a1b2.html'],
+    // a run id of 0.3 holds the name of the computer, so the user's still goes in front
+    ['20261219-221500-pat-mbp-a1b2', 'pat', 'smokejumper-pat-20261219-221500-pat-mbp-a1b2.html'],
     ['20261219-221500-a1b2', null, 'smokejumper-20261219-221500-a1b2.html'],
     ['20261219-221500-a1b2', '---', 'smokejumper-20261219-221500-a1b2.html'],
     ['20261219-221500-a1b2', 'CORP\\Pat.Tester', 'smokejumper-pat-tester-20261219-221500-a1b2.html'],
@@ -52,14 +57,16 @@ describe('writeReportFiles', () => {
     expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
   });
 
-  it('a run writes report.html and one shareable copy named with the user, with the same bytes', async () => {
+  it('a run writes report.html and one shareable copy named with the user, and the page names it', async () => {
     const dir = await tempProject();
     await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, 'Pat.Tester');
     const copies = (await readdir(dir)).filter((n) => n.startsWith('smokejumper-'));
     expect(copies).toEqual(['smokejumper-pat-tester-20261206-090000-abcd.html']);
     const page = await readFile(join(dir, 'report.html'), 'utf8');
-    expect(page.length).toBeGreaterThan(1000);
-    expect(await readFile(join(dir, copies[0] as string), 'utf8')).toBe(page);
+    expect(page).toContain(`send the file <code>${copies[0]}</code>`);
+    const copy = await readFile(join(dir, copies[0] as string), 'utf8');
+    expect(heldReport(copy)).toEqual(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')));
+    expect(/<title>[^<]*<\/title>/.exec(copy)?.[0]).toBe(/<title>[^<]*<\/title>/.exec(page)?.[0]);
   });
 
   it('with no user (runIdHost: false) the copy name holds no name (control)', async () => {

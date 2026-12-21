@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { renderHtml } from '@smokejumper/report';
+import { renderHtml, withSendNote } from '@smokejumper/report';
 import { resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { buildRunReport } from '../src/commands/shared';
@@ -28,12 +28,12 @@ async function emptyRun(runName?: string) {
 
 describe('buildRunReport result', () => {
   it('returns the extras the report page was drawn with', async () => {
-    const { report, runDir, extras } = await emptyRun();
+    const { report, runDir, shareablePath, extras } = await emptyRun();
 
     const onDisk = await readFile(join(runDir, 'report.html'), 'utf8');
 
     expect(extras).toBeDefined();
-    expect(onDisk).toBe(renderHtml(report, extras));
+    expect(onDisk).toBe(withSendNote(renderHtml(report, extras), basename(shareablePath)));
   });
 
   it('returns the run folder, the shareable copy beside the page and the reference of the run', async () => {

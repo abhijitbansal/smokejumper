@@ -16,7 +16,8 @@ import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
-import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, withShareCopies, writeRunFiles } from './run-files';
+import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
@@ -316,7 +317,7 @@ async function writeReport(
     if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
     files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
     // every shareable copy the folder already holds gets the new page; none is made here, and the user's name is not read (D339)
-    const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files));
+    const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files, (text) => io.err(`warning: ${text}\n`)));
     if (!written.ok) {
       reportUnstored(io, changed);
       return usageError(io, written.message);

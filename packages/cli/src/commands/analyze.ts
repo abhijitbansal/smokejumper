@@ -19,7 +19,8 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
 import { analysisStatsOf, comparedPagesOf, comparedRunOf, defaultCompare, type ScanCompare } from './run-scan';
-import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, withShareCopies, writeRunFiles } from './run-files';
+import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { withShareCopies } from './share-copy';
 import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
 
@@ -227,7 +228,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   const { summary } = read;
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
   files.push(...(await reportFiles(dir, place, next, io, options)));
-  const written = await writeRunFiles(dir, '', await withShareCopies(dir, report.run.id, files));
+  const written = await writeRunFiles(dir, '', await withShareCopies(dir, report.run.id, files, (text) => io.err(`warning: ${text}\n`)));
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
@@ -281,7 +282,7 @@ async function writeAnalysis(
     // what the code counted, in the report (D318): after stats.json, which the numbers come from
     const analysisStats = analysisStatsOf(stats, new Date().toISOString());
     const printed = await reportFiles(run.dir, placeOf(run), { ...raw, analysisStats }, io, options);
-    const stored = await writeRunFiles(run.dir, '', await withShareCopies(run.dir, report.run.id, printed));
+    const stored = await writeRunFiles(run.dir, '', await withShareCopies(run.dir, report.run.id, printed, (text) => io.err(`warning: ${text}\n`)));
     if (!stored.ok) return usageError(io, stored.message);
   }
   return 0;

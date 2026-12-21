@@ -104,7 +104,7 @@ describe('a finished run scans its own request logs', () => {
     const html = await readFile(join(dir, 'report.html'), 'utf8');
     expect(anomaliesTab(html)).toContain(MESSAGE);
     const copy = (await readdir(dir)).find((name) => name.startsWith('smokejumper-'))!;
-    expect(await readFile(join(dir, copy), 'utf8')).toBe(html);
+    expect(anomaliesTab(await readFile(join(dir, copy), 'utf8'))).toContain(MESSAGE);
     expect((JSON.parse(await readFile(join(dir, 'analysis', 'stats.json'), 'utf8')) as { flags: unknown[] }).flags).toHaveLength(1);
   });
 

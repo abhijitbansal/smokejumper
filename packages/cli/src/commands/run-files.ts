@@ -50,6 +50,32 @@ export async function readRunFile(runDir: string, rel: string): Promise<string> 
   return readFile(real, 'utf8');
 }
 
+/**
+ * `readRunFile` for bytes, for a file that goes whole into something that is sent (the copy, a zip). The same refusals, and
+ * one more: no symbolic link anywhere below the run folder, so a linked folder cannot pass another file of the run off as this one.
+ */
+export async function readRunBytes(runDir: string, rel: string): Promise<Buffer> {
+  return readFile((await runFileInfo(runDir, rel)).path);
+}
+
+/** The real path and size of the file `rel` of the run, refused as `readRunBytes` says; a missing file throws `ENOENT`. */
+export async function runFileInfo(runDir: string, rel: string): Promise<{ path: string; size: number; mtime: Date }> {
+  const file = join(runDir, rel);
+  const info = await lstat(file);
+  if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
+  if (!info.isFile()) throw new Error('it is not a regular file');
+  if (info.size > MAX_RUN_FILE_BYTES) throw new RunFileTooLarge();
+  const real = await realpath(file);
+  if (real !== join(await realpath(runDir), rel)) throw new Error('it is reached through a link, or it is not inside the run folder');
+  return { path: real, size: info.size, mtime: info.mtime };
+}
+
+export class RunFileTooLarge extends Error {
+  constructor() {
+    super('it is larger than 20 MB');
+  }
+}
+
 export async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
   const file = join(dir, 'report.json');
   let text: string;
@@ -171,13 +197,19 @@ export async function writeRunFiles(
 const SHARE_USER_MAX = 63;
 const SHARE_SLUG = /^[a-z0-9-]{1,63}$/;
 
+/** The user part of a run id that has one: `20261219-221500-<user>-a1b2` (D409). */
+const RUN_ID_USER = /^\d{8}-\d{6}-(.+)-[0-9a-f]{4}$/;
+
 /**
- * `smokejumper-<userSlug(user, 63)>-<run id>.html`; `smokejumper-<run id>.html` when `user` is null or has no slug. The run id is in the
- * name as it is (D339).
+ * `smokejumper-<run id>.html` when the run id holds the user name already (the id has it cut shorter), so the name says it
+ * once (D416); else `smokejumper-<userSlug(user, 63)>-<run id>.html`, or `smokejumper-<run id>.html` when `user` is null or
+ * has no slug. The run id is in the name as it is (D339).
  */
 export function shareName(runId: string, user: string | null): string {
   const slug = user === null ? null : userSlug(user, SHARE_USER_MAX);
-  return `smokejumper-${slug === null ? '' : `${slug}-`}${runId}.html`;
+  const inId = RUN_ID_USER.exec(runId)?.[1];
+  const said = slug === null || (inId !== undefined && slug.startsWith(inId));
+  return `smokejumper-${said ? '' : `${slug}-`}${runId}.html`;
 }
 
 /**
@@ -204,21 +236,6 @@ export async function shareCopies(runDir: string, runId: string): Promise<string
     })
     .map((entry) => entry.name)
     .sort();
-}
-
-/**
- * `files` with every shareable copy of the run written next to `report.html`, with the same bytes (before `report.json`, which stays
- * last). Nothing is added when `files` holds no `report.html`; a copy that is not in the folder is never made here (D339).
- */
-export async function withShareCopies(
-  runDir: string,
-  runId: string,
-  files: ReadonlyArray<readonly [name: string, text: string]>,
-): Promise<Array<readonly [name: string, text: string]>> {
-  const page = files.find(([name]) => name === 'report.html');
-  if (page === undefined) return [...files];
-  const copies = (await shareCopies(runDir, runId)).map((name) => [name, page[1]] as const);
-  return files.flatMap((file) => (file[0] === 'report.html' ? [file, ...copies] : [file]));
 }
 
 /**
