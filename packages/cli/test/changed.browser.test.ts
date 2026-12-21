@@ -158,7 +158,7 @@ describe('run --changed', () => {
       expect(r.stderr).toContain(`  dirty: 1 file is not committed (commit ${head.slice(0, 7)} on main)\n`);
       const { report } = await latestRun(dir);
       // the files of the run folder (report.json, screenshots) are not counted
-      expect(report.run.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+      expect(report.run.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1, files: [{ status: ' M', path: 'README.md' }] });
       expect(report.run).not.toHaveProperty('gitReason');
     });
 
