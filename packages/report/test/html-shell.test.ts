@@ -80,11 +80,11 @@ describe('the shell of report.html', () => {
     expect(html).toContain(`Findings <span class="tab-c">${COPY.shell.tab.findings(1)}</span>`);
   });
 
-  it('the tab index links the seven sections in order', () => {
+  it('the tab index links the eight sections in order, Compare right after Findings (v0.4)', () => {
     const html = renderHtml(report());
     const nav = /<nav class="tabs" aria-label="Report sections">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
-    expect([...nav.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(['#overview', '#findings', '#routes', '#performance', '#network', '#anomalies', '#review']);
-    expect(TAB_IDS).toEqual(['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review']);
+    expect([...nav.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(['#overview', '#findings', '#compare', '#routes', '#performance', '#network', '#anomalies', '#review']);
+    expect(TAB_IDS).toEqual(['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review']);
     for (const id of TAB_IDS) {
       expect(count(html, `<section id="${id}" class="tab"`), id).toBe(1);
       expect(html).toContain(`<section id="${id}" class="tab" aria-labelledby="t-${id}"><p class="tab-title" id="t-${id}">`);
@@ -109,7 +109,7 @@ describe('the shell of report.html', () => {
     const html = renderHtml(report());
     const tags = html.match(/<section\b[^>]*>/g) ?? [];
     for (const t of tags) expect(t).not.toContain(' hidden');
-    expect(count(html, 'class="tab"')).toBe(7);
+    expect(count(html, 'class="tab"')).toBe(8);
   });
 
   it('each old section sits in the tab that owns it, and in no other', () => {

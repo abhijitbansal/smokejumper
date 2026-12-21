@@ -12,6 +12,7 @@ import type { RouteSpecFacts } from './extras';
 import { flagBox, fmtUnit, isRunPath, panel, scrollTable } from './parts';
 import { previousPanel } from './perf-previous';
 import { perfVerdict, slowPanel } from './perf-slow';
+import { trendsPanel } from './perf-trends';
 import { glossary, vitalsPanel } from './perf-vitals';
 import { bandCell, fmtMetric, metricCells, routesOf, worstOf, type MetricKey, type Reference } from './references';
 
@@ -195,5 +196,5 @@ function lighthousePanel(pages: Report['pages']): string {
 }
 
 export function renderPerformance(ctx: PageCtx): string {
-  return [perfVerdict(ctx), previousPanel(ctx), slowPanel(ctx), vitalsPanel(ctx), auditsPanel(ctx), budgetsPanel(ctx), lighthousePanel(ctx.report.pages), glossary(ctx)].filter((part) => part !== '').join('\n');
+  return [perfVerdict(ctx), trendsPanel(ctx), previousPanel(ctx), slowPanel(ctx), vitalsPanel(ctx), auditsPanel(ctx), budgetsPanel(ctx), lighthousePanel(ctx.report.pages), glossary(ctx)].filter((part) => part !== '').join('\n');
 }

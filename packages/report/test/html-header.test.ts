@@ -43,7 +43,7 @@ describe('the header names what was scanned, right under the title', () => {
     expect(textOf(/<a class="scanned-url"[^>]*>([\s\S]*?)<\/a>/.exec(head)?.[1] ?? '')).toBe('https://shop.example.test:8443/app');
     expect(head.indexOf('<h1>')).toBeLessThan(head.indexOf('data-part="scanned"'));
     expect(head.indexOf('data-part="scanned"')).toBeLessThan(head.indexOf('data-part="run-stats"'));
-    expect(head.indexOf('data-part="run-stats"')).toBeLessThan(head.indexOf('<dl class="specimen">'));
+    expect(head.indexOf('data-part="run-stats"')).toBeLessThan(head.indexOf('data-part="mode-toggle"')); // the stats end the title block; the side column follows
   });
 
   it('opens the link in a new tab without handing the page its opener', () => {
@@ -148,13 +148,12 @@ describe('the stats line under the URL', () => {
   });
 });
 
-describe('the run facts left in the specimen', () => {
-  it('keep the run reference and the command, and no longer repeat the address, the date or the duration', () => {
+describe('the run reference and the command', () => {
+  // they took two rows of the header until 0.4; the Run setup under the header holds them now (html-run-setup.test.ts)
+  it('are no longer in the header, which holds the address, the stats, the switch and the verdict only', () => {
     const head = headerOf(renderHtml(withBase('http://localhost:3100')));
-    const specimen = /<dl class="specimen">([\s\S]*?)<\/dl>/.exec(head)?.[1] ?? '';
-    expect(specimen).toContain('<dt>Run reference</dt><dd><code>20261203-120000-abcd</code></dd>');
-    expect(specimen).toContain('<dt>Command</dt><dd>crawl</dd>');
-    for (const word of ['Base URL', 'Collected', 'Duration']) expect(specimen).not.toContain(word);
+    for (const word of ['Run reference', 'Command', 'specimen', 'Base URL', 'Collected', 'Duration']) expect(head).not.toContain(word);
+    expect(dataValues(head, 'part')).toEqual(['scanned', 'run-stats', 'mode-toggle', 'verdict']);
   });
 });
 

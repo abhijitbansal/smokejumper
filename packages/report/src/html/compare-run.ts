@@ -1,0 +1,103 @@
+/**
+ * One comparison of the Compare tab: the run it is against, the notes that say what may not compare, one sentence with the result,
+ * what failed now and did not then, new, fixed, slower and faster, the counts, what was not checked, and the settings that differ.
+ * Without the script every comparison is on the page one under another, each under its own heading; the script shows the chosen one.
+ * Every text is a report's text and is escaped; a command holds a run reference only when it matches the pattern of one.
+ */
+import { RUN_ID_PATTERN, RUN_NAME_PATTERN } from '@smokejumper/core';
+import { escapeHtml as e } from '../escape';
+import type { PageCtx } from './context';
+import { COPY } from './copy';
+import { cut, pageList, problemList, type ListEnv } from './compare-lists';
+import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from './extras';
+import { fmtCollected, runRef } from './parts';
+
+/** the parts of a reference that has a name: `name/id` */
+const NAMED_REF_PARTS = 2;
+
+/** Whether `ref` is a run reference: an id, or a name and an id. */
+export function isRunRef(ref: string): boolean {
+  const parts = ref.split('/');
+  const [first, second] = parts;
+  if (parts.length === 1) return first !== undefined && RUN_ID_PATTERN.test(first);
+  return parts.length === NAMED_REF_PARTS && first !== undefined && second !== undefined && RUN_NAME_PATTERN.test(first) && RUN_ID_PATTERN.test(second);
+}
+
+/** The command that makes this comparison again; a reference that does not match its pattern is left out, and the plain command stays. */
+export function commandFor(thisRef: string, otherRef: string): string {
+  return isRunRef(thisRef) && isRunRef(otherRef) ? COPY.compare.commandWith(thisRef, otherRef) : COPY.compare.command;
+}
+
+/** The sentence of a note: it says what the difference means for the reader. */
+function noteSentence(note: CompareNote, run: ComparedRun, ctx: PageCtx): string {
+  const { run: now } = ctx.report;
+  const text = COPY.compare.note[note];
+  if (typeof text === 'string') return text;
+  if (note === 'tool-version') return text(run.toolVersion, ctx.report.tool.version);
+  if (note === 'base-url') return text(run.baseURL, now.baseURL ?? COPY.shell.scannedNone);
+  return text(run.command, now.command ?? now.mode);
+}
+
+function meta(run: ComparedRun): string {
+  const m = COPY.compare.meta;
+  const row = (term: string, value: string): string => `<div><dt>${e(term)}</dt><dd>${value}</dd></div>`;
+  const commit = run.commit === undefined ? '' : row(m.commit, `<code>${e(COPY.compare.commitOn(run.commit.slice(0, 7), run.branch))}</code>`);
+  return `<dl class="cmp-meta">${row(m.made, e(fmtCollected(run.startedAt)))}${row(m.result, e(COPY.compare.verdict[run.verdict]))}${row(m.command, e(run.command))}${row(m.address, e(run.baseURL))}${commit}${row(m.picked, e(COPY.compare.how[run.how]))}</dl>`;
+}
+
+function counts(run: ComparedRun): string {
+  const c = COPY.compare.counts;
+  const row = (word: { term: string; means: string }, n: number): string => `<div><dt>${e(word.term)}</dt><dd><b class="fig">${e(n)}</b> <span class="muted">${e(word.means)}</span></dd></div>`;
+  return `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${row(c.still, run.still)}${row(c.nowIgnored, run.nowIgnored)}${row(c.unseen, run.unseen)}${row(c.notCompared, run.notCompared)}</dl>`;
+}
+
+function notChecked(run: ComparedRun): string {
+  const w = COPY.compare.notChecked;
+  const n = run.notChecked;
+  const items = [
+    n.pages > 0 ? w.pages(n.pages) : '',
+    n.widths > 0 ? w.widths(n.widths) : '',
+    n.checks > 0 ? w.checks(n.checks) : '',
+    n.flows > 0 ? w.flows(n.flows) : '',
+    n.problems > 0 ? w.problems(n.problems) : '',
+  ].filter((item) => item !== '');
+  const body = items.length === 0 ? `<p data-cmp-empty="not-checked">${e(w.none)}</p>` : `<ul data-part="cmp-not-checked">${items.map((item) => `<li>${e(item)}</li>`).join('')}</ul>`;
+  return `<h3>${e(w.heading)}</h3>${body}`;
+}
+
+function settings(run: ComparedRun): string {
+  const c = COPY.compare.config;
+  const head = `<h3>${e(c.heading)}</h3>`;
+  if (run.config === null) return `${head}<p data-cmp-empty="config-unknown">${e(c.unknown)}</p>`;
+  const rows = run.config.rows.slice(0, COMPARE_CONFIG_MAX);
+  const total = Math.max(run.config.total, rows.length);
+  if (total === 0) return `${head}<p data-cmp-empty="config">${e(c.none)}</p>`;
+  const items = rows.map((r) => `<li data-setting="${e(r.key)}"><code class="cmp-key">${e(cut(r.key))}</code> <span class="muted">${e(c.then)}</span> <code>${e(cut(r.then))}</code> <span class="muted">${e(c.now)}</span> <code>${e(cut(r.now))}</code></li>`);
+  const more = total > rows.length ? `<p class="muted">${e(c.more(total - rows.length))}</p>` : '';
+  return `${head}<ul class="cmp-config" data-part="cmp-config">${items.join('')}</ul>${more}`;
+}
+
+/** The lists stand under one heading; with a change of tool version it says that the tool changed. */
+function lists(run: ComparedRun, ctx: PageCtx, env: ListEnv, at: number): string {
+  const then = run.toolVersion;
+  const heading = run.notes.includes('tool-version') ? COPY.compare.lists.headingTool(then, ctx.report.tool.version) : COPY.compare.lists.heading;
+  const body = [problemList('gating', run.nowGating, env), problemList('fresh', run.fresh, env), problemList('fixed', run.fixed, env), pageList('slower', run.slower, env), pageList('faster', run.faster, env)];
+  const transfer = run.transferCompared ? '' : `<p class="muted" data-part="cmp-transfer">${e(COPY.compare.page.transferNotCompared)}</p>`;
+  return `<section data-part="cmp-lists"${run.notes.includes('tool-version') ? ' data-tool-changed' : ''} aria-labelledby="cmp-l-${at}"><h3 id="cmp-l-${at}">${e(heading)}</h3>${body.join('')}${transfer}</section>`;
+}
+
+/** The number the tab strip shows for this comparison: the new problems against this run. */
+export const newCount = (run: ComparedRun): number => Math.max(run.fresh.total, run.fresh.rows.length);
+
+export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: ListEnv): string {
+  const sentence = COPY.compare.result({
+    fresh: newCount(run),
+    gating: Math.max(run.nowGating.total, run.nowGating.rows.length),
+    fixed: Math.max(run.fixed.total, run.fixed.rows.length),
+    slower: Math.max(run.slower.total, run.slower.rows.length),
+    faster: Math.max(run.faster.total, run.faster.rows.length),
+  });
+  const notes = run.notes.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${run.notes.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
+  const command = `<p class="muted" data-part="cmp-command">${e(COPY.compare.repeatRun)} <code>${e(commandFor(runRef(ctx.report), run.ref))}</code></p>`;
+  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
+}

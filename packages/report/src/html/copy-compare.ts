@@ -1,0 +1,145 @@
+/**
+ * The words of the Compare tab, of the trends on the Performance tab and of the number in the tab strip (v0.4). They sit in a file of
+ * their own so that `copy.ts` stays below its size; `COPY.compare` is this object. A sentence that holds a number or a name is a
+ * function. A state is a word here, never a colour alone: Fixed is a plain word and does not say whether the run is better.
+ */
+import type { PreviousNone } from './extras';
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+type Note = 'tool-version' | 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
+
+export const COMPARE_COPY = {
+  /** The number in the tab strip: what it counts is new problems, against the run the picker shows. */
+  tabCount: (n: number) => plural(n, 'new problem'),
+  hint: 'Problems that are new, fixed or still there since an earlier run, and pages that got slower or faster.',
+  /** The command that compares any two runs; the page names it where it explains why a comparison is missing and under the picker. */
+  command: 'smokejumper compare',
+  otherRun: 'To compare with any other run, use',
+  repeatRun: 'To repeat this comparison, use',
+  commandWith: (run: string, other: string) => `smokejumper compare ${run} --with ${other}`,
+  oneSample: 'One comparison is one sample: a problem or a page can come and go from run to run, so check the history before you act on one change.',
+  aiNotCompared: 'AI review results, judgments and anomalies are not compared.',
+  none: {
+    absent: 'This page was drawn without a comparison, so it shows no earlier run.',
+    'no-earlier-run': 'No earlier run of this group or address was found.',
+    'outside-runs-dir': 'This run is not in a runs folder, so its earlier runs cannot be found.',
+    unreadable: 'The earlier run could not be read.',
+    'no-pages': 'No page of this run was measured, so a comparison would only count the pages of the earlier run as missing.',
+  } satisfies Record<'absent' | PreviousNone, string>,
+  pickLabel: 'Compare with',
+  option: (when: string, verdict: string, ref: string) => `${when} · ${verdict} · ${ref}`,
+  verdict: { PASS: 'Passed', FAIL: 'Failed', INCOMPLETE: 'Incomplete' },
+  runTitle: (ref: string) => `Compared with ${ref}`,
+  meta: { made: 'Made', result: 'Result', command: 'Command', address: 'Address', commit: 'Commit', picked: 'Picked' },
+  how: {
+    group: 'the earlier run of this group',
+    'command-and-base-url': 'the earlier run of the same command and address',
+    chosen: 'chosen with smokejumper compare',
+  },
+  commitOn: (short: string, branch: string | undefined) => (branch === undefined ? short : `${short} on ${branch}`),
+  /** Each note says what it means for the reader, before the result. `then` and `now` are the two values that differ. */
+  note: {
+    'tool-version': (then: string, now: string) =>
+      `The two runs were made by different versions of smokejumper (then ${then}, now ${now}). A change in how problems are matched can show as fixed and new at once.`,
+    'base-url': (then: string, now: string) =>
+      `The two runs scanned different addresses (then ${then}, now ${now}). A page that exists on one site only counts as new or as fixed.`,
+    command: (then: string, now: string) =>
+      `The two runs were made by different commands (then ${then}, now ${now}). A command that visits fewer pages leaves the rest not checked, and not fixed.`,
+    incomplete: 'At least one of the two runs did not finish. A problem it never reached is not called fixed.',
+    auth: 'The two runs had a different sign-in. A signed-in run sees pages that a signed-out run does not.',
+    'http-access': 'The two runs had a different HTTP access (headers or credentials). A page that one of them could not reach is not compared.',
+    'dev-server': 'One of the runs was made against a dev server, which switches some rules off. Those rules are not compared.',
+    viewports: 'The two runs used different screen sizes. Only a problem at a size that both used can be called fixed.',
+    'no-record':
+      'The earlier run was made before 0.4 and does not record which checks ran, so this comparison is weaker: a problem that is gone may be one that was not looked for.',
+  } satisfies { [K in Note]: string | ((then: string, now: string) => string) },
+  /** One sentence with the result; Fixed is a count here, never a verdict on the run. */
+  result: (c: { fresh: number; gating: number; fixed: number; slower: number; faster: number }) => {
+    const parts: string[] = [];
+    if (c.fresh > 0) parts.push(plural(c.fresh, 'new problem'));
+    if (c.gating > 0) parts.push(`${plural(c.gating, 'problem')} that now ${c.gating === 1 ? 'fails' : 'fail'} the run`);
+    if (c.fixed > 0) parts.push(`${plural(c.fixed, 'problem')} fixed`);
+    if (c.slower > 0) parts.push(`${plural(c.slower, 'page')} slower`);
+    if (c.faster > 0) parts.push(`${plural(c.faster, 'page')} faster`);
+    return parts.length === 0 ? 'Nothing is new, fixed, slower or faster since then.' : `Since then: ${parts.join(', ')}.`;
+  },
+  lists: {
+    heading: 'What changed',
+    headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}), so some of what changed may come from the tool`,
+    gating: (n: number) => `Fail the run now, and did not then (${n})`,
+    fresh: (n: number) => `New problems (${n})`,
+    fixed: (n: number) => `Fixed problems (${n})`,
+    slower: (n: number) => `Pages that got slower (${n})`,
+    faster: (n: number) => `Pages that got faster (${n})`,
+    emptyGating: 'No problem fails the run now that did not before.',
+    emptyFresh: 'No new problems.',
+    emptyFixed: 'No problem was fixed.',
+    emptySlower: 'No page got slower.',
+    emptyFaster: 'No page got faster.',
+    more: (n: number) => `and ${n} more, not listed`,
+  },
+  /** The word in front of a row: a state is a word as well as a mark. */
+  state: { gating: 'Fails now', fresh: 'New', fixed: 'Fixed' },
+  moreRoutes: (n: number) => `and ${plural(n, 'more route')}`,
+  page: {
+    lcp: (now: string, was: string) => `LCP ${now}, was ${was}`,
+    transfer: (now: string, was: string) => `transfer ${now}, was ${was}`,
+    notMeasured: 'not measured',
+    transferNotCompared: 'Transfer was not compared: it needs the request logs of both runs.',
+  },
+  counts: {
+    heading: 'Counts',
+    still: { term: 'Still there', means: 'in both runs' },
+    nowIgnored: { term: 'Ignored now', means: 'in both runs, and hidden by your config in this one' },
+    unseen: { term: 'Not seen before', means: 'in this run only, and the earlier run did not look for them' },
+    notCompared: { term: 'Not compared', means: 'a list was cut in one of the runs, so they cannot be told apart' },
+  },
+  notChecked: {
+    heading: 'Not checked in this run',
+    none: 'This run looked at everything that the earlier run did.',
+    pages: (n: number) => `${plural(n, 'page')} of the earlier run ${n === 1 ? 'was' : 'were'} not in this run`,
+    widths: (n: number) => `${plural(n, 'screen size')} of the earlier run ${n === 1 ? 'was' : 'were'} not used`,
+    checks: (n: number) => `${plural(n, 'check')} of the earlier run did not run`,
+    flows: (n: number) => `${plural(n, 'user journey', 'user journeys')} of the earlier run did not run`,
+    problems: (n: number) =>
+      `${plural(n, 'problem')} of the earlier run cannot be called fixed, because this run did not look for ${n === 1 ? 'it' : 'them'}`,
+  },
+  config: {
+    heading: 'Settings that differ',
+    none: 'No setting differs.',
+    unknown: 'One of the runs did not record its config, so its settings cannot be compared.',
+    then: 'then',
+    now: 'now',
+    more: (n: number) => `and ${n} more settings, not listed`,
+  },
+  history: {
+    title: 'Earlier runs',
+    hint: 'This run and the runs before it, newest first. A blank is a run that has no value, never a zero.',
+    cols: { run: 'Run', verdict: 'Result', must: 'Must fix', should: 'Should fix', lcp: 'Median LCP' },
+    caption: (n: number) => `${plural(n, 'run')}, newest first`,
+    thisRun: 'This run',
+    notMeasured: 'not measured',
+    cut: (max: number) => `Older runs are not listed: the history holds at most ${plural(max, 'run')}.`,
+    figureNone: 'No run has a median LCP, so there is no line.',
+    figure: (n: number, low: string, high: string) => `Median LCP of ${plural(n, 'run')}, oldest at the left. Lowest ${low}, highest ${high}.`,
+    figureText: (values: readonly string[]) => `Median LCP, oldest run first: ${values.join(', ')}.`,
+    figureThis: 'this run',
+  },
+  /** The Performance tab: pages out of line with their own history. */
+  trends: {
+    title: 'Pages against their own history',
+    hint: 'Each page is compared with the median of its earlier runs. A page needs 3 earlier runs to be listed. Out of line first.',
+    none: 'No page has 3 earlier runs to compare with yet.',
+    more: (n: number) => `and ${n} more, not listed`,
+    metric: { lcp: 'LCP', cls: 'CLS', inp: 'INP', transfer: 'Transfer' },
+    state: { slower: 'Slower', faster: 'Faster', steady: 'In line' },
+    sentence: (metric: string, now: string, median: string, state: 'slower' | 'faster' | 'steady') =>
+      `${metric} is ${now} in this run. The median of the earlier runs is ${median}, so this page is ${
+        state === 'steady' ? 'in line with its own history' : `${state} than its own history`
+      }.`,
+    line: (values: readonly string[]) => `The last values, oldest first: ${values.join(', ')}.`,
+    faster: (n: number) => `Pages that got faster (${n})`,
+    fasterNone: 'No page got faster.',
+  },
+} as const;

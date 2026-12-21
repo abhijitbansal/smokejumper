@@ -7,7 +7,8 @@
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import type { PreviousPage, PreviousRun } from './extras';
+import { metricWords } from './compare-lists';
+import { COMPARE_LIST_MAX, type PreviousPage, type PreviousRun } from './extras';
 import { fmtBytes, panel } from './parts';
 import { runWidths, secs } from './perf-slow';
 
@@ -31,7 +32,25 @@ function comparison(previous: Extract<PreviousRun, { ref: string }>, ctx: PageCt
   const summary = COPY.performance.previousSummary({ compared: previous.compared, worse: previous.worseTotal, newPages: previous.newPages, gonePages: previous.gonePages });
   const rows = previous.worse.length === 0 ? '' : `<ul class="slowlist">${previous.worse.map((page) => rowOf(page, widths)).join('')}</ul>`;
   const more = previous.worseTotal > previous.worse.length ? `<p>${e(COPY.performance.previousMore(previous.worseTotal - previous.worse.length))}</p>` : '';
-  return `<div data-part="perf-previous">${panel(COPY.performance.previousTitle, `<p>${e(lead)}</p><p>${e(summary)}</p>${rows}${more}`, { hint: COPY.hint.previous })}</div>`;
+  return `<div data-part="perf-previous">${panel(COPY.performance.previousTitle, `<p>${e(lead)}</p><p>${e(summary)}</p>${rows}${more}${fasterRows(previous.ref, ctx)}`, { hint: COPY.hint.previous })}</div>`;
+}
+
+/**
+ * The pages that got faster, under the slower ones: from the comparison that is against the same run as the panel, so the two lists
+ * speak of one run. A page row has the words of the Compare tab. No such comparison, no list; one with no faster page says so in a line.
+ */
+function fasterRows(ref: string, ctx: PageCtx): string {
+  const run = ctx.extras.compare?.runs.find((r) => r.ref === ref);
+  if (run === undefined) return '';
+  const rows = run.faster.rows.slice(0, COMPARE_LIST_MAX);
+  const total = Math.max(run.faster.total, rows.length);
+  const title = `<h3 class="sub">${e(COPY.compare.trends.faster(total))}</h3>`;
+  if (total === 0) return `<div data-part="perf-faster">${title}<p data-cmp-empty="faster">${e(COPY.compare.trends.fasterNone)}</p></div>`;
+  const widths = runWidths(ctx.report);
+  const items = rows.map((p) => `<li data-faster-page="${e(`${p.path}@${p.viewport}`)}"><code>${e(p.path)}</code>${COPY.widths([p.viewport], widths) === '' ? '' : ` <span class="muted">${e(COPY.widths([p.viewport], widths))}</span>`} ${e(metricWords(p, secs))}</li>`);
+  const left = total - rows.length;
+  const more = left > 0 ? `<p class="muted">${e(COPY.compare.lists.more(left))}</p>` : '';
+  return `<div data-part="perf-faster">${title}<ul class="slowlist">${items.join('')}</ul>${more}</div>`;
 }
 
 /** The section, or `''` when the render has no `previous`. */

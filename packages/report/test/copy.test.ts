@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_VERSION_SOURCES, GIT_REASONS } from '@smokejumper/core';
 import { CATEGORIES, LEVELS } from '../src/classify';
 import { COPY, titleOf, whatToDo } from '../src/html/copy';
+import { COMPARE_CALLS, COMPARE_STRINGS } from './copy-compare-rows';
 
 /**
  * The oracle is `.scratch/mocks/copy.md` (Task 5), copied here as literals: that file is not tracked, and a test that parsed
@@ -249,6 +250,39 @@ const STRINGS: Record<string, string> = {
   'hint.audits': 'Advice from the speed audits, one row per audit. They are suggestions and never fail the run.',
   'hint.budgets': 'The limits your specs set for a route, against what was measured.',
   'hint.lighthouse': 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
+
+  // the Run setup fold under the masthead (v0.4)
+  'setup.heading.git': 'Git status',
+  'setup.heading.config': 'Config',
+  'setup.heading.flags': 'Flags',
+  'setup.heading.env': 'Environment variables',
+  'setup.gitNone': 'This report holds no git facts.',
+  'setup.detached': 'none (detached HEAD)',
+  'setup.clean': 'No uncommitted changes.',
+  'setup.filesNotRecorded': 'This report says how many files were not committed, and not which.',
+  'setup.fileState.modified': 'modified',
+  'setup.fileState.typeChanged': 'type changed',
+  'setup.fileState.added': 'added',
+  'setup.fileState.deleted': 'deleted',
+  'setup.fileState.renamed': 'renamed',
+  'setup.fileState.copied': 'copied',
+  'setup.fileState.untracked': 'untracked',
+  'setup.fileState.ignored': 'ignored',
+  'setup.fileState.conflict': 'conflict',
+  'setup.fileState.unknown': 'unknown status',
+  'setup.noRecord': 'This report holds no record of the config, the flags or the environment variables.',
+  'setup.configFile': 'Config file',
+  'setup.noConfigFile': 'No config file is named in this report.',
+  'setup.nothingDiffers': 'No setting is set in the config or differs from the default.',
+  'setup.stateKey': 'changed: not the default. set: set in the config, with no default to compare with. default: not changed.',
+  'setup.state.default': 'default',
+  'setup.state.changed': 'changed',
+  'setup.state.set': 'set',
+  'setup.emptyValue': 'empty',
+  'setup.flagsNone': 'No flags were given.',
+  'setup.envNone': 'No environment variable changed the run.',
+  'setup.link': 'Uncommitted files, settings and flags: see Run setup',
+  ...COMPARE_STRINGS,
 };
 
 /** Every function of COPY: its path, a call with the samples of copy.md, and the sentence it must give. */
@@ -620,6 +654,27 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['run.app', () => COPY.run.app('3.1.0', 'meta'), 'app version 3.1.0 (from a meta tag of the page)'],
   ['run.app', () => COPY.run.app('2.14.0', 'ai'), 'app version 2.14.0 (read from the page by the AI review, not verified)'],
   ['run.tool', () => COPY.run.tool('0.3.0'), 'smokejumper 0.3.0'],
+
+  // the one line of the closed Run setup fold (v0.4): each part, and the line they make
+  ['setup.line', () => COPY.setup.line(['3 settings changed', 'crawl shop-42']), 'Run setup: 3 settings changed · crawl shop-42'],
+  ['setup.line', () => COPY.setup.line(['crawl shop-42']), 'Run setup: crawl shop-42'],
+  ['setup.partRun', () => COPY.setup.partRun('crawl', 'shop-42'), 'crawl shop-42'],
+  ['setup.partChanged', () => COPY.setup.partChanged(3), '3 settings changed'],
+  ['setup.partChanged', () => COPY.setup.partChanged(1), '1 setting changed'],
+  ['setup.partChanged', () => COPY.setup.partChanged(0), 'no setting changed'],
+  ['setup.partGit', () => COPY.setup.partGit('5aa3f21', 2), '5aa3f21, 2 files not committed'],
+  ['setup.partGit', () => COPY.setup.partGit('5aa3f21', 1), '5aa3f21, 1 file not committed'],
+  ['setup.partGit', () => COPY.setup.partGit('5aa3f21', null), '5aa3f21, files not committed'],
+  ['setup.partGitClean', () => COPY.setup.partGitClean('5aa3f21'), '5aa3f21, clean'],
+  ['setup.partGitUnchecked', () => COPY.setup.partGitUnchecked('5aa3f21'), '5aa3f21, changes not checked'],
+
+  // the open fold
+  ['setup.more', () => COPY.setup.more(412), 'and 412 more'],
+  ['setup.more', () => COPY.setup.more(1), 'and 1 more'],
+  ['setup.differHeading', () => COPY.setup.differHeading(3), 'Settings set in the config or not at the default (3)'],
+  ['setup.differHeading', () => COPY.setup.differHeading(0), 'Settings set in the config or not at the default (0)'],
+  ['setup.defaultsFold', () => COPY.setup.defaultsFold(153), 'Every other setting (153), all at the default'],
+  ...COMPARE_CALLS,
 ];
 
 /** Every path of COPY that holds a string or a function. */

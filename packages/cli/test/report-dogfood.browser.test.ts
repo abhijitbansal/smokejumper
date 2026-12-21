@@ -10,8 +10,8 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { BUGGY_PAGE, latestRun, runCli, tempProject } from './helpers';
 import { writeReportFixture } from './report-fixture';
 
-/** The seven tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
-const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+/** The eight tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
+const TABS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
 /** What the page was when the checks collected: whether it was in Night, its address hash and the tab sections it showed. */
 interface Seen { night: boolean; hash: string; open: string[] }

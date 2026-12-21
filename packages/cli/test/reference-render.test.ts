@@ -16,8 +16,8 @@ import {
   withUnreadDirty,
 } from './reference-fixture';
 
-/** The seven tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
-const TAB_IDS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+/** The eight tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
+const TAB_IDS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
 /** The page's one `<link>`: its own icon, a `data:` URL (D319). */
 const ICON_LINK = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]*">/;
@@ -253,8 +253,8 @@ describe('the report whose uncommitted changes were not read', () => {
 // the run details of the Overview (Task 10): which provenance rows each reference report shows
 const PROVENANCE = ['commit', 'branch', 'dirty', 'git-unknown', 'app-version'];
 it.each([
-  ['buggy-shop', ['commit', 'branch', 'dirty', 'app-version']],
-  ['buggy-shop-pass', ['commit', 'branch', 'dirty', 'app-version']],
+  ['buggy-shop', ['commit', 'branch', 'app-version']], // the dirty row moved into the Run setup under the masthead (v0.4)
+  ['buggy-shop-pass', ['commit', 'branch', 'app-version']],
   ['v02', []],
   ['catch-all', ['git-unknown', 'app-version']],
   ['catch-all-4-widths', ['commit', 'branch']], // a clean tree with a hostile branch name, no app version
@@ -265,11 +265,12 @@ it.each([
   // the mark of a dirty tree: buggy-shop and buggy-shop-pass only
   expect(dataValues(overview, 'part').includes('dirty')).toBe(name === 'buggy-shop' || name === 'buggy-shop-pass');
 });
-it('the reference report whose uncommitted changes were not read has the commit, branch and dirty rows, the "not checked" sentence and no mark', () => {
+it('the reference report whose uncommitted changes were not read has the commit and branch rows, the "not checked" sentence in the Run setup and no mark', () => {
   const { report: base, extras } = referenceReport('buggy-shop-pass');
-  const overview = tab(renderHtml(withUnreadDirty(base), extras), 'overview');
-  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'branch', 'dirty', 'app-version']);
-  expect(textOf(overview)).toContain(COPY.run.dirtyUnknown('timeout'));
+  const html = renderHtml(withUnreadDirty(base), extras);
+  const overview = tab(html, 'overview');
+  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'branch', 'app-version']);
+  expect(textOf(html.slice(html.indexOf('<details class="run-setup"'), html.indexOf('<nav class="tabs"')))).toContain(COPY.run.dirtyUnknown('timeout'));
   expect(dataValues(overview, 'part')).not.toContain('dirty');
   expect(dataValues(overview, 'level')).not.toContain('must'); // still a green run: nothing reads Must fix
   expect(dataValues(tab(renderHtml(base, extras), 'overview'), 'part')).toContain('dirty'); // control: the report it was built from is dirty and has the mark

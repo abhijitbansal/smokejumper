@@ -3,6 +3,7 @@ import { buildCtx, TAB_IDS, TAB_LABELS, type PageCtx, type Tab, type TabId } fro
 import type { ReportExtras } from './extras';
 import { renderShell, tabCounts } from './shell';
 import { renderAnomalies } from './tab-anomalies';
+import { renderCompare } from './tab-compare';
 import { renderFindings } from './tab-findings';
 import { renderNetwork } from './tab-network';
 import { renderOverview } from './tab-overview';
@@ -14,6 +15,7 @@ import { renderRoutes } from './tab-routes';
 const BODIES: Record<TabId, (ctx: PageCtx) => string> = {
   overview: renderOverview,
   findings: renderFindings,
+  compare: renderCompare,
   routes: renderRoutes,
   performance: renderPerformance,
   network: renderNetwork,
