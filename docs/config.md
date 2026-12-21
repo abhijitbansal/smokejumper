@@ -18,13 +18,15 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 
 A command typed in a folder below the project finds the project's config, as `git` finds its repository. The order:
 
-1. The working directory. A config there is used, with no other check.
+1. The working directory. A config there is used, with no other check: it is loaded as it was before the search existed, whoever owns the folder or the file, and whatever the folder's mode. You typed the command there, so you chose that folder (in a folder that another user can write to, such as `/tmp`, that is a choice to look at first).
 2. If there is none, each folder above, nearest first, up to the folder that holds `.git` (a folder, or the file a worktree has). The nearest config wins, and nothing above the `.git` folder is searched. With no `.git` above the working directory, nothing is searched above it.
 3. `--config` skips all of this.
 
 The search is a walk to a parent, and a config is code that runs, so it follows the rules git uses for `safe.directory` (CVE-2022-24765). It starts from the real path of the working directory, and it stops, and says why, when:
 
 - a folder on the way, or the config file itself, is not owned by the user who runs the command;
+- a folder on the way can be written by everyone (the sticky bit is no excuse), or by its group when that is not your own private group: the group id equals your user id and is the group of the process, as on systems that give each user a group of their own. A shared group such as `staff` on macOS has other members, so a folder it can write to stops the walk;
+- the config file is a link to a file that is not under the folder that holds the link, or to a file of another user (a link to a file of yours in the same folder or below it is taken, and the path printed is the link's);
 - the folder above is named in `GIT_CEILING_DIRECTORIES`;
 - the platform is Windows (it is never searched there).
 

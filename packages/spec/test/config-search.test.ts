@@ -1,7 +1,7 @@
 // Where a config is looked for, and the safety rules of looking above the working directory: a config is code, and the walk
 // runs a file that the person did not point at. Each rule has a test and, where it can, the control that shows the walk works
 // without it. Folders are real temp folders; who owns them is a seam, so a test can make a folder another user's.
-import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, findConfig, findGitRoot, loadConfig, missingPackageHint, type ConfigSeams } from '../src/index';
@@ -28,6 +28,8 @@ async function tree(gitIs: 'folder' | 'file' | 'none' = 'folder'): Promise<Tree 
   const root = join(base, 'proj');
   const sub = join(root, 'apps', 'web');
   await mkdir(sub, { recursive: true });
+  // the folders of a test are never group or world writable, whatever the umask of the machine is
+  for (const dir of [base, root, join(root, 'apps'), sub]) await chmod(dir, 0o755);
   if (gitIs === 'folder') await mkdir(join(root, '.git'));
   if (gitIs === 'file') await writeFile(join(root, '.git'), 'gitdir: /elsewhere/.git/worktrees/x\n');
   return { base, root, sub };
@@ -196,6 +198,149 @@ describe('findConfig', () => {
       await put(t.root);
 
       expect((await findConfig(t.sub, { env: {} })).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+    });
+  });
+
+  describe('a folder that others can write to (S10)', () => {
+    const isolated = process.platform === 'win32';
+
+    it.skipIf(isolated)('stops at a folder that everyone can write to, and says which one', async () => {
+      const t = await tree();
+      await put(t.root);
+      const apps = join(t.root, 'apps');
+      await chmod(apps, 0o777);
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found).toEqual({ file: null, found: null, lookedUpTo: null, stopped: `the folders above were not searched: ${apps} can be written by everyone` });
+    });
+
+    it.skipIf(isolated)('does not take the sticky bit as an excuse', async () => {
+      const t = await tree();
+      await put(t.root);
+      await chmod(join(t.root, 'apps'), 0o1777);
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found.file).toBeNull();
+      expect(found.stopped).toBe(`the folders above were not searched: ${join(t.root, 'apps')} can be written by everyone`);
+    });
+
+    it.skipIf(isolated)('also refuses the working directory and the folder that holds .git when everyone can write to it', async () => {
+      for (const where of ['sub', 'root'] as const) {
+        const t = await tree();
+        await put(t.root);
+        await chmod(t[where], 0o777);
+
+        const found = await findConfig(t.sub, mine);
+
+        expect(found.file, where).toBeNull();
+        expect(found.stopped, where).toBe(`the folders above were not searched: ${t[where]} can be written by everyone`);
+      }
+    });
+
+    it.skipIf(isolated)('still loads the config of a working directory that everyone can write to, as before the walk existed', async () => {
+      const t = await tree();
+      await put(t.sub);
+      await chmod(t.sub, 0o777);
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+    });
+
+    /** The folder `where` reads as mode `mode` and group `gid`, and every other folder as a plain one (0755, the user's group). */
+    const modeOf = (where: string, mode: number, gid: number) => async (path: string) => ({ mode: path === where ? mode : 0o755, gid: path === where ? gid : ME });
+
+    it('refuses a folder that its group can write to when the group is not the user\'s own', async () => {
+      const t = await tree();
+      await put(t.root);
+      const apps = join(t.root, 'apps');
+
+      const found = await findConfig(t.sub, { ...mine, gid: ME, fileMode: modeOf(apps, 0o775, 20) });
+
+      expect(found).toEqual({ file: null, found: null, lookedUpTo: null, stopped: `the folders above were not searched: ${apps} can be written by its group, which is not your own` });
+    });
+
+    it('takes a folder that its group can write to when the group is the private group of the user (umask 002: group id and user id are one)', async () => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, { ...mine, gid: ME, fileMode: modeOf(join(t.root, 'apps'), 0o775, ME) });
+
+      expect(found.file).toBe(join(t.root, 'smokejumper.config.mjs'));
+    });
+
+    it('does not take a group that is the process group but not a private one (a shared group like staff, where group id and user id differ)', async () => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, { ...mine, uid: ME, gid: 20, fileMode: modeOf(join(t.root, 'apps'), 0o775, 20) });
+
+      expect(found.file).toBeNull();
+      expect(found.stopped).toContain('can be written by its group');
+    });
+
+    it('does not walk when the mode of the working directory cannot be read', async () => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, { ...mine, fileMode: async () => null });
+
+      expect(found.stopped).toBe(`the folders above were not searched: the mode of ${t.sub} cannot be read`);
+    });
+  });
+
+  describe('a config file that is a link (S10)', () => {
+    const isolated = process.platform === 'win32';
+
+    it.skipIf(isolated)('takes a link whose target is in the same folder and is the user\'s', async () => {
+      const t = await tree();
+      await writeFile(join(t.root, 'real.mjs'), CONFIG);
+      await symlink(join(t.root, 'real.mjs'), join(t.root, 'smokejumper.config.mjs'));
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+    });
+
+    it.skipIf(isolated)('takes a link whose target is in a folder below the one that holds the link', async () => {
+      const t = await tree();
+      await mkdir(join(t.root, 'tools'));
+      await writeFile(join(t.root, 'tools', 'config.mjs'), CONFIG);
+      await symlink(join(t.root, 'tools', 'config.mjs'), join(t.root, 'smokejumper.config.mjs'));
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+    });
+
+    it.skipIf(isolated)('refuses a link to a file outside the folder that holds it, and says where it leads', async () => {
+      const t = await tree();
+      const target = join(t.base, 'elsewhere.mjs');
+      await writeFile(target, CONFIG);
+      const link = join(t.root, 'smokejumper.config.mjs');
+      await symlink(target, link);
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found).toEqual({ file: null, found: null, lookedUpTo: t.root, stopped: `${link} was not loaded: it is a link to ${target}, which is not under ${t.root}` });
+    });
+
+    it.skipIf(isolated)('refuses a link whose target another user owns', async () => {
+      const t = await tree();
+      const target = join(t.root, 'real.mjs');
+      await writeFile(target, CONFIG);
+      const link = join(t.root, 'smokejumper.config.mjs');
+      await symlink(target, link);
+
+      const found = await findConfig(t.sub, { ...mine, fileOwner: async (p) => (p === target ? OTHER : ME) });
+
+      expect(found.file).toBeNull();
+      expect(found.stopped).toBe(`${link} was not loaded: its target ${target} is owned by another user`);
+    });
+
+    it.skipIf(isolated)('still loads a link in the working directory itself, as before', async () => {
+      const t = await tree();
+      const target = join(t.base, 'elsewhere.mjs');
+      await writeFile(target, CONFIG);
+      await symlink(target, join(t.sub, 'smokejumper.config.mjs'));
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
     });
   });
 
