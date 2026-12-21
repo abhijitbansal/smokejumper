@@ -249,7 +249,7 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
  * `<route>=<path>` and is packed under its pattern, read at the path (D251).
  */
 export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly RouteRequest[], options: PlanFlags, runName?: string, session?: Session): Promise<number> {
-  const { config, baseURL, specsDir, specs } = setup;
+  const { config, baseURL, specs } = setup;
   // a route a spec already covers is not visited and does not count against crawl.maxPages (a rerun of a bootstrap lists them first)
   const toVisit = options.all ? requests : requests.filter((r) => !requestCovered(setup, r));
   const coveredBefore = requests.length - toVisit.length;
