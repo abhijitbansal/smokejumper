@@ -1,28 +1,16 @@
+import type { ConfigElsewhereMode, ConfigReportMode } from '@smokejumper/spec';
+
 // The options of the commands that make a run (`run`, `crawl`, `baseline`) and the global ones, each with what a report may say
 // of it. A report can be sent to somebody, and a flag holds a path, an address or a name: a flag with no row here is stored as
 // nothing, and a test fails for an option with no row or a row with no option (design section 3, review finding 33).
 
-/** What the report may keep of the value, as `CONFIG_REFERENCE` says it for a setting. */
-export type FlagReport =
-  /** the value as given: a switch, a number, a name that is not private */
-  | 'value'
-  /** names only */
-  | 'names'
-  /** relative to the config's folder when inside it, else `outside the project` */
-  | 'path'
-  /** the origin of an address, with no path, query or user info */
-  | 'origin'
-  /** only that the flag was given */
-  | 'set';
-
-/** What a crawl of another site may store of the flag: the same as `report` says, only how many, or nothing. */
-export type FlagElsewhere = 'same' | 'count' | 'none';
-
 export interface FlagRow {
   /** the long form of an option (`--base-url`), or `<name>` for an argument of the command (the address of `crawl`) */
   flag: string;
-  report: FlagReport;
-  elsewhere: FlagElsewhere;
+  /** what the report may keep of the value, as `CONFIG_REFERENCE` says it for a setting; `set`: only that the flag was given */
+  report: ConfigReportMode;
+  /** what a crawl of another site may store of the flag */
+  elsewhere: ConfigElsewhereMode;
 }
 
 /**
