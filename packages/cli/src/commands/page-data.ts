@@ -12,7 +12,7 @@ import {
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import type { Browser } from 'playwright';
+import type { Browser, Page } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -71,6 +71,19 @@ async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, exc
   return REDIRECT_CHAIN_UNSEEN;
 }
 
+/** What the planner reads of a loaded page: its URL, title, the whole accessibility snapshot, its links and, when asked, a screenshot. */
+async function readCrawled(page: Page, final: URL, links: string[], withScreenshot: boolean): Promise<Crawled> {
+  return {
+    url: page.url(),
+    pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
+    title: await page.title(),
+    // the whole text: a caller that writes it somewhere redacts first and cuts after (a cut first can split user info before its "@", D232); the planner prompts cut it themselves
+    ariaSnapshot: await captureAriaSnapshot(page, Infinity),
+    links,
+    ...(withScreenshot ? { screenshot: await page.screenshot({ type: 'png' }) } : {}),
+  };
+}
+
 /**
  * Loads `url` in a context of its own. With `http.headers` or `http.credentials` the page is never a logout or delete path
  * (the caller refuses it first, and it is refused here too) and the context never requests one for the page, as a pass of
@@ -116,15 +129,7 @@ export async function visit(
     const final = new URL(page.url());
     // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
     if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
-    return {
-      url: page.url(),
-      pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
-      title: await page.title(),
-      // the whole text: a caller that writes it somewhere redacts first and cuts after (a cut first can split user info before its "@", D232); the planner prompts cut it themselves
-      ariaSnapshot: await captureAriaSnapshot(page, Infinity),
-      links,
-      ...(withScreenshot ? { screenshot: await page.screenshot({ type: 'png' }) } : {}),
-    };
+    return await readCrawled(page, final, links, withScreenshot);
   } finally {
     await context.close();
   }
