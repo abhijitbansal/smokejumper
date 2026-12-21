@@ -93,9 +93,9 @@ describe('skills/smokejumper/SKILL.md', () => {
   it('never has a run, a re-check or a crawl print the whole report on stdout: only the small impact result is read as JSON', () => {
     const body = qa();
     const lines = body.split('\n');
-    // positive control: the checked lines exist (the run, the re-check and the crawl) and the impact command keeps its flag
+    // positive control: the checked lines exist (the run, the re-check and the crawl of one page) and the impact command keeps its flag
     const printed = lines.filter((l) => /npx --no-install smokejumper (run|crawl)\b/.test(l));
-    expect(printed).toHaveLength(3);
+    for (const command of ['run --changed', 'run --spec', 'crawl http://localhost']) expect(printed.filter((l) => l.includes(`smokejumper ${command}`)), command).not.toHaveLength(0);
     for (const line of printed) expect(line, line).not.toContain('--json');
     expect(lines.filter((l) => l.includes('npx --no-install smokejumper impact'))).toEqual([expect.stringContaining('npx --no-install smokejumper impact --base <base> --json')]);
     expect(body).toContain('Do not add `--json`');
@@ -116,10 +116,21 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(body.indexOf('pgrep -fl chrome-headless-shell')).toBeLessThan(body.indexOf('npx --no-install smokejumper run --changed'));
   });
 
+  it('with no config a crawl still runs, and no crawl starts after a no without a yes of its own', () => {
+    const body = qa();
+    const step0 = body.split('\n').find((l) => l.startsWith('0. ')) as string;
+    expect(step0).toContain('A crawl needs no config');
+    expect(step0).toContain('When the user asked for a crawl or for one page, skip `init` and crawl');
+    expect(step0).toMatch(/On a no, offer a crawl/);
+    expect(body).toContain('or offers a crawl, as step 2 says, when there is none');
+    expect(body).not.toContain('(or crawls, when there is none)');
+    expect(body).toMatch(/a tree with no change, or a change that touches no page, has nothing for `run --changed` to test/);
+  });
+
   it('warns that crawl is anonymous on another origin and names --project', () => {
     const body = qa();
     const lines = body.split('\n');
-    const at = lines.findIndex((l) => l.includes('npx --no-install smokejumper crawl'));
+    const at = lines.findIndex((l) => l.startsWith('`npx --no-install smokejumper crawl'));
     expect(at).toBeGreaterThanOrEqual(0);
     const after = lines.slice(at + 1, at + 4).join('\n');
     expect(after).toContain('anonymously');
