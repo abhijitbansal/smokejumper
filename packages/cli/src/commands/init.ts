@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
 import { withLegend } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
 import {
   AUTH_SETUP_TEMPLATE,
@@ -207,12 +208,16 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
         break;
       }
     }
+    setOutcome(io, 'init', { configExisted: existing !== null });
     if (existing !== null) {
       say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
       // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
       try {
         const { config } = await loadProjectConfig(io, { cwd: options.cwd, config: existing });
-        if (config !== null) say(`framework ${config.framework} (from ${existing})`);
+        if (config !== null) {
+          say(`framework ${config.framework} (from ${existing})`);
+          setOutcome(io, 'init', { framework: config.framework });
+        }
       } catch (e) {
         io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
       }
@@ -221,6 +226,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
       const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
       if (configCreated) createdFramework = detection.framework;
+      setOutcome(io, 'init', { configCreated, framework: detection.framework, startURL: configCreated ? defaultBaseUrl(detection.framework) : null });
       say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
     }
 

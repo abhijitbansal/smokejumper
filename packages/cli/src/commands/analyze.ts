@@ -10,6 +10,7 @@ import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type P
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
@@ -260,6 +261,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
   return withSession(callerIo, options, 'analyze', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'analyze', { mode: options.ingest !== undefined ? 'ingest' : options.print === true ? 'print' : 'pack' });
     // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
     const flagProblems: string[] = [];
     if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
@@ -280,6 +282,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
 
     const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
+    setOutcome(io, 'analyze', { runRef: run.ref });
     // the pack names this path in a shell block and in lines of pack.md: a newline would break them
     const dirProblem = runDirProblem(run.dir);
     if (dirProblem !== null) return usageError(io, dirProblem);

@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import { redactDeep, redactText } from '@smokejumper/core';
 import { loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { firstLine, jsonText, plainLine } from '../text';
 import { siteValue } from './review-paths';
@@ -177,6 +178,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
     const opened = await openRun(io, options, runArg);
     if (!opened.ok) return opened.code;
     const { dir, file } = opened;
+    setOutcome(io, 'spec', { proposals: file.proposals.length });
     let items: Listed[] = [];
     if (file.proposals.length > 0) {
       const project = await loadProject(io, options);
@@ -215,6 +217,7 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
     const opened = await openRun(io, options, runArg);
     if (!opened.ok) return opened.code;
     const { dir, file } = opened;
+    setOutcome(io, 'spec', { proposals: file.proposals.length });
     if (options.proposal === undefined) {
       return usageError(io, `--proposal <digest> is required: it is the digest on the accept line of \`smokejumper spec proposals ${shellQuote(dir)}\` (also the digest key of --json)`);
     }
@@ -232,12 +235,14 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
     const spec = project.specs.get(proposal.specId);
     if (spec === undefined) return usageError(io, `spec ${name}: the project has no spec with that id now; nothing was written`);
     if (isApplied(spec, proposal)) {
+      setOutcome(io, 'spec', { accepted: true });
       io.out(`spec ${name}: already applied\n`);
       return 0;
     }
     if (specFingerprint(spec) !== proposal.base) return usageError(io, `spec ${name} changed since the proposal was made; nothing was written. Review again.`);
     const [result] = await writeSpecRefresh([{ spec, patch: patchOf(file, proposal), base: proposal.base }], { mode: 'accept', stamp: stampOf(file, proposal) });
     if (result === undefined || !result.written) return usageError(io, `spec ${name}: not written: ${result === undefined ? 'no result' : plainLine(result.detail)}`);
+    setOutcome(io, 'spec', { accepted: true });
     io.out(`spec ${name}: accepted (${plainLine(spec.relFile)})\n`);
     return 0;
   });

@@ -1,3 +1,4 @@
+import type { Report } from '@smokejumper/core';
 import type { Io } from './io';
 
 /** The verdict a run prints: exit 0 PASS, exit 1 FAIL, any other INCOMPLETE. */
@@ -90,7 +91,7 @@ export interface AnalyzeFacts {
 
 export interface PlanFacts {
   mode: 'draft' | 'pack' | 'refresh' | 'ingest';
-  /** specs written (or, for a pack, routes packed) */
+  /** spec files written by a draft or an ingest; a pack and a refresh pack write none */
   drafted: number;
 }
 
@@ -203,4 +204,21 @@ export function finishOutcome(invocation: Invocation, command: CommandName, code
   for (const [key, value] of Object.entries(base)) if (Array.isArray(value)) base[key] = [...value];
   const facts = { ...base, ...invocation.facts, ...(sub !== undefined && 'sub' in base ? { sub } : {}) };
   return { command, code, hasConfig: invocation.configFound, ...facts } as Outcome;
+}
+
+/** What a run, a crawl or a baseline that got as far as a report tells a next-step hint. */
+export function runFactsOf(report: Report, where: { runRef: string; reportPath: string; specs: number | null; anonymous: boolean }): RunFacts {
+  const { exitCode, findings, gating } = report.summary;
+  return {
+    verdict: exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE',
+    findings,
+    gating,
+    warnings: report.warnings.length,
+    drafts: report.drafts?.length ?? 0,
+    newRoutes: [...report.newRoutes],
+    runRef: where.runRef,
+    reportPath: where.reportPath,
+    specs: where.specs,
+    anonymous: where.anonymous,
+  };
 }

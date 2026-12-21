@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
 import type { Command } from 'commander';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { checkLogDir, logDirFor } from '../log/dir';
 import { listLogs, logFileOf, logIds, LogRefused, orderPasses, readLog, routeGlobProblem, type LogRecord, type LogSummary, type PassSort } from '../log/read';
 import { jsonText, plainLine } from '../text';
@@ -168,6 +169,7 @@ export function runLogsList(options: LogsListOptions, io: Io): Promise<number> {
           : `warning: ${listed.notLogs} entries of ${plainLine(dir)} are not log files\n`,
       );
     }
+    setOutcome(io, 'logs', { logs: listed.logs.length });
     if (listed.logs.length === 0) io.err(`no logs found in ${plainLine(dir)}\n`);
     if (options.json) io.out(`${jsonText({ logDir: dir, logs: listed.logs })}\n`);
     else if (listed.logs.length > 0) await writeLogTable(io, tableStyle(io, options.json), listed.logs);
@@ -252,6 +254,7 @@ export function runLogsShow(arg: string | undefined, options: LogsShowOptions, i
         if (e instanceof LogRefused && e.reason === 'missing') return unknown();
         throw e;
       }
+      setOutcome(io, 'logs', { logs: 1 });
       if (log.skipped > 0) io.err(`warning: ${log.skipped} lines of ${id} could not be read\n`);
       const passes = orderPasses(log.passes, {
         ...(flags.sort === undefined ? {} : { sort: flags.sort }),

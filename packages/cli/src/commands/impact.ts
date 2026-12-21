@@ -3,6 +3,7 @@ import type { Command } from 'commander';
 import { computeImpact, type ImpactResult } from '@smokejumper/impact';
 import { ConfigError, loadSpecs, type Framework } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import type { GlobalOptions } from './shared';
 
@@ -93,6 +94,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
       return fail((e as Error).message);
     }
 
+    setOutcome(io, 'impact', { affected: result.affected.length, newRoutes: result.newRoutes.length, escalated: result.escalated });
     if (options.json) {
       const { affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings } = result;
       io.out(`${JSON.stringify({ affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings }, null, 2)}\n`);

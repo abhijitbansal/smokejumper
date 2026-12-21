@@ -5,6 +5,7 @@ import { redactDeep, ReportSchema, type Report } from '@smokejumper/core';
 import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig, type ProjectConfig } from '../project-config';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
@@ -182,6 +183,7 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
       ...(io.env.GITHUB_API_URL ? { apiUrl: io.env.GITHUB_API_URL } : {}),
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
+    setOutcome(io, 'comment', { action: result.action });
     io.out(`${result.action} comment ${result.id}\n`);
     return 0;
   } catch (e) {

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import { openerFor, type Io } from '../io';
+import { setOutcome } from '../outcome';
 import { resolveRunArg } from './run-ref';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -23,12 +24,14 @@ export async function runReport(runArg: string | undefined, options: ReportOptio
 
     const file = join(run.dir, 'report.html');
     const opener = openerFor(io.platform);
+    setOutcome(io, 'report', { reportPath: file });
     if (options.print || ciIsSet(io.env) || !io.stdoutIsTTY || !opener) {
       io.out(`${file}\n`);
       return 0;
     }
     try {
       await io.open(file);
+      setOutcome(io, 'report', { opened: true });
     } catch (e) {
       io.err(`warning: could not open the report (${(e as Error).message})\n`);
       io.out(`${file}\n`);

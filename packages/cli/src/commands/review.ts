@@ -5,6 +5,7 @@ import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportS
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
@@ -360,6 +361,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
   return withSession(callerIo, options, 'review', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'review', { mode: options.notRun !== undefined ? 'not-run' : options.ingest !== undefined ? 'ingest' : 'pack' });
     // every bad flag is named in one run, so an agent that passed two wrong values fixes both at once
     const flagProblems: string[] = [];
     let maxPages = DEFAULT_MAX_PAGES;
@@ -411,6 +413,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
     const dir = run.dir;
+    setOutcome(io, 'review', { runRef: run.ref });
 
     // the pack and the ingest command name this path in a shell block and in lines of pack.md: a newline would break them
     const dirProblem = runDirProblem(dir);

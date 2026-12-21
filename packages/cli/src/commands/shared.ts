@@ -53,6 +53,7 @@ import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type Res
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
+import { runFactsOf, setOutcome } from '../outcome';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
 import { findingEvents } from '../log/events';
 import type { Session } from '../session';
@@ -690,8 +691,14 @@ export async function failWithPartialReport(
   throw reason;
 }
 
+/** Where a finished run is, and how many specs the project holds: a crawl reads none (`null`), as a crawl of another site is no project's. */
+function factsWhere(args: ExecuteArgs, runDir: string, runRef: string): Parameters<typeof runFactsOf>[1] {
+  return { runRef, reportPath: join(runDir, 'report.html'), specs: args.mode === 'crawl' ? null : args.specs.length, anonymous: args.anonymous === true };
+}
+
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
-  const { report, runDir, shareablePath } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  const { report, runDir, shareablePath, runRef } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  setOutcome(args.io, args.mode, runFactsOf(report, factsWhere(args, runDir, runRef)));
   if (args.changed && args.targets.length === 0) {
     const head = args.changed.head ?? 'HEAD';
     args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
@@ -723,7 +730,8 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
-  const { report } = await buildRunReport(args, { useBaseline: false });
+  const { report, runDir, runRef } = await buildRunReport(args, { useBaseline: false });
+  setOutcome(args.io, 'baseline', runFactsOf(report, factsWhere(args, runDir, runRef)));
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
     args.io.err(`error: baseline not written: the run did not complete (${reasons.join('; ')}). The baseline file was not changed.\n`);
@@ -734,6 +742,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
   const n = baseline.entries.length;
+  setOutcome(args.io, 'baseline', { entries: n });
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
   if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
   if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);

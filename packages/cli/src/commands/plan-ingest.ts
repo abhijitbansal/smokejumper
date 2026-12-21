@@ -4,6 +4,7 @@ import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } fro
 import { redactDeep, redactText } from '@smokejumper/core';
 import { loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { useConfig, type Session } from '../session';
 import { firstLine, plainLine } from '../text';
@@ -256,6 +257,7 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
     day: mark.day,
     ...(options.format !== undefined ? { format: options.format } : {}),
   });
+  setOutcome(io, 'plan', { drafted: written.length });
   const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));
   for (const r of pack.routes) {
     const shown = plainLine(redactText(r.route));

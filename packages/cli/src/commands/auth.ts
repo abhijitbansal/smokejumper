@@ -56,6 +56,7 @@ import {
 } from '../auth/window';
 import { DEBUG_VARIABLES } from '../debug-env';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { plainLine } from '../text';
 import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
@@ -178,6 +179,7 @@ async function save(
   const saved = outcome.kind === 'ok' ? cutState(outcome.state, origins) : state;
   if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
   await writeStorageState(target.statePath, saved);
+  setOutcome(io, 'auth', { saved: true });
   io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
   // a check that did not run at all (baseURL is a login page) is the person's config, not a failed check: exit 0
   const isUnconfirmed = outcome.kind === 'unconfirmed';
@@ -352,6 +354,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
   const code = await withSession(callerIo, options, 'auth from-chrome', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'auth', { name });
     const target = await authSetup(name, options, io, session);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const debugging = debugRefusal(io.env);
@@ -432,6 +435,7 @@ export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, d
   return withSession(callerIo, options, 'auth login', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'auth', { name });
     const target = await authSetup(name, options, io, session);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const refusal = noWindowHere(io);
