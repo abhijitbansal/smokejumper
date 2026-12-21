@@ -173,6 +173,29 @@ describe('scanRun', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('warns about entries of a log of this run that it could not read (F17)', async () => {
+    const runsDir = await makeTempDir('sj-scan-');
+    const dir = await writeRun(runsDir, ID, reportOf(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry({ url: `${ORIGIN}/a` }), 'not an entry'] });
+
+    const { warnings } = await scan(dir, runsDir, ID);
+
+    expect(warnings).toEqual(['/a at 1440: 1 entries of requests/a@1440.json were not read']);
+  });
+
+  it('warns when no log of the run could be read, one line for each page, and ten at most (F17)', async () => {
+    const runsDir = await makeTempDir('sj-scan-');
+    const routes = Array.from({ length: 12 }, (_, i) => `/p${i}`);
+    const logs = Object.fromEntries(routes.map((route) => [`requests${route}@1440.json`, 'not json']));
+    const dir = await writeRun(runsDir, ID, reportOf(ID, routes.map((route) => pageOf(route, 1440))), logs);
+
+    const { scanned, warnings } = await scan(dir, runsDir, ID);
+
+    expect(scanned).not.toHaveProperty('analysisStats');
+    expect(warnings).toHaveLength(11);
+    expect(warnings[0]).toContain('/p0 at 1440');
+    expect(warnings[10]).toBe('2 more warnings about the request logs of this run are not shown');
+  });
+
   it('keeps the items in the report and warns when stats.json cannot be written', async () => {
     const { runsDir, dir } = await fivePages();
     await writeFile(join(dir, 'analysis'), 'not a folder');

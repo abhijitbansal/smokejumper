@@ -19,6 +19,8 @@ import { readReport, writeRunFiles } from './run-files';
 export const SCAN_ITEMS_MAX = 100;
 const ENDPOINT_MAX = 300;
 const MESSAGE_MAX = 500;
+/** How many warnings about this run's logs reach the terminal. */
+const LOG_WARNINGS_MAX = 10;
 
 const NAME_ONE_HINT = '; name one with --compare';
 const NO_EARLIER_NOTE = `no earlier run to compare with${NAME_ONE_HINT}`;
@@ -133,6 +135,13 @@ async function writeStats(runDir: string, stats: AnalysisStats, warn: (text: str
   }
 }
 
+/** What the read of this run's own logs could not use, once each. The text quotes the run folder, so it is one plain line. */
+function warnAboutLogs(warnings: readonly string[], warn: (text: string) => void): void {
+  const lines = [...new Set(warnings.map((text) => capText(plainLine(text), MESSAGE_MAX)))];
+  for (const line of lines.slice(0, LOG_WARNINGS_MAX)) warn(line);
+  if (lines.length > LOG_WARNINGS_MAX) warn(`${lines.length - LOG_WARNINGS_MAX} more warnings about the request logs of this run are not shown`);
+}
+
 /**
  * `report` with `analysisStats`, and `analysis/stats.json` in the run folder. It never throws and never changes anything else: a
  * run with no page pass that has a request log, or a scan that fails, gives `report` back as it is.
@@ -140,6 +149,7 @@ async function writeStats(runDir: string, stats: AnalysisStats, warn: (text: str
 export async function scanRun(report: Report, input: ScanInput): Promise<Report> {
   try {
     const { read } = input.reads;
+    if (read !== null) warnAboutLogs(read.warnings, input.warn);
     if (read === null || read.pages.length === 0) return report;
     const stats = await statsOfRun(report, input, read.pages.map(withTopCalls), read.notAnalyzed);
     await writeStats(input.runDir, stats, input.warn);
