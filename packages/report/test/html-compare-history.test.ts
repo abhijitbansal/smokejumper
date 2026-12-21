@@ -223,9 +223,10 @@ describe('the size of the report of a 300-route crawl with 10 full comparisons',
     expect(html.match(/<li data-trend=/g)).toHaveLength(TRENDS_MAX);
   });
 
-  it('adds about 1 MiB: the Compare tab of 10 full comparisons is under 1.2 MiB, as measured (2,950,119 bytes in all, 938 KiB for the tab, 2026-12-21)', () => {
+  it('adds about 1 MiB: the Compare tab of 10 full comparisons is under 1.2 MiB, as measured (4,939,405 bytes in all, 938 KiB for the tab, 2026-12-21)', () => {
     expect(tabKb(html, 'compare')).toBeLessThan(1200);
-    expect(bytes).toBeLessThan(3_200_000);
+    // of the whole, the Network tab at its worst (1,000 listed requests with the longest texts, D407) is about 2.2 MiB
+    expect(bytes).toBeLessThan(5_200_000);
   });
 
   it('writes the same bytes for the same report and comparison', () => {
