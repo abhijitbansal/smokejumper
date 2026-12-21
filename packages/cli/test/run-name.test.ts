@@ -40,7 +40,13 @@ describe('runHost', () => {
       expect(runHost({ runIdHost: false }, {})).toBeNull();
     });
 
-    it.each(['1', 'false', 'true', ' 0', '00', ''])('%j is an error that lists the accepted values', (value) => {
+    it('an empty value is unset: the config decides, as for SMOKEJUMPER_RUN_ID (a templated CI value left blank)', () => {
+      named();
+      expect(runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: '' })).toBe('Build-Box-7.example.test');
+      expect(runHost({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: '' })).toBeNull();
+    });
+
+    it.each(['1', 'false', 'true', ' 0', '00', ' '])('%j is an error that lists the accepted values', (value) => {
       named();
       expect(() => runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: value })).toThrow(
         `SMOKEJUMPER_RUN_ID_HOST "${value}": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config's runIdHost decides, default on)`,

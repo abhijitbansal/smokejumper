@@ -10,12 +10,13 @@ export const RUN_ID_ENV = 'SMOKEJUMPER_RUN_ID';
 export const RUN_ID_HOST_ENV = 'SMOKEJUMPER_RUN_ID_HOST';
 
 /**
- * What `SMOKEJUMPER_RUN_ID_HOST` says: `{ off: true }` for `0`, `{ off: false }` when it is unset (the config decides), else an error that
- * lists the accepted values. An empty value is a value, so it is an error as well (D374).
+ * What `SMOKEJUMPER_RUN_ID_HOST` says: `{ off: true }` for `0`, `{ off: false }` when it is unset or empty (the config decides, as for
+ * `SMOKEJUMPER_RUN_ID`; a CI file that writes a blank templated value must not fail every job, D374 as amended), else an error that lists the
+ * accepted values. `1` and `false` stay errors: a value that looks like "on" never silently means "the config decides" (D374).
  */
 export function runIdHostEnv(env: Io['env']): { off: boolean } | { error: string } {
   const value = env[RUN_ID_HOST_ENV];
-  if (value === undefined) return { off: false };
+  if (value === undefined || value === '') return { off: false };
   if (value === '0') return { off: true };
   return { error: `${RUN_ID_HOST_ENV} "${plainLine(value)}": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config's runIdHost decides, default on)` };
 }
