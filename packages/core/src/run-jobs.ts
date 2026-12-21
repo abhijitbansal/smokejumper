@@ -81,6 +81,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key: job.key,
+    ...(s.deps.scrubSaved ? { scrub: s.deps.scrubSaved } : {}),
   };
 }
 
@@ -165,6 +166,7 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
     flows: deps.flows as NonNullable<RunDeps['flows']>,
     ...(deps.judge ? { judge: deps.judge } : {}),
     ...(deps.captureJudgeInputs ? { captureJudgeInputs: true } : {}),
+    ...(deps.scrubSaved ? { scrub: deps.scrubSaved } : {}),
   };
 }
 

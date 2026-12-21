@@ -24,7 +24,7 @@ import {
 import { refuseGuardedLoad } from './pre-load-probe';
 import type { PerfContext } from './perf';
 import { idleWarning } from './timeouts';
-import { isLongRequest, type RequestLogEntry } from './request-log';
+import { isLongRequest, requestLogText, type RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { A11yContext, CheckPlugin, Evidence, LinkStatusCache, PageResult, RawFinding, RunOutcome } from './types';
 
@@ -106,6 +106,8 @@ export interface PagePassInput {
   preLoadProbe?: boolean;
   runDir: string;
   key: string;
+  /** Applied to the strings of the request log and to the page text as they are saved (`RunDeps.scrubSaved`); findings are not touched. */
+  scrub?: (text: string) => string;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
@@ -334,7 +336,7 @@ async function addPictures(st: PagePassState, findings: RunOutcome['findings']):
 async function saveRecording(st: PagePassState, rels: { requestLog: string; trace: string }, hasReal: boolean, frozenLog: RequestLogEntry[] | undefined, findings: RunOutcome['findings']): Promise<boolean> {
   const { input } = st;
   await st.recorder.settle();
-  await writeFile(join(input.runDir, rels.requestLog), JSON.stringify(frozenLog ?? st.recorder.entries, null, 2) + '\n');
+  await writeFile(join(input.runDir, rels.requestLog), requestLogText(frozenLog ?? st.recorder.entries, input.scrub));
   // bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it
   let traceSaved = hasReal;
   try {

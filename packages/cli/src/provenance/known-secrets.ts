@@ -40,6 +40,8 @@ const AFTER_FILE_SCHEME = /(?:^|[^-A-Za-z0-9._~%@+:])file:\/\/\/?$/iu;
 const AFTER_PARENT_PARTS = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:\\.{1,2}[${SEPARATORS}])*\\.\\.$`, 'u');
 const AFTER_DOUBLE_SEPARATOR = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}:])[${SEPARATORS}]$`, 'u');
 const AFTER_FLAG_OR_AT = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:-[A-Za-z]|@)$`, 'u');
+// a Vite dev server serves a file outside its root as `/@fs/<absolute path>` (`/@fs/Users/me/app/a.ts`, `/@fs/C:/Users/me/a.ts`)
+const AFTER_VITE_FS = /\/@fs\/?$/u;
 
 /** Whether `home` has one part only (`/app`, `/root`, as in a container): after `..`, `@` or a flag that is an ordinary folder name. */
 const isOnePart = (home: string): boolean => (home.match(/[\\/]/g) ?? []).length < 2;
@@ -50,7 +52,7 @@ function standsAlone(text: string, offset: number, home: string): boolean {
   const last = before.at(-1);
   if (last === undefined) return true;
   if (!NAME_OR_SEPARATOR.test(last)) return true;
-  if (AFTER_FILE_SCHEME.test(before)) return true;
+  if (AFTER_FILE_SCHEME.test(before) || AFTER_VITE_FS.test(before)) return true;
   return !isOnePart(home) && [AFTER_PARENT_PARTS, AFTER_DOUBLE_SEPARATOR, AFTER_FLAG_OR_AT].some((form) => form.test(before));
 }
 

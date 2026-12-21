@@ -26,11 +26,11 @@ export function agentJudgeReason(judgments: Judgment[]): JudgeInput['reason'] | 
  * Saves what the judge would see on `page`: the screenshot (as `createJudge` takes it) and the redacted accessibility
  * snapshot (as the page pass saves it, D232), under the run directory. Returns the two paths relative to it.
  */
-export async function saveJudgeInput(page: Page, specId: string, runDir: string): Promise<Pick<JudgeInput, 'screenshot' | 'snapshot'>> {
+export async function saveJudgeInput(page: Page, specId: string, runDir: string, scrub?: (text: string) => string): Promise<Pick<JudgeInput, 'screenshot' | 'snapshot'>> {
   const screenshot = `screenshots/${specId}-judge.png`;
   const snapshot = `snapshots/${specId}-judge.yml`;
   const png = await page.screenshot({ type: 'png' });
-  const text = savedPageText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS);
+  const text = savedPageText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS, scrub);
   await Promise.all(['screenshots', 'snapshots'].map((d) => mkdir(join(runDir, d), { recursive: true })));
   await writeFile(join(runDir, screenshot), png);
   await writeFile(join(runDir, snapshot), text);

@@ -46,7 +46,7 @@ import {
 import { renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
-import { callsModelOf, runSetupOf } from '../provenance/run-setup';
+import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
@@ -537,6 +537,7 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
         ...(auth ? { auth } : {}),
         log: setup.log,
         ...(session ? { onEvent: session.onEvent } : {}),
+        scrubSaved: savedTextScrubberOf(config, io.env),
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       });
       // after the checks and before the browser closes: Lighthouse attaches to the browser the run used

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -98,5 +98,49 @@ describe('credentials in URLs never reach a run output', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('REDACTED@127.0.0.1');
     expect(r.stderr).not.toContain(PASSWORD);
+  });
+});
+
+// Review 2, S4: a request log and the text of a page are cut and masked by shape as they are recorded. The values that the run's setup
+// knows (a header value, the home folder) are not shapes, and used to reach those files, which the copy to send and the zip hold.
+describe('the values a run knows, in the files it saves from a page', () => {
+  const HEADER_VALUE = 'hdr-VALUE-91c2d7e5';
+  const HOME = '/Users/alice';
+  let server: TestServer;
+  beforeAll(async () => {
+    const body = `<main><h1>Hello</h1><a href="/@fs${HOME}/project/a.ts">source</a></main><script>fetch('/api/${HEADER_VALUE}/items'); fetch('/@fs${HOME}/project/b.ts');</script>`;
+    server = await startServer({
+      routes: { '/page': respond.html(page(body)), [`/api/${HEADER_VALUE}/items`]: respond.json(200, {}), [`/@fs${HOME}/project/b.ts`]: respond.json(200, {}) },
+    });
+  });
+  afterAll(() => server.close());
+
+  const filesOf = async (dir: string, folder: string): Promise<Array<{ name: string; text: string }>> =>
+    Promise.all((await readdir(join(dir, folder))).map(async (name) => ({ name, text: await readFile(join(dir, folder, name), 'utf8') })));
+
+  it('takes a header value and the home folder out of the request log and the page text, and not out of what the page was told', async () => {
+    const cwd = await tempProject(
+      {
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375], http: { headers: { 'x-api-key': '${HEADER_VALUE}' } } });\n`,
+        'smokejumper/specs/page.md': '---\nroute: /page\npurpose: test\nstatus: approved\n---\n',
+      },
+      { linkCli: true },
+    );
+
+    const r = await runCli(['run'], { cwd, env: { HOME } });
+
+    const { dir } = await latestRun(cwd);
+    const logs = await filesOf(dir, 'requests');
+    const texts = await filesOf(dir, 'snapshots');
+    expect(logs.length, `control: a request log was written; stderr: ${r.stderr}`).toBeGreaterThan(0);
+    expect(texts.length, 'control: the text of the page was saved').toBeGreaterThan(0);
+    const joined = [...logs, ...texts].map((file) => file.text).join('\n');
+    expect(joined).toContain('/api/REDACTED/items');
+    expect(joined).toContain('/@fs~/project/b.ts');
+    expect(joined).toContain('/@fs~/project/a.ts');
+    for (const file of [...logs, ...texts]) {
+      expect(file.text, file.name).not.toContain(HEADER_VALUE);
+      expect(file.text, file.name).not.toContain(HOME);
+    }
   });
 });

@@ -46,6 +46,13 @@ export interface RunSetup {
 /** The home directory of the user as the environment names it (`HOME`, `USERPROFILE`), never the operating system's. */
 const homesOf = (env: Readonly<Record<string, string | undefined>>): string[] => [env.HOME, env.USERPROFILE].filter((home): home is string => home !== undefined && home !== '');
 
+/**
+ * The scrubber for the texts a run saves from its pages (the strings of a request log, the page text): the known secrets of the
+ * config it ran with and the home folder, as for the setup of the report. A request log is cut and masked by shape where it is
+ * recorded; this takes out what no shape knows, such as a header value that a page puts in an address, and a `/@fs/<home>` path.
+ */
+export const savedTextScrubberOf = (config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Scrub => scrubberFor(knownSecrets(config, env), homesOf(env));
+
 export function scopeOf(input: Pick<RunSetupInput, 'anonymous' | 'noConfig'>): RunScope {
   if (input.anonymous === true) return 'elsewhere';
   return input.noConfig === true ? 'none' : 'project';

@@ -280,6 +280,9 @@ function mapStrings<T>(value: T, change: (text: string) => string): T {
   return value;
 }
 
+/** A copy of `value` with `change` applied to every string in it, so that a value is changed before the text of the whole is written. */
+export const scrubDeep = <T>(value: T, change: (text: string) => string): T => mapStrings(value, change);
+
 /** A copy of `value` with `redactText` applied to every string in it. */
 export function redactDeep<T>(value: T): T {
   return mapStrings(value, redactText);

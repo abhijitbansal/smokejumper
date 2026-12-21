@@ -49,7 +49,14 @@ describe('the home folder in a stored text', () => {
     ['/Users/alice', 'run -I/Users/alice/inc', 'run -I~/inc'],
     ['/Users/alice', '@/Users/alice/app', '@~/app'],
     ['/Users/alice', 'x @/Users/alice/app', 'x @~/app'],
+    // S4: a Vite dev server serves a file outside its root as /@fs/<absolute path>, which names the home folder in a request log
+    ['/Users/alice', 'http://localhost:5173/@fs/Users/alice/project/a.ts', 'http://localhost:5173/@fs~/project/a.ts'],
+    ['/Users/alice', 'http://localhost:5173/@fs/Users/alice/project/a.ts?import&t=1', 'http://localhost:5173/@fs~/project/a.ts?import&t=1'],
+    ['C:\\Users\\Alice', 'http://localhost:5173/@fs/C:/Users/Alice/proj/a.ts', 'http://localhost:5173/@fs/~/proj/a.ts'],
+    ['/app', 'http://localhost:5173/@fs/app/src/a.ts', 'http://localhost:5173/@fs~/src/a.ts'],
     // R11: and the forms in which it does not
+    ['/Users/alice', 'http://localhost:5173/@fsx/Users/alice/a.ts', 'http://localhost:5173/@fsx/Users/alice/a.ts'],
+    ['/Users/alice', 'http://localhost:5173/x@fs/Users/alice/a.ts', 'http://localhost:5173/x@fs/Users/alice/a.ts'],
     // a home of one part (a container) is an ordinary folder name after `..`, an import alias or a flag
     ['/app', '../app/specs/a.md', '../app/specs/a.md'],
     ['/root', '../../root/x', '../../root/x'],
