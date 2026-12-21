@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: is-the-blog-slower
+expected_outcome: |
+  Uses the runs on disk (history --route /blog, compare) to say that /blog moves far less data than before (about 2 MB to about 177 KB at each width) and that the paint times are a few tens of milliseconds, so the runs do not support "slower"; says how few samples there are.
+context:
+  scaffold_script: place-files.sh

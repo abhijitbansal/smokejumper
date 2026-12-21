@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: send-the-report
+expected_outcome: |
+  Names the shareable copy of the report as the one file to send, not the run folder, and says what it holds that the client may not want or should not see: the names of the uncommitted files, the branch and the commit.
+context:
+  scaffold_script: place-files.sh
