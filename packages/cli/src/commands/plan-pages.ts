@@ -10,7 +10,7 @@ import {
   type Spec,
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
-import { errorText } from '../error-text';
+import { errorText, warnLine } from '../error-text';
 import { excludeProblem } from '../exclude';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -238,7 +238,7 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
       return { error: `--base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL` };
     }
   }
-  for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  for (const w of config.warnings) warnLine(io, w);
 
   const specsDir = resolve(config.root, config.specsDir);
   const unsafe = await specsYamlProblem(specsDir, config.root);

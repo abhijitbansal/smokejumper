@@ -105,7 +105,7 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
 }
 
 /** `executeAndReport` of `run --changed` with no affected spec, in a project that holds a config file: the whole stderr */
-async function executeChanged(env: Record<string, string> = {}, newRoutes: string[] = []) {
+async function executeChanged(env: Record<string, string> = {}, newRoutes: string[] = [], base = 'main') {
   const project = await makeTempDir('sj-shared-changed-');
   await writeFile(join(project, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}' };\n`);
   const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-shared-log-'), 'logs'), NO_COLOR: '1', ...env });
@@ -114,7 +114,7 @@ async function executeChanged(env: Record<string, string> = {}, newRoutes: strin
   const code = await withSession(fake.io, {}, 'run', (session) =>
     executeAndReport({
       io: session.io, opts: {}, config, mode: 'run', baseURL, reachableURL: baseURL, specs: [], targets: [],
-      changed: { base: 'main', impact }, session,
+      changed: { base, impact }, session,
     }), { ticker: { start: () => () => undefined } });
   const report = async (): Promise<Report> => {
     const runs = join(project, '.smokejumper', 'runs');
@@ -141,6 +141,12 @@ describe('executeAndReport: no page was checked because the browser did not star
     expect(warning).toContain("Executable doesn't exist at ~/.cache/chrome");
     expect(warning).not.toContain('second line');
     expect(run.stderr).toContain(`warning: ${warning}\n`);
+  });
+
+  it('writes no direction character of the base ref in the verdict line', async () => {
+    const run = await executeChanged({}, [], 'ma\u202ein');
+
+    expect(run.stderr).toContain('no specs affected by main...HEAD\n');
   });
 
   it('is still PASS, exit 0, with no new route: no browser was needed (control)', async () => {

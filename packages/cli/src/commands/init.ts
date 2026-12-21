@@ -260,7 +260,7 @@ async function createScaffold(cwd: string, say: (line: string) => void, authSetu
  */
 export async function runInit(options: InitOptions, io: Io): Promise<number> {
   const fail: Fail = (message) => {
-    io.err(`error: ${message}\n`);
+    io.err(`error: ${errorText(message)}\n`);
     return 2;
   };
   if (options.config !== undefined) {

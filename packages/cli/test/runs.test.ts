@@ -131,6 +131,18 @@ describe('smokejumper runs', () => {
     expect(f.stderr()).toBe('warning: 20261210-070000-0003: report.json could not be read\n');
   });
 
+  it('--json writes what a terminal acts on as escapes, and the value parses back', async () => {
+    const cwd = await makeTempDir('sj-runs-');
+    const baseURL = `${BASE_URL}/\u009b2K\u202e`;
+    await writeReport(join(cwd, '.smokejumper', 'runs'), '20261213-101500-a1b2', { baseURL });
+    const f = fakeIo(cwd);
+
+    expect(await runCli(['runs', '--json'], f.io)).toBe(0);
+
+    expect(f.stdout()).not.toMatch(/[\u009b\u202e]/);
+    expect((JSON.parse(f.stdout()) as { runs: Array<{ baseURL: string }> }).runs[0]!.baseURL).toBe(baseURL);
+  });
+
   it.each([[2], [3]])('exit %i reads INCOMPLETE', async (exitCode) => {
     const cwd = await makeTempDir('sj-runs-');
     const runsDir = join(cwd, '.smokejumper', 'runs');

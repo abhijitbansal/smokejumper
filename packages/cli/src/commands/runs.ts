@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
-import { plainLine } from '../text';
+import { jsonText, plainLine } from '../text';
 import { scanFor } from '../compare/extras';
 import { placeOf } from './report-previous';
 import { resolveRunRef, runsDirOf, scanRuns, type RunLocation } from './run-ref';
@@ -202,7 +202,7 @@ export async function runRuns(options: RunsOptions, io: Io): Promise<number> {
       unreadable: warnings.length,
     });
     if (options.json) {
-      io.out(`${JSON.stringify({ runsDir, runs }, null, 2)}\n`);
+      io.out(`${jsonText({ runsDir, runs })}\n`);
     } else if (runs.length === 0) {
       io.err(`no runs found in ${plainLine(runsDir)}\n`);
     } else {

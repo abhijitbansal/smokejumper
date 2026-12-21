@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact, type ImpactResult } from '@smokejumper/impact';
 import { ConfigError, isDynamicRoute, loadSpecs, type Framework, type ResolvedConfig, type Spec } from '@smokejumper/spec';
-import { errorText, specWarningText } from '../error-text';
+import { errorText, specWarningText, warnLine } from '../error-text';
 import { impactWithout } from '../exclude';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -82,7 +82,7 @@ function printResult(result: ImpactResult, options: ImpactOptions, framework: Fr
  */
 export async function runImpact(options: ImpactOptions, io: Io): Promise<number> {
   const fail = (message: string): number => {
-    io.err(`error: ${message}\n`);
+    io.err(`error: ${errorText(message)}\n`);
     return 2;
   };
   const base = options.base;
@@ -91,7 +91,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
   try {
     const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
     if (!config) return fail(noConfigMessage(cwd, 'init', search));
-    for (const w of config.warnings) io.err(`warning: ${w}\n`);
+    for (const w of config.warnings) warnLine(io, w);
 
     const specs = await loadSpecsOrSay(config, io);
     if (specs === null) return 2;

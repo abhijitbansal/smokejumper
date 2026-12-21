@@ -6,7 +6,7 @@ import { applyEnvHeaders, loadSpecs, resolveSpecUrl, type ResolvedConfig } from 
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
-import { errorText, specWarningText } from '../error-text';
+import { errorText, specWarningText, warnLine } from '../error-text';
 import { jsonText, plainLine, redactTyped } from '../text';
 import { rows } from './impact';
 import { crawlAll } from './plan-pages';
@@ -55,7 +55,7 @@ async function crawledPaths(io: Io, config: ResolvedConfig, baseURL: string): Pr
 export async function runRoutes(options: RoutesOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
     const fail = (message: string): number => {
-      io.err(`error: ${message}\n`);
+      io.err(`error: ${errorText(message)}\n`);
       return 2;
     };
     if (options.baseUrl !== undefined && options.crawl !== true) return fail('--base-url only applies together with --crawl');
@@ -73,7 +73,7 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
         return fail(`--base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL`);
       }
     }
-    for (const w of config.warnings) io.err(`warning: ${w}\n`);
+    for (const w of config.warnings) warnLine(io, w);
 
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) {

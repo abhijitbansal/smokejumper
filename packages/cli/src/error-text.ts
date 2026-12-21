@@ -1,4 +1,5 @@
 import { redactText } from '@smokejumper/core';
+import type { Io } from './io';
 import { plainLine } from './text';
 
 /**
@@ -7,6 +8,9 @@ import { plainLine } from './text';
  * forge a line. Every `error:` line that holds text from outside goes through it (S4, F13).
  */
 export const errorText = (text: string): string => plainLine(redactText(text));
+
+/** `warning: <text>` as one plain line, for a warning written straight to the terminal (D424). */
+export const warnLine = (io: Pick<Io, 'err'>, text: string): void => io.err(`warning: ${errorText(text)}\n`);
 
 /** A warning the spec loader gave, as one line: the file name and the message are the repository's own text. */
 export const specWarningText = (w: { file: string; line?: number; message: string }): string =>

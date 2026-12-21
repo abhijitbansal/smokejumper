@@ -277,6 +277,20 @@ async function prepare(cwd: string, options: RunOptions) {
 const targetIds = (result: ExecuteArgs | number): string[] =>
   typeof result === 'number' ? [`exit ${result}`] : result.targets.map((t) => t.spec.id);
 
+describe('run --changed with no spec at all names the specs folder as one plain line (D424)', () => {
+  it('writes no control character of specsDir to the terminal', async () => {
+    const dir = repo({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app', specsDir: 'none\\u001b[2K\\nfake' };\n" });
+    git(dir, 'checkout', '-q', '-b', 'feature');
+    writeFiles(dir, { 'README.md': '# shop, again\n' });
+
+    const { result, stderr } = await prepare(dir, {});
+
+    expect(result).toBe(0);
+    expect(stderr).toContain('there is no spec in none [2K fake\n');
+    expect(stderr).not.toContain('\u001b');
+  });
+});
+
 describe('run --changed says what the impact map decided', () => {
   it('run --changed prints affected ids and escalation reasons', async () => {
     const dir = repo(ABOUT);

@@ -84,7 +84,7 @@ import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
 import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
-import { errorText } from '../error-text';
+import { errorText, warnLine } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { anomalyLine, summary } from './summary';
@@ -196,10 +196,10 @@ export async function launchBrowser(io: Io): Promise<Browser> {
  */
 export function logger(io: Io, opts: GlobalOptions, rich = false): Logger {
   return {
-    debug: (m) => opts.verbose && io.err(`debug: ${redactText(m)}\n`),
-    info: (m) => !opts.quiet && !rich && io.err(`${redactText(m)}\n`),
-    warn: (m) => io.err(`warning: ${redactText(m)}\n`),
-    error: (m) => io.err(`error: ${redactText(m)}\n`),
+    debug: (m) => opts.verbose && io.err(`debug: ${errorText(m)}\n`),
+    info: (m) => !opts.quiet && !rich && io.err(`${errorText(m)}\n`),
+    warn: (m) => warnLine(io, m),
+    error: (m) => io.err(`error: ${errorText(m)}\n`),
   };
 }
 
@@ -214,7 +214,7 @@ export function runLogger(io: Io, opts: GlobalOptions, session?: Pick<Session, '
  */
 export function lighthouseProgress(session: Pick<Session, 'mode' | 'style' | 'io'> | undefined, log: Logger, route: string): void {
   if (session !== undefined && session.mode.layout === 'rich') {
-    session.io.err(`${session.style.tone('dim', `lighthouse: ${redactText(route)}`)}\n`);
+    session.io.err(`${session.style.tone('dim', `lighthouse: ${errorText(route)}`)}\n`);
     return;
   }
   log.info(`lighthouse: ${route}`);
@@ -456,7 +456,7 @@ async function checkRunSetup(args: ExecuteArgs, useBaseline: boolean): Promise<R
   const user = runUser(config, io.env);
   session?.setRunUser(user);
   const log = runLogger(io, cli, session);
-  if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  if (!cli.quiet) for (const w of config.warnings) warnLine(io, w);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   // a version the owner gave that cannot be stored is an exit 2 before any browser starts (D347)
   appVersionFromEnv(io.env);
@@ -806,7 +806,7 @@ export async function failWithPartialReport(
     if (warning !== undefined) io.err(`warning: ${warning}\n`);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
-    io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
+    warnLine(io, `could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}`);
   }
   throw reason;
 }
@@ -854,7 +854,7 @@ function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report:
   const word = blind ? 'INCOMPLETE (exit 3): no page was checked: the browser could not be started;' : 'PASS (exit 0):';
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
   const why = blind ? report.warnings.filter((w) => w.startsWith('no draft for ')).map((w) => `warning: ${plainLine(w)}\n`) : [];
-  return `smokejumper ${word} no specs affected by ${changed.base}...${changed.head ?? 'HEAD'}${routes}\n${why.join('')}`;
+  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);
