@@ -33,6 +33,9 @@ export function entryText(text: string, max: number): string {
   return cut;
 }
 
+/** The rule id of a finding as an entry keeps it, or an empty text when it has none. */
+export const entryRuleText = (ruleId: unknown): string => (typeof ruleId === 'string' ? entryText(ruleId, MAX_IGNORE_RULE) : '');
+
 const entrySchema = z
   .object({
     /** the `id` of the finding the entry was made from */

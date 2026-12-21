@@ -1,5 +1,5 @@
 // From the ids a person names to the entries of `smokejumper/ignore.json` (D413). All or nothing: one id that cannot be taken stops all.
-import { entryText, findingId, MAX_IGNORE_MESSAGE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, neverIgnored, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
+import { entryRuleText, entryText, findingId, MAX_IGNORE_MESSAGE, MAX_IGNORE_ROUTE, neverIgnored, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
 import { MAX_IGNORE_REASON } from '@smokejumper/spec';
 import { plainLine } from './text';
 
@@ -37,8 +37,7 @@ function problemOf(finding: Finding | undefined, request: IgnoreRequest, source:
 }
 
 function entryOf(finding: Finding, request: IgnoreRequest, source: EntrySource): IgnoreEntry {
-  const ruleId = finding.details?.ruleId;
-  const rule = typeof ruleId === 'string' ? entryText(ruleId, MAX_IGNORE_RULE) : '';
+  const rule = entryRuleText(finding.details?.ruleId);
   return {
     id: request.id,
     scope: request.everywhere ? 'everywhere' : 'page',

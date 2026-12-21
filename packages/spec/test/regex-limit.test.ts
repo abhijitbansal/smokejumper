@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { matchTexts, REGEX_LIMIT_MS } from '../src/regex-limit';
+
+// Every test uses its own pattern: a pattern that runs over the limit is switched off for the rest of the process.
+describe('matchTexts', () => {
+  it('answers for each text, for a plain text, a regular expression and its flags', () => {
+    expect(matchTexts('needle', ['a needle', 'hay', 'NEEDLE'])).toEqual({ hits: [true, false, false], timedOut: false });
+    expect(matchTexts('/^ab+c$/i', ['ABBC', 'abc!', 'ac'])).toEqual({ hits: [true, false, false], timedOut: false });
+  });
+
+  it('gives each text a fresh start, also with the g flag, which keeps a position between tests', () => {
+    expect(matchTexts('/fo+/g', ['foo', 'foo', 'foo']).hits).toEqual([true, true, true]);
+  });
+
+  it('is false for an expression that does not compile and for an empty plain text', () => {
+    expect(matchTexts('/(/', ['('])).toEqual({ hits: [false], timedOut: false });
+    expect(matchTexts('', ['anything']).hits).toEqual([false]);
+  });
+
+  it('reads a long text to its end', () => {
+    expect(matchTexts('/needle$/', [`${'x'.repeat(5000)}needle`]).hits).toEqual([true]);
+  });
+
+  it('stops an expression that runs over the limit, counts that text as not matched, and switches the pattern off', () => {
+    const slow = 'x'.repeat(45);
+    const started = Date.now();
+    const first = matchTexts('/(x|x)+y$/', ['xxy', `${slow}!`, 'xy']);
+    expect(first).toEqual({ hits: [true, false, false], timedOut: true });
+    // 2^45 steps would take days: only a real limit ends it, so it ends in a small multiple of the limit
+    expect(Date.now() - started).toBeLessThan(REGEX_LIMIT_MS * 20);
+
+    const again = matchTexts('/(x|x)+y$/', ['xxy']);
+    expect(again).toEqual({ hits: [false], timedOut: true });
+  });
+
+  it('keeps the matches of a long list when only one text is slow', () => {
+    const texts = Array.from({ length: 300 }, (_, i) => `item ${i} z`);
+    const result = matchTexts('/z$/', texts);
+    expect(result.timedOut).toBe(false);
+    expect(result.hits.every(Boolean)).toBe(true);
+    expect(result.hits).toHaveLength(300);
+  });
+});
