@@ -340,7 +340,9 @@ describe('redactText', () => {
     ['sig', 'http://h/a?sig=abc123', 'http://h/a?sig=REDACTED'],
     ['signature (an S3 URL)', 'https://b.s3.amazonaws.com/o?X-Amz-Signature=abc123&X-Amz-Expires=60', 'https://b.s3.amazonaws.com/o?X-Amz-Signature=REDACTED&X-Amz-Expires=60'],
     ['code', 'http://h/cb?code=abc123&state=xyz', 'http://h/cb?code=REDACTED&state=xyz'],
-    ['a percent-encoded name', 'http://h/a?access%5Ftoken=abc123', 'http://h/a?access%5Ftoken=REDACTED'],
+    // Vercel takes the bypass secret as a query parameter of the header's name
+    ['bypass', 'http://h/_next/x?x-vercel-protection-bypass=abcdefgh12345678&page=2', 'http://h/_next/x?x-vercel-protection-bypass=REDACTED&page=2'],
+    ['a percent-encoded name','http://h/a?access%5Ftoken=abc123', 'http://h/a?access%5Ftoken=REDACTED'],
     ['a bare path', 'GET /api/export?access_token=abc123 returned 500', 'GET /api/export?access_token=REDACTED returned 500'],
     ['a value with = padding', 'http://h/a?token=YWJj==&x=1', 'http://h/a?token=REDACTED&x=1'],
     ['the second parameter', 'http://h/a?tab=2&token=abc123#top', 'http://h/a?tab=2&token=REDACTED#top'],

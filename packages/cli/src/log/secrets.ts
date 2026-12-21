@@ -122,23 +122,38 @@ export function headerSecrets(headers: Iterable<readonly [string, string]>): str
   return out;
 }
 
-/** Headers whose value is a secret by name, whatever else the name holds. */
-const SECRET_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie']);
-/** Parts of a header name that say its value is a secret. */
-const SECRET_NAME_PARTS = ['token', 'secret', 'key', 'auth', 'session', 'password', 'signature', 'api'];
+/** Headers whose value is a secret by name, whatever else the name holds. The id of a Cloudflare Access token has no such word. */
+const SECRET_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'cf-access-client-id']);
+/**
+ * The words of a header name (split at `-` and `_`) that say its value is a secret: a part of the name counts only as a whole
+ * word, so `x-author` and `x-monkey` say nothing. The last line holds those parts written as one word.
+ */
+const SECRET_NAME_WORDS = new Set([
+  ...['token', 'secret', 'key', 'auth', 'session', 'password', 'signature', 'api', 'bypass', 'authorization'],
+  ...['apikey', 'apitoken', 'apisecret', 'secretkey', 'accesstoken', 'authtoken', 'sessionid'],
+]);
 /** Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. */
 const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?|x-forwarded-.*)$/;
+/** A value that is plainly a version (`2`, `v1.4.0`, `2024-01-01`, with `-beta` and the like): short runs of digits, so a long key is not one. */
+const VERSION_VALUE = /^(?:v?\d{1,4}(?:\.\d{1,4}){0,3}|\d{4}-\d{2}-\d{2})(?:-(?:alpha|beta|preview|rc)(?:\.?\d{1,3})?)?$/i;
 
 /**
- * Whether the value of the header `name` is a secret by what its name says (`authorization`, `cookie`, or a name that holds `token`,
- * `secret`, `key`, `auth`, `session`, `password`, `signature` or `api`). An empty name (a line of `SMOKEJUMPER_HEADERS` that has no
- * colon) is a value that is badly written, and a secret all the same.
+ * Whether the value of the header `name` is a secret by what its name says (`authorization`, `cookie`, or a name with the word
+ * `token`, `secret`, `key`, `auth`, `session`, `password`, `signature`, `api` or `bypass`). An empty name (a line of
+ * `SMOKEJUMPER_HEADERS` that has no colon) is a value that is badly written, and a secret all the same.
  */
 export function isSecretHeader(name: string): boolean {
   const lower = name.trim().toLowerCase();
   if (lower === '') return true;
   if (SECRET_HEADERS.has(lower)) return true;
-  return !ORDINARY_HEADER.test(lower) && SECRET_NAME_PARTS.some((part) => lower.includes(part));
+  return !ORDINARY_HEADER.test(lower) && lower.split(/[-_]+/).some((word) => SECRET_NAME_WORDS.has(word));
+}
+
+/** Whether `value`, taken from a header whose name says it is a secret, plainly is none: the address of the app itself, or a version. */
+function plainlyNoSecret(baseURL: string): (value: string) => boolean {
+  const { host, hostname, origin } = new URL(baseURL);
+  const own = new Set([host, hostname, origin, `${origin}/`, baseURL]);
+  return (value) => own.has(value.trim()) || VERSION_VALUE.test(value.trim());
 }
 
 /**
@@ -148,7 +163,9 @@ export function isSecretHeader(name: string): boolean {
  * a header or a page, and replacing them would empty the log. It never throws.
  */
 export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
-  const secretOnly = (headers: Iterable<readonly [string, string]>): string[] => headerSecrets([...headers].filter(([name]) => isSecretHeader(name)));
+  const isPlain = plainlyNoSecret(config.baseURL);
+  const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
+    headerSecrets([...headers].filter(([name]) => isSecretHeader(name))).filter((value) => !isPlain(value));
   const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, env[config.model.apiKeyEnv]];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {

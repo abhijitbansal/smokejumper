@@ -24,7 +24,7 @@ import {
 export { REDACTED };
 
 /** A query parameter whose value is a credential, by its name (case-insensitive substring: `access_token`, `apiKey`, `X-Amz-Signature`). */
-const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce/i;
+const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce|bypass/i;
 
 // A separator, a name, `=`, a value.
 // Separator: `&amp;` (tried ahead of a plain `&`), `?`, `&`, `#` (an OAuth implicit-flow redirect carries its token after
