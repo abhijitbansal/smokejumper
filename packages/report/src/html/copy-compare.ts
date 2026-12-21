@@ -164,6 +164,7 @@ export const COMPARE_COPY = {
     ignoredNow: (n: number) => `Ignored now (${n})`,
     specs: (n: number) => `Specs that differ (${n})`,
     notStored: 'The text of this spec is too long for a report to hold, so its lines do not show.',
+    unheld: 'The two reports do not hold what changed in this spec.',
     moreChanges: (n: number) => `and ${plural(n, 'more change')}, not listed`,
     moreLines: (n: number) => `and ${plural(n, 'more line')}, not listed`,
     moreSpecs: (n: number) => `and ${plural(n, 'more spec')}, not listed`,

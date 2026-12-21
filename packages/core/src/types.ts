@@ -550,6 +550,10 @@ export interface AskedSpec {
   /** the `ignore` and `allow` entries of the spec's `checks` */
   ignores: Array<{ check: string; pattern: string; reason?: string }>;
   budgets?: { lcpMs?: number; cls?: number; transferKb?: number; requests?: number };
+  /** the spec's `url`, `auth` (the name of the state) and `checks.duplicate-requests.crossOrigin: true`; absent when the spec sets none (D423) */
+  url?: string;
+  auth?: string;
+  crossOrigin?: true;
   digest: string;
   cut?: true;
 }

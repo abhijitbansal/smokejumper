@@ -1,6 +1,6 @@
 // The lines of a spec that were taken out and put in between two runs (D419), from `run.asked` of each. A reworded step is one line
 // out and one in. A list of a spec holds at most 60 entries, so the line diff is small.
-import type { AskedSpec } from '@smokejumper/core';
+import { MAX_ASKED_TEXT_CHARS, type AskedSpec } from '@smokejumper/core';
 import { COVERAGE_LINES_MAX, type SpecDiff, type SpecLine } from '@smokejumper/report';
 
 type Part = SpecLine['part'];
@@ -54,13 +54,35 @@ const budgetsOf = (spec: AskedSpec | undefined): string[] => Object.entries(spec
 const ignoresOf = (spec: AskedSpec | undefined): string[] =>
   (spec?.ignores ?? []).map((i) => `${i.check}: ${i.pattern}${i.reason === undefined ? '' : ` (${i.reason})`}`);
 
-/** What a report holds whole even for a spec it cut: its status, sizes and budgets. */
+/** The address, the sign-in and the duplicate counting; nothing for two specs of one digest, of which one report may hold none. */
+function reachLines(then: AskedSpec, now: AskedSpec): SpecLine[] {
+  if (then.digest === now.digest) return [];
+  return [
+    ...listLines('url', one(then.url), one(now.url)),
+    ...listLines('auth', one(then.auth), one(now.auth)),
+    ...listLines('crossOrigin', then.crossOrigin === true ? ['counted'] : [], now.crossOrigin === true ? ['counted'] : []),
+  ];
+}
+
+/** What a report holds whole even for a spec it cut: its status, sizes, address, sign-in and budgets. */
 function numberLines(then: AskedSpec | undefined, now: AskedSpec | undefined): { head: SpecLine[]; tail: SpecLine[] } {
   const both = then !== undefined && now !== undefined;
   return {
-    head: both ? [...listLines('status', [then.status], [now.status]), ...listLines('size', sizesOf(then), sizesOf(now))] : [],
+    head: both ? [...listLines('status', [then.status], [now.status]), ...listLines('size', sizesOf(then), sizesOf(now)), ...reachLines(then, now)] : [],
     tail: listLines('budget', budgetsOf(then), budgetsOf(now)),
   };
+}
+
+/** Whether a report may have cut a text of this spec, so that a change can be past the cut. */
+function hasCutText(spec: AskedSpec | undefined): boolean {
+  if (spec === undefined) return false;
+  const texts = [
+    ...spec.flows.flatMap((f) => [f.id, ...f.steps, f.expect ?? '']),
+    ...spec.invariants,
+    ...spec.ignores.flatMap((i) => [i.pattern, i.reason ?? '']),
+    spec.url ?? '',
+  ];
+  return texts.some((text) => text.length > MAX_ASKED_TEXT_CHARS);
 }
 
 function linesOf(then: AskedSpec | undefined, now: AskedSpec | undefined): SpecLine[] {
@@ -75,12 +97,12 @@ function linesOf(then: AskedSpec | undefined, now: AskedSpec | undefined): SpecL
   ];
 }
 
-/** The diff of one spec: at least one side is given. `notStored`: the text changed and the two reports do not tell how. */
+/** The diff of one spec: at least one side is given. `notStored`: the text changed where the reports cut it. */
 export function specDiffOf(then: AskedSpec | undefined, now: AskedSpec | undefined): SpecDiff {
   const spec = (now ?? then) as AskedSpec;
   const all = linesOf(then, now);
   const change = then === undefined ? 'added' : now === undefined ? 'removed' : 'changed';
-  const hidden = then?.cut === true || now?.cut === true || (change === 'changed' && all.length === 0);
+  const hidden = then?.cut === true || now?.cut === true || (change === 'changed' && all.length === 0 && (hasCutText(then) || hasCutText(now)));
   return {
     id: spec.id,
     route: spec.route,

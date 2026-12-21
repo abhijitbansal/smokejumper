@@ -197,7 +197,7 @@ export type CoverageEffect = 'less' | 'softer' | 'narrowed' | 'more' | 'stricter
 /** What changed: a thing that is checked, or something that decides how it is judged. */
 export type CoverageKind =
   | 'route' | 'size' | 'check' | 'rule' | 'spec' | 'flow' | 'step' | 'expect' | 'invariant'
-  | 'setting' | 'flag' | 'ignore' | 'budget' | 'status';
+  | 'setting' | 'flag' | 'ignore' | 'budget' | 'status' | 'auth' | 'cross-origin';
 
 /**
  * Why it changed, as far as the two reports tell. `exclude`: left out by a glob; `spec-gone`: its spec was deleted; `not-chosen`: by
@@ -228,7 +228,7 @@ export interface CoverageChange {
 /** One line of a spec that was put in or taken out. */
 export interface SpecLine {
   sign: '+' | '-';
-  part: 'flow' | 'step' | 'expect' | 'invariant' | 'ignore' | 'budget' | 'status' | 'size';
+  part: 'flow' | 'step' | 'expect' | 'invariant' | 'ignore' | 'budget' | 'status' | 'size' | 'url' | 'auth' | 'crossOrigin';
   /** the flow of a step or an expectation */
   flow?: string;
   text: string;

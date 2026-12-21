@@ -92,8 +92,16 @@ describe('flows, steps, expectations and invariants', () => {
     expect(got.specs).toEqual([expect.objectContaining({ id: 'home', change: 'changed', notStored: true, lines: [] })]);
   });
 
-  it('says a text changed past what a report holds when only the digest differs', () => {
-    expect(change([home()], [{ ...home(), digest: 'other' }]).specs).toEqual([expect.objectContaining({ notStored: true, lines: [] })]);
+  it('says a text changed past what a report holds when the text was cut and only the digest differs', () => {
+    const long = home({ invariants: ['x'.repeat(320)] });
+    expect(change([long], [{ ...long, digest: 'other' }]).specs).toEqual([expect.objectContaining({ notStored: true, lines: [] })]);
+  });
+
+  it('does not say so of a spec whose texts are all whole (near miss)', () => {
+    const got = change([home()], [{ ...home(), digest: 'other' }]).specs;
+
+    expect(got).toEqual([expect.objectContaining({ change: 'changed', lines: [] })]);
+    expect(got[0]).not.toHaveProperty('notStored');
   });
 });
 

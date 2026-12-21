@@ -67,16 +67,18 @@ function isSaid({ key, excluded }: Sided, entry: string): boolean {
   return excluded.some((path) => named(path) === true);
 }
 
+type ListDirection = 'added-less' | 'removed-less' | 'added-softer' | 'removed-softer';
+
 /** Both directions of a list setting: what one side of the change is, and its reverse. */
-function listChanges(sided: Sided, direction: 'added-less' | 'removed-less' | 'added-softer'): CoverageChange[] {
+function listChanges(sided: Sided, direction: ListDirection): CoverageChange[] {
   const { key, then, now } = sided;
   const [before, after] = [listOf(then, key), listOf(now, key)];
   if (before === null || after === null) return [];
   const keyOf = key === 'ignore' ? ignoreName : undefined;
   const fresh = (entries: string[]): string[] => entries.filter((entry) => !isSaid(sided, entry));
   const [added, removed] = [fresh(entriesPutIn(before, after, keyOf)), fresh(entriesPutIn(after, before, keyOf))];
-  const effect = direction === 'added-softer' ? 'softer' : 'less';
-  const [worse, better] = direction === 'removed-less' ? [removed, added] : [added, removed];
+  const effect = direction === 'added-softer' || direction === 'removed-softer' ? 'softer' : 'less';
+  const [worse, better] = direction === 'removed-less' || direction === 'removed-softer' ? [removed, added] : [added, removed];
   const out: CoverageChange[] = [];
   if (worse.length > 0) out.push(changeOf({ effect, kind: 'setting', subject: key }, worse));
   if (better.length > 0) out.push(changeOf({ effect: REVERSE[effect], kind: 'setting', subject: key }, better));
@@ -113,6 +115,7 @@ function changesOfSetting(sided: Sided, direction: Direction): CoverageChange[] 
     case 'added-less':
     case 'removed-less':
     case 'added-softer':
+    case 'removed-softer':
       return listChanges(sided, direction);
     default:
       return scalarChanges(sided, direction);

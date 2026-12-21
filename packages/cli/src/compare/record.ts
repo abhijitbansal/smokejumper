@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
 import { boundedAsked, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
-import { levelOf, type Level } from '@smokejumper/report';
+import { levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
 
@@ -54,6 +54,8 @@ export interface FindingRec {
   message: string;
   /** a11y findings of the rule past the cap were dropped (`details.omittedNodes`) */
   omitted: boolean;
+  /** a `page` finding about where the page landed on its own origin: `loginPaths` decides it */
+  landing: boolean;
   /**
    * The finding is about another origin than the run's own, or its origin is not known (a finding with no address, one that does not
    * parse; a cookie or a server header of a security finding, which names no host). The setting `apiOrigins` decides only such a
@@ -238,6 +240,13 @@ function isOtherOrigin(f: Finding, runOrigin: string | null): boolean {
   return address === undefined || originOf(address) !== runOrigin;
 }
 
+/** A page that did not load and one that went to another origin are what they are whatever `loginPaths` holds. */
+function isLanding(f: Finding): boolean {
+  if (f.source !== 'page') return false;
+  const kind = pageKindOf(f);
+  return kind !== 'unreachable' && kind !== 'redirected-offsite';
+}
+
 /**
  * The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands
  * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request. The text
@@ -352,6 +361,7 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
     suppressed: f.status === 'suppressed',
     message: safe(f.message, DIGEST_MESSAGE_MAX),
     omitted: typeof omitted === 'number' && omitted > 0,
+    landing: isLanding(f),
     otherOrigin: isOtherOrigin(f, runOrigin),
     linkPath: linkWhole === null ? null : linkWhole[0],
     fullPaths: fullPathsOf(linkWhole === null ? whole : [...whole, linkWhole]),

@@ -72,6 +72,7 @@ export const COMPARE_STRINGS: Record<string, string> = {
   'compare.coverage.see': 'See what changed in what was checked',
   'compare.coverage.seeShort': 'See what changed',
   'compare.coverage.notStored': 'The text of this spec is too long for a report to hold, so its lines do not show.',
+  'compare.coverage.unheld': 'The two reports do not hold what changed in this spec.',
   'compare.history.thisRun': 'This run',
   'compare.history.notMeasured': 'not measured',
   'compare.history.figureNone': 'No run has a median LCP, so there is no line.',

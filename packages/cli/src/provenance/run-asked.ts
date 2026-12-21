@@ -23,7 +23,7 @@ export interface RunAskedInput {
   noConfig?: boolean;
 }
 
-type Content = Omit<AskedSpec, 'run' | 'digest' | 'cut'>;
+type Content = Omit<AskedSpec, 'run' | 'digest' | 'cut' | 'url' | 'auth' | 'crossOrigin'>;
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -48,11 +48,22 @@ function contentOf(spec: Spec, scrub: Scrub): Content {
   });
 }
 
-/** The digest covers what is not listed but decides what is checked: the address, the sign-in and what counts as a duplicate. */
-function digestOf(spec: Spec, content: Content, scrub: Scrub): string {
+/** The address, the sign-in and what counts as a duplicate, masked. They are recorded beside the content, and only those the spec sets. */
+function reachOf(spec: Spec, scrub: Scrub): Pick<AskedSpec, 'url' | 'auth' | 'crossOrigin'> {
   const { url, auth, checks } = spec.frontmatter;
-  const unlisted = redactDeep({ at: scrub(url ?? ''), signIn: scrub(auth ?? ''), crossOrigin: checks['duplicate-requests']?.crossOrigin === true });
-  return sha256(JSON.stringify([content, unlisted]));
+  return redactDeep({
+    ...(url === undefined ? {} : { url: scrub(url) }),
+    ...(auth === undefined ? {} : { auth: scrub(auth) }),
+    ...(checks['duplicate-requests']?.crossOrigin === true ? { crossOrigin: true as const } : {}),
+  });
+}
+
+/**
+ * The digest covers the content and the three keys of `reachOf`. Its bytes are those of the first reports that held `run.asked`, so
+ * that the same spec has the same digest in two of them.
+ */
+function digestOf(content: Content, { url, auth, crossOrigin }: ReturnType<typeof reachOf>): string {
+  return sha256(JSON.stringify([content, { at: url ?? '', signIn: auth ?? '', crossOrigin: crossOrigin === true }]));
 }
 
 function runOf(spec: Spec, input: RunAskedInput, chosen: ReadonlySet<string>): AskedSpec['run'] {
@@ -65,7 +76,8 @@ function askedOf(input: RunAskedInput): RunAsked {
   const chosen = new Set(input.targets.map((t) => t.spec.id));
   const specs = input.specs.map((spec): AskedSpec => {
     const content = contentOf(spec, input.scrub);
-    return { ...content, run: runOf(spec, input, chosen), digest: digestOf(spec, content, input.scrub) };
+    const reach = reachOf(spec, input.scrub);
+    return { ...content, ...reach, run: runOf(spec, input, chosen), digest: digestOf(content, reach) };
   });
   return { specs: specs.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), more: 0 };
 }

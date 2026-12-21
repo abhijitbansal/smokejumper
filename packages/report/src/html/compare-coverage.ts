@@ -4,7 +4,7 @@
  * so that it is read with no script and printed. The words are `coverage-words`, shared with the terminal and the Markdown. Every
  * text is a report's text and is escaped, and every list is cut here too, as in `compare-lists`.
  */
-import { changeGroups, coverageHeadline, SIGN_WORDS, softenedWords, specLineWords, specsNote, specTitle, type CoverageVerdict } from '../coverage-words';
+import { changeGroups, coverageHeadline, isUnheld, SIGN_WORDS, softenedWords, specLineWords, specsNote, specTitle, type CoverageVerdict } from '../coverage-words';
 import { escapeHtml as e } from '../escape';
 import { COPY } from './copy';
 import { cut, type ListEnv } from './compare-lists';
@@ -92,7 +92,7 @@ const specLine = (line: SpecLine): string =>
 function specBlock(spec: SpecDiff, lines: readonly SpecLine[]): string {
   const c = COPY.compare.coverage;
   const left = spec.lines.length + spec.more - lines.length;
-  const unheld = spec.notStored === true ? muted(c.notStored) : '';
+  const unheld = spec.notStored === true ? muted(c.notStored) : isUnheld(spec) ? muted(c.unheld) : '';
   const list = lines.length === 0 ? '' : `<ul class="cmp-lines">${lines.map(specLine).join('')}</ul>`;
   return `<details class="cmp-spec" data-spec="${e(cut(spec.id))}" open><summary>${e(specTitle(spec))}</summary>${unheld}${list}${left > 0 ? muted(c.moreLines(left)) : ''}</details>`;
 }

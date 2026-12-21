@@ -41,6 +41,27 @@ export function budgetsAsked(run: RunRec, route: string, key: PerfBudgetKey): Re
   return new Set(values);
 }
 
+/** The specs of a route that ran; null when the run does not say (no specs recorded, or a cut list with no spec of the route). */
+function ranOn(run: RunRec, route: string): readonly AskedSpec[] | null {
+  if (run.asked === null) return null;
+  const specs = specsOfRoute(run, route);
+  return specs.length === 0 && run.asked.more > 0 ? null : specs.filter((s) => s.run === 'yes');
+}
+
+const joined = (values: readonly string[]): string => [...new Set(values)].sort().join('\u0000');
+
+/**
+ * Whether the specs of a route ask for another sign-in (`auth`) or count duplicate requests in another way (`crossOrigin`) in one
+ * run than in the other (D423). Specs with the same digests ask the same, also when one report was written without these keys.
+ */
+export function reachDiffers(a: RunRec, b: RunRec, route: string, key: 'auth' | 'crossOrigin'): boolean {
+  const [x, y] = [ranOn(a, route), ranOn(b, route)];
+  if (x === null || y === null) return false;
+  if (joined(x.map((s) => s.digest)) === joined(y.map((s) => s.digest))) return false;
+  const values = (specs: readonly AskedSpec[]): string => joined(specs.flatMap((s) => (s[key] === undefined ? [] : [String(s[key])])));
+  return values(x) !== values(y);
+}
+
 const holds = (flow: FlowRec, at: FailedAt): boolean => (at.part === 'expect' ? flow.expect === at.text : (flow.steps.get(at.text) ?? 0) >= at.nth);
 
 /**

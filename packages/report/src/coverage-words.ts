@@ -96,8 +96,15 @@ function expectWords(c: CoverageChange, long: boolean): string {
 
 const invariantWords = (c: CoverageChange): string => `${plural(c.count, 'invariant')}${where(c)} ${was(c.count)} ${isGone(c) ? 'removed' : 'added'}`;
 
+/** A login path that is taken out is one redirect to sign in that no longer fails a run. */
+function loginPathWords(c: CoverageChange): string {
+  return `${plural(c.count, 'path')} ${was(c.count)} ${isGone(c) ? 'taken out of' : 'added to'} loginPaths`;
+}
+
 /** A setting with two short values says both; a list, or a long value, is only named. */
-function settingWords({ subject, then, now }: CoverageChange): string {
+function settingWords(change: CoverageChange): string {
+  const { subject, then, now } = change;
+  if (subject === 'loginPaths') return loginPathWords(change);
   const short = (value: string | undefined): value is string => value !== undefined && value.length <= VALUE_MAX;
   const key = tidy(subject);
   return short(then) && short(now) ? `${key} went from ${tidy(then)} to ${tidy(now)}` : `the setting ${key} changed`;
@@ -135,7 +142,14 @@ function statusWords(c: CoverageChange): string {
   return `${spec} is ${isGone(c) ? 'a draft' : 'approved'} now`;
 }
 
+const authWords = (c: CoverageChange): string => `the spec ${tidy(c.subject)}${where(c)} ${isGone(c) ? 'no longer signs in' : 'signs in now'}`;
+
+const crossOriginWords = (c: CoverageChange): string =>
+  `duplicate requests to other origins are ${isGone(c) ? 'no longer counted' : 'counted'}${where(c, 'for')}${isGone(c) ? '' : ' now'}`;
+
 const WORDS: Record<CoverageKind, (c: CoverageChange, long: boolean) => string> = {
+  auth: authWords,
+  'cross-origin': crossOriginWords,
   route: routeWords,
   size: counted('screen size', 'left out', 'added'),
   check: counted('check', 'turned off', 'turned on'),
@@ -193,7 +207,7 @@ function sentence(parts: readonly string[]): string {
   const head = parts.slice(0, -1);
   const last = parts.at(-1) as string;
   const joined = head.length === 0 ? last : head.length === 1 ? `${head[0]} and ${last}` : `${head.join(', ')}, and ${last}`;
-  return `${joined.replace(/^(?=(?:the|this|a) )./, (c) => c.toUpperCase())}.`;
+  return `${joined.replace(/^(?=(?:the|this|a|duplicate) )./, (c) => c.toUpperCase())}.`;
 }
 
 /**
@@ -254,6 +268,8 @@ const NOUNS: Record<CoverageKind, [one: string, many: string]> = {
   ignore: ['ignore entry', 'ignore entries'],
   budget: ['budget', 'budgets'],
   status: ['spec status', 'spec statuses'],
+  auth: ['sign-in', 'sign-ins'],
+  'cross-origin': ['other-origin count', 'other-origin counts'],
 };
 
 /** `3 routes, 2 steps`: what has `effect`, counted by kind, in the order it comes; `''` for nothing. */
@@ -279,6 +295,9 @@ const PART_WORDS: Record<SpecLine['part'], string> = {
   budget: 'budget',
   status: 'status',
   size: 'screen width',
+  url: 'address',
+  auth: 'sign-in',
+  crossOrigin: 'duplicate requests to other origins',
 };
 
 /** A line of a spec without its sign: `step of checkout: Click Buy`. */
@@ -293,6 +312,9 @@ function changedWords({ lines, more, notStored }: SpecDiff): string {
   const put = lines.length - out;
   return ['changed', out > 0 ? `${plural(out, 'line')} taken out` : '', put > 0 ? `${plural(put, 'line')} put in` : ''].filter((part) => part !== '').join(', ');
 }
+
+/** Whether a spec changed and no line says how, though nothing of it was cut. */
+export const isUnheld = ({ change, lines, more, notStored }: SpecDiff): boolean => change === 'changed' && lines.length + more === 0 && notStored !== true;
 
 /** `spec cart (/cart): changed, 2 lines taken out`. */
 export function specTitle(spec: SpecDiff): string {

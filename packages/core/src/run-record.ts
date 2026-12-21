@@ -61,6 +61,13 @@ export function boundedConfig(config: RunConfig): RunConfig {
 
 type AskedTexts = Pick<AskedSpec, 'flows' | 'invariants' | 'ignores'>;
 
+/** The address, the sign-in and the duplicate counting of a spec, the texts cut. A spec that keeps no text keeps these, as it keeps its budgets. */
+const askedReach = (spec: AskedSpec, text: (value: string) => string): Pick<AskedSpec, 'url' | 'auth' | 'crossOrigin'> => ({
+  ...(spec.url === undefined ? {} : { url: text(spec.url) }),
+  ...(spec.auth === undefined ? {} : { auth: text(spec.auth) }),
+  ...(spec.crossOrigin === true ? { crossOrigin: true as const } : {}),
+});
+
 const fits = (spec: AskedSpec): boolean =>
   spec.cut !== true &&
   spec.flows.length <= MAX_ASKED_FLOWS &&
@@ -101,6 +108,7 @@ export function boundedAsked(asked: RunAsked, textMax = MAX_ASKED_TEXT_CHARS, to
       status: spec.status,
       ...(spec.viewports === undefined ? {} : { viewports: spec.viewports.slice(0, MAX_RUN_SCREENS) }),
       ...(spec.budgets === undefined ? {} : { budgets: spec.budgets }),
+      ...askedReach(spec, text),
       digest: text(spec.digest),
     };
     const texts = askedTexts(spec, text);

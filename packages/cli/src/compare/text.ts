@@ -1,5 +1,5 @@
 import {
-  changeGroups, checkedWords, COPY, coverageHeadline, specLineWords, specsNote, specTitle,
+  changeGroups, checkedWords, COPY, coverageHeadline, isUnheld, specLineWords, specsNote, specTitle,
   type ChangeGroup, type CompareNote, type ComparePage, type ComparedRun, type CompareProblem, type CoverageEffect, type CoverageVerdict, type HistoryPoint, type PageList, type ProblemList, type SizesChanged, type SpecDiff,
 } from '@smokejumper/report';
 import { plainLine } from '../text';
@@ -112,7 +112,8 @@ function changeLines(title: string, groups: readonly ChangeGroup[]): string[] {
 function specLines(spec: SpecDiff): string[] {
   const shown = spec.lines.slice(0, ROWS_SHOWN).map((line) => plainLine(`  ${line.sign} ${specLineWords(line)}`));
   const more = spec.lines.length + spec.more - shown.length;
-  return [plainLine(specTitle(spec)), ...shown, ...(more > 0 ? [`  and ${more} more lines`] : [])];
+  const unheld = isUnheld(spec) ? [`  ${COPY.compare.coverage.unheld}`] : [];
+  return [plainLine(specTitle(spec)), ...unheld, ...shown, ...(more > 0 ? [`  and ${more} more lines`] : [])];
 }
 
 /** What was checked (D419): the headline, then less, softer and the other changes, then the lines of the specs that differ. */
