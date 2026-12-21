@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { findingId, fingerprint } from './findings';
@@ -8,6 +9,10 @@ import type { FindingPicture, RawFinding, RunOutcome } from './types';
 
 /** The most pictures one pass takes; the findings past it keep the screenshot of the page. */
 export const MAX_CROPS = 20;
+/** The most findings one pass tries to picture, so that pictures that fail have an end too. */
+const MAX_ATTEMPTS = 40;
+/** The pictures of one pass start within this many read bounds. */
+const BUDGET_READS = 3;
 const LOCATE_TIMEOUT_MS = 2000;
 const SCREENSHOT_TIMEOUT_MS = 5000;
 /** Marks the element that holds the box and the line, so that exactly that one is taken off again. */
@@ -94,9 +99,13 @@ async function shootMarked(page: Page, layout: PictureLayout, file: string): Pro
   return kept;
 }
 
+/** A picture that nothing names is not left behind; one that was never written is no error. */
+const dropFile = (file: string): Promise<void> => rm(file, { force: true }).catch(() => undefined);
+
 /**
  * Saves the picture of one finding to `file` and says what is drawn on it. Null when there is nothing to mark, the element
- * is not on the page or the picture could not be taken. The selector is page text: it only ever finds the element.
+ * is not on the page or the picture could not be taken, and then `file` is not there. The selector is page text: it only
+ * ever finds the element.
  */
 export async function takeFindingPicture(page: Page, finding: Target, file: string): Promise<Marks | null> {
   const wanted = wantedMarks(finding);
@@ -107,10 +116,12 @@ export async function takeFindingPicture(page: Page, finding: Target, file: stri
     const marks: Marks = wanted.line ? { box: wanted.box, edge: screenWidth } : { box: wanted.box };
     const layout = layoutOf({ ...measure, screenWidth }, marks);
     if (!layout) return null;
-    return (await shootMarked(page, layout, file)) ? marks : null;
+    if (await shootMarked(page, layout, file)) return marks;
   } catch {
-    return null;
+    // the element was not found, or the page or the disk refused the picture
   }
+  await dropFile(file);
+  return null;
 }
 
 export interface PictureRun {
@@ -118,36 +129,73 @@ export interface PictureRun {
   runDir: string;
   route: string;
   width: number;
-  /** `-flows` for a flow pass: two passes of one width never write one file. */
+  /** The key of the pass, of which each URL has its own: a picture file of one pass is never written by another. */
+  pass: string;
+  /** `-flows` for a flow pass, so that the file says which pass took it. */
   suffix: '' | '-flows';
   readMs: number;
   /** The page gave no answer within `readMs`: no further picture is taken. */
   onStall: () => void | Promise<void>;
+  /** The pictures had used their time: the rest of the findings keep the screenshot of the page. */
+  warn: (message: string) => void;
 }
 
 /** Layout findings first: a page with many accessibility nodes must not leave its sideways scroll without a picture. */
 function pictureOrder(findings: RunOutcome['findings']): Array<{ finding: RunOutcome['findings'][number]; index: number }> {
   return findings
     .map((finding, index) => ({ finding, index }))
-    .filter(({ finding }) => finding.selector !== undefined && finding.suppressedBy === undefined)
+    .filter(({ finding }) => finding.selector !== undefined && finding.suppressedBy === undefined && wantedMarks(finding) !== null)
     .sort((a, b) => Number(a.finding.checkId !== 'overflow') - Number(b.finding.checkId !== 'overflow'));
 }
 
 /**
+ * Names the picture files of one pass: the finding's id, a short hash of the pass, and a number from the second finding of
+ * the pass with that id on. Only hex, digits and fixed words, so that no page or route text reaches a file name.
+ */
+function pictureNames(run: PictureRun): (finding: RawFinding) => string {
+  const tag = createHash('sha1').update(run.pass).digest('hex').slice(0, 8);
+  const used = new Map<string, number>();
+  return (finding) => {
+    const id = findingId(fingerprint(finding.checkId, run.route, finding.target));
+    const nth = (used.get(id) ?? 0) + 1;
+    used.set(id, nth);
+    return `screenshots/${id}-${tag}${nth === 1 ? '' : `-${nth}`}@${run.width}${run.suffix}.png`;
+  };
+}
+
+/** One picture, bounded by `readMs`. `stalled` when the page gave no answer: what still arrives of it is thrown away. */
+async function boundedPicture(run: PictureRun, finding: Target, file: string): Promise<Marks | null | 'stalled'> {
+  const work = takeFindingPicture(run.page, finding, file);
+  try {
+    return await bounded(work, run.readMs);
+  } catch (e) {
+    if (!(e instanceof ReadTimeout)) throw e;
+    // the picture goes on in the page and may still be written; nothing will name that file
+    void work.then((late) => (late ? dropFile(file) : undefined));
+    return 'stalled';
+  }
+}
+
+/**
  * The findings in the same order, each one that names an element with its own picture in place of the screenshot of the
- * page, up to `MAX_CROPS` (D410). Every picture is bounded by `readMs`, as each read of the pass is.
+ * page (D410). At most `MAX_CROPS` pictures from at most `MAX_ATTEMPTS` tries, each bounded by `readMs`, and no new one
+ * once the step has used `BUDGET_READS` times that: a page that makes every picture fail cannot hold the pass.
  */
 export async function addFindingPictures(findings: RunOutcome['findings'], run: PictureRun): Promise<RunOutcome['findings']> {
   const result = [...findings];
+  const nameOf = pictureNames(run);
+  const budgetMs = run.readMs * BUDGET_READS;
+  const end = Date.now() + budgetMs;
   let taken = 0;
-  for (const { finding, index } of pictureOrder(findings)) {
+  for (const { finding, index } of pictureOrder(findings).slice(0, MAX_ATTEMPTS)) {
     if (taken >= MAX_CROPS) break;
-    const path = `screenshots/${findingId(fingerprint(finding.checkId, run.route, finding.target))}@${run.width}${run.suffix}.png`;
-    let marks: Marks | null;
-    try {
-      marks = await bounded(takeFindingPicture(run.page, finding, join(run.runDir, path)), run.readMs);
-    } catch (e) {
-      if (!(e instanceof ReadTimeout)) throw e;
+    if (Date.now() >= end) {
+      run.warn(`no more pictures of findings were taken: they had used ${budgetMs / 1000} s`);
+      break;
+    }
+    const path = nameOf(finding);
+    const marks = await boundedPicture(run, finding, join(run.runDir, path));
+    if (marks === 'stalled') {
       await run.onStall();
       break;
     }

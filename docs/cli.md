@@ -1077,7 +1077,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     smokejumper-<user>-<run id>.html       the same page, for sharing (see below)
     screenshots/<key>.png         the viewport of each page pass
     screenshots/<key>-full.png    the whole page of each page pass, at most 12,000 px tall (`capture.fullPage`)
-    screenshots/<id>@<width>.png  the element of a finding in its surroundings, with a box round it
+    screenshots/<id>-<visit>@<width>.png  the element of a finding in its surroundings, with a box round it; `<visit>` is 8 characters for the page visit (plus `-2` and so on for a second finding with one id, and `-flows` after the width for a spec's flows)
     screenshots/<spec id>-judge.png  the judge's page screenshot, for a spec with invariants and no model verdict (see judgeInputs)
     snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, hidden characters shown as `\u{XXXX}` codes, at most 50,000 characters)
     snapshots/<spec id>-judge.yml the same for the judge's page (see judgeInputs)

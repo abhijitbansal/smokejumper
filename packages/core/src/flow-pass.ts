@@ -15,6 +15,7 @@ import {
   duplicateCrossOriginFor,
   suppressionsFor,
 } from './page-pass';
+import { bounded } from './page-pass-state';
 import { recordRequests, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
@@ -138,6 +139,8 @@ interface FlowPassState extends FlowPassEnv {
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
   capturePending: boolean;
+  /** A picture of a finding ran out of time: the page was closed and no judge input is read from it. */
+  pictureStalled: boolean;
 }
 
 /** Everything before the first request: the inputs, the output folders and a browser context. */
@@ -439,20 +442,27 @@ function flowFindings(st: FlowPassState, raw: RunOutcome['findings']): void {
   }
 }
 
-/** The evidence of each finding: the request log, the screenshot (its own picture where the finding names an element) and the trace. */
-async function attachEvidence(
-  st: FlowPassState,
+/** The evidence of each finding: the request log, the screenshot of the page and the trace. */
+function attachEvidence(
   raw: RunOutcome['findings'],
   rels: { screenshot: string | undefined; requestLog: string; trace: string },
   hasReal: boolean,
-): Promise<RunOutcome['findings']> {
-  const { input, route, page } = st;
-  const findings: RunOutcome['findings'] = raw.map((f) => {
+): RunOutcome['findings'] {
+  return raw.map((f) => {
     const evidence: Evidence = { requestLog: rels.requestLog };
     if (rels.screenshot) evidence.screenshot = rels.screenshot;
     if (hasReal) evidence.trace = rels.trace;
     return { ...f, evidence };
   });
+}
+
+/**
+ * Each finding that names an element gets its own picture (D410), after the request log is written and the trace is
+ * stopped. A page that gives no answer is closed, as in a page pass: the picture goes on in it, and nothing may then
+ * read a page that still has the marks.
+ */
+async function addPictures(st: FlowPassState, findings: RunOutcome['findings']): Promise<RunOutcome['findings']> {
+  const { input, route, page } = st;
   if (!st.navigated) return findings;
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
   return addFindingPictures(findings, {
@@ -460,12 +470,23 @@ async function attachEvidence(
     runDir: input.runDir,
     route,
     width: input.width,
+    pass: input.key,
     suffix: '-flows',
     readMs,
-    onStall: () => {
+    onStall: async () => {
+      st.pictureStalled = true;
       st.warnings.push(`a picture of a finding was not taken: the page gave no answer within ${readMs / 1000} s`);
+      await bounded(page.close(), readMs).catch(() => undefined);
     },
+    warn: (message) => st.warnings.push(message),
   });
+}
+
+/** The judge input that waits for the end of the pass, when no model judged (D236). */
+async function captureInput(st: FlowPassState): Promise<void> {
+  if (!st.capturePending) return;
+  if (st.pictureStalled) st.warnings.push(`judge input not saved for ${st.spec.id}: a picture of a finding ran out of time`);
+  else if (st.flows.length === 0 || (await reloadSpecPage(st, 'judge input not saved'))) await saveInput(st, 'no model');
 }
 
 /** The page's screenshot, relative to the run folder; none when the page did not load or the shot failed. */
@@ -496,14 +517,13 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;
   const hasReal = raw.some((r) => r.suppressedBy === undefined);
-  const findings = await attachEvidence(st, raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal);
-
   await st.recorder.settle();
   await writeFile(join(input.runDir, requestLogRel), JSON.stringify(st.recorder.entries, null, 2) + '\n');
   if (hasReal) await st.context.tracing.stop({ path: join(input.runDir, traceRel) });
   else await st.context.tracing.stop();
 
-  if (st.capturePending && (st.flows.length === 0 || (await reloadSpecPage(st, 'judge input not saved')))) await saveInput(st, 'no model');
+  const findings = await addPictures(st, attachEvidence(raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal));
+  await captureInput(st);
 
   const result: PageResult = {
     route,
@@ -545,6 +565,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       judgments: [],
       judgeInputs: [],
       capturePending: false,
+      pictureStalled: false,
     };
     await navigate(st);
     return await runFlowPhases(st);

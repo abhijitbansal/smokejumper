@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSpec } from '@smokejumper/spec';
 import type { Browser, Page } from 'playwright';
@@ -18,6 +19,10 @@ const HEAD = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
 const block = (id: string, left: number, top: number, width: number, height: number): string =>
   `<div id="${id}" style="position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px;background:${FILL}"></div>`;
 const page = (body: string, style = ''): string => `${HEAD}<style>body{margin:0;min-height:2000px;position:relative}${style}</style><body>${body}</body></html>`;
+/** A script of the page that runs `then` once, when the first marks are put on it. */
+const onMark = (then: string): string => `<script>new MutationObserver((records, observer) => {
+  for (const mark of records.flatMap((r) => [...r.addedNodes])) if (mark.nodeName === 'SMOKEJUMPER-MARK') { ${then}; }
+}).observe(document.documentElement, { childList: true });</script>`;
 
 const PAGES: Record<string, string> = {
   '/wide': page(block('wide', 20, 300, 600, 50)),
@@ -35,6 +40,14 @@ const PAGES: Record<string, string> = {
   // the element's own measure never returns: the page is stuck from the moment its picture is asked for
   '/stuck': page(`${block('t', 40, 300, 100, 50)}<script>document.getElementById('t').getBoundingClientRect = () => { for (;;) {} };</script>`),
   '/nodes': page(Array.from({ length: 30 }, (_, i) => block(`n${i}`, 0, i * 30, 20, 20)).join('') + block('wide', 0, 1000, 600, 50)),
+  '/p/1': page(block('t', 40, 300, 100, 50).replace(FILL, '#118844')),
+  '/p/2': page(block('t', 40, 300, 100, 50).replace(FILL, '#884411')),
+  '/twice': page(block('one', 40, 300, 100, 50) + block('two', 200, 300, 100, 50)),
+  // a page that takes off whatever is added to it
+  '/guarded': page(block('t', 40, 300, 100, 50) + block('u', 200, 300, 100, 50) + onMark('mark.remove()')),
+  // the main thread is busy for 4 s from the moment the marks are on the page, longer than the 1 s a picture gets here
+  '/slow-marks': page(block('wide', 20, 300, 600, 50) + onMark('for (const end = Date.now() + 4000; Date.now() < end; ) {}')),
+  '/beacon': page(block('wide', 20, 300, 600, 50) + onMark("fetch('/hit')")),
 };
 
 const scroll = (selector: string): RawFinding => ({
@@ -51,10 +64,15 @@ describe('the pictures of the findings', () => {
   let browser: Browser;
   let server: TestServer;
   let reader: Page;
+  let hits = 0;
 
   beforeAll(async () => {
     browser = await connectBrowser();
     const routes = Object.fromEntries(Object.entries(PAGES).map(([path, html]) => [path, respond.html(html)]));
+    routes['/hit'] = (req, res) => {
+      hits++;
+      respond.html('ok')(req, res);
+    };
     routes['/strict'] = (req, res) => {
       res.setHeader('content-security-policy', "default-src 'none'");
       respond.html(page('<svg id="t" width="200" height="200" style="display:block"></svg>'))(req, res);
@@ -103,7 +121,7 @@ describe('the pictures of the findings', () => {
   it('shows an element that goes past the screen with a box round it and a line at the edge of the screen', async () => {
     const r = await pass('/wide', [scroll('#wide')]);
     const { evidence } = r.findings[0]!;
-    expect(evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}@375\.png$/);
+    expect(evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}-[0-9a-f]{8}@375\.png$/);
     expect(evidence.pictures).toEqual([{ path: evidence.screenshot, viewport: 375, box: true, edge: 375 }]);
     // the picture starts 145 px down: the element (50 px tall) stands in the middle of the 360 px
     const png = await read(r.fileOf(0), [[200, 152], [17, 180], [200, 180], [375, 5], [375, 16], [300, 5]]);
@@ -269,11 +287,72 @@ describe('the pictures of the findings', () => {
     expect((await read(join(r.runDir, r.findings[0]!.evidence.screenshot!))).red).toBeGreaterThan(0);
   });
 
+  it('gives two URLs of one route a picture file each, so that each card shows its own page', async () => {
+    const runDir = await makeTempDir('sj-pic-');
+    const visit = (path: string, key: string) =>
+      runPagePass({
+        browser, route: '/p/[id]', url: `${server.url}${path}`, width: 375, devServer: false, links, excludes: [], runDir, key,
+        onContext: blockNonLoopback, timeouts: { networkIdleMs: 1500, settleMs: 0 }, checks: [stubCheck({ findings: [clip('#t')] })],
+      });
+    const [one, two] = await Promise.all([visit('/p/1', 'p-id@375'), visit('/p/2', 'p-id-v0a1b2c@375')]);
+    const colourOfElement = async (result: typeof one): Promise<string[]> => (await read(join(runDir, result.findings[0]!.evidence.screenshot!), [[90, 180]])).at;
+    expect(await colourOfElement(one)).toEqual(['#118844']);
+    expect(await colourOfElement(two)).toEqual(['#884411']);
+  });
+
+  it('gives two findings of one pass with one fingerprint a picture file each', async () => {
+    const same = (selector: string): RawFinding => ({ ...axe(selector), target: 'rule one' });
+    const r = await pass('/twice', [same('#one'), same('#two')]);
+    // the left side of each box, at x 36 and at x 196
+    expect((await read(r.fileOf(0), [[37, 180], [197, 180]])).at).toEqual([RED, WHITE]);
+    expect((await read(r.fileOf(1), [[37, 180], [197, 180]])).at).toEqual([WHITE, RED]);
+  });
+
+  it('keeps no file of a picture whose marks the page took off', async () => {
+    const r = await pass('/guarded', [axe('#t'), axe('#u', 1)]);
+    expect(readdirSync(join(r.runDir, 'screenshots'))).toEqual(['p@375.png']);
+    expect(r.findings.map((f) => f.evidence.screenshot)).toEqual(['screenshots/p@375.png', 'screenshots/p@375.png']);
+  });
+
+  it('saves no judge screenshot after a picture of a flow pass ran out of time, and says why', async () => {
+    const r = await flowPass('slow-marks', scroll('#wide'), 1000, 'invariants: [It reads well]\n');
+    expect(r.judgeInputs).toEqual([]);
+    expect(existsSync(join(r.runDir, 'screenshots/slow-marks-judge.png'))).toBe(false);
+    expect(r.warnings).toContain('judge input not saved for slow-marks: a picture of a finding ran out of time');
+  });
+
+  /** The request URLs a pass wrote down, as paths. */
+  const logged = (runDir: string, key: string): string[] =>
+    (JSON.parse(readFileSync(join(runDir, `requests/${key}.json`), 'utf8')) as Array<{ url: string }>).map((e) => new URL(e.url).pathname);
+
+  it.each([
+    ['page', async () => ({ ...(await pass('/beacon', [scroll('#wide')])), key: 'p@375' })],
+    ['flow', async () => ({ ...(await flowPass('beacon', scroll('#wide'))), key: 'beacon@375-flows' })],
+  ])('writes the request log of a %s pass as it stood before the pictures', async (_name, visit) => {
+    const before = hits;
+    const r = await visit();
+    // control: taking the picture did make the page send the request
+    expect(hits).toBe(before + 1);
+    expect(logged(r.runDir, r.key)).toEqual(['/beacon']);
+  });
+
+  it.each([
+    ['page', async () => ({ ...(await pass('/wide', [scroll('#wide')])), trace: 'traces/p@375.zip' })],
+    ['flow', async () => ({ ...(await flowPass('wide', scroll('#wide'))), trace: 'traces/wide@375-flows.zip' })],
+  ])('keeps the marks out of the trace of a %s pass', async (_name, visit) => {
+    const r = await visit();
+    const recorded = execFileSync('unzip', ['-p', join(r.runDir, r.trace)], { maxBuffer: 1 << 26 }).toString('latin1');
+    expect(recorded).not.toMatch(/smokejumper-mark/i);
+    // control: the trace holds the page, and the pass did take a picture of it
+    expect(recorded).toContain('"wide"');
+    expect(r.findings[0]!.evidence.pictures).toHaveLength(1);
+  });
+
   it('gives a flow pass the same pictures, in files of its own', async () => {
     const r = await flowPass('wide', scroll('#wide'));
     const { runDir } = r;
     const { evidence } = r.findings[0]!;
-    expect(evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}@375-flows\.png$/);
+    expect(evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}-[0-9a-f]{8}@375-flows\.png$/);
     expect(evidence.pictures).toEqual([{ path: evidence.screenshot, viewport: 375, box: true, edge: 375 }]);
     expect(existsSync(join(runDir, evidence.screenshot!))).toBe(true);
     expect((await read(join(runDir, r.page.screenshot!))).red).toBe(0);

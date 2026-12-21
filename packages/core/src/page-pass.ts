@@ -282,29 +282,39 @@ async function evaluateChecks(st: PagePassState, raw: Array<{ finding: RawFindin
   return metrics;
 }
 
-/** The evidence of each finding: the request log, the screenshot (its own picture where the finding names an element) and the trace. */
-async function attachEvidence(
+/** The evidence of each finding: the request log, the screenshot of the page and the trace. */
+function attachEvidence(
   st: PagePassState,
   raw: Array<{ finding: RawFinding }>,
   rels: { screenshot: string | undefined; requestLog: string; trace: string },
   hasReal: boolean,
-): Promise<RunOutcome['findings']> {
+): RunOutcome['findings'] {
   const { input } = st;
-  const findings: RunOutcome['findings'] = raw.map(({ finding }) => {
+  return raw.map(({ finding }) => {
     const evidence: Evidence = { requestLog: rels.requestLog };
     if (rels.screenshot) evidence.screenshot = rels.screenshot;
     if (hasReal) evidence.trace = rels.trace;
     return { ...finding, route: input.route, url: input.url, viewport: input.width, evidence };
   });
+}
+
+/**
+ * Each finding that names an element gets its own picture (D410). This comes after the request log is written and the
+ * trace is stopped, so that neither holds the marks or a request they made the page send.
+ */
+async function addPictures(st: PagePassState, findings: RunOutcome['findings']): Promise<RunOutcome['findings']> {
+  const { input } = st;
   if (!st.navigated || st.stalled) return findings;
   return addFindingPictures(findings, {
     page: st.page,
     runDir: input.runDir,
     route: input.route,
     width: input.width,
+    pass: input.key,
     suffix: '',
     readMs: st.readMs,
     onStall: () => stall(st, 'a picture of a finding'),
+    warn: (message) => st.warnings.push(message),
   });
 }
 
@@ -349,9 +359,10 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const rels = { screenshot: read.screenshot, requestLog: `requests/${input.key}.json`, trace: `traces/${input.key}.zip` };
   // `security` is advisory and reads headers and text that the trace holds unmasked: alone, it saves none
   const hasReal = raw.some((r) => r.finding.suppressedBy === undefined && r.finding.checkId !== 'security');
-  const findings = await attachEvidence(st, raw, rels, hasReal);
+  const unpictured = attachEvidence(st, raw, rels, hasReal);
   const appVersion = await readAppVersion(st);
-  const traceSaved = await saveRecording(st, rels, hasReal, read.frozenLog, findings);
+  const traceSaved = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
+  const findings = await addPictures(st, unpictured);
 
   const result: PageResult = {
     route: input.route,
