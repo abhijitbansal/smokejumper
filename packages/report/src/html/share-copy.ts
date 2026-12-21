@@ -295,6 +295,6 @@ export const withSendNote = (page: string, name: string, copyBytes: number, hold
   const lead = `To send this report, send the file <code>${e(name)}</code> from the same folder. It is one file of ${sizeText(copyBytes, 'up')}`;
   const text = holdsFiles
     ? `${lead} that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.`
-    : `${lead} and it holds no pictures or logs: the note at the top of that file says why. To send them, send the whole run folder, or run <code>smokejumper report --zip</code>.`;
+    : `${lead} and it holds no pictures or logs: the note at the top of that file says why. To send them, run <code>smokejumper report --zip</code>.`;
   return beforeTabs(page, `<p data-part="send">${text}</p>\n`);
 };

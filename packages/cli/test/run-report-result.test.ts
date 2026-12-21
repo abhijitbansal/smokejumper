@@ -34,7 +34,8 @@ describe('buildRunReport result', () => {
 
     expect(extras).toBeDefined();
     const copyBytes = (await readFile(shareablePath)).length;
-    expect(onDisk).toBe(withSendNote(renderHtml(report, extras), basename(shareablePath), copyBytes));
+    // an empty run has no picture or log to put in the copy, so its note says so (U4)
+    expect(onDisk).toBe(withSendNote(renderHtml(report, extras), basename(shareablePath), copyBytes, false));
   });
 
   it('returns the run folder, the shareable copy beside the page and the reference of the run', async () => {
