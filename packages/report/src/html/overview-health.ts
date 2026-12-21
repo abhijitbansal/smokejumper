@@ -12,6 +12,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
+import { secs } from './perf-slow';
 import { slowestLoad, slowestRequest } from './speed-facts';
 import { THEME } from './theme';
 
@@ -98,7 +99,11 @@ function slowFindings(report: Report): SlowFinding[] {
   return found;
 }
 
-const worstOf = (values: ReadonlyArray<number | null>): number => Math.max(0, ...values.filter((v): v is number => v !== null));
+/** The worst time as the Performance tab says its rows: milliseconds under a second, else `secs` (`12 s`, `12.4 s`), never `12.0 s` (F11). */
+function worstOf(values: ReadonlyArray<number | null>): string {
+  const worst = Math.max(0, ...values.filter((v): v is number => v !== null));
+  return worst < MS_PER_SECOND ? fmtMs(worst) : secs(worst);
+}
 
 /**
  * The limit the sentence names, as written in the config (`5 s`, `2.5 s`, `800 ms`), or undefined when no finding stored one. The limits
@@ -118,10 +123,10 @@ function speedLine(ctx: PageCtx): string {
   const warned = slow.filter((s) => s.band === 'warn');
   const label = `<b>${e(COPY.overview.speedLabel)}</b> `;
   if (failed.length > 0) {
-    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual))), limitText(failed), failed.some((s) => s.gating)))}</li>`;
+    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, worstOf(failed.map((s) => s.actual)), limitText(failed), failed.some((s) => s.gating)))}</li>`;
   }
   if (warned.length > 0) {
-    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, fmtMs(worstOf(warned.map((s) => s.actual))), limitText(warned)))}</li>`;
+    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, worstOf(warned.map((s) => s.actual)), limitText(warned)))}</li>`;
   }
   const load = slowestLoad(ctx.report);
   if (load !== null) return `<li data-part="speed" data-band="ok">${label}${e(COPY.overview.speedOk(fmtMs(load)))}</li>`;

@@ -422,7 +422,7 @@ describe('the speed line', () => {
 
     it('a warn names the warn limit of the config, not 5 s', () => {
       const text = speedText([limited('slow-request', 'warn', 3_000, 2_000)]);
-      expect(text).toContain('over 2 s (worst 3.0 s)');
+      expect(text).toContain('over 2 s (worst 3 s)');
       expect(text).not.toContain('5 s');
     });
 
@@ -433,19 +433,19 @@ describe('the speed line', () => {
     });
 
     it('a limit that is not a whole number of seconds is said as written in the config', () => {
-      expect(speedText([limited('slow-request', 'warn', 3_000, 2_500)])).toContain('over 2.5 s (worst 3.0 s)');
+      expect(speedText([limited('slow-request', 'warn', 3_000, 2_500)])).toContain('over 2.5 s (worst 3 s)');
       expect(speedText([limited('slow-request', 'warn', 900, 800)])).toContain('over 800 ms (worst 900 ms)');
     });
 
     it('with warnings under two limits, the sentence names the lowest, which every one of them is over', () => {
       const text = speedText([limited('slow-request', 'warn', 6_200, 5_000), limited('slow-request', 'warn', 12_000, 10_000, { id: 'pending', details: { ruleId: 'slow-request', band: 'warn', pending: true, actual: 12_000, threshold: 10_000, unit: 'ms' } })]);
-      expect(text).toContain('2 pages or requests over 5 s (worst 12.0 s)');
+      expect(text).toContain('2 pages or requests over 5 s (worst 12 s)');
     });
 
     it('a request from another site that is over the fail limit warns, and the line does not say nothing is over it', () => {
       // perf-audits.ts: another site past slowFailMs still only warns, with the warn limit as its threshold
       const text = speedText([limited('slow-request', 'warn', 12_000, 5_000)]);
-      expect(text).toContain('over 5 s (worst 12.0 s)');
+      expect(text).toContain('over 5 s (worst 12 s)');
       expect(text).not.toMatch(/nothing is over/i);
       expect(text).toContain('This does not fail the run.');
     });
