@@ -5,103 +5,109 @@ import { renderMarkdown } from '../src/markdown';
 import { finding, report } from './helpers';
 import { TRUNCATED, make, flow, judgment, impact, findingRows } from './markdown-shared';
 
+/** A failing run of changed files, with a failed flow, a failed judgment, the impact, a new route and a warning. */
+function failingChangedRun(): Report {
+  const image = make(1, {
+    source: 'failed-requests',
+    route: '/products/[id]',
+    viewports: [375, 1440],
+    message: 'GET /images/missing-product.png answered 404',
+    request: { method: 'GET', url: 'http://localhost:3100/images/missing-product.png', status: 404 },
+  });
+  delete image.selector;
+  const label = make(2, { source: 'a11y', severity: 'medium', gating: false, route: '/checkout', message: 'Form elements must have labels', selector: '#email' });
+  const known = make(3, { status: 'baseline', gating: false });
+  const base = report([image, label, known]);
+  const r: Report = {
+    ...base,
+    run: { ...base.run, mode: 'run', changed: { base: 'origin/main' } },
+    summary: { ...base.summary, pages: 6, baseline: 1, flows: { passed: 1, healed: 0, failed: 1, skipped: 0 }, judgments: { pass: 0, fail: 1, unsure: 0, skipped: 0 }, modelCalls: 2, costUsd: 0.0042 },
+    flows: [
+      flow({ status: 'failed', steps: [{ index: 0, text: 'Fill Email with a@b.co', status: 'passed', resolvedBy: 'rules' }, { index: 1, text: 'Click Place order', status: 'failed', error: 'no element matches' }] }),
+      flow({ route: '/deals', flowId: 'apply-coupon' }),
+    ],
+    judgments: [judgment({ invariant: 'Order total equals sum of line items plus shipping', verdict: 'fail', reason: 'Shipping is missing from the total' })],
+    impact: impact({
+      affected: ['checkout', 'products-id'],
+      reason: { checkout: ['app/checkout/page.tsx'], 'products-id': ['components/ProductImage.tsx'] },
+      changedFiles: [
+        { path: 'app/checkout/page.tsx', status: 'M' },
+        { path: 'components/ProductImage.tsx', status: 'M' },
+        { path: 'README.md', status: 'M' },
+      ],
+      ignoredFiles: ['README.md'],
+      newRoutes: ['/promo'],
+    }),
+    newRoutes: ['/promo'],
+    warnings: ['/blog@375: network did not go idle within 5000 ms'],
+  };
+  return r;
+}
+
+/** The comment of `failingChangedRun()`, with the link to the run `https://github.com/octo/shop/actions/runs/42`. */
+const FAILING_CHANGED_COMMENT = [
+  '<!-- smokejumper:report -->',
+  '## smokejumper: FAIL',
+  '',
+  '**1 gating finding.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
+  '',
+  'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
+  '',
+  '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| Must fix | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
+  '| Should fix | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
+  '',
+  'Not listed: 1 baseline finding.',
+  '',
+  '### Flows',
+  '',
+  '1 passed, 0 healed, 1 failed, 0 skipped.',
+  '',
+  '| Route | Flow | Status | Detail |',
+  '| --- | --- | --- | --- |',
+  '| /checkout | place-order | failed | step 2 "Click Place order": no element matches |',
+  '',
+  '### Advisory judgments',
+  '',
+  "The model's verdicts on spec invariants are advisory and never gate.",
+  '',
+  '| Verdict | Route | Invariant | Reason |',
+  '| --- | --- | --- | --- |',
+  '| fail | /checkout | Order total equals sum of line items plus shipping | Shipping is missing from the total |',
+  '',
+  '### Impact',
+  '',
+  'Compared with origin/main: 3 changed files, 1 ignored.',
+  '',
+  '2 specs affected.',
+  '',
+  '| Spec | Changed files |',
+  '| --- | --- |',
+  '| checkout | app/checkout/page.tsx |',
+  '| products-id | components/ProductImage.tsx |',
+  '',
+  '### New routes without a spec',
+  '',
+  '| Route |',
+  '| --- |',
+  '| /promo |',
+  '',
+  'Draft a spec for each with `npx smokejumper plan <route>`.',
+  '',
+  '### Warnings',
+  '',
+  '| Warning |',
+  '| --- |',
+  '| /blog@375: network did not go idle within 5000 ms |',
+  '',
+  '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>',
+  '',
+].join('\n');
+
 describe('renderMarkdown', () => {
   it('renders the whole comment for a failing changed-files run', () => {
-    const image = make(1, {
-      source: 'failed-requests',
-      route: '/products/[id]',
-      viewports: [375, 1440],
-      message: 'GET /images/missing-product.png answered 404',
-      request: { method: 'GET', url: 'http://localhost:3100/images/missing-product.png', status: 404 },
-    });
-    delete image.selector;
-    const label = make(2, { source: 'a11y', severity: 'medium', gating: false, route: '/checkout', message: 'Form elements must have labels', selector: '#email' });
-    const known = make(3, { status: 'baseline', gating: false });
-    const base = report([image, label, known]);
-    const r: Report = {
-      ...base,
-      run: { ...base.run, mode: 'run', changed: { base: 'origin/main' } },
-      summary: { ...base.summary, pages: 6, baseline: 1, flows: { passed: 1, healed: 0, failed: 1, skipped: 0 }, judgments: { pass: 0, fail: 1, unsure: 0, skipped: 0 }, modelCalls: 2, costUsd: 0.0042 },
-      flows: [
-        flow({ status: 'failed', steps: [{ index: 0, text: 'Fill Email with a@b.co', status: 'passed', resolvedBy: 'rules' }, { index: 1, text: 'Click Place order', status: 'failed', error: 'no element matches' }] }),
-        flow({ route: '/deals', flowId: 'apply-coupon' }),
-      ],
-      judgments: [judgment({ invariant: 'Order total equals sum of line items plus shipping', verdict: 'fail', reason: 'Shipping is missing from the total' })],
-      impact: impact({
-        affected: ['checkout', 'products-id'],
-        reason: { checkout: ['app/checkout/page.tsx'], 'products-id': ['components/ProductImage.tsx'] },
-        changedFiles: [
-          { path: 'app/checkout/page.tsx', status: 'M' },
-          { path: 'components/ProductImage.tsx', status: 'M' },
-          { path: 'README.md', status: 'M' },
-        ],
-        ignoredFiles: ['README.md'],
-        newRoutes: ['/promo'],
-      }),
-      newRoutes: ['/promo'],
-      warnings: ['/blog@375: network did not go idle within 5000 ms'],
-    };
-    expect(renderMarkdown(r, { runUrl: 'https://github.com/octo/shop/actions/runs/42' })).toBe(
-      [
-        '<!-- smokejumper:report -->',
-        '## smokejumper: FAIL',
-        '',
-        '**1 gating finding.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
-        '',
-        'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
-        '',
-        '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
-        '| --- | --- | --- | --- | --- | --- | --- |',
-        '| Must fix | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
-        '| Should fix | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
-        '',
-        'Not listed: 1 baseline finding.',
-        '',
-        '### Flows',
-        '',
-        '1 passed, 0 healed, 1 failed, 0 skipped.',
-        '',
-        '| Route | Flow | Status | Detail |',
-        '| --- | --- | --- | --- |',
-        '| /checkout | place-order | failed | step 2 "Click Place order": no element matches |',
-        '',
-        '### Advisory judgments',
-        '',
-        "The model's verdicts on spec invariants are advisory and never gate.",
-        '',
-        '| Verdict | Route | Invariant | Reason |',
-        '| --- | --- | --- | --- |',
-        '| fail | /checkout | Order total equals sum of line items plus shipping | Shipping is missing from the total |',
-        '',
-        '### Impact',
-        '',
-        'Compared with origin/main: 3 changed files, 1 ignored.',
-        '',
-        '2 specs affected.',
-        '',
-        '| Spec | Changed files |',
-        '| --- | --- |',
-        '| checkout | app/checkout/page.tsx |',
-        '| products-id | components/ProductImage.tsx |',
-        '',
-        '### New routes without a spec',
-        '',
-        '| Route |',
-        '| --- |',
-        '| /promo |',
-        '',
-        'Draft a spec for each with `npx smokejumper plan <route>`.',
-        '',
-        '### Warnings',
-        '',
-        '| Warning |',
-        '| --- |',
-        '| /blog@375: network did not go idle within 5000 ms |',
-        '',
-        '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>',
-        '',
-      ].join('\n'),
-    );
+    expect(renderMarkdown(failingChangedRun(), { runUrl: 'https://github.com/octo/shop/actions/runs/42' })).toBe(FAILING_CHANGED_COMMENT);
   });
 
   it('starts with the comment marker that upsertPrComment looks for, on its own line', () => {
