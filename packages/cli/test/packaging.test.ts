@@ -498,7 +498,8 @@ describe('the package manifest (packages/cli/package.json)', () => {
       bin: { smokejumper: './dist/cli.js' },
       // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
       publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },
-      scripts: { prepack: 'tsup' },
+      // `prepublishOnly` runs before a publish only, never on an install: it stops `npm publish` (D171, D41)
+      scripts: { prepack: 'tsup', prepublishOnly: 'node scripts/prepublish-guard.mjs' },
     });
   });
 });
