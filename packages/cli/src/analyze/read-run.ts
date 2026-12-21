@@ -77,6 +77,49 @@ async function withSafeScreenshots(realRunDir: string, runDir: string, page: Pag
   return { ...rest, ...(kept.screenshot === undefined ? {} : { screenshot: kept.screenshot }), ...(kept.screenshotFull === undefined ? {} : { screenshotFull: kept.screenshotFull }) };
 }
 
+/** What one read of a run keeps while it goes through the pages of the report. */
+interface RunRead {
+  dir: string;
+  realRunDir: string;
+  report: Report;
+  /** the real files read so far: a file is opened once */
+  openedFiles: Set<string>;
+  /** the identities read so far: an identity is read for one page */
+  takenIds: Set<string>;
+  notAnalyzed: NotAnalyzed[];
+  warnings: string[];
+}
+
+/** The statistics of one page, or `null` when it is left out (and, where it is not silent, why is in `notAnalyzed` and `warnings`). */
+async function readPage(run: RunRead, page: PageResult, id: string | null): Promise<PageStats | null> {
+  const where = `${page.route} at ${page.viewport}`;
+  const leave = (reason: string, warnAbout?: string): null => {
+    run.notAnalyzed.push({ route: page.route, viewport: page.viewport, reason });
+    if (warnAbout !== undefined) run.warnings.push(`${where}: ${warnAbout}: ${reason}`);
+    return null;
+  };
+  if (page.skipped !== undefined) return leave(REASON.skipped);
+  if (page.requestLog === undefined) return leave(REASON.noLog);
+  const located = await locateLog(run.realRunDir, run.dir, page.requestLog);
+  if (!located.ok) return leave(located.reason, located.warn ? page.requestLog : undefined);
+  // an identity that was read for one page is not read again, and neither is a file: this is what bounds the files opened
+  if (id !== null && run.takenIds.has(id)) return null;
+  if (run.openedFiles.has(located.file)) return leave(REASON.shared);
+  if (id !== null) run.takenIds.add(id);
+  run.openedFiles.add(located.file);
+  const read = await readLogText(located.file);
+  if ('reason' in read) return leave(read.reason, page.requestLog);
+  let parsed: ReturnType<typeof parseRequestLog> = null;
+  try {
+    parsed = parseRequestLog(JSON.parse(read.text));
+  } catch {
+    // not JSON: the same reason as a JSON value that is no list
+  }
+  if (parsed === null) return leave(REASON.notAList, page.requestLog);
+  if (parsed.dropped > 0) run.warnings.push(`${where}: ${parsed.dropped} entries of ${page.requestLog} were not read`);
+  return buildPageStats(await withSafeScreenshots(run.realRunDir, run.dir, page, run.warnings), parsed.entries, run.report.findings);
+}
+
 /**
  * The statistics of every page pass of a run that has a request log, read from the run directory as input: a path that
  * is unsafe, absolute or leaves the run directory (a symbolic link included) is never opened, a file over `MAX_LOG_BYTES`
@@ -94,58 +137,21 @@ export async function readRunPages(
   options: { only?: ReadonlySet<string> } = {},
 ): Promise<{ pages: PageStats[]; notAnalyzed: AnalysisStats['notAnalyzed']; warnings: string[] }> {
   const pages: PageStats[] = [];
-  const notAnalyzed: NotAnalyzed[] = [];
-  const warnings: string[] = [];
-  const realRunDir = await realpath(dir).catch(() => resolve(dir));
-  const openedFiles = new Set<string>();
-  const takenIds = new Set<string>();
+  const run: RunRead = {
+    dir,
+    realRunDir: await realpath(dir).catch(() => resolve(dir)),
+    report,
+    openedFiles: new Set<string>(),
+    takenIds: new Set<string>(),
+    notAnalyzed: [],
+    warnings: [],
+  };
   for (const page of report.pages) {
     if (page.kind !== 'page') continue;
     const id = options.only === undefined ? null : passId(page);
     if (id !== null && !options.only?.has(id)) continue;
-    const where = `${page.route} at ${page.viewport}`;
-    const leave = (reason: string, warnAbout?: string): void => {
-      notAnalyzed.push({ route: page.route, viewport: page.viewport, reason });
-      if (warnAbout !== undefined) warnings.push(`${where}: ${warnAbout}: ${reason}`);
-    };
-    if (page.skipped !== undefined) {
-      leave(REASON.skipped);
-      continue;
-    }
-    if (page.requestLog === undefined) {
-      leave(REASON.noLog);
-      continue;
-    }
-    const located = await locateLog(realRunDir, dir, page.requestLog);
-    if (!located.ok) {
-      leave(located.reason, located.warn ? page.requestLog : undefined);
-      continue;
-    }
-    // an identity that was read for one page is not read again, and neither is a file: this is what bounds the files opened
-    if (id !== null && takenIds.has(id)) continue;
-    if (openedFiles.has(located.file)) {
-      leave(REASON.shared);
-      continue;
-    }
-    if (id !== null) takenIds.add(id);
-    openedFiles.add(located.file);
-    const read = await readLogText(located.file);
-    if ('reason' in read) {
-      leave(read.reason, page.requestLog);
-      continue;
-    }
-    let parsed: ReturnType<typeof parseRequestLog> = null;
-    try {
-      parsed = parseRequestLog(JSON.parse(read.text));
-    } catch {
-      // not JSON: the same reason as a JSON value that is no list
-    }
-    if (parsed === null) {
-      leave(REASON.notAList, page.requestLog);
-      continue;
-    }
-    if (parsed.dropped > 0) warnings.push(`${where}: ${parsed.dropped} entries of ${page.requestLog} were not read`);
-    pages.push(buildPageStats(await withSafeScreenshots(realRunDir, dir, page, warnings), parsed.entries, report.findings));
+    const stats = await readPage(run, page, id);
+    if (stats !== null) pages.push(stats);
   }
-  return { pages, notAnalyzed, warnings };
+  return { pages, notAnalyzed: run.notAnalyzed, warnings: run.warnings };
 }
