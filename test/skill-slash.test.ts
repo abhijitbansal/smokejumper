@@ -191,6 +191,26 @@ describe('SKILL.md: the jobs by first word', () => {
   });
 });
 
+describe('docs/cli.md: which way of installing gives which names', () => {
+  const cli = readFileSync(join(root, 'docs', 'cli.md'), 'utf8');
+  const rows = cli.split('\n').filter((line) => /^\s*\| (the Claude Code plugin|`npx smokejumper skills install`|`npx skills add`) \|/.test(line));
+
+  it('says the plugin gives /smokejumper:qa, skills install gives /smokejumper-qa, and npx skills add gives only /smokejumper qa', () => {
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain('`/smokejumper:qa`');
+    expect(rows[1]).toContain('`/smokejumper-qa`');
+    expect(rows[2]).toContain('| none:');
+    expect(rows[2]).toContain('`/smokejumper qa`');
+    expect(rows[2]).not.toContain('`/smokejumper-qa`');
+    expect(rows[2]).not.toContain('`/smokejumper:qa`');
+  });
+
+  it('does not tell a user of the plugin to type /smokejumper-qa, nor a user of skills install to type /smokejumper:qa', () => {
+    expect(rows[0]).not.toContain('`/smokejumper-qa`');
+    expect(rows[1]).not.toContain('`/smokejumper:qa`');
+  });
+});
+
 describe('references/analyze.md: comparing runs', () => {
   const analyze = readFileSync(join(SKILL_DIR, 'references', 'analyze.md'), 'utf8');
   const section = analyze.split('## Compare runs')[1]?.split('\n## ')[0] ?? '';
