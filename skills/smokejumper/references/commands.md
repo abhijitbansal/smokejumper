@@ -14,7 +14,8 @@ QA agent for web apps: crawl or spec-run an app and gate on code checks
 Options:
   -V, --version               output the version number
   --config <file>             path to the config file (default:
-                              smokejumper.config.* in --cwd)
+                              smokejumper.config.* in --cwd, or in a folder
+                              above it, up to the one with .git)
   --cwd <dir>                 working directory (default: the current directory)
   --quiet                     print only the verdict and the report path
   --verbose                   print warnings and stack traces
@@ -46,6 +47,12 @@ Commands:
   analyze [options] [run]     compute network and performance statistics for a
                               run, compare them with an earlier run, and write a
                               pack for an agent to find anomalies
+  compare [options] [run]     compare a run with an earlier one, print what is
+                              new, fixed and slower, and draw the report again
+                              with that comparison first
+  history [options]           list the runs of the latest run's group (or site)
+                              over time, or one route with LCP, CLS, INP and
+                              transfer per screen size
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
   spec                        show or accept the spec edits that a review
@@ -60,7 +67,7 @@ Commands:
 
 ## init
 
-Run once per project, from the app folder. It never overwrites a file, so running it again is safe.
+Run once per project, from the app folder. It never overwrites a file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.
 
 ```text
 Usage: smokejumper init [options]
@@ -71,6 +78,7 @@ lines (never overwrites)
 Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
                       (default: detected from package.json and app/)
+  --print-config      print the starter config to stdout and write nothing
   -h, --help          display help for command
 ```
 
@@ -377,6 +385,46 @@ Options:
   --ingest <file>  attach an agent's answer file to the run's report as an
                    advisory anomalies section (replaces an earlier one), instead
                    of computing statistics
+  -h, --help       display help for command
+```
+
+## compare
+
+No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.
+
+```text
+Usage: smokejumper compare [options] [run]
+
+compare a run with an earlier one, print what is new, fixed and slower, and draw
+the report again with that comparison first
+
+Arguments:
+  run           a run directory, a run id, <name>, <name>/<id>, or "latest"
+                (default)
+
+Options:
+  --with <run>  the run to compare with (default: the one the report would
+                pick); the older of the two is always "then"
+  --json        print the comparison as JSON on stdout
+  -h, --help    display help for command
+```
+
+## history
+
+Lists the runs of the latest run's group over time (`--limit <n>`, at most 200); `--route <route>` shows LCP, CLS, INP and transfer per screen size. It reads files only and never gates.
+
+```text
+Usage: smokejumper history [options]
+
+list the runs of the latest run's group (or site) over time, or one route with
+LCP, CLS, INP and transfer per screen size
+
+Options:
+  --route <route>  show LCP, CLS, INP and the transfer of this route for each
+                   screen size, run by run
+  --limit <n>      list at most this many runs, the latest included (default 20,
+                   at most 200)
+  --json           print the result as JSON on stdout
   -h, --help       display help for command
 ```
 

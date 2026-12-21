@@ -89,6 +89,22 @@ export interface AnalyzeFacts {
   runRef: string | null;
 }
 
+export interface CompareFacts {
+  /** the newer run of the two, `<name>/<id>` or `<id>` */
+  runRef: string | null;
+  /** the older run, the one the newer is compared with */
+  withRef: string | null;
+  /** the choice was written to `compare.json` (a run outside the runs directory is drawn once and not kept) */
+  persisted: boolean;
+}
+
+export interface HistoryFacts {
+  /** runs in the list; null when none was made */
+  runs: number | null;
+  /** `--route` was given */
+  route: boolean;
+}
+
 export interface PlanFacts {
   mode: 'draft' | 'pack' | 'refresh' | 'ingest';
   /** spec files written by a draft or an ingest; a pack and a refresh pack write none */
@@ -125,6 +141,8 @@ export interface FactsByCommand {
   logs: LogsFacts;
   review: ReviewFacts;
   analyze: AnalyzeFacts;
+  compare: CompareFacts;
+  history: HistoryFacts;
   plan: PlanFacts;
   spec: SpecFacts;
   comment: CommentFacts;
@@ -135,7 +153,7 @@ export type CommandName = keyof FactsByCommand;
 
 /** The commands in the order `buildProgram` registers them. */
 export const COMMAND_NAMES: readonly CommandName[] = [
-  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'baseline', 'report', 'runs', 'logs', 'review', 'analyze', 'plan', 'spec', 'comment', 'skills',
+  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'baseline', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
 ];
 
 /**
@@ -162,6 +180,8 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   logs: { sub: 'list', logs: null },
   review: { mode: 'pack', runRef: null },
   analyze: { mode: 'pack', runRef: null },
+  compare: { runRef: null, withRef: null, persisted: false },
+  history: { runs: null, route: false },
   plan: { mode: 'draft', drafted: 0 },
   spec: { sub: 'proposals', proposals: null, accepted: false },
   comment: { action: null },
@@ -183,12 +203,16 @@ export interface Invocation {
   configLoads: number;
   /** the config files the helper has told the user about, once each; the line `config: <path>` is printed where this is pushed to */
   configAnnounced: string[];
+  /** the warnings about a config that was found and refused, already printed, so a command that loads twice warns once */
+  configWarned: string[];
+  /** what a command with a run log sets, so the log records each config file at the moment it is used (`found`: where the helper found it) */
+  onConfigFile?: (file: string, found: 'cwd' | 'above' | 'flag') => void;
   /** set when the command has ended, by `runCli` */
   outcome: Outcome | undefined;
 }
 
 export function newInvocation(): Invocation {
-  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], outcome: undefined };
+  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], configWarned: [], outcome: undefined };
 }
 
 /** Reports what `command` did so far. Later calls add to or replace the fields of earlier ones; the command's exit code is not part of it. */

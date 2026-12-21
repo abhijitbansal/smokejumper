@@ -3,6 +3,8 @@ import { register as registerAnalyze } from './commands/analyze';
 import { register as registerAuth } from './commands/auth';
 import { register as registerBaseline } from './commands/baseline';
 import { register as registerComment } from './commands/comment';
+import { register as registerCompare } from './commands/compare';
+import { register as registerHistory } from './commands/history';
 import { register as registerCrawl } from './commands/crawl';
 import { register as registerImpact } from './commands/impact';
 import { register as registerInit } from './commands/init';
@@ -23,7 +25,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   const program = new Command('smokejumper')
     .description('QA agent for web apps: crawl or spec-run an app and gate on code checks')
     .version(cliVersion())
-    .option('--config <file>', 'path to the config file (default: smokejumper.config.* in --cwd)')
+    .option('--config <file>', 'path to the config file (default: smokejumper.config.* in --cwd, or in a folder above it, up to the one with .git)')
     .option('--cwd <dir>', 'working directory (default: the current directory)')
     .option('--quiet', 'print only the verdict and the report path')
     .option('--verbose', 'print warnings and stack traces')
@@ -41,6 +43,8 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerLogs(program, io, setCode);
   registerReview(program, io, setCode);
   registerAnalyze(program, io, setCode);
+  registerCompare(program, io, setCode);
+  registerHistory(program, io, setCode);
   registerPlan(program, io, setCode);
   registerSpec(program, io, setCode);
   registerComment(program, io, setCode);

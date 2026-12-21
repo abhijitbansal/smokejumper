@@ -4,10 +4,10 @@ import type { Command } from 'commander';
 import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
 import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
 import { loadSpecs } from '@smokejumper/spec';
-import { pickCompareRun } from '../analyze/compare';
 import { buildStats, renderFlagTable } from '../analyze/flags';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
 import { readRunPages } from '../analyze/read-run';
+import { scanFor } from '../compare/extras';
 import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -18,12 +18,9 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, withShareCopies, writeRunFiles } from './run-files';
-import { listRuns } from './runs';
 import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
 
-/** How many of the newest runs are read to find the run to compare with. */
-export const COMPARE_SCAN_LIMIT = 200;
 const NOT_ANALYZED_SHOWN = 20;
 
 export interface AnalyzeOptions extends GlobalOptions {
@@ -100,18 +97,20 @@ async function compareByFlag(run: Extract<RunLookup, { ok: true }>, ref: string,
 
 async function compareByDefault(run: Extract<RunLookup, { ok: true }>, report: Report, warn: (text: string) => void): Promise<Compared> {
   if (run.id === null) return { ok: true, input: null, note: OUTSIDE_NOTE, label: null };
-  const scan = await listRuns(run.runsDir, { limit: COMPARE_SCAN_LIMIT });
+  // the pick of the report and of the terminal line: the first run of the one bounded scan (60 folders, 20 matching runs), by one rule
+  const scan = await scanFor(placeOf(run), report);
   for (const text of scan.warnings) warn(text);
-  const picked = pickCompareRun({ id: run.id, name: run.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL }, scan.runs);
-  if (picked === null) return { ok: true, input: null, note: NO_EARLIER_NOTE, label: null };
-  const read = await readReport(picked.entry.dir);
+  const [picked] = scan.runs;
+  if (picked === undefined || scan.how === null) return { ok: true, input: null, note: NO_EARLIER_NOTE, label: null };
+  const ref = picked.rec.ref;
+  const read = await readReport(picked.dir);
   if ('error' in read) {
-    warn(`compare run ${picked.entry.ref}: ${read.error}`);
-    return { ok: true, input: null, note: `the earlier run ${picked.entry.ref} could not be read`, label: null };
+    warn(`compare run ${ref}: ${read.error}`);
+    return { ok: true, input: null, note: `the earlier run ${ref} could not be read`, label: null };
   }
   const earlier = redactDeep(read.report);
-  const pages = await comparePagesOf(picked.entry.dir, earlier, warn);
-  return { ok: true, input: { run: compareRunOf(earlier, picked.entry.ref), how: picked.how, pages }, note: '', label: null };
+  const pages = await comparePagesOf(picked.dir, earlier, warn);
+  return { ok: true, input: { run: compareRunOf(earlier, ref), how: scan.how, pages }, note: '', label: null };
 }
 
 function chooseCompare(run: Extract<RunLookup, { ok: true }>, report: Report, options: AnalyzeOptions, io: Io, warn: (text: string) => void): Promise<Compared> {
@@ -171,7 +170,7 @@ async function reportFiles(dir: string, place: RunPlace, next: Record<string, un
   const parsed = ReportSchema.parse(next) as Report;
   // the folder is input (D270): the page, and the shareable copies that hold the same bytes, are drawn from the redacted report (S1)
   const shown = redactDeep(parsed);
-  const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place }));
+  const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place, onWarning: (text) => io.err(text) }));
   return [
     ['report.html', html],
     ['report.json', `${JSON.stringify(next, null, 2)}\n`],

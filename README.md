@@ -8,7 +8,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 [![The report of a failing run: the verdict and the first fixes](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/site/public/captures/report-overview.png)][site]
 
 - **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [showcase site][site] shows what a run looks like.
-- **A report that says what to fix first.** Four levels (Must fix, Should fix, Worth a look, Ignored), a card per finding that says what to do, secrets masked, and what got slower since the last run.
+- **A report that says what to fix first.** A card per finding says what to do; secrets are masked. It shows how the run was set up, and what is new, fixed or slower against any earlier run.
 - **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
@@ -55,7 +55,7 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 
 | Command | What it does |
 | --- | --- |
-| `smokejumper init` | Write the config, the specs folder and `.gitignore` lines; never overwrites. |
+| `smokejumper init` | Write the config with every setting at its default, commented out, the specs folder and `.gitignore` lines; never overwrites. |
 | `smokejumper auth` | Save a sign-in for specs with `auth`: copy it from your running Chrome (`from-chrome`) or sign in by hand in a window (`login`). |
 | `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
@@ -64,6 +64,8 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
+| `smokejumper compare` | Compare a run with any earlier one: what is new, fixed, slower and faster; the report is drawn again with it. |
+| `smokejumper history` | The runs of a group over time; `--route` shows the times of one page for each screen size. |
 | `smokejumper logs` | List the run logs in your home folder (`logs list`), or show the passes of one with their times (`logs show`). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
@@ -75,14 +77,12 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 ## Specs
 
 Many routes in one `.yaml` file in `smokejumper/specs/` (or one Markdown file per route, such as `checkout.md`):
-
 ```yaml
 products-id:
   route: /products/[id]
   url: /products/1
   purpose: Show one product with price and add-to-cart.
 ```
-
 - A spec without `status: approved` is a draft: it runs and reports, but never fails the build. A dynamic route needs a concrete `url`. Every key and rule: [docs/specs.md](docs/specs.md).
 
 ## Output

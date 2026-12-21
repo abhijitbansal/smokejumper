@@ -48,6 +48,8 @@ export {
 export * from './perf';
 export * from './security';
 export * from './config';
+export * from './config-search';
+export * from './git-root';
 export * from './config-reference';
 export * from './app-version';
 export * from './git-env';

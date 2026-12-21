@@ -19,12 +19,12 @@ function numberDelta(current: number | null, previous: number | null): NumberDel
 }
 
 /** More than the byte floor and more than the percent, in integers: `current * 100 > previous * 125` needs no division. */
-function transferGrew(change: NumberDelta | null): boolean {
+export function transferGrew(change: NumberDelta | null): boolean {
   if (change === null) return false;
   return change.delta > COMPARE.transferBytes && change.current * 100 > change.previous * (100 + COMPARE.transferPercent);
 }
 
-function lcpGrew(change: NumberDelta | null): boolean {
+export function lcpGrew(change: NumberDelta | null): boolean {
   if (change === null) return false;
   return change.delta > COMPARE.lcpMs && change.current * 100 > change.previous * (100 + COMPARE.lcpPercent);
 }
