@@ -1,15 +1,15 @@
 /**
- * The lower blocks of the Overview: the leaked-secret callout, whether an AI looked (and when the specs were last refreshed by one),
- * and how the run was made.
+ * The lower blocks of the Overview: the leaked-secret callout, and whether an AI looked (and when the specs were last refreshed by
+ * one). How the run was set up has its own block (run-setup.ts).
  */
-import { countRun, type Report } from '@smokejumper/core';
+import type { Report } from '@smokejumper/core';
 import { analysisState, isSecretLeak, reviewedState, reviewState } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { reviewSentence } from './overview-health';
-import { fmtCollected, fmtDuration, panel } from './parts';
+import { panel } from './parts';
 import { flaggedSentence } from './tab-anomalies';
 
 /** The callout for a key or token a visitor could read: one entry per fix, and a link to the first. Empty without one. */
@@ -74,43 +74,4 @@ export function aiStatus(ctx: PageCtx): string {
   const analysis = `<li data-state="${analysisState(report)}"><b>${e(COPY.overview.aiAnalysis)}</b> ${e(analysisSentence(report))}</li>`;
   const body = `<ul class="ai-rows">${review}${analysis}${specRefreshRow(ctx)}</ul>`;
   return `<div data-part="ai-status">${panel(COPY.overview.aiTitle, body, { hint: COPY.hint.ai })}</div>`;
-}
-
-type Fact = [name: string, label: string, value: string, title?: string];
-
-/** The facts of how the run was made, in the order the block shows them; a fact that is not known has no row. */
-function facts(report: Report): Fact[] {
-  const { run } = report;
-  const label = COPY.run.label;
-  const widths = countRun(report).widths;
-  const list: Fact[] = [
-    ['started', label.started, fmtCollected(run.startedAt)],
-    ['duration', label.duration, fmtDuration(run.durationMs)],
-    ['base-url', label.baseUrl, run.baseURL],
-    ['mode', label.mode, run.command ?? run.mode],
-  ];
-  if (widths.length > 0) list.push(['widths', label.widths, `${widths.join(', ')} px`]);
-  if (run.crawlAuth !== undefined) list.push(['crawl-auth', label.signIn, COPY.run.crawlAuth(run.crawlAuth)]);
-  const git = run.git;
-  if (git === null) list.push(['git-unknown', label.git, COPY.run.gitUnknown(run.gitReason)]);
-  else if (git !== undefined) {
-    list.push(['commit', label.commit, COPY.run.commit(git.commit.slice(0, 7), git.branch), git.commit]);
-    if (git.branch !== null) list.push(['branch', label.branch, git.branch]);
-    // the uncommitted files, with "dirty", "not checked" and "not compared", are in the Run setup under the masthead (run-setup-body.ts)
-  }
-  if (run.app !== undefined) list.push(['app-version', label.app, COPY.run.app(run.app.version, run.app.source)]);
-  list.push(['tool', label.tool, COPY.run.tool(report.tool.version)]);
-  return list;
-}
-
-/**
- * The "Run details" block: when, how long, where, and what code the run was made on, with one commit line. The rest of the git
- * state is in the Run setup, and a link says so (finding 8: the git state is not told in three places).
- */
-export function runDetails(ctx: PageCtx): string {
-  const rows = facts(ctx.report)
-    .map(([name, label, value, title]) => `<div data-fact="${name}"><dt>${e(label)}</dt><dd${title === undefined ? '' : ` title="${e(title)}"`}>${e(value)}</dd></div>`)
-    .join('');
-  const link = `<p data-part="run-setup-link"><a href="#run-setup">${e(COPY.setup.link)}</a></p>`;
-  return `<div data-part="run-details">${panel(COPY.overview.detailsTitle, `<dl class="facts">${rows}</dl>${link}`, { hint: COPY.hint.details })}</div>`;
 }

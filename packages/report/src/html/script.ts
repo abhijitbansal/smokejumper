@@ -24,7 +24,7 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  *                         A level or cat filter has no control: the status line names it. tag is the tag filter of the Routes tab:
  *                         it is compared with the tags of the page's controls, and a tag the page does not have is no filter.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
- *   #run-setup            the Run setup fold under the masthead (it holds no tab) is opened; the tab is the first one
+ *   #run-setup            an element id of the Overview: its tab is selected, and the expander of "How this run was set up" opens
  *   #compare              the Compare tab. Its picker (the run to compare with) is not in the address and is no state: choosing one
  *                         shows that comparison only and leaves the filters of every other tab as they are.
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
@@ -90,7 +90,7 @@ export const SCRIPT = `(function () {
   var appliedWidth = null;
   var stripBox = null; // the scrolling box of the tab strip, and its arrow
   var next = null;
-  var setupFold = null; // the Run setup fold under the masthead
+  var setupFold = null; // the expander of "How this run was set up"
 
   // Day or Night: the switch in the masthead. It is shown only here, because it does nothing without this script.
   function setupModeToggle() {
@@ -503,24 +503,10 @@ ${COMPARE_PART}
     });
   }
 
-  // The Run setup is a closed fold under the masthead. An address that names it (#run-setup) and the link in Run details open it. The link
-  // does not change the address: a change would be read as a tab address and would clear the filters of the page.
+  // The settings of the run are in a closed expander of the Overview. An address that names it (#run-setup) opens the tab, as for
+  // any element, and this opens the expander.
   function openSetupFromAddress() {
     if (setupFold && location.hash === '#run-setup') setupFold.open = true;
-  }
-
-  function bindRunSetup() {
-    setupFold = document.getElementById('run-setup');
-    Array.prototype.forEach.call(document.querySelectorAll('[data-part="run-setup-link"] a'), function (link) {
-      link.addEventListener('click', function (event) {
-        if (!setupFold || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        setupFold.open = true;
-        setupFold.scrollIntoView();
-        var summary = setupFold.querySelector('summary');
-        if (summary) summary.focus();
-      });
-    });
   }
 
   function bindAddress() {
@@ -548,7 +534,7 @@ ${COMPARE_PART}
     bindCopyClicks();
     bindFilterLinks();
     bindStrip();
-    bindRunSetup();
+    setupFold = document.getElementById('run-setup');
     bindAddress();
     openSetupFromAddress();
     render();

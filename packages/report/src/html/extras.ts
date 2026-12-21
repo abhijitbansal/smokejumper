@@ -249,4 +249,6 @@ export interface ReportExtras {
   previous?: PreviousRun;
   /** 0.4.0; `previous` stays until the comparison section replaces it */
   compare?: CompareExtras;
+  /** 0.4.0: the one line that says what a setting does, by its key (`CONFIG_REFERENCE[].doc`, which `report` may not import: D14) */
+  settingDocs?: Readonly<Record<string, string>>;
 }

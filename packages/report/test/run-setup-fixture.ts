@@ -26,8 +26,8 @@ export function exampleConfig(file: string | null = CONFIG_FILE): RunConfig {
   return {
     file,
     settings: [
-      { key: 'viewports', value: '[390,1280]', state: 'changed' },
-      { key: 'crawl.maxPages', value: '12', state: 'changed' },
+      { key: 'viewports', value: '[390,1280]', state: 'changed', default: '[375,768,1440]' },
+      { key: 'crawl.maxPages', value: '12', state: 'changed', default: '50' },
       { key: 'http.headers', value: '["x-preview-token"]', state: 'set' },
       ...DEFAULT_ROWS.slice(2).map(([key, value]) => ({ key, value, state: 'default' as const })),
     ],
@@ -40,6 +40,13 @@ export function exampleConfig(file: string | null = CONFIG_FILE): RunConfig {
 export function defaultsOnly(): RunConfig {
   return { file: null, settings: DEFAULT_ROWS.map(([key, value]) => ({ key, value, state: 'default' as const })), flags: [], env: [] };
 }
+
+/** What a crawl of another address stores: the rows of behaviour only, so no `baseURL` among them, and no file name. */
+export function crawlElsewhereConfig(): RunConfig {
+  return { file: null, settings: [{ key: 'viewports', value: '[375,768,1440]', state: 'default' }, { key: 'crawl.maxPages', value: '7', state: 'changed', default: '50' }], flags: [], env: [] };
+}
+
+export const withFindings = (base: Report, findings: Report['findings']): Report => ({ ...base, findings });
 
 /** The bound of the schema: 200 settings, 40 of them changed, with keys and values of different lengths. */
 export function bigConfig(): RunConfig {
@@ -100,8 +107,6 @@ export function setupReport(setup: Setup = {}): Report {
 
 /** The run of the design's example (config, git, the file, then the command and the run last). */
 export const exampleReport = (): Report => setupReport({ config: exampleConfig(), git: gitOf() });
-export const EXAMPLE_LINE = 'Run setup: 2 settings changed · 5aa3f21, 2 files not committed · smokejumper.config.mts · crawl shop-42';
-
 /**
  * The shapes task B really writes (the run of its `run-setup-leak` test, `.scratch/reports/b.md`): a branch and a path with the
  * mask `REDACTED`, the cut note `…[+208 characters #hash]`, `set` rows that hold a word and not a value (`http.credentials`),

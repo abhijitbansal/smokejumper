@@ -37,7 +37,7 @@ describe('the shell of report.html', () => {
   it('the header names the tool, the title and the run facts', () => {
     const html = renderHtml(report([finding()], { run: { ...report().run, runName: 'pr-42', command: 'crawl' } }));
     expect(html).toContain('<p class="mark">smokejumper</p><h1>Run result report</h1>');
-    expect(html).toContain('<dt>Run reference</dt><dd><code>pr-42/20261203-120000-abcd</code></dd>');
+    expect(html).toContain('<dt>Run reference</dt><dd>pr-42/20261203-120000-abcd</dd>');
     expect(html).toContain('<dt>Command</dt><dd>crawl</dd>');
     // the address, the date and the duration moved up into the scanned line and the stats line (html-header.test.ts)
     expect(html).toContain('<li data-stat="date">2026-12-03 12:00 UTC</li>');
@@ -47,13 +47,13 @@ describe('the shell of report.html', () => {
 
   it('a run without a name or a command shows its id and its mode', () => {
     const html = renderHtml(report());
-    expect(html).toContain('<dd><code>20261203-120000-abcd</code></dd>');
+    expect(html).toContain('<dt>Run reference</dt><dd>20261203-120000-abcd</dd>');
     expect(html).toContain('<dt>Command</dt><dd>crawl</dd>');
   });
 
   it('a null run name is no name', () => {
     const html = renderHtml(report([finding()], { run: { ...report().run, runName: null } }));
-    expect(html).toContain('<dd><code>20261203-120000-abcd</code></dd>');
+    expect(html).toContain('<dt>Run reference</dt><dd>20261203-120000-abcd</dd>');
   });
 
   it('the stylesheet holds the theme tokens and nothing the world forbids', () => {

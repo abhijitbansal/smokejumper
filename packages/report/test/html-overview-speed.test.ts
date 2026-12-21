@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Finding, Report } from '@smokejumper/core';
 import { COPY } from '../src/html/copy';
 import type { ReportExtras } from '../src/html/extras';
-import { healthBlock, runDetails } from '../src/html/tab-overview';
-import { runSetup } from '../src/html/run-setup';
+import { healthBlock, runSetup } from '../src/html/tab-overview';
 import { dataValues, finding, report, textOf } from './helpers';
 import { ctxOf, foldOf, overviewOf, networkPage, baseRun, T, slow, loaded, partsOf, partOf } from './html-overview-shared';
 
@@ -185,35 +184,35 @@ describe('the AI line', () => {
   });
 });
 
-describe('the dirty mark and the run details (p6)', () => {
+describe('the dirty mark and the run facts (p6)', () => {
   const gitFacts = { commit: 'a1b2c3d4'.padEnd(40, '0'), branch: 'main', dirty: true, changedFiles: 3 };
 
-  // the "dirty" and "not compared" rows of Run details moved into the Run setup (html-run-setup-body.test.ts holds the rest of what that section shows); the mark of the health block stays
-  it('a dirty run has the dirty mark in the health block, the commit and branch rows in the run details and the dirty sentence in the Run setup', () => {
+  // the facts of the run are one block, "How this run was set up" (html-run-setup.test.ts and html-run-setup-body.test.ts hold what it shows)
+  it('a dirty run has the dirty mark in the health block, the commit fact and the dirty sentence under the expander', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: gitFacts, app: { version: '1.4.2', source: 'package.json' } } }));
     expect(partsOf(healthBlock(ctx))).toContain('dirty');
     expect(textOf(healthBlock(ctx))).toContain(COPY.run.dirty(3));
-    const facts = dataValues(runDetails(ctx), 'fact');
-    for (const fact of ['commit', 'branch', 'app-version', 'tool']) expect(facts, fact).toContain(fact);
+    const facts = dataValues(runSetup(ctx), 'fact');
+    for (const fact of ['commit', 'app-version', 'tool']) expect(facts, fact).toContain(fact);
     expect(facts).not.toContain('dirty');
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', 'main'));
+    expect(textOf(runSetup(ctx))).toContain(`${COPY.run.commit('a1b2c3d', 'main')}, 3 files not committed`);
     expect(textOf(runSetup(ctx))).toContain(COPY.run.dirty(3));
   });
 
   it('puts the provenance rows in the order of the contract, after the sign-in row', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, crawlAuth: 'user', git: gitFacts, app: { version: '1.4.2', source: 'package.json' } } }));
-    expect(dataValues(runDetails(ctx), 'fact').slice(-5)).toEqual(['crawl-auth', 'commit', 'branch', 'app-version', 'tool']);
+    expect(dataValues(runSetup(ctx), 'fact').slice(-8)).toEqual(['commit', 'started', 'duration', 'base-url', 'crawl-auth', 'app-version', 'tool', 'run']);
   });
 
-  it('the commit row holds the whole commit in a title', () => {
-    expect(runDetails(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })))).toContain(`title="${gitFacts.commit}"`);
+  it('the commit fact holds the whole commit in a title', () => {
+    expect(runSetup(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })))).toContain(`title="${gitFacts.commit}"`);
   });
 
-  it.each([1, 3])('a run with %i git-lfs files that were not compared says so in the health block and in a row after the dirty row of the Run setup, and no longer in Run details', (count) => {
+  it.each([1, 3])('a run with %i git-lfs files that were not compared says so in the health block and in a row after the dirty row of the git status, and not among the facts', (count) => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, notCompared: count } } }));
     expect(partsOf(healthBlock(ctx))).toContain('not-compared');
     expect(textOf(healthBlock(ctx))).toContain(COPY.run.notCompared(count));
-    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('not-compared');
+    expect(dataValues(runSetup(ctx), 'fact')).not.toContain('not-compared');
     expect(dataValues(foldOf(ctx), 'rs-fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
     expect(textOf(runSetup(ctx))).toContain(COPY.run.notCompared(count));
   });
@@ -244,11 +243,11 @@ describe('the dirty mark and the run details (p6)', () => {
     expect(textOf(runSetup(ctx))).not.toContain(COPY.run.dirty(0));
   });
 
-  it.each(['timeout', 'error', 'index-flags', 'filters'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so in the Run setup, and has no dirty mark', (reason) => {
+  it.each(['timeout', 'error', 'index-flags', 'filters'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so under the expander, and has no dirty mark', (reason) => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null }, gitReason: reason } }));
     expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
-    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['commit', 'branch', 'dirty', 'git-unknown'].includes(f))).toEqual(['commit', 'branch']);
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', 'main'));
+    expect(dataValues(runSetup(ctx), 'fact').filter((f) => ['commit', 'dirty', 'git-unknown'].includes(f))).toEqual(['commit']);
+    expect(textOf(runSetup(ctx))).toContain(`${COPY.run.commit('a1b2c3d', 'main')}, changes not checked`);
     const text = textOf(runSetup(ctx));
     expect(text).toContain(COPY.run.dirtyUnknown(reason));
     expect(text).not.toContain(COPY.run.dirty(null));
@@ -261,56 +260,55 @@ describe('the dirty mark and the run details (p6)', () => {
     expect(textOf(runSetup(ctx))).not.toMatch(/\b(null|undefined)\b/);
   });
 
-  it('keeps one commit line and a link to the Run setup, which holds the rest of the git state', () => {
-    const html = runDetails(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })));
-    expect(html).toContain('<p data-part="run-setup-link"><a href="#run-setup">Uncommitted files, settings and flags: see Run setup</a></p>');
-    expect(dataValues(html, 'fact').filter((f) => ['commit', 'branch', 'dirty', 'not-compared'].includes(f))).toEqual(['commit', 'branch']);
+  it('says the commit and the branch in one fact, and nothing links to another block of the same', () => {
+    const html = runSetup(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })));
+    expect(dataValues(html, 'fact').filter((f) => ['commit', 'branch', 'dirty', 'not-compared'].includes(f))).toEqual(['commit']);
+    expect(html).not.toContain('run-setup-link');
   });
 
-  it('a detached HEAD has a commit row and no branch row', () => {
+  it('a detached HEAD has a commit fact that says so', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, branch: null, dirty: false, changedFiles: 0 } } }));
-    expect(dataValues(runDetails(ctx), 'fact')).toContain('commit');
-    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('branch');
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', null));
+    expect(dataValues(runSetup(ctx), 'fact')).toContain('commit');
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.commit('a1b2c3d', null));
   });
 
-  it('the tool row names the version of the smokejumper that made the run', () => {
-    expect(textOf(runDetails(ctxOf(report([], { tool: { name: 'smokejumper', version: '9.8.7' } }))))).toContain(COPY.run.tool('9.8.7'));
+  it('the tool fact names the version of the smokejumper that made the run', () => {
+    expect(textOf(runSetup(ctxOf(report([], { tool: { name: 'smokejumper', version: '9.8.7' } }))))).toContain(COPY.run.tool('9.8.7'));
   });
 
-  it('a run outside a git repository says why and has no commit row or mark', () => {
+  it('a run outside a git repository says why and has no commit fact or mark', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: null, gitReason: 'not-a-repo' } }));
-    expect(dataValues(runDetails(ctx), 'fact')).toContain('git-unknown');
-    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('commit');
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.gitUnknown('not-a-repo'));
+    expect(dataValues(runSetup(ctx), 'fact')).toContain('git-unknown');
+    expect(dataValues(runSetup(ctx), 'fact')).not.toContain('commit');
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.gitUnknown('not-a-repo'));
     expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
   });
 
-  it('a 0.2 report has none of the provenance rows and no dirty mark', () => {
-    const facts = dataValues(runDetails(ctxOf(report())), 'fact');
+  it('a 0.2 report has none of the provenance facts and no dirty mark', () => {
+    const facts = dataValues(runSetup(ctxOf(report())), 'fact');
     for (const fact of ['commit', 'branch', 'dirty', 'git-unknown', 'app-version']) expect(facts, fact).not.toContain(fact);
   });
 
   it('a version the AI review read from the page says it is not verified', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, app: { version: '2.14.0', source: 'ai' } } }));
-    expect(textOf(runDetails(ctx))).toContain(COPY.run.app('2.14.0', 'ai'));
+    expect(textOf(runSetup(ctx))).toContain(COPY.run.app('2.14.0', 'ai'));
   });
 
   it('a hostile branch name is text', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, branch: ['<img src=x ', 'onerror=1>'].join('') } } }));
-    expect(runDetails(ctx)).not.toContain('<img');
-    expect(textOf(runDetails(ctx))).toContain('<img src=x onerror=1>');
+    expect(runSetup(ctx)).not.toContain('<img');
+    expect(textOf(runSetup(ctx))).toContain('<img src=x onerror=1>');
   });
 
   it('names the crawl sign-in only when there was one', () => {
-    expect(textOf(runDetails(ctxOf(report([], { run: { ...baseRun, crawlAuth: 'user' } }))))).toContain(COPY.run.crawlAuth('user'));
-    expect(dataValues(runDetails(ctxOf(report())), 'fact')).not.toContain('crawl-auth');
+    expect(textOf(runSetup(ctxOf(report([], { run: { ...baseRun, crawlAuth: 'user' } }))))).toContain(COPY.run.crawlAuth('user'));
+    expect(dataValues(runSetup(ctxOf(report())), 'fact')).not.toContain('crawl-auth');
   });
 
-  it('has the start, the duration, the address, the mode and the screen sizes first', () => {
-    const facts = dataValues(runDetails(ctxOf(report())), 'fact');
-    expect(facts.slice(0, 5)).toEqual(['started', 'duration', 'base-url', 'mode', 'widths']);
-    expect(textOf(runDetails(ctxOf(report())))).toContain('2026-12-03 12:00 UTC');
+  it('has the command, the screen sizes, the start, the duration and the address', () => {
+    const facts = dataValues(runSetup(ctxOf(report())), 'fact');
+    for (const fact of ['mode', 'widths', 'started', 'duration', 'base-url']) expect(facts, fact).toContain(fact);
+    expect(textOf(runSetup(ctxOf(report())))).toContain('2026-12-03 12:00 UTC');
   });
 
   it('a green run with a dirty tree still has no must-fix mark', () => {

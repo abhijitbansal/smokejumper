@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { resolveConfig } from '@smokejumper/spec';
-import { COPY } from '@smokejumper/report';
+import { COPY, renderHtml } from '@smokejumper/report';
 import { runSetupOf } from '../src/provenance/run-setup';
+import { report } from '../../report/test/helpers';
 
 /**
- * The sentences of the Run setup that say why a report holds no git facts and names no config file are checked here against what the
- * CLI writes: `openRunFolder` and `buildRunReport` of `commands/shared.ts` read git for neither a crawl of another address
+ * The sentences of "How this run was set up" that say why a report holds no git facts and names no config file are checked here
+ * against what the CLI writes: `openRunFolder` and `buildRunReport` of `commands/shared.ts` read git for neither a crawl of another address
  * (`anonymous`) nor a crawl with no config file (`noConfig`), and `runConfigOf` names a config file for a project run only.
  */
 const ROOT = '/work/project';
@@ -29,11 +30,19 @@ describe('what the report holds for the runs that the sentences of the Run setup
     expect(setup.git).toBeUndefined();
   });
 
-  it('says so in the words of the page, for both', () => {
+  it('says so of git in the words of the page, for both', () => {
     expect(COPY.setup.gitNone).toContain("an address that is not the project's baseURL");
     expect(COPY.setup.gitNone).toContain('a crawl with no config file of its own');
-    expect(COPY.setup.noConfigFile).toContain("an address that is not the project's baseURL");
-    expect(COPY.setup.noConfigFile).toContain('a crawl with no config file of its own');
+  });
+
+  // the page tells the two apart by what each stores: a crawl of another address keeps no `baseURL`
+  it.each([
+    ['a crawl with no config file of its own', { noConfig: true }, 'No config file: the defaults'],
+    ['a crawl of an address that is not the project\'s baseURL', { anonymous: true }, COPY.setup.configNotNamed],
+  ])('says of the config file of %s what is true of it', (_name, scope, words) => {
+    const setup = runSetupOf({ config: resolveConfig({ baseURL: 'http://localhost:3000' }, ROOT, null), env: {}, gitRead: null, ...scope });
+    const html = renderHtml({ ...report([]), run: { ...report([]).run, config: setup.config } });
+    expect(/<div data-fact="config-file"><dt>Config file<\/dt><dd>([\s\S]*?)<\/dd>/.exec(html)?.[1]?.replace(/&#39;/g, "'")).toBe(words);
   });
 
   it('gives the state `set` to concurrency with the machine value, and to the address: no fixed default to compare with', () => {

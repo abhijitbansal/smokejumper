@@ -26,7 +26,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.m .n,.rs-run dd,.verdict span,.tabs a b,.scanned-url,.stats,.mode,.run-setup>summary{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.rs-summary dd,.rs-val,.verdict span,.tabs a b,.scanned-url,.stats,.mode{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -52,51 +52,63 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .mode{padding:5px 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
 .mode[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
 .mode[aria-pressed="true"]::before{content:"\\2713" / "";margin-right:6px}
-/* Run setup (v0.4): one line when closed, at every width. The line has a fixed height and it replaces the run reference and the command that the masthead held,
-   so a phone loses no room: under 721 px the masthead's last row (13 px, 1.3, and a 4 px gap) was about 21 px, and this line is 16 px and 2 px of padding above and below.
-   The cut is an ellipsis and the title holds the whole text; the arrow is a shape, so open and closed read without colour. */
-.run-setup{margin:0}
-.run-setup>summary{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:13px;line-height:16px;color:var(--muted);cursor:pointer;list-style:none}
-.run-setup>summary::-webkit-details-marker{display:none}
-.run-setup>summary::before{content:"\\25B8" / "";flex:none}
-.run-setup[open]>summary::before{content:"\\25BE" / ""}
-.rs-line{min-width:0;flex:1 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* "How this run was set up" (v0.4): the facts in as many columns as fit, then one expander. A value, a key, a path and an address are text of the report
+   and any length: each breaks anywhere and has min-width 0, so nothing widens the page; a state is a word in a box, never a colour. */
+.rs-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:10px 24px;margin:10px 0 0}
+.rs-summary div{min-width:0}
+.rs-summary dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.rs-summary dd{margin:0;overflow-wrap:anywhere}
+.rs-screens{display:flex;flex-wrap:wrap;gap:0 14px;list-style:none;margin:0;padding:0}
+.rs-screens li{white-space:nowrap}
+.rs-change{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.rs-change code{word-break:normal;overflow-wrap:anywhere}
+.rs-flag{white-space:nowrap}
+.rs-all{margin:8px 0 0}
+/* the arrow is a shape, so open and closed read without colour */
+.rs-all>summary{display:flex;align-items:center;gap:8px;min-height:32px;font-weight:600;cursor:pointer;list-style:none}
+.rs-all>summary::-webkit-details-marker{display:none}
+.rs-all>summary::before{content:"\\25B8" / "";flex:none}
+.rs-all[open]>summary::before{content:"\\25BE" / ""}
 .rs-print{display:none}
-.rs-body{margin:2px 0 8px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
-.rs-run{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;margin:0}
-.rs-run div{min-width:0}
-.rs-run dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.rs-run dd{margin:0;overflow-wrap:anywhere}
-.rs-run code{font:inherit;word-break:normal;overflow-wrap:anywhere}
-/* The open body. A value, a key and a path are text of the report and any length: each breaks anywhere and has min-width 0, so nothing widens the page; a state is a word in a box, never a colour. */
-.rs-body h2,.rs-print h2{margin:14px 0 6px;font-size:12px}
-.rs-sub{margin:12px 0 2px;font-size:14px;font-weight:600}
+.rs-body{margin:4px 0 0;padding:4px 14px 12px;background:var(--track);border:1px solid var(--hair)}
+.rs-body h3,.rs-print h3{margin:16px 0 4px;font-size:15px;font-weight:700}
+.rs-body h4,.rs-print h4{margin:12px 0 0;padding-bottom:3px;border-bottom:2px solid var(--hair);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .rs-note{margin:2px 0 8px;font-size:13px;color:var(--muted)}
 .rs-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0}
 .rs-facts div{display:contents}
 .rs-facts dt{color:var(--muted)}
-.rs-settings,.rs-flags,.rs-files,.rs-env{list-style:none;margin:6px 0 0;padding:0}
-.rs-settings li,.rs-flags li,.rs-files li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 0;border-bottom:1px solid var(--hair)}
+.rs-facts dd{margin:0;overflow-wrap:anywhere}
+.rs-settings,.rs-flags,.rs-files,.rs-env,.rs-list{list-style:none;margin:6px 0 0;padding:0}
+.rs-settings>li,.rs-flags li,.rs-files li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 0;border-bottom:1px solid var(--hair)}
 .rs-key{flex:1 1 11rem;min-width:0;font-weight:600;word-break:normal;overflow-wrap:anywhere}
-.rs-val,.rs-path{flex:2 1 11rem;min-width:0;word-break:break-all;overflow-wrap:anywhere}
-.rs-empty{flex:2 1 11rem;color:var(--muted)}
+.rs-val,.rs-path{flex:2 1 11rem;min-width:0;overflow-wrap:anywhere}
+.rs-path,.rs-flags .rs-val{word-break:break-all}
+.rs-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}
+.rs-read{min-width:0;overflow-wrap:anywhere}
+.rs-list{display:flex;flex-wrap:wrap;gap:4px 6px;margin:0}
+.rs-list li{min-width:0;padding:0 6px;border:1px solid var(--hair);overflow-wrap:anywhere}
+.rs-raw,.rs-def{min-width:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.rs-def .rs-list{display:inline-flex}
+.rs-doc{flex:1 0 100%;grid-column:1/-1;margin:0;font-size:13px;color:var(--muted)}
+.rs-empty{color:var(--muted)}
 .rs-tag{flex:none;padding:0 6px;border:1px solid var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.rs-settings>li[data-state="default"] .rs-tag{border-color:var(--hair);font-weight:400;color:var(--muted)}
 .rs-st{flex:none;display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap}
 .rs-code{white-space:pre;font-weight:700}
 .rs-env{display:flex;flex-wrap:wrap;gap:4px 8px}
-.rs-env li{min-width:0;padding:1px 6px;border:1px solid var(--hair)}
-.rs-defaults{margin-top:10px}
-.rs-defaults>summary{cursor:pointer;font-weight:600}
+.rs-env li{min-width:0;padding:1px 6px;border:1px solid var(--hair);overflow-wrap:anywhere}
 @media (min-width:721px){
-.rs-settings li{display:grid;grid-template-columns:minmax(0,2fr) 5.5rem minmax(0,3fr)}
+.rs-settings>li{display:grid;grid-template-columns:minmax(0,2fr) 5.5rem minmax(0,3fr)}
 .rs-flags li{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 .rs-files li{display:grid;grid-template-columns:10rem minmax(0,1fr)}
 .rs-tag{justify-self:start}
 }
 @media (max-width:720px){
-.rs-run{grid-template-columns:minmax(0,1fr)}
+.rs-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.rs-summary [data-fact="widths"],.rs-summary [data-fact="commit"],.rs-summary [data-fact="git-unknown"],.rs-summary [data-fact="base-url"],.rs-summary [data-fact="config-file"],.rs-summary [data-fact="run"]{grid-column:1/-1}
 .rs-facts{grid-template-columns:minmax(0,1fr);gap:0}
 .rs-facts dd{margin-bottom:6px}
+.rs-val,.rs-path{flex-basis:100%}
 }
 .verdict{display:flex;align-items:center;gap:14px;margin:0;padding:10px 20px;border:3px solid var(--ink);color:var(--ink);font-weight:700}
 .verdict strong{font-size:46px;line-height:1;letter-spacing:.04em}
@@ -389,8 +401,6 @@ h2{margin-top:12px}
 #overview [data-part="secret-callout"] h2{display:block;margin:0 0 6px;padding:0;border:0;color:var(--sj-should);font-size:17px;letter-spacing:0;text-transform:none}
 #overview [data-part="secret-callout"] p{margin:4px 0}
 #overview [data-part="secret-callout"] ul{margin:6px 0;padding-left:20px}
-#overview .facts div{display:contents}
-#overview .facts dt{color:var(--muted)}
 @media (max-width:720px){
 /* the callout lists one entry and a link to the rest; the kinds table scrolls inside its own box, so the page never does */
 #overview [data-part="secret-callout"] li:nth-child(n+2){display:none}
@@ -449,7 +459,7 @@ h1{font-size:22px}
 ${COMPARE_CSS}
 @media print{
 /* a closed fold does not print: the setup prints from its second copy, open */
-.run-setup{display:none}
+.rs-all{display:none}
 .rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
 .tab[hidden]{display:block!important}
 .tools{display:none}

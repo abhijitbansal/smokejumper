@@ -161,7 +161,6 @@ export const COPY = {
     aiTitle: 'Did an AI look?',
     aiReview: 'Review of the pages',
     aiAnalysis: 'Anomalies in the numbers',
-    detailsTitle: 'Run details',
   },
 
   findings: {
@@ -511,8 +510,9 @@ export const COPY = {
   /** How the run was made: the crawl's sign-in, the commit, the app version, the tool. */
   run: {
     label: {
-      started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Mode', widths: 'Screen sizes', signIn: 'Sign-in',
+      started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Command', widths: 'Screen sizes', signIn: 'Sign-in',
       commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', notCompared: 'Not compared', git: 'Git', app: 'App', tool: 'Made by',
+      configFile: 'Config file', excluded: 'Routes left out', ignored: 'Findings ignored', changed: 'Settings changed',
     },
     crawlAuth: (key: string) => `crawled signed in as "${key}"`,
     commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),
@@ -535,19 +535,37 @@ export const COPY = {
   },
 
   /**
-   * The "Run setup" fold under the masthead (v0.4): one line when it is closed, and when it is open the run, the git status, the
-   * settings, the flags and the names of the environment variables. A part of the line that is not known is left out of it.
+   * "How this run was set up", on the Overview (v0.4): the facts that are always on screen, and under one expander every setting,
+   * the routes left out, the flags, the names of the environment variables and the git status.
    */
   setup: {
-    line: (parts: readonly string[]) => `Run setup: ${parts.join(' · ')}`,
-    partRun: (command: string, ref: string) => `${command} ${ref}`,
+    title: 'How this run was set up',
     /** Only a setting in the state `changed` counts: baseURL and concurrency are always `set`, and are no change. */
-    partChanged: (n: number) => (n === 0 ? 'no setting changed' : n === 1 ? '1 setting changed' : `${n} settings changed`),
-    partGit: (short: string, files: number | null) =>
-      files === null ? `${short}, files not committed` : `${short}, ${files === 1 ? '1 file' : `${files} files`} not committed`,
-    partGitClean: (short: string) => `${short}, clean`,
-    partGitUnchecked: (short: string) => `${short}, changes not checked`,
-    heading: { git: 'Git status', config: 'Config', flags: 'Flags', env: 'Environment variables' },
+    changed: (n: number) => (n === 0 ? 'none' : plural(n, 'setting')),
+    uncommitted: (files: number | null) => (files === null ? 'files not committed' : `${plural(files, 'file')} not committed`),
+    cleanShort: 'no uncommitted changes',
+    unchecked: 'changes not checked',
+    screen: (name: string, width: number, height: number) => `${name} ${width}×${height}`,
+    widthsOnly: (widths: readonly number[]) => `${widths.join(', ')} px`,
+    /** A report may keep no path (a crawl of another address), so no path is not said to be no match. */
+    excluded: (patterns: number, paths: number) => (paths === 0 ? plural(patterns, 'pattern') : `${plural(patterns, 'pattern')}, ${plural(paths, 'path')}`),
+    ignored: (n: number) => `${plural(n, 'finding')}: show ${n === 1 ? 'it' : 'them'}`,
+    changeFile: 'To change a setting, edit',
+    changeNoFile: 'To change a setting, add it to a smokejumper config file (npx smokejumper init writes one).',
+    printShows: 'shows every setting and its default.',
+    allSummary: (n: number) =>
+      n === 0 ? 'Show the rest of the setup' : `Show ${n === 1 ? 'the 1 setting' : `all ${n} settings`}, the flags, variables and uncommitted files`,
+    heading: { config: 'Settings', excluded: 'Left out of the run', flags: 'Flags', env: 'Environment variables', git: 'Git status' },
+    group: {
+      pages: 'Pages and screens', checks: 'Checks', speed: 'Speed limits', access: 'Sign-in and access', model: 'AI model',
+      files: 'Files and folders', run: 'Run', other: 'Other',
+    },
+    word: { on: 'on', off: 'off', none: 'none' },
+    defaultIs: 'Default:',
+    defaultNotRecorded: 'Default: not recorded in this report',
+    atDefaultNotPrinted: (n: number) => `${n} more at ${n === 1 ? 'its' : 'their'} default ${n === 1 ? 'is' : 'are'} not printed.`,
+    excludedPatterns: 'Patterns',
+    excludedPaths: 'Paths they matched',
     /** `openRunFolder` of the CLI reads git for neither of the two crawls named here (`packages/cli/test/report-setup-copy.test.ts` holds the claim). */
     gitNone: "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
     detached: 'none (detached HEAD)',
@@ -555,27 +573,25 @@ export const COPY = {
     filesNotRecorded: 'This report says how many files were not committed, and not which.',
     /** Past the first 30, or outside the folder of the config (a larger repository holds files that are not the project's): never named. */
     more: (n: number) => `and ${n} more, not listed`,
+    /** For a report that counts the files and names none: "and N more" would follow nothing. */
+    noneListed: (n: number) => (n === 1 ? '1 file, not listed by name' : `${n} files, none listed by name`),
     /** The word beside the two status characters of a file; a state is never told by a colour alone. */
     fileState: {
       modified: 'modified', typeChanged: 'type changed', added: 'added', deleted: 'deleted', renamed: 'renamed', copied: 'copied',
       untracked: 'untracked', ignored: 'ignored', conflict: 'conflict', unknown: 'unknown status',
     },
     noRecord: 'This report holds no record of the config, the flags or the environment variables.',
-    configFile: 'Config file',
-    /** A crawl of another site leaves the file name out on purpose, and a crawl with no config file has none, so "none" would be false for the first. */
-    noConfigFile:
-      "No config file is named in this report. A crawl of an address that is not the project's baseURL does not record it, and a crawl with no config file of its own has none to name.",
-    /** The first list holds the settings in the state `changed` and `set`; `set` is a value this run used that has no fixed default (the address, the machine's concurrency), set in the config or not. */
-    differHeading: (n: number) => `Settings with no fixed default, or not at the default (${n})`,
-    nothingDiffers: 'No setting differs from its default, and none is without a fixed default.',
+    configNotRecorded: 'Not recorded in this report',
+    noConfigFileDefaults: 'No config file: the defaults',
+    noConfigFile: 'No config file',
+    /** A crawl of another site leaves the file name out on purpose, so "No config file" could be false there. */
+    configNotNamed: "Not named: a crawl of an address that is not the project's baseURL does not record it",
+    /** `set` is a value this run used that has no fixed default (the address, the machine's concurrency), set in the config or not. */
     stateKey: 'changed: not the default. set: the value this run used; it has no fixed default. default: not changed.',
-    defaultsFold: (n: number) => `Every other setting (${n}), all at the default`,
     state: { default: 'default', changed: 'changed', set: 'set' },
     emptyValue: 'empty',
     flagsNone: 'No flags were given.',
     envNone: 'No environment variable changed the run.',
-    /** The link in Run details, which keeps one commit line and sends the rest of the git state here. */
-    link: 'Uncommitted files, settings and flags: see Run setup',
   },
 
   /** The Compare tab, the trends on Performance and the tab count (v0.4), in `copy-compare.ts`. */
@@ -590,7 +606,7 @@ export const COPY = {
     route: 'The routes with the most findings. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
-    details: 'When and how this run was made.',
+    details: 'The config file, the screen sizes, the code and the settings of this run.',
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
     journeys: 'Scripted sequences of clicks and whether they worked.',
     perfVerdict: 'Did anything go over a limit, and how many tips are there. The counts match Findings.',

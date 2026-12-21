@@ -11,7 +11,6 @@ import { FAVICON_HREF } from './favicon';
 import { header } from './header';
 import { levelChip, verdictOf } from './parts';
 import { speedCounts } from './perf-slow';
-import { runSetup } from './run-setup';
 import { csp, SCRIPT } from './script';
 import { compareCount } from './tab-compare';
 import { networkRowCount } from './tab-network';
@@ -122,7 +121,6 @@ export function renderShell(ctx: PageCtx, tabs: readonly Tab[]): string {
 </head>
 <body>
 ${header(ctx)}
-${runSetup(ctx)}
 ${tabIndex(ctx, tabs)}
 ${legend(ctx)}
 <main>
