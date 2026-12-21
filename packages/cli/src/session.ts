@@ -1,5 +1,5 @@
 import { arch, release } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { newRunId, type RunEvent } from '@smokejumper/core';
 import type { ResolvedConfig } from '@smokejumper/spec';
 import { runHost } from './commands/run-name';
@@ -247,7 +247,7 @@ export async function withSession(
     },
   };
   // the file that this command line runs as its config goes to the log when it is used, whatever `--quiet` hides on the terminal
-  if (io.invocation !== undefined) io.invocation.onConfigFile = (file, found) => log.event({ event: 'config', file, found });
+  if (io.invocation !== undefined) io.invocation.onConfigFile = (file, found) => log.event({ event: 'config', dir: dirname(file), found });
   log.event({
     event: 'start',
     command,

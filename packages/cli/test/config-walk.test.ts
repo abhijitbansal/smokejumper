@@ -202,7 +202,7 @@ describe('the run log', () => {
 
     await runCli([...flags, 'crawl', 'http://127.0.0.1:1/'], f.io);
 
-    expect(await configEvents(logs)).toEqual([{ file: p.config, found: 'above' }]);
+    expect(await configEvents(logs)).toEqual([{ dir: p.root, found: 'above' }]);
   });
 
   it('is a line that `logs show` knows, so reading the log skips nothing', async () => {
@@ -223,8 +223,8 @@ describe('the run log', () => {
     await runCli(['crawl', 'http://127.0.0.1:1/'], (await ioIn(p.root, { SMOKEJUMPER_LOG_DIR: here })).io);
     await runCli(['--config', p.config, 'crawl', 'http://127.0.0.1:1/'], (await ioIn(p.sub, { SMOKEJUMPER_LOG_DIR: named })).io);
 
-    expect(await configEvents(here)).toEqual([{ file: p.config, found: 'cwd' }]);
-    expect(await configEvents(named)).toEqual([{ file: p.config, found: 'flag' }]);
+    expect(await configEvents(here)).toEqual([{ dir: p.root, found: 'cwd' }]);
+    expect(await configEvents(named)).toEqual([{ dir: p.root, found: 'flag' }]);
   });
 });
 
