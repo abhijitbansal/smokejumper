@@ -138,6 +138,18 @@ export interface Evidence {
   requestLog?: string;
   specFile?: string;
   specLine?: number;
+  /** The pictures of the element the finding names, one for each screen width that has one, narrowest first (D410). */
+  pictures?: FindingPicture[];
+}
+/** A picture of a finding with marks drawn on it (D410). */
+export interface FindingPicture {
+  /** Relative to the run folder. */
+  path: string;
+  viewport: number;
+  /** A box is drawn round the element. */
+  box: boolean;
+  /** A dashed line is drawn at the right edge of the screen, which is this many px wide. */
+  edge?: number;
 }
 export interface Finding {
   id: string;

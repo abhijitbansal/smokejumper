@@ -7,12 +7,13 @@
  */
 import { countRun, type Finding, type PageResult, type Report, type Severity } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, LEVELS, levelOf, type Category, type Level } from '../classify';
-import { escapeHtml as e, relativeHref } from '../escape';
+import { escapeHtml as e } from '../escape';
 import { seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { dataBlock } from './embed';
 import { requestFields } from './finding-request';
+import { picturesOf } from './finding-picture';
 import { evidenceLinks, isRunPath, levelChip, panel } from './parts';
 import { ruleOf as copyRuleOf } from './overview-fix';
 
@@ -136,7 +137,8 @@ function passOf(passes: readonly PageResult[], url: string): PageResult | undefi
 
 /**
  * The screenshot of the finding's own route at its smallest width (the first member's smallest), else the one the finding names.
- * The full page of the same pass is linked; a path outside the run is neither linked nor shown.
+ * The full page of the same pass is linked; a path outside the run is neither linked nor shown. The picture of the card is the
+ * finding's own where it has one (`picturesOf`), else that screenshot.
  */
 function evidenceOf(ctx: PageCtx, g: FindingGroup): string {
   const f = g.first;
@@ -145,15 +147,7 @@ function evidenceOf(ctx: PageCtx, g: FindingGroup): string {
   const passShot = pass?.screenshot;
   const shot = isRunPath(passShot) ? passShot : f.evidence.screenshot;
   const links = evidenceLinks({ ...f.evidence, screenshot: shot }, true, pass?.screenshotFull);
-  return `<div data-field="evidence">${links}${previewOf(f.route, smallest, shot)}</div>`;
-}
-
-/** A screenshot of the run, one click away; a path outside the run gets none. */
-function previewOf(route: string, width: number | undefined, shot: string | undefined): string {
-  if (!isRunPath(shot)) return '';
-  const alt = `Screenshot of ${route}${width === undefined ? '' : ` at ${width} px`}`;
-  const href = relativeHref(shot);
-  return `<details class="shot"><summary>preview</summary><a href="${href}"><img loading="lazy" alt="${e(alt)}" src="${href}"></a></details>`;
+  return `<div data-field="evidence">${links}${picturesOf(f, smallest, shot)}</div>`;
 }
 
 const field = (name: string, label: string, body: string): string => `<p data-field="${name}"><b>${e(label)}</b> ${body}</p>`;

@@ -1,9 +1,9 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
-import { findingId, fingerprint } from './findings';
+import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests } from './destructive-paths';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
@@ -38,9 +38,6 @@ export { FULL_PAGE_MAX_HEIGHT, FULL_PAGE_TIMEOUT_MS, MAX_PAGE_VERSION_CHARS, SNA
 
 /** One try and one retry (D139): a single slow or dropped first request must not gate a run. */
 export const NAVIGATION_ATTEMPTS = 2;
-
-export const MAX_CROPS = 20;
-const CROP_PADDING = 16;
 
 export interface PagePassInput {
   browser: Browser;
@@ -118,28 +115,6 @@ export interface PagePassResult {
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   warnings: string[];
-}
-
-export async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
-  try {
-    const box = await page.locator(selector).first().boundingBox({ timeout: 2000 });
-    if (!box) return false;
-    const doc = await page.evaluate(() => ({
-      w: Math.max(document.documentElement.scrollWidth, window.innerWidth),
-      h: Math.max(document.documentElement.scrollHeight, window.innerHeight),
-    }));
-    const scrollX = await page.evaluate(() => window.scrollX);
-    const scrollY = await page.evaluate(() => window.scrollY);
-    const x = Math.max(0, box.x + scrollX - CROP_PADDING);
-    const y = Math.max(0, box.y + scrollY - CROP_PADDING);
-    const width = Math.min(doc.w - x, box.width + CROP_PADDING * 2);
-    const height = Math.min(doc.h - y, box.height + CROP_PADDING * 2);
-    if (width < 1 || height < 1) return false;
-    await page.screenshot({ path: file, clip: { x, y, width, height }, fullPage: true, timeout: 5000 });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The pass asks its page by hand first when it carries credentials, then loads it, with one retry (D139). */
@@ -307,7 +282,7 @@ async function evaluateChecks(st: PagePassState, raw: Array<{ finding: RawFindin
   return metrics;
 }
 
-/** The evidence of each finding: the request log, the screenshot (a crop where the finding names an element) and the trace. */
+/** The evidence of each finding: the request log, the screenshot (its own picture where the finding names an element) and the trace. */
 async function attachEvidence(
   st: PagePassState,
   raw: Array<{ finding: RawFinding }>,
@@ -315,28 +290,22 @@ async function attachEvidence(
   hasReal: boolean,
 ): Promise<RunOutcome['findings']> {
   const { input } = st;
-  const findings: RunOutcome['findings'] = [];
-  let crops = 0;
-  for (const { finding } of raw) {
-    const id = findingId(fingerprint(finding.checkId, input.route, finding.target));
+  const findings: RunOutcome['findings'] = raw.map(({ finding }) => {
     const evidence: Evidence = { requestLog: rels.requestLog };
     if (rels.screenshot) evidence.screenshot = rels.screenshot;
-    if (st.navigated && !st.stalled && finding.selector && finding.suppressedBy === undefined && crops < MAX_CROPS) {
-      const rel = `screenshots/${id}@${input.width}.png`;
-      const cropped = await bounded(cropFinding(st.page, finding.selector, join(input.runDir, rel)), st.readMs).catch(async (e: unknown) => {
-        if (!(e instanceof ReadTimeout)) throw e;
-        await stall(st, 'a crop of a finding');
-        return false;
-      });
-      if (cropped) {
-        evidence.screenshot = rel;
-        crops++;
-      }
-    }
     if (hasReal) evidence.trace = rels.trace;
-    findings.push({ ...finding, route: input.route, url: input.url, viewport: input.width, evidence });
-  }
-  return findings;
+    return { ...finding, route: input.route, url: input.url, viewport: input.width, evidence };
+  });
+  if (!st.navigated || st.stalled) return findings;
+  return addFindingPictures(findings, {
+    page: st.page,
+    runDir: input.runDir,
+    route: input.route,
+    width: input.width,
+    suffix: '',
+    readMs: st.readMs,
+    onStall: () => stall(st, 'a picture of a finding'),
+  });
 }
 
 /** Writes the request log and stops the trace, bounded by `traceMs`: a trace of a page that is stuck may never be written. Whether it was saved. */

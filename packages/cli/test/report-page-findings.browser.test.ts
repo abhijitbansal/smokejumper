@@ -535,6 +535,30 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
+    it('on a phone, shows the picture of a layout finding without a click, at most 520 px tall and no wider than the screen', async () => {
+      const path = 'screenshots/marked@375.png';
+      const base = sheetReport();
+      const finding = { ...base.findings[0]!, source: 'overflow' as const, status: 'new' as const, evidence: { screenshot: path, pictures: [{ path, viewport: 375, box: true, edge: 375 }] } };
+      const dir = await writeReportFixture(await makeTempDir('sj-rep-page-marked-'), { ...base, findings: [finding] });
+      // a picture far taller than the card: the fixture's own PNG is 6 px tall
+      const tall = await browser.newPage({ viewport: { width: 800, height: 1600 } });
+      await tall.screenshot({ path: `${dir}/${path}` });
+      await tall.close();
+      const server = await startServer({ dir });
+      const { page, close } = await open(server, 390, { hash: '#findings' });
+      try {
+        const image = page.locator('#findings div.shot img');
+        await image.scrollIntoViewIfNeeded();
+        await page.waitForFunction(() => document.querySelector<HTMLImageElement>('#findings div.shot img')!.naturalHeight > 0);
+        expect(await image.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(520);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+        expect(await page.locator('#findings figcaption').first().innerText()).toBe('The box marks the element. The dashed line is the right edge of the 375 px screen.');
+      } finally {
+        await close();
+        await server.close();
+      }
+    });
+
     describe('the Copy control of a URL', () => {
       const URL_ONE = `${catchAll.run.baseURL}/p/001`;
       const copyButton = '#findings [data-part="urls"] [data-copy]';

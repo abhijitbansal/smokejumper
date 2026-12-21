@@ -199,7 +199,10 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #findings pre{margin:0}
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
-.shot img{display:block;width:240px;max-width:100%;height:auto;margin-top:6px;border:1px solid var(--hair)}
+.shot figure{margin:6px 0 0}
+.shot a{text-decoration:none}
+.shot img{display:block;width:auto;max-width:100%;height:auto;max-height:520px;border:1px solid var(--hair);color:var(--muted);font-size:.875rem}
+.shot figcaption{margin-top:4px;color:var(--muted);font-size:.875rem}
 /* Routes: one row per route on the surface colour, a box for each screen size of the run and thumbnails that hold their box (the theme's width, 3 to 2) before the lazy image loads, so the row keeps its height.
    A mark is its number in a box; its state is the border and a glyph (a tick, !, ? or a dash), so it reads without colour, and the Must fix colour is never used here. */
 #routes [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
