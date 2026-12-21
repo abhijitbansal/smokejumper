@@ -9,7 +9,7 @@ import { COVERAGE_NAMES_MAX,type CheckedCounts, type CoverageChange, type Covera
 export type CoverageVerdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
 
 /** The effects in the order the data lists them: the first two are the warning. */
-export const COVERAGE_EFFECTS: readonly CoverageEffect[] = ['less', 'softer', 'narrowed', 'more', 'stricter'];
+export const COVERAGE_EFFECTS: readonly CoverageEffect[] = ['less', 'softer', 'narrowed', 'more', 'stricter', 'neutral'];
 
 /** The most changes the headline names. */
 export const HEADLINE_CHANGES_MAX = 3;
@@ -47,6 +47,7 @@ const ROUTE_CAUSE: Record<string, (n: number) => string> = {
   stopped: (n) => `${was(n)} left out because the run stopped early`,
   'page-limit': (n) => `${was(n)} left out by the page limit of the crawl`,
   unknown: (n) => `${n === 1 ? 'is' : 'are'} no longer found by the crawl`,
+  'not-run': (n) => `${n === 1 ? 'is' : 'are'} no longer checked`,
 };
 
 function routeWords(c: CoverageChange): string {
@@ -58,6 +59,7 @@ function routeWords(c: CoverageChange): string {
 }
 
 function specWords(c: CoverageChange): string {
+  if (c.cause === 'moved') return `the spec ${tidy(c.subject)} moved from ${tidy(c.then ?? '')} to ${tidy(c.now ?? '')}`;
   const n = c.count;
   const start = `${plural(n, 'spec')} ${was(n)}`;
   if (c.effect === 'narrowed') return `${start} not chosen for this run`;
@@ -102,10 +104,16 @@ function loginPathWords(c: CoverageChange): string {
   return `${plural(c.count, 'path')} ${was(c.count)} ${isGone(c) ? 'taken out of' : 'added to'} loginPaths`;
 }
 
+/** A rule of the config that silences findings is the most direct way to a pass, so it is named as what it is. */
+function ignoreRuleWords(c: CoverageChange): string {
+  return `${plural(c.count, 'ignore rule')} ${was(c.count)} ${isGone(c) ? 'added to' : 'removed from'} the config`;
+}
+
 /** A setting with two short values says both; a list, or a long value, is only named. */
 function settingWords(change: CoverageChange): string {
   const { subject, then, now } = change;
   if (subject === 'loginPaths') return loginPathWords(change);
+  if (subject === 'ignore') return ignoreRuleWords(change);
   const short = (value: string | undefined): value is string => value !== undefined && value.length <= VALUE_MAX;
   const key = tidy(subject);
   return short(then) && short(now) ? `${key} went from ${tidy(then)} to ${tidy(now)}` : `the setting ${key} changed`;
@@ -198,8 +206,8 @@ export interface CoverageHeadline {
 }
 
 function leadOf(what: string, then: CoverageVerdict, now: CoverageVerdict | undefined): string {
-  if (now !== 'PASS') return `This run ${what} than the run before.`;
-  return `${then === 'PASS' ? 'Passes' : 'Passes now'}, but it ${what} than the run before.`;
+  if (now !== 'PASS') return `This run ${what} than the earlier run.`;
+  return `${then === 'PASS' ? 'Passes' : 'Passes now'}, but it ${what} than the earlier run.`;
 }
 
 /** The clauses as one sentence; a sentence that starts with a word of ours gets a capital, and one that starts with a key or a flag does not. */
@@ -244,6 +252,7 @@ const GROUP_TITLES: Record<CoverageEffect, string> = {
   narrowed: 'Left out for this run only',
   more: 'Checked more',
   stricter: 'Judged more strictly',
+  neutral: 'Also changed',
 };
 
 export interface ChangeGroup {

@@ -89,7 +89,7 @@ function fullCoverage(): CoverageDiff {
   }));
   const softened = Array.from({ length: COMPARE_LIST_MAX }, (_, i): SoftenedProblem => ({ ...problem(i, { groupKey: `soft-${i}`, message: long(`soft ${i} `, COMPARE_MESSAGE_MAX), route: long(`/soft/${i}/`, 200), routes: 50 }), because: 'baseline' }));
   return {
-    changes, totals: { less: 400, softer: 400, narrowed: 0, more: 0, stricter: 0 }, comparable: true, specsRecorded: { then: true, now: true }, specs, specsTotal: 300,
+    changes, totals: { less: 400, softer: 400, narrowed: 0, more: 0, stricter: 0, neutral: 0 }, comparable: true, specsRecorded: { then: true, now: true }, specs, specsTotal: 300,
     softened: list(softened, 400), ignoredNow: list(softened.map(({ because: _, ...p }) => ({ ...p, level: 'ignored' as const })), 400),
   };
 }

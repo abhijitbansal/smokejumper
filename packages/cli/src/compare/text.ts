@@ -143,7 +143,7 @@ function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined
     ...(run.failedBefore === undefined ? [] : [plainLine(`Run ${run.failedBefore.ref} ${run.failedBefore.what}.`)]),
     ...changeLines('checked less', of('less')),
     ...changeLines('judged more softly', of('softer')),
-    ...changeLines('also changed', of('narrowed', 'more', 'stricter')),
+    ...changeLines('also changed', of('narrowed', 'more', 'stricter', 'neutral')),
     ...lostLines(coverage),
     ...specs.flatMap(specLines),
     ...(moreSpecs > 0 ? [`and ${moreSpecs} more specs differ`] : []),

@@ -13,7 +13,7 @@ describe('renderMarkdown: what the run checked less', () => {
     const lines = linesOf(renderMarkdown(passing(), { comparison: { verdict: 'FAIL', coverage: coverageOf(EXAMPLE) } }));
     expect(lines.slice(1, 2)).toEqual(['## smokejumper: PASS']);
     expect(lines.slice(3, 7)).toEqual([
-      '**Passes now, but it checked less and judged more softly than the run before.** 3 routes were left out by exclude, the flow checkout lost 2 steps, and the LCP budget of /cart was removed.',
+      '**Passes now, but it checked less and judged more softly than the earlier run.** 3 routes were left out by exclude, the flow checkout lost 2 steps, and the LCP budget of /cart was removed.',
       '- checked less: 3 routes were left out by exclude: /a, /b, /c',
       '- checked less: the flow checkout of /cart lost 2 steps: Click Buy; Pay',
       '- judged more softly: the LCP budget of /cart was removed',

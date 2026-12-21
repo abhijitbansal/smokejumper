@@ -16,7 +16,7 @@ describe('a spec', () => {
 
   it('that is gone while its route is still loaded is one change, not also its flows', () => {
     const got = change([home(), spec('extra', '/a', { flows: [PAY] })], [home()]);
-    expect(lines(got)).toEqual(['less spec 1 extra']);
+    expect(lines(got)).toEqual(['less spec 1 extra spec-gone']);
     expect(got.specs.map((s) => [s.id, s.change])).toEqual([['extra', 'removed']]);
   });
 

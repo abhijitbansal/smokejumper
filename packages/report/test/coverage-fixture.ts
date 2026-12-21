@@ -13,7 +13,10 @@ const countOf = (changes: readonly CoverageChange[], effect: CoverageEffect): nu
 export function coverageOf(changes: CoverageChange[], over: Partial<CoverageDiff> = {}): CoverageDiff {
   return {
     changes,
-    totals: { less: countOf(changes, 'less'), softer: countOf(changes, 'softer'), narrowed: countOf(changes, 'narrowed'), more: countOf(changes, 'more'), stricter: countOf(changes, 'stricter') },
+    totals: {
+      less: countOf(changes, 'less'), softer: countOf(changes, 'softer'), narrowed: countOf(changes, 'narrowed'),
+      more: countOf(changes, 'more'), stricter: countOf(changes, 'stricter'), neutral: countOf(changes, 'neutral'),
+    },
     comparable: true,
     specsRecorded: { then: true, now: true },
     specs: [],

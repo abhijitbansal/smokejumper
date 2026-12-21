@@ -12,7 +12,7 @@ const change = (kind: CoverageChange['kind'], effect: CoverageEffect, over: Part
 function coverageOf(changes: CoverageChange[], over: Partial<CoverageDiff> = {}): CoverageDiff {
   const n = (effect: CoverageEffect): number => changes.filter((c) => c.effect === effect).length;
   return {
-    changes, totals: { less: n('less'), softer: n('softer'), narrowed: n('narrowed'), more: n('more'), stricter: n('stricter') },
+    changes, totals: { less: n('less'), softer: n('softer'), narrowed: n('narrowed'), more: n('more'), stricter: n('stricter'), neutral: n('neutral') },
     comparable: true, specsRecorded: { then: true, now: true }, specs: [], specsTotal: 0,
     softened: { rows: [], total: 0 }, ignoredNow: { rows: [], total: 0 }, ...over,
   };
@@ -35,7 +35,7 @@ describe('compareLines: what was checked', () => {
     const changes = [LESS, SOFT, change('spec', 'narrowed', { count: 2 }), change('route', 'more'), change('budget', 'stricter', { route: '/pay', names: ['cls'], now: '0.1' })];
     const lines = compareLines(run({ coverage: coverageOf(changes) }), 'now-ref', 'PASS');
     expect(block(lines)).toEqual([
-      'Passes now, but it checked less and judged more softly than the run before. 3 routes were left out by exclude and the LCP budget of /cart was removed.',
+      'Passes now, but it checked less and judged more softly than the earlier run. 3 routes were left out by exclude and the LCP budget of /cart was removed.',
       'checked less:',
       '  3 routes were left out by exclude: /a, /b, /c',
       'judged more softly:',
@@ -48,7 +48,7 @@ describe('compareLines: what was checked', () => {
   });
 
   it('says nothing of a pass when the verdict of this run is not given', () => {
-    expect(compareLines(run({ coverage: coverageOf([LESS]) }), 'now-ref')[1]).toBe('This run checked less than the run before. 3 routes were left out by exclude.');
+    expect(compareLines(run({ coverage: coverageOf([LESS]) }), 'now-ref')[1]).toBe('This run checked less than the earlier run. 3 routes were left out by exclude.');
   });
 
   it('prints no headline and still lists the changes when the runs cannot be compared', () => {
@@ -58,7 +58,7 @@ describe('compareLines: what was checked', () => {
 
   it('prints 5 rows of a group and counts the rest, the ones the data cut off too', () => {
     const changes = Array.from({ length: 7 }, (_, i) => change('rule', 'less', { count: i + 1 }));
-    const lines = compareLines(run({ coverage: coverageOf(changes, { totals: { less: 9, softer: 0, narrowed: 0, more: 0, stricter: 0 } }) }), 'now-ref', 'PASS');
+    const lines = compareLines(run({ coverage: coverageOf(changes, { totals: { less: 9, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 } }) }), 'now-ref', 'PASS');
     const from = lines.indexOf('checked less:');
     expect(lines.slice(from, lines.indexOf('new: none'))).toEqual(['checked less:', '  1 rule was turned off', '  2 rules were turned off', '  3 rules were turned off', '  4 rules were turned off', '  5 rules were turned off', '  and 4 more']);
   });

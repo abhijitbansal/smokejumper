@@ -4,7 +4,7 @@ import type { CoverageDiff } from '@smokejumper/report';
 import { siteKey } from '../provenance/shown';
 import { ordered } from './coverage-change';
 import { lookedChanges, routeChanges, sizeChanges } from './coverage-routes';
-import { flagChanges, settingChanges } from './coverage-settings';
+import { flagChanges, rulesOfDevServer, settingChanges } from './coverage-settings';
 import { specChanges } from './coverage-specs';
 import type { RunRec } from './record';
 import type { Comparison } from './rule';
@@ -17,13 +17,14 @@ const isComparable = (then: RunRec, now: RunRec): boolean =>
 export function coverageOf(then: RunRec, now: RunRec, comparison: Comparison): CoverageDiff {
   const routes = routeChanges(then, now);
   const specs = specChanges(then, now, routes.moved);
+  const told = rulesOfDevServer(then, now);
   const changes = [
     ...routes.changes,
     ...sizeChanges(then, now),
-    ...lookedChanges(then, now),
+    ...lookedChanges(then, now, told),
     ...specs.changes,
     ...settingChanges(then, now, routes),
-    ...flagChanges(then, now),
+    ...flagChanges(then, now, told),
   ];
   return {
     ...ordered(changes),

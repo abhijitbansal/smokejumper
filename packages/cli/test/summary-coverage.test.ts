@@ -13,7 +13,7 @@ const none = { rows: [], total: 0 };
 function compared(ref: string, count: number): ComparedRun {
   const coverage: CoverageDiff = {
     changes: [{ effect: 'less', kind: 'route', subject: '', count, names: [], cause: 'exclude' }],
-    totals: { less: 1, softer: 0, narrowed: 0, more: 0, stricter: 0 }, comparable: true, specsRecorded: { then: true, now: true },
+    totals: { less: 1, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 }, comparable: true, specsRecorded: { then: true, now: true },
     specs: [], specsTotal: 0, softened: none, ignoredNow: none,
   };
   return {
@@ -35,11 +35,11 @@ const extrasOf = (selected: string | null): ReportExtras => ({ compare: { runs: 
 describe('writeReportFiles: what summary.md says the run checked less', () => {
   it('writes the headline of the comparison the page opens on', async () => {
     // the report holds gating findings, so the sentence says nothing of a pass
-    expect(await summaryOf(extrasOf('chosen'))).toContain('**This run checked less than the run before.** 7 routes were left out by exclude.');
+    expect(await summaryOf(extrasOf('chosen'))).toContain('**This run checked less than the earlier run.** 7 routes were left out by exclude.');
     expect(await summaryOf(extrasOf(null))).toContain('2 routes were left out by exclude.');
   });
 
   it('writes nothing of an earlier run when there is no comparison', async () => {
-    expect(await summaryOf(undefined)).not.toContain('than the run before');
+    expect(await summaryOf(undefined)).not.toContain('than the earlier run');
   });
 });

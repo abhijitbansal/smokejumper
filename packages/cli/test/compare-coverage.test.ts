@@ -82,7 +82,7 @@ describe('what the two runs are', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => spec(`s${String(i).padStart(2, '0')}`, '/a', { invariants: ['x'] }));
     const got = between([at('/a'), { asked: many(80) }], [at('/a'), { asked: many(80).map((s) => ({ ...s, invariants: [] })), settings: [] }]);
     expect(got.changes).toHaveLength(60);
-    expect(got.totals).toEqual({ less: 80, softer: 0, narrowed: 0, more: 0, stricter: 0 });
+    expect(got.totals).toEqual({ less: 80, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 });
   });
 
   it('orders by effect, then the biggest first', () => {
@@ -239,6 +239,6 @@ describe('a run that passes because it checked less', () => {
     expect(now.summary.exitCode).toBe(0);
     expect(got.comparable).toBe(true);
     expect(lines(got)).toEqual(['less route 1 /admin exclude', 'less step cart pay 1 wait for the receipt', 'softer budget cart 1 lcpMs']);
-    expect(got.totals).toEqual({ less: 2, softer: 1, narrowed: 0, more: 0, stricter: 0 });
+    expect(got.totals).toEqual({ less: 2, softer: 1, narrowed: 0, more: 0, stricter: 0, neutral: 0 });
   });
 });

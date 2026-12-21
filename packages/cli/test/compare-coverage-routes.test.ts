@@ -9,7 +9,7 @@ const excluded = (...patterns: string[]) => ({ excluded: { patterns, paths: patt
 
 describe('a route that is gone', () => {
   it('is one change for the routes of one cause, with their names', () => {
-    expect(lines(between([THREE], [at('/a')]))).toEqual(['less route 2 /b|/c unknown']);
+    expect(lines(between([THREE], [at('/a')]))).toEqual(['less route 2 /b|/c not-run']);
   });
 
   it('is nothing when every route was loaded again (near miss)', () => {
@@ -72,7 +72,7 @@ describe('screen sizes', () => {
   });
 
   it('a width of a route that is gone is part of the route change (near miss)', () => {
-    expect(lines(between([[...at('/a'), { route: '/b', w: 1440 }]], [at('/a')]))).toEqual(['less route 1 /b unknown']);
+    expect(lines(between([[...at('/a'), { route: '/b', w: 1440 }]], [at('/a')]))).toEqual(['less route 1 /b not-run']);
   });
 });
 

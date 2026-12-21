@@ -190,9 +190,10 @@ export interface SizesChanged {
 
 /**
  * What a change of coverage does (D419). `less`: this run looked at less; `softer`: it judged more softly; `narrowed`: specs were left
- * out for this one call (`--spec`, `--tag`, `--changed`); `more` and `stricter`: the reverse of the first two. Only `less` and `softer` warn.
+ * out for this one call (`--spec`, `--tag`, `--changed`); `more` and `stricter`: the reverse of the first two; `neutral`: something
+ * changed and takes nothing away (a rename, a move; D423). Only `less` and `softer` warn.
  */
-export type CoverageEffect = 'less' | 'softer' | 'narrowed' | 'more' | 'stricter';
+export type CoverageEffect = 'less' | 'softer' | 'narrowed' | 'more' | 'stricter' | 'neutral';
 
 /** What changed: a thing that is checked, or something that decides how it is judged. */
 export type CoverageKind =
@@ -201,9 +202,10 @@ export type CoverageKind =
 
 /**
  * Why it changed, as far as the two reports tell. `exclude`: left out by a glob; `spec-gone`: its spec was deleted; `not-chosen`: by
- * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: not known.
+ * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: between two
+ * crawls, not known; `not-run`: not known, and no crawl could have found it; `moved`: a spec that names another route now.
  */
-export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown';
+export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved';
 
 /**
  * One change, structured, so that the page, the terminal and the Markdown say it with the same words. `subject` is what it is

@@ -1,5 +1,7 @@
 // The settings and flags that make a run look at less or judge more softly than another (D419). A setting one of the runs did not
 // store is not a change: an older run stored fewer of them.
+import { defaultChecks } from '@smokejumper/checks';
+import { lookedOf } from '@smokejumper/core';
 import { type CoverageCause, type CoverageChange, type CoverageEffect } from '@smokejumper/report';
 import { changeOf, REVERSE } from './coverage-change';
 import { SETTING_DIRECTIONS, type Direction } from './coverage-direction';
@@ -137,11 +139,27 @@ export function settingChanges(then: RunRec, now: RunRec, { causes, excluded }: 
   });
 }
 
-function flagChange(flag: string, then: boolean, now: boolean): CoverageChange[] {
-  return then === now ? [] : [{ effect: now ? 'softer' : 'stricter', kind: 'flag', subject: flag, count: 1, names: [] }];
+function flagChange(flag: string, then: boolean, now: boolean, turnsOffRules = false): CoverageChange[] {
+  if (then === now) return [];
+  const [set, unset] = turnsOffRules ? (['less', 'more'] as const) : (['softer', 'stricter'] as const);
+  return [{ effect: now ? set : unset, kind: 'flag', subject: flag, count: 1, names: [] }];
 }
 
-export function flagChanges(then: RunRec, now: RunRec): CoverageChange[] {
+/** The rules a run with `--dev-server` leaves out and another does not (`CheckPlugin.rulesOff`). */
+function devServerRules(): ReadonlySet<string> {
+  const without = new Set(lookedOf(defaultChecks, { devServer: false }).rulesOff);
+  return new Set(lookedOf(defaultChecks, { devServer: true }).rulesOff.filter((rule) => !without.has(rule)));
+}
+
+/** The rules that differ between the two runs because one had `--dev-server`: they are told as the flag, once (D423). */
+export function rulesOfDevServer(then: RunRec, now: RunRec): ReadonlySet<string> {
+  if (then.devServer === now.devServer || !then.recorded || !now.recorded) return new Set();
+  const [has, lacks] = now.devServer ? [now, then] : [then, now];
+  return new Set([...devServerRules()].filter((rule) => has.looked.rulesOff.has(rule) && !lacks.looked.rulesOff.has(rule)));
+}
+
+/** `told`: `rulesOfDevServer`; a flag that stands for rules says that something was not checked, not only judged. */
+export function flagChanges(then: RunRec, now: RunRec, told: ReadonlySet<string>): CoverageChange[] {
   const judge = then.noJudge === null || now.noJudge === null ? [] : flagChange('--no-judge', then.noJudge, now.noJudge);
-  return [...flagChange('--dev-server', then.devServer, now.devServer), ...judge];
+  return [...flagChange('--dev-server', then.devServer, now.devServer, told.size > 0), ...judge];
 }

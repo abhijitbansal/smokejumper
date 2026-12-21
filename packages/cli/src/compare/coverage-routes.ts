@@ -29,6 +29,7 @@ const specsByRoute = (run: RunRec): ReadonlyMap<string, readonly AskedSpec[]> =>
 
 /** What the causes of a route that `to` did not load are read from, made once for a pair of runs. */
 interface Sides {
+  from: RunRec;
   to: RunRec;
   fromSpecs: ReadonlyMap<string, readonly AskedSpec[]>;
   toSpecs: ReadonlyMap<string, readonly AskedSpec[]>;
@@ -39,6 +40,7 @@ interface Sides {
 
 function sidesOf(from: RunRec, to: RunRec): Sides {
   return {
+    from,
     to,
     fromSpecs: specsByRoute(from),
     toSpecs: specsByRoute(to),
@@ -73,7 +75,9 @@ function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): Cover
   if (!to.crawl && specGone(sides, route)) return 'spec-gone';
   if (specs.length > 0 && specs.every((s) => s.run === 'not-chosen')) return 'not-chosen';
   if (sides.skipped.has(route) || to.verdict === 'INCOMPLETE') return 'stopped';
-  return to.crawl && to.crawlCut ? 'page-limit' : 'unknown';
+  if (to.crawl && to.crawlCut) return 'page-limit';
+  // only two crawls can say that a crawl no longer finds a route (D423)
+  return to.crawl && sides.from.crawl ? 'unknown' : 'not-run';
 }
 
 /** The routes that `from` loaded and `to` did not, by why. */
@@ -156,14 +160,15 @@ export function sizeChanges(then: RunRec, now: RunRec): CoverageChange[] {
 
 const without = (a: ReadonlySet<string>, b: ReadonlySet<string>): string[] => [...a].filter((x) => !b.has(x)).sort(byText);
 
-/** Checks and rules, only between two runs that recorded what they looked for. */
-export function lookedChanges(then: RunRec, now: RunRec): CoverageChange[] {
+/** Checks and rules, only between two runs that recorded what they looked for. `told`: the rules a flag already explains. */
+export function lookedChanges(then: RunRec, now: RunRec, told: ReadonlySet<string>): CoverageChange[] {
   if (!then.recorded || !now.recorded) return [];
+  const rules = (a: RunRec, b: RunRec): string[] => without(a.looked.rulesOff, b.looked.rulesOff).filter((rule) => !told.has(rule));
   const lists = [
     { effect: 'less', kind: 'check', names: without(then.looked.checks, now.looked.checks) },
     { effect: 'more', kind: 'check', names: without(now.looked.checks, then.looked.checks) },
-    { effect: 'less', kind: 'rule', names: without(now.looked.rulesOff, then.looked.rulesOff) },
-    { effect: 'more', kind: 'rule', names: without(then.looked.rulesOff, now.looked.rulesOff) },
+    { effect: 'less', kind: 'rule', names: rules(now, then) },
+    { effect: 'more', kind: 'rule', names: rules(then, now) },
   ] as const;
   return lists.filter((l) => l.names.length > 0).map((l) => changeOf({ effect: l.effect, kind: l.kind, subject: '' }, l.names));
 }

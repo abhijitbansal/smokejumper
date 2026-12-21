@@ -26,8 +26,17 @@ function wholeOf([a, b]: Pair): Pick<CoverageChange, 'effect' | 'cause'> | null 
   if (was === is) return null;
   if (is) return { effect: 'more' };
   if (b?.run === 'not-chosen') return { effect: 'narrowed', cause: 'not-chosen' };
-  return { effect: 'less', ...(b === undefined ? {} : { cause: 'exclude' as const }) };
+  // a spec that the whole list of the later run does not hold was deleted
+  return { effect: 'less', cause: b === undefined ? 'spec-gone' : 'exclude' };
 }
+
+/** A spec of one id that names another route now (D423). */
+const hasMoved = ([a, b]: Pair): boolean => a !== undefined && b !== undefined && a.route !== b.route;
+
+const movedChanges = (pairs: readonly Pair[]): CoverageChange[] =>
+  pairs.filter(hasMoved).map(([a, b]) => ({
+    effect: 'neutral', kind: 'spec', subject: (b as AskedSpec).id, cause: 'moved', count: 1, names: [], then: (a as AskedSpec).route, now: (b as AskedSpec).route,
+  }));
 
 /** The specs that came or went, one change for those of one effect and cause. */
 function wholeChanges(pairs: readonly Pair[]): CoverageChange[] {
@@ -53,10 +62,12 @@ export function specChanges(then: RunRec, now: RunRec, moved: ReadonlySet<string
   const pairs = pairsOf(then.asked, now.asked);
   const stayed = pairs.filter(([a, b]) => !moved.has((b ?? a)?.route as string));
   const flowsRun = !then.crawl && !now.crawl;
-  const inside = stayed.flatMap(([a, b]) => (a?.run === 'yes' && b?.run === 'yes' ? partChanges(a, b, flowsRun) : []));
+  // the inside of a spec that moved is compared too: its old route being gone does not say what else it lost
+  const compared = pairs.filter((pair) => hasMoved(pair) || stayed.includes(pair));
+  const inside = compared.flatMap(([a, b]) => (a?.run === 'yes' && b?.run === 'yes' ? partChanges(a, b, flowsRun) : []));
   const changed = pairs.filter(differs);
   return {
-    changes: [...wholeChanges(stayed), ...inside],
+    changes: [...wholeChanges(stayed), ...movedChanges(pairs), ...inside],
     specs: changed.slice(0, COVERAGE_SPECS_MAX).map(([a, b]) => specDiffOf(a, b)),
     specsTotal: changed.length,
   };
