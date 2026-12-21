@@ -44,7 +44,7 @@ function earlierRun(): NonNullable<ReportExtras['compare']> {
   const none = { rows: [], total: 0 };
   const run: ComparedRun = {
     ref: '20261201-090000-aaaa', startedAt: '2026-12-01T09:00:00.000Z', command: 'run', baseURL: 'http://localhost:3100', toolVersion: '0.4.0', verdict: 'FAIL', how: 'group',
-    fresh: none, fixed: { rows: [{ level: 'must', source: 'overflow', route: '/shop/route-1', routes: 1, viewports: [1728], message: 'Text is clipped' }], total: 1 }, nowGating: none,
+    fresh: none, fixed: { rows: [{ level: 'must', source: 'overflow', route: '/shop/route-1', routes: 1, viewports: [1728], message: 'Text is clipped', groupKey: 'g'.repeat(64) }], total: 1 }, nowGating: none,
     still: 0, nowIgnored: 0, unseen: 0, notCompared: 0, notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, rules: 0, cut: 0 },
     slower: none, faster: none, transferCompared: true, config: none, notes: ['viewports'],
     sizes: { added: [{ width: 1728, name: LONG_TOO }], removed: [{ width: 1440, name: LONG }], resized: [] },
