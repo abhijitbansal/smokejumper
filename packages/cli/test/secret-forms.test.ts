@@ -43,7 +43,16 @@ describe('the value of each cookie of a Cookie header', () => {
   });
 });
 
-describe('the password of a Basic header (R4: the user name is not a secret of its own)', () => {
+describe('the secret in a Basic header (R4: beside a real password the user name is not one)', () => {
+  // many services take the key as the user name (`curl -u KEY:`): with no real password beside it, the user name is the secret
+  it.each([
+    ['no password', '9f8e7d6c5b4a39281706:'],
+    ['a filler password', '9f8e7d6c5b4a39281706:X'],
+    ['the filler that GitHub names', '9f8e7d6c5b4a39281706:x-oauth-basic'],
+  ])('a key sent as the user name with %s is a secret in a branch name', (_name, pair) => {
+    expect(scrubbed({ authorization: basic(pair) }, 'fix/9f8e7d6c5b4a39281706')).toBe('fix/REDACTED');
+  });
+
   it('is a secret of its own, in a branch name and a path', () => {
     const headers = { authorization: basic('deploy-user-01:s3cret-passw0rd') };
 
@@ -57,8 +66,8 @@ describe('the password of a Basic header (R4: the user name is not a secret of i
     expect(secretForms([headers.authorization])).not.toContain('frontend-user');
   });
 
-  it('keeps the 8 character minimum: a short password stays', () => {
-    expect(scrubbed({ authorization: basic('deploy-user-01:pw-shrt') }, 'pw-shrt and deploy-user-01')).toBe('pw-shrt and deploy-user-01');
+  it('keeps the 8 character minimum: a short password stays, and the user name beside it is taken for the key', () => {
+    expect(scrubbed({ authorization: basic('deploy-user-01:pw-shrt') }, 'pw-shrt and deploy-user-01')).toBe('pw-shrt and REDACTED');
   });
 
   it('adds no text for base64 of a text that holds no colon', () => {

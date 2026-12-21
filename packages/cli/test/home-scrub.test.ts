@@ -50,6 +50,12 @@ describe('the home folder in a stored text', () => {
     ['/Users/alice', '@/Users/alice/app', '@~/app'],
     ['/Users/alice', 'x @/Users/alice/app', 'x @~/app'],
     // R11: and the forms in which it does not
+    // a home of one part (a container) is an ordinary folder name after `..`, an import alias or a flag
+    ['/app', '../app/specs/a.md', '../app/specs/a.md'],
+    ['/root', '../../root/x', '../../root/x'],
+    ['/app', '@/app/x', '@/app/x'],
+    ['/app', '//app/x', '//app/x'],
+    ['/app', 'file:///app/x', 'file://~/x'],
     ['/Users/alice', 'https://example.com/Users/alice/app', 'https://example.com/Users/alice/app'],
     ['/app', 'https://app/x', 'https://app/x'],
     ['/app', 'http://localhost:3000//app', 'http://localhost:3000//app'],

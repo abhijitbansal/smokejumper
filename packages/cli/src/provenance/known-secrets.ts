@@ -20,7 +20,7 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
   if (known.length === 0 && home === null) return (text) => text;
   return (text) => {
     const clean = known.reduce((out, secret) => out.split(secret).join(REDACTED), text);
-    return home === null ? clean : clean.replace(home, (match, ...rest: unknown[]) => (standsAlone(clean, rest[0] as number) ? '~' : match));
+    return home === null ? clean : clean.replace(home, (match, ...rest: unknown[]) => (standsAlone(clean, rest[0] as number, match) ? '~' : match));
   };
 }
 
@@ -41,13 +41,17 @@ const AFTER_PARENT_PARTS = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:\\.{
 const AFTER_DOUBLE_SEPARATOR = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}:])[${SEPARATORS}]$`, 'u');
 const AFTER_FLAG_OR_AT = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:-[A-Za-z]|@)$`, 'u');
 
-/** Whether the home path that starts at `offset` of `text` stands as a path of its own, by what comes before it. */
-function standsAlone(text: string, offset: number): boolean {
+/** Whether `home` has one part only (`/app`, `/root`, as in a container): after `..`, `@` or a flag that is an ordinary folder name. */
+const isOnePart = (home: string): boolean => (home.match(/[\\/]/g) ?? []).length < 2;
+
+/** Whether the home path `home` that starts at `offset` of `text` stands as a path of its own, by what comes before it. */
+function standsAlone(text: string, offset: number, home: string): boolean {
   const before = text.slice(0, offset);
   const last = before.at(-1);
   if (last === undefined) return true;
   if (!NAME_OR_SEPARATOR.test(last)) return true;
-  return [AFTER_FILE_SCHEME, AFTER_PARENT_PARTS, AFTER_DOUBLE_SEPARATOR, AFTER_FLAG_OR_AT].some((form) => form.test(before));
+  if (AFTER_FILE_SCHEME.test(before)) return true;
+  return !isOnePart(home) && [AFTER_PARENT_PARTS, AFTER_DOUBLE_SEPARATOR, AFTER_FLAG_OR_AT].some((form) => form.test(before));
 }
 
 /**

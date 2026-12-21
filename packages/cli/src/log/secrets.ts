@@ -1,4 +1,5 @@
 import { applyEnvHeaders, type ResolvedConfig } from '@smokejumper/spec';
+import { MIN_SECRET_LENGTH } from './events';
 
 const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
 
@@ -37,19 +38,24 @@ function afterScheme(value: string): { scheme: string; rest: string } | null {
   return { scheme: (match[1] as string).toLowerCase(), rest: match[2] as string };
 }
 
+/** The word that GitHub names as the password beside a token that is sent as the user name. */
+const FILLER_PASSWORD = 'x-oauth-basic';
+
 /**
- * The password of the text of a `Basic` credential (base64 of `user:password`, in the standard or the URL-safe alphabet), or an empty
- * list when it is no such text. The user name is no secret of its own: it is an ordinary word, which a host, a branch or a path may
- * hold (R4).
+ * The secret in the text of a `Basic` credential (base64 of `user:password`, in the standard or the URL-safe alphabet), or an empty
+ * list when it is no such text: the password. The user name beside a real password is an ordinary word, which a host, a branch or a
+ * path may hold (R4). With no password, one too short to be a secret or a filler, the user name is the key (`curl -u KEY:`).
  */
-function basicPassword(encoded: string): string[] {
+function basicSecret(encoded: string): string[] {
   const standard = encoded.replaceAll('-', '+').replaceAll('_', '/');
   const text = Buffer.from(standard, 'base64').toString('utf8');
   // text that is not UTF-8, or not base64 at all, does not survive the way back
   if (Buffer.from(text, 'utf8').toString('base64').replace(/=+$/, '') !== standard.replace(/=+$/, '')) return [];
   const colon = text.indexOf(':');
-  const password = colon === -1 ? '' : text.slice(colon + 1);
-  return password === '' ? [] : [password];
+  if (colon === -1) return [];
+  const [user, password] = [text.slice(0, colon), text.slice(colon + 1)];
+  const isReal = password.length >= MIN_SECRET_LENGTH && password !== FILLER_PASSWORD;
+  return (isReal ? [password] : [user, password]).filter((part) => part !== '');
 }
 
 const AUTHORIZATION_HEADERS = new Set(['authorization', 'proxy-authorization']);
@@ -82,7 +88,7 @@ function cookieValues(value: string): string[] {
 
 /**
  * Each value of `values` and the other ways it shows up in a text: after a scheme word (`Bearer`, `Basic`, `token`: the part after it,
- * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it) and the
+ * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it, or the key sent as its user name) and the
  * `encodeURIComponent` form of each (a password in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
  * scheme word and a short token stay as they are.
  */
@@ -90,7 +96,7 @@ export function secretForms(values: readonly string[]): string[] {
   const forms = new Set<string>();
   for (const value of values) {
     const scheme = afterScheme(value);
-    const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicPassword(scheme.rest) : [])];
+    const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicSecret(scheme.rest) : [])];
     for (const form of [value, ...derived]) {
       forms.add(form);
       const encoded = encodedForm(form);
