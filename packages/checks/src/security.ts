@@ -4,7 +4,7 @@
  */
 import type { ConsoleMessage, Page, Request, Response } from 'playwright';
 import { capText, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
-import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type Suppression } from '@smokejumper/spec';
+import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type SecurityRuleId, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 import {
   auditCookies,
@@ -12,6 +12,7 @@ import {
   auditDisclosure,
   auditDocumentHeaders,
   corsFacts,
+  DEV_SERVER_HEADER_RULES,
   disclosedHeaders,
   documentFacts,
   hasDirective,
@@ -82,7 +83,7 @@ export const MAX_FINDINGS_PER_PAGE = 60;
  * among those, the ones with a secret of a known shape; the page takes every rule's first before any rule's second, so
  * no rule is crowded out. The order does not depend on the order the page made its requests in.
  */
-function listedOf(issues: readonly SecurityIssue[], suppressions: readonly Suppression[]): { listed: SecurityIssue[]; notes: string[] } {
+function listedOf(issues: readonly SecurityIssue[], suppressions: readonly Suppression[]): { listed: SecurityIssue[]; notes: string[]; cutRules: SecurityRuleId[] } {
   const weight = (issue: SecurityIssue): number => (suppressionFor(issue, suppressions) ? 2 : 0) + (issue.extra?.kind ? 0 : 1);
   const byRule = SECURITY_RULES.map((rule) => ({
     rule,
@@ -94,12 +95,11 @@ function listedOf(issues: readonly SecurityIssue[], suppressions: readonly Suppr
     .slice(0, MAX_FINDINGS_PER_PAGE)
     .map(({ issue }) => issue);
   const kept = new Set(listed);
-  const notes = byRule.flatMap(({ rule, ranked }) => {
-    const left = ranked.filter((issue) => !kept.has(issue)).length;
-    if (left === 0) return [];
-    return [`security: ${rule}: ${left} more finding(s) on this page are not listed (at most ${MAX_FINDINGS_PER_RULE} per rule and ${MAX_FINDINGS_PER_PAGE} per page)`];
-  });
-  return { listed: listed.sort(inReportOrder), notes };
+  const left = byRule.map(({ rule, ranked }) => ({ rule, left: ranked.filter((issue) => !kept.has(issue)).length })).filter(({ left: n }) => n > 0);
+  const notes = left.map(
+    ({ rule, left: n }) => `security: ${rule}: ${n} more finding(s) on this page are not listed (at most ${MAX_FINDINGS_PER_RULE} per rule and ${MAX_FINDINGS_PER_PAGE} per page)`,
+  );
+  return { listed: listed.sort(inReportOrder), notes, cutRules: left.map(({ rule }) => rule) };
 }
 
 /** The first `checks.security.ignore` entry that names the issue's rule and, when it has a glob, matches its subject. */
@@ -127,6 +127,10 @@ class SecuritySession implements CheckSession {
   private readonly consoleTexts: string[] = [];
   private consoleChars = 0;
   private consoleCut = false;
+  /** The rules whose findings past 20 for the rule or 60 for the page were left out of the list (`capped`). */
+  private cutRules: SecurityRuleId[] = [];
+  /** The check answered from part of what the page holds: the page HTML past 2 MB, a DOM read that failed, or `evaluate` without `collect`. */
+  private partial = false;
 
   constructor(private readonly ctx: CheckContext) {}
 
@@ -195,11 +199,19 @@ class SecuritySession implements CheckSession {
     try {
       const read = await this.readDom(page);
       if (isDomRead(read, MAX_SCANNED_HTML_CHARS)) this.dom = read;
-      else this.notes.push('security: the page could not be read: it gave an unexpected result');
+      else this.unreadPage('it gave an unexpected result');
     } catch (e) {
-      this.notes.push(`security: the page could not be read: ${capText(firstLine(e), MAX_NOTE_CHARS)}`);
+      this.unreadPage(capText(firstLine(e), MAX_NOTE_CHARS));
     }
-    if (this.dom?.truncated) this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
+    if (this.dom?.truncated) {
+      this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
+      this.partial = true;
+    }
+  }
+
+  private unreadPage(why: string): void {
+    this.notes.push(`security: the page could not be read: ${why}`);
+    this.partial = true;
   }
 
   private async readDom(page: Page): Promise<unknown> {
@@ -225,12 +237,16 @@ class SecuritySession implements CheckSession {
   }
 
   async evaluate(): Promise<RawFinding[]> {
-    if (!this.collected) await this.settle();
+    if (!this.collected) {
+      this.partial = true;
+      await this.settle();
+    }
     try {
       const rules = this.ctx.security?.rules;
       const issues = this.issues().filter((issue) => rules?.[issue.ruleId] !== false);
-      const { listed, notes } = listedOf(issues, this.ctx.suppressions);
+      const { listed, notes, cutRules } = listedOf(issues, this.ctx.suppressions);
       this.notes.push(...notes);
+      this.cutRules = cutRules;
       return listed.map((issue) => this.toFinding(issue));
     } catch (e) {
       // a throw would mark the pass incomplete and change the exit code, which an advisory check must not do
@@ -288,6 +304,16 @@ class SecuritySession implements CheckSession {
       ...(unread > 0 ? [`security: response headers of ${unread} response(s) could not be read`] : []),
     ];
   }
+
+  /**
+   * The rules that have findings left out of the list (past 20 for a rule, or 60 for the page), and `security` itself when the check
+   * answered from part of its data: the page HTML past 2 MB, a DOM read that failed, console messages that were cut, or response
+   * headers that could not be read. Read after `evaluate`.
+   */
+  capped(): string[] {
+    const partial = this.partial || this.consoleCut || this.failedReads + this.pending.size > 0;
+    return [...this.cutRules, ...(partial ? ['security'] : [])];
+  }
 }
 
 export const security: CheckPlugin = {
@@ -295,5 +321,15 @@ export const security: CheckPlugin = {
   listener: false,
   // advisory: its notes say what it could not read (D287), and what it reads from responses it holds without the page (D292)
   needsPage: false,
+  /**
+   * The rules the config switches off, and the header rules a dev server is not asked for (`DEV_SERVER_HEADER_RULES`, which
+   * `auditDocumentHeaders` applies itself): a part of `missing-headers` is `missing-headers:<subject>`, and none is listed when the
+   * whole rule is off.
+   */
+  rulesOff(run) {
+    const switchedOff = SECURITY_RULES.filter((rule) => run.security?.rules[rule] === false);
+    const parts = run.devServer && !switchedOff.includes('missing-headers') ? DEV_SERVER_HEADER_RULES.map((subject) => `missing-headers:${subject}`) : [];
+    return [...switchedOff, ...parts];
+  },
   create: (ctx) => new SecuritySession(ctx),
 };
