@@ -120,7 +120,8 @@ describe('skills/smokejumper/SKILL.md', () => {
     const body = qa();
     const step0 = body.split('\n').find((l) => l.startsWith('0. ')) as string;
     expect(step0).toContain('A crawl needs no config');
-    expect(step0).toContain('**When the user asked for a crawl or for one page**, with or without a config, skip `init` and steps 1 and 2 and use the crawl command');
+    expect(step0).toContain('**When the user asked for a crawl, or for one page that has no spec**, with or without a config, skip `init` and steps 1 and 2, do step 3, run the crawl command below step 8 in place of step 4'); // a page with a spec keeps its flows
+    expect(step0).toContain('For one page that has a spec, do step 3 and run `npx --no-install smokejumper run --spec <spec id>` in place of step 4');
     expect(body).toMatch(/when nobody asked for a crawl, say there is nothing to test and stop/);
     expect(body).toContain('`npx --no-install smokejumper init` writes one, only after the user\'s yes, as step 0 says');
     expect(step0).toContain('A crawl that signs in keeps its own question');
