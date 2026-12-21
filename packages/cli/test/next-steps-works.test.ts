@@ -3,7 +3,7 @@
 // project: none may exit 2. The commands that need a browser or a site (run, crawl, baseline, plan) are checked against the state
 // their hints name: a config, a spec, a sign-in, an earlier run.
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -278,17 +278,38 @@ describe('skills status names what skills install does', () => {
     expect((await cli(cwd, ['skills', 'status'])).stderr).toBe('');
   });
 
-  it('says that copies are not installed when the project holds others, and the install it offers installs them', async () => {
+  it('leaves out the agent that the person left out (R16): after install --agent claude, the other agent is no gap', async () => {
     const cwd = await makeTempDir('sj-works-skills-');
     expect((await cli(cwd, ['skills', 'install', '--agent', 'claude'], { CI: 'true' })).code).toBe(0);
+
+    const status = await cli(cwd, ['skills', 'status']);
+
+    expect(status.stderr).toBe('');
+    expect(status.stdout).toContain('missing .agents/skills/');
+  });
+
+  it('says that copies of that agent are not installed, and the install it offers is for that agent only (R16)', async () => {
+    const cwd = await makeTempDir('sj-works-skills-');
+    expect((await cli(cwd, ['skills', 'install', '--agent', 'claude'], { CI: 'true' })).code).toBe(0);
+    await unlink(join(cwd, '.claude', 'commands', 'smokejumper-qa.md'));
 
     const before = await cli(cwd, ['skills', 'status']);
     const hinted = hintedArgv(before.stderr);
 
-    expect(before.stderr).toMatch(/^next: \d+ cop(y is|ies are) not installed here: npx smokejumper skills install\n$/);
-    expect(hinted).toEqual([['skills', 'install']]);
-    expect((await cli(cwd, ['skills', 'install'], { CI: 'true' })).code).toBe(0);
+    expect(before.stderr).toBe('next: 1 copy is not installed here: npx smokejumper skills install --agent claude\n');
+    expect(hinted).toEqual([['skills', 'install', '--agent', 'claude']]);
+    expect((await cli(cwd, hinted[0] ?? [], { CI: 'true' })).code).toBe(0);
     expect((await cli(cwd, ['skills', 'status'])).stderr).toBe('');
+    expect(existsSync(join(cwd, '.agents', 'skills'))).toBe(false);
+  });
+
+  it('does the same for the other agent: install --agent agents leaves claude and its commands out', async () => {
+    const cwd = await makeTempDir('sj-works-skills-');
+    expect((await cli(cwd, ['skills', 'install', '--agent', 'agents'], { CI: 'true' })).code).toBe(0);
+
+    const status = await cli(cwd, ['skills', 'status']);
+
+    expect(status.stderr).toBe('');
   });
 
   it('names --force for an edited copy and offers no command, because skills install changes nothing for it', async () => {

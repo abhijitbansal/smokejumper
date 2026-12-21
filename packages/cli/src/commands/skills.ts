@@ -197,14 +197,23 @@ interface CommandRows {
 /**
  * What `skills status` found, by what `skills install` does with it: it writes a missing copy and updates an old one that was not
  * edited (in the project; the home folder needs `--global`), and leaves an edited one, which only `--force` replaces. An obsolete file
- * is none of these: install never removes it, so it is not counted (L2, L3).
+ * is none of these: install never removes it, so it is not counted (L2, L3). When the project holds copies for one agent only (the
+ * commands are Claude Code's), a copy that is missing for the other is a choice and not a gap, and the install is offered for the one
+ * agent only (R16).
  */
-function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[]): Pick<SkillsFacts, 'changed' | 'missing' | 'outdated' | 'edited' | 'outdatedHome' | 'installed' | 'installedHome'> {
-  const found = [...rows.map(({ row, scope }) => ({ state: row.state as string, scope })), ...groups.flatMap((g) => g.rows.map((row) => ({ state: row.state as string, scope: g.scope })))];
+function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[]): Pick<SkillsFacts, 'changed' | 'missing' | 'outdated' | 'edited' | 'outdatedHome' | 'installed' | 'installedHome' | 'agentOnly'> {
+  const found = [
+    ...rows.map(({ row, scope }) => ({ state: row.state as string, scope, agent: row.agent as SkillAgent })),
+    ...groups.flatMap((g) => g.rows.map((row) => ({ state: row.state as string, scope: g.scope, agent: 'claude' as SkillAgent }))),
+  ];
+  const isHeld = (state: string): boolean => state === 'current' || state === 'outdated' || state === 'modified';
+  const agents = SKILL_AGENTS.filter((agent) => found.some((f) => f.scope === 'project' && f.agent === agent && isHeld(f.state)));
+  const agentOnly = agents.length === 1 ? (agents[0] as SkillAgent) : null;
   const count = (state: string, scope?: 'project' | 'home'): number => found.filter((f) => f.state === state && (scope === undefined || f.scope === scope)).length;
+  const missing = found.filter((f) => f.state === 'missing' && f.scope === 'project' && (agentOnly === null || f.agent === agentOnly)).length;
   const held = (scope: 'project' | 'home'): number => count('current', scope) + count('outdated', scope) + count('modified', scope);
-  const facts = { missing: count('missing', 'project'), outdated: count('outdated', 'project'), edited: count('modified'), outdatedHome: count('outdated', 'home'), installed: held('project'), installedHome: held('home') };
-  return { ...facts, changed: facts.missing + facts.outdated + facts.edited + facts.outdatedHome };
+  const facts = { missing, outdated: count('outdated', 'project'), edited: count('modified'), outdatedHome: count('outdated', 'home'), installed: held('project'), installedHome: held('home') };
+  return { ...facts, changed: facts.missing + facts.outdated + facts.edited + facts.outdatedHome, agentOnly };
 }
 
 async function commandRows(commands: CommandBundle, root: string, scope: 'project' | 'home', linked?: ReadonlySet<string>): Promise<CommandRows> {

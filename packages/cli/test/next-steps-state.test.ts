@@ -135,9 +135,13 @@ describe('run is offered after a saved sign-in only when there is a spec (M10 b)
 
   it('offers run, then the crawl, when the project has a spec', () => {
     expect(lines(outcomeOf('auth', { ...saved, specs: 2 }))).toEqual([
-      'the sign-in is saved; run the specs that use it: npx smokejumper run',
+      'the sign-in is saved; run your specs (2 of them use it): npx smokejumper run',
       'or crawl the app signed in with it: npx smokejumper crawl <url> --auth admin',
     ]);
+  });
+
+  it('says in true words that plain run runs every spec, and how many use the sign-in (R17)', () => {
+    expect(lines(outcomeOf('auth', { ...saved, specs: 1 }))[0]).toBe('the sign-in is saved; run your specs (1 of them uses it): npx smokejumper run');
   });
 
   it.each([['no spec', 0], ['an unknown number of specs', null]])('offers only the crawl with %s', (_name, specs) => {
@@ -177,6 +181,15 @@ describe('skills status counts what install can do and names what it cannot (L2,
 
   it('says the copies are not installed here, and offers the install, when the project holds others (H13)', () => {
     expect(lines(status({ changed: 3, missing: 3, installed: 5 }))).toEqual(['3 copies are not installed here: npx smokejumper skills install']);
+  });
+
+  it.each(['claude', 'agents'] as const)('installs for the one agent the project holds copies for, and for no other (R16): --agent %s', (agent) => {
+    expect(lines(status({ changed: 1, missing: 1, installed: 5, agentOnly: agent }))).toEqual([`1 copy is not installed here: npx smokejumper skills install --agent ${agent}`]);
+    expect(lines(status({ changed: 1, outdated: 1, installed: 5, agentOnly: agent }))).toEqual([`1 installed copy is older than this version: npx smokejumper skills install --agent ${agent}`]);
+  });
+
+  it('installs for every agent when the project holds copies for both (control for R16)', () => {
+    expect(lines(status({ changed: 1, missing: 1, installed: 5, agentOnly: null }))).toEqual(['1 copy is not installed here: npx smokejumper skills install']);
   });
 
   it('says the copies are older than this version when they are installed and old', () => {

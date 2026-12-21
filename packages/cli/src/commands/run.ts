@@ -134,7 +134,8 @@ function exitForUnselected(options: RunOptions, tags: readonly string[], impact:
   io.err(line);
   const both = options.spec !== undefined && tags.length > 0;
   const names = options.spec === undefined ? '--tag' : both ? '--spec and --tag' : '--spec';
-  io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);  return 2;
+  io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);
+  return 2;
 }
 
 /** What the diff from `base` (to `--head`, or the working tree) affects. */
@@ -224,7 +225,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     io.err(`error: ${named.error}\n`);
     return 2;
   }
-  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, options);
+  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, { ...options, needed: true });
   if (!loadedConfig) {
     io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
     return 2;

@@ -101,6 +101,19 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
     expect(foreign).toEqual([REPORT_HINT]);
   });
 
+  it('a first crawl after a stopped lookup offers no init: a config is there, and the rule kept the command from using it (R5)', () => {
+    const stopped = ctxOf({ hasConfig: false, configStopped: true });
+
+    expect(lines(outcomeOf('crawl', { ...PASS, specs: null }, { hasConfig: false }), stopped)).toEqual([]);
+    expect(lines(outcomeOf('skills', { sub: 'install', changed: 0 }, { hasConfig: false, sub: 'install' }), stopped)).toEqual([]);
+  });
+
+  it('skills install with no config and no stopped lookup still offers init (control for R5)', () => {
+    expect(lines(outcomeOf('skills', { sub: 'install', changed: 0 }, { hasConfig: false, sub: 'install' }), ctxOf({ hasConfig: false, configStopped: false }))).toEqual([
+      'this folder has no smokejumper config yet: npx smokejumper init',
+    ]);
+  });
+
   it('a person who is not at a terminal is not offered a command that opens a window, and is pointed at the report line instead', () => {
     expect(lines(outcomeOf('run', { ...FAIL, earlierRun: true, changedSince: 0 }, { code: 1 }), ctxOf({ terminal: false }))).toEqual([
       '6 findings fail the run; the report named last has the fix for each',

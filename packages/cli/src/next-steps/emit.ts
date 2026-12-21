@@ -8,13 +8,19 @@ import { nextSteps } from './index';
 import { launcherPrefix } from './launcher';
 import type { Given, Hint, HintContext } from './types';
 
-/** Whether the file `--config` names is there (it is never searched for), else whether the walk the commands make finds one. */
-async function configIsThere(cwd: string, named: string | undefined, io: Io): Promise<boolean> {
-  if (named === undefined) return (await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) })).file !== null;
+/**
+ * Whether the file `--config` names is there (it is never searched for), else whether the walk the commands make finds one, and
+ * whether a safety rule stopped that walk where a config stands (`stopped`: a config that is there but not used, R5).
+ */
+async function configIsThere(cwd: string, named: string | undefined, io: Io): Promise<{ found: boolean; stopped: boolean }> {
+  if (named === undefined) {
+    const search = await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) });
+    return { found: search.file !== null, stopped: search.file === null && search.stopped !== undefined };
+  }
   try {
-    return (await stat(explicitConfigFile(cwd, named))).isFile();
+    return { found: (await stat(explicitConfigFile(cwd, named))).isFile(), stopped: false };
   } catch {
-    return false;
+    return { found: false, stopped: false };
   }
 }
 
@@ -24,7 +30,7 @@ async function configIsThere(cwd: string, named: string | undefined, io: Io): Pr
  */
 export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise<HintContext> {
   const cwd = resolve(io.cwd, given.cwd ?? '.');
-  const found = outcome.hasConfig === true || (await configIsThere(cwd, given.config, io));
+  const there = outcome.hasConfig === true ? { found: true, stopped: false } : await configIsThere(cwd, given.config, io);
   const [git, prefix] = await Promise.all([
     findGitRoot(cwd),
     launcherPrefix({ env: io.env, platform: io.platform, ...(io.entryFile === undefined ? {} : { entryFile: io.entryFile }) }),
@@ -32,7 +38,8 @@ export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise
   return {
     prefix,
     platform: io.platform,
-    hasConfig: found,
+    hasConfig: there.found,
+    configStopped: there.stopped,
     hasGit: git.root !== null,
     terminal: io.stderrIsTTY === true,
     ci: ciIsSet(io.env),

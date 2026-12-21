@@ -1,6 +1,6 @@
 // `init --print-config` (the template on stdout, nothing written) and `init` in a folder below a project that has a config (nothing
 // written; it says which config is used there and names --cwd). The template's own content is in init-template.test.ts.
-import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -203,8 +203,34 @@ describe('init in a folder below a project that has a config', () => {
     expect(Object.keys(await tree(app))).toContain('smokejumper.config.mts');
   });
 
-  it('a config the walk would not trust is no config here: init writes, and says why the walk stopped', async () => {
+  it('a config the walk would not trust is a config all the same (R5): init writes nothing, says why, and names --cwd', async () => {
+    const { root, app } = await monorepo();
+    const before = await tree(root);
+    const f = fakeIo(app, { CI: '' });
+    f.io.uid = (process.getuid?.() ?? 0) + 1;
+
+    const code = await runCli(['init'], f.io);
+
+    expect(code).toBe(0);
+    expect(f.stdout()).toMatch(/^skipped smokejumper\.config\.\* \(one stands above, but the folders above were not searched: .* is owned by another user\)\n$/);
+    expect(f.stderr()).toBe('next: to give this folder its own config: npx smokejumper init --cwd .\n');
+    expect(await tree(root)).toEqual(before);
+    expect(finishOutcome(f.invocation, 'init', 0)).toMatchObject({ configCreated: false, configExisted: true, configAbove: true });
+  });
+
+  it('writes the app its own files with --cwd where the walk was stopped: the folder is chosen on purpose', async () => {
     const { app } = await monorepo();
+    const f = fakeIo(app);
+    f.io.uid = (process.getuid?.() ?? 0) + 1;
+
+    expect(await runCli(['init', '--cwd', '.'], f.io)).toBe(0);
+
+    expect(Object.keys(await tree(app))).toContain('smokejumper.config.mts');
+  });
+
+  it('control: where the walk was stopped and no config stands above, init writes and prints no warning (R12)', async () => {
+    const { root, app } = await monorepo();
+    await unlink(join(root, 'smokejumper.config.mjs'));
     const f = fakeIo(app);
     f.io.uid = (process.getuid?.() ?? 0) + 1;
 
@@ -212,6 +238,6 @@ describe('init in a folder below a project that has a config', () => {
 
     expect(code).toBe(0);
     expect(f.stdout()).toContain('created smokejumper.config.mts');
-    expect(f.stderr()).toMatch(/^warning: the folders above were not searched: .* is owned by another user\n$/);
+    expect(f.stderr()).toBe('');
   });
 });

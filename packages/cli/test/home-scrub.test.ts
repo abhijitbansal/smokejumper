@@ -37,6 +37,32 @@ describe('the home folder in a stored text', () => {
     ['C:\\Users\\Alice', 'C:/Users/Alice/proj', '~/proj'],
     ['C:\\Users\\Alice', 'xC:\\Users\\Alice\\proj', 'xC:\\Users\\Alice\\proj'],
     ['C:\\Users\\Alice', 'C:\\Users\\Alice2\\proj', 'C:\\Users\\Alice2\\proj'],
+    // R11: the forms in which an absolute path still stands as a path of its own
+    ['/Users/alice', 'file:///Users/alice/app', 'file://~/app'],
+    ['/Users/alice', 'FILE:///Users/alice/app', 'FILE://~/app'],
+    ['/Users/alice', '../../Users/alice/app', '../..~/app'],
+    ['/Users/alice', './../Users/alice/app', './..~/app'],
+    ['C:\\Users\\Alice', 'file:///C:/Users/Alice/proj', 'file:///~/proj'],
+    ['/Users/alice', '--spec=../../Users/alice/p/a.md', '--spec=../..~/p/a.md'],
+    ['/Users/alice', '//Users/alice/app', '/~/app'],
+    ['/Users/alice', '-c/Users/alice/app', '-c~/app'],
+    ['/Users/alice', 'run -I/Users/alice/inc', 'run -I~/inc'],
+    ['/Users/alice', '@/Users/alice/app', '@~/app'],
+    ['/Users/alice', 'x @/Users/alice/app', 'x @~/app'],
+    // R11: and the forms in which it does not
+    ['/Users/alice', 'https://example.com/Users/alice/app', 'https://example.com/Users/alice/app'],
+    ['/app', 'https://app/x', 'https://app/x'],
+    ['/app', 'http://localhost:3000//app', 'http://localhost:3000//app'],
+    ['/root', 'a/b..c/root/x', 'a/b..c/root/x'],
+    ['/root', 'feat-c/root/x', 'feat-c/root/x'],
+    ['/root', 'me@/root/x', 'me@/root/x'],
+    ['/root', 'sub/../root/x', 'sub/../root/x'],
+    // R11: the end of the name counts letters and digits of any script
+    ['/Users/al', '/Users/alé/app', '/Users/alé/app'],
+    ['/Users/al', '/Users/al中/app', '/Users/al中/app'],
+    ['/Users/al', '/Users/al٣/app', '/Users/al٣/app'],
+    ['/Users/al', '/Users/al/app', '~/app'],
+    ['/Users/al', '/Users/al é', '~ é'],
   ])('with the home %s, %s is stored as %s', (home, text, stored) => {
     expect(scrubberFor([], [home])(text)).toBe(stored);
   });

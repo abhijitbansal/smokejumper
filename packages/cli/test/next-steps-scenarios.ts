@@ -161,6 +161,8 @@ const skillsVariants = (): Variant[] => [
   v('skills status: a copy was edited', outcomeOf('skills', { sub: 'status', changed: 1, edited: 1 }, { sub: 'status' })),
   v('skills status: a copy in the home folder is old', outcomeOf('skills', { sub: 'status', changed: 1, outdatedHome: 1 }, { sub: 'status' })),
   v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
+  v('skills status: copies of the one agent in the project are missing', outcomeOf('skills', { sub: 'status', changed: 1, missing: 1, installed: 5, agentOnly: 'claude' }, { sub: 'status' })),
+  v('skills status: copies of the other agent are missing', outcomeOf('skills', { sub: 'status', changed: 1, outdated: 1, installed: 5, agentOnly: 'agents' }, { sub: 'status' })),
 ];
 
 /** A list of outcomes for every command and every shape of result that has a rule, hostile values included. The one list the tests walk. */
@@ -233,6 +235,7 @@ const ALL_GIVEN_FLAGS: HintContext['given'] = [
 export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
   { name: 'project, git, terminal', ctx: ctxOf() },
   { name: 'no config', ctx: ctxOf({ hasConfig: false }) },
+  { name: 'a config that a stopped lookup did not use', ctx: ctxOf({ hasConfig: false, configStopped: true }) },
   { name: 'no git', ctx: ctxOf({ hasGit: false }) },
   { name: 'not a terminal', ctx: ctxOf({ terminal: false }) },
   { name: 'nothing, bare prefix', ctx: ctxOf({ hasConfig: false, hasGit: false, terminal: false, prefix: 'smokejumper' }) },

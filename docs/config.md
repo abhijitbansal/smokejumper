@@ -33,7 +33,7 @@ The search is a walk to a parent, and a config is code that runs, so it follows 
 
 When the config is found above the working directory, the command writes `config: <path>` to stderr before it runs the file, once per command line. Stdout is never changed, `--json` included, and `--quiet` leaves the line out. The run log records the file used with a `config` line. The project root is the folder of that config, so a command typed in `apps/web` reads and writes the runs, specs and cache of the project, not of `apps/web`. For a second app of a monorepo that needs its own config, run `npx smokejumper init --cwd apps/web`, or `npx smokejumper init --cwd .` from inside it: a config in the working directory itself is always the one used.
 
-When one of these rules stops the search, or refuses a file that was found, every command that would have used the config prints one warning on stderr. It names the folder, the reason and the way out. This holds also for a command that goes on with the defaults (`crawl`) and with `--json` (stdout stays clean JSON). There is no warning when nothing stopped the search, and none with `--config`:
+When one of these rules stops the search, or refuses a file that was found, and a file with a config name stands in a folder above (the names are looked for; nothing is loaded or run), a command that goes on with the defaults (`crawl`, `runs`) prints one warning on stderr. It names the folder, the reason and the way out. This holds also with `--json` (stdout stays clean JSON). A command that needs a config says the same once, in its error (below); `spec` and `review`, whose errors name no way out, keep the warning. There is no warning when nothing stopped the search, where no config stands above, and none with `--config`:
 
 ```text
 warning: the folders above were not searched: /work/proj can be written by everyone (only /work/proj/apps/web was searched). Run it from the project root, or pass --config <path>
@@ -47,7 +47,7 @@ When no config is found, the message names the folder it looked in and, when it 
 error: no smokejumper.config.{ts,mts,mjs,js} found in /work/proj/apps/web or in a folder above it up to /work/proj, which holds .git. Create one with: smokejumper init
 ```
 
-When a rule stopped the search or refused the file, the message does not advise `init` (it would make a second config in the subfolder). It ends with the way out of the warning: `Run it from the project root, or pass --config <path>`.
+When a rule stopped the search or refused the file, and a config stands above, the message does not advise `init` (it would make a second config in the subfolder), and the hints after a command advise none either. It ends with the way out: `Run it from the project root, or pass --config <path>`. `init` with no `--cwd` writes nothing there, says why and names `init --cwd .`, as it does for a config that is used. Where no config stands above, there is no warning and the message advises `init` as before.
 
 ### What init writes
 

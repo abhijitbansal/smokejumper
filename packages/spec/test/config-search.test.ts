@@ -553,15 +553,60 @@ describe('findConfig', () => {
     ['a ceiling', (t: Tree): ConfigSeams => ({ ...mine, env: { GIT_CEILING_DIRECTORIES: join(t.root, 'apps') } })],
     ['Windows', (): ConfigSeams => ({ ...mine, platform: 'win32' })],
     ['an unknown user id', (): ConfigSeams => ({ ...mine, uid: undefined })],
-  ])('says nothing of a stop at %s when no repository is above, because nothing was lost (control: it says it with one)', async (_label, seamsOf) => {
+  ])('says nothing of a stop at %s when no repository is above, because nothing was lost (control: it says it with a repository and a config)', async (_label, seamsOf) => {
     const without = await tree('none');
+    await put(without.root);
     const within = await tree();
+    await put(within.root);
 
     const quiet = await findConfig(without.sub, seamsOf(without));
     const said = await findConfig(within.sub, seamsOf(within));
 
     expect(quiet).toEqual({ file: null, found: null, lookedUpTo: null });
     expect(said.stopped).toMatch(/not searched/);
+  });
+
+  // R12: a stop is reported only when a file with a config name really stands in a folder above, up to the one that holds .git
+  describe('a stop where no config stands above (R12)', () => {
+    const stops: Array<[string, (t: Tree) => ConfigSeams]> = [
+      ['a folder of another user', (t) => ownedByOther(join(t.root, 'apps'))],
+      ['a folder that everyone can write to', (t) => ({ ...mine, fileMode: async (path) => ({ mode: path === t.root ? 0o777 : 0o755, gid: ME }) })],
+      ['a ceiling', (t) => ({ ...mine, env: { GIT_CEILING_DIRECTORIES: t.root } })],
+      ['Windows', () => ({ ...mine, platform: 'win32' })],
+      ['an unknown user id', () => ({ ...mine, uid: undefined })],
+      ['a working directory of another user', (t) => ownedByOther(t.sub)],
+    ];
+
+    it.each(stops)('says nothing of a stop at %s when the folders above hold no config', async (_label, seamsOf) => {
+      const t = await tree();
+
+      expect(await findConfig(t.sub, seamsOf(t))).toEqual({ file: null, found: null, lookedUpTo: null });
+    });
+
+    it.each(stops)('says the stop at %s when the folder that holds .git has a config', async (_label, seamsOf) => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, seamsOf(t));
+
+      expect(found.file).toBeNull();
+      expect(found.stopped).toMatch(/not searched/);
+    });
+
+    it('says it for a config in a folder between the working directory and the one that holds .git', async () => {
+      const t = await tree();
+      await put(join(t.root, 'apps'), 'smokejumper.config.ts');
+
+      expect((await findConfig(t.sub, ownedByOther(t.root))).stopped).toMatch(/not searched/);
+    });
+
+    it('does not count a folder with the name of a config, nor a config above the folder that holds .git', async () => {
+      const t = await tree();
+      await mkdir(join(t.root, 'smokejumper.config.mjs'));
+      await put(t.base);
+
+      expect(await findConfig(t.sub, ownedByOther(join(t.root, 'apps')))).toEqual({ file: null, found: null, lookedUpTo: null });
+    });
   });
 
   it('finds nothing, and walks nowhere, from a folder that does not exist', async () => {

@@ -83,7 +83,7 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
 async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean } | string> {
-  const { cwd, config, search } = await loadProjectConfig(io, options);
+  const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
   if (config === null) return noConfigMessage(cwd, 'init', search);
   useConfig(session, config, io.env);
   const specsDir = resolve(config.root, config.specsDir);

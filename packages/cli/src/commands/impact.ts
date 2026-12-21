@@ -85,7 +85,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
   if (base === undefined || base === '') return fail('missing --base <ref>');
   if (options.head === '') return fail('--head must not be empty');
   try {
-    const { cwd, config, search } = await loadProjectConfig(io, options);
+    const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
     if (!config) return fail(noConfigMessage(cwd, 'init', search));
     for (const w of config.warnings) io.err(`warning: ${w}\n`);
 

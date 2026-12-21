@@ -261,9 +261,9 @@ describe('when no config is found', () => {
     const code = await runCli(['routes'], f.io);
 
     expect(code).toBe(2);
+    // the error says it once (R12): a warning with the same sentence before it is not printed
     expect(f.stderr()).toBe(
-      `warning: the folders above were not searched: ${p.sub} is owned by another user (only ${p.sub} was searched). Run it from the project root, or pass --config <path>\n` +
-        `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.sub} is owned by another user). Run it from the project root, or pass --config <path>\n`,
+      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.sub} is owned by another user). Run it from the project root, or pass --config <path>\n`,
     );
     expect(configLines(f.stderr())).toEqual([]);
   });
@@ -275,8 +275,7 @@ describe('when no config is found', () => {
     await runCli(['routes'], f.io);
 
     expect(f.stderr()).toBe(
-      `warning: the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root} (only ${p.sub} was searched). Run it from the project root, or pass --config <path>\n` +
-        `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root}). Run it from the project root, or pass --config <path>\n`,
+      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root}). Run it from the project root, or pass --config <path>\n`,
     );
   });
 
@@ -322,16 +321,62 @@ async function openRoot(options: { config?: string | false } = {}): Promise<Proj
   return p;
 }
 
+/** The lines that tell the way out of a stopped lookup: whatever their prefix, a command says it once (R12). */
+const wayOutLines = (stderr: string): string[] => stderr.split('\n').filter((line) => line.includes('Run it from the project root, or pass --config <path>'));
+
 describe('a lookup that a safety rule stopped (F10)', () => {
-  it.each(WALKING)('$name prints one warning with the folder, the reason and the way out', async ({ argv }) => {
+  // the ways in that load the config and end with the "no config" error are in WALKING (`run`, `routes`, `impact`, `auth`, `baseline`,
+  // `plan --refresh`) or here (`plan` of a route, `plan --all`). `plan --ingest` reads its answer file before the config, so it is not run here.
+  const SAYING_ONCE = [...WALKING, { name: 'plan /x', argv: ['plan', '/x'] }, { name: 'plan --all', argv: ['plan', '--all'] }];
+
+  it.each(SAYING_ONCE)('$name says the folder, the reason and the way out once, as a warning or as the error', async ({ argv }) => {
     const p = await openRoot();
     const f = await ioIn(p.sub);
 
     await runCli(argv, f.io);
 
-    expect(stopLines(f.stderr())).toEqual([
+    const warning = `warning: the folders above were not searched: ${p.root} can be written by everyone (only ${p.sub} was searched). Run it from the project root, or pass --config <path>`;
+    const error = `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`;
+    const said = wayOutLines(f.stderr());
+    expect(said).toHaveLength(1);
+    expect([warning, error]).toContain(said[0]);
+  });
+
+  it('prints the warning, not an error, where the command goes on without a config (crawl, runs)', async () => {
+    const p = await openRoot();
+    const f = await ioIn(p.sub);
+
+    await runCli(['runs'], f.io);
+
+    expect(wayOutLines(f.stderr())).toEqual([
       `warning: the folders above were not searched: ${p.root} can be written by everyone (only ${p.sub} was searched). Run it from the project root, or pass --config <path>`,
     ]);
+  });
+
+  it('gives no hint that advises init after a stopped lookup: a config is there (R5), and advises it where none is (control)', async () => {
+    const stopped = await openRoot();
+    const none = await openRoot({ config: false });
+    const a = await ioIn(stopped.sub, { CI: '' });
+    const b = await ioIn(none.sub, { CI: '' });
+
+    await runCli(['skills', 'install', '--dry-run'], a.io);
+    await runCli(['skills', 'install', '--dry-run'], b.io);
+
+    expect(a.stderr()).not.toContain('no smokejumper config yet');
+    expect(b.stderr()).toContain('this folder has no smokejumper config yet');
+  });
+
+  it('prints no warning, and advises init, where no config stands above (R12)', async () => {
+    const p = await openRoot({ config: false });
+    const f = await ioIn(p.sub);
+
+    await runCli(['runs'], f.io);
+    const code = await runCli(['routes'], f.io);
+
+    expect(code).toBe(2);
+    expect(wayOutLines(f.stderr())).toEqual([]);
+    expect(stopLines(f.stderr())).toEqual([]);
+    expect(f.stderr()).toContain('Create one with: smokejumper init');
   });
 
   it('prints the warning once for a command that loads the config twice', async () => {
@@ -416,6 +461,8 @@ describe('a lookup that a safety rule stopped (F10)', () => {
     const sub = join(root, 'web');
     await mkdir(join(root, '.git'), { recursive: true });
     await mkdir(sub);
+    // a config stands above: with none, the lookup says nothing of the stop (R12)
+    writeFiles(root, { 'smokejumper.config.mjs': CONFIG });
     await chmod(root, 0o777);
     const f = await ioIn(sub);
 

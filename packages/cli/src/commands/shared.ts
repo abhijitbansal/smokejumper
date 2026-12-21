@@ -46,7 +46,7 @@ import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras 
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { callsModelOf, runSetupOf } from '../provenance/run-setup';
-import { withoutQuery } from '../provenance/shown';
+import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
 import { runHost } from './run-name';
@@ -592,7 +592,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       mode: args.mode,
       command: args.command ?? args.mode,
       // origin and path only: a query may hold a token under a name no rule knows (S12)
-      baseURL: own.scrubSecrets(withoutQuery(args.baseURL)),
+      baseURL: storedAddress(args.baseURL, own.scrubSecrets),
       devServer: setup.cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
       // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)

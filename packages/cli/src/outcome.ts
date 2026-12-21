@@ -175,6 +175,8 @@ export interface SkillsFacts {
   installed: number;
   /** status: the same for the home folder. `skills install` is not offered to a project that holds none while the home folder does: that is a choice, not a gap */
   installedHome: number;
+  /** status: the one agent whose copies the project holds, when the other has none: `missing` leaves the other out, and the install is offered for this one only (R16); null for both or none */
+  agentOnly: 'claude' | 'agents' | null;
 }
 
 export interface FactsByCommand {
@@ -237,7 +239,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   plan: { mode: 'draft', drafted: 0 },
   spec: { sub: 'proposals', proposals: null, accepted: false },
   comment: { action: null },
-  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0, installed: 0, installedHome: 0 },
+  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0, installed: 0, installedHome: 0, agentOnly: null },
 };
 
 /**

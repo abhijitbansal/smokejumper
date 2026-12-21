@@ -242,17 +242,28 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
   return searchAbove(start, found.root, rules);
 }
 
+/** True when a file with a config name stands in a folder from the one above `from` up to `root`, read with no rule applied (R12). */
+async function configNameAbove(from: string, root: string): Promise<boolean> {
+  for (let dir = dirname(from); ; dir = dirname(dir)) {
+    if ((await configFileIn(dir)) !== null) return true;
+    if (dir === root || dirname(dir) === dir) return false;
+  }
+}
+
 /**
  * A walk that did not happen, with the reason, but only when the reason matters: a repository is above `from` (a `.git` read with no
- * rule applied, nothing run). Where none is, the walk would have found nothing either way, and a message that blamed a folder of
- * another user (`/Users`, `/var`) would say something about every project that has no repository. Where `from` holds the `.git`
- * itself there is no folder above to search either, and a new project there needs `init`, not "run it from the project root".
+ * rule applied) and a file with a config name stands in a folder between them, up to the one that holds `.git` (names are looked for;
+ * nothing is loaded or run). Where none is, the walk would have found nothing either way: a message that blamed a folder of another
+ * user (`/Users`, `/var`) would say something about every project that has no repository, and "run it from the project root" would
+ * hide `init` from a project that has no config at all. Where `from` holds the `.git` itself there is no folder above to search
+ * either, and a new project there needs `init`. A folder that cannot be read is no proof that a config is there.
  */
 async function stoppedBy(reason: string, from: string): Promise<ConfigSearch> {
   try {
     const { root } = await findGitRoot(from);
-    return root === null || root === from ? noWalk() : noWalk(reason);
+    if (root === null || root === from) return noWalk();
+    return (await configNameAbove(from, root)) ? noWalk(reason) : noWalk();
   } catch {
-    return noWalk(reason);
+    return noWalk();
   }
 }

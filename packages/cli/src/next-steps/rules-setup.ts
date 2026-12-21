@@ -37,7 +37,8 @@ export const AUTH_RULES: readonly Rule<'auth'>[] = [
   {
     id: 'auth-run',
     when: (o) => o.saved && (o.specs ?? 0) > 0,
-    reason: () => 'the sign-in is saved; run the specs that use it',
+    // plain `run` runs every spec, so the reason says that and only counts the ones that use the sign-in (R17)
+    reason: (o) => `the sign-in is saved; run your specs (${o.specs ?? 0} of them ${o.specs === 1 ? 'uses' : 'use'} it)`,
     command: () => words('run'),
   },
   {
@@ -56,7 +57,8 @@ export const SKILLS_RULES: readonly Rule<'skills'>[] = [
   },
   {
     id: 'skills-make-config',
-    when: (o, c) => o.sub === 'install' && !c.hasConfig,
+    // not after a stopped lookup: a config is there, and `init` would make a second one in this folder (R5)
+    when: (o, c) => o.sub === 'install' && !c.hasConfig && c.configStopped !== true,
     reason: () => 'this folder has no smokejumper config yet',
     command: () => words('init'),
   },
@@ -65,7 +67,8 @@ export const SKILLS_RULES: readonly Rule<'skills'>[] = [
     // not for a person who keeps the copies in the home folder only: the install would put all of them into the project (H13)
     when: (o) => o.sub === 'status' && (o.installed > 0 || o.installedHome === 0) && o.missing + o.outdated > 0,
     reason: (o) => installReason(o.missing, o.outdated),
-    command: () => words('skills', 'install'),
+    // for the one agent the project holds copies for, and for no other: the person left the other one out (R16)
+    command: (o) => words('skills', 'install', ...(o.agentOnly === null ? [] : ['--agent', o.agentOnly])),
   },
   {
     // `skills install` leaves an edited copy as it is: only `--force` replaces it, so no command is offered (L3)

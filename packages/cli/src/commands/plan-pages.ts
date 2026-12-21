@@ -212,7 +212,7 @@ export interface PlanFlags extends GlobalOptions {
  * warnings and the specs, in that order. `{ error }` is a message for exit 2.
  */
 export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, session?: Session): Promise<PlanSetup | { error: string }> {
-  const { cwd, config: found, search } = await loadProjectConfig(io, options);
+  const { cwd, config: found, search } = await loadProjectConfig(io, { ...options, needed: true });
   // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
   if (found !== null) useConfig(session, found, io.env);
   const config = found === null ? null : applyEnvHeaders(found, io.env);

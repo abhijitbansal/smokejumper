@@ -37,15 +37,35 @@ function afterScheme(value: string): { scheme: string; rest: string } | null {
   return { scheme: (match[1] as string).toLowerCase(), rest: match[2] as string };
 }
 
-/** The user and the password of the text of a `Basic` credential (base64 of `user:password`), or an empty list when it is no such text. */
-function basicParts(encoded: string): string[] {
-  const bytes = Buffer.from(encoded, 'base64');
-  const text = bytes.toString('utf8');
+/**
+ * The password of the text of a `Basic` credential (base64 of `user:password`, in the standard or the URL-safe alphabet), or an empty
+ * list when it is no such text. The user name is no secret of its own: it is an ordinary word, which a host, a branch or a path may
+ * hold (R4).
+ */
+function basicPassword(encoded: string): string[] {
+  const standard = encoded.replaceAll('-', '+').replaceAll('_', '/');
+  const text = Buffer.from(standard, 'base64').toString('utf8');
   // text that is not UTF-8, or not base64 at all, does not survive the way back
-  if (Buffer.from(text, 'utf8').toString('base64').replace(/=+$/, '') !== encoded.replace(/=+$/, '')) return [];
+  if (Buffer.from(text, 'utf8').toString('base64').replace(/=+$/, '') !== standard.replace(/=+$/, '')) return [];
   const colon = text.indexOf(':');
-  if (colon === -1) return [];
-  return [text.slice(0, colon), text.slice(colon + 1)].filter((part) => part !== '');
+  const password = colon === -1 ? '' : text.slice(colon + 1);
+  return password === '' ? [] : [password];
+}
+
+const AUTHORIZATION_HEADERS = new Set(['authorization', 'proxy-authorization']);
+/** `key=value` and `key="value"`, as the parameters of `Token token=x` and `Digest username="x", nonce="y"` are written. */
+const PARAMETER = /[\w.-]+=(?:"([^"]*)"|([^\s,"=][^\s,"]*))/g;
+
+/**
+ * The forms of the value of an `Authorization` or `Proxy-Authorization` header: of two words the first is always a scheme (whatever
+ * it is: `SSWS`, `GenieKey`), so the part after it is a secret; and the value of each parameter in it is one, alone.
+ */
+function authorizationForms(value: string): string[] {
+  const match = /^(\S+)\s+(\S.*)$/s.exec(value.trim());
+  if (match === null) return [];
+  const rest = match[2] as string;
+  const parameters = [...rest.matchAll(PARAMETER)].map((m) => m[1] ?? m[2] ?? '');
+  return [rest, ...parameters.filter((parameter) => parameter !== '')];
 }
 
 /** The values of the cookies of a `Cookie` header value (`a=1; b="2"`), without the quotes that may hold them. */
@@ -62,7 +82,7 @@ function cookieValues(value: string): string[] {
 
 /**
  * Each value of `values` and the other ways it shows up in a text: after a scheme word (`Bearer`, `Basic`, `token`: the part after it,
- * which a branch name, a flag or a file name may hold alone, and for `Basic` the user and the password inside it) and the
+ * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it) and the
  * `encodeURIComponent` form of each (a password in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
  * scheme word and a short token stay as they are.
  */
@@ -70,7 +90,7 @@ export function secretForms(values: readonly string[]): string[] {
   const forms = new Set<string>();
   for (const value of values) {
     const scheme = afterScheme(value);
-    const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicParts(scheme.rest) : [])];
+    const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicPassword(scheme.rest) : [])];
     for (const form of [value, ...derived]) {
       forms.add(form);
       const encoded = encodedForm(form);
@@ -82,13 +102,16 @@ export function secretForms(values: readonly string[]): string[] {
 
 /**
  * The values of headers (name and value), and for a `Cookie` header the value of each of its cookies as well: a session cookie
- * is the secret, and a branch name or a file name may hold it alone.
+ * is the secret, and a branch name or a file name may hold it alone. For an `Authorization` or `Proxy-Authorization` header, the part
+ * after its scheme word and the value of each parameter in it (`authorizationForms`).
  */
 export function headerSecrets(headers: Iterable<readonly [string, string]>): string[] {
   const out: string[] = [];
   for (const [name, value] of headers) {
     out.push(value);
-    if (name.toLowerCase() === 'cookie') out.push(...cookieValues(value));
+    const lower = name.toLowerCase();
+    if (lower === 'cookie') out.push(...cookieValues(value));
+    if (AUTHORIZATION_HEADERS.has(lower)) out.push(...authorizationForms(value));
   }
   return out;
 }

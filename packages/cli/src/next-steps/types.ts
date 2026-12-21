@@ -40,6 +40,8 @@ export interface HintContext {
   platform?: NodeJS.Platform;
   /** a config file is there for the working directory (found by the same walk the commands use) */
   hasConfig: boolean;
+  /** a config file stands above the working directory, and a safety rule kept the commands from using it: a config that is there but not used, so no hint advises `init` (R5) */
+  configStopped?: boolean;
   /** the working directory is in a git repository: `--changed` and `impact` need one */
   hasGit: boolean;
   /** stderr is a terminal: a person reads it, and a command that opens a window may be offered */
