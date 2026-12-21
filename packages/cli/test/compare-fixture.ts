@@ -94,6 +94,7 @@ export function run(over: RunOver = {}): RunRec {
     should: 0,
     settings: null,
     settingItems: new Map(),
+    settingDefaults: new Set(),
     noJudge: null,
     crawlCut: false,
     screens: [],

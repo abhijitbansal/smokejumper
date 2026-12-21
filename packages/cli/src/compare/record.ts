@@ -162,6 +162,8 @@ export interface RunRec {
   settings: ReadonlyMap<string, string> | null;
   /** the entries of the list settings the run stored them for (D419); `complete`: none is past what a report holds */
   settingItems: ReadonlyMap<string, SettingList>;
+  /** the keys whose value the run took from the defaults of its tool version */
+  settingDefaults: ReadonlySet<string>;
   /** `--no-judge` was typed; null when the run stored no config */
   noJudge: boolean | null;
   /** the crawl stopped at its page limit with pages left */
@@ -484,6 +486,7 @@ export function recordOf(report: Report): RunRec {
     should: counts.should,
     settings: settingsOf(report),
     settingItems: settingItemsOf(report),
+    settingDefaults: new Set((run.config?.settings ?? []).filter((s) => s.state === 'default').map((s) => s.key)),
     noJudge: run.config === undefined ? null : run.config.flags.some((f) => f.name === '--no-judge'),
     crawlCut: (run.crawl?.moreFound ?? 0) > 0,
     screens: (run.screens ?? []).map(({ name, width, height }) => ({ name: safe(name), width, height })),

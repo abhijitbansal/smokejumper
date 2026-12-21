@@ -3,6 +3,7 @@ import { siteKey } from '../provenance/shown';
 import { entriesDiffer, entriesPutIn, listOf } from './coverage-settings';
 import { gotAsFar } from './looked';
 import type { RunRec } from './record';
+import { nowNamed } from './renames';
 import type { Comparison } from './rule';
 
 const NOT_SET = '(not set)';
@@ -81,7 +82,9 @@ const flowId = (f: { route: string; specId: string; flowId: string; viewport: nu
 /** The flows of the earlier run that this one did not get as far in, counted once each whatever the number of widths: route, spec and flow id. */
 function flowsLost(then: RunRec, now: RunRec): number {
   const nowFlows = new Map(now.flows.map((f) => [flowId(f), f] as const));
-  const lost = then.flows.filter((f) => f.reached !== null && !gotAsFar(nowFlows.get(flowId(f)), f));
+  // a renamed flow is looked up under its new name: it did run as far (D423)
+  const named = nowNamed(then.asked, now.asked);
+  const lost = then.flows.filter((f) => f.reached !== null && !gotAsFar(nowFlows.get(flowId(named(f))), f));
   return new Set(lost.map((f) => `${f.route}\n${f.specId}\n${f.flowId}`)).size;
 }
 

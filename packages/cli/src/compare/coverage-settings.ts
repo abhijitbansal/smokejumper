@@ -71,6 +71,17 @@ function isSaid({ key, excluded }: Sided, entry: string): boolean {
 
 type ListDirection = 'added-less' | 'removed-less' | 'added-softer' | 'removed-softer';
 
+/**
+ * Whether a glob of `exclude` took nothing from `run`, which has it: the run says all it left out, and the glob names none of it
+ * (D423). False when that cannot be told: an older report, a cut list, a glob that is not stored or not matched here.
+ */
+function leftNothing({ excluded, asked }: RunRec, glob: string): boolean {
+  if (excluded === null || excluded.partial) return false;
+  const named = storedGlobsMatcher([glob]);
+  const routes = (asked?.specs ?? []).filter((s) => s.run === 'excluded').map((s) => s.route);
+  return [...excluded.paths, ...routes].every((path) => named(path) === false);
+}
+
 /** Both directions of a list setting: what one side of the change is, and its reverse. */
 function listChanges(sided: Sided, direction: ListDirection): CoverageChange[] {
   const { key, then, now } = sided;
@@ -78,12 +89,16 @@ function listChanges(sided: Sided, direction: ListDirection): CoverageChange[] {
   if (before === null || after === null) return [];
   const keyOf = key === 'ignore' ? ignoreName : undefined;
   const fresh = (entries: string[]): string[] => entries.filter((entry) => !isSaid(sided, entry));
-  const [added, removed] = [fresh(entriesPutIn(before, after, keyOf)), fresh(entriesPutIn(after, before, keyOf))];
+  const [put, taken] = [fresh(entriesPutIn(before, after, keyOf)), fresh(entriesPutIn(after, before, keyOf))];
+  const idleIn = (run: RunRec) => (entry: string): boolean => key === 'exclude' && leftNothing(run, entry);
+  const [added, removed] = [put.filter((e) => !idleIn(now)(e)), taken.filter((e) => !idleIn(then)(e))];
+  const idle = [...put.filter(idleIn(now)), ...taken.filter(idleIn(then))];
   const effect = direction === 'added-softer' || direction === 'removed-softer' ? 'softer' : 'less';
   const [worse, better] = direction === 'removed-less' || direction === 'removed-softer' ? [removed, added] : [added, removed];
   const out: CoverageChange[] = [];
   if (worse.length > 0) out.push(changeOf({ effect, kind: 'setting', subject: key }, worse));
   if (better.length > 0) out.push(changeOf({ effect: REVERSE[effect], kind: 'setting', subject: key }, better));
+  if (idle.length > 0) out.push(changeOf({ effect: 'neutral', kind: 'setting', subject: key }, idle));
   return out;
 }
 
@@ -130,12 +145,27 @@ export interface Said {
   excluded: readonly string[];
 }
 
+/** A default in both runs that two tool versions give another value: the tool changed it, and nobody else (D423). */
+function ofTheTool(change: CoverageChange, then: RunRec, now: RunRec): boolean {
+  return then.toolVersion !== now.toolVersion && then.settingDefaults.has(change.subject) && now.settingDefaults.has(change.subject);
+}
+
+/** A lower page limit took something away only when the crawl that had it reached it (D423). */
+function neverReached({ subject, effect }: CoverageChange, then: RunRec, now: RunRec): boolean {
+  return subject === 'crawl.maxPages' && !(effect === 'less' ? now : then).crawlCut;
+}
+
+function weighed(change: CoverageChange, then: RunRec, now: RunRec): CoverageChange {
+  if (ofTheTool(change, then, now)) return { ...change, effect: 'neutral', cause: 'tool-default' };
+  return neverReached(change, then, now) ? { ...change, effect: 'neutral' } : change;
+}
+
 export function settingChanges(then: RunRec, now: RunRec, { causes, excluded }: Said): CoverageChange[] {
   const bothCrawl = then.crawl && now.crawl;
   return Object.entries(SETTING_DIRECTIONS).flatMap(([key, direction]) => {
     if (key.startsWith('crawl.') && !bothCrawl) return [];
     if (key === 'crawl.maxPages' && causes.has('page-limit')) return [];
-    return changesOfSetting({ key, then, now, excluded }, direction);
+    return changesOfSetting({ key, then, now, excluded }, direction).map((change) => weighed(change, then, now));
   });
 }
 

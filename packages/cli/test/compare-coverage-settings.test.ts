@@ -62,7 +62,8 @@ describe('a setting that makes the run look at less or judge more softly', () =>
   });
 
   it('the page limit and the excludes of a crawl count only between two crawls', () => {
-    expect(changed([setting('crawl.maxPages', 50)], [setting('crawl.maxPages', 5)], 'crawl')).toEqual(['less setting crawl.maxPages 1']);
+    // neither crawl reached its limit here, so the lower one is listed and takes nothing away (D423)
+    expect(changed([setting('crawl.maxPages', 50)], [setting('crawl.maxPages', 5)], 'crawl')).toEqual(['neutral setting crawl.maxPages 1']);
     expect(changed([setting('crawl.maxPages', 50)], [setting('crawl.maxPages', 5)])).toEqual([]);
     expect(changed([list('crawl.exclude')], [list('crawl.exclude', '/x')], 'crawl')).toEqual(['less setting crawl.exclude 1 /x']);
   });
@@ -94,7 +95,7 @@ describe('a new glob beside the one that left a route out', () => {
   it('is still told: only the glob that names the route is said by the route', () => {
     const got = between(
       [at('/a', '/b'), { settings: [list('exclude')] }],
-      [at('/a'), { settings: [list('exclude', '/b', '/reports/**')], run: { excluded: { patterns: ['/b', '/reports/**'], paths: ['/b'], more: 0 } } }],
+      [at('/a'), { settings: [list('exclude', '/b', '/reports/**')], run: { excluded: { patterns: ['/b', '/reports/**'], paths: ['/b', '/reports/q'], more: 0 } } }],
     );
     expect(lines(got)).toEqual(['less route 1 /b exclude', 'less setting exclude 1 /reports/**']);
   });

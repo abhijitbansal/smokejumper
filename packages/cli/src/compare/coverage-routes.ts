@@ -110,9 +110,18 @@ const namesOfRoutes = (run: RunRec, routes: readonly string[]): string[] => {
   return routes.flatMap((route) => [route, ...(loaded.get(route) ?? []).map((p) => p.path.split('?')[0] as string)]);
 };
 
+/**
+ * What the routes of one cause do to the run. A site's links change on their own, so routes that a crawl no longer finds warn only
+ * when the crawl found fewer routes than before (D423).
+ */
+function goneEffect(cause: CoverageCause, then: RunRec, now: RunRec): CoverageChange['effect'] {
+  if (cause === 'not-chosen') return 'narrowed';
+  return cause === 'unknown' && routesOf(now).size >= routesOf(then).size ? 'neutral' : 'less';
+}
+
 export function routeChanges(then: RunRec, now: RunRec): Routes {
   const [gone, back] = [routeMoves(then, now), routeMoves(now, then)];
-  const changes = [...gone].map(([cause, routes]) => changeOf({ effect: cause === 'not-chosen' ? 'narrowed' : 'less', kind: 'route', subject: '', cause }, routes));
+  const changes = [...gone].map(([cause, routes]) => changeOf({ effect: goneEffect(cause, then, now), kind: 'route', subject: '', cause }, routes));
   const added = [...back.values()].flat();
   if (added.length > 0) changes.push(changeOf({ effect: 'more', kind: 'route', subject: '' }, added));
   return {

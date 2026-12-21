@@ -53,13 +53,14 @@ const ROUTE_CAUSE: Record<string, (n: number) => string> = {
 function routeWords(c: CoverageChange): string {
   const n = c.count;
   if (c.effect === 'narrowed') return `${plural(n, 'route')} ${was(n)} not chosen for this run`;
-  if (!isGone(c)) return `${n} more ${n === 1 ? 'route' : 'routes'} ${was(n)} checked`;
+  if (!isGone(c) && c.effect !== 'neutral') return `${n} more ${n === 1 ? 'route' : 'routes'} ${was(n)} checked`;
   const why = c.cause === undefined ? undefined : ROUTE_CAUSE[c.cause];
   return `${plural(n, 'route')} ${why === undefined ? `${was(n)} left out` : why(n)}`;
 }
 
 function specWords(c: CoverageChange): string {
   if (c.cause === 'moved') return `the spec ${tidy(c.subject)} moved from ${tidy(c.then ?? '')} to ${tidy(c.now ?? '')}`;
+  if (c.cause === 'renamed') return `the spec ${tidy(c.then ?? '')} is named ${tidy(c.now ?? '')} now`;
   const n = c.count;
   const start = `${plural(n, 'spec')} ${was(n)}`;
   if (c.effect === 'narrowed') return `${start} not chosen for this run`;
@@ -79,7 +80,8 @@ function theFlow(c: CoverageChange, long: boolean, name = c.flow): string | null
 }
 
 function flowWords(c: CoverageChange, long: boolean): string {
-  const done = isGone(c) ? 'removed' : 'added';
+  if (c.cause === 'renamed') return `${theFlow(c, long) ?? 'a flow'} is named ${tidy(c.now ?? '')} now`;
+  const done =isGone(c) ? 'removed' : 'added';
   const flow = c.count === 1 ? theFlow(c, long, c.flow ?? c.names[0]) : null;
   return flow === null ? `${plural(c.count, 'flow')} ${was(c.count)} ${done}` : `${flow} was ${done}`;
 }
@@ -112,6 +114,7 @@ function ignoreRuleWords(c: CoverageChange): string {
 /** A setting with two short values says both; a list, or a long value, is only named. */
 function settingWords(change: CoverageChange): string {
   const { subject, then, now } = change;
+  if (change.cause === 'tool-default') return `the default of ${tidy(subject)} changed with the tool`;
   if (subject === 'loginPaths') return loginPathWords(change);
   if (subject === 'ignore') return ignoreRuleWords(change);
   const short = (value: string | undefined): value is string => value !== undefined && value.length <= VALUE_MAX;
