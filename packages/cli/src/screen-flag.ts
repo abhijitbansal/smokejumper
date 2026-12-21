@@ -1,5 +1,5 @@
 /** `--viewports` of `crawl` and `--widths` of `review` (D411): widths in pixels and screen names, mixed, comma-separated. */
-import { isScreenName, isScreenNameShape, MAX_SCREEN_PX, MIN_SCREEN_PX, sameWidthProblem, SCREEN_NAMES, SCREEN_PRESETS, screenForWidth, type Screen } from '@smokejumper/spec';
+import { isScreenName, isScreenNameShape, MAX_SCREEN_PX, MIN_SCREEN_PX, sameWidthProblem, SCREEN_NAMES, SCREEN_PRESETS, screenForWidth, withoutRepeats, type Screen } from '@smokejumper/spec';
 
 export type ScreenPart = number | string;
 
@@ -11,7 +11,7 @@ const isPart = (part: ScreenPart): boolean => (typeof part === 'number' ? part >
 /** The parts of the value, or null when a part is no width and cannot be a name. Which names exist is judged later (`screensOfParts`). */
 export function parseViewports(raw: string): ScreenPart[] | null {
   const parts = raw.split(',').map((p) => p.trim()).map((p) => (/^\d+$/.test(p) ? Number(p) : p));
-  return parts.every(isPart) ? parts : null;
+  return parts.every(isPart) ? withoutRepeats(parts) : null;
 }
 
 /** A screen with a name: one of the config's, or one a report names. */

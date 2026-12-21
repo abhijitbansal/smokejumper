@@ -103,6 +103,9 @@ export function sameWidthProblem(screens: ReadonlyArray<Pick<Screen, 'name' | 'w
   return null;
 }
 
+/** A list without the exact repeats of a plain width or of a name, which 0.3 took as one. */
+export const withoutRepeats = <T>(entries: readonly T[]): T[] => entries.filter((entry, i) => typeof entry === 'object' || entries.indexOf(entry) === i);
+
 /** Why a list of screens cannot be used: the first bad entry, else two of one width or of one name; null when it can. */
 export function viewportsProblem(entries: readonly unknown[]): { index: number; message: string } | null {
   const byWidth = new Map<number, string>();
@@ -110,6 +113,7 @@ export function viewportsProblem(entries: readonly unknown[]): { index: number; 
   for (const [index, entry] of entries.entries()) {
     const message = entryProblem(entry);
     if (message !== null) return { index, message };
+    if (typeof entry !== 'object' && entries.indexOf(entry) < index) continue;
     const screen = screenOf(entry as ViewportEntry);
     const same = byWidth.get(screen.width);
     if (same !== undefined) return { index, message: sameWidth(screen.name, same, screen.width) };
@@ -127,4 +131,4 @@ export const viewportsSchema = z
     const problem = viewportsProblem(entries);
     if (problem !== null) ctx.addIssue({ code: 'custom', path: [problem.index], message: problem.message });
   })
-  .transform((entries) => entries as ViewportEntry[]);
+  .transform((entries) => withoutRepeats(entries as ViewportEntry[]));

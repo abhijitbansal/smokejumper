@@ -42,6 +42,12 @@ describe('crawl --viewports', () => {
     expect(opened(await prepare({ viewports: 'macbook-16' }, OWN))).toEqual(['macbook-16 1728x1117']);
   });
 
+  it.each(['375,1440,375', 'phone,1440,phone'])('drops an exact repeat in %s, as 0.3 took one', async (value) => {
+    const r = await prepare({ viewports: value });
+    expect(r.stderr).toBe('');
+    expect(opened(r)).toEqual(['phone 375x812', '1440px 1440x900']);
+  });
+
   it('keeps the screens of the config without the flag', async () => {
     expect(opened(await prepare({}, OWN))).toEqual(['studio 1728x1000', 'classic 1600x1200']);
   });
