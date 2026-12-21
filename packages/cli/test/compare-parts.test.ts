@@ -249,6 +249,18 @@ describe('problems as rows', () => {
     expect([list.total, list.rows.length, list.rows[0]?.groupKey]).toEqual([30, COMPARE_LIST_MAX, 'g00']);
   });
 
+  it('a problem with a finding that fails the run shows that finding: its message, its id and its route, not the first by route', () => {
+    const rows = problemRows([problem('g', [{ id: 'a-warn', route: '/a', message: 'warning on /a' }, { id: 'b-fail', route: '/b', gating: true, message: 'failure on /b' }], 'must')], true);
+    expect(rows.rows[0]).toMatchObject({ id: 'b-fail', message: 'failure on /b', route: '/b', routes: 2, moreRoutes: 1, level: 'must' });
+  });
+
+  it('with no finding that fails the run, the finding of the worst severity is shown, then the first by route', () => {
+    const [low, high] = [{ id: 'a-low', route: '/a', severity: 'low', message: 'low on /a' }, { id: 'b-high', route: '/b', severity: 'high', message: 'high on /b' }] as const;
+    expect(problemRows([problem('g', [low, high])], true).rows[0]).toMatchObject({ id: 'b-high', route: '/b' });
+    const [first, second] = [{ id: 'a-1', route: '/a' }, { id: 'b-1', route: '/b' }];
+    expect(problemRows([problem('g', [second, first])], true).rows[0]).toMatchObject({ id: 'a-1', route: '/a' });
+  });
+
   it('cuts a message to 200 characters with an ellipsis, and leaves 200 as they are', () => {
     const long = 'x'.repeat(COMPARE_MESSAGE_MAX + 1);
     expect(problemRows([problem('g', [{ message: long }])], true).rows[0]?.message).toBe(`${'x'.repeat(COMPARE_MESSAGE_MAX - 1)}…`);
