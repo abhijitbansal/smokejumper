@@ -37,6 +37,10 @@ const holdsItsBodyUnlessAskedForOneByte: RouteHandler = (req, res) => {
   setTimeout(() => res.end(), 15_000).unref();
 };
 
+// `www.localhost` loops back too: the same site on another origin. There, a visitor with no sign-in is sent to /admin
+const toWww = (path: string): RouteHandler => (req, res) => respond.redirect(`http://www.localhost:${site.port}${path}`)(req, res);
+const adminUnlessSignedIn: RouteHandler = (req, res) => (req.headers['x-bypass'] === undefined ? respond.redirect('/admin/anonymous') : page)(req, res);
+
 beforeAll(async () => {
   const routes: Record<string, RouteHandler> = {};
   site = await startServer({ routes });
@@ -59,10 +63,9 @@ beforeAll(async () => {
     '/plain': page,
     '/via-logout': respond.redirect(`${elsewhere.url}/logout`),
     '/to-encoded': respond.redirect('/%61dmin/x'),
-    // `www.localhost` loops back too: the same site on another origin. It sends a visitor with no sign-in to /admin
-    '/to-www': (req, res) => respond.redirect(`http://www.localhost:${site.port}/landing`)(req, res),
-    '/landing': (req, res) => (req.headers['x-bypass'] === undefined ? respond.redirect('/admin/anonymous') : page)(req, res),
-    '/straight-to-www-admin': (req, res) => respond.redirect(`http://www.localhost:${site.port}/admin/www`)(req, res),
+    '/to-www': toWww('/landing'),
+    '/landing': adminUnlessSignedIn,
+    '/straight-to-www-admin': toWww('/admin/www'),
     ...chainOfSlowHops(),
     '/a1': respond.redirect('/a2'),
     'HEAD /a2': respond.status(405),
