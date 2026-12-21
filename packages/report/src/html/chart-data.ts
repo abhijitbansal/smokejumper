@@ -54,6 +54,8 @@ export interface ChartPairs {
   time: ChartPair[];
   size: ChartPair[];
   sizeCompared: boolean;
+  /** a list of pages was cut, the biggest change of load time first, so the chart of size can lack a page */
+  sizeCut: boolean;
 }
 
 export interface ChartTrend {
@@ -149,7 +151,8 @@ function pairsOf(pages: readonly ComparePage[], metric: Measured, widths: readon
 function chartPairs(run: ComparedRun, widths: readonly number[]): ChartPairs {
   const pages = [...run.slower.rows, ...run.faster.rows];
   const size = run.transferCompared ? pairsOf(pages, 'transfer', widths) : [];
-  return { when: fmtCollected(run.startedAt), time: pairsOf(pages, 'lcp', widths), size, sizeCompared: run.transferCompared };
+  const sizeCut = run.transferCompared && [run.slower, run.faster].some((l) => l.total > l.rows.length);
+  return { when: fmtCollected(run.startedAt), time: pairsOf(pages, 'lcp', widths), size, sizeCompared: run.transferCompared, sizeCut };
 }
 
 /** The values of a trend end at this run, as the history does: lined up from the newest, with a null for a run it has no value for. */

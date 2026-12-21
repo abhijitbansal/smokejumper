@@ -26,14 +26,21 @@ function pairChart(kind: 'time' | 'size', rows: readonly ChartPair[]): string {
   return chart(kind, title, c.pairsHint, c.pairsText(title, said));
 }
 
+/** The chart of size of one comparison, or its sentence; a cut list says so, and then nothing claims that no size changed. */
+function sizePart(pairs: ChartPairs): string {
+  const c = COPY.compare.charts;
+  const cut = pairs.sizeCut ? `<p class="muted" data-part="cmp-chart-cut">${e(c.sizeCut)}</p>` : '';
+  if (pairs.size.length > 0) return `${pairChart('size', pairs.size)}${cut}`;
+  return pairs.sizeCompared && !pairs.sizeCut ? sentence(c.noneSize) : cut;
+}
+
 /** The before-and-now charts of one comparison: a measure that did not change has one sentence and no empty chart. */
 export function pairsBlock(pairs: ChartPairs | undefined, at: number): string {
   if (pairs === undefined) return '';
   const c = COPY.compare.charts;
   if (pairs.time.length === 0 && pairs.size.length === 0) return holder(sentence(c.none));
   const time = pairs.time.length > 0 ? pairChart('time', pairs.time) : sentence(c.noneTime);
-  const size = pairs.size.length > 0 ? pairChart('size', pairs.size) : pairs.sizeCompared ? sentence(c.noneSize) : '';
-  return holder(`${time}${size}`, ` data-run="${e(at)}"`);
+  return holder(`${time}${sizePart(pairs)}`, ` data-run="${e(at)}"`);
 }
 
 export function problemsBlock(data: ChartData | null): string {

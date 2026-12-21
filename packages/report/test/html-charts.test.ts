@@ -120,6 +120,34 @@ describe('when nothing changed', () => {
   });
 });
 
+// A list of pages holds 20 at most, the biggest change of load time first: a page whose size changed most can be cut off it.
+describe('when a list of pages was cut', () => {
+  const said = 'The lists of pages are cut, biggest change of load time first, so a page with a large change of size can be missing here.';
+  const compareTab = (slower: { rows: ReturnType<typeof pageRow>[]; total: number }, transferCompared = true): string =>
+    tab(page(compareOf([calmRun(2, { slower, transferCompared })], { history: historyOf(3) })), 'compare');
+
+  it.each<[string, number, number]>([
+    ['one page more than it lists', 2, 1],
+    ['every page listed', 1, 0],
+  ])('says under the chart of size that a page can be missing: %s', (_name, total, times) => {
+    const compare = compareTab({ rows: [pageRow(1, { changed: ['lcp', 'transfer'] })], total });
+    expect(kinds(compare)).toContain('size');
+    expect(textOf(compare).split(said)).toHaveLength(times + 1);
+  });
+
+  it('does not say that no size changed when the pages it lists did not', () => {
+    const compare = compareTab({ rows: [pageRow(1, { changed: ['lcp'] })], total: 2 });
+    expect(textOf(compare)).not.toContain(COPY.compare.charts.noneSize);
+    expect(textOf(compare)).toContain(said);
+  });
+
+  it('says nothing about size when the transfer was not compared', () => {
+    const compare = compareTab({ rows: [pageRow(1, { changed: ['lcp'] })], total: 2 }, false);
+    expect(textOf(compare)).not.toContain(said);
+    expect(kinds(compare)).toContain('time'); // control: the comparison is drawn
+  });
+});
+
 describe('a page with nothing to draw', () => {
   it.each<[string, CompareExtras | undefined]>([
     ['no comparison', undefined],

@@ -92,6 +92,7 @@ export const COMPARE_STRINGS: Record<string, string> = {
   'compare.charts.none': 'No page got clearly slower, faster, larger or smaller, so there is no chart of before and now.',
   'compare.charts.noneTime': 'No page changed its load time enough to show, so there is no chart of load time.',
   'compare.charts.noneSize': 'No page changed its transferred size enough to show, so there is no chart of size.',
+  'compare.charts.sizeCut': 'The lists of pages are cut, biggest change of load time first, so a page with a large change of size can be missing here.',
   'compare.charts.page': 'One page over the runs',
   'compare.charts.pageHint': 'Oldest at the left. The dashed line is the median of the earlier runs. A gap is a run that has no value.',
   'compare.charts.pageLabel': 'Page and measure',
