@@ -4,6 +4,7 @@ import { type CoverageCause, type CoverageChange, type CoverageEffect } from '@s
 import { changeOf, REVERSE } from './coverage-change';
 import { SETTING_DIRECTIONS, type Direction } from './coverage-direction';
 import type { RunRec, SettingList } from './record';
+import { storedGlobsMatcher } from './stored-globs';
 
 /** The value of a stored setting as it was: undefined when the run has none, or the text is cut or no JSON. */
 function valueOf(run: RunRec, key: string): unknown {
@@ -32,6 +33,15 @@ export function entriesPutIn(before: SettingList, after: SettingList, keyOf: (it
   return [...new Set(after.items.map(keyOf))].filter((item) => !had.has(item));
 }
 
+/**
+ * Whether the stored entries of a list setting differ, for two one-line values that are cut to the same text. Only between two runs
+ * that stored them; a run also writes a hash of the whole value into a cut one, so its values differ by themselves.
+ */
+export function entriesDiffer(a: RunRec, b: RunRec, key: string): boolean {
+  const [x, y] = [a.settingItems.get(key), b.settingItems.get(key)];
+  return x !== undefined && y !== undefined && (x.complete !== y.complete || JSON.stringify(x.items) !== JSON.stringify(y.items));
+}
+
 /** An ignore rule of the config by what it matches: another reason ignores the same findings. */
 function ignoreName(item: string): string {
   try {
@@ -46,14 +56,25 @@ interface Sided {
   key: string;
   then: RunRec;
   now: RunRec;
+  /** `Routes.excluded` */
+  excluded: readonly string[];
+}
+
+/** A glob of `exclude` or `crawl.exclude` that names a route already told as left out or back. */
+function isSaid({ key, excluded }: Sided, entry: string): boolean {
+  if (key !== 'exclude' && key !== 'crawl.exclude') return false;
+  const named = storedGlobsMatcher([entry]);
+  return excluded.some((path) => named(path) === true);
 }
 
 /** Both directions of a list setting: what one side of the change is, and its reverse. */
-function listChanges({ key, then, now }: Sided, direction: 'added-less' | 'removed-less' | 'added-softer'): CoverageChange[] {
+function listChanges(sided: Sided, direction: 'added-less' | 'removed-less' | 'added-softer'): CoverageChange[] {
+  const { key, then, now } = sided;
   const [before, after] = [listOf(then, key), listOf(now, key)];
   if (before === null || after === null) return [];
   const keyOf = key === 'ignore' ? ignoreName : undefined;
-  const [added, removed] = [entriesPutIn(before, after, keyOf), entriesPutIn(after, before, keyOf)];
+  const fresh = (entries: string[]): string[] => entries.filter((entry) => !isSaid(sided, entry));
+  const [added, removed] = [fresh(entriesPutIn(before, after, keyOf)), fresh(entriesPutIn(after, before, keyOf))];
   const effect = direction === 'added-softer' ? 'softer' : 'less';
   const [worse, better] = direction === 'removed-less' ? [removed, added] : [added, removed];
   const out: CoverageChange[] = [];
@@ -98,16 +119,18 @@ function changesOfSetting(sided: Sided, direction: Direction): CoverageChange[] 
   }
 }
 
-/** The setting that a route told as gone or new already says: it is one change, not two. */
-const SAID_BY: Readonly<Record<string, CoverageCause>> = { exclude: 'exclude', 'crawl.exclude': 'exclude', 'crawl.maxPages': 'page-limit' };
+/** What the route changes already say: each is one change, not two. */
+export interface Said {
+  causes: ReadonlySet<CoverageCause>;
+  excluded: readonly string[];
+}
 
-export function settingChanges(then: RunRec, now: RunRec, causes: ReadonlySet<CoverageCause>): CoverageChange[] {
+export function settingChanges(then: RunRec, now: RunRec, { causes, excluded }: Said): CoverageChange[] {
   const bothCrawl = then.crawl && now.crawl;
   return Object.entries(SETTING_DIRECTIONS).flatMap(([key, direction]) => {
     if (key.startsWith('crawl.') && !bothCrawl) return [];
-    const said = SAID_BY[key];
-    if (said !== undefined && causes.has(said)) return [];
-    return changesOfSetting({ key, then, now }, direction);
+    if (key === 'crawl.maxPages' && causes.has('page-limit')) return [];
+    return changesOfSetting({ key, then, now, excluded }, direction);
   });
 }
 

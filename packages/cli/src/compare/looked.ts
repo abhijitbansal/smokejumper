@@ -1,4 +1,5 @@
 import { budgetsAsked, BUDGET_KEYS, failedPartGone } from './asked-rule';
+import { entriesDiffer } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 import { storedGlobsMatcher } from './stored-globs';
 
@@ -310,7 +311,7 @@ function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
   if (x === null || y === null) return false;
   return decidingSettings(f).some((setting) => {
     const [then, now] = [x.get(setting), y.get(setting)];
-    return then !== undefined && now !== undefined && then !== now;
+    return then !== undefined && now !== undefined && (then !== now || entriesDiffer(a, b, setting));
   });
 }
 

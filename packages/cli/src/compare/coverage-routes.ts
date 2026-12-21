@@ -69,7 +69,8 @@ function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): Cover
   const { to } = sides;
   const specs = sides.toSpecs.get(route) ?? [];
   if (wasExcluded(sides, route, passes)) return 'exclude';
-  if (specGone(sides, route)) return 'spec-gone';
+  // a crawl finds a route by its links, so a deleted spec does not take the route away
+  if (!to.crawl && specGone(sides, route)) return 'spec-gone';
   if (specs.length > 0 && specs.every((s) => s.run === 'not-chosen')) return 'not-chosen';
   if (sides.skipped.has(route) || to.verdict === 'INCOMPLETE') return 'stopped';
   return to.crawl && to.crawlCut ? 'page-limit' : 'unknown';
@@ -96,7 +97,14 @@ export interface Routes {
   moved: ReadonlySet<string>;
   /** why a route was gone or is new: the setting behind it is not told again */
   causes: ReadonlySet<CoverageCause>;
+  /** the routes and paths of the routes an exclude took away: a glob that names one is not told again */
+  excluded: readonly string[];
 }
+
+const namesOfRoutes = (run: RunRec, routes: readonly string[]): string[] => {
+  const loaded = routesOf(run);
+  return routes.flatMap((route) => [route, ...(loaded.get(route) ?? []).map((p) => p.path.split('?')[0] as string)]);
+};
 
 export function routeChanges(then: RunRec, now: RunRec): Routes {
   const [gone, back] = [routeMoves(then, now), routeMoves(now, then)];
@@ -107,6 +115,7 @@ export function routeChanges(then: RunRec, now: RunRec): Routes {
     changes,
     moved: new Set([...gone.values(), ...back.values()].flat()),
     causes: new Set([...gone.keys(), ...back.keys()]),
+    excluded: [...new Set([...namesOfRoutes(then, gone.get('exclude') ?? []), ...namesOfRoutes(now, back.get('exclude') ?? [])])],
   };
 }
 

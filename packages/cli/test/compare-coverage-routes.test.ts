@@ -26,6 +26,12 @@ describe('a route that is gone', () => {
     expect(lines(got)).toEqual(['less route 1 /b spec-gone']);
   });
 
+  it('of a crawl is not gone because its spec was deleted: a crawl finds a route by its links (near miss)', () => {
+    const crawl = { run: { mode: 'crawl' as const } };
+    const got = between([THREE, { asked: specs, ...crawl }], [at('/a', '/c'), { asked: [specs[0]!, specs[2]!], ...crawl }]);
+    expect(lines(got)).toEqual(['less route 1 /b unknown']);
+  });
+
   it('had its spec not chosen: narrowed, not less', () => {
     const now = [specs[0]!, spec('b', '/b', { run: 'not-chosen' }), specs[2]!];
     expect(lines(between([THREE, { asked: specs }], [at('/a', '/c'), { asked: now }]))).toEqual(['narrowed route 1 /b not-chosen']);

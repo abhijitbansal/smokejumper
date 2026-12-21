@@ -22,7 +22,7 @@ export function coverageOf(then: RunRec, now: RunRec, comparison: Comparison): C
     ...sizeChanges(then, now),
     ...lookedChanges(then, now),
     ...specs.changes,
-    ...settingChanges(then, now, routes.causes),
+    ...settingChanges(then, now, routes),
     ...flagChanges(then, now),
   ];
   return {

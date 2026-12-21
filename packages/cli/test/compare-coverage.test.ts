@@ -81,6 +81,25 @@ describe('what the two runs are', () => {
   });
 });
 
+describe('a report of 0.3 on either side', () => {
+  /** A report of 0.3 has no `looked`, `config`, `asked`, `screens` or `excluded`. */
+  const old = (id: string) => {
+    const report = reportOf(id, at('/a', '/b'));
+    const { looked, config, asked, screens, excluded, ...run } = report.run;
+    return { ...report, run };
+  };
+  const recorded = (id: string) => reportOf(id, at('/a', '/b'), { asked: [home({ budgets: { lcpMs: 1 } })], settings: [setting('exclude', ['/x'], { items: ['/x'] }), setting('perf.gateBudgets', false)], rulesOff: ['unused-js'] });
+
+  it.each([
+    ['the earlier one', old(THEN), recorded(NOW), { then: false, now: true }],
+    ['the later one', recorded(THEN), old(NOW), { then: true, now: false }],
+  ])('%s: nothing is called changed that it did not record', (_name, then, now, specsRecorded) => {
+    const got = coverage(then, now);
+    expect(got.changes).toEqual([]);
+    expect(got).toMatchObject({ specs: [], specsTotal: 0, specsRecorded });
+  });
+});
+
 describe('the history', () => {
   it('counts the routes, flows and steps of each run, and says null where the specs were not recorded', () => {
     const asked = [home({ flows: [{ id: 'f', steps: ['1', '2'] }] }), spec('other', '/b', { run: 'not-chosen', flows: [{ id: 'g', steps: ['1'] }] })];

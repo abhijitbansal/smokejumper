@@ -6,7 +6,7 @@ import { SETTING_DIRECTIONS } from '../src/compare/coverage-direction';
 import { recordOf } from '../src/compare/record';
 import { configRows } from '../src/compare/notes';
 import { at, between, lines, reportOf, setting } from './compare-coverage-run';
-import { NOW, THEN } from './compare-built';
+import { built, compareBuilt, NOW, THEN, type BuiltPage } from './compare-built';
 
 const list = (key: string, ...items: string[]): RunSetting => setting(key, items, { items });
 const changed = (then: RunSetting[], now: RunSetting[], mode: 'run' | 'crawl' = 'run') =>
@@ -87,6 +87,41 @@ describe('a setting that makes the run look at less or judge more softly', () =>
       [at('/a'), { settings: [list('exclude', '/b')], run: { excluded: { patterns: ['/b'], paths: ['/b'], more: 0 } } }],
     );
     expect(lines(got)).toEqual(['less route 1 /b exclude']);
+  });
+});
+
+describe('a new glob beside the one that left a route out', () => {
+  it('is still told: only the glob that names the route is said by the route', () => {
+    const got = between(
+      [at('/a', '/b'), { settings: [list('exclude')] }],
+      [at('/a'), { settings: [list('exclude', '/b', '/reports/**')], run: { excluded: { patterns: ['/b', '/reports/**'], paths: ['/b'], more: 0 } } }],
+    );
+    expect(lines(got)).toEqual(['less route 1 /b exclude', 'less setting exclude 1 /reports/**']);
+  });
+});
+
+describe('a list setting that differs and could hide a finding', () => {
+  const HOST = 'http://api.test';
+  const failed: BuiltPage = { route: '/a', w: 375, raws: [{ checkId: 'failed-requests', target: `GET ${HOST}/x`, details: { url: `${HOST}/x` } }] };
+  const origins = (items: string[]): RunSetting => ({ key: 'apiOrigins', value: '["http://first.test"…', state: 'changed', items });
+  const told = (then: string[], now: string[]) =>
+    compareBuilt(reportOf(THEN, [failed], { settings: [origins(then)] }), reportOf(NOW, at('/a'), { settings: [origins(now)] })).before.map((o) => o.result);
+
+  it('is seen in the entries when the one-line value is cut to the same text', () => {
+    expect(told([HOST], [])).toEqual(['not-compared']);
+  });
+
+  it('hides nothing when the entries are the same (control)', () => {
+    expect(told([HOST], [HOST])).toEqual(['fixed']);
+  });
+
+  it('a report a run writes already differs in the one-line value: its note carries a hash of the whole', () => {
+    const written = (last: string) => {
+      const config = { file: null, flags: [], env: [], settings: [setting('exclude', [...Array.from({ length: 30 }, (_, i) => `/path-${i}/**`), last])] };
+      return built(THEN, at('/a'), { config }).run.config?.settings[0]?.value;
+    };
+    expect(written('/aaaa')).toContain('characters #');
+    expect(written('/aaaa')).not.toBe(written('/bbbb'));
   });
 });
 

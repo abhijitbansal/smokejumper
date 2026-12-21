@@ -1,6 +1,6 @@
 import { COMPARE_CONFIG_MAX, COMPARE_LIST_MAX, COPY, type CompareNote, type ComparedRun, type SizeSaid, type SizesChanged } from '@smokejumper/report';
 import { siteKey } from '../provenance/shown';
-import { entriesPutIn, listOf } from './coverage-settings';
+import { entriesDiffer, entriesPutIn, listOf } from './coverage-settings';
 import { gotAsFar } from './looked';
 import type { RunRec } from './record';
 import type { Comparison } from './rule';
@@ -60,12 +60,6 @@ function entriesOf(then: RunRec, now: RunRec, key: string): Pick<ConfigRow, 'add
   const [before, after] = [listOf(then, key), listOf(now, key)];
   if (before === null || after === null) return {};
   return { added: entriesPutIn(before, after).slice(0, COMPARE_LIST_MAX), removed: entriesPutIn(after, before).slice(0, COMPARE_LIST_MAX) };
-}
-
-/** Whether the stored entries differ, for two one-line values that are cut to the same text. */
-function entriesDiffer(then: RunRec, now: RunRec, key: string): boolean {
-  const [a, b] = [then.settingItems.get(key), now.settingItems.get(key)];
-  return a !== undefined && b !== undefined && JSON.stringify(a.items) !== JSON.stringify(b.items);
 }
 
 /** The settings of `run.config` that differ, by key; null when either run stored none. At most 30 rows, `total` counts all. */
