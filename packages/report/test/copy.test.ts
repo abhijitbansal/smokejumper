@@ -470,6 +470,18 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['widths', () => COPY.widths([375], [375]), 'at 375 px'],
   ['widths', () => COPY.widths([], [375, 768, 1440]), ''],
   ['widths', () => COPY.widths([375], []), 'at 375 px'],
+  // the names of the screens (D411): a table cell, the name of one width, and a screen with its size
+  ['sizes.cell', () => COPY.sizes.cell([375], [375, 1728], [{ name: 'phone', width: 375, height: 812 }]), 'phone'],
+  ['sizes.cell', () => COPY.sizes.cell([375, 1728], [375, 1728], []), 'every size'],
+  ['sizes.name', () => String(COPY.sizes.name(1536, [{ name: 'windows-16', width: 1536, height: 960 }])), '16-inch Windows laptop'],
+  ['sizes.withSize', () => COPY.sizes.withSize({ name: 'macbook-16', width: 1728, height: 1117 }), '16-inch MacBook Pro (1728 x 1117)'],
+  [
+    'compare.sizes.note',
+    () => COPY.compare.sizes.note({ added: [{ width: 1728, name: '16-inch MacBook Pro' }], removed: [], resized: [] }),
+    'The two runs used different screen sizes. New in this run: 16-inch MacBook Pro (1728 px). Only a problem at a size that both used can be called fixed.',
+  ],
+  ['compare.sizes.list', () => COPY.compare.sizes.list([{ width: 1440, name: null }, { width: 375, name: 'phone' }]), '1440 px, phone (375 px)'],
+  ['compare.sizes.heights', () => COPY.compare.sizes.heights([{ width: 768, name: 'tablet', then: 900, now: 1024 }]), 'tablet (768 px) was 900 high in the earlier run and is 1024 high now'],
   ['findings.suppressed', () => COPY.findings.suppressed('accepted by the design team'), 'suppressed: accepted by the design team'],
   ['findings.urls', () => COPY.findings.urls(1), '1 URL'],
   ['findings.urls', () => COPY.findings.urls(8), '8 URLs'],

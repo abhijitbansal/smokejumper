@@ -22,7 +22,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `criticality` | `high`, `normal` or `low` | none; a reader takes it as `normal` | How much a break on this route matters (see [`criticality`](#criticality)). |
 | `tags` | list of strings | none | At most 10, each lowercase letters, digits and `-` (1 to 32 characters, starting with a letter or digit), none twice (see [`tags`](#tags)). |
 | `auth` | string | none | A key of the config's `auth`. |
-| `viewports` | list of integers | the config's `viewports` (`[375, 768, 1440]`) | At least one; each from 200 to 4000. |
+| `viewports` | list of integers | the widths of the config's `viewports` (by default 375, 768, 1536 and 1728) | At least one; each from 200 to 4000. |
 | `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
 | `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
 | `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
@@ -65,7 +65,7 @@ The name of a sign-in state from the config's `auth` (see [config.md](config.md#
 
 ### `viewports`
 
-Widths in CSS pixels. Below 768 the page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
+Widths in CSS pixels only; a spec takes no screen names. The height of a width comes from the screen of that width in the config's [`viewports`](config.md#viewports), so a spec that lists `1600` next to a config screen `{ name: 'wall', width: 1600, height: 1200 }` is loaded at 1600 x 1200. With no such screen it is the built-in screen of that width, else 812 px high below 768 and 900 px high from 768 up. Below 768 the page is emulated as a phone (mobile viewport, touch).
 
 ### `sources`
 

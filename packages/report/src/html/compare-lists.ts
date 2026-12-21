@@ -31,13 +31,14 @@ export type ListKind = keyof typeof TITLES;
 export interface ListEnv {
   cards: Map<string, string>;
   widths: number[];
+  screens: PageCtx['report']['run']['screens'];
 }
 
 /** The id of the card of a finding of this run on the Findings tab: any member of a group stands for the group's first. */
 export function listEnv(ctx: PageCtx): ListEnv {
   const cards = new Map<string, string>();
   for (const group of ctx.groups) for (const member of group.members) cards.set(member.id, group.first.id);
-  return { cards, widths: runWidths(ctx.report) };
+  return { cards, widths: runWidths(ctx.report), screens: ctx.report.run.screens };
 }
 
 function problemRow(kind: 'gating' | 'fresh' | 'fixed', p: CompareProblem, env: ListEnv): string {
@@ -47,7 +48,7 @@ function problemRow(kind: 'gating' | 'fresh' | 'fixed', p: CompareProblem, env: 
   const message = e(cut(p.message));
   const text = kind !== 'fixed' && card !== undefined ? `<a href="#finding-${e(card)}">${message}</a>` : message;
   const others = p.moreRoutes ?? Math.max(0, p.routes - 1);
-  const where = COPY.widths(p.viewports, env.widths);
+  const where = COPY.widths(p.viewports, env.widths, env.screens);
   const extent = [others > 0 ? COPY.compare.moreRoutes(others) : '', where].filter((part) => part !== '').join(', ');
   return `<li data-cmp-row="${kind}" data-cmp-level="${e(p.level)}"><span class="cmp-state">${e(COPY.compare.state[kind])}</span> ${level} <span class="cmp-text">${text}</span> <span class="muted"><code>${e(p.route)}</code>${extent === '' ? '' : ` ${e(extent)}`}</span></li>`;
 }
@@ -63,7 +64,7 @@ export function metricWords(page: ComparePage, time: (ms: number) => string = fm
 }
 
 function pageRow(kind: 'slower' | 'faster', page: ComparePage, env: ListEnv): string {
-  const where = COPY.widths([page.viewport], env.widths);
+  const where = COPY.widths([page.viewport], env.widths, env.screens);
   return `<li data-cmp-page="${e(`${page.path}@${page.viewport}`)}" data-cmp-row="${kind}"><code>${e(page.path)}</code>${where === '' ? '' : ` <span class="muted">${e(where)}</span>`} ${e(metricWords(page))}</li>`;
 }
 

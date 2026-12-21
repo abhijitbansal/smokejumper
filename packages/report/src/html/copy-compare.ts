@@ -3,9 +3,34 @@
  * their own so that `copy.ts` stays below its size; `COPY.compare` is this object. A sentence that holds a number or a name is a
  * function. A state is a word here, never a colour alone: Fixed is a plain word and does not say whether the run is better.
  */
-import type { PreviousNone } from './extras';
+import type { PreviousNone, SizeSaid, SizesChanged } from './extras';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** The most sizes of one list of the screen size note: a report is input, and may hold any number of widths. */
+const SIZES_SAID_MAX = 8;
+
+const sizeSaid = ({ width, name }: SizeSaid): string => (name === null ? `${width} px` : `${name} (${width} px)`);
+
+function sizesListed(sizes: readonly SizeSaid[]): string {
+  const shown = sizes.slice(0, SIZES_SAID_MAX).map(sizeSaid).join(', ');
+  return sizes.length > SIZES_SAID_MAX ? `${shown} and ${sizes.length - SIZES_SAID_MAX} more` : shown;
+}
+
+const heightsSaid = (resized: SizesChanged['resized']): string =>
+  resized.slice(0, SIZES_SAID_MAX).map((r) => `${sizeSaid(r)} was ${r.then} high in the earlier run and is ${r.now} high now`).join('; ');
+
+/** The `viewports` note with the sizes in words (D411): new and gone sizes, then the heights that changed at a width both runs used. */
+function sizesNote({ added, removed, resized }: SizesChanged): string {
+  const other = added.length === 0 && removed.length === 0 ? [] : [
+    'The two runs used different screen sizes.',
+    added.length === 0 ? '' : `New in this run: ${sizesListed(added)}.`,
+    removed.length === 0 ? '' : `Not used in this run: ${sizesListed(removed)}.`,
+    'Only a problem at a size that both used can be called fixed.',
+  ];
+  const heights = resized.length === 0 ? '' : `${heightsSaid(resized)}, so a problem there can come or go with no change to the app.`;
+  return [...other, heights].filter((part) => part !== '').join(' ');
+}
 
 type NoteSentence = 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
 
@@ -59,6 +84,8 @@ export const COMPARE_COPY = {
     'no-record':
       'One of the runs was made before 0.4 and does not record which checks ran, so this comparison is weaker: a problem that is gone may be one that was not looked for.',
   } satisfies { [K in NoteSentence]: string | ((then: string, now: string) => string) },
+  /** The screen size note when the sizes of both runs are known, and the two parts of it the terminal writes in its own way. */
+  sizes: { note: sizesNote, list: sizesListed, heights: heightsSaid },
   /** One sentence with the result; Fixed is a count here, never a verdict on the run. */
   result: (c: { fresh: number; gating: number; fixed: number; slower: number; faster: number }) => {
     const parts: string[] = [];

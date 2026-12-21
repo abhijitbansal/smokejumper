@@ -165,7 +165,7 @@ export const runWidths = (report: Report): number[] => [...new Set(report.pages.
 
 /** The page of a row and the screen sizes it was seen at. */
 function pageLine(finding: Finding, ctx: PageCtx): string {
-  const widths = COPY.widths(finding.viewports, runWidths(ctx.report));
+  const widths = COPY.widths(finding.viewports, runWidths(ctx.report), ctx.report.run.screens);
   return `<div><code>${e(pathOf(finding.url, finding.route))}</code>${widths === '' ? '' : ` <span class="muted">${e(widths)}</span>`}</div>`;
 }
 

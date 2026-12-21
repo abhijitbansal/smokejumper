@@ -24,9 +24,9 @@ function valueOf(metric: PageTrend['metric'], n: number): string {
   return metric === 'cls' ? String(Number(n.toFixed(CLS_DECIMALS))) : fmtMs(n);
 }
 
-function row(t: PageTrend, widths: readonly number[]): string {
+function row(t: PageTrend, widths: readonly number[], screens: PageCtx['report']['run']['screens']): string {
   const w = COPY.compare.trends;
-  const where = COPY.widths([t.viewport], widths);
+  const where = COPY.widths([t.viewport], widths, screens);
   const words = t.values.map((v) => (v === null ? COPY.compare.page.notMeasured : valueOf(t.metric, v)));
   const line = sparkline(t.values, { width: SPARK_WIDTH, height: SPARK_HEIGHT, label: w.line(words), current: t.values.length - 1 });
   const sentence = w.sentence(w.metric[t.metric], valueOf(t.metric, t.current), valueOf(t.metric, t.median), t.state);
@@ -44,5 +44,5 @@ export function trendsPanel(ctx: PageCtx): string {
   const sorted = trends.map((t, i) => ({ t, i })).sort((a, b) => ORDER[a.t.state] - ORDER[b.t.state] || a.i - b.i).map((x) => x.t);
   const left = Math.max(compare.trendsTotal, trends.length) - trends.length;
   const more = left > 0 ? `<p class="muted">${e(w.more(left))}</p>` : '';
-  return `<div data-part="perf-trends">${panel(w.title, `<ul class="trends">${sorted.map((t) => row(t, widths)).join('')}</ul>${more}`, { hint: w.hint })}</div>`;
+  return `<div data-part="perf-trends">${panel(w.title, `<ul class="trends">${sorted.map((t) => row(t, widths, ctx.report.run.screens)).join('')}</ul>${more}`, { hint: w.hint })}</div>`;
 }

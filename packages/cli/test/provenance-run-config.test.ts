@@ -26,7 +26,7 @@ describe('runConfigOf: the settings of a project run', () => {
     const out = run();
 
     expect(out.file).toBe('smokejumper.config.mts');
-    expect(setting('viewports')).toEqual({ key: 'viewports', value: '[375,768,1440]', state: 'default' });
+    expect(setting('viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default' });
     expect(setting('crawl.maxPages')).toEqual({ key: 'crawl.maxPages', value: '50', state: 'default' });
     expect(setting('checks.security.rules.open-cors')).toEqual({ key: 'checks.security.rules.open-cors', value: 'true', state: 'default' });
     expect(out.settings.filter((s) => s.state === 'changed')).toEqual([]);
@@ -269,7 +269,7 @@ describe('runConfigOf: a crawl of another site and a crawl with no config', () =
 
     expect(out.file).toBeNull();
     expect(out.settings.find((s) => s.key === 'baseURL')).toEqual({ key: 'baseURL', value: 'https://other.example.test', state: 'set' });
-    expect(out.settings.find((s) => s.key === 'viewports')).toEqual({ key: 'viewports', value: '[375,768,1440]', state: 'default' });
+    expect(out.settings.find((s) => s.key === 'viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default' });
     expect(out.settings.filter((s) => s.state === 'changed')).toEqual([]);
   });
 });

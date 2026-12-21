@@ -105,7 +105,8 @@ describe('resolveConfig', () => {
 
   it('fills defaults', () => {
     const c = resolveConfig({ baseURL: 'http://localhost:3100' }, '/r', null);
-    expect(c.viewports).toEqual([375, 768, 1440]);
+    expect(c.viewports).toEqual(['phone', 'tablet', 'windows-16', 'macbook-16']);
+    expect(c.screens.map((s) => `${s.width}x${s.height}`)).toEqual(['375x812', '768x1024', '1536x960', '1728x1117']);
     expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
     expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [] });
     expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));

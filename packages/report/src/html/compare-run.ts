@@ -31,6 +31,7 @@ export function commandFor(thisRef: string, otherRef: string): string {
 /** The sentence of a note: it says what the difference means for the reader. */
 function noteSentence(note: Exclude<CompareNote, 'tool-version'>, run: ComparedRun, ctx: PageCtx): string {
   const { run: now } = ctx.report;
+  if (note === 'viewports' && run.sizes !== undefined) return COPY.compare.sizes.note(run.sizes);
   const text = COPY.compare.note[note];
   if (typeof text === 'string') return text;
   if (note === 'base-url') return text(run.baseURL, now.baseURL ?? COPY.shell.scannedNone);

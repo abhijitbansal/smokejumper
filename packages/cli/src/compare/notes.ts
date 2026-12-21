@@ -1,4 +1,4 @@
-import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from '@smokejumper/report';
+import { COMPARE_CONFIG_MAX, COPY, type CompareNote, type ComparedRun, type SizeSaid, type SizesChanged } from '@smokejumper/report';
 import { siteKey } from '../provenance/shown';
 import { gotAsFar } from './looked';
 import type { RunRec } from './record';
@@ -14,7 +14,27 @@ export function toolChanged(a: string, b: string): boolean {
   return x === null || y === null ? a !== b : x !== y;
 }
 
-const widthsOf = (rec: RunRec): string => [...new Set(rec.pages.filter((p) => !p.skipped).map((p) => p.viewport))].sort((a, b) => a - b).join(',');
+const widthsOf = (rec: RunRec): number[] => [...new Set(rec.pages.filter((p) => !p.skipped).map((p) => p.viewport))].sort((a, b) => a - b);
+
+const sizeOf = (rec: RunRec, width: number): SizeSaid => ({ width, name: COPY.sizes.name(width, rec.screens) });
+
+/** The widths both runs used whose recorded height differs; a run made before 0.4 recorded none, so nothing is said of it. */
+function resizedOf(then: RunRec, now: RunRec, shared: readonly number[]): SizesChanged['resized'] {
+  const heightIn = (rec: RunRec, width: number): number | undefined => rec.screens.find((s) => s.width === width)?.height;
+  return shared.flatMap((width) => {
+    const [was, is] = [heightIn(then, width), heightIn(now, width)];
+    return was === undefined || is === undefined || was === is ? [] : [{ ...sizeOf(now, width), then: was, now: is }];
+  });
+}
+
+/** The screen sizes the two runs did not share (D411), or null when they used the same ones. */
+export function sizesChanged(then: RunRec, now: RunRec): SizesChanged | null {
+  const [was, is] = [widthsOf(then), widthsOf(now)];
+  const added = is.filter((w) => !was.includes(w)).map((w) => sizeOf(now, w));
+  const removed = was.filter((w) => !is.includes(w)).map((w) => sizeOf(then, w));
+  const resized = resizedOf(then, now, is.filter((w) => was.includes(w)));
+  return added.length + removed.length + resized.length === 0 ? null : { added, removed, resized };
+}
 
 /** Why a comparison of `then` with `now` may not mean what it seems to; in a fixed order, each once. */
 export function notesOf(then: RunRec, now: RunRec): CompareNote[] {
@@ -26,7 +46,7 @@ export function notesOf(then: RunRec, now: RunRec): CompareNote[] {
     [then.crawlAuth !== now.crawlAuth, 'auth'],
     [then.httpAccess !== now.httpAccess, 'http-access'],
     [then.devServer !== now.devServer, 'dev-server'],
-    [widthsOf(then) !== widthsOf(now), 'viewports'],
+    [sizesChanged(then, now) !== null, 'viewports'],
     [!then.recorded || !now.recorded, 'no-record'],
   ];
   return notes.filter(([on]) => on).map(([, note]) => note);

@@ -52,7 +52,7 @@ import { buildReportExtras, readRunReads } from './report-extras';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
-import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -226,6 +226,8 @@ export interface ExecuteArgs {
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  /** the screens `--viewports` named; absent, the run's are the config's */
+  screens?: Screen[];
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
   /** the run log of the command (D344); `io` is then the session's io */
@@ -479,6 +481,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     baseURL: args.baseURL,
     targets: args.targets,
     ...(args.crawl ? { crawl: args.crawl } : {}),
+    screens: args.screens ?? config.screens,
     specs: args.specs,
     excludes: config.crawl.exclude,
     concurrency: config.concurrency,
@@ -603,6 +606,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(own.git !== undefined ? { git: own.git } : {}),
       ...(folder.gitRead?.reason ? { gitReason: folder.gitRead.reason } : {}),
       config: own.config,
+      screens: args.screens ?? config.screens,
       ...(app !== null ? { app } : {}),
       modelCalls: (ai?.client ?? drafted.draftClient)?.calls ?? 0,
       costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,

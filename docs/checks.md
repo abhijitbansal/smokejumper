@@ -6,7 +6,7 @@ Nine code checks run on every page at every viewport, with no model. Eight of th
 
 A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) at one viewport width:
 
-1. A fresh browser context opens with the viewport (below 768 px a phone: mobile viewport, touch, 812 px high; from 768 up a desktop window 900 px high), the spec's sign-in state when it names one, and tracing on.
+1. A fresh browser context opens with the viewport (the width and height of the screen of that width, see [`viewports`](config.md#viewports); below 768 px a phone: mobile viewport, touch), the spec's sign-in state when it names one, and tracing on.
 2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A navigation that fails is tried once more on a fresh page. If it fails again, the pass reports a gating `page` finding, `Page did not load: <error>` (see [Page findings](#page-findings)), together with what the listener checks saw.
 3. The pass waits for the network to go idle, for at most 10 s (a timeout is a warning, not a failure), then 500 ms more.
 4. If the page landed on another origin, or on a login path it did not ask for, the pass reports a gating `page` finding and runs no check on the page it landed on (below).

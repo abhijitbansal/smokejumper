@@ -29,6 +29,9 @@ export const SCREEN_NAMES = Object.keys(SCREEN_PRESETS) as ScreenName[];
 
 export type ViewportEntry = number | ScreenName | ScreenSize;
 
+/** `viewports` when a config does not set it (D411). */
+export const DEFAULT_VIEWPORTS: readonly ScreenName[] = ['phone', 'tablet', 'windows-16', 'macbook-16'];
+
 export const MIN_SCREEN_PX = 200;
 export const MAX_SCREEN_PX = 4000;
 const TABLET_WIDTH = 768;
@@ -38,7 +41,9 @@ const SCREEN_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const RATIO_PATTERN = /^([1-9]\d{0,3}):([1-9]\d{0,3})$/;
 const SCREEN_KEYS = ['name', 'width', 'height', 'ratio'] as const;
 
-const isScreenName = (value: string): value is ScreenName => Object.hasOwn(SCREEN_PRESETS, value);
+export const isScreenName = (value: string): value is ScreenName => Object.hasOwn(SCREEN_PRESETS, value);
+/** Whether a text can be a screen's name, a built-in one or a project's own. */
+export const isScreenNameShape = (value: string): boolean => SCREEN_NAME_PATTERN.test(value);
 const isMobileWidth = (width: number): boolean => width < TABLET_WIDTH;
 const px = z.number().int().min(MIN_SCREEN_PX).max(MAX_SCREEN_PX);
 
@@ -86,6 +91,18 @@ function entryProblem(entry: unknown): string | null {
   return px.safeParse(fromRatio).success ? null : `ratio ${ratio as string} gives a height of ${fromRatio} px; it must be from ${MIN_SCREEN_PX} to ${MAX_SCREEN_PX}`;
 }
 
+const sameWidth = (name: string, other: string, width: number): string =>
+  `"${name}" and "${other}" are both ${width} px wide; a run takes one screen for a width, because runs are compared by width`;
+
+/** Why screens cannot be those of one run: two of one width, in the words of the config; null when they can. */
+export function sameWidthProblem(screens: ReadonlyArray<Pick<Screen, 'name' | 'width'>>): string | null {
+  for (const [index, screen] of screens.entries()) {
+    const same = screens.slice(0, index).find((s) => s.width === screen.width);
+    if (same !== undefined) return sameWidth(screen.name, same.name, screen.width);
+  }
+  return null;
+}
+
 /** Why a list of screens cannot be used: the first bad entry, else two of one width or of one name; null when it can. */
 export function viewportsProblem(entries: readonly unknown[]): { index: number; message: string } | null {
   const byWidth = new Map<number, string>();
@@ -95,7 +112,7 @@ export function viewportsProblem(entries: readonly unknown[]): { index: number; 
     if (message !== null) return { index, message };
     const screen = screenOf(entry as ViewportEntry);
     const same = byWidth.get(screen.width);
-    if (same !== undefined) return { index, message: `"${screen.name}" and "${same}" are both ${screen.width} px wide; a run takes one screen for a width, because runs are compared by width` };
+    if (same !== undefined) return { index, message: sameWidth(screen.name, same, screen.width) };
     if (names.has(screen.name)) return { index, message: `two screens are named "${screen.name}"` };
     byWidth.set(screen.width, screen.name);
     names.add(screen.name);

@@ -87,7 +87,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup, `auth from-chrome`, `auth login` |
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
-| `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
+| `viewports` | (number, name or screen)[] | `['phone', 'tablet', 'windows-16', 'macbook-16']` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
 | `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
@@ -152,7 +152,36 @@ The folder of spec files. See [specs.md](specs.md#files).
 
 ### `viewports`
 
-Default widths for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). Integers from 200 to 4000, at least one. Below 768 a page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
+The screen sizes every page is checked at: for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). At least one entry. An entry takes one of three forms, and a list may mix them:
+
+```ts
+export default defineConfig({
+  viewports: [
+    'phone',                                        // a built-in name
+    1440,                                           // a width in pixels
+    { name: 'kiosk', width: 1080, height: 1920 },   // your own screen, with a height
+    { name: 'wall', width: 2560, ratio: '21:9' },   // your own screen, with a width:height ratio
+  ],
+});
+```
+
+The built-in screens, in CSS pixels. The default is all four:
+
+| Name | Width x height | The report calls it |
+|---|---|---|
+| `phone` | 375 x 812 | phone |
+| `tablet` | 768 x 1024 | tablet |
+| `windows-16` | 1536 x 960 | 16-inch Windows laptop |
+| `macbook-16` | 1728 x 1117 | 16-inch MacBook Pro |
+
+These are the sizes of the whole screen, not of a browser window with its toolbars.
+
+- A width is a whole number from 200 to 4000, and so is a height, given or worked out from a ratio.
+- A width of a built-in screen gets that screen's height (`768` is 768 x 1024). Any other width is 812 px high below 768 and 900 px high from 768 up.
+- A screen narrower than 768 px is emulated as a phone (mobile viewport, touch); from 768 up it is a desktop window.
+- Your own screen has a `name` (1 to 32 lower-case letters, digits or hyphens, not a built-in name) and a `width`, and a `height` or a `ratio` or neither. The report shows the name as you wrote it.
+- **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two entries of one width are refused. A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
+- Every page is loaded and checked once at each size, so each size adds one page pass for every page and makes the run longer; by how much depends on the app. List fewer for a quicker run.
 
 ### `auth`: sign-in states
 
@@ -386,7 +415,7 @@ export default {
   baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
   framework: 'nextjs-app',
   specsDir: 'smokejumper/specs',
-  viewports: [375, 768, 1440],
+  viewports: ['phone', 'tablet', 'windows-16', 'macbook-16'],
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
   loginPaths: ['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**'],
   http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },

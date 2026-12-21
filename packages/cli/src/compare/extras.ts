@@ -5,7 +5,7 @@ import { readRunPages } from '../analyze/read-run';
 import type { PageStats } from '../analyze/types';
 import { readReport } from '../commands/run-files';
 import { historyOf, trendsOf } from './history';
-import { configRows, notCheckedOf, notesOf } from './notes';
+import { configRows, notCheckedOf, notesOf, sizesChanged } from './notes';
 import { measuresOfRec, measuresOfStats, pageChanges, type Measure } from './pages';
 import { recordOf, type RunRec } from './record';
 import { problemRows } from './rows';
@@ -55,6 +55,11 @@ async function transferMeasures(dir: string, only: ReadonlySet<string>): Promise
   }
 }
 
+function sizesOf(then: RunRec, now: RunRec): Pick<ComparedRun, 'sizes'> {
+  const sizes = sizesChanged(then, now);
+  return sizes === null ? {} : { sizes };
+}
+
 async function compareOne(entry: Entry, now: RunRec, stats: readonly PageStats[] | null, readLogs: boolean): Promise<ComparedRun> {
   const { rec: then } = entry;
   const comparison = compareRuns(then, now);
@@ -84,6 +89,7 @@ async function compareOne(entry: Entry, now: RunRec, stats: readonly PageStats[]
     transferCompared,
     config: configRows(then, now),
     notes: notesOf(then, now),
+    ...sizesOf(then, now),
   };
 }
 

@@ -21,22 +21,72 @@ const widthsPx = (width: number): string => `at ${width} px`;
 /** `375`, `375 and 768`, `375, 768 and 1440`. */
 const listed = (list: readonly number[]): string => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 
-/** The names of the three screen sizes a run has by default; no other size has a name. */
+/** The names of the three screen sizes a run had by default before 0.4.0, for a report that names no screen. */
 const WIDTH_NAMES: Readonly<Record<number, string>> = { 375: 'phone', 768: 'tablet', 1440: 'desktop' };
 const DEFAULT_WIDTHS = [375, 768, 1440];
 
-/**
- * Where a finding was seen, in words. `runWidths` are the screen sizes of the run. A finding at every size of a run that has
- * two or more says "at every screen size"; the three default sizes, and only those, get their names; any other set is said in pixels.
- */
-function widthsSentence(viewports: readonly number[], runWidths: readonly number[]): string {
-  const at = [...new Set(viewports)].sort((a, b) => a - b);
-  if (at.length === 0) return '';
-  if (runWidths.length > 1 && runWidths.every((w) => at.includes(w))) return widthsAll;
+/** A screen as `run.screens` records it. */
+type NamedScreen = Readonly<{ name: string; width: number; height: number }>;
+
+/** What people call the built-in screens whose name is not a word of its own; any other name is shown as it was typed (D411). */
+const SCREEN_WORDS: Readonly<Record<string, string>> = { 'windows-16': '16-inch Windows laptop', 'macbook-16': '16-inch MacBook Pro' };
+/** The most characters of a screen's name the page shows: a report is input, and a config takes no longer one. */
+const SCREEN_NAME_MAX = 32;
+
+/** A screen's name in words, or null for one that is only named after its width (`1440px`). */
+function screenName({ name, width }: NamedScreen): string | null {
+  if (name === '' || name === `${width}px`) return null;
+  if (Object.hasOwn(SCREEN_WORDS, name)) return SCREEN_WORDS[name] as string;
+  return name.length > SCREEN_NAME_MAX ? `${name.slice(0, SCREEN_NAME_MAX)}…` : name;
+}
+
+/** The name of the screen of a width among the run's, or null when it has none. */
+function nameOfWidth(width: number, screens: readonly NamedScreen[]): string | null {
+  const screen = screens.find((s) => s.width === width);
+  return screen === undefined ? null : screenName(screen);
+}
+
+/** A screen with its size, where a size is first said: `16-inch MacBook Pro (1728 x 1117)`; one with no name is its size. */
+function screenWithSize(screen: NamedScreen): string {
+  const name = screenName(screen);
+  const size = `${screen.width} x ${screen.height}`;
+  return name === null ? size : `${name} (${size})`;
+}
+
+/** The sizes of a finding, ascending: by name where the run's screens have one, else in pixels; null when none has a name. */
+function namedSizes(at: readonly number[], screens: readonly NamedScreen[]): string[] | null {
+  const names = at.map((w) => nameOfWidth(w, screens));
+  return names.every((name) => name === null) ? null : at.map((w, i) => names[i] ?? `${w} px`);
+}
+
+/** The sizes of a report that names no screen: the names of 0.3 for its three default sizes, and only for those. */
+function namesOfOldRun(at: readonly number[], runWidths: readonly number[]): string[] | null {
   const run = [...new Set(runWidths)].sort((a, b) => a - b);
   const isDefaultRun = run.length === DEFAULT_WIDTHS.length && run.every((w, i) => w === DEFAULT_WIDTHS[i]);
-  if (isDefaultRun && at.every((w) => WIDTH_NAMES[w] !== undefined)) return widthsNamed(at.map((w) => WIDTH_NAMES[w] as string));
+  return isDefaultRun && at.every((w) => WIDTH_NAMES[w] !== undefined) ? at.map((w) => WIDTH_NAMES[w] as string) : null;
+}
+
+const isEverySize = (at: readonly number[], runWidths: readonly number[]): boolean => runWidths.length > 1 && runWidths.every((w) => at.includes(w));
+
+/**
+ * Where a finding was seen, in words. `runWidths` are the screen sizes of the run and `screens` its `run.screens`, absent in a
+ * report written before 0.4.0. A finding at every size of a run that has two or more says "at every screen size"; else the sizes
+ * are named where they have a name, and said in pixels where they have none.
+ */
+function widthsSentence(viewports: readonly number[], runWidths: readonly number[], screens?: readonly NamedScreen[]): string {
+  const at = [...new Set(viewports)].sort((a, b) => a - b);
+  if (at.length === 0) return '';
+  if (isEverySize(at, runWidths)) return widthsAll;
+  const names = screens === undefined ? namesOfOldRun(at, runWidths) : namedSizes(at, screens);
+  if (names !== null) return widthsNamed(names);
   return at.length === 1 ? widthsPx(at[0] as number) : `at ${at.join(', ')} px`;
+}
+
+/** The `Screen sizes` cell of a table: the names of the sizes, "every size" for all of them; widths for a report that names none. */
+function sizesCell(viewports: readonly number[], runWidths: readonly number[], screens?: readonly NamedScreen[]): string {
+  if (screens === undefined) return viewports.join(', ');
+  if (isEverySize(viewports, runWidths)) return 'every size';
+  return (namedSizes(viewports, screens) ?? viewports.map(String)).join(', ');
 }
 
 const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${plural(n, unit)} checked`;
@@ -48,6 +98,8 @@ const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: '
 
 export const COPY = {
   widths: widthsSentence,
+  /** The names of the screen sizes (D411). */
+  sizes: { cell: sizesCell, name: nameOfWidth, withSize: screenWithSize },
   level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
   category: {
     a11y: 'Accessibility', layout: 'Layout', errors: 'Errors', network: 'Network', links: 'Links',

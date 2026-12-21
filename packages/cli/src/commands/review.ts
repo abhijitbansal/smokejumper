@@ -10,7 +10,7 @@ import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
-import { parseViewports } from './crawl';
+import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
@@ -385,7 +385,8 @@ async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): 
 /** What the flags of a pack say: how many routes, which widths and how many URLs of a route. */
 interface PackFlags {
   maxPages: number;
-  widths: number[] | undefined;
+  /** the parts of `--widths`: widths and screen names; a name is looked up once the report is read */
+  widthParts: ScreenPart[] | undefined;
   variants: number;
 }
 
@@ -427,7 +428,7 @@ function ingestProblems(options: ReviewOptions): string[] {
  * values of the flags of a pack (the defaults for any other kind of run).
  */
 function readFlags(options: ReviewOptions): { problems: string[]; flags: PackFlags } {
-  const flags: PackFlags = { maxPages: DEFAULT_MAX_PAGES, widths: undefined, variants: 1 };
+  const flags: PackFlags = { maxPages: DEFAULT_MAX_PAGES, widthParts: undefined, variants: 1 };
   if (options.notRun !== undefined) return { problems: notRunProblems(options), flags };
   if (options.judgeOnly === true) return { problems: judgeOnlyProblems(options), flags };
   if (options.ingest !== undefined) return { problems: ingestProblems(options), flags };
@@ -447,8 +448,8 @@ function readFlags(options: ReviewOptions): { problems: string[]; flags: PackFla
     }
   }
   if (options.widths !== undefined) {
-    flags.widths = parseViewports(options.widths) ?? undefined;
-    if (flags.widths === undefined) problems.push(`--widths must be comma-separated integers from 200 to 4000 (got "${plainLine(options.widths)}")`);
+    flags.widthParts = parseViewports(options.widths) ?? undefined;
+    if (flags.widthParts === undefined) problems.push(`--widths must be ${SCREEN_PARTS} (got "${plainLine(options.widths)}")`);
   }
   return { problems, flags };
 }
@@ -492,13 +493,13 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
   return { value: { linked, judgeOnly, refreshing, tags, judge, tagged, scoped } };
 }
 
-/** The pack of the plan, for the run in `dir`. */
-function packOf(plan: PackPlan, dir: string, flags: PackFlags): ReturnType<typeof buildReviewPack> {
+/** The pack of the plan, for the run in `dir`, at the widths of `--widths` when it was given. */
+function packOf(plan: PackPlan, dir: string, flags: PackFlags, widths: number[] | undefined): ReturnType<typeof buildReviewPack> {
   const { judge, tagged } = plan;
   return buildReviewPack(plan.scoped, dir, {
     maxPages: flags.maxPages,
     variants: flags.variants,
-    ...(flags.widths ? { widths: flags.widths } : {}),
+    ...(widths ? { widths } : {}),
     specs: judge.specs,
     configPath: judge.configPath,
     ...(judge.specsDir === undefined ? {} : { specsDir: judge.specsDir }),
@@ -555,17 +556,26 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   return 0;
 }
 
+/** The widths `--widths` asks for, a name being one of the run's screens or a preset; undefined without the flag. */
+function askedWidths(flags: PackFlags, report: Report): number[] | undefined | { problem: string } {
+  if (flags.widthParts === undefined) return undefined;
+  const screens = screensOfParts(flags.widthParts, report.run.screens ?? []);
+  return 'problem' in screens ? screens : screens.map((s) => s.width);
+}
+
 /** `review` without `--ingest` and `--not-run`: the pack of a read report. */
 async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: string, flags: PackFlags): Promise<number> {
+  const widths = askedWidths(flags, report);
+  if (widths !== undefined && 'problem' in widths) return usageError(io, `--widths: ${plainLine(widths.problem)}`);
   const inRun = runWidths(report);
-  const missing = (flags.widths ?? []).filter((w) => !inRun.includes(w));
+  const missing = (widths ?? []).filter((w) => !inRun.includes(w));
   if (missing.length > 0) {
     return usageError(io, `--widths: the run has no page at ${missing.join(', ')} (widths in this run: ${inRun.join(', ') || 'none'})`);
   }
   const planned = await planPack(io, options, report, dir);
   if (typeof planned === 'number') return planned;
   const plan = planned.value;
-  const pack = packOf(plan, dir, flags);
+  const pack = packOf(plan, dir, flags, widths);
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
@@ -616,7 +626,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('write a review pack for a run: screenshots, page text and what the code checks found, for an agent to review like a manual tester')
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
     .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
-    .option('--widths <w,w>', 'viewport widths to review, comma-separated (default: the smallest and the largest of the run)')
+    .option('--widths <w,w>', 'screen sizes to review, comma-separated: widths or names of the run\'s screens (default: the smallest and the largest of the run)')
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")

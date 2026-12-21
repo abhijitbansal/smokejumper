@@ -242,20 +242,39 @@ describe('review flags', () => {
     expect(pack.routes[1].screenshots).toEqual({ '1440': 'screenshots/about@1440.png' });
   });
 
-  it.each([['abc'], ['100'], ['5000'], ['375,'], ['']])('--widths %j exits 2 and names the accepted values', async (value) => {
+  it.each([['Abc'], ['100'], ['5000'], ['375,'], ['']])('--widths %j exits 2 and names the accepted values', async (value) => {
     const { cwd, dir } = await project();
     const r = await review(cwd, [dir, '--widths', value]);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('--widths must be comma-separated integers from 200 to 4000');
+    expect(r.stderr).toContain('--widths must be comma-separated widths from 200 to 4000 or screen names');
   });
 
   it('lists every bad flag value in one run, not only the first', async () => {
     const { cwd, dir } = await project();
-    const r = await review(cwd, [dir, '--max-pages', '0', '--widths', 'abc']);
+    const r = await review(cwd, [dir, '--max-pages', '0', '--widths', '100']);
     expect(r.code).toBe(2);
     expect(r.stderr).toBe(
-      'error: --max-pages must be a whole number from 1 to 1000 (got "0")\n' + 'error: --widths must be comma-separated integers from 200 to 4000 (got "abc")\n',
+      'error: --max-pages must be a whole number from 1 to 1000 (got "0")\n' + 'error: --widths must be comma-separated widths from 200 to 4000 or screen names (got "100")\n',
     );
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it("--widths takes a preset name and a name of the run's own screens", async () => {
+    const run = report([pg('/about', 375), pg('/about', 1440)]);
+    run.run.screens = [{ name: 'phone', width: 375, height: 812 }, { name: 'classic', width: 1440, height: 1080 }];
+    const { cwd, dir } = await project(run);
+    expect((await review(cwd, [dir, '--widths', 'classic,phone'])).code).toBe(0);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack.widths).toEqual([375, 1440]);
+  });
+
+  it('--widths with a name no screen has exits 2 and lists the names', async () => {
+    const run = report([pg('/about', 375)]);
+    run.run.screens = [{ name: 'studio', width: 375, height: 700 }];
+    const { cwd, dir } = await project(run);
+    const r = await review(cwd, [dir, '--widths', 'abc']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe('error: --widths: "abc" is not a screen; give a width in pixels (200 to 4000) or one of: phone, tablet, windows-16, macbook-16, studio\n');
     expect(await readdir(dir)).not.toContain('review');
   });
 

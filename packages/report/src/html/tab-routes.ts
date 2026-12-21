@@ -32,9 +32,12 @@ const isControlTag = (tag: string): boolean => TAG_CONTROL_PATTERN.test(tag);
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The number in a box, drawn by the stylesheet in the shape of its state; a screen reader reads the width and the state in words (`COPY.routes.widthMark`). */
-function widthMark(width: number, mark: Mark): string {
-  return `<span data-width-mark="${e(width)}" data-mark="${mark}" data-w="${e(width)}">${e(width)}<span class="vh"> px: ${e(COPY.routes.mark[mark])}</span></span>`;
+/** The number in a box, drawn by the stylesheet in the shape of its state; a screen reader reads the width, the screen's name and the state in words, and a screen with a name shows it on hover. */
+function widthMark(width: number, mark: Mark, screens: PageCtx['report']['run']['screens']): string {
+  const screen = screens?.find((s) => s.width === width);
+  const name = COPY.sizes.name(width, screens ?? []);
+  const title = screen === undefined || name === null ? '' : ` title="${e(COPY.sizes.withSize(screen))}"`;
+  return `<span data-width-mark="${e(width)}" data-mark="${mark}" data-w="${e(width)}"${title}>${e(width)}<span class="vh"> px${name === null ? '' : `, ${e(name)}`}: ${e(COPY.routes.mark[mark])}</span></span>`;
 }
 
 function thumbnail(p: PageResult): string {
@@ -128,7 +131,7 @@ function routeRow(ctx: PageCtx, f: RouteFacts, widths: readonly number[], ai: Ai
   // D140: the checks that did not complete are on the row, and only when there are some
   const incompleteIds = [...new Set(f.passes.flatMap((p) => p.incomplete ?? []))];
   const incomplete = incompleteIds.length === 0 ? '' : `<span class="items">${e(COPY.routes.incomplete(incompleteIds))}</span>`;
-  const status = `<div class="status"><span class="marks">${f.marks.map((m, i) => widthMark(widths[i] as number, m)).join('')}</span><span class="items">${e(items)}</span>${incomplete}</div>`;
+  const status = `<div class="status"><span class="marks">${f.marks.map((m, i) => widthMark(widths[i] as number, m, ctx.report.run.screens)).join('')}</span><span class="items">${e(items)}</span>${incomplete}</div>`;
   return `<article ${attrs}>${head}${purpose}${status}${thumbnails(f, widths)}${rowFold(ctx, f, widths)}</article>`;
 }
 

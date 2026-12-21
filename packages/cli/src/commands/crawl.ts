@@ -1,9 +1,10 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
-import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig } from '../project-config';
+import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
 import { redactTyped } from '../text';
 import { stateCoversOrigin } from './crawl-auth';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
@@ -28,13 +29,6 @@ export interface CrawlOptions extends GlobalOptions {
 function usageError(io: Io, message: string): number {
   io.err(`error: ${message}\n`);
   return 2;
-}
-
-export function parseViewports(raw: string): number[] | null {
-  const parts = raw.split(',').map((p) => p.trim());
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
-  if (nums.length === 0 || nums.some((n) => !Number.isInteger(n) || n < 200 || n > 4000)) return null;
-  return nums;
 }
 
 /**
@@ -65,13 +59,13 @@ function startUrlOf(url: string, io: Io): URL | number {
   }
 }
 
-/** The widths and the page cap that `--viewports` and `--max-pages` give, or undefined for a flag not given; an exit code for a bad value. */
-function crawlFlagValues(options: CrawlOptions, io: Io): { viewportsFlag: number[] | undefined; maxPagesFlag: number | undefined } | number {
-  let viewportsFlag: number[] | undefined;
+/** The screen parts and the page cap that `--viewports` and `--max-pages` give, or undefined for a flag not given; an exit code for a bad value. */
+function crawlFlagValues(options: CrawlOptions, io: Io): { viewportParts: ScreenPart[] | undefined; maxPagesFlag: number | undefined } | number {
+  let viewportParts: ScreenPart[] | undefined;
   if (options.viewports !== undefined) {
     const parsed = parseViewports(options.viewports);
-    if (!parsed) return usageError(io, `--viewports must be comma-separated integers from 200 to 4000 (got "${options.viewports}")`);
-    viewportsFlag = parsed;
+    if (!parsed) return usageError(io, `--viewports must be ${SCREEN_PARTS} (got "${options.viewports}")`);
+    viewportParts = parsed;
   }
   let maxPagesFlag: number | undefined;
   if (options.maxPages !== undefined) {
@@ -80,7 +74,14 @@ function crawlFlagValues(options: CrawlOptions, io: Io): { viewportsFlag: number
     }
     maxPagesFlag = Number(options.maxPages);
   }
-  return { viewportsFlag, maxPagesFlag };
+  return { viewportParts, maxPagesFlag };
+}
+
+/** The screens `--viewports` names, with the names of the project; undefined without the flag, an exit code for a name or a pair that cannot be used. */
+function flagScreens(parts: ScreenPart[] | undefined, found: ResolvedConfig | null, io: Io): Screen[] | undefined | number {
+  if (parts === undefined) return undefined;
+  const screens = screensOfParts(parts, found?.screens ?? []);
+  return 'problem' in screens ? usageError(io, `--viewports: ${screens.problem}`) : screens;
 }
 
 /** The exit code for an `--auth` the crawl may not use (an unknown name, or another site's crawl), or null. */
@@ -128,7 +129,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   if (typeof start === 'number') return start;
   const values = crawlFlagValues(options, io);
   if (typeof values === 'number') return values;
-  const { viewportsFlag, maxPagesFlag } = values;
+  const { viewportParts, maxPagesFlag } = values;
 
   const { cwd, config: found } = await loadProjectConfig(io, options);
   // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
@@ -141,6 +142,8 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   session?.setRunUser(runUser(found ?? { runIdHost: true }, io.env));
   const refused = authRefusal(options, found, foreign, start, io);
   if (refused !== null) return refused;
+  const screens = flagScreens(viewportParts, found, io);
+  if (typeof screens === 'number') return screens;
   const unusedCrawlAuth = foreign && found.crawl.auth !== undefined ? ` (crawl.auth "${found.crawl.auth}" is not used)` : '';
   const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
@@ -166,9 +169,10 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
       excludes: config.crawl.exclude,
-      viewports: viewportsFlag ?? config.screens.map((s) => s.width),
+      viewports: (screens ?? config.screens).map((s) => s.width),
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
     },
+    ...(screens ? { screens } : {}),
     ...(session ? { session } : {}),
     ...(flags ? { flags } : {}),
   };
@@ -193,7 +197,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('crawl a site (same origin) and run the code checks; no specs needed')
     .argument('<url>', 'start URL')
     .option('--max-pages <n>', 'stop after this many pages (default 50)')
-    .option('--viewports <w,w>', 'viewport widths, comma-separated (default 375,768,1440)')
+    .option('--viewports <w,w>', 'screen sizes, comma-separated: widths or names such as phone, macbook-16 (default: the config\'s viewports)')
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS, a slow page or request only warns')
     .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
     .option('--json', 'print report.json on stdout')

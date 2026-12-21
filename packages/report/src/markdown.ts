@@ -366,6 +366,8 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
 /** The new findings, one row per defect, then how many baseline and suppressed ones are not listed. */
 function addFindingBlocks(sections: Sections, report: Report): void {
   const { blocks, maxRows } = sections;
+  const widths = [...new Set(report.pages.filter((p) => p.kind === 'page').map((p) => p.viewport))];
+  const sizes = (viewports: readonly number[]): string => COPY.sizes.cell(viewports, widths, report.run.screens);
   const fresh = report.findings.filter((f) => f.status === 'new');
   // one row per defect: the same finding on several routes is one row, in the order gating first
   const listed = groupFindings([...fresh.filter((f) => f.gating), ...fresh.filter((f) => !f.gating)]);
@@ -375,7 +377,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), g.first.message, target(g.first)]),
         maxRows,
       ),
     );

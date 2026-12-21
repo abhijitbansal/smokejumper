@@ -3,7 +3,7 @@ export { renderHtml } from './html';
 export type {
   NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
   PreviousDelta, PreviousNone, PreviousPage, PreviousRun,
-  CompareProblem, ProblemList, ComparePage, PageList, CompareNote, ComparedRun, HistoryPoint, PageTrend, CompareExtras,
+  CompareProblem, ProblemList, ComparePage, PageList, CompareNote, SizeSaid, SizesChanged, ComparedRun, HistoryPoint, PageTrend, CompareExtras,
 } from './html/extras';
 export {
   PREVIOUS_SCAN_FOLDERS, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,

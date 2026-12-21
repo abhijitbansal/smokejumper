@@ -128,6 +128,8 @@ ${LEGEND_COLOURS}
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0}
 .tools input,.tools select{min-width:0;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
 .tools input{flex:1 1 14rem;max-width:26rem}
+/* a select is as wide as its longest option, and a screen may have a long name of the project's own */
+.tools select{max-width:18rem}
 main{margin-top:8px}
 .tab-title{margin:30px 0 4px;font-size:22px;font-weight:300;letter-spacing:-.01em;line-height:1.2}
 h2{display:flex;justify-content:space-between;gap:12px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--ink);font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
@@ -346,7 +348,7 @@ h2{margin-top:12px}
 .tabs ul{min-width:100%}
 .tools{flex-wrap:nowrap}
 .tools input{flex:1 1 0;max-width:none}
-.tools select{flex:none}
+.tools select{flex:0 1 auto;max-width:55%}
 }
 /* Overview (D320): one block per question. Colour comes from the tokens alone; a level, a criticality and a verdict are each a shape and a word as well. */
 #overview [data-level] svg,#overview [data-criticality] svg,#overview [data-part="verdict"] svg{flex:none;fill:currentColor}

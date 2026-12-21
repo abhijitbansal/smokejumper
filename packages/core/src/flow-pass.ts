@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Screen, type Spec } from '@smokejumper/spec';
 import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes, SAFETY_STOP_MARK } from './destructive-paths';
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
@@ -38,6 +38,8 @@ export interface FlowPassInput {
   spec: Spec;
   baseURL: string;
   width: number;
+  /** The run's screens, as `PagePassInput.screens`. */
+  screens?: readonly Screen[];
   /** listener checks only: console, failed-requests, duplicate-requests */
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
@@ -149,7 +151,7 @@ async function openFlowPass(input: FlowPassInput): Promise<FlowPassEnv> {
   const { spec } = input;
   const route = spec.frontmatter.route;
   const url = resolveSpecUrl(input.baseURL, spec.frontmatter.url ?? route);
-  const viewport = viewportFor(input.width);
+  const viewport = viewportFor(input.width, input.screens);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
   const guard = input.guardDestructive === true;
   const skippedPaths = createSkippedPaths();

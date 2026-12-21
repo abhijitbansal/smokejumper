@@ -78,6 +78,15 @@ export function aiStatus(ctx: PageCtx): string {
 
 type Fact = [name: string, label: string, value: string, title?: string];
 
+/** The screen sizes of the run, each with its name and height where the report records them (D411); widths for one that does not. */
+function sizesSaid(widths: readonly number[], screens: Report['run']['screens']): string {
+  if (screens === undefined) return `${widths.join(', ')} px`;
+  return widths.map((width) => {
+    const screen = screens.find((s) => s.width === width);
+    return screen === undefined ? `${width} px` : COPY.sizes.withSize(screen);
+  }).join(', ');
+}
+
 /** The facts of how the run was made, in the order the block shows them; a fact that is not known has no row. */
 function facts(report: Report): Fact[] {
   const { run } = report;
@@ -89,7 +98,7 @@ function facts(report: Report): Fact[] {
     ['base-url', label.baseUrl, run.baseURL],
     ['mode', label.mode, run.command ?? run.mode],
   ];
-  if (widths.length > 0) list.push(['widths', label.widths, `${widths.join(', ')} px`]);
+  if (widths.length > 0) list.push(['widths', label.widths, sizesSaid(widths, run.screens)]);
   if (run.crawlAuth !== undefined) list.push(['crawl-auth', label.signIn, COPY.run.crawlAuth(run.crawlAuth)]);
   const git = run.git;
   if (git === null) list.push(['git-unknown', label.git, COPY.run.gitUnknown(run.gitReason)]);
