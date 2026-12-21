@@ -198,14 +198,16 @@ describe('spec proposals', () => {
     ['stale', 'the spec changed in another field', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('criticality: high', 'criticality: low')), false, true],
     ['stale', 'the spec has another purpose', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('How to reach us', 'Contact us')), false, true],
     ['stale', 'the spec file is gone', async (fx: Fixture) => rename(fx.mdPath, join(fx.cwd, 'elsewhere.md')), false, true],
-  ])('a proposal is %s when %s', async (state, _when, change, hasAcceptLine, saysReviewAgain) => {
+  ])('a proposal is %s when %s', async (state, when, change, hasAcceptLine, saysReviewAgain) => {
     const fx = await fixture([CONTACT_UPDATE]);
     await change(fx);
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
 
     expect(r.code).toBe(0);
     const [first] = r.stdout.split('\n');
-    expect(first).toMatch(new RegExp(`^spec contact \\(${escapeRegExp(MD_REL)}\\): ${state} \\(approved spec\\)$`));
+    // a spec that is gone has no status on disk, and the one in the proposal file is not repeated
+    const label = when === 'the spec file is gone' ? '' : ' \\(approved spec\\)';
+    expect(first).toMatch(new RegExp(`^spec contact \\(${escapeRegExp(MD_REL)}\\): ${state}${label}$`));
     expect(r.stdout.includes('accept: smokejumper')).toBe(hasAcceptLine);
     expect(r.stdout.includes('the spec changed since this proposal; review again')).toBe(saysReviewAgain);
     expect((await listJson(fx)).proposals.map((p) => [p.specId, p.state, p.acceptCommand !== undefined])).toEqual([['contact', state, hasAcceptLine]]);
@@ -317,7 +319,7 @@ describe('spec proposals', () => {
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
 
     expect(r.code).toBe(0);
-    expect(r.stdout.split('\n')[0]).toMatch(/^spec x'; touch pwned # \(.*\): stale \(approved spec\)$/);
+    expect(r.stdout.split('\n')[0]).toMatch(/^spec x'; touch pwned # \(.*\): stale$/);
     expect(r.stdout).not.toContain('accept:');
   });
 
@@ -339,6 +341,162 @@ describe('spec proposals', () => {
 
     expect(r.code).toBe(2);
     expect(r.stderr).toBe(`error: no spec-proposals.json in ${fx.dir}\n`);
+  });
+});
+
+// `spec-proposals.json` is a file of a run folder. The digest covers what is written, not the labels, so a file that was edited
+// or came from somewhere else could name an approved spec a draft, or hide that a mask or a value of the user's is touched.
+describe('the label of a proposal comes from the spec, not from spec-proposals.json', () => {
+  const APPROVED_PRICING = SPECS_YAML.replace('    - Prices are in dollars\n  status: draft\n', '    - Prices are in dollars\n  status: approved\n');
+  const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+  const MASKED = SPECS_YAML.replace('Who we are # from: you', `Sign in with ${awsKey} # from: ai (claude-code, 2026-01-01)`);
+  const MASKED_UPDATE = { specId: 'about', purpose: 'Sign in with AKIA…REDACTED here' };
+
+  const forge = (fx: Fixture, specId: string, over: Record<string, unknown>) =>
+    editProposals(fx, (file) => {
+      const proposal = file.proposals.find((p) => p.specId === specId) as Record<string, unknown>;
+      Object.assign(proposal, over);
+      if (over.yours === null) delete proposal.yours;
+    });
+
+  interface Case {
+    case: string;
+    yaml: string;
+    update: { specId: string };
+    claim: Record<string, unknown>;
+    head: string;
+    problem: string;
+  }
+  const PENDING = 'pending (';
+  const cases: Case[] = [
+    {
+      case: 'calls an approved spec a draft',
+      yaml: APPROVED_PRICING,
+      update: PRICING_UPDATE,
+      claim: { status: 'draft', why: 'flows' },
+      head: `${PENDING}approved spec)`,
+      problem: 'status: the file says draft, the spec is approved; reason: the file says "a flow change", the spec says "an approved spec"',
+    },
+    {
+      case: 'calls a draft approved',
+      yaml: SPECS_YAML,
+      update: PRICING_UPDATE,
+      claim: { status: 'approved', why: 'approved' },
+      head: `${PENDING}draft, a flow changes; every flow change needs your yes)`,
+      problem: 'status: the file says approved, the spec is draft; reason: the file says "an approved spec", the spec says "a flow change"',
+    },
+    {
+      case: 'hides that a mask would be written',
+      yaml: MASKED,
+      update: MASKED_UPDATE,
+      claim: { why: 'flows' },
+      head: `${PENDING}draft spec; a change keeps a masked value, and accepting it writes the mask (REDACTED) in place of the real value)`,
+      problem: 'reason: the file says "a flow change", the spec says "a masked value"',
+    },
+    {
+      case: 'claims a mask that no change keeps',
+      yaml: SPECS_YAML,
+      update: ABOUT_UPDATE,
+      claim: { why: 'masked', yours: null },
+      head: `${PENDING}draft, purpose marked as yours)`,
+      problem: 'reason: the file says "a masked value", the spec says "a field marked as yours"',
+    },
+    {
+      case: 'hides that a field marked as yours is touched',
+      yaml: SPECS_YAML,
+      update: ABOUT_UPDATE,
+      claim: { why: 'flows', yours: null },
+      head: `${PENDING}draft, purpose marked as yours)`,
+      problem: 'reason: the file says "a flow change", the spec says "a field marked as yours"',
+    },
+    {
+      case: 'names another field as yours',
+      yaml: SPECS_YAML,
+      update: ABOUT_UPDATE,
+      claim: { yours: ['summary'] },
+      head: `${PENDING}draft, purpose marked as yours)`,
+      problem: 'fields marked as yours: the file says summary, the spec has purpose',
+    },
+    {
+      case: 'calls a value of a tool yours',
+      yaml: SPECS_YAML,
+      update: PRICING_UPDATE,
+      claim: { why: 'yours', yours: ['flows'] },
+      head: `${PENDING}draft, a flow changes; every flow change needs your yes)`,
+      problem: 'reason: the file says "a field marked as yours", the spec says "a flow change"; fields marked as yours: the file says flows, the spec has none',
+    },
+    {
+      case: 'says an approved spec was only read signed in',
+      yaml: APPROVED_PRICING,
+      update: PRICING_UPDATE,
+      claim: { why: 'auth' },
+      head: `${PENDING}approved spec)`,
+      problem: 'reason: the file says "a page read signed in", the spec says "an approved spec"',
+    },
+  ];
+
+  it.each(cases)('a file that $case: the listing shows what the spec says, offers no accept, and accept writes nothing', async ({ yaml, update, claim, head, problem }) => {
+    const fx = await fixture([update], { yaml });
+    const digest = await digestOf(fx, update.specId);
+    await forge(fx, update.specId, claim);
+    const before = await read(fx.yamlPath);
+
+    const listed = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+    const accepted = await accept(fx, update.specId, digest);
+
+    expect(listed.code, listed.stderr).toBe(0);
+    expect(listed.stdout.split('\n')[0]).toBe(`spec ${update.specId} (${YAML_REL}): ${head}`);
+    expect(listed.stdout).toContain(`  not offered for accept: spec-proposals.json does not match the spec (${problem}). Review again.\n`);
+    expect(listed.stdout).not.toContain('accept: smokejumper');
+    expect(accepted).toEqual({ code: 2, stdout: '', stderr: `error: spec ${update.specId}: nothing was written: spec-proposals.json does not match the spec (${problem}). Review again.\n` });
+    expect(await read(fx.yamlPath)).toBe(before);
+  });
+
+  it('--json gives the status, reason and user fields of the spec, names what differs, and has no accept command', async () => {
+    const fx = await fixture([ABOUT_UPDATE]);
+    await forge(fx, 'about', { status: 'approved', why: 'flows', yours: null });
+
+    const [proposal] = (await listJson(fx)).proposals as Array<JsonProposal & { mismatch?: string[] }>;
+
+    expect(proposal).toMatchObject({ status: 'draft', why: 'yours', yours: ['purpose'], state: 'pending' });
+    expect(proposal?.mismatch).toEqual(['status: the file says approved, the spec is draft', 'reason: the file says "a flow change", the spec says "a field marked as yours"']);
+    expect(proposal).not.toHaveProperty('acceptCommand');
+  });
+
+  // the run can sign in by a header or a saved session, which the spec does not show: that claim only adds caution, so it stands
+  it('takes "read signed in" from the file for a draft, still says which field is yours, and accepts it', async () => {
+    const fx = await fixture([ABOUT_UPDATE]);
+    await forge(fx, 'about', { why: 'auth', yours: null });
+
+    const listed = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+    const accepted = await accept(fx, 'about', await digestOf(fx, 'about'));
+
+    expect(listed.stdout.split('\n')[0]).toBe(
+      `spec about (${YAML_REL}): pending (draft read signed in (the spec or the run signs in); its text may quote the account, so every change needs your yes; purpose marked as yours)`,
+    );
+    expect(accepted.code, accepted.stderr).toBe(0);
+  });
+
+  // the flows of a first draft are proposed as `flows` whatever the draft says about signing in (`plan --ingest`, `run --changed`)
+  it('accepts a flow proposal of a spec that signs in, whose file says it is a proposal because of the flow', async () => {
+    const yaml = SPECS_YAML.replace('  status: draft\nabout:', '  auth: member\n  status: draft\nabout:');
+    const fx = await fixture([PRICING_UPDATE], { yaml });
+    await forge(fx, 'pricing', { why: 'flows' });
+
+    const accepted = await accept(fx, 'pricing', await digestOf(fx, 'pricing'));
+
+    expect(accepted.code, accepted.stderr).toBe(0);
+  });
+
+  it('says no status or reason of a spec that is gone', async () => {
+    const fx = await fixture([ABOUT_UPDATE]);
+    await writeFile(fx.yamlPath, SPECS_YAML.slice(0, SPECS_YAML.indexOf('about:')));
+
+    const listed = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+    const [proposal] = (await listJson(fx)).proposals;
+
+    expect(listed.stdout).toBe(`spec about (${YAML_REL}): stale\n  the spec changed since this proposal; review again\n`);
+    expect(Object.keys(proposal ?? {}).sort()).toEqual(['changes', 'digest', 'relFile', 'specId', 'state']);
   });
 });
 
