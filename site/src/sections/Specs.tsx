@@ -117,7 +117,6 @@ export function Specs() {
             <p className="proposal__wait">{r.proposal.waits}</p>
             <div className="ask__btns" aria-hidden="true">
               <span className="ask__btn">{r.proposal.accept}</span>
-              <span className="ask__btn">{r.proposal.reject}</span>
             </div>
             <p className="ask__note">{r.proposal.note}</p>
           </div>

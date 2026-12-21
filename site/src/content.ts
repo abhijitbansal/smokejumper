@@ -85,7 +85,7 @@ export const gate = {
     { id: 'overflow', finds: 'Content cut off or scrolling sideways at one of the widths', gates: 'yes', kind: 'gate' },
     { id: 'console', finds: 'Uncaught exceptions, unhandled rejections, console.error', gates: 'yes', kind: 'gate' },
     { id: 'failed-requests', finds: 'Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS', gates: 'yes', kind: 'gate' },
-    { id: 'broken-links', finds: 'Links of your own site that answer 400 or more', gates: 'yes', kind: 'gate' },
+    { id: 'broken-links', finds: 'Links of your own site that answer 400 or more, except 401', gates: 'yes', kind: 'gate' },
     { id: 'a11y', finds: 'axe-core violations (WCAG 2.2 AA)', gates: 'critical and serious', kind: 'gate' },
     { id: 'duplicate-requests', finds: 'The same API call sent twice within a second', gates: 'yes, except with --dev-server', kind: 'gate' },
     { id: 'perf', finds: 'Nine audits (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load or a request over 10 s; budgets, if you opt in', kind: 'gate' },
@@ -110,7 +110,7 @@ export const gate = {
     },
   ],
   facts: [
-    { title: 'Made for agents', body: 'A bundled skill lets Claude Code, Codex or Cursor run it, read report.json, fix and rerun. Nothing prompts.' },
+    { title: 'Made for agents', body: 'A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read report.json, fix and rerun. Nothing prompts.' },
     { title: 'Evidence, redacted', body: 'report.html links each finding to its screenshot, trace and requests. Known secret shapes are masked.' },
     { title: 'Works behind a login', body: 'auth from-chrome copies the sign-in of your running Chrome; auth login opens a window instead.' },
   ],
@@ -123,7 +123,7 @@ export const review = {
   kicker: 'AI review',
   badge: 'Partly new in 0.3.0',
   title: { a: 'A manual tester\u2019s ', em: 'eye', b: ' after every run.' } satisfies Head,
-  body: 'Code checks catch what a rule can describe. For wording, a layout that looks wrong or a confusing page, your coding agent\u2019s own model reviews the screenshots. In 0.3 the skill does it after every QA run, and it asks first.',
+  body: 'Code checks catch what a rule can describe. For wording, a layout that looks wrong or a confusing page, your coding agent\u2019s own model reviews the screenshots. In 0.3 the skill does it after every QA run, and it asks first for a site that is not public or a run that signs in.',
   steps: [
     {
       title: 'The run ends',
@@ -188,7 +188,7 @@ export const specs = {
   body: 'Every spec file smokejumper writes starts with a legend: each field, what it is for, who fills it, and whether a refresh may change it. After each field a tool filled, a # from: mark says where the value came from.',
   marks: [
     { mark: '# from: you', body: 'Yours. A refresh never changes it in place; it proposes the change.' },
-    { mark: '# from: plan skeleton', body: 'Drafted by plan from the route.' },
+    { mark: '# from: plan', body: 'Written by plan from the page: route, url, sources and status. A purpose it wrote with no AI says plan skeleton.' },
     { mark: '# from: ai (claude-code, 2026-12-19)', body: 'Filled by the AI review, with the harness and the day.' },
   ],
   fieldsLabel: 'New spec fields, all optional',
@@ -199,15 +199,6 @@ export const specs = {
     { name: 'reviewed', body: 'When the AI last refreshed the spec, and with which model.' },
   ],
   sketchLabel: 'A spec file of the fixture shop, drafted by plan',
-  sketch: [
-    { text: '# legend: each field, who fills it, may a refresh change it', tone: 'legend' },
-    { text: 'products-id:', tone: 'key' },
-    { text: '  route: /products/[id]', tone: 'plain', mark: '# from: you' },
-    { text: '  url: /products/1', tone: 'plain', mark: '# from: plan skeleton' },
-    { text: '  purpose: Show one product with price and add-to-cart.', tone: 'plain', mark: '# from: you' },
-    { text: '  criticality: high', tone: 'plain', mark: '# from: ai (claude-code, 2026-12-19)' },
-    { text: '  tags: [shop]', tone: 'plain', mark: '# from: ai (claude-code, 2026-12-19)' },
-  ],
   refresh: {
     kicker: 'AI spec refresh',
     title: { a: 'It drafts. It ', em: 'proposes', b: '.' } satisfies Head,
@@ -221,9 +212,8 @@ export const specs = {
       status: 'status: approved',
       before: 'criticality: normal',
       after: 'criticality: high',
-      waits: 'Waits for your yes. No answer is a no.',
+      waits: 'Waits for your yes. No answer is a no: there is no reject command.',
       accept: 'Accept',
-      reject: 'Reject',
       note: 'Illustration of one proposal.',
     },
     never: 'Never changed by a refresh: checks, budgets, auth, viewports, sources, route, url and status. It never approves a draft.',
@@ -256,7 +246,7 @@ export const safety = {
     {
       title: 'Skipped, and named',
       body: 'A signed-in run never quietly gets smaller. Every path it kept away from is in the report.',
-      output: 'signed-in safety: 3 path(s) were not requested: /account/delete, /users/sign_out, /Account/LogOff',
+      output: 'signed-in safety: 3 path(s) were not requested: /Account/LogOff, /account/delete, /users/sign_out',
     },
     {
       title: 'Asked first',
@@ -310,7 +300,7 @@ export const cli = {
   agents: 'Not a terminal, CI=true, --json or --quiet: you get today\u2019s plain lines, so agents and CI read the same text.',
   log: {
     title: 'A run log in your home folder',
-    body: 'Every command writes one JSON line per event to ~/.smokejumper/logs/<run id>.jsonl: time, route, redacted URL, screen size, duration, versions and git commit. Never cookies, headers or state files. A logs command lists the runs and sorts them by duration, route or time. The newest 200 are kept.',
+    body: 'Every command writes one JSON line per event to ~/.smokejumper/logs/<run id>.jsonl: time, route, redacted URL, screen size, duration, versions and git commit. Never cookies, headers or state files. The logs command lists the runs, and logs show sorts the passes of one run by time, duration or route. The newest 200 are kept.',
     path: '~/.smokejumper/logs/<run id>.jsonl',
   },
   provenance: {
@@ -435,11 +425,13 @@ export type Capture = {
   /** What the real capture must show. Mirrored in site/CAPTURES.md. */
   shows: string;
   /**
-   * Swap in the real capture with one line: set src to a file in site/public/captures/,
-   * for example '/captures/report-overview.webp' (or an .mp4 and set kind to 'video').
+   * A file in site/public/captures/. Write it relative, for example './captures/report-overview.webp':
+   * the site is served under a sub-path, so a root-absolute path would 404. An .mp4 sets kind to 'video'.
    */
-  src?: string;
+  src: string;
   kind?: 'image' | 'video';
+  /** The still a video shows until it plays. */
+  poster?: string;
 };
 
 export const captures: Record<CaptureId, Capture> = {
@@ -478,6 +470,7 @@ export const captures: Record<CaptureId, Capture> = {
     shows: 'A real terminal recording (video or still) of a crawl of the fixture shop: banner, finished passes, live progress bar. Dark terminal, 100 columns.',
     src: './captures/cli-run.mp4',
     kind: 'video',
+    poster: './captures/cli-run.png',
   },
   'cli-summary': {
     id: 'cli-summary',
@@ -501,11 +494,6 @@ export const captures: Record<CaptureId, Capture> = {
     src: './captures/ai-review.png',
   },
 };
-
-export const placeholder = {
-  label: 'Capture to come',
-  idLabel: 'capture',
-} as const;
 
 export const footer = {
   line: 'smokejumper is Apache-2.0. This site loads nothing from outside its own files.',

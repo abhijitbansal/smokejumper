@@ -19,7 +19,7 @@ npm run check:commands
 - `npm run preview` serves `dist/` locally.
 - `npm run check:commands` checks that every `npx smokejumper ...` line on the page exists in `docs/cli.md` and `docs/review.md`.
 
-The first line installs from the committed `pnpm-lock.yaml` and also refreshes it when `package.json` changes. The `playwright` dev dependency is only for taking screenshots of the built page with an external checker; the site itself does not use it.
+The first line installs from the committed `pnpm-lock.yaml` and also refreshes it when `package.json` changes. The workflow `.github/workflows/site.yml` runs the same install, the build and `check:commands` on a pull request that touches `site/`.
 
 ## Where things are
 

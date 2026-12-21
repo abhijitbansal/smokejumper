@@ -1,17 +1,15 @@
-# Captures the site is waiting for
+# The captures on the site
 
-Real screenshots of the rebuilt report and the new CLI cannot exist before the 0.3.0 work lands, so the site shows a styled frame with a label ("Capture to come") for each. Each frame carries `data-capture="<id>"`.
+Each of the eight ids below is a real screenshot or recording of the rebuilt report or the new CLI, in `site/public/captures/`, and each has a `src` in `site/src/content.ts`. Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
 
-Record them against the fixture shop only (synthetic data, no real site, no real names, no home folder in the frame).
+They are made against the fixture shop only (synthetic data, no real site, no real names, no home folder in the frame).
 
-## Swap a capture in
+## Replace a capture
 
-1. Put the file in `site/public/captures/` (PNG, WebP or JPG for a still; MP4 or WebM for `cli-run`).
-2. In `site/src/content.ts`, find the id in `captures` and add `src: './captures/<file>'`.
+1. Put the new file in `site/public/captures/` (PNG, WebP or JPG for a still; MP4 or WebM for `cli-run`).
+2. In `site/src/content.ts`, find the id in `captures` and set `src: './captures/<file>'` (relative: the site is served under a sub-path). For a video also set `kind: 'video'` and a `poster`.
 3. Keep the file's width-to-height ratio close to the `ratio` below. The frame reserves that space, so a different ratio is cropped, not reflowed.
 4. Run `npm run build` in `site/`.
-
-No other code changes. The wireframe stays only for the ids that have no `src`.
 
 ## The ids
 
