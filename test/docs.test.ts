@@ -22,7 +22,7 @@ function markdownUnder(dir: string): string[] {
 
 /**
  * README.md, CONTRIBUTING.md and docs/*.md without the excluded files (docs/superpowers/ is a subdirectory, never read),
- * and every Markdown file under skills/ (the skill is read by agents, so a command it names must exist).
+ * and every Markdown file under skills/ and commands/ (agents read both, so a command they name must exist).
  */
 function userDocs(): string[] {
   const docs = readdirSync(join(root, 'docs'), { withFileTypes: true })
@@ -30,7 +30,7 @@ function userDocs(): string[] {
     .map((entry) => `docs/${entry.name}`)
     .filter((file) => !EXCLUDED_DOCS.includes(file))
     .sort();
-  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills')];
+  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills'), ...markdownUnder('commands')];
 }
 
 let scanned: { files: string[]; checks: DocCheck[] } | undefined;
@@ -112,6 +112,27 @@ describe('the docs checker', () => {
     expect(invocations.map((i) => i.command)).toEqual(['run', 'run', 'crawl', 'impact', 'report', 'help', 'init', 'baseline']);
   });
 
+  // `$smokejumper <job>` is how Codex names a skill, so it is a skill call and no CLI call (plan review 68)
+  it('reads $smokejumper <job> as a skill call, and a shell prompt before a command as a command', () => {
+    const sample = [
+      'In Codex type `$smokejumper qa`, `$smokejumper crawl http://localhost:3000` or $smokejumper specs.',
+      '```sh',
+      '$smokejumper setup',
+      '$ smokejumper frob',
+      '$ smokejumper run --nope-flag',
+      'echo $(smokejumper deploy)',
+      '```',
+    ].join('\n');
+    const { problems, invocations } = checkMarkdown(sample, 'sample.md', cli);
+    expect(problems.map(({ line, kind, command, name }) => ({ line, kind, command, name }))).toEqual([
+      { line: 4, kind: 'command', command: undefined, name: 'frob' },
+      { line: 5, kind: 'flag', command: 'run', name: '--nope-flag' },
+      { line: 6, kind: 'command', command: undefined, name: 'deploy' },
+    ]);
+    // positive control: the checker ran on this text, and the one invocation it kept is the real one (line 5)
+    expect(invocations.map((i) => ({ line: i.line, command: i.command }))).toEqual([{ line: 5, command: 'run' }]);
+  });
+
   it('reads nested commands with the flags of the subcommand', () => {
     expect([...(cli.groups.get('skills') ?? [])]).toEqual(['install', 'status']);
     expect(cli.groups.has('run')).toBe(false);
@@ -156,6 +177,8 @@ describe('README.md, CONTRIBUTING.md, docs/*.md and skills/**/*.md', () => {
         'docs/specs.md',
         'skills/smokejumper/SKILL.md',
         'skills/smokejumper/references/commands.md',
+        'commands/qa.md',
+        'commands/compare.md',
       ]),
     );
     for (const excluded of EXCLUDED_DOCS) expect(files).not.toContain(excluded);

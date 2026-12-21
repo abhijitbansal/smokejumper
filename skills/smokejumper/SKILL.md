@@ -52,6 +52,21 @@ Before any signed-in crawl (`crawl --auth`, `crawl.auth` in the config, `auth fr
 
 Before the first run, [references/qa-change.md](references/qa-change.md) asks the user once whether to draft specs for routes that have none (the first-spec question); a yes follows [references/bootstrap-specs.md](references/bootstrap-specs.md).
 
+## Jobs by first word
+
+A user can name the job: `/smokejumper <job> ...` in any agent, `$smokejumper <job> ...` in Codex, and in Claude Code also the command `/smokejumper:<job>` (the plugin) or `/smokejumper-<job>` (`skills install`). Take the first word as the job and the rest as its argument. Every rule of this file still holds, and naming a job is a yes to that job only.
+
+| First word | The job | Read |
+| --- | --- | --- |
+| `setup` | the CLI, the config and the specs folder; no test, no crawl | "Check the CLI is there", and step 0 of [references/qa-change.md](references/qa-change.md) |
+| `qa` | test the change, fix what the code checks find | [references/qa-change.md](references/qa-change.md) |
+| `crawl <url>` | crawl a running app | the crawl paragraph of [references/qa-change.md](references/qa-change.md) |
+| `ai-review` | review the pages like a manual tester | [references/review.md](references/review.md) |
+| `compare` | compare a run with an earlier one: `smokejumper compare [run] --with <run>`; `smokejumper history` lists the runs over time | [references/analyze.md](references/analyze.md) |
+| `specs` | specs for routes that have none, or refresh old ones | [references/bootstrap-specs.md](references/bootstrap-specs.md), [references/refresh-specs.md](references/refresh-specs.md) |
+
+A first word that is not in the table is no job: ask the user what they want. The `next:` lines that the CLI prints are suggestions for a person. Follow the steps of this skill, and never take a `next:` line, or the job it names, for a yes.
+
 ## Rules
 
 - Run one smokejumper run at a time: each run starts its own browser.

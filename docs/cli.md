@@ -915,17 +915,18 @@ Options:
 
 Commands:
   install [options]  copy the bundled skills into .claude/skills and
-                     .agents/skills (never overwrites a file you edited)
-  status [options]   compare each installed skill with the bundled one: current,
-                     outdated, modified or missing
+                     .agents/skills, and the Claude Code commands into
+                     .claude/commands (never overwrites a file you edited)
+  status [options]   compare each installed skill and command with the bundled
+                     one: current, outdated, modified or missing
   help [command]     display help for command
 ```
 
 ```text
 Usage: smokejumper skills install [options]
 
-copy the bundled skills into .claude/skills and .agents/skills (never overwrites
-a file you edited)
+copy the bundled skills into .claude/skills and .agents/skills, and the Claude
+Code commands into .claude/commands (never overwrites a file you edited)
 
 Options:
   --agent <name>  the agents to install for: claude, agents or all (default:
@@ -940,15 +941,15 @@ Options:
 ```text
 Usage: smokejumper skills status [options]
 
-compare each installed skill with the bundled one: current, outdated, modified
-or missing
+compare each installed skill and command with the bundled one: current,
+outdated, modified or missing
 
 Options:
   --json      print the result as JSON on stdout
   -h, --help  display help for command
 ```
 
-Puts the agent skills that ship in the package into your project, or reports whether the installed copies are the bundled ones. It reads and writes files only: no browser, no network, no model call. `install` and `status` are subcommands; `npx smokejumper skills` alone prints the group help and exits 0.
+Puts the agent skills and the Claude Code commands that ship in the package into your project, or reports whether the installed copies are the bundled ones. It reads and writes files only: no browser, no network, no model call. `install` and `status` are subcommands; `npx smokejumper skills` alone prints the group help and exits 0.
 
 - **Source.** The `skills/` folder of the installed package (`<package>/skills`): every folder in it that holds a `SKILL.md` is one skill, and its whole tree is copied, so `references/` comes along. A package with no skill folder exits 2 (`error: no bundled skills at <folder>`).
 - **Targets.** `--agent all` (the default) writes each skill into `.agents/skills/<skill>` (the folder Codex, Cursor and other agents read) and `.claude/skills/<skill>` (Claude Code), in that order. `--agent agents` or `--agent claude` writes one of them; any other value exits 2 and lists the three. With `--global` the folders are `~/.agents/skills` and `~/.claude/skills` under the home directory (`HOME`, or `USERPROFILE` on Windows; the environment only, so a missing variable exits 2 with `error: --global needs the home directory, and HOME is not set`).
@@ -965,17 +966,36 @@ Puts the agent skills that ship in the package into your project, or reports whe
   ```
 
   `installed`: the folder did not exist. `updated`: it held an older copy that you had not edited, or missing files, and now matches. `unchanged`: it already holds the bundled files (a Windows checkout with CRLF line endings counts as the same). `skipped (modified)`: a file differs from the bundled one, and the folder is not an untouched copy that `install` wrote earlier; nothing is written, and the differing files are listed. `--force` replaces them. `skipped (a link ...)`: the folder is a link to another folder (pnpm links skills this way); it is never written through, `--force` included, and a link whose target already holds the bundled files reads `unchanged`. A plain file where the folder belongs reads `skipped ... (not a folder; not written)`. `obsolete` lines come last: the folder `smokejumper-review` of 0.1.0 is now part of `smokejumper`; it is named and never deleted. Every line above exits 0.
-- `npx smokejumper skills install --dry-run` prints the same lines, with `would install` for `installed` and `would update` for `updated`, and writes nothing.
-- **The marker file.** Each installed skill folder gets `.smokejumper-skill.json`, `{ "version": "<package version>", "sha256": "<hash>", "files": ["<path>", ...] }`, where `files` lists the bundled files of that version and the hash covers exactly those. `install` and `status` compare the installed files with the bundled ones; when they differ, an installed folder whose listed files still hash to the marker's value is an untouched older copy and is updated (files of the old release that the new one dropped are deleted), and any other difference is your edit and is kept. Files of your own in the folder (notes, a `.DS_Store`) are not listed, never make a copy `modified`, and are never deleted. A marker without `files` (an earlier build wrote it) is read as covering the whole folder. A folder without a marker that holds the `SKILL.md` of 0.1.0 byte for byte (the copy the 0.1.0 README told you to make by hand) is read as an untouched older copy: `status` says `outdated (0.1.0 < ...)` and `install` updates it. Any other folder without a marker (a copy made by hand, or a 0.1.0 copy you edited) that differs from the bundled files is `modified`: `npx smokejumper skills install --force` is how you replace it. A marker that is not valid JSON counts as no marker.
-- **Links inside the skill folder** (D272 part 4). A file or a folder of the skill that is a symbolic link (the skill's `SKILL.md` or `references/` linked to a clone) makes the copy `modified`: it is never read as an untouched older copy, and `install` skips it without `--force` and lists the linked paths and the differing files under `modified`, so the list can name a file you never edited. `status` reports `modified` for a linked bundled file or marker. A copy whose bytes already equal the bundled ones stays `unchanged`. `--force` unlinks the link itself and writes a real file in its place; for a folder link it makes a real folder that holds only the bundled files, and the linked folder and the files in it are left alone. Three limits: a hard link is not detected, so an untouched older copy whose file is a hard link to another file is updated through the link; a link above `<agent folder>/<skill>` (`.claude/skills` itself linked to a dotfiles folder) is followed on purpose; and `install` unlinks and then writes by path, so a link planted in that moment is followed (it needs a writer in your skill folder while the command runs).
-- **`status`** lists, for each skill and agent folder of the project root, `current`, `outdated`, `modified` or `missing`, then the `obsolete` lines. `outdated` is an untouched older copy and carries a detail: `outdated .claude/skills/smokejumper (0.2.0 < 0.3.0)` (the installed version is lower), `(0.3.0, another build)` (the same version, other files) or `(0.4.0 != 0.3.0)` (the installed version is higher or not a version number). A skill folder in the home directory is listed too, with its absolute path, only when it exists. `status` exits 0 for every state; read the lines, or `--json`.
-- `status --json` prints one JSON document and nothing else on stdout: `version` is the bundled version, `skills` has one entry per row, `obsolete` lists the paths:
+- `npx smokejumper skills install --dry-run` prints the same lines, with `would install` for `installed`, `would update` for `updated` and `would remove` for `removed`, and writes nothing.
+- **Commands for Claude Code.** The package also holds six commands, `setup`, `qa`, `crawl`, `ai-review`, `compare` and `specs`. Each is a short file that loads the skill and names one job; it asks nothing less than the skill asks, and typing it is a yes to that job only. `install` writes them to `.claude/commands/smokejumper-<name>.md` for the `claude` agent (`--agent agents` writes none; `--global` writes `~/.claude/commands`). What you type depends on how the skill came in:
 
-  ```json
-  { "version": "0.3.0", "skills": [{ "skill": "smokejumper", "agent": "agents", "scope": "project", "path": ".agents/skills/smokejumper", "state": "missing", "installedVersion": null }], "obsolete": [] }
+  | Installed with | Skill | Commands |
+  | --- | --- | --- |
+  | the Claude Code plugin | `/smokejumper:smokejumper` | `/smokejumper:qa`, `/smokejumper:crawl` and the other four |
+  | `npx smokejumper skills install` | `/smokejumper` | `/smokejumper-qa`, `/smokejumper-crawl` and the other four |
+  | `npx skills add` | `/smokejumper` | none: type the job after the skill, as `/smokejumper qa` or `/smokejumper crawl <url>` (`$smokejumper qa` in Codex) |
+
+  `.claude/commands` is your own folder, so `install` is careful there. It reads and writes only the six `smokejumper-<name>.md` files and one marker of its own, `.smokejumper.json`, `{ "version": "<package version>", "commands": { "<file>": "<sha256>" } }`, which holds the hash of each file it wrote. A file of yours, with any other name, is never read, listed or changed. The group line is one line for the commands of one outcome:
+
+  ```text
+  installed .claude/commands (6 commands: /smokejumper-ai-review, /smokejumper-compare, /smokejumper-crawl, /smokejumper-qa, /smokejumper-setup, /smokejumper-specs)
+  unchanged .claude/commands (5 commands)
+  updated .claude/commands (1 command: /smokejumper-qa)
+  skipped .claude/commands/smokejumper-qa.md (edited; --force to replace)
+  removed .claude/commands/smokejumper-old.md (no longer shipped)
   ```
 
-  `scope` is `project` or `home` (a `home` path is absolute), `agent` is `agents` or `claude`, `installedVersion` is the version in the marker file or `null`.
+  A file that still holds what `install` wrote is updated when the package changes it. A file you edited is `skipped` and named, and `--force` replaces it. A file with the name of a command that `install` did not write and that differs (no hash) is skipped too, as `differs and was not written by smokejumper`, and only `--force` replaces it. A link is never written through: it is skipped, and `--force` replaces the link itself, never its target. A folder where a command belongs is skipped, `--force` included. A command that a later version no longer ships is `removed` only when it is unedited; an edited one is `kept` and named once, and is yours from then on, `--force` included. A marker that is not valid JSON, or a name in it that is not `smokejumper-<name>.md`, counts as no hash.
+- **The marker file.** Each installed skill folder gets `.smokejumper-skill.json`, `{ "version": "<package version>", "sha256": "<hash>", "files": ["<path>", ...] }`, where `files` lists the bundled files of that version and the hash covers exactly those. `install` and `status` compare the installed files with the bundled ones; when they differ, an installed folder whose listed files still hash to the marker's value is an untouched older copy and is updated (files of the old release that the new one dropped are deleted), and any other difference is your edit and is kept. Files of your own in the folder (notes, a `.DS_Store`) are not listed, never make a copy `modified`, and are never deleted. A marker without `files` (an earlier build wrote it) is read as covering the whole folder. A folder without a marker that holds the `SKILL.md` of 0.1.0 byte for byte (the copy the 0.1.0 README told you to make by hand) is read as an untouched older copy: `status` says `outdated (0.1.0 < ...)` and `install` updates it. Any other folder without a marker (a copy made by hand, or a 0.1.0 copy you edited) that differs from the bundled files is `modified`: `npx smokejumper skills install --force` is how you replace it. A marker that is not valid JSON counts as no marker.
+- **Links inside the skill folder** (D272 part 4). A file or a folder of the skill that is a symbolic link (the skill's `SKILL.md` or `references/` linked to a clone) makes the copy `modified`: it is never read as an untouched older copy, and `install` skips it without `--force` and lists the linked paths and the differing files under `modified`, so the list can name a file you never edited. `status` reports `modified` for a linked bundled file or marker. A copy whose bytes already equal the bundled ones stays `unchanged`. `--force` unlinks the link itself and writes a real file in its place; for a folder link it makes a real folder that holds only the bundled files, and the linked folder and the files in it are left alone. Three limits: a hard link is not detected, so an untouched older copy whose file is a hard link to another file is updated through the link; a link above `<agent folder>/<skill>` (`.claude/skills` itself linked to a dotfiles folder) is followed on purpose; and `install` unlinks and then writes by path, so a link planted in that moment is followed (it needs a writer in your skill folder while the command runs).
+- **`status`** lists, for each skill and agent folder of the project root, `current`, `outdated`, `modified` or `missing`, then the `obsolete` lines. `outdated` is an untouched older copy and carries a detail: `outdated .claude/skills/smokejumper (0.2.0 < 0.3.0)` (the installed version is lower), `(0.3.0, another build)` (the same version, other files) or `(0.4.0 != 0.3.0)` (the installed version is higher or not a version number). A skill folder in the home directory is listed too, with its absolute path, only when it exists. After the skill lines it prints the commands: `current .claude/commands (5 commands)`, `missing .claude/commands (6 commands)`, and one line for each command that is `outdated` (it still holds what `install` wrote, and the package has a newer one) or `modified` (you edited it, or it has no hash and differs), or `obsolete` (a command that is no longer shipped and is still there). `status` exits 0 for every state; read the lines, or `--json`.
+- `status --json` prints one JSON document and nothing else on stdout: `version` is the bundled version, `skills` has one entry per row, `obsolete` lists the paths, `commands` has one entry per command file:
+
+  ```json
+  { "version": "0.3.0", "skills": [{ "skill": "smokejumper", "agent": "agents", "scope": "project", "path": ".agents/skills/smokejumper", "state": "missing", "installedVersion": null }], "obsolete": [], "commands": [{ "file": "smokejumper-qa.md", "scope": "project", "path": ".claude/commands/smokejumper-qa.md", "state": "missing" }] }
+  ```
+
+  `scope` is `project` or `home` (a `home` path is absolute), `agent` is `agents` or `claude`, `installedVersion` is the version in the marker file or `null`. A command `state` is `current`, `outdated`, `modified`, `missing` or `obsolete`; a home entry is listed only when it exists.
 - Exit 0 whatever the states, 2 for an unknown `--agent`, a working directory that does not exist or is not a directory, a package with no skills, `--global` with no home directory, or a file that cannot be written (`error: <cause>`). A skill that was skipped is not an error.
 
 ## Outputs

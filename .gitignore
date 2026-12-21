@@ -16,6 +16,7 @@ reports/
 eval-url.json
 # copied into the CLI package by its build (packages/cli/tsup.config.ts)
 packages/cli/skills/
+packages/cli/commands/
 packages/cli/LICENSE
 packages/cli/README.md
 # promo film renders (docs/launch/promo/film.json); docs/launch/smokejumper-explainer.assets/ holds the web copy

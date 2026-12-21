@@ -76,9 +76,9 @@ function vouchingMarker(skill: string, installed: SkillTree, marker: SkillMarker
   return known.find((release) => treeSha256(subTree(installed, release.files!)) === release.sha256) ?? null;
 }
 
-type PathKind = 'none' | 'link' | 'directory' | 'other';
+export type PathKind = 'none' | 'link' | 'directory' | 'other';
 
-async function pathKind(path: string): Promise<PathKind> {
+export async function pathKind(path: string): Promise<PathKind> {
   try {
     const info = await lstat(path);
     if (info.isSymbolicLink()) return 'link';
@@ -185,7 +185,7 @@ async function unlinkLinksOnPath(dir: string, path: string): Promise<void> {
 }
 
 /** Writes `dir/path`. A link at the path or above it is replaced, never written through. */
-async function writeBytes(dir: string, path: string, bytes: Buffer | string): Promise<void> {
+export async function writeBytes(dir: string, path: string, bytes: Buffer | string): Promise<void> {
   const target = join(dir, path);
   try {
     await unlinkLinksOnPath(dir, path);
@@ -197,7 +197,7 @@ async function writeBytes(dir: string, path: string, bytes: Buffer | string): Pr
 }
 
 /** Removes a file and then each parent folder it leaves empty, up to but not including `stop`. */
-async function removeFile(path: string, stop: string): Promise<void> {
+export async function removeFile(path: string, stop: string): Promise<void> {
   try {
     await unlink(path);
     for (let parent = dirname(path); parent !== stop && parent.startsWith(stop); parent = dirname(parent)) {

@@ -27,6 +27,15 @@ Every flag is a place to look, not a defect. Open the request log of the page be
 - `endpoint-gone`: the compare run's page called an endpoint this one does not. Check whether a feature of the page went missing.
 - `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's. Check the failed calls of the page first.
 
+## Compare runs
+
+Two commands read the runs on disk. They make no model call, so there is no consent step and nothing leaves the machine; they open no browser and never fail a change.
+
+- `npx --no-install smokejumper compare [run] --with <run>` compares a run (the latest by default) with another (by default the one the report would pick as the previous run). It prints what is new, fixed, still there, slower and faster, and draws `report.html` again with that comparison first. The older of the two runs is always "then".
+- `npx --no-install smokejumper history` lists the runs of the group or site over time (`--route <route>` adds the vitals of that route).
+
+Report what the command says, in its words. A problem that is gone is "fixed" only when the later run looked for it: "not checked in this run" and "not compared" are never "fixed". One comparison is one sample of a page's speed, so a small change is no news; say so. AI review results are not compared.
+
 ## Rules
 
 - No anomaly without a cite: a flag id or a file of the pack, nothing else.

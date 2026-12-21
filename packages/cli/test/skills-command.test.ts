@@ -314,6 +314,7 @@ describe('skills status', () => {
         { skill: 'smokejumper', agent: 'claude', scope: 'project', path: '.claude/skills/smokejumper', state: 'missing', installedVersion: null },
       ],
       obsolete: [],
+      commands: [], // 0.4: the commands of the package; this source folder has none
     });
   });
 
