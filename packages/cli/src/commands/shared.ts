@@ -53,7 +53,7 @@ import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run
 import { storedAddress } from '../provenance/shown';
 import { draftInOwnBrowser } from './drafts';
 import { scrubFound } from '../report-scrub';
-import { ranSignedIn } from '../screens-note';
+import { signedInKey, watchSignIn } from '../screens-note';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
@@ -431,6 +431,8 @@ interface Passes {
   outcome: RunOutcome;
   crash: { reason: unknown; message: string } | undefined;
   ai: Ai | null;
+  /** whether a pass was handed a saved sign-in (`watchSignIn`) */
+  openedSignIn: () => boolean;
 }
 
 /** The specs a run drafted for the new routes of its diff, with the texts the markdown report shows, and the model client that wrote them. */
@@ -537,7 +539,8 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
   const { io, config, session } = args;
   const launched = setup.nothingToRun ? null : await launchRunBrowser(io, setup.lighthouse !== null && !setup.blockedByHttp);
   const browser = launched?.browser ?? null;
-  const auth = browser ? createAuthStates(config, { browser, baseURL: args.baseURL }) : undefined;
+  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL })) : undefined;
+  const auth = signIn?.states;
   const ai = args.mode === 'run' && !setup.nothingToRun ? buildAi(args, folder.runDir, setup.log) : null;
   let outcome: RunOutcome;
   let crash: Passes['crash'];
@@ -571,7 +574,13 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
     session?.stopLive();
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
-  return { outcome, crash, ai };
+  return { outcome, crash, ai, openedSignIn: signIn?.opened ?? (() => false) };
+}
+
+/** Whether the run was asked to sign in somewhere: what a crashed run that recorded no pass cannot deny. */
+function hasSignInToUse(args: ExecuteArgs): boolean {
+  const specs = args.mode === 'run' ? args.targets.map((t) => t.spec) : args.specs;
+  return args.crawl?.auth !== undefined || specs.some((spec) => spec.frontmatter.auth !== undefined);
 }
 
 /** Drafts a spec for each new route of the diff that is not a dynamic one, in a browser of its own; a crash of the passes drafts none. */
@@ -672,7 +681,8 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     },
   );
   // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
-  return { ...report, run: { ...report.run, signedIn: ranSignedIn(report, args.specs) } };
+  const signedIn = signedInKey(report, args.specs, { opened: passes.openedSignIn(), lostWithSignIn: crash !== undefined && hasSignInToUse(args) });
+  return { ...report, run: { ...report.run, ...signedIn } };
 }
 
 /** The result of `buildRunReport`: the report, its folder, the shareable copy, the run's reference and the extras the page was drawn with. */

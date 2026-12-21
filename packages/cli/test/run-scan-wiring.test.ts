@@ -184,6 +184,36 @@ describe('a finished run scans its own request logs', () => {
     expect((await run.report()).warnings).toContain('run stopped early: lost at /data/REDACTED/list');
   });
 
+  describe('whether the run was signed in (D424)', () => {
+    const lost = new Error('the browser went away');
+
+    /** A crawl signed in with `crawl.auth` over a saved state; with `takes` the runner is handed the state before it ends. */
+    async function signedCrawl(takes: boolean, crash?: Error) {
+      const run = await setup({}, 'plain', { auth: { user: { storageState: 'state.json' } } });
+      await writeFile(join(run.fake.io.cwd, 'state.json'), '{"cookies":[],"origins":[]}');
+      vi.mocked(executeRun).mockImplementation(async (_plan, deps) => {
+        if (takes) await deps.auth!.storageStatePath('user');
+        if (crash) throw new RunInterruptedError(crash, outcomeOf([]));
+        return outcomeOf([]);
+      });
+      const args = run.args(run.fake.io);
+      await withSession(run.fake.io, {}, 'crawl', (session) => executeAndReport({ ...args, io: session.io, crawl: { ...args.crawl!, auth: 'user' }, session }), { ticker: { start: () => () => undefined } });
+      return (await run.report()).run;
+    }
+
+    it('says yes for a crashed run that was handed a saved sign-in, though it recorded no page', async () => {
+      expect((await signedCrawl(true, lost)).signedIn).toBe(true);
+    });
+
+    it('leaves it not known for a crashed run that had a sign-in to use and never got one', async () => {
+      expect(await signedCrawl(false, lost)).not.toHaveProperty('signedIn');
+    });
+
+    it('says no for a finished run that never used its sign-in (control)', async () => {
+      expect((await signedCrawl(false)).signedIn).toBe(false);
+    });
+  });
+
   it('baseline scans too, and says the line', async () => {
     runnerThat(FIVE);
     const { fake, args, report } = await setup();
