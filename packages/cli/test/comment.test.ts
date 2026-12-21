@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
-import type { ComparedRun, CoverageDiff, ReportExtras } from '@smokejumper/report';
+import { chosenRun, type ComparedRun, type CoverageDiff, type ReportExtras } from '@smokejumper/report';
 import { parseSpec } from '@smokejumper/spec';
 import { register, runComment, type CommentOptions } from '../src/commands/comment';
-import { overflow, writeDays } from './compare-world';
+import { redrawExtras } from '../src/commands/report-extras';
+import { overflow, refOf, writeDays } from './compare-world';
 import { fakeIo, programWith } from './fake-io';
 
 const TOKEN = 'ghs_commentTestToken0123456789';
@@ -665,6 +666,20 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     expect(p.asked).toEqual([p.run]);
     expect(r.body).toContain(HEADLINE);
     expect(r.body).toContain('- checked less: 1 route was left out by exclude: /blog');
+  });
+
+  // no stand-in: a wrong argument to the redraw would be swallowed, and would look like a run with nothing to compare with
+  it('builds the comparison with the earlier run of the group the way the report page does', async () => {
+    const p = await project();
+    let chosen: string | undefined;
+    const real: CommentOptions['redraw'] = async (...args) => {
+      const extras = await redrawExtras(...args);
+      chosen = chosenRun(extras.compare)?.ref;
+      return extras;
+    };
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, real);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(chosen).toBe(refOf(3));
   });
 
   it('redacts what the comparison says, since a comment may be public', async () => {
