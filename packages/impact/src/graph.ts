@@ -344,31 +344,28 @@ export interface ImportGraphOptions {
   caseSensitive?: boolean;
 }
 
-/** Builds the reverse import graph of `files` (project-relative). Paths in and out are absolute. */
-export function createImportGraph(projectRoot: string, files: readonly string[], options: ImportGraphOptions = {}): ImportGraph {
-  const root = resolve(projectRoot);
-  // On a case-insensitive file system `./Header` and `./header` are one file: every key is canonical.
-  const caseSensitive = options.caseSensitive ?? ts.sys.useCaseSensitiveFileNames;
-  const canonical = caseSensitive ?(f: string) => f : (f: string) => f.toLowerCase();
-  const config = loadResolutionConfig(root, canonical);
-  const allResolvers = config.optionSets.map(({ options, dir }) => ({
-    options,
-    dir,
-    cache: ts.createModuleResolutionCache(root, canonical, options),
-  }));
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** The resolvers that own an importer, in order; importers of one directory share an owner order. */
+function resolverLookup(allResolvers: readonly Resolver[], canonical: (f: string) => string): (importer: string) => Resolver[] {
   const resolversByDir = new Map<string, Resolver[]>();
-  // Importers of one directory share an owner order.
-  const resolvers = (importer: string): Resolver[] => {
+  return (importer) => {
     const key = canonical(dirname(importer));
     let ordered = resolversByDir.get(key);
     if (ordered === undefined) resolversByDir.set(key, (ordered = resolversFor(allResolvers, importer, canonical)));
     return ordered;
   };
-  const codeFiles = files.filter(isCodeFile).map((rel) => join(root, rel));
-  const mdxFiles = files.filter((rel) => MDX_FILE.test(rel)).map((rel) => join(root, rel));
-  const styleModules = files.filter((rel) => STYLE_MODULE.test(rel)).map((rel) => join(root, rel));
-  const importers = new Map<string, Set<string>>();
+}
 
+/** The reverse edges (target to its importers), recorded by `addEdge`. */
+function edgeCollector(root: string, canonical: (f: string) => string) {
+  const importers = new Map<string, Set<string>>();
   // TypeScript reports a file reached through a symlink by its real path; callers ask by the root as given.
   const realRoot = realpathOrSelf(root);
   const underRoot = (path: string): string => {
@@ -383,16 +380,29 @@ export function createImportGraph(projectRoot: string, files: readonly string[],
     if (set === undefined) importers.set(key, (set = new Set()));
     set.add(importer);
   };
-  const read = (file: string): string | null => {
-    try {
-      return readFileSync(file, 'utf8');
-    } catch {
-      return null;
-    }
-  };
+  return { importers, addEdge };
+}
+
+/** Builds the reverse import graph of `files` (project-relative). Paths in and out are absolute. */
+export function createImportGraph(projectRoot: string, files: readonly string[], options: ImportGraphOptions = {}): ImportGraph {
+  const root = resolve(projectRoot);
+  // On a case-insensitive file system `./Header` and `./header` are one file: every key is canonical.
+  const caseSensitive = options.caseSensitive ?? ts.sys.useCaseSensitiveFileNames;
+  const canonical = caseSensitive ? (f: string) => f : (f: string) => f.toLowerCase();
+  const config = loadResolutionConfig(root, canonical);
+  const allResolvers = config.optionSets.map(({ options, dir }) => ({
+    options,
+    dir,
+    cache: ts.createModuleResolutionCache(root, canonical, options),
+  }));
+  const resolvers = resolverLookup(allResolvers, canonical);
+  const codeFiles = files.filter(isCodeFile).map((rel) => join(root, rel));
+  const mdxFiles = files.filter((rel) => MDX_FILE.test(rel)).map((rel) => join(root, rel));
+  const styleModules = files.filter((rel) => STYLE_MODULE.test(rel)).map((rel) => join(root, rel));
+  const { importers, addEdge } = edgeCollector(root, canonical);
 
   for (const file of codeFiles) {
-    const text = read(file);
+    const text = readText(file);
     if (text === null) continue;
     // readImportFiles + detectJavaScriptImports: static imports, export ... from, import(), require().
     const specs = ts.preProcessFile(text, true, true).importedFiles.map((ref) => ref.fileName);
@@ -401,13 +411,13 @@ export function createImportGraph(projectRoot: string, files: readonly string[],
   }
   // An MDX file imports components and data like a code file does, so a change to them reaches the MDX page.
   for (const file of mdxFiles) {
-    const text = read(file);
+    const text = readText(file);
     if (text === null) continue;
     for (const spec of mdxSpecifiers(text)) addEdge(resolveSpecifier(spec, file, resolvers(file), root), file);
   }
   // A CSS module's own imports and composes make it an importer, so a change reaches the code that imports the module.
   for (const file of styleModules) {
-    const text = read(file);
+    const text = readText(file);
     if (text === null) continue;
     for (const spec of styleSpecifiers(text)) addEdge(resolveStyleSpecifier(spec, file, resolvers(file), root), file);
   }
