@@ -34,4 +34,12 @@ a scanner), and anything that needs a person to run a hostile config file, since
 - A saved sign-in under `.auth/` is a credential. The CLI writes it with mode 0600 (which restricts nothing on
   Windows), and `init` adds `.auth/` to `.gitignore`. Use a test account.
 - The traces of a signed-in run hold the session cookie, so never attach a run's `traces/` folder to an issue. The run log in `~/.smokejumper/logs` holds no header, cookie, body or page text.
+- A config file is code, and a command typed in a folder of a git repository runs the repository's config, from the working
+  folder or from a folder above it up to the one that holds `.git`. The command prints `config: <path>` on stderr before
+  the file runs when it is not in the working folder, so run commands only in a repository you trust, as with `npm install`
+  or `make`. The search above the working folder follows git's `safe.directory` rules: it starts at the real path of the
+  working folder, uses a folder or a config only when the user who runs the command owns it, stops at
+  `GIT_CEILING_DIRECTORIES` and at the `.git` folder, and is not done on Windows; `--config` never searches. It says why
+  when it stops. One gap remains: the file is checked and then imported, so another process that can write to that
+  folder can swap the file between the two steps. The folder is then not safe to share with that process anyway.
 - Dependency install scripts are off, and dependencies are pinned to exact versions.

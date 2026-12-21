@@ -4,26 +4,52 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 
 ## The config file
 
-- Names, in lookup order: `smokejumper.config.ts`, `smokejumper.config.mts`, `smokejumper.config.mjs`, `smokejumper.config.js`. They are looked for in the working directory only (`--cwd`, default the current directory), never in parent directories.
-- `--config <file>` names the file instead, relative to the working directory. A file that does not exist is an error.
+- Names, in lookup order: `smokejumper.config.ts`, `smokejumper.config.mts`, `smokejumper.config.mjs`, `smokejumper.config.js`. They are looked for in the working directory first (`--cwd`, default the current directory). Then, only inside a git repository, in each folder above it up to the one that holds `.git` (see [Finding the config from a subfolder](#finding-the-config-from-a-subfolder)).
+- `--config <file>` names the file instead, relative to the working directory. A file that does not exist is an error, and nothing is searched for.
 - The directory that holds the config is the project root. `specsDir`, `runsDir`, `cache.dir`, `baseline.file`, the `auth` paths and the impact map's paths are all relative to it.
-- The file must default-export the config. `defineConfig` returns its argument unchanged and only adds types.
+- The file must default-export the config. `defineConfig` returns its argument unchanged and only adds types; `satisfies SmokejumperConfig` does the same with no function call.
 - Node loads the file with a dynamic import and strips TypeScript types itself (Node 22.18 or later, or 23.6 or later on the 23 line), so write only TypeScript that can be erased: types and interfaces are fine, `enum`, `namespace` and constructor parameter properties are not.
-- The `init` template imports `defineConfig` from `smokejumper`, so the package has to be installed in the project.
+- The `init` template imports only a type (`import type { SmokejumperConfig } from 'smokejumper'`) and ends in `satisfies SmokejumperConfig`. Node erases both, so the file loads with the package not installed, as it is after `npx smokejumper init`. `satisfies` needs TypeScript 4.9 or later in your editor. An editor that cannot find the package reports TS2307 on that import until you install it; Node does not care. A config that does import a value from `smokejumper` (`defineConfig`) fails to load without the package, and the error says to install it or to use the type-only import.
 - If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
 
 `run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
 
-This is the config `init` writes, without its comments (the framework is `nextjs-app`, `astro`, `vite` or `generic`, as detected):
+### Finding the config from a subfolder
+
+A command typed in a folder below the project finds the project's config, as `git` finds its repository. The order:
+
+1. The working directory. A config there is used, with no other check.
+2. If there is none, each folder above, nearest first, up to the folder that holds `.git` (a folder, or the file a worktree has). The nearest config wins, and nothing above the `.git` folder is searched. With no `.git` above the working directory, nothing is searched above it.
+3. `--config` skips all of this.
+
+The search is a walk to a parent, and a config is code that runs, so it follows the rules git uses for `safe.directory` (CVE-2022-24765). It starts from the real path of the working directory, and it stops, and says why, when:
+
+- a folder on the way, or the config file itself, is not owned by the user who runs the command;
+- the folder above is named in `GIT_CEILING_DIRECTORIES`;
+- the platform is Windows (it is never searched there).
+
+When the config is found above the working directory, the command writes `config: <path>` to stderr before it runs the file, once per command line. Stdout is never changed, `--json` included, and `--quiet` leaves the line out. The run log records the file used with a `config` line. The project root is the folder of that config, so a command typed in `apps/web` reads and writes the runs, specs and cache of the project, not of `apps/web`. For a second app of a monorepo that needs its own config, run `npx smokejumper init --cwd apps/web`, or `npx smokejumper init --cwd .` from inside it: a config in the working directory itself is always the one used.
+
+When no config is found, the message names the folder it looked in and, when it searched above, the folder it went up to and why it stopped:
+
+```text
+error: no smokejumper.config.{ts,mts,mjs,js} found in /work/proj/apps/web or in a folder above it up to /work/proj, which holds .git. Create one with: smokejumper init
+```
+
+### What init writes
+
+`npx smokejumper init` writes a config made from the settings table below, so a setting added to the tool shows up in a new file by itself. `npx smokejumper init --print-config` prints it and writes nothing, also where a config exists: use it to see the settings an older config does not list. Three settings are on (`baseURL`, `framework`, `auth`). Every other setting follows, grouped by section, with one line that explains it and its default, commented out: remove the `// ` to change it. The settings that have no default (headers, credentials, `app.version`, `model.pricing`, `crawl.auth`, `concurrency`) come last, as commented examples. A section is written once: copy an example into the block of the same name above, and keep the first and last line of the block (`// http: {` and `// },`) when you remove its comment marks. A key twice in one object is not an error in JavaScript, and the last one wins without a message.
+
+The three settings that are on:
 
 ```ts
-import { defineConfig } from 'smokejumper';
+import type { SmokejumperConfig } from 'smokejumper';
 
-export default defineConfig({
+export default {
   baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
   framework: 'nextjs-app',
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
-});
+} satisfies SmokejumperConfig;
 ```
 
 `framework` picks the impact-map adapter that `npx smokejumper impact` and `npx smokejumper run --changed` use to map a diff to specs (see [`framework`](#framework)).
@@ -275,7 +301,9 @@ The numbers the audits of the `perf` check compare against (rule ids in [specs.m
 
 `slowWarnMs` and `slowFailMs` are the two limits of the `slow-load` and `slow-request` rules ([checks.md](checks.md#perf)); `slowFailMs` must be greater than `slowWarnMs`, or the config is an error.
 
-`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for; list the long-polling paths of your app here. It works for a crawl, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
+`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. List the long-polling paths of your app here.
+
+A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for. The list works for a crawl too, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
 
 Two rules look at a listed path differently, on purpose:
 
@@ -314,12 +342,12 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ## A config with every key
 
-Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`:
+Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`. This block is written by hand; `npx smokejumper init --print-config` prints the same settings, each with its explanation, made from the table above, so it is always current.
 
 ```ts
-import { defineConfig } from 'smokejumper';
+import type { SmokejumperConfig } from 'smokejumper';
 
-export default defineConfig({
+export default {
   baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
   framework: 'nextjs-app',
   specsDir: 'smokejumper/specs',
@@ -378,5 +406,5 @@ export default defineConfig({
   runsDir: '.smokejumper/runs',
   runIdHost: true,
   concurrency: 4,
-});
+} satisfies SmokejumperConfig;
 ```
