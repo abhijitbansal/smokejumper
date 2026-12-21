@@ -37,7 +37,7 @@ export const hero = {
   kicker: `Try it \u00b7 smokejumper ${PIN}`,
   title: { a: 'Try it on your own ', em: 'app', b: '.' } satisfies Head,
   sub: 'Install the skill in an app repository, start the dev server and ask your coding agent to QA it. Every step has the command to copy and what to check after it. To run only the code checks, with no agent and no AI, go to Option B.',
-  chips: ['Node 22.18 or later (23.6 or later on the 23 line)', `CLI ${PIN}, pinned by the skill`, 'Chromium, about 200 MB'],
+  chips: ['Node 22.18 or later (23.6 or later on the 23 line)', `CLI ${PIN}, pinned by the skill`, 'Chromium, about 300 MB'],
   versionNote: `The skill installs the CLI version its \`SKILL.md\` pins: \`smokejumper@${PIN}\`. If npm cannot find ${PIN}, the release is not out yet. Build a local copy as \`CONTRIBUTING.md\` describes (clone it outside your app) and install its tarball before step 4. Skip every \`npm i -D smokejumper@${PIN}\` line on this page: \`npx smokejumper --version\` prints ${PIN} for the local build too.`,
   versionLink: { label: 'Use a local build in your app', href: `${REPO}/blob/main/CONTRIBUTING.md#use-a-local-build-in-your-app` },
   stillLabel: 'A thermal map of an app: pages as plates, findings as hot spots.',
@@ -78,7 +78,7 @@ export const laptop = {
     },
     {
       title: 'The install adds things',
-      body: 'A dev dependency in `package.json` and a Chromium download of about 200 MB, which a company network may block. The skill asks once before it does either. The installer in step 2, `npx skills`, is a separate tool, not smokejumper: version 1.10.1 of it sends usage data unless `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) is set in front of the command.',
+      body: 'A dev dependency in `package.json` and a Chromium download of about 300 MB, which a company network may block. The skill asks once before it does either. The installer in step 2, `npx skills`, is a separate tool, not smokejumper: version 1.10.1 of it sends usage data unless `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) is set in front of the command.',
     },
     {
       title: 'The report names your computer, your files and your earlier runs',
@@ -294,7 +294,7 @@ export const cliOnly = {
         { text: 'npx smokejumper compare' },
         { text: 'npx smokejumper history' },
       ],
-      note: 'Fix one finding, or change nothing, and crawl the same address again: a comparison needs an earlier run of the same kind. `compare` sets the latest run against the one before it, prints what is new, fixed, still there, slower and faster, and draws `report.html` again with that comparison first; `npx smokejumper report` opens it, and its Compare tab holds the comparison. A problem is called fixed only when the second run looked for it. With no earlier run, `compare` exits 2. `history` lists the runs over time. Neither opens a browser, calls a model or fails a build. `--with <run>` names any other run.',
+      note: 'Fix one finding, or change nothing, and crawl the same address again: a comparison needs an earlier run of the same kind. The second crawl already prints one `compare:` line. `compare` sets the latest run against the one before it, prints what is new, fixed, still there, slower and faster, and draws `report.html` again with that comparison first; `npx smokejumper report` opens it, and its Compare tab holds the comparison. A problem is called fixed only when the second run looked for it. With no earlier run, `compare` exits 2. `history` lists the runs over time, and `history --route <path>` follows one page. Neither opens a browser, calls a model or fails a build. `compare --with <run>` names any other run, and `npx smokejumper runs` lists them.',
     },
     {
       label: 'Later: write the config and a specs folder',
@@ -346,7 +346,7 @@ export const snags = {
     },
     {
       title: 'pnpm, Yarn or your own Playwright',
-      body: `The CLI depends on Playwright ${PLAYWRIGHT}, and the install lines on this page name that version. A bare \`npx playwright install chromium\` can find another one with pnpm, Yarn or a Playwright of your own, and download a browser the CLI does not expect. If \`npx playwright --version\` prints another version, run the pinned line:`,
+      body: `The skill installs the package with the package manager your lockfile names, and falls back to npm when that one is not on your computer. The CLI depends on Playwright ${PLAYWRIGHT}, and the install lines on this page name that version. A bare \`npx playwright install chromium\` can find another one with pnpm, Yarn or a Playwright of your own, and download a browser the CLI does not expect. If \`npx playwright --version\` prints another version, run the pinned line:`,
       lines: [{ text: `npx playwright@${PLAYWRIGHT} install chromium` }],
     },
     {
