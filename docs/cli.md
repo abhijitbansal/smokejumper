@@ -1001,7 +1001,7 @@ Puts the agent skills and the Claude Code commands that ship in the package into
 
 ## Outputs
 
-`run` and `crawl` write a run directory and close with a summary on stderr (`baseline` writes the run directory and prints its own one line). On a terminal (the rich layout) the summary is a box:
+`run` and `crawl` write a run directory and close with a summary on stderr (`baseline` writes the run directory and prints its own line, then the `compare:` and `anomalies:` lines when there are any). On a terminal (the rich layout) the summary is a box:
 
 ```text
 ╭────────────────────────────────────────────────────────────────────────────╮
@@ -1009,7 +1009,7 @@ Puts the agent skills and the Claude Code commands that ship in the package into
 │ 14 routes at 3 screen sizes = 42 checks, plus 2 user journeys              │
 │ Must fix 7   Should fix 1   1 suppressed, 0 baseline                       │
 │ Fix first                                                                  │
-│   1. [critical] a11y /cart@375,768,1440: Images must have alternative text │
+│   1. [high] broken-links /cart@375,768,1440: Link to /help returns 404     │
 │   2. [high] overflow /products@375: Text is clipped horizontally           │
 │   3. [high] failed-requests /pay@1440: Request failed with 500             │
 │   … and 4 more                                                             │
@@ -1041,7 +1041,7 @@ shareable copy: /app/.smokejumper/runs/20261203-153012-a1b2/smokejumper-20261203
 report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html
 ```
 
-The `shareable copy:` line is the line before `report:`, which stays last (the skill reads it); a dirty working tree puts its `dirty:` line before both, and the `next:` lines of [Next steps](#next-steps) come after the `dirty:` and `compare:` lines. `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run to compare with: the run [`report.html`](#reporthtml) opens its Compare tab on (in the box on a terminal). There is none with `--quiet`, and none when the two runs were made by tool versions that differ in the major or minor number, as the first run after an upgrade to a new minor version is. The `compare:` line counts problems, as the report page does: `2 new, 1 fixed, 4 still there since <run>`, and `, 1 now fails the run` before `since` when a problem now fails the run, or a page of it does, and did not then (`2 now fail the run`): a problem that was there before, or a problem about a page as a whole that is counted as not seen before because one of its pages was not loaded in the earlier run, while a page that was loaded now fails. With `--quiet` the output is the verdict line and `report:` (the copy is still written). A `--changed` run that finds no affected spec prints its own lines (its verdict line, the `next:` lines when there are any, and `report:`); its run folder still gets the copy.
+The `shareable copy:` line is the line before `report:`, which stays last (the skill reads it); a dirty working tree puts its `dirty:` line before both, and the `next:` lines of [Next steps](#next-steps) come after the `dirty:` and `compare:` lines. `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run to compare with: the run [`report.html`](#reporthtml) opens its Compare tab on (in the box on a terminal). There is none with `--quiet`, and none when the two runs were made by tool versions that differ in the major or minor number, as the first run after an upgrade to a new minor version is. The `compare:` line counts problems, as the report page does: `2 new, 1 fixed, 4 still there since <run>`, and `, 1 now fails the run` before `since` when a problem now fails the run, or a page of it does, and did not then (`2 now fail the run`): a problem that was there before, or a problem about a page as a whole that is counted as not seen before because one of its pages was not loaded in the earlier run, while a page that was loaded now fails. When the anomaly scan flagged something, one line says so: `anomalies: <n> flagged, see the Anomalies tab of the report` ([analyze.md](analyze.md)); it never changes the verdict. With `--quiet` the output is the verdict line and `report:` (the copy is still written). A `--changed` run that finds no affected spec prints its own lines (its verdict line, the `next:` lines when there are any, and `report:`); its run folder still gets the copy.
 
 ## Next steps
 

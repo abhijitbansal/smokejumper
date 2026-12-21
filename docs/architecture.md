@@ -92,11 +92,11 @@ sequenceDiagram
   R->>R: landing checked again: a script may have sent the page on
   R->>C: collect(page): in-page scans, overflow measures twice and keeps what is stable
   R->>C: evaluate(): raw findings
-  R->>B: screenshot, element crops for findings
+  R->>B: screenshot, then a marked picture of each finding
   R->>B: stop tracing, keep the trace only when a finding is not suppressed
 ```
 
-[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, an element crop per finding (at most 20) and a Playwright trace that is written only when there is a finding that is not suppressed.
+[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, a picture for each finding that names an element, with a box round it (at most 20, layout findings first) and a Playwright trace that is written only when there is a finding that is not suppressed.
 
 ## 5. One flow step
 
@@ -283,7 +283,7 @@ your project/                                  made by                          
       <name>/latest.txt, <name>/<run id>/      --run-id <name>: a group of runs
       <run id>/
         report.json, report.html               run, crawl, baseline
-        smokejumper-<computer>-<run id>.html   run, crawl, baseline: the copy to send
+        smokejumper-<user>-<run id>.html       run, crawl, baseline: the copy to send
         junit.xml, summary.md                  run, crawl, baseline
         screenshots/ snapshots/ requests/      run, crawl, baseline
         traces/                                a pass with a finding; holds the session
