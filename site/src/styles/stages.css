@@ -1101,6 +1101,12 @@
   text-transform: uppercase;
   color: var(--text);
 }
+/* on a phone the key fills the top of the chart, so the label of the band goes to its foot */
+@media (max-width: 47.99rem) {
+  .now {
+    align-items: flex-end;
+  }
+}
 .hook {
   display: grid;
   gap: 0.6rem;
