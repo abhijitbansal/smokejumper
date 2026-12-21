@@ -474,7 +474,7 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-run': {
     id: 'cli-run',
     ratio: 1.45,
-    alt: 'A recording of a crawl of the fixture shop in a 100-column terminal, sped up four times: the banner, finished passes scrolling above, and the live progress bar with the passes now running.',
+    alt: 'A recording of a crawl of the fixture shop in a 100-column terminal, sped up four times: the banner (smokejumper 0.3.0, the target URL, the git commit and branch), finished passes scrolling above, and the live progress bar with the passes now running.',
     shows: 'A real terminal recording (video or still) of a crawl of the fixture shop: banner, finished passes, live progress bar. Dark terminal, 100 columns.',
     src: './captures/cli-run.mp4',
     kind: 'video',
@@ -482,7 +482,7 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-summary': {
     id: 'cli-summary',
     ratio: 1.45,
-    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, and the report link.',
+    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, the git commit and the report link.',
     shows: 'The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, slowest pages, the report link.',
     src: './captures/cli-summary.png',
   },
