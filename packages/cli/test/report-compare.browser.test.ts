@@ -107,26 +107,35 @@ describe('the Compare tab of report.html in a browser', () => {
       const filterBefore = await page.locator('#q').inputValue();
       expect(filterBefore).toBe('content'); // control: the address set the filter
       await page.getByRole('tab', { name: /^Compare/ }).click();
+      await page.locator('#compare').waitFor({ state: 'visible' }); // the tab changes on `hashchange`, after the click returns
       const hashBefore = await page.evaluate(() => location.hash);
       await page.locator(SELECT).selectOption(runId(2));
       expect(await page.evaluate(() => location.hash)).toBe(hashBefore);
       await page.getByRole('tab', { name: /^Findings/ }).click();
+      await page.locator('#findings').waitFor({ state: 'visible' });
       expect(await page.locator('#q').inputValue()).toBe('content');
     } finally {
       await close(page);
     }
   });
 
-  it('is reached with the keyboard: Tab to the select, the arrow keys change the choice', async () => {
+  it('is reached with the keyboard: Tab reaches the select, the ring shows, and a changed choice shows the other comparison', async () => {
     const page = await open('three', 1280);
     try {
-      await page.locator(SELECT).focus();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe('cmp-run');
-      await page.keyboard.press('ArrowDown');
-      expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
-      expect(await shown(page)).toEqual([runId(2)]);
+      // Tab from the top of the page; the select is in the reach of the keyboard when some Tab stops on it (no key whose effect depends on the platform)
+      const MOST_STOPS = 60;
+      let reached = false;
+      for (let stop = 0; stop < MOST_STOPS && !reached; stop++) {
+        await page.keyboard.press('Tab');
+        reached = await page.evaluate(() => document.activeElement?.id === 'cmp-run');
+      }
+      expect(reached, 'Tab never stopped on the select').toBe(true);
       // the focus ring is the one of the page: an outline that is drawn
       expect(await page.locator(SELECT).evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+      expect(await shown(page)).toEqual([runId(3)]); // control: the first comparison before the change
+      await page.locator(SELECT).selectOption(runId(2));
+      expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
+      expect(await shown(page)).toEqual([runId(2)]);
     } finally {
       await close(page);
     }
@@ -234,9 +243,10 @@ describe('the Compare tab of report.html in a browser', () => {
     const page = await open('three', 1280);
     try {
       await page.locator('[data-cmp-row="fresh"] a').first().click();
+      // the tab changes on `hashchange`, which comes after the click returns: wait for the panel, never a fixed time
+      await page.locator('#findings').waitFor({ state: 'visible' });
+      await page.locator('#finding-abc123def456').waitFor({ state: 'visible' });
       expect(await page.evaluate(() => location.hash)).toBe('#finding-abc123def456');
-      expect(await page.locator('#findings').isVisible()).toBe(true);
-      expect(await page.locator('#finding-abc123def456').isVisible()).toBe(true);
     } finally {
       await close(page);
     }
@@ -320,7 +330,11 @@ describe('the trends and the faster pages on the Performance tab in a browser', 
       expect(previous).not.toBeNull();
       expect(faster).not.toBeNull();
       expect(faster!.y).toBeGreaterThan(previous!.y);
-      expect(await page.locator('[data-part="perf-faster"] [data-cmp-row="faster"]').count()).toBe(1);
+      // a row of the faster pages is a `li` with `data-faster-page` (the rows of the Compare tab carry `data-cmp-row`, these do not)
+      const rows = page.locator('[data-part="perf-faster"] ul.slowlist > li[data-faster-page]');
+      expect(await rows.count()).toBe(1);
+      expect(await rows.first().getAttribute('data-faster-page')).toBe('/shop/route-7@375');
+      expect(await rows.first().innerText()).toContain('/shop/route-7');
     } finally {
       await page.context().close();
     }
