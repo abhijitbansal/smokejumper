@@ -6,7 +6,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { capText, type GitReason, type RunGit } from '@smokejumper/core';
+import { capText, MAX_GIT_FILES, type GitReason, type RunGit, type RunGitFile } from '@smokejumper/core';
 import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, lfsPathsOf, regularFilesIn } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
@@ -172,7 +172,7 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
   // every file that reads modified is a git-lfs file: whether the tree is dirty is not known
   if (counted.changed === 0 && counted.notCompared > 0) return { git: { commit, branch, dirty: null, changedFiles: null, ...notCompared }, reason: 'filters' };
-  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared } };
+  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared, ...fileList(counted.files) } };
 }
 
 type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
@@ -260,7 +260,7 @@ async function countUncommitted(
   attrs: (paths: string[]) => Promise<Call>,
   off: string[],
   ignored: string[],
-): Promise<{ changed: number; notCompared: number } | GitReason> {
+): Promise<Counted | GitReason> {
   const statusArgs = (untracked: 'normal' | 'no', pathspecs: string[]): string[] => [
     ...off,
     'status',
@@ -283,12 +283,44 @@ async function countUncommitted(
   // `XY path`: X is the index against HEAD, Y the work tree against the index (`--no-renames`, so one path per record)
   const records = [...outside.stdout.split('\0'), ...insideTracked.stdout.split('\0')].filter((record) => record !== '');
   const workTreeOnly = records.filter((record) => record.startsWith(' M ')).map((record) => record.slice(3));
-  if (workTreeOnly.length === 0) return { changed: records.length, notCompared: 0 };
+  if (workTreeOnly.length === 0) return countedFiles(records, new Set());
   const attributes = await attrs(workTreeOnly);
   if (attributes.kind !== 'ok') return reasonOfSilence(attributes, 'error') ?? 'error';
-  const filtered = new Set(lfsPathsOf(attributes.stdout));
-  const notCompared = workTreeOnly.filter((path) => filtered.has(path)).length;
-  return { changed: records.length - notCompared, notCompared };
+  return countedFiles(records, new Set(lfsPathsOf(attributes.stdout)));
+}
+
+interface Counted {
+  changed: number;
+  notCompared: number;
+  /** every uncommitted file the count holds, sorted by path (the cut to 30 is `fileList`'s) */
+  files: RunGitFile[];
+}
+
+/** The count and the names of the same records: a git-lfs file (`lfs`) that reads modified in the work tree alone is in neither. */
+function countedFiles(records: string[], lfs: ReadonlySet<string>): Counted {
+  const files = uncommittedFiles(records, lfs);
+  return { changed: files.length, notCompared: records.length - files.length, files };
+}
+
+/**
+ * The uncommitted files of the records of `status --porcelain=v1 -z` (`XY path`), sorted by the code units of the path, with the
+ * git-lfs files left out. Only a record that is a modification of the work tree alone (` M`) is left out for being lfs: an edit
+ * that is staged is compared by git itself and counts. A path that was not UTF-8 already holds U+FFFD where the bytes were.
+ */
+export function uncommittedFiles(records: readonly string[], lfs: ReadonlySet<string>): RunGitFile[] {
+  return records
+    .filter((record) => !(record.startsWith(' M ') && lfs.has(record.slice(3))))
+    .map((record) => ({ status: record.slice(0, 2), path: record.slice(3) }))
+    .sort((a, b) => compareText(a.path, b.path) || compareText(a.status, b.status));
+}
+
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** `files` and `moreFiles` of `run.git` for the first `MAX_GIT_FILES` of the sorted files; none for a clean tree, so it reads as before. */
+function fileList(files: readonly RunGitFile[]): Pick<RunGit, 'files' | 'moreFiles'> {
+  if (files.length === 0) return {};
+  const listed = files.slice(0, MAX_GIT_FILES);
+  return { files: listed, ...(files.length > listed.length ? { moreFiles: files.length - listed.length } : {}) };
 }
 
 const files = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
