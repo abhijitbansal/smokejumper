@@ -34,6 +34,9 @@ interface Sides {
   fromSpecs: ReadonlyMap<string, readonly AskedSpec[]>;
   toSpecs: ReadonlyMap<string, readonly AskedSpec[]>;
   toIds: ReadonlySet<string>;
+  /** the route `to` has for each spec id */
+  toRoutes: ReadonlyMap<string, string>;
+  toLoaded: ReadonlyMap<string, readonly PageRec[]>;
   skipped: ReadonlySet<string>;
   named: (pathname: string) => boolean | undefined;
 }
@@ -45,6 +48,8 @@ function sidesOf(from: RunRec, to: RunRec): Sides {
     fromSpecs: specsByRoute(from),
     toSpecs: specsByRoute(to),
     toIds: new Set((to.asked?.specs ?? []).map((s) => s.id)),
+    toRoutes: new Map((to.asked?.specs ?? []).map((s) => [s.id, s.route] as const)),
+    toLoaded: routesOf(to),
     skipped: new Set(to.pages.filter((p) => p.skipped).map((p) => p.route)),
     named: storedGlobsMatcher(to.excluded?.globs ?? []),
   };
@@ -66,6 +71,16 @@ function specGone(sides: Sides, route: string): boolean {
   return had.length > 0 && sides.to.asked?.more === 0 && had.every((s) => !sides.toIds.has(s.id));
 }
 
+/** Whether every spec of the route names another route now, and `to` loaded it: the page moved and its specs with it (D423). */
+function movedAway(sides: Sides, route: string): boolean {
+  const had = sides.fromSpecs.get(route) ?? [];
+  const followed = (spec: AskedSpec): boolean => {
+    const now = sides.toRoutes.get(spec.id);
+    return now !== undefined && now !== route && sides.toLoaded.has(now);
+  };
+  return had.length > 0 && had.every(followed);
+}
+
 /** Why `to` did not load a route: the first that holds, in the order of the design. */
 function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): CoverageCause {
   const { to } = sides;
@@ -76,6 +91,7 @@ function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): Cover
   if (specs.length > 0 && specs.every((s) => s.run === 'not-chosen')) return 'not-chosen';
   if (sides.skipped.has(route) || to.verdict === 'INCOMPLETE') return 'stopped';
   if (to.crawl && to.crawlCut) return 'page-limit';
+  if (movedAway(sides, route)) return 'moved';
   // only two crawls can say that a crawl no longer finds a route (D423)
   return to.crawl && sides.from.crawl ? 'unknown' : 'not-run';
 }
@@ -121,8 +137,10 @@ function goneEffect(cause: CoverageCause, then: RunRec, now: RunRec): CoverageCh
 
 export function routeChanges(then: RunRec, now: RunRec): Routes {
   const [gone, back] = [routeMoves(then, now), routeMoves(now, then)];
-  const changes = [...gone].map(([cause, routes]) => changeOf({ effect: goneEffect(cause, then, now), kind: 'route', subject: '', cause }, routes));
-  const added = [...back.values()].flat();
+  // the move of a spec is told as the spec: its old route is not one less that is checked, nor its new one one more
+  const told = (moves: typeof gone): Array<[CoverageCause, readonly string[]]> => [...moves].filter(([cause]) => cause !== 'moved');
+  const changes = told(gone).map(([cause, routes]) => changeOf({ effect: goneEffect(cause, then, now), kind: 'route', subject: '', cause }, routes));
+  const added = told(back).flatMap(([, routes]) => routes);
   if (added.length > 0) changes.push(changeOf({ effect: 'more', kind: 'route', subject: '' }, added));
   return {
     changes,

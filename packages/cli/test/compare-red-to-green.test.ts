@@ -99,8 +99,11 @@ const RED_TO_GREEN: Record<string, () => Row> = {
   'the spec back to draft': () =>
     row(silenced(green(shop(boom), asked({ status: 'draft' })), 'new'), failed(shop(boom), asked()), [PASSES_SOFTER, `The spec of /cart went from approved to draft. ${NOT_FAILING}`],
       '; judged more softly: 1 spec status; no longer failing: 1 problem that failed then'),
+  // the move itself takes nothing away; what failed on the old route is still named (L8)
   'the route of the spec moved': () =>
-    row(green(at('/', '/basket'), { asked: [spec('cart', '/basket'), home] }), failed(shop(boom), asked()), [PASSES_LESS, `1 route is no longer checked. ${NOT_LOOKED}`], `; checked less: 1 route${LOST}`),
+    row(green(at('/', '/basket'), { asked: [spec('cart', '/basket'), home] }), failed(shop(boom), asked()), [`Passes now, but ${NOT_LOOKED}`, ''], LOST),
+  'the spec moved to a route the run did not load': () =>
+    row(green(at('/'), { asked: [spec('cart', '/basket'), home] }), failed(shop(boom), asked()), [PASSES_LESS, `1 route is no longer checked. ${NOT_LOOKED}`], `; checked less: 1 route${LOST}`),
   // the run opens the address of the spec, so the page that failed was not opened again
   'the url of the spec points to a healthy page': () =>
     row(green([...at('/'), { ...cartPage(), path: '/cart?empty=1' }], asked({ url: '/cart?empty=1' })), failed(shop(boom), asked({ url: '/cart' })), ['Passes now, but 1 problem that failed the earlier run was not looked for.', ''], LOST, {
@@ -206,6 +209,10 @@ const NOTHING_TAKEN: Record<string, () => Row> = {
   'a flow renamed': () =>
     row(green(shop(), asked({ flows: [{ ...PAY, id: 'checkout' }] })), passed(shop(), asked({ flows: [PAY] })), null, '', {
       said: { page: 'the flow pay of /cart is named checkout now', terminal: 'the flow pay of /cart is named checkout now' },
+    }),
+  'a spec that moved with its route': () =>
+    row(green(at('/', '/basket'), { asked: [spec('cart', '/basket'), home] }), passed(shop(), asked()), null, '', {
+      said: { page: 'the spec cart moved from /cart to /basket', terminal: 'the spec cart moved from /cart to /basket' },
     }),
   'a spec deleted before a crawl with the same pages': () =>
     row(green(shop(), { asked: [home], ...crawl() }), passed(shop(), { ...asked(), ...crawl() }), null, '', { said: { page: '1 spec was deleted: cart', terminal: '1 spec was deleted: cart' } }),

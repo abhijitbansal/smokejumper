@@ -157,6 +157,24 @@ describe.each([
   });
 });
 
+describe('a spec that moved with its route (L8)', () => {
+  const at_ = (route: string): Told => ({ asked: [spec('cart', route)] });
+
+  it('lists the move and says nothing of a route checked more', async () => {
+    const got = await surfaces(now(['/basket'], at_('/basket')), then(['/cart'], at_('/cart')));
+
+    quiet(got);
+    expect(got.run.coverage?.totals).toMatchObject({ less: 0, more: 0 });
+    expect(got.terminal).toContain('the spec cart moved from /cart to /basket');
+  });
+
+  it('still counts a route that another new spec brought (near miss)', async () => {
+    const got = await surfaces(now(['/basket', '/new'], { asked: [spec('cart', '/basket'), spec('new', '/new')] }), then(['/cart'], at_('/cart')));
+
+    expect(got.terminal).toContain('1 more route was checked: /new');
+  });
+});
+
 describe('a lower page limit of the crawl', () => {
   const limit = (maxPages: number, moreFound: number): Told => ({
     run: { mode: 'crawl', command: 'crawl', crawl: { maxPages, moreFound } },
