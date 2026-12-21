@@ -62,6 +62,17 @@ describe('the folds of the Network tab', () => {
     }
   });
 
+  it('keep the route of a cancelled request on one line, not broken inside a word, on a phone', async () => {
+    const { page, close } = await open();
+    try {
+      await page.locator('#network details[data-part="net-cancelled"] summary').click();
+      const lines = await page.locator('#network details[data-part="net-cancelled"] tbody tr td:first-child code').first().evaluate((code) => ({ text: code.textContent, boxes: code.getClientRects().length }));
+      expect(lines).toEqual({ text: '/products', boxes: 1 });
+    } finally {
+      await close();
+    }
+  });
+
   it('give the address and the reason a width a reader can read, on a phone, in the script page too', async () => {
     const { page, close } = await open();
     try {

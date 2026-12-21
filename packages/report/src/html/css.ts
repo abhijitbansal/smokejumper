@@ -253,7 +253,9 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #network [data-part="network-clear"],#network [data-part="network-totals"]{margin:10px 0 0}
 /* the folds of the requests: the table scrolls in its own box, so the address and the reason keep a width a reader can read */
 #network details{min-width:0;margin-top:8px}
-#network summary{cursor:pointer}
+#network summary{cursor:pointer;min-height:24px}
+#network .netrows .muted>a,#network .net-page a{display:inline-block;min-height:24px}
+#network .net-page{min-width:8rem}
 #network .net-addr{min-width:12rem}
 #network .net-why{min-width:18rem;overflow-wrap:break-word}
 #review [data-part="review"] p,#anomalies [data-part="analysis"] p{margin:4px 0}

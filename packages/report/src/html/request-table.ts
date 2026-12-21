@@ -46,7 +46,7 @@ export function failedFold(page: NetworkPage): string {
 function cancelledRows(page: NetworkPage): string[] {
   const where = `<code>${e(page.route)}</code> <span class="muted">${e(COPY.findings.widthsPx(page.viewport))}</span>`;
   const link = logLink(page.requestLog);
-  return (page.cancelled ?? []).map((call, i) => `<td>${where}${i === 0 && link !== '' ? `<br>${link}` : ''}</td>${cells(call)}`);
+  return (page.cancelled ?? []).map((call, i) => `<td class="net-page">${where}${i === 0 && link !== '' ? `<br>${link}` : ''}</td>${cells(call)}`);
 }
 
 /** The one folded line at the end of the tab: how many requests the browser cancelled, and which. None when it cancelled none. */
