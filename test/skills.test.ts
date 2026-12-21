@@ -135,7 +135,7 @@ describe('every skills/*/SKILL.md', () => {
 
   it.each(skills.map((s) => [s.folder, s] as const))('%s: has valid frontmatter, its name is its folder', (_folder, skill) => {
     expect(frontmatterProblems(skill.folder, skill.frontmatter)).toEqual([]);
-    expect(Object.keys(skill.frontmatter).sort()).toEqual(['description', 'name']);
+    expect(Object.keys(skill.frontmatter).sort()).toEqual(['compatibility', 'description', 'license', 'name']);
   });
 
   it.each(skills.map((s) => [s.folder, s] as const))('%s: names no harness-specific tool in SKILL.md or its references', (_folder, skill) => {
