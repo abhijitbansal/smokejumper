@@ -128,7 +128,7 @@ export const COMPARE_COPY = {
   },
   history: {
     title: 'Earlier runs',
-    hint: 'This run and the runs before it, newest first. A blank is a run that has no value, never a zero.',
+    hint: 'This run and the runs before it, newest first. Must fix and Should fix count problems, as the header does: a problem on many routes is one. A blank is a run that has no value, never a zero.',
     cols: { run: 'Run', verdict: 'Result', must: 'Must fix', should: 'Should fix', lcp: 'Median LCP' },
     caption: (n: number) => `${plural(n, 'run')}, newest first`,
     thisRun: 'This run',

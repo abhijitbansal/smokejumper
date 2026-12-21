@@ -60,7 +60,7 @@ export const COMPARE_STRINGS: Record<string, string> = {
   'compare.config.then': 'then',
   'compare.config.now': 'now',
   'compare.history.title': 'Earlier runs',
-  'compare.history.hint': 'This run and the runs before it, newest first. A blank is a run that has no value, never a zero.',
+  'compare.history.hint': 'This run and the runs before it, newest first. Must fix and Should fix count problems, as the header does: a problem on many routes is one. A blank is a run that has no value, never a zero.',
   'compare.history.cols.run': 'Run',
   'compare.history.cols.verdict': 'Result',
   'compare.history.cols.must': 'Must fix',

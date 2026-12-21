@@ -1,5 +1,5 @@
 import { defaultChecks } from '@smokejumper/checks';
-import { fixCounts, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 
@@ -119,7 +119,10 @@ export interface RunRec {
   findings: readonly FindingRec[];
   /** `summary.pages` */
   pageCount: number;
-  /** `fixCounts`: the terminal's Must fix and Should fix */
+  /**
+   * The Must fix and Should fix of the page header, in problems: the findings of one group key are one problem, at the level of
+   * `levelOfGroup`. The closing box of the terminal counts findings (`fixCounts`); the comparison counts problems everywhere.
+   */
   must: number;
   should: number;
   /** the settings of `run.config` by key, as text; null when the run stored none */
@@ -267,8 +270,9 @@ export function recordOf(report: Report): RunRec {
   const { run } = report;
   const recorded = run.looked !== undefined;
   const looked = run.looked === undefined ? assumedLooked(report) : { checks: new Set(run.looked.checks), rulesOff: new Set(run.looked.rulesOff) };
-  const counts = fixCounts(report);
   const runOrigin = originOf(run.baseURL);
+  const findings = report.findings.map((f) => findingRec(f, runOrigin));
+  const counts = problemCounts(findings);
   return {
     runId: run.id,
     ref: safe(refOf(report)),
@@ -288,12 +292,27 @@ export function recordOf(report: Report): RunRec {
     looked,
     pages: report.pages.map(pageRec),
     flows: report.flows.map(flowRec),
-    findings: report.findings.map((f) => findingRec(f, runOrigin)),
+    findings,
     pageCount: report.summary.pages,
-    must: counts.mustFix,
-    should: counts.shouldFix,
+    must: counts.must,
+    should: counts.should,
     settings: settingsOf(report),
   };
+}
+
+/**
+ * The Must fix and Should fix of the page header: problems, as the Findings tab counts them (one for each group key, on any number of
+ * routes), each at the level of `levelOfGroup`. A problem that is only suppressed is neither.
+ */
+export function problemCounts(findings: readonly FindingRec[]): { must: number; should: number } {
+  const groups = new Map<string, FindingRec[]>();
+  for (const f of findings) {
+    const list = groups.get(f.groupKey);
+    if (list === undefined) groups.set(f.groupKey, [f]);
+    else list.push(f);
+  }
+  const levels = [...groups.values()].map(levelOfGroup);
+  return { must: levels.filter((l) => l === 'must').length, should: levels.filter((l) => l === 'should').length };
 }
 
 /** The level of a group of findings of one problem, as the page reads a group: any gating member, the best severity, `new` before `baseline` before `suppressed`. */
