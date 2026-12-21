@@ -46,7 +46,19 @@ export function withoutQuery(text: string): string {
   return `${url.origin}${url.pathname}`;
 }
 
-/** What two addresses of one site share, so that a run which kept its query and one which dropped it, or a trailing `/`, match. */
+/**
+ * The one normal form in which two addresses of a site are compared (F17): scheme and host in lower case, the default port dropped,
+ * no user info, query or fragment, and no final slash. A run that kept its query and one that dropped it, `HTTPS://X.test` and
+ * `https://x.test:443/`, `/app` and `/app/` are one site. The path keeps its case. Text that is not an http(s) address is compared as
+ * `withoutQuery` gives it.
+ */
 export function siteKey(text: string): string {
-  return withoutQuery(text).replace(/^(https?:\/\/[^/]+)\/$/i, '$1');
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return withoutQuery(text);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return withoutQuery(text);
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
