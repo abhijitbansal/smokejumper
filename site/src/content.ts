@@ -386,7 +386,7 @@ export const compare = {
     ignore: {
       since: '0.4.0',
       title: 'Ignore, leave out, send',
-      lead: 'Each finding has an Ignore button. Say why, and the page writes the command that hides it from the next run. With report --live the page saves it for you, from a small server on your computer. The finding stays in the report as ignored, with your reason, in a file you can review and commit.',
+      lead: 'Each finding has an Ignore button. Say why, and the page writes the command that hides it from the next run. With report --live the page saves it for you, from a small server on your computer. The finding stays in the report, marked as ignored with your reason. What you ignore is kept in one small file that you can review and commit.',
       exclude: 'exclude in the config leaves pages out of every command. A comparison then says not checked for their problems, never fixed.',
       send: 'The file smokejumper-<run id>.html holds its screenshots and request logs, so you can send it alone. Whoever gets it sees the screens of your app: look through it first. report --zip packs the whole run, without browser traces.',
       commandsLabel: 'From the report to the next run',
