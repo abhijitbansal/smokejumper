@@ -9,7 +9,7 @@ import {
 import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
 
 export interface DuplicateLogEntry {
-  /** when the request was sent, in ms: the browser's own time (see `sentTimes`), or when this process heard of it */
+  /** when the request was sent, in ms, as near as is known (see `sentTimes`) */
   t: number;
   /** `t` is when this process heard of the request, which can be later than the browser sent it */
   heardOnly?: boolean;
@@ -43,21 +43,28 @@ function median(values: number[]): number {
   return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
 }
 
-/** How much later than the browser sent it this process may hear of a request and still be merely busy. */
+/** Two calls closer than this are never two polls, whatever the other calls look like. */
+const MIN_POLL_GAP_MS = 100;
+/** How much later than the browser sent it this process may hear of a poll, at most: one interval, and never more than this. */
 const LATE_MS = 1000;
-/** Clocks this far apart are two computers' clocks (a remote browser), not one busy computer. */
-const CLOCK_SKEW_MS = 5000;
 
 function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
   if (entries.length < 3) return false;
-  const m = median(entries.slice(1).map((e, i) => e.t - (entries[i] as DuplicateLogEntry).t));
-  if (m < 200) return false;
+  const gaps = entries.slice(1).map((e, i) => {
+    const before = entries[i] as DuplicateLogEntry;
+    return { ms: e.t - before.t, known: e.heardOnly !== true && before.heardOnly !== true };
+  });
+  if (gaps.some((g) => g.ms < MIN_POLL_GAP_MS)) return false;
+  // the interval comes from the requests the browser timed; without two such neighbours no request is excused for being late
+  const known = gaps.filter((g) => g.known);
+  const interval = median((known.length > 0 ? known : gaps).map((g) => g.ms));
+  if (interval < 200) return false;
+  const allowance = known.length > 0 ? Math.min(LATE_MS, interval) : 0;
   let previous = (entries[0] as DuplicateLogEntry).t;
   return entries.slice(1).every((e) => {
-    // a request only heard of was sent at that time or earlier: one heard a little after it was due counts as sent when due
-    const due = previous + m;
-    const at = e.heardOnly === true && e.t > due && e.t - due <= LATE_MS ? due : e.t;
-    const regular = Math.abs(at - previous - m) <= m * 0.2;
+    const due = previous + interval;
+    const at = e.heardOnly === true && e.t > due && e.t - due <= allowance ? due : e.t;
+    const regular = Math.abs(at - previous - interval) <= interval * 0.2;
     previous = at;
     return regular;
   });
@@ -66,18 +73,11 @@ function isPolling(entries: readonly DuplicateLogEntry[]): boolean {
 /**
  * The log with the best time known for each send. This process hears of a request at or after the send, late and unevenly on a
  * loaded computer: an even poll looked like a duplicate. The browser's own time is the start on the network, which is later than
- * the send when a run holds requests (a sign-in, HTTP access, a flow). Neither can be too early, so the earlier one is taken.
- * A request with no answer has only the time it was heard. A remote browser's clock may differ: the smallest difference seen,
- * when it is too large for one computer, is taken off the times heard.
+ * the send when a run holds requests (a sign-in, HTTP access, a flow). Both are on the clock of this computer and neither can be
+ * too early, so the earlier one is taken. A request with no answer has only the time it was heard.
  */
 export function sentTimes(log: ReadonlyArray<DuplicateLogEntry & { sentAt?: number }>): DuplicateLogEntry[] {
-  const lags = log.flatMap((e) => (e.sentAt === undefined ? [] : [e.t - e.sentAt]));
-  const least = lags.reduce((a, b) => Math.min(a, b), Infinity);
-  const offset = lags.length > 0 && Math.abs(least) > CLOCK_SKEW_MS ? least : 0;
-  return log.map(({ sentAt, ...e }) => {
-    const heard = e.t - offset;
-    return sentAt === undefined ? { ...e, t: heard, heardOnly: true } : { ...e, t: Math.min(heard, sentAt) };
-  });
+  return log.map(({ sentAt, ...e }) => (sentAt === undefined ? { ...e, heardOnly: true } : { ...e, t: Math.min(e.t, sentAt) }));
 }
 
 export function findDuplicateRequests(

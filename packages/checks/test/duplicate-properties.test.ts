@@ -28,6 +28,16 @@ describe('findDuplicateRequests properties', () => {
     },
   );
 
+  // No pattern of the other calls, and no missing answer, may hide two calls made at the same moment.
+  const calls = fc.array(fc.record({ t: fc.integer({ min: 0, max: 6000 }), heardOnly: fc.boolean() }), { maxLength: 8 });
+  test.prop([calls, fc.integer({ min: 0, max: 6000 }), fc.integer({ min: 0, max: 99 }), fc.boolean(), fc.boolean()], { numRuns: 1000 })(
+    'always flags two identical requests less than 100 ms apart, whatever else the page called',
+    (others, at, gap, first, second) => {
+      const log = [...others, { t: at, heardOnly: first }, { t: at + gap, heardOnly: second }];
+      expect(findDuplicateRequests(log.map(({ t, heardOnly }) => ({ ...entry(t), heardOnly })), opts)).toHaveLength(1);
+    },
+  );
+
   test.prop([fc.integer({ min: 0, max: 100_000 }), fc.integer({ min: 1001, max: 60_000 })], { numRuns: 300 })(
     'never flags exactly two identical requests that are further apart than the window',
     (start, gap) => {
