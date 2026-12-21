@@ -40,13 +40,15 @@ function altOf(route: string, shown: Shown): string {
   return marks.length === 0 ? `Screenshot of ${at}` : `${at}: ${marks.join(' and ')}`;
 }
 
-/** The picture opens at its full size on a click. */
-function figure(route: string, shown: Shown): string {
+/** The picture opens at its full size on a click. `sized` marks its width, which the script orders several pictures by. */
+function figure(route: string, shown: Shown, sized: boolean): string {
   const href = relativeHref(shown.path);
-  return `<figure><a href="${href}"><img loading="lazy" alt="${e(altOf(route, shown))}" src="${href}"></a><figcaption>${e(captionOf(shown))}</figcaption></figure>`;
+  const mark = sized && shown.width !== undefined ? ` data-w="${e(String(shown.width))}"` : '';
+  return `<figure${mark}><a href="${href}"><img loading="lazy" alt="${e(altOf(route, shown))}" src="${href}"></a><figcaption>${e(captionOf(shown))}</figcaption></figure>`;
 }
 
-const folded = (route: string, shown: Shown, label: string): string => `<details class="shot"><summary>${e(label)}</summary>${figure(route, shown)}</details>`;
+const folded = (route: string, shown: Shown, label: string, sized: boolean): string =>
+  `<details class="shot"><summary>${e(label)}</summary>${figure(route, shown, sized)}</details>`;
 
 /**
  * The pictures of one finding: the narrowest width first, the others one click away. `shot` is the screenshot of the page at
@@ -58,6 +60,7 @@ export function picturesOf(f: Finding, width: number | undefined, shot: string |
   const plain = isRunPath(shot) ? [{ path: shot, width, box: false, edge: undefined }] : [];
   const [first, ...others] = marked.length > 0 ? marked : plain;
   if (first === undefined) return '';
-  const lead = f.source === 'overflow' ? `<div class="shot">${figure(f.route, first)}</div>` : folded(f.route, first, COPY.picture.show);
-  return lead + others.map((shown) => folded(f.route, shown, COPY.picture.showAt(shown.width as number))).join('');
+  const sized = others.length > 0;
+  const lead = f.source === 'overflow' ? `<div class="shot">${figure(f.route, first, sized)}</div>` : folded(f.route, first, COPY.picture.show, sized);
+  return lead + others.map((shown) => folded(f.route, shown, COPY.picture.showAt(shown.width as number), sized)).join('');
 }

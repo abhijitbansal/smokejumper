@@ -388,3 +388,50 @@ describe('a card of several pages in a browser', () => {
     });
   });
 });
+
+/** A finding seen at two sizes with a picture of each: a size filter puts the picture of that size first (D414). */
+describe('the pictures of a card under a size filter', () => {
+  const BOTH = 'f00000000001';
+  let browser: Browser;
+  let server: TestServer;
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    const shot = (width: number) => ({ path: `screenshots/both@${width}.png`, viewport: width, box: true });
+    const seen = finding({ id: BOTH, fingerprint: BOTH.padEnd(64, '0'), source: 'console', route: '/a', viewports: [375, 1728], evidence: { pictures: [shot(375), shot(1728)] } });
+    const pages = [375, 1728].map((viewport) => ({ route: '/a', url: 'http://localhost:3100/a', viewport, kind: 'page' as const, status: 200, durationMs: 100, metrics: { lcpMs: 100, cls: 0, inpMs: null, ttfbMs: 5 } }));
+    const dir = await writeReportFixture(await makeTempDir('sj-rep-sizes-'), report([seen], { pages }), {});
+    for (const width of [375, 1728]) {
+      await mkdir(join(dir, 'screenshots'), { recursive: true });
+      await writeFile(join(dir, `screenshots/both@${width}.png`), tinyPng());
+    }
+    server = await startServer({ dir });
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    await server?.close();
+  });
+
+  it('shows the picture of the chosen size first and open, and puts the order back without the filter', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${server.url}/report.html#findings`);
+      const card = page.locator(`#findings article[data-finding="${BOTH}"]`);
+      const pictures = card.locator('[data-field="evidence"] .shot');
+      const order = () => pictures.evaluateAll((all) => all.map((el) => `${el.querySelector('img')?.getAttribute('src')?.split('@')[1]} ${el.hasAttribute('open') ? 'open' : 'closed'}`));
+      expect(await order()).toEqual(['375.png closed', '1728.png closed']);
+      await page.locator('#w').selectOption('1728');
+      expect(await order()).toEqual(['1728.png open', '375.png closed']);
+      expect(await card.locator('figcaption:visible').allInnerTexts()).toEqual([expect.stringContaining('1728')]);
+      await page.locator('#w').selectOption('375');
+      expect(await order()).toEqual(['375.png open', '1728.png closed']);
+      await page.locator('#w').selectOption('');
+      expect(await order()).toEqual(['375.png closed', '1728.png closed']);
+    } finally {
+      await context.close();
+    }
+  });
+});

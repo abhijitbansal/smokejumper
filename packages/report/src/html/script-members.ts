@@ -68,7 +68,24 @@ export const MEMBERS_PART = `  var fmPin = null;
     });
   }
 
+  // Under a size filter the picture of that size goes first and open; without one, the order the page was written in.
+  function fmSize(box) {
+    if (!box.fmShots) box.fmShots = Array.prototype.slice.call(box.querySelectorAll('.shot'));
+    var chosen = box.fmShots.filter(function (shot) {
+      var figure = shot.querySelector('figure');
+      return state.w !== '' && figure !== null && figure.getAttribute('data-w') === state.w;
+    })[0] || null;
+    if (chosen === (box.fmChosen || null)) return;
+    box.fmChosen = chosen;
+    if (box.fmOpened) box.fmOpened.open = false;
+    box.fmOpened = chosen && chosen.tagName === 'DETAILS' && !chosen.open ? chosen : null;
+    if (box.fmOpened) box.fmOpened.open = true;
+    var order = chosen ? [chosen].concat(box.fmShots.filter(function (shot) { return shot !== chosen; })) : box.fmShots;
+    order.forEach(function (shot) { shot.parentNode.appendChild(shot); });
+  }
+
   function fmShow(row) {
+    Array.prototype.forEach.call(row.el.querySelectorAll('[data-field="evidence"]'), fmSize);
     var member = row.shown;
     if (row.on === member.id) return;
     row.on = member.id;
