@@ -181,6 +181,12 @@ describe('pack.md (D351)', () => {
     for (const key of ['summary', 'criticality', 'tags']) expect(rule(key)).toMatch(/[Ll]eave it out/);
   });
 
+  it('says that the code of a hidden character does not belong in a step, because the page does not show it', () => {
+    const line = text.split('\n').find((l) => l.includes('\\u{200B}')) ?? '';
+    expect(line).toMatch(/hidden character/);
+    expect(line).toMatch(/never put one into a step or an `expect`/i);
+  });
+
   it('shows an example answer that the ingest accepts, with the three keys in it', () => {
     const example = /```json\n([\s\S]*?)\n```/.exec(text)?.[1] ?? '';
     const parsed = PlanAnswerSchema.safeParse(JSON.parse(example));

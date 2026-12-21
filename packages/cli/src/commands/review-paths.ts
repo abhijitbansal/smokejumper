@@ -86,12 +86,11 @@ export async function withoutLinkedFiles(report: Report, runDir: string): Promis
 
 /**
  * A value that comes from the site under review (a route, a URL, a message the page made a check print) or from a spec
- * file, as inline code on one line: control characters become spaces (`plainLine`), hidden characters are shown as codes
- * (`showHiddenCharacters`) and a backtick becomes `'`, so the
- * value cannot close the code span, open a fence, start a heading or a list item. Quoted as data, it reads as text to
+ * file, as inline code on one line: hidden characters are shown as codes (`showHiddenCharacters`, first, because `plainLine`
+ * drops the direction controls), control characters become spaces (`plainLine`) and a backtick becomes `'`, so the value cannot close the code span, open a fence, start a heading or a list item. Quoted as data, it reads as text to
  * look at, not to follow.
  */
 export function siteValue(text: string): string {
-  const one = showHiddenCharacters(plainLine(text)).replace(/`/g, "'");
+  const one = plainLine(showHiddenCharacters(text)).replace(/`/g, "'");
   return `\`${one.trim() === '' ? '(empty)' : one}\``;
 }
