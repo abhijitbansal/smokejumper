@@ -1,6 +1,6 @@
 import {
-  changeGroups, checkedWords, COPY, coverageHeadline, isUnheld, specLineWords, specsNote, specTitle,
-  type ChangeGroup, type CompareNote, type ComparePage, type ComparedRun, type CompareProblem, type CoverageEffect, type CoverageVerdict, type HistoryPoint, type PageList, type ProblemList, type SizesChanged, type SpecDiff,
+  changeGroups, checkedWords, COPY, coverageHeadline, isUnheld, lostNote, softenedWords, specLineWords, specsNote, specTitle,
+  type ChangeGroup, type CompareNote, type ComparePage, type ComparedRun, type CompareProblem, type CoverageDiff, type CoverageEffect, type CoverageVerdict, type HistoryPoint, type PageList, type ProblemList, type SizesChanged, type SoftenedProblem, type SpecDiff,
 } from '@smokejumper/report';
 import { plainLine } from '../text';
 
@@ -116,7 +116,20 @@ function specLines(spec: SpecDiff): string[] {
   return [plainLine(specTitle(spec)), ...unheld, ...shown, ...(more > 0 ? [`  and ${more} more lines`] : [])];
 }
 
-/** What was checked (D419): the headline, then less, softer and the other changes, then the lines of the specs that differ. */
+/** A failing problem that is not fixed and does not fail now: what it is, its id and why (D423). */
+const lostRow = (p: SoftenedProblem): string =>
+  plainLine(`  ${p.level} ${p.source} ${p.route}${p.moreRoutes === undefined ? '' : ` and on ${plural(p.moreRoutes, 'more route')}`} (${p.viewports.join(', ')}): ${p.message} [${p.id ?? '-'}]: ${softenedWords(p.because)}`);
+
+/** All that the data names of them, at most 20: they are what a PASS does not show. */
+function lostLines({ softened, ...coverage }: CoverageDiff): string[] {
+  if (softened.total === 0) return [];
+  const note = lostNote({ softened, ...coverage });
+  const more = softened.total - softened.rows.length;
+  const title = `not fixed, and not failing now: ${problems(softened.total)} that failed the earlier run`;
+  return [...(note === null ? [] : [note]), title, ...softened.rows.map(lostRow), ...(more > 0 ? [`  and ${more} more`] : [])];
+}
+
+/** What was checked (D419): the headline, then less, softer and the other changes, the failing problems that went, then the lines of the specs that differ. */
 function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined): string[] {
   const { coverage } = run;
   if (coverage === undefined) return [];
@@ -130,6 +143,7 @@ function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined
     ...changeLines('checked less', of('less')),
     ...changeLines('judged more softly', of('softer')),
     ...changeLines('also changed', of('narrowed', 'more', 'stricter')),
+    ...lostLines(coverage),
     ...specs.flatMap(specLines),
     ...(moreSpecs > 0 ? [`and ${moreSpecs} more specs differ`] : []),
   ];

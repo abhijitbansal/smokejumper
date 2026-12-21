@@ -215,7 +215,7 @@ function pathLeftOut(run: RunRec, f: FindingRec, path: string, isLink: boolean):
 }
 
 /** Whether the run left out, or may have left out, a page the finding was seen at or the page its broken link points to (D412): the page was not asked for, so the finding's absence says nothing, even when another page of the route was loaded. */
-function wasLeftOut(run: RunRec, f: FindingRec): boolean {
+export function wasLeftOut(run: RunRec, f: FindingRec): boolean {
   if (run.excluded === null) return false;
   return f.paths.some((path) => pathLeftOut(run, f, path, false)) || (f.linkPath !== null && pathLeftOut(run, f, f.linkPath, true));
 }

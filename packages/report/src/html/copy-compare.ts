@@ -96,6 +96,8 @@ export const COMPARE_COPY = {
     if (c.faster > 0) parts.push(`${plural(c.faster, 'page')} faster`);
     return parts.length === 0 ? 'Nothing is new, fixed, slower or faster since then.' : `Since then: ${parts.join(', ')}.`;
   },
+  /** Follows the result sentence, so that "nothing is new or fixed" never stands alone when a failing problem went another way (D423). */
+  notFixed: (n: number) => `${plural(n, 'problem')} that failed the earlier run ${n === 1 ? 'does' : 'do'} not fail this one, and ${n === 1 ? 'is' : 'are'} not fixed.`,
   lists: {
     heading: 'What changed',
     headingTool: (then: string, now: string) => `The tool changed between these runs (then ${then}, now ${now}): a change in how problems are matched can show as fixed and new at once`,

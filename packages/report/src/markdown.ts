@@ -1,12 +1,13 @@
 import { appSourceLabel, countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { levelOf } from './classify';
-import { changeGroups, coverageHeadline } from './coverage-words';
+import { lostNote } from './coverage-lost';
+import { changeGroups, coverageHeadline, softenedWords } from './coverage-words';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
-import type { ComparedRun } from './html/extras';
+import type { ComparedRun, CoverageDiff } from './html/extras';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
@@ -351,18 +352,31 @@ function leadSentence(report: Report, verdict: Verdict): string {
   return '**No gating findings.**';
 }
 
-/** The headline of the comparison and up to 5 of its changes; nothing when nothing is less or softer. */
-function addCoverageBlocks({ blocks }: Sections, comparison: MarkdownOptions['comparison'], verdict: Verdict): void {
+/** Every failing problem the data names that is not fixed and does not fail now, with its id and why (D423). */
+function addLostBlocks({ blocks }: Sections, coverage: CoverageDiff): void {
+  const { rows, total } = coverage.softened;
+  if (total === 0) return;
+  const note = lostNote(coverage);
+  if (note !== null) blocks.push([escapeMarkdown(note)]);
+  const listed = rows.map((p) => `- ${[p.level, p.source, p.route, p.message, p.id ?? '-', softenedWords(p.because)].map(cell).join(' · ')}`);
+  if (total > rows.length) listed.push(`- …and ${total - rows.length} more.`);
+  blocks.push([`Not fixed, and not failing now: ${plural(total, 'problem')} that failed the earlier run.`], listed);
+}
+
+/** The headline of the comparison and up to 5 of its changes, then the failing problems that went; no headline when nothing is less, softer or gone. */
+function addCoverageBlocks(sections: Sections, comparison: MarkdownOptions['comparison'], verdict: Verdict): void {
   const coverage = comparison?.coverage;
   if (comparison === undefined || coverage === undefined) return;
   const headline = coverageHeadline(coverage, comparison.verdict, verdict);
-  if (headline === null) return;
-  blocks.push([`**${headline.lead}** ${escapeMarkdown(headline.detail)}`]);
-  const warned = changeGroups(coverage).filter((g) => g.effect === 'less' || g.effect === 'softer');
-  const rows = warned.flatMap((g) => g.lines.map((line) => `- ${g.title.toLowerCase()}: ${cell(line)}`)).slice(0, COVERAGE_ROWS);
-  const more = coverage.totals.less + coverage.totals.softer - rows.length;
-  if (more > 0) rows.push(`- …and ${more} more.`);
-  if (rows.length > 0) blocks.push(rows);
+  if (headline !== null) {
+    sections.blocks.push([`**${headline.lead}**${headline.detail === '' ? '' : ` ${escapeMarkdown(headline.detail)}`}`]);
+    const warned = changeGroups(coverage).filter((g) => g.effect === 'less' || g.effect === 'softer');
+    const rows = warned.flatMap((g) => g.lines.map((line) => `- ${g.title.toLowerCase()}: ${cell(line)}`)).slice(0, COVERAGE_ROWS);
+    const more = coverage.totals.less + coverage.totals.softer - rows.length;
+    if (more > 0) rows.push(`- …and ${more} more.`);
+    if (rows.length > 0) sections.blocks.push(rows);
+  }
+  addLostBlocks(sections, coverage);
 }
 
 /** The marker, the headline, the summary sentence, then the review line, what was checked less, the provenance line and the run link. */

@@ -7,7 +7,7 @@ export { isRunPath } from './html/parts';
 export type {
   NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
   PreviousDelta, PreviousNone, PreviousPage, PreviousRun,
-  CompareProblem, ProblemList, ComparePage, PageList, CompareNote, SizeSaid, SizesChanged, ComparedRun, CoverageEffect, CoverageKind, CoverageCause, CoverageChange, SpecLine, SpecDiff, SoftenedProblem, CoverageDiff, CheckedCounts, HistoryPoint, PageTrend, CompareExtras,
+  CompareProblem, ProblemList, ComparePage, PageList, CompareNote, SizeSaid, SizesChanged, ComparedRun, CoverageEffect, CoverageKind, CoverageCause, CoverageChange, SpecLine, SpecDiff, SoftenedProblem, LostReason, CoverageDiff, CheckedCounts, HistoryPoint, PageTrend, CompareExtras,
 } from './html/extras';
 export {
   PREVIOUS_SCAN_FOLDERS, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
@@ -17,6 +17,7 @@ export {
   changeGroups, changeLine, changeWords, checkedWords, coverageHeadline, isUnheld, shortCounts, specLineWords, specsNote, specTitle, softenedWords,
   COVERAGE_EFFECTS, HEADLINE_CHANGES_MAX, SIGN_WORDS, type ChangeGroup, type CoverageHeadline, type CoverageVerdict,
 } from './coverage-words';
+export { lostEnd, lostNote } from './coverage-lost';
 export { escapeHtml } from './escape';
 export { requestOutcome, requestRaw, requestReason, type RequestFacts, type RequestOutcome, type RequestReason } from './request-reason';
 export {

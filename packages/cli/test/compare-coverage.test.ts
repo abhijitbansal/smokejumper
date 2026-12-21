@@ -42,10 +42,23 @@ describe('a problem that is still there and no longer fails the run', () => {
     expect(between([[overflow(false)]], [[overflow(false)]]).softened.total).toBe(0);
   });
 
-  it('a problem that is ignored now is listed by name', () => {
-    const now = reportOf(NOW, [overflow(true)]);
+  const ignoredNow = (gating: boolean) => {
+    const now = reportOf(NOW, [overflow(gating)]);
     now.findings = now.findings.map((f) => ({ ...f, status: 'suppressed' as const, gating: false }));
-    const got = coverage(reportOf(THEN, [overflow(true)]), now);
+    return coverage(reportOf(THEN, [overflow(gating)]), now);
+  };
+
+  it('a problem that failed and is ignored now is named with that reason, once', () => {
+    const got = ignoredNow(true);
+
+    expect(got.softened.rows.map((r) => [r.source, r.route, r.because])).toEqual([['overflow', '/a', 'ignored']]);
+    expect(got.softened.by).toEqual({ ignored: 1 });
+    expect(got.ignoredNow.total).toBe(0);
+  });
+
+  it('a problem that never failed and is ignored now is listed by name (near miss)', () => {
+    const got = ignoredNow(false);
+
     expect(got.ignoredNow.rows.map((r) => [r.source, r.route])).toEqual([['overflow', '/a']]);
     expect(got.softened.total).toBe(0);
   });

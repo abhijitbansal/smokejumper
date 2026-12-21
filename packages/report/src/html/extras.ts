@@ -244,9 +244,19 @@ export interface SpecDiff {
   notStored?: true;
 }
 
-/** A problem that is still there and no longer fails the run. `setting`: a setting that decides it differs; `unknown`: the reports do not tell. */
+/**
+ * Why a problem that failed the earlier run does not fail this one and is not called fixed (D423). Still there: `baseline`, `draft`,
+ * `setting` (a setting that decides it differs), `unknown` (the reports do not tell) and `ignored`. Not looked for: `exclude` (its page
+ * was left out), `page`, `width`, `check`, `rule`, `flow`, `spec`, `auth`, `http-access`. `not-compared`: a list was cut, or a
+ * setting that decides whether it is there differs.
+ */
+export type LostReason =
+  | 'baseline' | 'draft' | 'setting' | 'unknown' | 'ignored'
+  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'auth' | 'http-access' | 'not-compared';
+
+/** A problem that failed the earlier run, does not fail this one and is not fixed. Its level is the one it failed with. */
 export interface SoftenedProblem extends CompareProblem {
-  because: 'baseline' | 'draft' | 'setting' | 'unknown';
+  because: LostReason;
 }
 
 /** The limits of the coverage data: the names of one change, the changes, the specs that differ and the lines of one. */
@@ -267,7 +277,9 @@ export interface CoverageDiff {
   specsRecorded: { then: boolean; now: boolean };
   specs: SpecDiff[];
   specsTotal: number;
-  softened: { rows: SoftenedProblem[]; total: number };
+  /** every problem that failed the earlier run, is not fixed and does not fail this one; `by` counts all of them by why */
+  softened: { rows: SoftenedProblem[]; total: number; by?: Partial<Record<LostReason, number>> };
+  /** the other problems that are ignored now: they did not fail the earlier run */
   ignoredNow: ProblemList;
 }
 

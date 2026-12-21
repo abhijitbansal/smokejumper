@@ -3,7 +3,8 @@
  * terminal and the Markdown take them from here, so that the three say the same thing. Everything comes out as plain text: each
  * caller escapes it in its own way. The names and values of a change are a report's text, so each is put on one line and cut here.
  */
-import { COVERAGE_NAMES_MAX, type CheckedCounts, type CoverageChange, type CoverageDiff, type CoverageEffect, type CoverageKind, type SoftenedProblem, type SpecDiff, type SpecLine } from './html/extras';
+import { lostMakesHeadline, lostSentence } from './coverage-lost';
+import { COVERAGE_NAMES_MAX,type CheckedCounts, type CoverageChange, type CoverageDiff, type CoverageEffect, type CoverageKind, type SoftenedProblem, type SpecDiff, type SpecLine } from './html/extras';
 
 export type CoverageVerdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
 
@@ -210,20 +211,29 @@ function sentence(parts: readonly string[]): string {
   return `${joined.replace(/^(?=(?:the|this|a|duplicate) )./, (c) => c.toUpperCase())}.`;
 }
 
+/** The headline of a comparison where nothing is less or softer and a problem that failed is gone all the same. */
+function lostHeadline(said: string, then: CoverageVerdict, now: CoverageVerdict | undefined): CoverageHeadline {
+  const lead = now === 'PASS' ? `${then === 'PASS' ? 'Passes' : 'Passes now'}, but ${said}` : said;
+  return { lead, clauses: [], more: 0, detail: '', text: lead };
+}
+
 /**
  * The one warning of a comparison, or null: when there is no coverage, the runs cannot be compared (`comparable`), or nothing is
- * less or softer. `then` is the verdict of the earlier run, `now` of this one; without `now` the sentence says nothing of a pass.
+ * less or softer and no problem that failed is gone without being fixed (D423). `then` is the verdict of the earlier run, `now` of
+ * this one; without `now` the sentence says nothing of a pass.
  */
 export function coverageHeadline(coverage: CoverageDiff | undefined, then: CoverageVerdict, now?: CoverageVerdict): CoverageHeadline | null {
   if (coverage === undefined || !coverage.comparable) return null;
   const { less, softer } = coverage.totals;
-  if (less + softer === 0) return null;
+  const lost = lostMakesHeadline(coverage) ? lostSentence(coverage) : '';
+  if (less + softer === 0) return lost === '' ? null : lostHeadline(lost, then, now);
   const warned = coverage.changes.filter((c) => c.effect === 'less' || c.effect === 'softer');
   const clauses = warned.slice(0, HEADLINE_CHANGES_MAX).map(changeWords);
   const more = Math.max(less + softer, warned.length) - clauses.length;
   const what = [less > 0 ? 'checked less' : '', softer > 0 ? 'judged more softly' : ''].filter((part) => part !== '').join(' and ');
   const lead = leadOf(what, then, now);
-  const detail = clauses.length === 0 ? '' : sentence(more > 0 ? [...clauses, `${more} more`] : clauses);
+  const changed = clauses.length === 0 ? '' : sentence(more > 0 ? [...clauses, `${more} more`] : clauses);
+  const detail = [changed, lost].filter((part) => part !== '').join(' ');
   return { lead, clauses, more, detail, text: detail === '' ? lead : `${lead} ${detail}` };
 }
 
@@ -334,6 +344,17 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   draft: 'its spec is a draft now',
   setting: 'a setting that decides it changed',
   unknown: 'the reports do not say why',
+  ignored: 'ignored now',
+  exclude: 'its page was left out',
+  page: 'its page was not checked',
+  width: 'its screen size was not used',
+  check: 'its check did not run',
+  rule: 'its rule was off',
+  flow: 'its flow did not get as far',
+  spec: 'its spec no longer asks for it',
+  auth: 'the run signed in another way',
+  'http-access': 'the run used a different HTTP access',
+  'not-compared': 'a list was cut, or a setting that decides it differs',
 };
 
 export const softenedWords = (because: SoftenedProblem['because']): string => BECAUSE[because];
