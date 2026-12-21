@@ -92,4 +92,13 @@ describe('what 0.4.0 changed for init, the config and the report', () => {
     expect(rule).toContain('uncommitted files');
     expect(rule).toContain('environment variable');
   });
+
+  it('names the one file to send, and keeps the traces back because they hold the session', () => {
+    const rules = skill.body.split('\n## Rules\n')[1] ?? '';
+    const rule = rules.split('\n').find((line) => line.includes('Which file to send')) ?? '';
+    expect(rule).toContain('shareable copy');
+    expect(rule).toContain('`screenshots/`');
+    expect(rule).toMatch(/never [^.]*`traces\/`/i);
+    expect(rule).toMatch(/session cookie/);
+  });
 });
