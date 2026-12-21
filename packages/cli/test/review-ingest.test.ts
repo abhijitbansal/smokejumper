@@ -63,6 +63,21 @@ describe('review --ingest', () => {
     expect(Date.parse(attached.ingestedAt)).toBeLessThanOrEqual(Date.now());
   });
 
+  it('keeps what the anomaly scan flagged, in report.json and on the page it draws again (D406)', async () => {
+    const { cwd, dir } = await ingestProject();
+    const analysisStats = {
+      computedAt: '2026-12-21T10:00:00.000Z',
+      passes: 4,
+      flags: 1,
+      items: [{ id: 'F1', kind: 'endpoint-new', route: '/pricing', viewport: 375, endpoint: 'GET /api/plans', message: 'GET /api/plans is new' }],
+      comparedWith: '20261205-090000-abcd',
+    };
+    await writeFile(join(dir, 'report.json'), `${JSON.stringify({ ...TWO_ROUTES(), analysisStats }, null, 2)}\n`);
+    expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))])).code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).analysisStats).toEqual(analysisStats);
+    expect(textOf(await readFile(join(dir, 'report.html'), 'utf8'))).toContain('GET /api/plans is new');
+  });
+
   it('keeps the run verdict: summary and exit code stay as the run wrote them', async () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);

@@ -8,7 +8,7 @@ import { buildStats, renderFlagTable } from '../analyze/flags';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
 import { readRunPages } from '../analyze/read-run';
 import { scanFor } from '../compare/extras';
-import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
+import type { AnalysisStats } from '../analyze/types';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -18,6 +18,7 @@ import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
+import { analysisStatsOf, comparedPagesOf, comparedRunOf, defaultCompare, type ScanCompare } from './run-scan';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, withShareCopies, writeRunFiles } from './run-files';
 import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
@@ -46,18 +47,11 @@ export function compareFlagConflict(rawArgs: readonly string[]): boolean {
   return noCompareTyped(rawArgs) && compareTyped(rawArgs);
 }
 
-interface CompareInput {
-  run: CompareResult['run'];
-  how: CompareHow;
-  pages: PageStats[];
-}
-
 /** The run to compare with, or why there is none; `label` is what the line on stderr names for a run named with `--compare`. */
-type Compared = { ok: true; input: CompareInput | null; note: string; label: string | null } | { ok: false; code: number };
+type Compared = { ok: true; input: ScanCompare | null; note: string; label: string | null } | { ok: false; code: number };
 
 const NO_COMPARE_NOTE = 'comparison switched off (--no-compare)';
 const OUTSIDE_NOTE = 'the run directory is outside the runs directory; name one with --compare';
-const NO_EARLIER_NOTE = 'no earlier run to compare with; name one with --compare';
 
 const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
 
@@ -70,21 +64,6 @@ async function sameDirectory(a: string, b: string): Promise<boolean> {
   }
 }
 
-const compareRunOf = (report: Report, ref: string | null): CompareResult['run'] => ({
-  id: report.run.id,
-  ref,
-  command: report.run.command ?? report.run.mode,
-  baseURL: report.run.baseURL,
-  startedAt: report.run.startedAt,
-});
-
-/** The pages of a compare run: its warnings carry the prefix `compare run: `. */
-async function comparePagesOf(dir: string, report: Report, warn: (text: string) => void): Promise<PageStats[]> {
-  const read = await readRunPages(dir, report);
-  for (const text of read.warnings) warn(`compare run: ${text}`);
-  return read.pages;
-}
-
 async function compareByFlag(run: Extract<RunLookup, { ok: true }>, ref: string, options: AnalyzeOptions, io: Io, warn: (text: string) => void): Promise<Compared> {
   const found = await resolveRunArg(io, options, ref, 'report.json');
   if (!found.ok) return { ok: false, code: usageError(io, `--compare: ${found.message}`) };
@@ -92,8 +71,8 @@ async function compareByFlag(run: Extract<RunLookup, { ok: true }>, ref: string,
   const read = await readReport(found.dir);
   if ('error' in read) return { ok: false, code: usageError(io, `--compare: ${read.error}`) };
   const report = redactDeep(read.report);
-  const pages = await comparePagesOf(found.dir, report, warn);
-  return { ok: true, input: { run: compareRunOf(report, found.ref), how: 'flag', pages }, note: '', label: found.ref ?? found.dir };
+  const pages = await comparedPagesOf(found.dir, report, warn);
+  return { ok: true, input: { run: comparedRunOf(report, found.ref), how: 'flag', pages }, note: '', label: found.ref ?? found.dir };
 }
 
 async function compareByDefault(run: Extract<RunLookup, { ok: true }>, report: Report, warn: (text: string) => void): Promise<Compared> {
@@ -101,17 +80,7 @@ async function compareByDefault(run: Extract<RunLookup, { ok: true }>, report: R
   // the pick of the report and of the terminal line: the first run of the one bounded scan (60 folders, 20 matching runs), by one rule
   const scan = await scanFor(placeOf(run), report);
   for (const text of scan.warnings) warn(text);
-  const [picked] = scan.runs;
-  if (picked === undefined || scan.how === null) return { ok: true, input: null, note: NO_EARLIER_NOTE, label: null };
-  const ref = picked.rec.ref;
-  const read = await readReport(picked.dir);
-  if ('error' in read) {
-    warn(`compare run ${ref}: ${read.error}`);
-    return { ok: true, input: null, note: `the earlier run ${ref} could not be read`, label: null };
-  }
-  const earlier = redactDeep(read.report);
-  const pages = await comparePagesOf(picked.dir, earlier, warn);
-  return { ok: true, input: { run: compareRunOf(earlier, ref), how: scan.how, pages }, note: '', label: null };
+  return { ok: true, ...(await defaultCompare(scan, warn)), label: null };
 }
 
 function chooseCompare(run: Extract<RunLookup, { ok: true }>, report: Report, options: AnalyzeOptions, io: Io, warn: (text: string) => void): Promise<Compared> {
@@ -283,7 +252,7 @@ function flagProblemsOf(options: AnalyzeOptions): string[] {
   return flagProblems;
 }
 
-/** Writes `analysis/stats.json` and, without `--print`, the pack; with `--print` also records the counts in `report.json`. An exit code when a write fails. */
+/** Writes `analysis/stats.json` and, without `--print`, the pack; with `--print` also records `analysisStats` in `report.json`. An exit code when a write fails. */
 async function writeAnalysis(
   run: Extract<RunLookup, { ok: true }>,
   report: Report,
@@ -310,7 +279,7 @@ async function writeAnalysis(
   for (const path of written.removed) io.err(removedAnswerWarning(path));
   if (print) {
     // what the code counted, in the report (D318): after stats.json, which the numbers come from
-    const analysisStats = { computedAt: new Date().toISOString(), passes: stats.pages.length, flags: stats.flags.length };
+    const analysisStats = analysisStatsOf(stats, new Date().toISOString());
     const printed = await reportFiles(run.dir, placeOf(run), { ...raw, analysisStats }, io, options);
     const stored = await writeRunFiles(run.dir, '', await withShareCopies(run.dir, report.run.id, printed));
     if (!stored.ok) return usageError(io, stored.message);
@@ -328,8 +297,8 @@ function noPagesError(io: Io, dir: string, notAnalyzed: Awaited<ReturnType<typeo
 /**
  * `smokejumper analyze [run]`: reads the request logs of a run (files only: no browser, no network, no model, D269), computes
  * the statistics, compares them with an earlier run and writes `<run>/analysis/stats.json`, and, without `--print`, the pack an
- * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). With `--print` it also records the counts it printed in
- * `report.json` as `analysisStats` and renders `report.html` again (D318). It never changes the exit code of the run.
+ * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). With `--print` it also records the counts and the items it
+ * flagged in `report.json` as `analysisStats` and renders `report.html` again (D318, D406). It never changes the exit code of the run.
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
  * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
  */

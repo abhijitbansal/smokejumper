@@ -1,4 +1,5 @@
 import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { anomalyLine } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { plainLine } from '../text';
@@ -161,6 +162,8 @@ function addNotes(input: SummaryInput, add: Add): void {
     add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
   }
   if (input.compare !== undefined) add([`compare: ${plainLine(input.compare)}`]);
+  const anomalies = anomalyLine(report);
+  if (anomalies !== undefined) add([anomalies]);
 }
 
 /**

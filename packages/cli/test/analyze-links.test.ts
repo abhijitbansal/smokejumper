@@ -323,7 +323,7 @@ describe('analyze --print records what the code counted (D318)', () => {
     vi.useRealTimers();
   });
 
-  it('records the number of page passes and flags in report.json, and changes nothing else in it', async () => {
+  it('records the number of page passes, the flags and what was flagged in report.json, and changes nothing else in it', async () => {
     const { cwd, newer } = await twoRuns();
     const before = await readReportOf(newer);
     const junit = await readFile(join(newer, 'junit.xml'), 'utf8');
@@ -334,7 +334,13 @@ describe('analyze --print records what the code counted (D318)', () => {
     // the run has two page passes (/a and /b at 1440) and one flag (GET /api/extra is new)
     expect(stats.flags).toHaveLength(1);
     const { analysisStats, ...rest } = await readReportOf(newer);
-    expect(analysisStats).toEqual({ computedAt: NOW.toISOString(), passes: 2, flags: stats.flags.length });
+    expect(analysisStats).toEqual({
+      computedAt: NOW.toISOString(),
+      passes: 2,
+      flags: stats.flags.length,
+      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is new (the compare run did not call it)' }],
+      comparedWith: OLDER_REF,
+    });
     expect(rest).toEqual(before);
     expect(await readFile(join(newer, 'junit.xml'), 'utf8')).toBe(junit);
   });
@@ -399,6 +405,11 @@ describe('analyze --print records what the code counted (D318)', () => {
     };
     await writeFile(answer, JSON.stringify({ reviewer: { model: 'm' }, anomalies: [anomaly] }));
     expect((await analyze(cwd, [newer, '--ingest', answer])).code).toBe(0);
-    expect(await readReportOf(newer)).toMatchObject({ analysisStats: { passes: 2, flags: 1 }, analysis: { anomalies: [anomaly] } });
+    expect(await readReportOf(newer)).toMatchObject({
+      analysisStats: { passes: 2, flags: 1, items: [{ id: 'F1', kind: 'endpoint-new' }], comparedWith: OLDER_REF },
+      analysis: { anomalies: [anomaly] },
+    });
+    // the page drawn again still lists what the scan flagged
+    expect(await readFile(join(newer, 'report.html'), 'utf8')).toContain('data-part="scan-item" data-kind="endpoint-new"');
   });
 });
