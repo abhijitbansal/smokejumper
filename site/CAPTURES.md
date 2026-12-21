@@ -1,6 +1,6 @@
 # The captures on the site
 
-There are eleven ids below. Each is a real screenshot or recording of the rebuilt report or the CLI, in `site/public/captures/`, with a `src` in `site/src/content.ts`. Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
+There are twelve ids below. Each is a real screenshot or recording of the rebuilt report or the CLI, in `site/public/captures/`, with a `src` in `site/src/content.ts`. Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
 
 They are made against the fixture shop only (synthetic data, no real site, no real names, no home folder in the frame).
 
@@ -26,6 +26,7 @@ They are made against the fixture shop only (synthetic data, no real site, no re
 | `ai-review` | 1.6 | The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings. |
 | `report-compare` | 1.6 | The Compare tab of a run that has earlier runs, on the fixture shop, from the "Compared with" heading down: the facts of the run chosen (not the previous one, so the sum-up has new, fixed, slower and faster), the line that sums up the change, and the chart of transferred size, before and now. The lists are below the frame. |
 | `report-setup` | 1.6 | The Overview block "How this run was set up", with the list of all settings open under it: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit and the uncommitted file, and the settings with the changed one first. Fixture shop only: no real path, no key. |
+| `report-ignore` | 1.6 | The Findings tab filtered to one page: a card that shows that page first, the fold "Also on N other pages", and the bar "Findings to ignore" with a reason and the command to copy. |
 | `cli-compare` | 1.45 | A dark terminal with the whole output of `npx smokejumper compare --with <run>`: new, fixed, failing only now, still there, slower, faster, the settings that differ and the `report:` line. |
 
 ## Until a src is set

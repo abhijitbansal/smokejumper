@@ -383,6 +383,15 @@ export const compare = {
       stored: 'It is written when the run happens, so a report drawn again later shows the setup of that day.',
       secrets: 'The values of headers, credentials and keys are never stored. File names are in report.json, --json and the shareable page, and not in summary.md or the pull request comment.',
     },
+    ignore: {
+      since: '0.4.0',
+      title: 'Ignore, leave out, send',
+      lead: 'Each finding has an Ignore button. Say why, and the page writes the command that hides it from the next run. With report --live the page saves it for you, from a small server on your computer. The finding stays in the report as ignored, with your reason, in a file you can review and commit.',
+      exclude: 'exclude in the config leaves pages out of every command. A comparison then says not checked for their problems, never fixed.',
+      send: 'The file smokejumper-<run id>.html holds its screenshots and request logs, so you can send it alone. Whoever gets it sees the screens of your app: look through it first. report --zip packs the whole run, without browser traces.',
+      commandsLabel: 'From the report to the next run',
+      lines: ['npx smokejumper report --live', 'npx smokejumper report --zip'],
+    },
   },
 } as const;
 
@@ -531,6 +540,7 @@ export type CaptureId =
   | 'ai-review'
   | 'report-compare'
   | 'report-setup'
+  | 'report-ignore'
   | 'cli-compare';
 
 /** What the frame says in words while it has no `src`: a title and one true line about the picture to come. */
@@ -639,6 +649,18 @@ export const captures: Record<CaptureId, Capture> = {
     card: {
       title: 'How this run was set up',
       caption: 'The config file, the screen sizes, the commit, the uncommitted files and every setting that made this run, in one block of the Overview.',
+    },
+  },
+  'report-ignore': {
+    id: 'report-ignore',
+    ratio: 1.6,
+    alt: 'The Findings tab filtered to the page /account: one card, a link that leads nowhere, seen on 3 routes, with the pictures and logs of /account and a fold for the 2 other pages. Below it the bar "Findings to ignore" with a reason typed in and the npx smokejumper ignore command to copy.',
+    shows:
+      'The Findings tab filtered to one page: a card that shows that page first, the fold "Also on 2 other pages", and the bar "Findings to ignore" with a reason and the command to copy.',
+    src: './captures/report-ignore.png',
+    card: {
+      title: 'Ignore from the report',
+      caption: 'Filter by a page, pick a finding, say why. The page writes the command.',
     },
   },
   'cli-compare': {

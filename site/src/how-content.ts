@@ -212,7 +212,7 @@ export const files = {
       { depth: 1, name: '20261221-155215-0543/', by: 'crawl', keep: 'ignore', what: 'The run id: day, time and four random characters, with your user name unless you turn it off.' },
       { depth: 2, name: 'report.json', what: 'The data: findings, pages, settings. Agents read this.' },
       { depth: 2, name: 'report.html', what: 'The same for people, in one offline file.' },
-      { depth: 2, name: 'smokejumper-\u2026.html', what: 'A copy of the page with the run id in its name, to send.' },
+      { depth: 2, name: 'smokejumper-\u2026.html', what: 'The page with its screenshots and logs inside, to send. It shows the screens of your app.' },
       { depth: 2, name: 'junit.xml, summary.md', what: 'For a test reporter and for a pull request.' },
       { depth: 2, name: 'screenshots/', what: 'Each page at each width, the whole page, and a marked picture of each finding that names an element.' },
       { depth: 2, name: 'snapshots/', what: 'The text of each page.' },

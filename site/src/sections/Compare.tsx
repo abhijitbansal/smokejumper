@@ -174,6 +174,25 @@ export function Compare() {
                 <Capture id="report-setup" />
               </div>
             </article>
+
+            <article className="part" aria-labelledby="part-ignore" data-reveal>
+              <div className="part__text">
+                <p className="since">{parts.ignore.since}</p>
+                <h3 id="part-ignore">{parts.ignore.title}</h3>
+                <p>{parts.ignore.lead}</p>
+                <p>{parts.ignore.exclude}</p>
+                <p>{parts.ignore.send}</p>
+              </div>
+              <div className="part__frames" style={stagger(1)}>
+                <Capture id="report-ignore" />
+                <p className="label part__label">{parts.ignore.commandsLabel}</p>
+                <div className="install__lines">
+                  {parts.ignore.lines.map((l) => (
+                    <Cmd key={l} line={l} copy />
+                  ))}
+                </div>
+              </div>
+            </article>
           </div>
         </div>
       </section>
