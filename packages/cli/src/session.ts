@@ -208,6 +208,34 @@ function openSessionLog(io: Io, opts: GlobalOptions, deps: SessionDeps, now: () 
   }));
 }
 
+/** How this command shows itself on stderr, decided once when it starts (D340). */
+function modeFor(io: Io, opts: GlobalOptions & { json?: boolean }): UiMode {
+  return uiMode({
+    env: io.env,
+    stderrIsTTY: io.stderrIsTTY === true,
+    platform: io.platform,
+    ...(opts.json === true ? { json: true } : {}),
+    ...(opts.quiet === true ? { quiet: true } : {}),
+    ...optionalSize('columns', io.stderrColumns?.()),
+    ...optionalSize('rows', io.stderrRows?.()),
+  });
+}
+
+/** Logs the `start` of the command, and arranges for the config file it runs as to be logged when it is used. */
+function logStart(log: RunLog, io: Io, opts: GlobalOptions, command: string, deps: SessionDeps): void {
+  // the file that this command line runs as its config goes to the log when it is used, whatever `--quiet` hides on the terminal
+  if (io.invocation !== undefined) io.invocation.onConfigFile = (file, found) => log.event({ event: 'config', dir: dirname(file), found });
+  log.event({
+    event: 'start',
+    command,
+    flags: optionNames(deps.given ?? []),
+    tool: cliVersion(),
+    node: process.version,
+    os: { platform: io.platform, release: release(), arch: arch() },
+    cwd: resolve(io.cwd, opts.cwd ?? '.'),
+  });
+}
+
 /** The rich layout's terminal for a terminal that shows it, else null. */
 function terminalFor(io: Io, deps: SessionDeps, mode: UiMode, style: Style, now: () => number): Terminal | null {
   if (mode.layout !== 'rich') return null;
@@ -261,31 +289,13 @@ export async function withSession(
   const startMs = now();
   const lines: SessionLines = { logHost: null, write: (text) => io.err(text) };
   const log = openSessionLog(io, opts, deps, now, startMs, lines);
-  const mode = uiMode({
-    env: io.env,
-    stderrIsTTY: io.stderrIsTTY === true,
-    platform: io.platform,
-    ...(opts.json === true ? { json: true } : {}),
-    ...(opts.quiet === true ? { quiet: true } : {}),
-    ...optionalSize('columns', io.stderrColumns?.()),
-    ...optionalSize('rows', io.stderrRows?.()),
-  });
+  const mode = modeFor(io, opts);
   const style = styleFor(mode, () => io.stderrColumns?.());
   const terminal = terminalFor(io, deps, mode, style, now);
   if (terminal !== null) lines.write = terminal.emit;
   const stderr = terminal !== null ? styledStderr(style, terminal.emit, terminal.raw) : { write: (text: string) => io.err(text), flush: () => {} };
   const session = sessionOf(io, log, mode, style, terminal, stderr, lines);
-  // the file that this command line runs as its config goes to the log when it is used, whatever `--quiet` hides on the terminal
-  if (io.invocation !== undefined) io.invocation.onConfigFile = (file, found) => log.event({ event: 'config', dir: dirname(file), found });
-  log.event({
-    event: 'start',
-    command,
-    flags: optionNames(deps.given ?? []),
-    tool: cliVersion(),
-    node: process.version,
-    os: { platform: io.platform, release: release(), arch: arch() },
-    cwd: resolve(io.cwd, opts.cwd ?? '.'),
-  });
+  logStart(log, io, opts, command, deps);
   const headed = terminal !== null && HEADED_COMMANDS.has(command);
   if (headed) session.banner({ version: cliVersion(), command });
   let code = 2;
