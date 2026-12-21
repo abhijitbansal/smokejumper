@@ -1,4 +1,5 @@
 import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from '@smokejumper/report';
+import { siteKey } from '../provenance/shown';
 import type { RunRec } from './record';
 import type { Comparison } from './rule';
 
@@ -18,7 +19,7 @@ const widthsOf = (rec: RunRec): string => [...new Set(rec.pages.filter((p) => !p
 export function notesOf(then: RunRec, now: RunRec): CompareNote[] {
   const notes: Array<[boolean, CompareNote]> = [
     [toolChanged(then.toolVersion, now.toolVersion), 'tool-version'],
-    [then.baseURL !== now.baseURL, 'base-url'],
+    [siteKey(then.baseURL) !== siteKey(now.baseURL), 'base-url'],
     [then.command !== now.command, 'command'],
     [then.verdict === 'INCOMPLETE' || now.verdict === 'INCOMPLETE', 'incomplete'],
     [then.crawlAuth !== now.crawlAuth, 'auth'],

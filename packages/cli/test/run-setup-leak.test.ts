@@ -242,6 +242,13 @@ describe.each([
     expect(baseURL).toEqual({ key: 'baseURL', value: viaFlag ? 'https://preview.example.test:9443' : 'https://app.example.test:8443', state: 'set' });
   });
 
+  it('stores run.baseURL as origin and path with no query, from the flag when there is one (S12)', () => {
+    const { baseURL } = ReportSchema.parse(JSON.parse(s.reportJson)).run;
+
+    expect(baseURL).not.toContain('?');
+    expect(baseURL.endsWith(viaFlag ? '/p' : '/shop')).toBe(true);
+  });
+
   it('names the variables of the environment that were set and none that is not on the list', () => {
     const config = ReportSchema.parse(JSON.parse(s.reportJson)).run.config;
 

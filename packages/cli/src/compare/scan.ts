@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
 import { readReport } from '../commands/run-files';
 import { scanRuns, type RunLocation } from '../commands/run-ref';
+import { siteKey } from '../provenance/shown';
 import { recordOf, type RunRec } from './record';
 
 /**
@@ -135,6 +136,6 @@ async function read(location: RunLocation, current: CurrentRun, warnings: string
     rec,
     dir: location.dir,
     inGroup: current.name !== null && location.name === current.name,
-    sameSite: rec.command === current.command && rec.baseURL === current.baseURL,
+    sameSite: rec.command === current.command && siteKey(rec.baseURL) === siteKey(current.baseURL),
   };
 }
