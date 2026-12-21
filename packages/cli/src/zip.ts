@@ -98,7 +98,7 @@ async function writeAt(handle: FileHandle, bytes: Buffer, position: number): Pro
 }
 
 /** Writes the content of `entry` at `start` and fills in its CRC and sizes. */
-async function writeContent(handle: FileHandle, entry: ZipEntry, written: Written, start: number): Promise<void> {
+async function writeContent(handle: FileHandle, entry: ZipEntry, written: Written, start: number, signal?: AbortSignal): Promise<void> {
   const source = 'content' in entry.from ? Readable.from([entry.from.content]) : await entry.from.open();
   const counted = async function* (chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
     for await (const chunk of chunks) {
@@ -113,13 +113,15 @@ async function writeContent(handle: FileHandle, entry: ZipEntry, written: Writte
       written.packed += chunk.length;
     }
   };
-  if (written.method === 0) await pipeline(source, counted, save);
-  else await pipeline(source, counted, createDeflateRaw(), save);
+  // the signal ends the pipeline inside one entry too, so a very large file does not run on after a Ctrl-C
+  const options = signal === undefined ? {} : { signal };
+  if (written.method === 0) await pipeline(source, counted, save, options);
+  else await pipeline(source, counted, createDeflateRaw(), save, options);
 }
 
 /**
  * Writes `entries`, in the order given, into the empty file of `handle`, and returns the size of the zip. A `signal` that is aborted
- * stops it before the next entry, with the reason of the signal.
+ * stops it before the next entry, and inside the entry that is being written, with an `AbortError`.
  */
 export async function writeZip(handle: FileHandle, entries: readonly ZipEntry[], signal?: AbortSignal): Promise<number> {
   const records: Buffer[] = [];
@@ -138,7 +140,7 @@ export async function writeZip(handle: FileHandle, entries: readonly ZipEntry[],
       offset,
     };
     const start = offset + localHeader(written).length;
-    await writeContent(handle, entry, written, start);
+    await writeContent(handle, entry, written, start, signal);
     await writeAt(handle, localHeader(written), offset);
     records.push(centralRecord(written));
     offset = start + written.packed;

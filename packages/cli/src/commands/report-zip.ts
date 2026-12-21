@@ -17,7 +17,7 @@ import { screensLine, wasSignedIn } from '../screens-note';
 import { compactJsonText, firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
 import { maskedBytes, MAX_MASKED_BYTES } from './masked-file';
-import { redrawExtras } from './report-extras';
+import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { openRunFileAt, readReport, readRunBytesAt, reportFromValue, runFileInfo, RunFileTooLarge, shareCopies, streamOpened } from './run-files';
 import type { RunLookup } from './run-ref';
 import { withShareCopies } from './share-copy';
@@ -224,8 +224,9 @@ async function redactedReportOf(runDir: string): Promise<{ report: Report; json:
 async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { report: Report; json: string }) {
   const { report, json } = own;
   const runDir = found.dir;
-  // the pages are drawn from the redacted report, as `compare` and `--live` draw them; the folder's own pages are never read
-  const page = renderHtml(report, await redrawExtras(io, options, found, report, () => undefined));
+  // the pages are drawn from the redacted report; the folder's own pages are never read. With no `place`, so with no Compare and no
+  // "previous run" facts: the findings and routes of the other runs of the folder are not the receiver's to see
+  const page = renderHtml(report, await buildReportExtras(runDir, report, await loadExtrasSources(io, options)));
   const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`));
   const contents = await zipContents(runDir, new Set(drawn.map(([name]) => name).concat(['report.html', 'report.json'])), options.withTraces === true);
   const memory = drawn.map(([name, text]) => ({ name, text, size: Buffer.byteLength(text) }));
