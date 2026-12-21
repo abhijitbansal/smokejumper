@@ -6,6 +6,7 @@ import { CSS } from './css';
 import { FAVICON_HREF } from './favicon';
 import { header } from './header';
 import { levelChip, verdictOf } from './parts';
+import { speedCounts } from './perf-slow';
 import { runSetup } from './run-setup';
 import { csp, SCRIPT } from './script';
 import { compareCount } from './tab-compare';
@@ -35,22 +36,23 @@ function reviewCount(ctx: PageCtx): TabCount {
 
 /**
  * What each tab counts, one meaning per count, said in the label (`COPY.shell.tab`). Findings counts the Must fix groups (one
- * defect on 20 routes is one); Routes counts routes; Performance counts performance findings; Network counts problem rows.
+ * defect on 20 routes is one); Routes counts routes; Performance counts the speed findings that are not ignored, as its verdict does; Network counts problem rows.
  */
 export function tabCounts(ctx: PageCtx): Record<TabId, TabCount> {
   const { report, groups } = ctx;
   const { tab } = COPY.shell;
   const mustFix = groups.filter((g) => g.gating).length;
   const routes = new Set(report.pages.map((p) => p.route)).size;
-  // a perf budget finding can gate, so this is not "advisory"
-  const tips = groups.filter((g) => g.first.source === 'perf' && g.status !== 'suppressed').length;
+  // the verdict of the Performance tab counts the same way: every speed finding that is not ignored, a gating one too (F6)
+  const speed = speedCounts(report);
+  const speedTotal = speed.exceeded + speed.tips;
   const problems = networkRowCount(ctx);
   return {
     overview: { count: null },
     findings: { count: mustFix, countLabel: tab.findings(mustFix) },
     compare: compareCount(ctx.extras.compare) ?? { count: null },
     routes: { count: routes, countLabel: tab.routes(routes) },
-    performance: { count: tips, countLabel: tab.performance(tips) },
+    performance: { count: speedTotal, countLabel: tab.performance(speedTotal) },
     network: problems === null ? { count: null } : { count: problems, countLabel: tab.network(problems) },
     anomalies: { count: report.analysis ? report.analysis.anomalies.length : null },
     review: reviewCount(ctx),

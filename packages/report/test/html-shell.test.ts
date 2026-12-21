@@ -313,6 +313,18 @@ describe('the counts of the tabs', () => {
     expect(counts.performance).toEqual({ count: 2, countLabel: COPY.shell.tab.performance(2) });
   });
 
+  it('the Performance tab counts the findings its verdict counts, with the gating and the vitals ones, and does not call them tips (F6)', () => {
+    const sameDefect = ['/a', '/b', '/c', '/d', '/e'].map((route, i) => perf(`slowapi${i}0000`, 'slow-api', { route, groupKey: 'g'.repeat(64) }));
+    const gating = perf('slowload10000', 'slow-load', { gating: true, severity: 'high', route: '/g', details: { ruleId: 'slow-load', band: 'fail' } });
+    const vitals = finding({ id: 'vitals000001', fingerprint: 'v'.repeat(64), source: 'vitals', gating: false, route: '/v' });
+    const run = report([...sameDefect, gating, vitals]);
+    const counted = countsOf(run).performance;
+    expect(counted).toEqual({ count: 7, countLabel: COPY.shell.tab.performance(7) }); // one defect on 5 routes is 5 findings here, as in the verdict
+    expect(counted.countLabel).not.toMatch(/tip/);
+    const verdict = /(\d+) limits? exceeded, (\d+) tips?/.exec(textOf(tab(renderHtml(run), 'performance')));
+    expect(Number(verdict?.[1]) + Number(verdict?.[2])).toBe(7); // the number of the tab is the sum of the two numbers of the verdict
+  });
+
   it('the Network tab has no count when nothing was summarised and no finding is about the network', () => {
     expect(countsOf(report([finding()])).network).toEqual({ count: null });
   });

@@ -78,11 +78,20 @@ function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLi
   return '';
 }
 
+/**
+ * The one count of the speed findings that are not ignored, for the verdict and for the label of the Performance tab (F6 of the 0.3
+ * review): `exceeded` are the ones that must be fixed (a gating page, request or budget), `tips` the rest, `routes` the routes they are on.
+ */
+export function speedCounts(report: Report): { exceeded: number; tips: number; routes: number } {
+  const live = speedFindings(report);
+  const exceeded = live.filter((f) => levelOf(f) === 'must').length;
+  return { exceeded, tips: live.length - exceeded, routes: new Set(live.map((f) => f.route)).size };
+}
+
 /** `limits exceeded, tips, routes`, and whether the run fails or nothing went over the fail limit. */
 export function perfVerdict(ctx: PageCtx): string {
-  const live = speedFindings(ctx.report);
-  const exceeded = live.filter((f) => levelOf(f) === 'must').length;
-  const sentence = COPY.performance.verdict({ exceeded, tips: live.length - exceeded, routes: new Set(live.map((f) => f.route)).size });
+  const { exceeded, tips, routes } = speedCounts(ctx.report);
+  const sentence = COPY.performance.verdict({ exceeded, tips, routes });
   const long = longSentence(slowRows(ctx.report), exceeded, slowLimits(ctx), slowestLoad(ctx.report) !== null);
   return `<div data-part="perf-verdict" data-state="${exceeded > 0 ? 'bad' : 'ok'}"><p><strong>${e(sentence)}</strong></p>${long === '' ? '' : `<p>${e(long)}</p>`}<p data-part="hint">${e(COPY.hint.perfVerdict)}</p></div>`;
 }

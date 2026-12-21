@@ -82,7 +82,8 @@ export const COPY = {
     tab: {
       findings: (mustFix: number) => `${mustFix} must fix`,
       routes: (n: number) => plural(n, 'route'),
-      performance: (n: number) => plural(n, 'tip'),
+      /** What the verdict of the tab sums: the limits exceeded and the tips, so the word is not "tip". */
+      performance: (n: number) => plural(n, 'finding'),
       network: (n: number) => plural(n, 'problem'),
       reviewNotRun: 'not run',
       reviewItems: (n: number) => plural(n, 'suggestion'),
