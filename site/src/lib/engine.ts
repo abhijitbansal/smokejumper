@@ -70,6 +70,20 @@ export function drivePass(el: Element, render: (p: number, rect: DOMRect, vh: nu
   });
 }
 
+/**
+ * Arriving on index.html#report (from the Try it page's top bar, or a shared link): the sections are drawn by
+ * script, so the browser's own jump to the hash ran before they existed. Go to the section once they do.
+ */
+export function jumpToHash(): void {
+  const id = decodeURIComponent(window.location.hash.slice(1));
+  const target = id ? document.getElementById(id) : null;
+  if (!target) return;
+  requestAnimationFrame(() => {
+    if (lenis) lenis.scrollTo(target, { immediate: true });
+    else target.scrollIntoView();
+  });
+}
+
 /** In-page links go through Lenis so they glide instead of jumping. */
 export function scrollToTarget(selector: string): void {
   const target = document.querySelector(selector);

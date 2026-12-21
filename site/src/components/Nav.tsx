@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { nav, site } from '../content';
 import { scrollToTarget } from '../lib/engine';
+import { tryNav } from '../try-content';
 
 const go = (e: MouseEvent, href: string) => {
   e.preventDefault();
@@ -24,6 +25,10 @@ export function Nav() {
       <div className="nav__end">
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}
+        </a>
+        {/* a page of its own, not a section: a plain link, no scroll handler */}
+        <a className="nav__try" href={tryNav.href}>
+          {tryNav.label}
         </a>
         <a className="btn btn--solid btn--sm" href={nav.cta.href} onClick={(e) => go(e, nav.cta.href)}>
           {nav.cta.label}

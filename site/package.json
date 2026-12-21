@@ -6,9 +6,10 @@
   "description": "Showcase site for smokejumper 0.3.0. Not part of the workspace and not published to npm.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/prerender-try.mjs",
     "preview": "vite preview",
-    "check:commands": "node scripts/check-commands.mjs"
+    "check:commands": "node scripts/check-commands.mjs",
+    "check:build": "node scripts/check-build.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "5.3.1",

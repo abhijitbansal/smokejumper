@@ -12,18 +12,21 @@ npm run dev
 npm run build
 npm run preview
 npm run check:commands
+npm run check:build
 ```
 
 - `npm run dev` starts the Vite dev server.
 - `npm run build` type-checks (`tsc --noEmit`) and writes the static site to `dist/`. It uses relative paths, so `dist/` opens from any folder or host.
 - `npm run preview` serves `dist/` locally.
-- `npm run check:commands` checks that every `npx smokejumper ...` line on the page exists in `docs/cli.md` and `docs/review.md`.
+- `npm run check:commands` checks that every `npx smokejumper ...` line on both pages exists in `docs/cli.md` and `docs/review.md`, that the Try it prompts and the version pin match `skills/smokejumper/SKILL.md`, and that the Playwright version matches `docs/quickstart.md`.
+- `npm run check:build` (after a build) checks that `dist/try.html` exists, that the top bar of the main page links to it, that the try page links back and marks itself `aria-current="page"`, that its commands are in the markup (it reads with scripts off), and that no link is root-absolute.
 
 The first line installs from the committed `pnpm-lock.yaml` and also refreshes it when `package.json` changes. The workflow `.github/workflows/site.yml` runs the same install, the build and `check:commands` on a pull request that touches `site/`.
 
 ## Where things are
 
 - `src/content.ts`: every word on the page, and the capture list. Change copy here only.
+- `try.html`, `src/try-main.tsx`, `src/try/TryApp.tsx`, `src/try-content.ts`, `src/styles/try.css`: the Try it page, a second page of the site (a practical how-to). `scripts/prerender-try.mjs` writes its text into `dist/try.html` after the build, so it reads with scripts off. Its words live in `src/try-content.ts`; `npm run check:commands` checks them.
 - `src/scene/`: the hero 3D scene (three.js, its own shaders), its still poster (`Still.tsx`) and the pinned drop stage.
 - `src/sections/`: one file per scroll section.
 - `src/lib/`: the single frame loop (Lenis), reveals and math helpers.
