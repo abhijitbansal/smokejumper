@@ -41,6 +41,25 @@ describe('what a perf finding measured: the method, the host (relative to the ru
   });
 });
 
+describe('R2: whether a finding is about another origin than the run, which is where apiOrigins counts', () => {
+  const otherOriginOf = (f: ReturnType<typeof overflow>): boolean[] => recordOf(reportOn({ day: 1, findings: [f] })).findings.map((r) => r.otherOrigin);
+  const request = (url: string) => ({ method: 'GET', url, status: 500 });
+
+  it.each([
+    ['a failed request to the own origin (request.url)', overflow(1, { source: 'failed-requests', request: request('http://localhost:3000/api/me') }), false],
+    ['a failed request to another origin (request.url)', overflow(1, { source: 'failed-requests', request: request('https://api.other.test/me') }), true],
+    ['a failed request to the same host on another port is another origin', overflow(1, { source: 'failed-requests', request: request('http://localhost:4000/me') }), true],
+    ['a slow request of the own origin (details.url)', overflow(1, { source: 'perf', details: { ruleId: 'slow-request', url: 'http://localhost:3000/api/a' } }), false],
+    ['a slow request of another origin (details.url)', overflow(1, { source: 'perf', details: { ruleId: 'slow-request', url: 'https://api.other.test/a' } }), true],
+    ['a finding whose address does not parse: the origin is not known', overflow(1, { source: 'failed-requests', request: request('not a url') }), true],
+    ['a finding with no address: the origin is not known', overflow(1, { source: 'security', details: { ruleId: 'cookie-flags' } }), true],
+    ['a console finding from the script of another origin (details.scriptOrigin)', overflow(1, { source: 'console', details: { scriptOrigin: 'https://cdn.test' } }), true],
+    ['a console finding that names no origin: not known', overflow(1, { source: 'console', details: { count: 1 } }), true],
+  ])('%s', (_name, f, expected) => {
+    expect(otherOriginOf(f)).toEqual([expected]);
+  });
+});
+
 describe('how far a flow got, from its steps', () => {
   const flowOf = (status: Report['flows'][number]['status'], steps: Array<Report['flows'][number]['steps'][number]['status']>) => ({
     specId: 's',

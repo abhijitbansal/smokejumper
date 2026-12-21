@@ -193,15 +193,31 @@ export const PERF_LIMITS: Readonly<Record<string, readonly string[]>> = {
 
 /** The setting that names the origins of an API: a request to one is looked at as a request of the page, so the list decides which requests are findings. */
 export const API_ORIGINS_SETTING = 'apiOrigins';
-/** The perf rules about a request that read it (`own` in the perf audits), and the checks about requests. */
-const API_ORIGIN_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request']);
-const API_ORIGIN_SOURCES: ReadonlySet<string> = new Set(['failed-requests', 'duplicate-requests']);
+/**
+ * Everything that reads `apiOrigins` (the files of `packages/checks/src` and `packages/core/src` that name it; a test lists them, so
+ * that a new reader is looked at here):
+ * - perf (`own` in `perf-audits.ts`): uncompressed-text, no-cache-static, slow-api, slow-request;
+ * - security: `secret-in-url` (`security-content.ts` does not report a credential sent to a listed origin), and the response headers
+ *   of a listed origin that `security.ts` reads, which are the facts of cookie-flags, open-cors and server-disclosure;
+ * - the checks failed-requests, duplicate-requests (`counts`) and console (`isFirstParty`: an exception from a listed origin gates).
+ * The files of `core` only hand the list on. The other rules and checks do not read it.
+ */
+const API_ORIGIN_PERF_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request']);
+const API_ORIGIN_SECURITY_RULES: ReadonlySet<string> = new Set(['secret-in-url', 'cookie-flags', 'open-cors', 'server-disclosure']);
+const API_ORIGIN_SOURCES: ReadonlySet<string> = new Set(['failed-requests', 'duplicate-requests', 'console']);
 
-/** The settings of the config that can make a finding go or come with no change of the app: the limits of its perf rule, and `apiOrigins` for a finding about a request. */
+/** Whether the list decides this finding: it reads the list, and is about another origin than the run's own (a request to the page's own origin is judged the same whatever the list holds). */
+function readsApiOrigins(f: FindingRec): boolean {
+  if (!f.otherOrigin) return false;
+  if (API_ORIGIN_SOURCES.has(f.source)) return true;
+  if (f.rule === null) return false;
+  return (f.source === 'perf' && API_ORIGIN_PERF_RULES.has(f.rule)) || (f.source === 'security' && API_ORIGIN_SECURITY_RULES.has(f.rule));
+}
+
+/** The settings of the config that can make a finding go or come with no change of the app: the limits of its perf rule, and `apiOrigins` for a finding about another origin that reads it. */
 function decidingSettings(f: FindingRec): readonly string[] {
   const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
-  const about = API_ORIGIN_SOURCES.has(f.source) || (f.source === 'perf' && f.rule !== null && API_ORIGIN_RULES.has(f.rule));
-  return about ? [...limits, API_ORIGINS_SETTING] : limits;
+  return readsApiOrigins(f) ? [...limits, API_ORIGINS_SETTING] : limits;
 }
 
 /**

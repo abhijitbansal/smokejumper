@@ -52,6 +52,12 @@ export interface FindingRec {
   message: string;
   /** a11y findings of the rule past the cap were dropped (`details.omittedNodes`) */
   omitted: boolean;
+  /**
+   * The finding is about another origin than the run's own, or its origin is not known (a finding with no address, one that does not
+   * parse). The setting `apiOrigins` decides only such a finding; a request to the page's own origin is judged the same whatever the
+   * list holds. Read from `details.url`, `request.url`, `details.scriptOrigin` or `details.location`, in that order.
+   */
+  otherOrigin: boolean;
 }
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
@@ -167,6 +173,13 @@ const originOf = (url: string): string | null => {
   }
 };
 
+/** Whether the address a finding is about is of another origin than the run's; an address that is missing or does not parse is taken to be of another one. */
+function isOtherOrigin(f: Finding, runOrigin: string | null): boolean {
+  const address = text(f.details?.url) ?? f.request?.url ?? text(f.details?.scriptOrigin) ?? text(f.details?.location);
+  if (address === null || address === undefined || runOrigin === null) return true;
+  return originOf(address) !== runOrigin;
+}
+
 /**
  * The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands
  * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request. The text
@@ -209,6 +222,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     suppressed: f.status === 'suppressed',
     message: safe(f.message, DIGEST_MESSAGE_MAX),
     omitted: typeof omitted === 'number' && omitted > 0,
+    otherOrigin: isOtherOrigin(f, runOrigin),
   };
 }
 

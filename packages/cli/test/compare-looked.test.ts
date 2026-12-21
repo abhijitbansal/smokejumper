@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CONFIG_REFERENCE } from '@smokejumper/spec';
 import type { Report } from '@smokejumper/core';
@@ -144,7 +147,16 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     ['slow-api, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [perf('slow-api', { measured: 'GET /x' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
     ['slow-request, with another list of apiOrigins (F9b)', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
     ['large-js does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [perf('large-js')], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
-    ['a console finding does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [F({ source: 'console' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['a console finding: an exception from a listed origin gates and one from another does not, so the list decides (R1)', () => [run({ ...same, findings: [F({ source: 'console' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['secret-in-url: a credential sent to a listed origin is not reported, so a longer list makes it go (R1)', () => [run({ ...same, findings: [perf('secret-in-url', { source: 'security' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'not-compared'],
+    ['open-cors: the headers of a listed origin are read, so an emptied list makes it go (R1)', () => [run({ ...same, findings: [perf('open-cors', { source: 'security' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '[]']]) })], 'not-compared'],
+    ['cookie-flags: the cookies of a listed origin are read (R1)', () => [run({ ...same, findings: [perf('cookie-flags', { source: 'security' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '[]']]) })], 'not-compared'],
+    ['server-disclosure: the headers of a listed origin are read (R1)', () => [run({ ...same, findings: [perf('server-disclosure', { source: 'security' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '[]']]) })], 'not-compared'],
+    ['missing-headers reads the document of the page only: fixed (control)', () => [run({ ...same, findings: [perf('missing-headers', { source: 'security' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['mixed-content does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [perf('mixed-content', { source: 'security' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['an overflow finding does not read apiOrigins: fixed (control)', () => [run({ ...same, findings: [F({ source: 'overflow' })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
+    ['a request of the own origin that failed, with another list of apiOrigins: it is judged as ever, so fixed (R2)', () => [run({ ...same, findings: [F({ source: 'failed-requests', otherOrigin: false })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://cdn.test"]']]) })], 'fixed'],
+    ['a slow request of the own origin, with another list of apiOrigins: fixed (R2)', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x', otherOrigin: false })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://cdn.test"]']]) })], 'fixed'],
     ['the same apiOrigins in both runs: fixed (control)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
     ['apiOrigins that only one run recorded does not count: fixed (control)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
     ['a budget rule when one run is a crawl and the other is not', () => [run({ ...same, findings: [perf('budget-lcp')] }), run({ ...same, crawl: true })], 'not-compared'],
@@ -165,6 +177,45 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     const then = run({ ...same, ...settings([['perf.largeJsKb', '900']]) });
     const now = run({ ...same, findings: [perf('large-js')], ...settings([['perf.largeJsKb', '300']]) });
     expect(compareRuns(then, now)).toMatchObject({ fresh: [], notCompared: 1 });
+  });
+
+  it('R2: a new failure on the own origin is new when an unrelated origin is added to apiOrigins', () => {
+    const then = run({ ...same, ...settings([['apiOrigins', '[]']]) });
+    const now = run({ ...same, findings: [F({ source: 'failed-requests', otherOrigin: false, gating: true })], ...settings([['apiOrigins', '["https://cdn.test"]']]) });
+    expect(compareRuns(then, now)).toMatchObject({ notCompared: 0 });
+    expect(compareRuns(then, now).fresh.map((p) => p.findings.map((f) => f.id))).toEqual([['f1']]);
+  });
+
+  it('R2: a new failure on another origin is not new when the list of apiOrigins differs (control)', () => {
+    const then = run({ ...same, ...settings([['apiOrigins', '[]']]) });
+    const now = run({ ...same, findings: [F({ source: 'failed-requests', otherOrigin: true, gating: true })], ...settings([['apiOrigins', '["https://cdn.test"]']]) });
+    expect(compareRuns(then, now)).toMatchObject({ fresh: [], notCompared: 1 });
+  });
+
+  /** The files of the checks and of the core that read `apiOrigins`: each is in the table of `decidingSettings`, for the rules that it reads it for. */
+  it('R1: the readers of apiOrigins are the ones the table was made for, so that a new reader is looked at', () => {
+    const readers = ['checks', 'core'].flatMap((pkg) => {
+      const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', pkg, 'src');
+      return readdirSync(dir)
+        .filter((name) => name.endsWith('.ts') && /\bapiOrigins\b/.test(readFileSync(join(dir, name), 'utf8')))
+        .map((name) => `${pkg}/${name}`);
+    });
+    expect(readers.sort()).toEqual([
+      // the readers that decide which findings there are, and the rules or checks of the table they stand for
+      'checks/console.ts', // console
+      'checks/duplicate-requests.ts', // duplicate-requests
+      'checks/failed-requests.ts', // failed-requests
+      'checks/perf-audits.ts', // uncompressed-text, no-cache-static, slow-api, slow-request
+      'checks/perf.ts', // hands the setting to perf-audits
+      'checks/security-content.ts', // secret-in-url
+      'checks/security.ts', // secret-in-url, and the headers of a listed origin: cookie-flags, open-cors, server-disclosure
+      // the places that pass the setting on to every check
+      'core/flow-pass.ts',
+      'core/page-pass-state.ts',
+      'core/page-pass.ts',
+      'core/run-jobs.ts',
+      'core/types.ts',
+    ]);
   });
 
   it('apiOrigins is a setting that a report records by value, so that it can be compared (F9b)', () => {
