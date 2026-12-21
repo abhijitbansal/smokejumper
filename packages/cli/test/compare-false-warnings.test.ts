@@ -93,6 +93,70 @@ describe('a flow that was renamed', () => {
   });
 });
 
+describe.each([
+  ['the spec is renamed', { spec: 'basket', flow: 'pay' }],
+  ['the flow is renamed', { spec: 'cart', flow: 'checkout' }],
+  ['both are renamed', { spec: 'basket', flow: 'checkout' }],
+])('problems of a route when %s (L7)', (_how, renamed) => {
+  const before = { spec: 'cart', flow: 'pay' };
+  type Names = typeof before;
+  const ran = (names: Names, status: 'passed' | 'failed', steps = PAY.steps): FlowResult => ({
+    specId: names.spec, route: '/cart', flowId: names.flow, viewport: 375, status, attempts: 1, modelCalls: 0, durationMs: 1,
+    steps: steps.map((text, index) => ({ index, text, status: status === 'failed' && index === 1 ? ('failed' as const) : ('passed' as const) })),
+    ...(status === 'passed' ? { expect: { text: PAY.expect, status: 'passed' as const } } : {}),
+  });
+  const run = (id: string, names: Names, status: 'passed' | 'failed', ...raws: NonNullable<BuiltPage['raws']>): Report =>
+    reportOf(id, [{ route: '/cart', w: 375, raws }], {
+      exitCode: raws.length > 0 ? 1 : 0,
+      asked: [cart(names.spec, { flows: [{ ...PAY, id: names.flow }], digest: `${names.spec} ${names.flow}` })],
+      flows: [ran(names, status)],
+    });
+  const console_ = { checkId: 'console' as const, target: 'TypeError boom', message: 'TypeError boom' };
+  const overflow = { checkId: 'overflow' as const, target: 'div.wide', message: 'div.wide is wider than the page' };
+  const flow = (names: Names) => ({ checkId: 'flow' as const, target: names.flow, message: `Flow "${names.flow}" failed`, details: { flowId: names.flow, stepIndex: 1 } });
+
+  it('calls what is gone fixed', async () => {
+    const got = await surfaces(run(NOW, renamed, 'passed'), run(THEN, before, 'passed', console_, overflow));
+
+    expect(got.run.fixed.total).toBe(2);
+    expect(got.run.notChecked.problems).toBe(0);
+    expect(got.warn).toBe('');
+  });
+
+  it('calls what appears new', async () => {
+    const got = await surfaces(run(NOW, renamed, 'passed', console_, overflow), run(THEN, before, 'passed'));
+
+    expect(got.run.fresh.total).toBe(2);
+    expect(got.run.unseen).toBe(0);
+  });
+
+  it('calls a failed flow that passes under its new name fixed', async () => {
+    const got = await surfaces(run(NOW, renamed, 'passed'), run(THEN, before, 'failed', flow(before)));
+
+    expect(got.run.fixed.total).toBe(1);
+  });
+
+  it('calls a flow that fails under its new name new', async () => {
+    const got = await surfaces(run(NOW, renamed, 'failed', flow(renamed)), run(THEN, before, 'passed'));
+
+    expect(got.run.fresh.total).toBe(1);
+    expect(got.run.unseen).toBe(0);
+  });
+
+  it('says a flow that fails under both names is still there', async () => {
+    const got = await surfaces(run(NOW, renamed, 'failed', flow(renamed)), run(THEN, before, 'failed', flow(before)));
+
+    expect({ still: got.run.still, fresh: got.run.fresh.total, unseen: got.run.unseen, lost: got.run.coverage?.softened.total }).toEqual({ still: 1, fresh: 0, unseen: 0, lost: 0 });
+  });
+
+  it('does not call what is gone fixed when the renamed flow stopped early (near miss)', async () => {
+    const got = await surfaces(run(NOW, renamed, 'failed', flow(renamed)), run(THEN, before, 'passed', console_));
+
+    expect(got.run.fixed.total).toBe(0);
+    expect(got.run.notChecked.problems).toBe(1);
+  });
+});
+
 describe('a lower page limit of the crawl', () => {
   const limit = (maxPages: number, moreFound: number): Told => ({
     run: { mode: 'crawl', command: 'crawl', crawl: { maxPages, moreFound } },

@@ -1,6 +1,7 @@
 import type { Level } from '@smokejumper/report';
 import { isCut, lookedFor, repairedBySignIn, type NotLooked } from './looked';
 import { levelOfGroup, type FindingRec, type RunRec } from './record';
+import { nowNamed } from './renames';
 import { isAboutPageAsWhole } from './scope';
 import { unite } from './unite';
 
@@ -170,6 +171,22 @@ interface Pairing {
 }
 
 /**
+ * A flow that failed in both runs and has another name, or a spec of another name, in the later one (D423): an earlier finding is
+ * keyed under the later names. The spec is the one that failed (`failedAt`), since a finding names a file and not an id.
+ */
+function renamedFlowKey(then: RunRec, now: RunRec): (f: FindingRec) => string | null {
+  const earlier = new Set(then.findings);
+  const named = nowNamed(then.asked, now.asked);
+  return (f) => {
+    const specId = f.failedAt[0]?.specId;
+    if (f.source !== 'flow' || f.flowId === null || specId === undefined) return null;
+    const flow = { specId, flowId: f.flowId };
+    const { specId: spec, flowId } = earlier.has(f) ? named(flow) : flow;
+    return `${f.route}\u0000${spec}\u0000${flowId}`;
+  };
+}
+
+/**
  * The findings of the two runs that stand for one defect. By fingerprint first. Then a flow that now fails at another step is the
  * same flow, matched by route and flow id (finding 19); a slow page or request keeps its identity across the limits. Then a finding whose route was renamed is matched by group key and address
  * path (finding 31). A finding of the earlier run that is suppressed there is matched too, so that it is not new when it comes back.
@@ -188,6 +205,7 @@ function pairFindings(then: RunRec, now: RunRec): Pairing {
   // a flow is a spec and a flow id; a finding names its spec by file, so two findings that name two files are two flows
   const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.specFile ?? ''}\u0000${f.flowId}` : null);
   pairByKey(open(then.findings, true), open(now.findings, false), flowKey, () => true, pairs, taken);
+  pairByKey(open(then.findings, true), open(now.findings, false), renamedFlowKey(then, now), () => true, pairs, taken);
   const renamed = (f: FindingRec): string | null => (f.source === 'flow' || f.source === 'page' ? null : f.groupKey);
   pairByKey(open(then.findings, true), open(now.findings, false), renamed, (a, b) => a.route !== b.route && samePath(a, b), pairs, taken);
   for (const [t, g] of pairs) if (t.groupKey !== g.groupKey) links.push([t.groupKey, g.groupKey]);

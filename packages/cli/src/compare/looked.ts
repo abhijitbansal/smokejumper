@@ -1,6 +1,7 @@
 import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers, signInAdded } from './asked-rule';
 import { entriesDiffer } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
+import { nowNamed } from './renames';
 import { storedGlobsMatcher } from './stored-globs';
 
 /**
@@ -138,7 +139,24 @@ const flowAsks = new WeakMap<RunRec, WeakMap<RunRec, Map<string, FlowsAsked>>>()
 /** A flow is a spec and a flow id: two specs of one route can have a flow of one id. */
 const flowOfSpec = (fl: FlowRec): string => `${fl.specId}\u0000${fl.flowId}`;
 
-/** Every flow of the route and width that `origin` started, against the flow of the same spec and id in `observer`; made once for each pair of runs. */
+const namers = new WeakMap<RunRec, WeakMap<RunRec, ReturnType<typeof nowNamed>>>();
+
+/** A flow of `origin` under the names `observer` gives it and its spec: a renamed one is the same flow (D423). Made once for each pair of runs. */
+function namedIn(observer: RunRec, origin: RunRec): ReturnType<typeof nowNamed> {
+  const byOrigin = namers.get(observer) ?? new WeakMap<RunRec, ReturnType<typeof nowNamed>>();
+  namers.set(observer, byOrigin);
+  const named = byOrigin.get(origin) ?? nowNamed(origin.asked, observer.asked);
+  byOrigin.set(origin, named);
+  return named;
+}
+
+/** The ids `observer` has for the flow that `origin` calls `flowId` on a route and width. */
+function flowIdsIn(observer: RunRec, origin: RunRec, at: string, flowId: string | null): ReadonlySet<string | null> {
+  const ids = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.flowId === flowId).map((fl) => namedIn(observer, origin)(fl).flowId);
+  return new Set(ids.length === 0 ? [flowId] : ids);
+}
+
+/** Every flow of the route and width that `origin` started, against the same flow in `observer`; made once for each pair of runs. */
 function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: number): FlowsAsked {
   const byOrigin = flowAsks.get(observer) ?? new WeakMap<RunRec, Map<string, FlowsAsked>>();
   flowAsks.set(observer, byOrigin);
@@ -147,7 +165,7 @@ function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: n
   const at = key(route, viewport);
   const known = cache.get(at);
   if (known !== undefined) return known;
-  const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null);
+  const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null).map(namedIn(observer, origin));
   const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [flowOfSpec(fl), fl] as const));
   const result = asked.length === 0 ? 'none' : howFar(asked, have);
   cache.set(at, result);
@@ -166,7 +184,8 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
   if (asked === 'short' || (asked === 'shorter' && FOUND_ON_THE_WAY.has(f.source))) return true;
   const index = indexOf(observer);
   // a finding names the file of its spec, not the id, so every flow of that id on the route and width must have finished: another spec's flow of the same id may be the one that failed
-  const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => fl.flowId === f.flowId);
+  const ids = flowIdsIn(observer, origin, key(f.route, viewport), f.flowId);
+  const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => ids.has(fl.flowId));
   const own = f.source === 'flow' && (sameId.length === 0 || !sameId.every((fl) => fl.finished));
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
   return own || (asked !== 'none' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
