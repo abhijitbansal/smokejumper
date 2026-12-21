@@ -1,6 +1,7 @@
 import { lstat, mkdir, readlink, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { linkAbove } from './linked';
+import { SKILL_RELEASES } from './releases';
 import {
   SKILL_MARKER_FILE,
   readMarker,
@@ -72,20 +73,10 @@ function targetsFor(bundle: Bundle, root: string, agents: readonly SkillAgent[])
   );
 }
 
-/**
- * Skill trees an earlier release told users to copy by hand, so those copies carry no marker. Hash and paths are of
- * `git show v0.1.0:skills/smokejumper/SKILL.md` (D272). A copy that hashes to one is an old pristine copy, not an edit.
- */
-const HAND_COPY_RELEASES: Record<string, readonly SkillMarker[]> = {
-  smokejumper: [
-    { version: '0.1.0', sha256: '44961478745730aa0f9c5d9442fe267c324176914cf9e50ef238fc42cc363265', files: ['SKILL.md'] },
-  ],
-};
-
 /** The marker of the copy, or, when it has none, the release whose files it holds byte for byte (null when none). */
 function vouchingMarker(skill: string, installed: SkillTree, marker: SkillMarker | null): SkillMarker | null {
   if (marker !== null) return marker;
-  const known = HAND_COPY_RELEASES[skill] ?? [];
+  const known = SKILL_RELEASES[skill] ?? [];
   return known.find((release) => treeSha256(subTree(installed, release.files!)) === release.sha256) ?? null;
 }
 

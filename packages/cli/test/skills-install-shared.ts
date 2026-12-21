@@ -33,6 +33,11 @@ export const NEW_MARKER = { version: '0.2.0', sha256: TREE_HASH, files: ['SKILL.
 // The skills/smokejumper/SKILL.md that the 0.1.0 README told users to copy by hand (git show v0.1.0:skills/smokejumper/SKILL.md).
 export const RELEASE_010 = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'skill-0.1.0', 'SKILL.md');
 
+/** The folder that holds `skills/smokejumper` of a release, as `git archive v<version>` gives it. */
+export function releaseDir(version: string): string {
+  return join(dirname(fileURLToPath(import.meta.url)), 'fixtures', `skill-${version}`);
+}
+
 export async function freshRoot(): Promise<string> {
   const root = join(await makeTempDir('sj-skills-'), 'my app é');
   await mkdir(root);

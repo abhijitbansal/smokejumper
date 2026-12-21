@@ -15,6 +15,7 @@
   - Six slash commands for Claude Code: `/smokejumper-setup`, `-qa`, `-crawl`, `-ai-review`, `-compare` and `-specs`, written by `skills install` (`/smokejumper:qa` and so on with the plugin). In any agent, `/smokejumper <job>` does the same. A command you edited is never overwritten, and nothing is written through a linked `.claude` or `.agents` folder of a project.
   - The skill asks its review question after `impact` has shown that something will run, and not before.
   - `report.json` has new optional keys (`run.config`, `run.git.files`, `run.git.moreFiles`, `run.looked`, `pages[].unfinished`, `pages[].capped`); `schemaVersion` stays 1.
+  - Fixed: a skill that `npx skills add` had copied from 0.2.0 or 0.3.0 was called `modified` by `skills status`, and `skills install` skipped it although nobody had edited it. It is `outdated` now and gets updated; a copy you edited is still left alone.
   - Fixed: `latest` no longer points at a folder with no report after a plain `plan`; `logs <unknown>` names the wrong word; the run log lists only the options you typed; an unreadable `spec-proposals.json` is kept beside the new one; an earlier proposal is not lost when the list is full; `plan --ingest` of 200 drafts went from 10.8 s to 0.3 s (measured on one computer); a page whose load had not ended has no load time, not 0 ms.
 
 ## 0.3.0

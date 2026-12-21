@@ -1,0 +1,50 @@
+import type { SkillMarker } from './tree';
+
+/**
+ * The skill of each earlier release, for copies that carry no marker: those `npx skills add` makes from the repository,
+ * and those the 0.1.0 README told users to make by hand (D272, D401). A copy that holds the files of one release byte for
+ * byte is an old copy that nobody edited, so `status` calls it outdated and `install` updates it.
+ *
+ * Every release adds the one before it (docs/releasing.md, step 3); skills-release-copies.test.ts fails until it does.
+ * `sha256` is `treeSha256` of `git archive v<version>:skills/smokejumper`, `files` its paths.
+ */
+export const SKILL_RELEASES: Record<string, readonly SkillMarker[]> = {
+  smokejumper: [
+    {
+      version: '0.1.0',
+      sha256: '44961478745730aa0f9c5d9442fe267c324176914cf9e50ef238fc42cc363265',
+      files: [
+        'SKILL.md',
+      ],
+    },
+    {
+      version: '0.2.0',
+      sha256: '3a4ced27ad66f514e6888b2680cd5db86763d36b90d54e8ac9b6bb3994ac6ef6',
+      files: [
+        'SKILL.md',
+        'references/analyze.md',
+        'references/answer.md',
+        'references/bootstrap-specs.md',
+        'references/checklist.md',
+        'references/commands.md',
+        'references/qa-change.md',
+        'references/review.md',
+      ],
+    },
+    {
+      version: '0.3.0',
+      sha256: '4493efeb110ad62af86cf8aea49da08e88d1ef2a9317960b89480d9fb306319f',
+      files: [
+        'SKILL.md',
+        'references/analyze.md',
+        'references/answer.md',
+        'references/bootstrap-specs.md',
+        'references/checklist.md',
+        'references/commands.md',
+        'references/qa-change.md',
+        'references/refresh-specs.md',
+        'references/review.md',
+      ],
+    },
+  ],
+};
