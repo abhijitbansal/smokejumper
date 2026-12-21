@@ -111,7 +111,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
       add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
     });
-    if (fixes.length > SUMMARY_FIXES) add([`  … and ${fixes.length - SUMMARY_FIXES} more`]);
+    if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
   }
 
   const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
@@ -136,7 +136,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     `${box.bl}${box.h.repeat(width - 2)}${box.br}`,
   ];
   if (input.verbose === true) for (const w of report.warnings) lines.push(style.tone('dim', `  ${plainLine(w)}`));
-  if (shareablePath !== undefined) lines.push(`shareable copy: ${shareablePath}`);
+  if (shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
   lines.push(`report: ${reportPath}`);
   return lines;
 }

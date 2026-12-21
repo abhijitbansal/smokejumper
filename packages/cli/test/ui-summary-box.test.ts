@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { summary } from '../src/commands/shared';
 import type { UiMode } from '../src/ui/mode';
+import { plainLine } from '../src/text';
 import { styleFor, visibleWidth } from '../src/ui/style';
 import { renderSummaryBox, SUMMARY_FIXES, SUMMARY_SLOWEST } from '../src/ui/summary-box';
 import { richReport } from './report-fixture';
@@ -392,5 +393,31 @@ describe('renderSummaryBox', () => {
     expect(lines[1]).toBe(`| FAIL  exit 1${' '.repeat(44)} |`);
     expect(lines.find((l) => l.includes('1. [high]'))).toBe(`|   1. [high] overflow /shop@375: ${'x'.repeat(21)}... |`);
     expect(boxOf(lines).at(-1)).toBe(`+${'-'.repeat(58)}+`);
+  });
+
+  // final review (cli F1): the "and N more" line kept a Unicode ellipsis in an ASCII box, and the test above has one finding only
+  it('the line for fixes that are not listed uses three dots, not an ellipsis, when the terminal has no unicode', () => {
+    const style = styleFor(ASCII_MODE, () => 61);
+    const lines = renderSummaryBox({ report: withGating(SUMMARY_FIXES + 2), reportPath: '/r/report.html' }, style);
+    const more = lines.find((l) => l.includes('and 2 more'));
+
+    expect(more).toBe(`|   ... and 2 more${' '.repeat(40)} |`);
+    expect(lines.join('\n')).not.toContain('…');
+  });
+
+  it('the same line keeps the ellipsis on a unicode terminal (control)', () => {
+    const lines = renderSummaryBox({ report: withGating(SUMMARY_FIXES + 2), reportPath: '/r/report.html' }, STYLE_60);
+
+    expect(lines.find((l) => l.includes('and 2 more'))).toContain('  … and 2 more');
+  });
+
+  // final review (cli F2): the plain layout prints the shareable path through plainLine; the box printed the raw bytes below its edge
+  it('the shareable line below the box has no control character of the path in it, as the plain layout has none', () => {
+    const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', shareablePath: '/r/\u001b[31msh\nare.html' }, STYLE_60);
+    const line = lines.find((l) => l.startsWith('shareable copy: '));
+
+    expect(line).toBeDefined();
+    expect(line).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(line).toBe(`shareable copy: ${plainLine('/r/\u001b[31msh\nare.html')}`);
   });
 });
