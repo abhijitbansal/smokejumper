@@ -21,7 +21,8 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
     const child = spawn(process.execPath, [cliBin, ...args], {
       cwd: opts.cwd,
       // the `unit` project has no global setup, so it provides neither; a test overrides the port with '' or a bad value in `opts.env`
-      env: { ...process.env, GIT_CEILING_DIRECTORIES: repositoryRoot, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
+      // CI first, so the next-step hints (design 2) never land in a test that pins the stderr, on the Mac as on GitHub; a test of the hints passes `CI: ''` in `opts.env`
+      env: { ...process.env, CI: 'true', GIT_CEILING_DIRECTORIES: repositoryRoot, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
     });
     let stdout = '';
     let stderr = '';

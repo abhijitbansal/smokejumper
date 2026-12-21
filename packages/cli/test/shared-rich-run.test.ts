@@ -4,6 +4,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { executeRun, type RunEvent, type RunOutcome } from '@smokejumper/core';
@@ -51,7 +52,7 @@ function runnerThat(failure?: Error): void {
 async function build(layout: 'rich' | 'plain') {
   const project = await makeTempDir('sj-shared-rich-run-');
   const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
-  const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1' });
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1' });
   if (layout === 'rich') {
     fake.io.stderrIsTTY = true;
     fake.io.stderrColumns = () => 100;
@@ -82,10 +83,10 @@ async function build(layout: 'rich' | 'plain') {
 }
 
 /** `executeAndReport` of the run `runnerThat` sets up, in a session on a terminal or on a pipe: the exit code and everything on stderr */
-async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}, configExtra: object = {}) {
+async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}, configExtra: object = {}, env: Record<string, string> = {}) {
   const project = await makeTempDir('sj-shared-rich-exec-');
   const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
-  const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, NO_COLOR: '1' });
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: logDir, NO_COLOR: '1', ...env });
   if (layout === 'rich') {
     fake.io.stderrIsTTY = true;
     fake.io.stderrColumns = () => 100;
@@ -98,8 +99,43 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
       io: session.io, opts, config, mode: 'crawl', baseURL, reachableURL: baseURL, specs: [], targets: [],
       crawl: { startURL: baseURL, maxPages: 5, excludes: [], viewports: [375] }, session,
     }), deps);
+  return { code, stderr: fake.stderr(), hintsShown: fake.invocation.hintsShown };
+}
+
+/** `executeAndReport` of `run --changed` with no affected spec, in a project that holds a config file: the whole stderr */
+async function executeChanged(env: Record<string, string> = {}) {
+  const project = await makeTempDir('sj-shared-changed-');
+  await writeFile(join(project, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}' };\n`);
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-shared-log-'), 'logs'), NO_COLOR: '1', ...env });
+  const config = resolveConfig({ baseURL }, project, null);
+  const impact = { affected: [], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] };
+  const code = await withSession(fake.io, {}, 'run', (session) =>
+    executeAndReport({
+      io: session.io, opts: {}, config, mode: 'run', baseURL, reachableURL: baseURL, specs: [], targets: [],
+      changed: { base: 'main', impact }, session,
+    }), { ticker: { start: () => () => undefined } });
   return { code, stderr: fake.stderr() };
 }
+
+describe('executeAndReport: a --changed run with no affected spec', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('prints its verdict line, then the next steps, and ends with report: (control: none in CI)', async () => {
+    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    const person = await executeChanged();
+    const runner = await executeChanged({ CI: 'true' });
+
+    expect(person.code).toBe(0);
+    const lines = person.stderr.trimEnd().split('\n');
+    expect(lines.slice(-3)).toEqual([
+      'smokejumper PASS (exit 0): no specs affected by main...HEAD',
+      'next: no specs yet; draft some for the pages found: npx smokejumper plan --all',
+      expect.stringMatching(/^report: .+report\.html$/) as unknown as string,
+    ]);
+    expect(runner.stderr).not.toContain('next:');
+    expect(runner.stderr.trimEnd().split('\n').at(-2)).toBe('smokejumper PASS (exit 0): no specs affected by main...HEAD');
+  });
+});
 
 describe('executeAndReport: the closing lines', () => {
   // the computer gets a made-up name: the run id and the copy carry it, and no test reads the real one (D339)
@@ -113,7 +149,7 @@ describe('executeAndReport: the closing lines', () => {
     const { code, stderr } = await execute('rich');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
+    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ Next +│\\n│ {3}to keep specs, a baseline and the history of runs for this app, make a config +│\\n│ {5}npx smokejumper init +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toContain('smokejumper PASS');
     // printed once: the box holds its own `copy` line, and the plain line follows the box
     expect(stderr.match(/^shareable copy: /gm)).toHaveLength(1);
@@ -126,8 +162,35 @@ describe('executeAndReport: the closing lines', () => {
     const { code, stderr } = await execute('plain');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(new RegExp(`smokejumper PASS \\(exit 0\\): 0 routes checked; 0 findings \\(0 fail the run, 0 suppressed, 0 baseline\\)\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
+    expect(stderr).toMatch(new RegExp(`smokejumper PASS \\(exit 0\\): 0 routes checked; 0 findings \\(0 fail the run, 0 suppressed, 0 baseline\\)\\nnext: to keep specs, a baseline and the history of runs for this app, make a config: npx smokejumper init\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toMatch(/[╭│╰\u001b]/);
+  });
+
+  it('marks the next steps as shown, so runCli prints none after the run (they came before report:)', async () => {
+    runnerThat();
+
+    const shown = await execute('plain');
+    runnerThat();
+    const inCi = await execute('plain', {}, {}, { CI: 'true' });
+
+    expect(shown.hintsShown).toBe(true);
+    expect(shown.stderr.match(/^next: /gm)).toHaveLength(1);
+    // the mark is set by the run itself, in CI too: runCli must not print what the run left out there
+    expect(inCi.hintsShown).toBe(true);
+  });
+
+  it.each([
+    ['rich', 'true'],
+    ['plain', 'true'],
+  ] as const)('prints no next step on a %s run in CI (CI=%s), and the closing lines are the same as without them (control: CI empty prints them)', async (layout, ci) => {
+    runnerThat();
+
+    const inCi = await execute(layout, {}, {}, { CI: ci });
+    runnerThat();
+    const outside = await execute(layout, {}, {}, { CI: '' });
+
+    expect(inCi.stderr).not.toMatch(/next:|Next|npx smokejumper init/);
+    expect(outside.stderr).toMatch(/npx smokejumper init/);
   });
 
   it('with runIdHost: false the run id and the copy hold no computer name (control)', async () => {

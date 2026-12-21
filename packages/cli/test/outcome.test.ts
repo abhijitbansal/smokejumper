@@ -1,5 +1,5 @@
 // What every command reports as its outcome (`setOutcome`): one member of a typed union per command, with the facts a next-step hint
-// would need. Nothing prints it yet. Each command is run through `runCli` with a failing and a succeeding command line and the
+// would need (the hints print it: next-steps/). Each command is run through `runCli` with a failing and a succeeding command line and the
 // outcome is read from the invocation, so a command that forgets `setOutcome` (or sets it in the wrong place) is caught.
 // Run, crawl and baseline succeed only with a browser: their facts are derived by `runFactsOf` (tested here from a report) and the
 // whole path is in outcome.browser.test.ts.
@@ -53,7 +53,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('init: a framework that does not exist writes nothing', async () => {
     const { outcome } = await outcomeOf(['init', '--framework', 'bogus'], await project(false));
 
-    expect(outcome).toEqual({ command: 'init', code: 2, hasConfig: null, configCreated: false, configExisted: false, framework: null, startURL: null });
+    expect(outcome).toEqual({ command: 'init', code: 2, hasConfig: null, configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false });
   });
 
   it.each([
@@ -73,7 +73,9 @@ describe('the outcome of each command: a failing command line', () => {
   ])('$command: with no config there is no report', async ({ command, argv }) => {
     const { outcome } = await outcomeOf(argv, await project(false));
 
-    expect(outcome).toEqual({ command, code: 2, hasConfig: false, ...(command === 'baseline' ? { entries: null } : {}), ...EMPTY_FACTS.run });
+    // a crawl names itself in `via` (design 2: a crawl with no config is told to make one, a run is not told to crawl)
+    expect(outcome).toEqual({ command, code: 2, hasConfig: false, ...(command === 'baseline' ? { entries: null } : {}), ...(command === 'crawl' ? EMPTY_FACTS.crawl : EMPTY_FACTS.run) });
+    expect((outcome as { via: string }).via).toBe(command === 'crawl' ? 'crawl' : 'run');
   });
 
   it('impact: with no config it affects nothing', async () => {
@@ -154,13 +156,13 @@ describe('the outcome of each command: a command line that succeeds', () => {
     const { code, outcome } = await outcomeOf(['init'], await project(false));
 
     expect(code).toBe(0);
-    expect(outcome).toMatchObject({ command: 'init', code: 0, configCreated: true, configExisted: false, framework: 'generic', startURL: 'http://localhost:3000' });
+    expect(outcome).toMatchObject({ command: 'init', code: 0, configCreated: true, configExisted: false, framework: 'generic', startURL: 'http://localhost:3000', configAbove: false });
   });
 
   it('init: a folder that has a config keeps it and names its framework', async () => {
     const { outcome } = await outcomeOf(['init'], await project());
 
-    expect(outcome).toMatchObject({ command: 'init', code: 0, configCreated: false, configExisted: true, framework: 'generic', startURL: null });
+    expect(outcome).toMatchObject({ command: 'init', code: 0, configCreated: false, configExisted: true, framework: 'generic', startURL: 'http://127.0.0.1:1', configAbove: false });
   });
 
   it('impact: counts the specs, the new routes and whether everything was escalated', async () => {

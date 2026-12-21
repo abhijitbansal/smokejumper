@@ -34,7 +34,7 @@ describe('the outcome of a command that makes a report', () => {
     const { code, outcome } = await outcomeOf(['run'], cwd);
 
     expect(code).toBe(0);
-    expect(outcome).toMatchObject({ command: 'run', code: 0, hasConfig: true, verdict: 'PASS', findings: 0, gating: 0, specs: 1, anonymous: false });
+    expect(outcome).toMatchObject({ command: 'run', code: 0, hasConfig: true, verdict: 'PASS', findings: 0, gating: 0, specs: 1, anonymous: false, via: 'run', earlierRun: false, skippedPasses: 0, budgetExhausted: false });
     expect((outcome as { reportPath: string }).reportPath).toBe(join(cwd, '.smokejumper', 'runs', (outcome as { runRef: string }).runRef, 'report.html'));
   });
 
@@ -45,10 +45,10 @@ describe('the outcome of a command that makes a report', () => {
     expect(outcome).toMatchObject({ command: 'run', code: 1, verdict: 'FAIL', findings: 1, gating: 1 });
   });
 
-  it('crawl: reads no spec and is not anonymous when the address is the project own', async () => {
+  it('crawl: counts the specs of the project and is not anonymous when the address is the project own (design 2: a crawl reads them too)', async () => {
     const { outcome } = await outcomeOf(['crawl', `${server.url}/page`], await project('/page'));
 
-    expect(outcome).toMatchObject({ command: 'crawl', verdict: 'PASS', specs: null, anonymous: false });
+    expect(outcome).toMatchObject({ command: 'crawl', via: 'crawl', verdict: 'PASS', specs: 1, anonymous: false });
   });
 
   it('baseline: records the findings of the run and says how many entries the file holds', async () => {

@@ -60,7 +60,7 @@ async function logFolder(files: Record<string, string[]> = {}): Promise<{ root: 
 }
 
 async function runLogs(args: string[], dir: string | null, env: Record<string, string | undefined> = {}) {
-  const f = fakeIo(process.cwd(), dir === null ? env : { SMOKEJUMPER_LOG_DIR: dir, ...env });
+  const f = fakeIo(process.cwd(), dir === null ? { CI: '', ...env } : { CI: '', SMOKEJUMPER_LOG_DIR: dir, ...env });
   const code = await programWith(registerLogs, f.io).run(['logs', ...args]);
   return { code, out: f.stdout(), err: f.stderr() };
 }
@@ -639,7 +639,7 @@ describe('smokejumper logs writes a table in pieces and keeps the columns of a n
 
   /** runLogs, also recording the length of each piece written to stdout */
   async function runLogsChunks(args: string[], dir: string) {
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     const pieces: number[] = [];
     const io = {
       ...f.io,
@@ -670,7 +670,7 @@ describe('smokejumper logs writes a table in pieces and keeps the columns of a n
   describe('backpressure: the next piece waits until the reader has taken the last one', () => {
     /** A reader that takes what is written only when asked to drain, and never lets a write start while a drain is under way. */
     async function runSlowReader(args: string[], dir: string, withDrain: boolean) {
-      const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+      const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
       let waiting = 0;
       let peakWaiting = 0;
       let drains = 0;
@@ -770,7 +770,7 @@ describe('smokejumper logs on a terminal (D340)', () => {
   const DIM = (text: string): string => `\u001b[2m${text}\u001b[22m`;
 
   async function onTty(args: string[], dir: string, env: Record<string, string | undefined> = {}) {
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir, ...env });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir, ...env });
     f.io.stdoutIsTTY = true;
     const code = await programWith(registerLogs, f.io).run(['logs', ...args]);
     return { code, out: f.stdout(), err: f.stderr() };
@@ -837,7 +837,7 @@ function raw0(at: number, event: Record<string, unknown>): string {
 describe('smokejumper logs through the program', () => {
   it('an unknown flag exits 2 and lists the accepted options', async () => {
     const { dir } = await logFolder();
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     expect(await runCli(['logs', 'show', '--bogus'], f.io)).toBe(2);
     expect(f.stderr()).toContain("error: unknown option '--bogus'\n");
     expect(f.stderr()).toContain('accepted options for logs show: --sort <key>, --route <glob>, --slowest <n>, --json, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose\n');
@@ -846,7 +846,7 @@ describe('smokejumper logs through the program', () => {
 
   it('a mistyped subcommand exits 2 and lists the accepted commands', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     expect(await runCli(['logs', 'shwo'], f.io)).toBe(2);
     expect(f.stderr()).toContain('accepted commands for logs: list, show\n');
     expect(f.stdout()).toBe('');
@@ -855,7 +855,7 @@ describe('smokejumper logs through the program', () => {
   // F17: `logs bogus` runs the default command `list`, whose excess-argument error named `list`, a word the user did not type
   it('an unknown word after logs is an unknown command, in the words of every other group (spec, skills)', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     expect(await runCli(['logs', 'bogus'], f.io)).toBe(2);
     expect(f.stderr()).toBe(
       "error: unknown command 'bogus'\naccepted options for logs: -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose\naccepted commands for logs: list, show\n",
@@ -865,7 +865,7 @@ describe('smokejumper logs through the program', () => {
 
   it('a word after an explicit list is refused too and the logs are not listed', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     expect(await runCli(['logs', 'list', 'bogus'], f.io)).toBe(2);
     expect(f.stderr()).toContain("error: too many arguments for 'list'. Expected 0 arguments but got 1: bogus.\n");
     expect(f.stdout()).toBe('');
@@ -873,14 +873,14 @@ describe('smokejumper logs through the program', () => {
 
   it('a bare logs still lists (control)', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     expect(await runCli(['logs'], f.io)).toBe(0);
     expect(f.stdout()).toContain(SHOW_ID);
   });
 
   it('writes no log of its own', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     expect(await runCli(['logs', 'list'], f.io)).toBe(0);
     expect(await runCli(['logs', 'show'], f.io)).toBe(0);
     const { readdirSync } = await import('node:fs');
@@ -890,7 +890,7 @@ describe('smokejumper logs through the program', () => {
 
 describe('logs outcome', () => {
   async function outcomeOf(args: string[], dir: string) {
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     const code = await runCli(['logs', ...args], f.io);
     return { code, outcome: f.invocation.outcome };
   }

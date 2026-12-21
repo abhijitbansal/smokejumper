@@ -43,7 +43,7 @@ async function cleanRepo(): Promise<{ repo: string; commit7: string }> {
 async function setup(layout: 'rich' | 'plain') {
   const { repo, commit7 } = await cleanRepo();
   const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
-  const fake = fakeIo(repo, { SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1', PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: home });
+  const fake = fakeIo(repo, { CI: '', SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1', PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: home });
   if (layout === 'rich') {
     fake.io.stderrIsTTY = true;
     fake.io.stderrColumns = () => 100;
@@ -187,27 +187,27 @@ describe('runLogger', () => {
   }
 
   it('on a terminal prints no info line (the session draws it), and the rest as before', () => {
-    const fake = fakeIo('/work/project');
+    const fake = fakeIo('/work/project', { CI: '' });
     const lines = printed(runLogger(fake.io, { verbose: true }, { mode: RICH }), fake);
 
     expect(lines).toEqual(['warning: w', 'error: e', 'debug: d']);
   });
 
   it('on a pipe prints the info line', () => {
-    const fake = fakeIo('/work/project');
+    const fake = fakeIo('/work/project', { CI: '' });
     const lines = printed(runLogger(fake.io, { verbose: true }, { mode: PLAIN }), fake);
 
     expect(lines).toEqual(['i', 'warning: w', 'error: e', 'debug: d']);
   });
 
   it('with no session prints the info line', () => {
-    const fake = fakeIo('/work/project');
+    const fake = fakeIo('/work/project', { CI: '' });
 
     expect(printed(runLogger(fake.io, {}), fake)).toEqual(['i', 'warning: w', 'error: e']);
   });
 
   it('with --quiet prints nothing, on a terminal too', () => {
-    const fake = fakeIo('/work/project');
+    const fake = fakeIo('/work/project', { CI: '' });
 
     expect(printed(runLogger(fake.io, { quiet: true, verbose: true }, { mode: RICH }), fake)).toEqual([]);
   });
@@ -215,7 +215,7 @@ describe('runLogger', () => {
 
 describe('lighthouseProgress', () => {
   function target(mode: UiMode) {
-    const fake = fakeIo('/work/project');
+    const fake = fakeIo('/work/project', { CI: '' });
     const infos: string[] = [];
     const log: Logger = { debug: () => {}, info: (m) => void infos.push(m), warn: () => {}, error: () => {} };
     const session = { mode, style: styleFor(mode, () => 100), io: fake.io };

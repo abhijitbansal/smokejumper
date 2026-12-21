@@ -19,6 +19,8 @@ export interface FakeIo {
  * An Io that records what a command prints, with its own environment (never process.env). The environment names this
  * repository as the ceiling of git's search for a repository (`GIT_CEILING_DIRECTORIES`); a caller that wants none passes
  * `GIT_CEILING_DIRECTORIES: undefined`.
+ * It also sets `CI: 'true'`, as a GitHub runner does, so no next-step hint (design 2) lands in a test that pins the exact stderr of a command, on the Mac as on GitHub (finding 72). A test that needs a
+ * person's terminal (the rich layout, the window of `auth login`) or the hints themselves passes `CI: ''`.
  * It also carries the members feat/v0.1 added to Io (stdoutIsTTY, platform, open), so it
  * typechecks against both shapes; init, comment and impact never use them.
  */
@@ -29,7 +31,7 @@ export function fakeIo(cwd: string, env: Record<string, string | undefined> = {}
   const io = {
     invocation,
     cwd,
-    env: { GIT_CEILING_DIRECTORIES: REPOSITORY_ROOT, ...env },
+    env: { GIT_CEILING_DIRECTORIES: REPOSITORY_ROOT, CI: 'true', ...env },
     stdoutIsTTY: false,
     platform: process.platform,
     out: (t: string) => {

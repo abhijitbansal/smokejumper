@@ -290,29 +290,94 @@ describe('renderSummaryBox', () => {
   });
 
   describe('compare and next', () => {
-    const given = { compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: ['2 findings fail the run', 'fix them, then run again'] };
+    const COMPARE = { reason: 'see what changed', command: 'npx smokejumper compare' };
+    const PLAN = { reason: 'draft specs', command: 'npx smokejumper plan --all' };
+    const given = { compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: [COMPARE, { reason: 'read the drafts, then approve them', command: null }] };
 
-    it('puts compare: inside the box after the warnings line, and the next: lines after the box, before shareable copy: and report:', () => {
+    it('puts compare: and a Next section inside the box, before the open and copy lines, and only shareable copy: and report: after the box', () => {
       const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', shareablePath: '/r/share.html', ...given }, STYLE_60);
 
-      expect(rows(lines).slice(-4)).toEqual([
+      expect(rows(lines).slice(-7)).toEqual([
         '2 warnings (see the report, or use --verbose)',
         'compare: 2 new, 1 fixed since 20261219-221500-a1b2',
+        'Next',
+        '  see what changed: npx smokejumper compare',
+        '  read the drafts, then approve them',
         'open /r/report.html',
         'copy /r/share.html',
       ]);
-      expect(lines.slice(boxOf(lines).length)).toEqual([
-        'next: 2 findings fail the run',
-        'next: fix them, then run again',
-        'shareable copy: /r/share.html',
-        'report: /r/report.html',
+      expect(lines.slice(boxOf(lines).length)).toEqual(['shareable copy: /r/share.html', 'report: /r/report.html']);
+    });
+
+    it('with verbose the warnings come after the box, and report: stays last', () => {
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', verbose: true, ...given }, STYLE_60);
+
+      expect(lines.slice(boxOf(lines).length)).toEqual(['  first warning', '  second warning', 'report: /r/report.html']);
+      expect(rows(lines)).toContain('  see what changed: npx smokejumper compare');
+    });
+
+    it('puts a hint on one line when reason and command fit, else the reason and then the command, indented', () => {
+      const long = { reason: 'the report has the fix for each of the 4 findings', command: 'npx smokejumper report' };
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', next: [COMPARE, long] }, STYLE_60);
+
+      expect(rows(lines).slice(-5)).toEqual([
+        'Next',
+        '  see what changed: npx smokejumper compare',
+        '  the report has the fix for each of the 4 findings',
+        '    npx smokejumper report',
+        'open /r/report.html',
       ]);
     });
 
-    it('with verbose the warnings come first, then the next: lines, and report: stays last', () => {
-      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', verbose: true, ...given }, STYLE_60);
+    it('leaves a hint out whole when its command does not fit the box even alone, and prints no Next header when none fit (a cut command is worse than none)', () => {
+      const wide = { reason: 'plan it', command: `npx smokejumper plan ${'a'.repeat(60)}` };
+      const only = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', next: [wide] }, STYLE_60);
+      const both = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', next: [wide, PLAN] }, STYLE_60);
 
-      expect(lines.slice(boxOf(lines).length)).toEqual(['  first warning', '  second warning', 'next: 2 findings fail the run', 'next: fix them, then run again', 'report: /r/report.html']);
+      expect(only.join('\n')).not.toContain('Next');
+      expect(only.join('\n')).not.toContain('aaaa');
+      expect(rows(both).slice(-3)).toEqual(['Next', '  draft specs: npx smokejumper plan --all', 'open /r/report.html']);
+      expect(both.join('\n')).not.toContain('aaaa');
+    });
+
+    it('cuts a reason that has no command to the box, with an ellipsis', () => {
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', next: [{ reason: 'x'.repeat(120), command: null }] }, STYLE_60);
+
+      expect(lines.filter((l) => l.includes('xxxx'))).toEqual([`│   ${'x'.repeat(53)}… │`]);
+      expect(lines.every((l) => visibleWidth(l) <= 60)).toBe(true);
+    });
+
+    describe('with the height of the terminal', () => {
+      const hints = [COMPARE, PLAN];
+      const base = renderSummaryBox({ report: failing(), reportPath: '/r/report.html' }, STYLE_60);
+      const at = (terminalRows: number | undefined): string[] =>
+        renderSummaryBox({ report: failing(), reportPath: '/r/report.html', next: hints, ...(terminalRows === undefined ? {} : { rows: terminalRows }) }, STYLE_60);
+
+      it('takes every hint when the terminal does not say its height, and the lines of a box without hints stay as they were (control)', () => {
+        expect(at(undefined).length).toBe(base.length + 3);
+        expect(base.join('\n')).not.toContain('Next');
+      });
+
+      it('takes only the hints that fit and keeps one row free for the prompt', () => {
+        // the box is base.length rows; the header and one hint need two more, the second hint one more
+        expect(at(base.length + 1).join('\n')).not.toContain('Next');
+        expect(at(base.length + 2).join('\n')).not.toContain('Next');
+        expect(at(base.length + 3).filter((l) => l.includes('Next') || l.includes('compare') || l.includes('plan'))).toHaveLength(2);
+        expect(at(base.length + 4)).toHaveLength(base.length + 3);
+      });
+
+      it.each([base.length - 3, base.length, base.length + 1, base.length + 2, base.length + 3, base.length + 4, base.length + 8])(
+        'never costs the verdict or the report path: with %i rows the output starts with the box top and ends with report:, and the hints add nothing that does not fit',
+        (terminalRows) => {
+          const lines = at(terminalRows);
+          expect(lines[0]).toBe(base[0]);
+          expect(lines.at(-1)).toBe('report: /r/report.html');
+          expect(lines.some((l) => l.startsWith('│ FAIL'))).toBe(true);
+          expect(lines.some((l) => l.startsWith('│ open /r/report.html'))).toBe(true);
+          // a terminal too short for the box already is not made worse: no hint is added to it
+          if (terminalRows < base.length + 3) expect(lines.length).toBe(base.length);
+        },
+      );
     });
 
     it('adds no line without them, and cuts a long compare: to the box (control)', () => {
@@ -325,10 +390,11 @@ describe('renderSummaryBox', () => {
     });
 
     it('prints each as one plain line', () => {
-      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', compare: 'a\u001b[31m\nb', next: ['c\n::error::x'] }, STYLE_60);
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', compare: 'a\u001b[31m\nb', next: [{ reason: 'c\n::error::x', command: null }] }, STYLE_60);
 
       expect(rows(lines)).toContain('compare: a [31m b');
-      expect(lines).toContain('next: c ::error::x');
+      expect(rows(lines)).toContain('  c ::error::x');
+      for (const line of lines) expect(line.startsWith('::')).toBe(false);
     });
   });
 

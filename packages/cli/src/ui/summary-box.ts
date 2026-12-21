@@ -1,5 +1,6 @@
 import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { incompleteLines } from '../incomplete';
+import { hintText, type Hint } from '../next-steps/types';
 import { plainLine } from '../text';
 import { fit, visibleWidth, type Style, type Tone } from './style';
 
@@ -12,8 +13,10 @@ export interface SummaryInput {
   verbose?: boolean;
   /** how this run compares with an earlier one: the last line of the box before the links, `compare: <text>` */
   compare?: string;
-  /** hints for a person: one `next: <text>` line each after the box, before `shareable copy:` and `report:` */
-  next?: readonly string[];
+  /** next steps for a person: a `Next` section inside the box, as many of them as fit (`hintRows`) */
+  next?: readonly Hint[];
+  /** the height of the terminal, when it says: the box never grows past it, so the verdict and the report path stay on screen */
+  rows?: number;
 }
 
 /** how many fixes and how many slow pages the box lists */
@@ -84,11 +87,38 @@ function linkParts(label: string, path: string, columns: number, style: Style): 
   return `${drawn}${' '.repeat(Math.max(0, columns - label.length - visibleWidth(shown)))}`;
 }
 
+const HINT_INDENT = '  ';
+
+/**
+ * The lines one hint takes in the box: `reason: command` on one line when it fits, else the reason (cut to the box if need be) and
+ * the command below it, indented. A command is never cut: a cut command is worse than none, so a hint whose command does not fit
+ * even alone (a narrow window) is left out of the box.
+ */
+export function hintRows(hint: Hint, inner: number): string[] {
+  const one = `${HINT_INDENT}${plainLine(hintText(hint))}`;
+  if (hint.command === null || visibleWidth(one) <= inner) return [one];
+  const command = `${HINT_INDENT}${HINT_INDENT}${plainLine(hint.command)}`;
+  return visibleWidth(command) > inner ? [] : [`${HINT_INDENT}${plainLine(hint.reason)}`, command];
+}
+
+/** The `Next` section: its header and as many hints as fit in `room` rows, in order; nothing when not even the header and one hint fit. */
+function nextSection(hints: readonly Hint[], inner: number, room: number): string[] {
+  const taken: string[] = [];
+  for (const hint of hints) {
+    const rows = hintRows(hint, inner);
+    if (rows.length === 0) continue;
+    if (taken.length + rows.length + 1 > room) break;
+    taken.push(...rows);
+  }
+  return taken.length === 0 ? [] : ['Next', ...taken];
+}
+
 /**
  * The box that closes a run on a terminal (D340, design 8.8): the verdict, what was counted, how many fixes are due and the first
- * ones, the slowest pages, the commit and app, and where the report is. Every value from the report is one line of plain text and
- * every line is cut to the box. After the box, outside it and with no escape, come the `next:` lines, `shareable copy:` and
- * `report:`, the lines a person copies; `report:` is last and is the line the plain layout prints.
+ * ones, the slowest pages, the commit and app, the next steps, and where the report is. Every value from the report is one line of
+ * plain text and every line is cut to the box. The next steps come last in the body and only while the whole output fits in the
+ * terminal's rows, so they never push the verdict or the report path off the screen. After the box, outside it and with no escape,
+ * come `shareable copy:` and `report:`, the lines a person copies; `report:` is last and is the line the plain layout prints.
  */
 export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   const { report, reportPath, shareablePath } = input;
@@ -132,6 +162,14 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   }
   if (input.compare !== undefined) add([`compare: ${plainLine(input.compare)}`]);
 
+  // the rows the box takes without its next steps: both borders, the body, the open line, the copy line, the warnings of --verbose, `shareable copy:`, `report:`
+  const copies = shareablePath === undefined ? 0 : 2;
+  const fixed = body.length + 2 + 1 + copies + (input.verbose === true ? report.warnings.length : 0) + 1;
+  // one row stays free for the prompt; unknown rows (a terminal that does not say) put no limit on it
+  const room = input.rows === undefined ? Number.POSITIVE_INFINITY : input.rows - 1 - fixed;
+  const next = nextSection(input.next ?? [], inner, room);
+  next.forEach((text, i) => add(i === 0 ? [text, 'bold'] : [text]));
+
   const edge = (text: string): string => `${box.v} ${text} ${box.v}`;
   const lines = [
     `${box.tl}${box.h.repeat(width - 2)}${box.tr}`,
@@ -141,7 +179,6 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     `${box.bl}${box.h.repeat(width - 2)}${box.br}`,
   ];
   if (input.verbose === true) for (const w of report.warnings) lines.push(style.tone('dim', `  ${plainLine(w)}`));
-  for (const hint of input.next ?? []) lines.push(`next: ${plainLine(hint)}`);
   if (shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
   lines.push(`report: ${reportPath}`);
   return lines;
