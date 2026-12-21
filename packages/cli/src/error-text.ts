@@ -7,3 +7,7 @@ import { plainLine } from './text';
  * forge a line. Every `error:` line that holds text from outside goes through it (S4, F13).
  */
 export const errorText = (text: string): string => plainLine(redactText(text));
+
+/** A warning the spec loader gave, as one line: the file name and the message are the repository's own text. */
+export const specWarningText = (w: { file: string; line?: number; message: string }): string =>
+  errorText(`${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}`);

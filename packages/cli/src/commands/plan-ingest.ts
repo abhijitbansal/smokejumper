@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
 import { redactDeep, redactText } from '@smokejumper/core';
 import { loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -91,7 +92,7 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?:
   if (pack.configPath !== here) return `this pack was built for ${plainLine(pack.configPath)}; the current project is ${plainLine(here)}`;
   if (pack.specsDir !== specsDir) return `this pack was built for the specs folder ${plainLine(pack.specsDir)}; the current project writes to ${plainLine(specsDir)}`;
   const loaded = await loadSpecs(specsDir, config.root);
-  for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${err.message}\n`);
+  for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
   return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env) };
 }
 

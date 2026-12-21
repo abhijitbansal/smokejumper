@@ -6,7 +6,8 @@ import { applyEnvHeaders, loadSpecs, resolveSpecUrl, type ResolvedConfig } from 
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
-import { plainLine, redactTyped } from '../text';
+import { errorText, specWarningText } from '../error-text';
+import { jsonText, plainLine, redactTyped } from '../text';
 import { rows } from './impact';
 import { crawlAll } from './plan-pages';
 import { checkReachable, guarded, launchBrowser, type GlobalOptions } from './shared';
@@ -77,10 +78,10 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) {
       io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
-      for (const err of loaded.errors) io.err(`  ${err.message}\n`);
+      for (const err of loaded.errors) io.err(`  ${errorText(err.message)}\n`);
       return 2;
     }
-    for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+    for (const w of loaded.warnings) io.err(`warning: ${specWarningText(w)}\n`);
 
     const crawled = options.crawl === true ? await crawledPaths(io, config, baseURL) : undefined;
     let listing: RouteListing;
@@ -92,7 +93,7 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
     }
     for (const w of listing.warnings) io.err(`warning: ${plainLine(w)}\n`);
     setOutcome(io, 'routes', { routes: listing.routes.length, withoutSpec: listing.routes.filter((r) => r.specId === null).length });
-    io.out(options.json ? `${JSON.stringify(listing, null, 2)}\n` : table(listing));
+    io.out(options.json ? `${jsonText(listing)}\n` : table(listing));
     return 0;
   });
 }

@@ -10,6 +10,7 @@ import {
   type Spec,
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { errorText } from '../error-text';
 import { excludeProblem } from '../exclude';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -240,7 +241,7 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
 
   const specsDir = resolve(config.root, config.specsDir);
   const loaded = await loadSpecs(specsDir, config.root);
-  for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${err.message}\n`);
+  for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
   // `plan` only visits and drafts, so `--exclude` is one more entry of the config's `exclude` here
   return { config: { ...config, exclude: [...config.exclude, ...(options.exclude ?? [])] }, baseURL, specsDir, specs: loaded.specs };
 }

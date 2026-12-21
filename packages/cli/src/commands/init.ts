@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
 import { CONFIG_NAMES, findConfig, withLegend } from '@smokejumper/spec';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
@@ -102,7 +103,7 @@ async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection
     return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${pkg.reason}); using framework generic` };
   }
   if (pkg.state === 'invalid') {
-    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${pkg.message}); using framework generic` };
+    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${errorText(pkg.message)}); using framework generic` };
   }
   const lists = (name: string): boolean =>
     ['dependencies', 'devDependencies'].some((field) => {
