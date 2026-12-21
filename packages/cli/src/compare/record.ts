@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { lookedOf, normalizeTarget, redactDeep, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
+import { boundedAsked, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
@@ -137,7 +137,7 @@ export interface RunRec {
   commit: string | null;
   branch: string | null;
   recorded: boolean;
-  /** `run.mode` is crawl: a crawl applies no `budgets` of a spec */
+  /** `run.mode` is crawl: a crawl runs no flow of a spec */
   crawl: boolean;
   looked: { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> };
   pages: readonly PageRec[];
@@ -394,11 +394,15 @@ function countOf(texts: readonly string[]): ReadonlyMap<string, number> {
   return counts;
 }
 
-/** What the specs asked for, as a report holds it: input (D270), so every text is redacted; the route is cut as a finding's is. */
+/** A text of a read `run.asked` has this many characters at most: the cut of a written one and its note fit. */
+const READ_TEXT_MAX = 400;
+const READ_TOTAL_MAX = 1_000_000;
+
+/** What the specs asked for, as a report holds it: input (D270), so every text is redacted and cut again; the route is cut as a finding's is. */
 function askedOf(report: Report): RunAsked | null {
-  const asked = report.run.asked;
-  if (asked === undefined) return null;
-  return { more: asked.more, specs: redactDeep(asked.specs).map((spec) => ({ ...spec, route: safe(spec.route) })) };
+  if (report.run.asked === undefined) return null;
+  const { specs, more } = boundedAsked(report.run.asked, READ_TEXT_MAX, READ_TOTAL_MAX);
+  return { more, specs: specs.map((spec) => ({ ...spec, route: safe(spec.route) })) };
 }
 
 /** What a report that has no `run.looked` is assumed to have looked at: every default check, and the rules `--dev-server` leaves out. */

@@ -82,7 +82,7 @@ export { classifyLanding, isSameSiteMove, type LandingProblem, type PageFindingK
 export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
 export { cappedMarks, lookedOf, needsPage } from './coverage';
-export { GIT_FILE_STATUS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS } from './run-record';
+export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS, MAX_SETTING_ITEMS } from './run-record';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
 export { redactText, redactDeep, redactAndCut, capText, capDeep, REDACTED } from './redact';
 export { IGNORE_FILE, MAX_IGNORE_ENTRIES, MAX_IGNORE_MESSAGE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, addIgnoreEntries, entryRuleText, entryText, readIgnoreFile, removeIgnoreEntries, writeIgnoreFile, type IgnoreEntry, type IgnoreFile } from './ignore-file';

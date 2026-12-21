@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AskedSpec, FlowResult, Report } from '@smokejumper/core';
 import { PERF_BUDGET_RULES, type PerfBudgets } from '@smokejumper/spec';
 import { BUDGET_KEYS } from '../src/compare/asked-rule';
+import { recordOf } from '../src/compare/record';
 import { built,compareBuilt, NOW, THEN, type BuiltPage } from './compare-built';
 
 // "Fixed" is said only when the later run still asked for the thing that failed (D419): a budget, a step or an expectation that is
@@ -26,6 +27,20 @@ const budgetRun = (id: string, budgets: PerfBudgets | undefined, lcpMs: number, 
 const SLOW = 3000;
 const FAST = 500;
 const LCP: PerfBudgets = { lcpMs: 1000 };
+
+describe('run.asked of a report that is read', () => {
+  it('is input: every text of it is redacted and cut again', () => {
+    const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_X0zQ0GQ0E';
+    const long = 'x'.repeat(5000);
+    const report = recorded(built(THEN, [passAt()]), [asked({ invariants: [long, `use ${token}`], flows: [{ id: 'f', steps: [long] }] })]);
+
+    const got = recordOf(report).asked?.specs[0];
+
+    expect(got?.invariants[0]?.length).toBeLessThan(450);
+    expect(got?.flows[0]?.steps[0]?.length).toBeLessThan(450);
+    expect(JSON.stringify(got)).not.toContain(token);
+  });
+});
 
 describe('a budget finding', () => {
   it('is not fixed when the later spec has no such budget, though the page is as slow as before', () => {

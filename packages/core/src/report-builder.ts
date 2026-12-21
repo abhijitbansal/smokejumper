@@ -4,7 +4,7 @@ import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { capDeep, capText, MAX_REPORT_STRING_CHARS, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
-import { boundedConfig, boundedGit } from './run-record';
+import { boundedAsked, boundedConfig, boundedGit } from './run-record';
 import { runScreensOf } from './viewport';
 import type { Baseline, Evidence, Finding, FindingPicture, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
@@ -308,6 +308,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
     ...(meta.app !== undefined ? { app: meta.app } : {}),
     ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
+    ...(meta.asked !== undefined ? { asked: boundedAsked(meta.asked) } : {}),
     ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
     ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect) } : {}),

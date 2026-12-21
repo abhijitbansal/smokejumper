@@ -47,6 +47,7 @@ import {
 import { renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
+import { runAskedOf } from '../provenance/run-asked';
 import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
@@ -620,9 +621,15 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
   const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
+  // what the specs asked for (D419); a crawl's own exclude is in its pass, a run's in `args.exclusion`
+  const asked = runAskedOf(
+    { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig },
+    (text) => setup.log.warn(text),
+  );
   return buildReport(
     outcome,
     {
+      ...(asked === undefined ? {} : { asked }),
       toolVersion: cliVersion(),
       runId: folder.runId,
       runName: args.runName ?? null,
