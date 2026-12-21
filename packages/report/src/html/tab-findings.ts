@@ -261,7 +261,7 @@ export function renderFindings(ctx: PageCtx): string {
   const { report, groups } = ctx;
   if (report.findings.length === 0) return panel(COPY.findings.title, '<p>No findings.</p>', { hint: COPY.hint.findings });
   const rows = findingRows(ctx);
-  const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length))}</p>`;
+  const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length, groups.length))}</p>`;
   const body = intro + a11yLink(groups) + controls(rows) + LEVELS.map((level) => levelGroup(ctx, level)).join('') + dataBlock('sj-findings', rows);
   return panel(COPY.findings.title, body, { hint: COPY.hint.findings });
 }

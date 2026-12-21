@@ -160,7 +160,8 @@ export const COPY = {
 
   findings: {
     title: 'Findings',
-    intro: (n: number) => `${plural(n, 'finding')}. Each says what it is, where, why it matters and what to do.`,
+    /** `fixes` is the number of cards: a defect found on 20 routes is 20 findings and one fix, which the header and the tab labels count (F7). */
+    intro: (n: number, fixes: number) => `${plural(n, 'finding')}${fixes === n ? '' : `, ${plural(fixes, 'fix', 'fixes')}`}. Each says what it is, where, why it matters and what to do.`,
     where: 'Where',
     why: 'What was seen',
     todo: 'What to do',
@@ -502,7 +503,7 @@ export const COPY = {
     label: 'About this section',
     fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
-    kind: 'The same findings counted by kind, so you see where trouble clusters. Counts only; each row opens Findings.',
+    kind: 'The same findings counted by kind, so you see where trouble clusters. A defect counts on each route it is found; the header and the tabs count it once. Each row opens Findings.',
     route: 'The routes with the most findings. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
