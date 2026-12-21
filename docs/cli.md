@@ -625,8 +625,8 @@ It runs until you press Ctrl-C, and only this computer can reach it.
 - The file is read again before every write. A file that is not valid is named on the page and never overwritten. Do not run `smokejumper ignore` at the same time as you press Save: the two do not wait for each other.
 - Undo takes back only an entry that covers a finding of this run. A rule of the config's `ignore` is not an entry: edit the config.
 - A run of a crawl of another site, and a crawl with no config, read no ignore file, so `--live` refuses them (exit 2); open them with `report`. It also needs a config, as `ignore` does.
-- `--live` cannot go with a flag that writes or prints a copy of the report.
-- It serves the pictures, request logs, Lighthouse data, page snapshots and draft specs that the run folder holds, up to 20 MB each, and never through a symbolic link. It serves no trace (a trace can hold a sign-in: open it from the run folder with `npx playwright show-trace`) and no HTML.
+- `--live` cannot go with a flag that writes or prints a copy of the report. `--print` is allowed: it only keeps the browser closed.
+- It serves the pictures, request logs, Lighthouse data, page snapshots, draft specs and analysis data that the run folder holds, up to 20 MB each, and never through a symbolic link. It serves no trace (a trace can hold a sign-in: open it from the run folder with `npx playwright show-trace`) and no HTML.
 
 **Who can reach it.** It listens on `127.0.0.1` only. The address holds a key made for this start; keep it to yourself. Anyone who has it and can reach this computer's loopback address, which includes other users of the same computer, can read the report and save. Your operating system may show the address to them while it starts the browser. A request with another host name or without the key is refused, a write must come from the page itself, and no other web page can read an answer or write. Nothing is sent off your computer.
 

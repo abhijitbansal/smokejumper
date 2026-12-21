@@ -110,6 +110,13 @@ describe('Save', () => {
     expect(await ignoreText(run)).toBe(text);
   });
 
+  it('says so when the ignore path is a folder, and leaves it', async () => {
+    const { run, write } = await live();
+    await mkdir(run.ignoreFile, { recursive: true });
+    const r = await write(SAVE_A);
+    expect([r.status, r.body.error?.includes(run.ignoreFile), await readdir(run.ignoreFile)]).toEqual([409, true, []]);
+  });
+
   it('refuses a smokejumper folder that leads outside the project', async () => {
     const { run, write } = await live();
     const elsewhere = await mkdtemp(join(await makeTempDir('sj-live-out-'), 'x-'));

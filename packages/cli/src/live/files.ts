@@ -19,6 +19,8 @@ const SERVED = new Map<string, ReadonlyMap<string, string>>([
   ['lighthouse', new Map([['json', JSON_TYPE]])],
   ['snapshots', new Map([['yml', TEXT]])],
   ['drafts', new Map([['md', TEXT]])],
+  // an anomaly of `analyze` may cite `analysis/stats.json`, and the page links to it
+  ['analysis', new Map([['json', JSON_TYPE]])],
 ]);
 
 export interface ServedFile {

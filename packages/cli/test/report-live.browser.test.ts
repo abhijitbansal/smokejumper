@@ -1,9 +1,10 @@
 /** The page of `report --live` in a browser (D413): choose, Save, Undo, and what another page on this computer can do with it. */
 import { spawn, type ChildProcess } from 'node:child_process';
 import diagnostics from 'node:diagnostics_channel';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import type { Report } from '@smokejumper/core';
@@ -236,10 +237,11 @@ describe('the live page on a keyboard, a phone and at night', () => {
 const HOSTILE = (target: string, token: string): string => {
   const body = JSON.stringify({ action: 'save', reason: 'hostile', ignore: [{ id: ID_A, everywhere: false }] });
   const [name, value] = [`${body.slice(0, -1)},"x":"`, '"}'];
+  // each form has a frame of its own: a second navigation of one frame would cancel the first
   return sitePage(`
-    <form id="f" method="post" action="${target}api/ignores" enctype="text/plain" target="sink"><input name='${name}' value='${value}'></form>
-    <form id="g" method="post" action="${target}api/ignores" target="sink"><input name="action" value="save"></form>
-    <iframe name="sink" title="sink"></iframe><iframe id="framed" title="framed" src="${target}"></iframe>
+    <form id="f" method="post" action="${target}api/ignores" enctype="text/plain" target="sink-f"><input name='${name}' value='${value}'></form>
+    <form id="g" method="post" action="${target}api/ignores" target="sink-g"><input name="action" value="save"></form>
+    <iframe name="sink-f" title="sink f"></iframe><iframe name="sink-g" title="sink g"></iframe><iframe id="framed" title="framed" src="${target}"></iframe>
     <script>
       const url = ${JSON.stringify(`${target}api/ignores`)};
       const body = ${JSON.stringify(body)};
@@ -251,7 +253,7 @@ const HOSTILE = (target: string, token: string): string => {
         fetch(${JSON.stringify(target)}),
       ];
       document.getElementById('f').submit();
-      setTimeout(() => document.getElementById('g').submit(), 0);
+      document.getElementById('g').submit();
       Promise.allSettled(tried).then((all) => { window.results = all.map((r) => r.status === 'fulfilled' ? r.value.type : 'rejected'); });
     </script>`);
 };
@@ -265,19 +267,31 @@ describe('a page of another server on this computer', () => {
     servers.push(hostile);
     const { page } = await newPage();
     // what reached this server and how it was answered, seen on the server's side: the browser hides the answers from the page
-    const reached: Array<{ method: string; status: number }> = [];
+    const reached: string[] = [];
     const watch = (message: unknown): void => {
       const { request, response } = message as { request: IncomingMessage; response: ServerResponse };
-      if (request.headers.host === `127.0.0.1:${server.port}`) response.once('finish', () => reached.push({ method: request.method as string, status: response.statusCode }));
+      const { headers, method } = request;
+      if (headers.host !== `127.0.0.1:${server.port}`) return;
+      const from = headers.origin === hostile.url.replace(/\/$/, '') ? 'the hostile page' : String(headers.origin);
+      const type = String(headers['content-type']).split(';')[0];
+      response.once('finish', () => reached.push(`${method} ${type} from ${from}, ${headers['sec-fetch-site']}: ${response.statusCode}`));
     };
     diagnostics.subscribe('http.server.request.start', watch);
     await page.goto(hostile.url);
     await expect.poll(() => page.evaluate(() => (window as unknown as { results?: string[] }).results)).toEqual(['rejected', 'rejected', 'rejected', 'rejected', 'rejected']);
-    // The two fetches that need no preflight and the two forms do arrive; the fetch with the token needs a preflight, which is
-    // never granted (live-server.test.ts), so its POST is never sent.
-    await expect.poll(() => reached.filter((r) => r.method === 'POST').length).toBeGreaterThanOrEqual(4);
+    // All five writes arrive, the two forms and the three fetches, and each is refused. The one with the token needs a preflight,
+    // which Playwright answers itself for a context that routes: it shows that the server refuses even what a browser would not send.
+    await expect.poll(() => reached.filter((r) => r.startsWith('POST')).length).toBe(5);
     diagnostics.unsubscribe('http.server.request.start', watch);
-    expect(reached.filter((r) => r.status < 400)).toEqual([]);
+    const refused = (type: string): string => `POST ${type} from the hostile page, same-site: 403`;
+    expect(reached.filter((r) => r.startsWith('POST')).sort()).toEqual([
+      refused('application/json'), // the fetch with the token
+      refused('application/x-www-form-urlencoded'), // the second form
+      refused('text/plain'), // the first form
+      refused('text/plain'), // the fetch that sends text
+      refused('undefined'), // the fetch that sends JSON as a blob: the browser drops its type
+    ]);
+    expect(reached.filter((r) => !r.endsWith(': 403') && !r.startsWith('GET'))).toEqual([]);
     expect(await ignoreText(run)).toBeNull();
     // the same write from the page itself, the control: the file can be written
     const own = await newPage();
@@ -322,17 +336,32 @@ describe('the built command', () => {
     const cwd = await tempProject({ 'smokejumper.config.mjs': `export default { baseURL: '${site.url}', viewports: [1440] };\n` });
     const first = await runCli(['crawl', site.url], { cwd });
     expect(first.code).toBe(1);
+    const ran = await latestRun(cwd);
+    const copy = (await readdir(ran.dir)).find((name) => name.startsWith('smokejumper-') && name.endsWith('.html')) as string;
+    const onDisk = () => Promise.all(['report.html', copy, 'report.json'].map((name) => readFile(join(ran.dir, name), 'utf8')));
+    const before = await onDisk();
+    // the page on disk and the copy to send are one page, and neither may ask anything
+    expect([before[1] === before[0], before[0]?.includes('connect-src'), before[0]?.includes('sj-live')]).toEqual([true, false, false]);
     const served = await spawnLive(cwd);
     const { page, errors } = await newPage();
     await page.goto(`${served.url}#findings`);
     await page.locator(SAY).waitFor({ state: 'attached' });
-    const finding = (await latestRun(cwd)).report.findings.find((f: { source: string }) => f.source === 'console');
+    // every file the page links to or shows is served
+    const linked = await page.evaluate(() => [...document.querySelectorAll('a[href], img[src]')]
+      .map((el) => el.getAttribute('href') ?? el.getAttribute('src') ?? '')
+      .filter((to) => !/^(#|https?:|data:)/.test(to)));
+    expect(linked.length).toBeGreaterThan(2);
+    const unserved: string[] = [];
+    for (const to of new Set(linked)) if ((await fetch(new URL(to, served.url))).status !== 200) unserved.push(to);
+    expect(unserved).toEqual([]);
+    const finding = ran.report.findings.find((f: { source: string }) => f.source === 'console');
     await choose(page, 'page', `#findings [data-finding="${finding.id}"]`);
     await save(page);
     await expect.poll(() => textOf(page, SAY)).toContain('1 finding saved to');
     served.child.kill('SIGINT');
     expect(await served.exited).toBe(0);
     expect(errors).toEqual([]);
+    expect(await onDisk()).toEqual(before);
 
     const second = await runCli(['crawl', site.url], { cwd });
     expect(second.code).toBe(0);

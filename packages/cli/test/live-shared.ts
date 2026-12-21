@@ -34,6 +34,7 @@ export const RUN_FILES: Record<string, string> = {
   'lighthouse/a.html': '<script>fetch("../api/ignores")</script>',
   'snapshots/home-judge.yml': '- heading "Home"',
   'drafts/home.md': '# draft',
+  'analysis/stats.json': '{"flags":[]}',
   'traces/a.zip': 'PK-TRACE',
   'screenshots/shot.svg': '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>',
   'llm.jsonl': '{"prompt":"x"}',

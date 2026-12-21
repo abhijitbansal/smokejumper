@@ -147,6 +147,8 @@ describe('the files of the run', () => {
     ['lighthouse/a.json', 'application/json; charset=utf-8', '{"audits":{}}'],
     ['snapshots/home-judge.yml', 'text/plain; charset=utf-8', '- heading "Home"'],
     ['drafts/home.md', 'text/plain; charset=utf-8', '# draft'],
+    // what an anomaly of `analyze` may cite, so the page links to it
+    ['analysis/stats.json', 'application/json; charset=utf-8', '{"flags":[]}'],
   ])('serves %s as %s, inert', async (path, type, body) => {
     const r = await get(at(path));
     expect([r.status, r.headers['content-type'], r.body]).toEqual([200, type, body]);
