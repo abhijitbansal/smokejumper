@@ -38,7 +38,7 @@ describe('withSession', () => {
     expect([...LOGGED_COMMANDS]).toEqual(['run', 'crawl', 'baseline', 'plan', 'review', 'analyze', 'auth from-chrome', 'auth login']);
   });
 
-  describe('the computer name in the name of a log with no run folder (D339)', () => {
+  describe('the user name in the name of a log with no run folder (D339, D409)', () => {
     const START = Date.UTC(2026, 11, 19, 22, 15, 0); // 2026-12-19T22:15:00Z
     const logNames = async (set: (s: Session) => void, deps: Partial<SessionDeps> = {}): Promise<string[]> => {
       const dir = join(await makeTempDir('sj-session-'), 'logs');
@@ -50,30 +50,30 @@ describe('withSession', () => {
       return readdirSync(dir);
     };
 
-    it('after setRunHost the log of a command with no run folder is named with the computer name', async () => {
-      const names = await logNames((s) => s.setRunHost('Dev-MacBook-Pro.local'));
+    it('after setRunUser the log of a command with no run folder is named with the user name', async () => {
+      const names = await logNames((s) => s.setRunUser('Pat.Tester'));
       expect(names).toHaveLength(1);
-      expect(names[0]).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}\.jsonl$/);
+      expect(names[0]).toMatch(/^20261219-221500-pat-tester-[0-9a-f]{4}\.jsonl$/);
     });
 
-    it('the last setRunHost wins', async () => {
+    it('the last setRunUser wins', async () => {
       const names = await logNames((s) => {
-        s.setRunHost('First-Box');
-        s.setRunHost('Second-Box');
+        s.setRunUser('First.User');
+        s.setRunUser('Second.User');
       });
-      expect(names[0]).toMatch(/^20261219-221500-second-box-[0-9a-f]{4}\.jsonl$/);
+      expect(names[0]).toMatch(/^20261219-221500-second-user-[0-9a-f]{4}\.jsonl$/);
     });
 
     it.each([
       ['no call', (_s: Session) => {}],
-      ['setRunHost(null), as runIdHost: false gives', (s: Session) => s.setRunHost(null)],
-      ['a name with no letter or digit', (s: Session) => s.setRunHost('---')],
+      ['setRunUser(null), as runIdHost: false gives', (s: Session) => s.setRunUser(null)],
+      ['a name with no letter or digit', (s: Session) => s.setRunUser('---')],
     ] as const)('with %s the log has the short name (control)', async (_name, set) => {
       expect(await logNames(set)).toEqual([expect.stringMatching(/^20261219-221500-[0-9a-f]{4}\.jsonl$/)]);
     });
 
-    it('a newId given to withSession is used as it is, also after setRunHost', async () => {
-      const names = await logNames((s) => s.setRunHost('Dev-MacBook-Pro.local'), { newId: () => '20261219-221500-a1b2' });
+    it('a newId given to withSession is used as it is, also after setRunUser', async () => {
+      const names = await logNames((s) => s.setRunUser('Pat.Tester'), { newId: () => '20261219-221500-a1b2' });
       expect(names).toEqual(['20261219-221500-a1b2.jsonl']);
     });
   });

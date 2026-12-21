@@ -2,7 +2,7 @@ import { arch, release } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { newRunId, type RunEvent } from '@smokejumper/core';
 import type { ResolvedConfig } from '@smokejumper/spec';
-import { runHost } from './commands/run-name';
+import { runUser } from './commands/run-name';
 import { guarded, type GlobalOptions } from './commands/shared';
 import type { GivenFlag } from './given-flags';
 import type { Io } from './io';
@@ -35,10 +35,10 @@ export interface Session {
   /** erases the live area and stops its ticker; what is printed after it is plain lines. Safe to call again. */
   stopLive(): void;
   /**
-   * The raw name of this computer, or null for none, for the name of this command's own log file when it has no run folder (D339):
+   * The raw user name, or null for none, for the name of this command's own log file when it has no run folder (D339):
    * the default `newId` reads it at `end`. The last call wins. Writes nothing, never throws.
    */
-  setRunHost(host: string | null): void;
+  setRunUser(user: string | null): void;
 }
 
 export interface SessionDeps {
@@ -183,10 +183,10 @@ function richTerminal(args: { out: TtyOut; ticker: Ticker; now: () => number; st
   };
 }
 
-/** What the parts of one session share while it is set up: the computer's name for the log's file name, and where a line of the session goes. */
+/** What the parts of one session share while it is set up: the user's name for the log's file name, and where a line of the session goes. */
 interface SessionLines {
-  /** the computer's name for the log's own file name: set by the command once it has a config (`useConfig`), for none before */
-  logHost: string | null;
+  /** the user's name for the log's own file name: set by the command once it has a config (`useConfig`), for none before */
+  logUser: string | null;
   /** where a line of the session itself goes: the terminal's one stream once the rich layout has it */
   write: (text: string) => void;
 }
@@ -197,7 +197,7 @@ function openSessionLog(io: Io, opts: GlobalOptions, deps: SessionDeps, now: () 
   return logOnce(openRunLog({
     dir: where.dir,
     ...('why' in where && where.why !== undefined ? { why: where.why } : {}),
-    newId: deps.newId ?? (() => newRunId(new Date(startMs), lines.logHost)),
+    newId: deps.newId ?? (() => newRunId(new Date(startMs), lines.logUser)),
     now,
     // not printed with --quiet, and not logged: the log is what is off
     warn: (line) => {
@@ -268,8 +268,8 @@ function sessionOf(io: Io, log: RunLog, mode: UiMode, style: Style, terminal: Te
     },
     banner: (input) => terminal?.banner(input),
     stopLive: () => terminal?.stop(),
-    setRunHost: (host) => {
-      lines.logHost = host;
+    setRunUser: (user) => {
+      lines.logUser = user;
     },
   };
 }
@@ -287,7 +287,7 @@ export async function withSession(
 ): Promise<number> {
   const now = deps.now ?? Date.now;
   const startMs = now();
-  const lines: SessionLines = { logHost: null, write: (text) => io.err(text) };
+  const lines: SessionLines = { logUser: null, write: (text) => io.err(text) };
   const log = openSessionLog(io, opts, deps, now, startMs, lines);
   const mode = modeFor(io, opts);
   const style = styleFor(mode, () => io.stderrColumns?.());
@@ -335,11 +335,11 @@ export function addConfigSecrets(session: Session | undefined, config: ResolvedC
 
 /**
  * What a command with no run folder does as soon as it has a config: its secrets stay out of the log, `logs.keep` is the limit,
- * and the log's own file name carries the computer's short name unless `runIdHost` is off (D339).
+ * and the log's own file name carries the user's short name unless `runIdHost` is off (D339, D409).
  */
 export function useConfig(session: Session | undefined, config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): void {
   if (session === undefined) return;
   addConfigSecrets(session, config, env);
   session.log.setKeep(config.logs.keep);
-  session.setRunHost(runHost(config, env));
+  session.setRunUser(runUser(config, env));
 }

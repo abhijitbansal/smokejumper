@@ -315,7 +315,7 @@ async function writeReport(
     // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
     if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
     files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
-    // every shareable copy the folder already holds gets the new page; none is made here, and the computer's name is not read (D339)
+    // every shareable copy the folder already holds gets the new page; none is made here, and the user's name is not read (D339)
     const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files));
     if (!written.ok) {
       reportUnstored(io, changed);

@@ -112,6 +112,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.a11y.gate` | boolean | `false` | `run`, `crawl`, `baseline`: a critical or serious accessibility violation fails the run (see [`checks`](#checks)) |
 | `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
 | `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
@@ -132,7 +133,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
 | `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
-| `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry the short name of this computer (see [`runIdHost`](#runidhost)) |
+| `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry your user name (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
 ### `baseURL`
@@ -284,7 +285,25 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `checks`
 
-Switches for a check as a whole and for its single rules. Only the `security` check has them; its findings are advisory and never gate.
+Switches for the `a11y` and `security` checks.
+
+#### `checks.a11y`
+
+Accessibility findings do not fail a run by default. The report lists a critical or serious violation as "Should fix" (and a moderate one; a minor one is "Worth a look"), with the severity axe gave it. To fail the run on critical and serious violations, as 0.3 did:
+
+```ts
+checks: {
+  a11y: { gate: true },
+},
+```
+
+- `gate` (boolean, default `false`): `true` makes a critical or serious violation "Must fix": the run exits 1. A draft spec's violations never gate, and neither do accepted (baseline) or ignored ones. A crawl of a site with no config uses the default.
+- To ignore a violation on one route, use that spec's [`checks.a11y.ignore`](specs.md#a11yignore-axe-rule-ids). The spec file holds that list; this config does not take it.
+- Comparing a run with an earlier one, a violation that failed the run then and is only reported now is still there, not fixed.
+
+#### `checks.security`
+
+The `security` check has a switch for the whole check and one for each rule; its findings are advisory and never gate.
 
 ```ts
 checks: {
@@ -301,7 +320,8 @@ checks: {
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security
+error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security, a11y
+error: /app/smokejumper.config.ts: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
 error: /app/smokejumper.config.ts: unknown config key "checks.security.rule"; accepted keys: enabled, rules
 error: /app/smokejumper.config.ts: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
 ```
@@ -347,7 +367,9 @@ Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>
 
 ### `runIdHost`
 
-`true` by default: a run id carries the short name of the computer that made the run, between the time and the four random characters (`20261219-221500-dev-macbook-pro-a1b2`), and the report is also written as a file for sharing, `smokejumper-<computer>-<run id>.html`, beside `report.html` (see [The run directory](cli.md#the-run-directory)). The short name is the first part of the host name (before the first `.`), lowercase, with every other character turned to `-`, cut at 20 characters in the id and at 63 in the file name. On a CI runner it is the runner's name. That name is then in `report.json`, the report page, `summary.md`, the pull request comment and, for the name of a log file, in the log folder in your home folder (see [The run log](cli.md#the-run-log)). `runIdHost: false` leaves it out of all of these: ids are `<time>-<4 hex>`, the shareable copy is `smokejumper-<run id>.html`, and a log file is named with the time and four random characters only. The environment variable `SMOKEJUMPER_RUN_ID_HOST=0` does the same for one command, with a config or without one, and wins over `runIdHost: true`; unset or empty leaves the config in charge; any other value (`1` and `false` included) exits 2 ([cli.md](cli.md#environment-variables), D374). Only the command that makes a run puts the name into a run folder; `review` and `analyze` read it for their own log file and write it nowhere in a run folder that exists.
+`true` by default: a run id carries your user name (what `whoami` prints) between the time and the four random characters (`20261219-221500-pat-tester-a1b2`), and the report is also written as a file for sharing, `smokejumper-<user>-<run id>.html`, beside `report.html` (see [The run directory](cli.md#the-run-directory)). The name of the setting is from 0.3, which put the computer's name there; a run made by 0.3 keeps its id and is still listed, compared and updated. The name is written lowercase, with every other character turned to `-` (`Pat.Tester` becomes `pat-tester`; of `DOMAIN\user` only `user`), cut at 20 characters in the id and at 63 in the file name. On a CI runner it is the user the job runs as. Where the user id has no entry in the password file (some containers), or the name has no letter from `a` to `z` and no digit, the id has no name, with no warning.
+
+**A user name is personal, and it travels with a file you send.** It is in `report.json`, the report page, `summary.md`, the pull request comment and, for the name of a log file, in the log folder in your home folder (see [The run log](cli.md#the-run-log)). `runIdHost: false` leaves it out of all of these: ids are `<time>-<4 hex>`, the shareable copy is `smokejumper-<run id>.html`, and a log file is named with the time and four random characters only. The environment variable `SMOKEJUMPER_RUN_ID_HOST=0` does the same for one command, with a config or without one, and wins over `runIdHost: true`; unset or empty leaves the config in charge; any other value (`1` and `false` included) exits 2 ([cli.md](cli.md#environment-variables), D374). Only the command that makes a run puts the name into a run folder; `review` and `analyze` read it for their own log file and write it nowhere in a run folder that exists.
 
 ### `concurrency`
 
@@ -385,6 +407,7 @@ export default {
   impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
   capture: { fullPage: true },
   checks: {
+    a11y: { gate: false },
     security: {
       enabled: true,
       rules: {

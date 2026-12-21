@@ -121,7 +121,7 @@ describe('executeAndReport: a --changed run with no affected spec', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('prints its verdict line, then the next steps, and ends with report: (control: none in CI)', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     const person = await executeChanged();
     const runner = await executeChanged({ CI: 'true' });
 
@@ -138,12 +138,12 @@ describe('executeAndReport: a --changed run with no affected spec', () => {
 });
 
 describe('executeAndReport: the closing lines', () => {
-  // the computer gets a made-up name: the run id and the copy carry it, and no test reads the real one (D339)
+  // the process gets a made-up user: the run id and the copy carry it, and no test reads the real one (D339, D409)
   afterEach(() => vi.restoreAllMocks());
   const COPY_NAME = 'smokejumper-build-box-7-\\d{8}-\\d{6}-build-box-7-[0-9a-f]{4}\\.html';
 
   it('on a terminal prints the summary box after the area is erased, and ends with the shareable copy line and the report line', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     runnerThat();
 
     const { code, stderr } = await execute('rich');
@@ -156,7 +156,7 @@ describe('executeAndReport: the closing lines', () => {
   });
 
   it('on a pipe prints the plain summary and no box', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     runnerThat();
 
     const { code, stderr } = await execute('plain');
@@ -193,8 +193,8 @@ describe('executeAndReport: the closing lines', () => {
     expect(outside.stderr).toMatch(/npx smokejumper init/);
   });
 
-  it('with runIdHost: false the run id and the copy hold no computer name (control)', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+  it('with runIdHost: false the run id and the copy hold no user name (control)', async () => {
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     runnerThat();
 
     const { code, stderr } = await execute('plain', {}, { runIdHost: false });

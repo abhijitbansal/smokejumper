@@ -137,6 +137,8 @@ class A11ySession implements CheckSession {
 
   async evaluate(): Promise<RawFinding[]> {
     const out: RawFinding[] = [];
+    // D408: a violation fails the run only where the config asks for it; the severity says how bad it is either way
+    const gate = this.ctx.a11y?.gate === true;
     for (const rule of this.results) {
       const mapping = SEVERITY[rule.impact ?? 'minor'] ?? { severity: 'low' as Severity, gating: false };
       // Every node is emitted: the cap of 10 per rule runs in `buildReport`, after the baseline status is known (D174).
@@ -146,7 +148,7 @@ class A11ySession implements CheckSession {
         const finding: RawFinding = {
           checkId: 'a11y',
           severity: mapping.severity,
-          gating: mapping.gating && suppression === undefined,
+          gating: gate && mapping.gating && suppression === undefined,
           message: `${rule.help} (${rule.id}) at ${node.selector}`,
           target: `${rule.id} ${node.selector}`,
           selector: node.selector,

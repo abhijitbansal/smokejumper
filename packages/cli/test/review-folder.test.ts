@@ -271,9 +271,9 @@ describe('review writes its run log (D344)', () => {
     await expect(lstat(stopped.dir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  describe('and the name of the computer (D339)', () => {
-    // the computer gets a made-up name: these hold on every computer and none reads the real one
-    const spyHostname = () => vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+  describe('and the name of the user (D339, D409)', () => {
+    // the process gets a made-up user: these hold on every computer and none reads the real one
+    const spyUser = () => vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     afterEach(() => vi.restoreAllMocks());
 
     /** every file name and file text under `dir`, as one string */
@@ -283,8 +283,8 @@ describe('review writes its run log (D344)', () => {
       return [...names, ...texts].join('\n');
     };
 
-    it('review names its own log with the computer name and puts the name nowhere in the run folder', async () => {
-      spyHostname();
+    it('review names its own log with the user name and puts the name nowhere in the run folder', async () => {
+      spyUser();
       const { cwd, dir } = await project();
       await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
       const reportBefore = await readFile(join(dir, 'report.json'), 'utf8');
@@ -300,8 +300,8 @@ describe('review writes its run log (D344)', () => {
       expect(await everything(logDir)).toContain('build-box-7');
     });
 
-    it('with runIdHost: false review names its log with no computer name', async () => {
-      spyHostname();
+    it('with runIdHost: false review names its log with no user name', async () => {
+      spyUser();
       const { cwd } = await project();
       await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', runIdHost: false };\n");
       const logDir = await ownLogDir();
@@ -309,8 +309,8 @@ describe('review writes its run log (D344)', () => {
       expect(await logFiles(logDir)).toEqual([expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/)]);
     });
 
-    it('a review that ends on a config error logs under an id with no computer name', async () => {
-      spyHostname();
+    it('a review that ends on a config error logs under an id with no user name', async () => {
+      spyUser();
       const { cwd } = await project();
       await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', bogusKey: 1 };\n");
       const logDir = await ownLogDir();
@@ -321,7 +321,7 @@ describe('review writes its run log (D344)', () => {
 
   // N4 of the second security re-review: a typed directory used to swallow the ConfigError of a bad SMOKEJUMPER_RUN_ID_HOST (D374 (3))
   describe('a bad SMOKEJUMPER_RUN_ID_HOST (D374)', () => {
-    const MESSAGE = 'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n';
+    const MESSAGE = 'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave your user name out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n';
     const withEnv = async (args: (dir: string) => string[], env: Record<string, string>) => {
       const { cwd, dir } = await project();
       await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);

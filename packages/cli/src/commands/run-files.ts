@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hostSlug, ReportSchema, type Report } from '@smokejumper/core';
+import { ReportSchema, userSlug, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { isInside } from './review-paths';
@@ -167,23 +167,23 @@ export async function writeRunFiles(
   return { ok: true, removed };
 }
 
-/** The longest computer part of the name of a shareable copy: the longest label a DNS host name may have. */
-const SHARE_HOST_MAX = 63;
+/** The longest name part of the name of a shareable copy (in 0.3, a computer name: the longest label a DNS host name may have). */
+const SHARE_USER_MAX = 63;
 const SHARE_SLUG = /^[a-z0-9-]{1,63}$/;
 
 /**
- * `smokejumper-<hostSlug(host, 63)>-<run id>.html`; `smokejumper-<run id>.html` when `host` is null or has no slug. The run id is in the
+ * `smokejumper-<userSlug(user, 63)>-<run id>.html`; `smokejumper-<run id>.html` when `user` is null or has no slug. The run id is in the
  * name as it is (D339).
  */
-export function shareName(runId: string, host: string | null): string {
-  const slug = host === null ? null : hostSlug(host, SHARE_HOST_MAX);
+export function shareName(runId: string, user: string | null): string {
+  const slug = user === null ? null : userSlug(user, SHARE_USER_MAX);
   return `smokejumper-${slug === null ? '' : `${slug}-`}${runId}.html`;
 }
 
 /**
  * The shareable copies a run folder holds: regular files (never a link) named `smokejumper-<run id>.html` or
- * `smokejumper-<1 to 63 of [a-z0-9-]>-<run id>.html`, by name. What the folder holds decides, never the computer that runs the command:
- * a review attached on another computer leaves no stale copy and no second one. A folder that is not there holds none.
+ * `smokejumper-<1 to 63 of [a-z0-9-]>-<run id>.html`, by name. What the folder holds decides, never who runs the command or where:
+ * a review attached by another user or on another computer leaves no stale copy and no second one. A folder that is not there holds none.
  */
 export async function shareCopies(runDir: string, runId: string): Promise<string[]> {
   let entries;

@@ -6,7 +6,10 @@ import { plainLine } from '../text';
 
 export const RUN_ID_ENV = 'SMOKEJUMPER_RUN_ID';
 
-/** `SMOKEJUMPER_RUN_ID_HOST`: `0` leaves the computer's name out of every run id, whatever the config says (D374). */
+/**
+ * `SMOKEJUMPER_RUN_ID_HOST`: `0` leaves the name out of every run id, whatever the config says (D374). The name in an id is
+ * the user's (D409); the variable and the setting `runIdHost` keep their names from 0.3, when it was the computer's.
+ */
 export const RUN_ID_HOST_ENV = 'SMOKEJUMPER_RUN_ID_HOST';
 
 /**
@@ -18,20 +21,33 @@ export function runIdHostEnv(env: Io['env']): { off: boolean } | { error: string
   const value = env[RUN_ID_HOST_ENV];
   if (value === undefined || value === '') return { off: false };
   if (value === '0') return { off: true };
-  return { error: `${RUN_ID_HOST_ENV} "${plainLine(value)}": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config's runIdHost decides, default on)` };
+  return { error: `${RUN_ID_HOST_ENV} "${plainLine(value)}": the accepted values are 0 (leave your user name out of the run id), empty or unset (the config's runIdHost decides, default on)` };
 }
 
 /**
- * The name of this computer when the host is on (`runIdHost`, and not `SMOKEJUMPER_RUN_ID_HOST=0`, which wins, D374), else null; a
- * value of the variable other than `0` throws a ConfigError (exit 2) (D339). The only place the name is read. A command that makes a
- * run folder passes it to `createRunDir` and `shareName`; a logged command passes it to `Session.setRunHost` for the name of its own
- * log file. No other use: `review` and `analyze` never put it into a run folder that exists. Called on the default import so a test can replace it.
+ * The user name of this process, as `whoami` prints it, or null when the user id has no entry in the password file (a
+ * container): Node throws then, and a run has no name part, with no warning. Called on the default import so a test can
+ * replace it.
  */
-export function runHost(config: Pick<ResolvedConfig, 'runIdHost'>, env: Io['env']): string | null {
+function userName(): string | null {
+  try {
+    return os.userInfo().username;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The user name when it is on (`runIdHost`, and not `SMOKEJUMPER_RUN_ID_HOST=0`, which wins, D374), else null; a value of the
+ * variable other than `0` throws a ConfigError (exit 2) (D339). The only place the name is read. A command that makes a run
+ * folder passes it to `createRunDir` and `shareName`; a logged command passes it to `Session.setRunUser` for the name of its
+ * own log file. No other use: `review` and `analyze` never put it into a run folder that exists.
+ */
+export function runUser(config: Pick<ResolvedConfig, 'runIdHost'>, env: Io['env']): string | null {
   const fromEnv = runIdHostEnv(env);
   if ('error' in fromEnv) throw new ConfigError(fromEnv.error);
   if (fromEnv.off) return null;
-  return config.runIdHost ? os.hostname() : null;
+  return config.runIdHost ? userName() : null;
 }
 
 /**

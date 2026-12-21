@@ -22,8 +22,9 @@ describe('baseline command and baseline-aware runs', () => {
   });
   afterAll(() => server.close());
 
-  const config = (url: string) =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [375] });\n`;
+  // the gate is on unless a test says otherwise (D408): most tests here need the accessibility finding to fail the run
+  const config = (url: string, gate = true) =>
+    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [375], checks: { a11y: { gate: ${gate} } } });\n`;
   const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: test\n${extra}status: approved\n---\n`;
   const project = (files: Record<string, string> = {}) =>
     tempProject({ 'smokejumper.config.ts': config(server.url), 'smokejumper/specs/page.md': spec('/page'), ...files }, { linkCli: true });
@@ -45,6 +46,21 @@ describe('baseline command and baseline-aware runs', () => {
     const { report } = await latestRun(cwd);
     expect(report.findings.map((f: { source: string; status: string; gating: boolean }) => [f.source, f.status, f.gating])).toEqual([['a11y', 'baseline', false]]);
     expect(report.summary).toMatchObject({ baseline: 1, new: 0, gating: 0, exitCode: 0 });
+  });
+
+  // D408: a baseline accepts a finding by its fingerprint, which does not say whether the finding gates
+  it.each([
+    ['recorded with the gate on, read with the default', true, false],
+    ['recorded with the default, read with the gate on', false, true],
+  ])('an accepted accessibility finding stays accepted: %s', async (_name, recorded, read) => {
+    extraBug = false;
+    const cwd = await project({ 'smokejumper.config.ts': config(server.url, recorded) });
+    expect((await runCli(['baseline'], { cwd })).code).toBe(0);
+    await writeFile(join(cwd, 'smokejumper.config.ts'), config(server.url, read));
+
+    expect((await runCli(['run'], { cwd })).code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.findings.map((f: { source: string; status: string; gating: boolean }) => [f.source, f.status, f.gating])).toEqual([['a11y', 'baseline', false]]);
   });
 
   it('a new bug after the baseline exits 1 and only that finding is new', async () => {

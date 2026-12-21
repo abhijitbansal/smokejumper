@@ -1,4 +1,4 @@
-import { DEFAULT_LOGIN_PATHS, NESTED_KEYS, SECURITY_KEYS, TOP_KEYS } from './config';
+import { A11Y_KEYS, DEFAULT_LOGIN_PATHS, NESTED_KEYS, SECURITY_KEYS, TOP_KEYS } from './config';
 import { DEFAULT_PERF } from './perf';
 import { SECURITY_RULES, type SecurityRuleId } from './security';
 
@@ -97,6 +97,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   securityRule('missing-headers', 'A document response without a security header.'),
   securityRule('open-cors', 'An API that answers any origin, with credentials.'),
   securityRule('server-disclosure', 'A response header that names the server software.'),
+  row('checks.a11y.gate', 'value', 'same', 'A critical or serious accessibility violation fails the run.', { default: false }),
   perfThreshold('oversizedImageRatio', 'An image is oversized above this many times the pixels it is shown at.'),
   perfThreshold('oversizedImageMinKb', 'An image under this many KB is never oversized.'),
   perfThreshold('uncompressedTextMinKb', 'A text file over this many KB should be compressed.'),
@@ -115,7 +116,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('lighthouse.formFactor', 'value', 'same', 'The form factor of Lighthouse: mobile or desktop.', { default: 'mobile' }),
   row('logs.keep', 'value', 'none', 'How many run log files stay after a command ends (0 to 10000).', { default: 200 }),
   row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
-  row('runIdHost', 'value', 'none', 'Put the short name of this computer in a run id.', { default: true }),
+  row('runIdHost', 'value', 'none', 'Put your user name in a run id and a report file name (the key is named as in 0.3).', { default: true }),
   row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: '4' }),
 ];
 
@@ -130,7 +131,8 @@ export function configLeafPaths(): string[] {
     const nested = NESTED_KEYS[top];
     if (nested === undefined) return [top];
     return nested.flatMap((key) => {
-      if (top !== 'checks' || key !== 'security') return [`${top}.${key}`];
+      if (top !== 'checks') return [`${top}.${key}`];
+      if (key === 'a11y') return A11Y_KEYS.map((k) => `checks.a11y.${k}`);
       return SECURITY_KEYS.flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.security.${k}`]));
     });
   });

@@ -8,7 +8,7 @@ import { redactTyped } from '../text';
 import { stateCoversOrigin } from './crawl-auth';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
 import { addConfigSecrets, withSession, type Session } from '../session';
-import { runHost, runNameFrom } from './run-name';
+import { runNameFrom, runUser } from './run-name';
 import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
@@ -137,8 +137,8 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
   // `logs.keep` is the project's own: a crawl of another site and a crawl with no config use the default (once, so 0 never drops a start that 200 would keep)
   session?.log.setKeep(found !== null && !foreign ? found.logs.keep : DEFAULT_LOG_KEEP);
-  // the computer's name in the log's own file name, unless the project's `runIdHost` is off (it applies to a crawl of another site too: it is about this computer)
-  session?.setRunHost(runHost(found ?? { runIdHost: true }, io.env));
+  // the user's name in the log's own file name, unless the project's `runIdHost` is off (it applies to a crawl of another site too: it is about who runs it)
+  session?.setRunUser(runUser(found ?? { runIdHost: true }, io.env));
   const refused = authRefusal(options, found, foreign, start, io);
   if (refused !== null) return refused;
   const unusedCrawlAuth = foreign && found.crawl.auth !== undefined ? ` (crawl.auth "${found.crawl.auth}" is not used)` : '';

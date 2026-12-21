@@ -198,6 +198,7 @@ export async function startAttempt(env: PagePassEnv): Promise<{ page: Page; reco
       requests: () => attemptRecorder.entries,
       ...(input.perf ? { perf: input.perf } : {}),
       ...(input.security ? { security: input.security } : {}),
+      ...(input.a11y ? { a11y: input.a11y } : {}),
     }),
   }));
   // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)

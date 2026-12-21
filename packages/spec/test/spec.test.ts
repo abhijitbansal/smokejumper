@@ -77,6 +77,14 @@ describe('parseSpec', () => {
     expect(typo.message).toContain('unknown key "crossorigin" in checks.duplicate-requests; accepted keys: allow, crossOrigin');
   });
 
+  it('tells a spec that sets checks.a11y.gate that the setting goes in the config', () => {
+    const err = failure(minimal('checks:\n  a11y:\n    gate: true\n'));
+    expect(err.message).toContain(
+      'unknown key "gate" in checks.a11y; accepted keys: ignore (checks.a11y.gate is a setting of smokejumper.config.ts, for every spec)',
+    );
+    expect(err.line).toBe(6);
+  });
+
   it('accepts checks.perf.ignore entries and keeps them through serializeSpec', () => {
     const text = minimal('checks:\n  perf:\n    ignore:\n      - { pattern: "large-js /vendor/**", reason: "vendored" }\n');
     const { spec, warnings } = parse(text);

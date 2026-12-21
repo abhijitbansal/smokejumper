@@ -49,7 +49,7 @@ import { callsModelOf, runSetupOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras, readRunReads } from './report-extras';
-import { runHost } from './run-name';
+import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
@@ -385,8 +385,8 @@ export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly un
 interface RunSetup {
   cli: ExecuteArgs['opts'];
   log: Logger;
-  /** the computer's name, read once for this run: the run folder's id, the shareable copy's name and, for a run that ends before the folder, the log's name (D339) */
-  host: string | null;
+  /** the user's name, read once for this run: the run folder's id, the shareable copy's name and, for a run that ends before the folder, the log's name (D339, D409) */
+  user: string | null;
   nothingToRun: boolean;
   lighthouse: LighthouseRun | null;
   blockedByHttp: boolean;
@@ -423,8 +423,8 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   const { io, opts: cli, config, session } = args;
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
-  const host = runHost(config, io.env);
-  session?.setRunHost(host);
+  const user = runUser(config, io.env);
+  session?.setRunUser(user);
   const log = runLogger(io, cli, session);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
@@ -437,7 +437,7 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
   const blockedByHttp = hasHttpAccess(config.http);
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config), config.http);
-  return { cli, log, host, nothingToRun, lighthouse, blockedByHttp };
+  return { cli, log, user, nothingToRun, lighthouse, blockedByHttp };
 }
 
 /**
@@ -460,7 +460,7 @@ async function openRunFolder(args: ExecuteArgs, setup: RunSetup): Promise<RunFol
   const dirty = dirtyWarning(gitRead?.git);
   if (dirty !== null && !setup.cli.quiet) io.err(`warning: ${dirty}\n`);
 
-  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { host: setup.host, root: config.root });
+  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { user: setup.user, root: config.root });
   if (session) {
     session.log.adopt(runId);
     session.log.event({
@@ -488,6 +488,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     capture: config.capture,
     perf: planPerf(config.perf),
     security: { rules: config.checks.security.rules },
+    a11y: config.checks.a11y,
     devServer: cli.devServer === true,
     runDir,
     deadline,
@@ -642,9 +643,9 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
   const extras = await buildReportExtras(runDir, scanned, { specs: args.specs, perf: config.perf, place, reads });
   // the caller reports the original error and exits 2
-  if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.host);
-  await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.host);
-  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.host)), runRef: folder.runRef, extras };
+  if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.user);
+  await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
+  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras };
 }
 
 export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
@@ -659,7 +660,7 @@ export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boo
 
 /**
  * The files of a run directory: `report.json`, `report.html` (with the request-log summary of `extras`), `junit.xml`, `summary.md`
- * and, beside the page with the same bytes, the shareable copy `shareName(run id, host)` (D339). `host` is the raw computer name, or
+ * and, beside the page with the same bytes, the shareable copy `shareName(run id, user)` (D339). `user` is the raw user name, or
  * null for a copy with no name in it.
  */
 export async function writeReportFiles(
@@ -668,12 +669,12 @@ export async function writeReportFiles(
   draftTexts: Record<string, string>,
   specsDir: string,
   extras?: ReportExtras,
-  host: string | null = null,
+  user: string | null = null,
 ): Promise<void> {
   await writeFile(join(runDir, 'report.json'), renderJson(report));
   const page = renderHtml(report, extras);
   await writeFile(join(runDir, 'report.html'), page);
-  await writeFile(join(runDir, shareName(report.run.id, host)), page);
+  await writeFile(join(runDir, shareName(report.run.id, user)), page);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
 }
@@ -690,10 +691,10 @@ export async function failWithPartialReport(
   specsDir: string,
   reason: unknown,
   extras?: ReportExtras,
-  host: string | null = null,
+  user: string | null = null,
 ): Promise<never> {
   try {
-    await writeReportFiles(runDir, report, draftTexts, specsDir, extras, host);
+    await writeReportFiles(runDir, report, draftTexts, specsDir, extras, user);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
     io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);

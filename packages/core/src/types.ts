@@ -75,6 +75,12 @@ export interface CheckContext {
   readonly perf?: PerfContext;
   /** The rule switches of the config, for the `security` check. */
   readonly security?: SecurityContext;
+  /** Config `checks.a11y`, for the `a11y` check. Absent means nothing of it gates. */
+  readonly a11y?: A11yContext;
+}
+/** `checks.a11y` of the config: with `gate`, a critical or serious violation fails the run (D408). */
+export interface A11yContext {
+  readonly gate: boolean;
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -270,6 +276,8 @@ export interface RunPlan {
   perf?: { thresholds: PerfThresholds; gateBudgets?: boolean; longRequests?: readonly string[] };
   /** Config `checks.security.rules`. Absent means every rule is on. */
   security?: SecurityContext;
+  /** Config `checks.a11y`. Absent means accessibility findings do not gate. */
+  a11y?: A11yContext;
 }
 /**
  * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is

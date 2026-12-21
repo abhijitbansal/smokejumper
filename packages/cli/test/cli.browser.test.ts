@@ -81,9 +81,19 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       const { report } = await latestRun(cwd);
       const sources = report.findings.map((f: { source: string; gating: boolean }) => `${f.source}:${f.gating}`);
       expect(sources).toContain('overflow:true');
-      expect(sources).toContain('a11y:true');
+      // no config: an accessibility violation is reported and does not gate (D408)
+      expect(sources).toContain('a11y:false');
+      expect(sources).not.toContain('a11y:true');
       expect(report.findings.find((f: { source: string }) => f.source === 'a11y').details.ruleId).toBe('label');
       expect(report.findings.find((f: { source: string }) => f.source === 'overflow').viewports).toEqual([375]);
+    });
+
+    it('takes checks.a11y.gate of the config in a crawl of its baseURL: the unlabelled input then fails it (D408)', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: server.url, checks: { a11y: { gate: true } } })};\n` });
+      const r = await runCli(['crawl', `${server.url}/buggy`, '--viewports', '1440'], { cwd });
+      expect(r.code).toBe(1);
+      const { report } = await latestRun(cwd);
+      expect(report.findings.filter((f: { gating: boolean }) => f.gating).map((f: { source: string }) => f.source)).toEqual(['a11y']);
     });
 
     it('--json prints the report on stdout', async () => {
@@ -324,14 +334,16 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
 
     it('gates on a bug, but never when the spec is a draft; --base-url and PREVIEW_URL are honoured', async () => {
+      // at 1440 px the unlabelled input is the page's only bug that can gate, and it gates only with the gate on (D408)
+      const gated = configTs('http://127.0.0.1:1').replace('viewports: [1440]', 'viewports: [1440], checks: { a11y: { gate: true } }');
       const cwd = await tempProject(
-        { 'smokejumper.config.ts': configTs('http://127.0.0.1:1'), 'smokejumper/specs/buggy.md': spec('/buggy') },
+        { 'smokejumper.config.ts': gated, 'smokejumper/specs/buggy.md': spec('/buggy') },
         { linkCli: true },
       );
       const r = await runCli(['run', '--base-url', server.url], { cwd });
       expect(r.code).toBe(1);
       const draft = await tempProject(
-        { 'smokejumper.config.ts': configTs('http://127.0.0.1:1'), 'smokejumper/specs/buggy.md': spec('/buggy').replace('approved', 'draft') },
+        { 'smokejumper.config.ts': gated, 'smokejumper/specs/buggy.md': spec('/buggy').replace('approved', 'draft') },
         { linkCli: true },
       );
       const d = await runCli(['run'], { cwd: draft, env: { PREVIEW_URL: server.url } });

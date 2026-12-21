@@ -83,8 +83,11 @@ export interface SmokejumperConfig {
   impact?: { ignore?: string[]; global?: string[] };
   /** What each page pass saves besides the viewport screenshot. */
   capture?: { fullPage?: boolean };
-  /** Switches for a check as a whole and for its rules; only `security` has them. Both default to on. */
-  checks?: { security?: SecurityCheckConfig };
+  /**
+   * Switches for a check. `security`: the check as a whole and each of its rules, all on by default. `a11y.gate`
+   * (default false; D408): whether a critical or serious accessibility violation fails a run.
+   */
+  checks?: { a11y?: { gate?: boolean }; security?: SecurityCheckConfig };
   /**
    * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
    * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
@@ -104,8 +107,8 @@ export interface SmokejumperConfig {
   logs?: { keep?: number };
   runsDir?: string;
   /**
-   * Whether a run id and the name of the shareable copy of its report carry the short name of this computer (default `true`).
-   * `false` leaves it out, also of the name of the run log's file.
+   * Whether a run id and the name of the shareable copy of its report carry your user name (default `true`; D409).
+   * `false` leaves it out, also of the name of the run log's file. The setting is named for the computer's name, which 0.3 put there.
    */
   runIdHost?: boolean;
   concurrency?: number;
@@ -134,7 +137,7 @@ export interface ResolvedConfig {
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
-  checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
+  checks: { security: { enabled: boolean; rules: SecurityRuleSwitches }; a11y: { gate: boolean } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
   logs: { keep: number };
@@ -196,7 +199,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
-  checks: ['security'],
+  checks: ['security', 'a11y'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
   logs: ['keep'],
@@ -204,15 +207,23 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
 
 /** The keys of `checks.security`; its `rules` hold one key for each of `SECURITY_RULES`. */
 export const SECURITY_KEYS = ['enabled', 'rules'] as const;
+/** The keys of `checks.a11y`. A spec file has its own `checks.a11y`, with `ignore`, in its frontmatter. */
+export const A11Y_KEYS = ['gate'] as const;
 /** The keys of `http.credentials`. */
 export const CREDENTIALS_KEYS = ['username', 'password'] as const;
 /** The keys of one `model.pricing` entry, whose own name is the model's. */
 export const PRICING_KEYS = ['inputPerMTok', 'outputPerMTok'] as const;
 
-/** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
-function rejectUnknownSecurityKeys(checks: unknown, where: string): void {
-  const security = (checks as { security?: unknown } | undefined)?.security;
+/** A key that a spec file takes and the config does not: what to say beside the accepted keys. */
+const SPEC_FILE_KEY_HINTS: Record<string, string> = {
+  'checks.a11y.ignore': ' (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)',
+};
+
+/** The keys under each section of `checks`: `NESTED_KEYS` validates one level only, this is the second and the third. */
+function rejectUnknownCheckKeys(checks: unknown, where: string): void {
+  const { security, a11y } = (checks ?? {}) as { security?: unknown; a11y?: unknown };
   const levels: Array<[string, unknown, readonly string[]]> = [
+    ['checks.a11y', a11y, A11Y_KEYS],
     ['checks.security', security, SECURITY_KEYS],
     ['checks.security.rules', (security as { rules?: unknown } | undefined)?.rules, SECURITY_RULES],
   ];
@@ -220,7 +231,8 @@ function rejectUnknownSecurityKeys(checks: unknown, where: string): void {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
     for (const key of Object.keys(value)) {
       if (!accepted.includes(key)) {
-        throw new ConfigError(`${where}: unknown config key "${path}.${key}"; accepted keys: ${accepted.join(', ')}`);
+        const hint = SPEC_FILE_KEY_HINTS[`${path}.${key}`] ?? '';
+        throw new ConfigError(`${where}: unknown config key "${path}.${key}"; accepted keys: ${accepted.join(', ')}${hint}`);
       }
     }
   }
@@ -231,6 +243,7 @@ const securityRulesSchema = z.object(
 );
 const checksSchema = z
   .object({
+    a11y: z.object({ gate: z.boolean().default(false) }).prefault({}),
     security: z.object({ enabled: z.boolean().default(true), rules: securityRulesSchema.prefault({}) }).prefault({}),
   })
   .prefault({});
@@ -469,7 +482,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
       }
     }
   }
-  rejectUnknownSecurityKeys(data.checks, where);
+  rejectUnknownCheckKeys(data.checks, where);
   const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
   if (typeof pricingEntries === 'object' && pricingEntries !== null) {
     for (const [model, entry] of Object.entries(pricingEntries)) {

@@ -29,12 +29,14 @@ describe('CONFIG_REFERENCE covers the accepted keys', () => {
     expect(paths).toContain('checks.security.enabled');
     expect(paths).not.toContain('checks.security');
     expect(paths).not.toContain('checks.security.rules');
+    expect(paths).toContain('checks.a11y.gate');
+    expect(paths).not.toContain('checks.a11y');
     expect(paths).not.toContain('http.credentials.password');
     expect(new Set(paths).size).toBe(paths.length);
   });
 
   it('has a row for every value of the resolved default config, so a key that resolveConfig adds cannot go without one', () => {
-    const sections = new Set([...Object.keys(NESTED_KEYS), 'checks.security', 'checks.security.rules']);
+    const sections = new Set([...Object.keys(NESTED_KEYS), 'checks.a11y', 'checks.security', 'checks.security.rules']);
     const leaves: string[] = [];
     const walk = (value: unknown, path: string): void => {
       const isSection = path === '' || sections.has(path);
@@ -137,6 +139,7 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
     ['crawl.auth', 'names', 'none'],
     ['baseline.file', 'path', 'none'],
     ['impact.global', 'value', 'none'],
+    ['checks.a11y.gate', 'value', 'same'],
     ['checks.security.enabled', 'value', 'same'],
     ['checks.security.rules.open-cors', 'value', 'same'],
     ['perf.largeJsKb', 'value', 'same'],
