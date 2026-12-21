@@ -264,21 +264,29 @@ h1{font-size:28px}
 .verdict{padding:4px 12px;gap:10px}
 .verdict strong{font-size:28px}
 .verdict span{font-size:14px}
-.tabs{overflow-x:auto;margin-top:10px}
-.tabs ul{flex-wrap:nowrap}
-.tabs a{padding:8px 9px;font-size:15px;white-space:nowrap}
+.tabs{margin-top:10px}
+.tabs a{padding:8px 9px;font-size:15px}
 .tabs a .tab-c{margin-left:4px;font-size:12px}
 .tab-title{margin:14px 0 0;font-size:18px}
 h2{margin-top:12px}
 }
-/* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
-@media screen and (max-width:899px){
+/* The strip of tabs, at every width on screen: a label never breaks, and tabs that do not fit (a phone, a laptop window beside an editor, a wide fallback face) scroll inside the strip. */
+@media screen{
+.tabs{overflow-x:auto}
+.tabs a{white-space:nowrap}
 /* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
    The arrow takes no room in the strip: its negative margin (its width plus the 4 px gap) cancels its box, so the strip is as wide as its tabs, scrolls only when the tabs do not fit,
    and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent. The box is 28 px wide and always there; it takes no pointer events, so a tap on the last tab reaches the tab */
 .tabs ul{width:max-content;min-width:100%}
 .tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;pointer-events:none;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
 .tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
+}
+@media screen and (min-width:900px) and (max-width:1199px){
+.tabs a{padding:12px 9px 9px;font-size:16px}
+.tabs a b,.tabs a .tab-c{margin-left:4px}
+}
+/* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
+@media screen and (max-width:899px){
 /* the search and the width stay on one line under the tabs: a wider fallback face (a computer with none of the named faces) put the width on a line of its own */
 .tools{flex-wrap:nowrap}
 .tools input{flex:1 1 0;max-width:none}
