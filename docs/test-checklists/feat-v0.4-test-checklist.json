@@ -1,0 +1,339 @@
+{
+  "title": "smokejumper 0.4.0: what a person must still try",
+  "subtitle": "Manual checks for feat/v0.4 that tests and headless browsers could not cover",
+  "preset": "checklist",
+  "meta": {
+    "date": "2026-12-21",
+    "branch": "feat/v0.4",
+    "repo": "smokejumper"
+  },
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "checklist",
+      "title": "Try 0.4.0 on a real app before merging",
+      "label": "Manual checks",
+      "key": "smokejumper-feat-v0-4",
+      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The report has a Run setup fold (config, flags, git state) and a Compare tab, and `compare` and `history` work with any earlier run. Six slash commands for the skill. The follow-ups of 0.3.0, the split of long functions, the docs and the site.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder.\n\n**Already covered by automation:** typecheck and build, 11,791 unit tests and 1,269 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and three review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, Node 22, a live agent session.",
+      "onFail": "Send back the item text, what you saw instead, the command you ran, and the path of report.html or a screenshot. For a CLI problem, add the output of `smokejumper logs show` for that run.",
+      "groups": [
+        {
+          "title": "Start here: the branch build",
+          "intro": "`<repo>` is the folder where this branch is checked out.",
+          "items": [
+            {
+              "text": "Build the branch CLI",
+              "steps": [
+                "Run `cd <repo>`",
+                "Run `npx -y pnpm@12.23.0 install`, then `npx -y pnpm@12.23.0 build`"
+              ],
+              "expect": "The build ends with no error. The agent ran this exact build.",
+              "tags": [
+                "setup"
+              ]
+            },
+            {
+              "text": "Install it in a real app you own",
+              "steps": [
+                "In the app folder, run `npm i -D <repo>/packages/cli`",
+                "Run `npx smokejumper --version`"
+              ],
+              "expect": "It prints a version. It is 0.3.0 until the release step sets 0.4.0. Not run by the agent in a real app: unverified.",
+              "tags": [
+                "setup"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "From nothing to a comparison",
+          "intro": "The main flow, on your own app, with its dev server running.",
+          "items": [
+            {
+              "text": "Make a config",
+              "steps": [
+                "In an app with no smokejumper config, run `npx smokejumper init`",
+                "Open the config file it names"
+              ],
+              "expect": "Every setting is there, commented out at its default, with a line that says what it does. You can tell what to change without opening the docs."
+            },
+            {
+              "text": "Change one setting",
+              "steps": [
+                "Remove the `// ` in front of `viewports` and set `[375]`",
+                "Run `npx smokejumper crawl <your address> --dev-server --max-pages 10`"
+              ],
+              "expect": "The crawl uses one screen size. The end of the output tells you what to do next, and that advice makes sense for the result."
+            },
+            {
+              "text": "Run from a subfolder",
+              "steps": [
+                "Go two folders down in the app",
+                "Run `npx smokejumper runs`"
+              ],
+              "expect": "It prints `config: ` with the path of the file above, and lists the run you just made."
+            },
+            {
+              "text": "Fix one finding, break something else, crawl again",
+              "steps": [
+                "Fix one Must fix, add a dead link to a page, and run the same crawl"
+              ],
+              "expect": "The closing box has one `compare:` line with what is new and what is fixed."
+            },
+            {
+              "text": "Read the comparison in the report",
+              "steps": [
+                "Run `npx smokejumper report`",
+                "Open the Compare tab"
+              ],
+              "expect": "Your fix is under Fixed, the dead link is under New, and nothing you did not touch is called fixed."
+            },
+            {
+              "text": "Crawl fewer pages",
+              "steps": [
+                "Run the crawl again with `--max-pages 3`, then open the Compare tab"
+              ],
+              "expect": "Problems of the pages it did not visit are under Not checked in this run, and not under Fixed.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "Compare with any older run",
+              "steps": [
+                "Run `npx smokejumper runs`, copy the oldest name",
+                "Run `npx smokejumper compare --with <name>`, then `npx smokejumper report`"
+              ],
+              "expect": "The report opens with that run chosen, also when it is older than the ten newest.",
+              "tags": [
+                "regression"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "The report on real screens",
+          "items": [
+            {
+              "text": "Run setup, open",
+              "steps": [
+                "Open `Run setup` under the header"
+              ],
+              "expect": "You see the config file, the settings that differ from the default first, the flags you typed, the commit, the branch and your uncommitted files. No password, key or home path."
+            },
+            {
+              "text": "Read the page before you share it",
+              "steps": [
+                "Open the shareable copy (`copy` in the closing box) and look for file names you would not send"
+              ],
+              "expect": "You are fine with the names it shows. This is decision P35: say so if you want a count only."
+            },
+            {
+              "text": "The numbers agree",
+              "steps": [
+                "Read Must fix in the page header, then the row This run in the table Earlier runs on the Compare tab"
+              ],
+              "expect": "Both are the same number. The closing box of the terminal can say more: it counts findings, not problems (P39).",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "On a phone",
+              "steps": [
+                "Send the shareable copy to a phone and open it",
+                "Swipe the row of tabs, open Compare, change the run in the list"
+              ],
+              "expect": "The arrow shows that the tabs go on, nothing scrolls sideways, and the list works with a thumb.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "In Safari",
+              "steps": [
+                "Open the same file in Safari on the Mac, in Day and in Night mode"
+              ],
+              "expect": "The fold, the tabs and the list work, and all text can be read.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "Print it",
+              "steps": [
+                "Print the report to a PDF from the browser"
+              ],
+              "expect": "The comparison on the paper is the one that was chosen."
+            }
+          ]
+        },
+        {
+          "title": "Speed over time",
+          "items": [
+            {
+              "text": "A trend",
+              "steps": [
+                "Make four runs of the same app, then open the Performance tab",
+                "Run `npx smokejumper history --route <a page>`"
+              ],
+              "expect": "The page is set against its own earlier runs from the fourth run on. The numbers of the terminal and the page agree."
+            }
+          ]
+        },
+        {
+          "title": "Claude Code and other agents",
+          "intro": "No test can start a real agent session.",
+          "items": [
+            {
+              "text": "Install the slash commands",
+              "steps": [
+                "In the app, run `npx smokejumper skills install`",
+                "Start Claude Code there and type `/smokejumper`"
+              ],
+              "expect": "Six commands are listed: `/smokejumper-setup`, `-qa`, `-crawl`, `-ai-review`, `-compare` and `-specs`."
+            },
+            {
+              "text": "Run one",
+              "steps": [
+                "Change a page, then type `/smokejumper-qa`"
+              ],
+              "expect": "It follows the skill: it names what it will run, asks before anything goes to a model, and stops after that job."
+            },
+            {
+              "text": "Give one an address",
+              "steps": [
+                "Type `/smokejumper-crawl http://localhost:<port>`"
+              ],
+              "expect": "The address you typed is the one it crawls. The agent never saw `$ARGUMENTS` filled in by a real session: unverified."
+            },
+            {
+              "text": "As a plugin",
+              "steps": [
+                "Start Claude Code with `claude --plugin-dir <repo>` in another app",
+                "Type `/smokejumper:`"
+              ],
+              "expect": "The same six jobs are listed as `/smokejumper:qa` and so on. Unverified by the agent."
+            },
+            {
+              "text": "Keep your own edit",
+              "steps": [
+                "Edit `.claude/commands/smokejumper-qa.md`, then run `npx smokejumper skills install` again"
+              ],
+              "expect": "It says that the file was skipped, and your edit is still there."
+            },
+            {
+              "text": "In Codex",
+              "steps": [
+                "In Codex, type `$smokejumper crawl http://localhost:<port>`"
+              ],
+              "expect": "It does the crawl job of the skill. Unverified by the agent."
+            }
+          ]
+        },
+        {
+          "title": "The terminal",
+          "items": [
+            {
+              "text": "Hints are quiet where they should be",
+              "steps": [
+                "Run any command with `--quiet`, with `--json`, and with `CI=true` in front"
+              ],
+              "expect": "No hint in any of the three."
+            },
+            {
+              "text": "Hints you can paste",
+              "steps": [
+                "After a failing run, paste each command it offers"
+              ],
+              "expect": "Each one runs, and does what its reason says. A word in `<...>` is yours to fill in.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "No model means no model",
+              "steps": [
+                "Run `npx smokejumper run --no-model` in an app that has a page with no spec"
+              ],
+              "expect": "If it offers `plan`, the command has `--no-model` too.",
+              "tags": [
+                "regression"
+              ]
+            },
+            {
+              "text": "On Windows",
+              "steps": [
+                "In PowerShell, run `npx smokejumper init` and a crawl"
+              ],
+              "expect": "The config search, the box and the hints work. No Windows computer was used for this branch: unverified.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "On Node 22.18",
+              "steps": [
+                "With Node 22.18, run `npx smokejumper init`, then `npx smokejumper routes`"
+              ],
+              "expect": "The config file loads. The agent used Node 24 only: unverified."
+            }
+          ]
+        },
+        {
+          "title": "The site",
+          "items": [
+            {
+              "text": "Look at both pages",
+              "steps": [
+                "Run `cd <repo>/site`, then `npm run build` and `npm run preview`",
+                "Read the Compare and history part and the Install part",
+                "Open the Try it page"
+              ],
+              "expect": "The words are yours to approve. The three new pictures show real output."
+            },
+            {
+              "text": "On a phone",
+              "steps": [
+                "Open the preview at phone width or on a phone, and use the Sections menu"
+              ],
+              "expect": "The menu opens, jumps, and closes.",
+              "tags": [
+                "device"
+              ]
+            },
+            {
+              "text": "The clean-up on the Try it page",
+              "steps": [
+                "In a throwaway copy of an app, follow Leave the repo clean from the top"
+              ],
+              "expect": "Nothing you had before smokejumper is gone."
+            }
+          ]
+        },
+        {
+          "title": "Before the release",
+          "items": [
+            {
+              "text": "Read the owner's log",
+              "steps": [
+                "Open the log of the overnight decisions (its path is in the final report; it is not in the repository)"
+              ],
+              "expect": "You agree with the calls, or you say which to change."
+            },
+            {
+              "text": "Decide P35 to P39",
+              "steps": [
+                "Open `<repo>/docs/decisions-pending.md`, last five rows"
+              ],
+              "expect": "Each has your answer or keeps its default."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

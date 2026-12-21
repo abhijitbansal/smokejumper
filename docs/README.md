@@ -35,6 +35,7 @@
 | [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |
 | [superpowers/specs/2026-12-19-v0.4-notes.md](superpowers/specs/2026-12-19-v0.4-notes.md) | The notes 0.4.0 started from: performance history and trends, and the follow-ups carried over from 0.3.0. |
 | [superpowers/specs/2026-12-21-v0.4-design.md](superpowers/specs/2026-12-21-v0.4-design.md), [superpowers/plans/2026-12-21-v0.4.md](superpowers/plans/2026-12-21-v0.4.md) | The design and the plan of 0.4.0: the config file, next steps, the run setup, comparing runs, slash commands. |
+| [test-checklists/feat-v0.4-test-checklist.html](test-checklists/feat-v0.4-test-checklist.html) | Manual test checklist for 0.4.0, for what automation could not cover (Markdown twin and spec beside it). |
 | [test-checklists/feat-v0.3-test-checklist.html](test-checklists/feat-v0.3-test-checklist.html) | Manual test checklist for 0.3.0, for what automation could not cover (Markdown twin and spec beside it). |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md), [../SECURITY.md](../SECURITY.md), [../action/README.md](../action/README.md) | Building and testing; rules for agent sessions; reporting a vulnerability; the unreleased Action. |
 
