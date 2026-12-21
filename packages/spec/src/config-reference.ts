@@ -58,7 +58,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
     example: "{ admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } }",
   }),
   row('loginPaths', 'value', 'count', 'Paths that mean the app sent the page to sign in.', { default: [...DEFAULT_LOGIN_PATHS] }),
-  row('http.headers', 'names', 'none', 'Headers sent to the origin of the page, for a protected preview.', {
+  row('http.headers', 'names', 'none', 'Headers for a protected preview. Set the variable first, or every command exits 2.', {
     noDefault: true,
     example: "{ 'x-vercel-protection-bypass': process.env.PREVIEW_BYPASS ?? '' }",
   }),

@@ -265,6 +265,16 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
     expect(() => resolveConfig(config, '/project', null)).toThrow(/invalid config key "http\.headers/);
   });
 
+  it('says in the line above the headers example that its variable must be set first, since an unset one stops every command (M12)', () => {
+    const at = TEMPLATE.split('\n').findIndex((l) => /\/\/ Example\. Headers /.test(l));
+    const explained = TEMPLATE.split('\n')[at] as string;
+
+    expect(at).toBeGreaterThan(-1);
+    expect(explained).toMatch(/Set the variable first, or every command exits 2\./);
+    // the example keeps its fallback: without `?? ''` the line does not type-check (string | undefined is not a string)
+    expect(TEMPLATE.split('\n')[at + 1]).toContain("process.env.PREVIEW_BYPASS ?? ''");
+  });
+
   it('accounts for every row of the table: each is on, a default or an example', async () => {
     const everything = uncommentAll(TEMPLATE);
     const config = await loaded(everything, variablesOf(everything));
