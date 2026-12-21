@@ -3,8 +3,10 @@ import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
-import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
+import { loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
@@ -329,12 +331,11 @@ interface PackSpecs {
  * without it a folder with no config is not a problem and says nothing (the pack then offers no spec), and the warnings name the refresh.
  */
 async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): Promise<PackSpecs> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
   try {
-    const config = await loadConfig(cwd, options.config);
+    const { cwd, config } = await loadProjectConfig(io, options);
     if (config === null) {
       if (!judging) return { specs: null, configPath: null };
-      throw new Error(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}`);
+      throw new Error(noConfigMessage(cwd, 'none'));
     }
     const specsDir = resolve(config.root, config.specsDir);
     const loaded = await loadSpecs(specsDir, config.root);
@@ -360,6 +361,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
   return withSession(callerIo, options, 'review', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'review', { mode: options.notRun !== undefined ? 'not-run' : options.ingest !== undefined ? 'ingest' : 'pack' });
     // every bad flag is named in one run, so an agent that passed two wrong values fixes both at once
     const flagProblems: string[] = [];
     let maxPages = DEFAULT_MAX_PAGES;
@@ -411,6 +413,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
     const dir = run.dir;
+    setOutcome(io, 'review', { runRef: run.ref });
 
     // the pack and the ingest command name this path in a shell block and in lines of pack.md: a newline would break them
     const dirProblem = runDirProblem(dir);

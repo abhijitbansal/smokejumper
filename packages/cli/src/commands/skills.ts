@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import {
   SKILL_AGENTS,
   installSkills,
@@ -112,6 +113,7 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
 
     const results = await installSkills(bundle, { root, agents, force: options.force === true, dryRun, version });
     const obsolete = await obsoleteSkillDirs(bundle, root, agents);
+    setOutcome(io, 'skills', { changed: results.filter((r) => r.outcome === 'installed' || r.outcome === 'updated').length });
     // Paths are relative to the project root, and absolute under the home directory.
     const base = home === null ? root : null;
     const lines = [
@@ -172,6 +174,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
       obsolete.push(...(await obsoleteSkillDirs(bundle, home, SKILL_AGENTS)));
     }
 
+    setOutcome(io, 'skills', { changed: rows.filter(({ row }) => row.state !== 'current').length });
     if (options.json === true) {
       const skills = rows.map(({ row, scope, path }) => ({
         skill: row.skill,

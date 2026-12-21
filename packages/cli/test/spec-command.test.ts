@@ -534,3 +534,39 @@ describe('spec command line', () => {
     expect(r.stderr).toContain(listed);
   });
 });
+
+describe('spec outcome', () => {
+  /** `args` through `runCli` with the invocation of its io kept: the outcome the command line ended with. */
+  async function outcomeOf(cwd: string, args: string[]) {
+    const f = fakeIo(cwd);
+    const code = await runCli(args, f.io);
+    return { code, outcome: f.invocation.outcome };
+  }
+
+  it('proposals: counts the proposals of the run', async () => {
+    const fx = await fixture([CONTACT_UPDATE, ABOUT_UPDATE]);
+
+    const { code, outcome } = await outcomeOf(fx.cwd, ['spec', 'proposals', fx.dir, '--json']);
+
+    expect({ code, outcome }).toEqual({ code: 0, outcome: { command: 'spec', code: 0, hasConfig: true, sub: 'proposals', proposals: 2, accepted: false } });
+  });
+
+  it('accept: says the proposal was accepted, and again when it is already applied', async () => {
+    const fx = await fixture([CONTACT_UPDATE]);
+    const digest = await digestOf(fx, 'contact');
+
+    const first = await outcomeOf(fx.cwd, ['spec', 'accept', fx.dir, 'contact', '--proposal', digest]);
+    const second = await outcomeOf(fx.cwd, ['spec', 'accept', fx.dir, 'contact', '--proposal', digest]);
+
+    expect(first.outcome).toEqual({ command: 'spec', code: 0, hasConfig: true, sub: 'accept', proposals: 1, accepted: true });
+    expect(second.outcome).toEqual(first.outcome);
+  });
+
+  it('accept: a digest that is not the proposal is refused and accepts nothing', async () => {
+    const fx = await fixture([CONTACT_UPDATE]);
+
+    const { outcome } = await outcomeOf(fx.cwd, ['spec', 'accept', fx.dir, 'contact', '--proposal', 'not-the-digest']);
+
+    expect(outcome).toEqual({ command: 'spec', code: 2, hasConfig: true, sub: 'accept', proposals: 1, accepted: false });
+  });
+});

@@ -16,6 +16,7 @@ import { register as registerRuns } from './commands/runs';
 import { register as registerSkills } from './commands/skills';
 import { register as registerSpec } from './commands/spec';
 import type { Io } from './io';
+import { type CommandName, finishOutcome, newInvocation } from './outcome';
 import { cliVersion } from './version';
 
 export function buildProgram(io: Io, setCode: (code: number) => void): Command {
@@ -73,13 +74,28 @@ function commandPath(program: Command, cmd: Command): string {
   return names.join(' ');
 }
 
+/**
+ * Says, once the action of a command has returned, which command it was: the first word of its path is the command, the second
+ * (`auth login`, `logs show`) is its subcommand. Nothing is recorded for a usage error: no action ran.
+ */
+function recordRan(program: Command, ran: { path: string[] | undefined }): void {
+  program.hook('postAction', (_program, action) => {
+    ran.path = commandPath(program, action).split(' ');
+  });
+}
+
 export async function runCli(argv: string[], io: Io): Promise<number> {
   let code = 0;
-  const program = buildProgram(io, (c) => {
+  // every command line has one invocation: the facts its command sets, and the outcome made from them when it ends
+  const invocation = io.invocation ?? newInvocation();
+  const program = buildProgram({ ...io, invocation }, (c) => {
     code = c;
   });
+  const ran: { path: string[] | undefined } = { path: undefined };
+  recordRan(program, ran);
   try {
     await program.parseAsync(argv, { from: 'user' });
+    if (ran.path !== undefined) invocation.outcome = finishOutcome(invocation, ran.path[0] as CommandName, code, ran.path[1]);
     return code;
   } catch (e) {
     if (!(e instanceof CommanderError)) throw e;

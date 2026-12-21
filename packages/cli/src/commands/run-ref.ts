@@ -1,8 +1,8 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { RUN_ID_PATTERN, runNameProblem } from '@smokejumper/core';
-import { loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { loadProjectConfig } from '../project-config';
 import { useConfig, type Session } from '../session';
 import { plainLine } from '../text';
 import { runIdHostEnv } from './run-name';
@@ -255,8 +255,7 @@ export async function resolveRunRef(input: { runsDir: string; cwd: string; ref: 
  * read the config, on every path of them.
  */
 export async function runsDirOf(io: Io, options: GlobalOptions, session?: Session): Promise<string> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
-  const config = await loadConfig(cwd, options.config);
+  const { cwd, config } = await loadProjectConfig(io, options);
   if (config) useConfig(session, config, io.env);
   return config ? resolve(config.root, config.runsDir) : resolve(cwd, '.smokejumper/runs');
 }

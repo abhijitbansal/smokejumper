@@ -4,14 +4,15 @@ import type { Command } from 'commander';
 import { computeImpact } from '@smokejumper/impact';
 import {
   applyEnvHeaders,
-  loadConfig,
   loadSpecs,
   matchesPathGlobs,
   type Framework,
   type ResolvedConfig,
 } from '@smokejumper/spec';
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
@@ -62,17 +63,16 @@ export function printImpact(io: Io, impact: ImpactSummary, specCount: number, fr
  * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
  * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
  */
-export async function prepareRun(options: RunOptions, io: Io, session?: Session): Promise<ExecuteArgs | number> {
+export async function prepareRun(options: RunOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
   {
     const named = runNameFrom(options, io.env);
     if ('error' in named) {
       io.err(`error: ${named.error}\n`);
       return 2;
     }
-    const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const loadedConfig = await loadConfig(cwd, options.config);
+    const { cwd, config: loadedConfig } = await loadProjectConfig(io, options);
     if (!loadedConfig) {
-      io.err(`error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`);
+      io.err(`error: ${noConfigMessage(cwd)}\n`);
       return 2;
     }
     // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either.
@@ -221,13 +221,14 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session)
       targets,
       ...(changed ? { changed } : {}),
       ...(session ? { session } : {}),
+      ...(flags ? { flags } : {}),
     };
   }
 }
 
-export async function runRun(options: RunOptions, io: Io): Promise<number> {
+export async function runRun(options: RunOptions, io: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(io, options, 'run', async (session) => {
-    const prepared = await prepareRun(options, session.io, session);
+    const prepared = await prepareRun(options, session.io, session, flags);
     return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }
@@ -250,6 +251,6 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--allow-empty', 'with --changed and --spec or --tag: exit 0, not 2, when they leave out every affected spec')
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (_opts: RunOptions, cmd: Command) => {
-      setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io));
+      setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io, givenFlags(cmd)));
     });
 }

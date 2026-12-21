@@ -2,8 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, redactText } from '@smokejumper/core';
-import { loadConfig, loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
+import { loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { firstLine, jsonText, plainLine } from '../text';
 import { siteValue } from './review-paths';
 import { shellQuote } from './review-pack';
@@ -141,10 +143,9 @@ type Project = { ok: true; specs: Map<string, Spec> } | { ok: false; message: st
 
 /** The specs of the project the command runs in. A config or spec folder that cannot be read is a message, not a throw. */
 async function loadProject(io: Io, options: GlobalOptions): Promise<Project> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
   try {
-    const config = await loadConfig(cwd, options.config);
-    if (config === null) return { ok: false, message: `no smokejumper.config.{ts,mts,mjs,js} found in ${plainLine(cwd)}: run this command in the project the run was made for` };
+    const { cwd, config } = await loadProjectConfig(io, options);
+    if (config === null) return { ok: false, message: noConfigMessage(cwd, 'run-made-for') };
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read\n`);
     return { ok: true, specs: new Map(loaded.specs.map((s) => [s.id, s])) };
@@ -177,6 +178,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
     const opened = await openRun(io, options, runArg);
     if (!opened.ok) return opened.code;
     const { dir, file } = opened;
+    setOutcome(io, 'spec', { proposals: file.proposals.length });
     let items: Listed[] = [];
     if (file.proposals.length > 0) {
       const project = await loadProject(io, options);
@@ -215,6 +217,7 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
     const opened = await openRun(io, options, runArg);
     if (!opened.ok) return opened.code;
     const { dir, file } = opened;
+    setOutcome(io, 'spec', { proposals: file.proposals.length });
     if (options.proposal === undefined) {
       return usageError(io, `--proposal <digest> is required: it is the digest on the accept line of \`smokejumper spec proposals ${shellQuote(dir)}\` (also the digest key of --json)`);
     }
@@ -232,12 +235,14 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
     const spec = project.specs.get(proposal.specId);
     if (spec === undefined) return usageError(io, `spec ${name}: the project has no spec with that id now; nothing was written`);
     if (isApplied(spec, proposal)) {
+      setOutcome(io, 'spec', { accepted: true });
       io.out(`spec ${name}: already applied\n`);
       return 0;
     }
     if (specFingerprint(spec) !== proposal.base) return usageError(io, `spec ${name} changed since the proposal was made; nothing was written. Review again.`);
     const [result] = await writeSpecRefresh([{ spec, patch: patchOf(file, proposal), base: proposal.base }], { mode: 'accept', stamp: stampOf(file, proposal) });
     if (result === undefined || !result.written) return usageError(io, `spec ${name}: not written: ${result === undefined ? 'no result' : plainLine(result.detail)}`);
+    setOutcome(io, 'spec', { accepted: true });
     io.out(`spec ${name}: accepted (${plainLine(spec.relFile)})\n`);
     return 0;
   });

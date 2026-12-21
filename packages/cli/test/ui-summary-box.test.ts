@@ -289,6 +289,49 @@ describe('renderSummaryBox', () => {
     });
   });
 
+  describe('compare and next', () => {
+    const given = { compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: ['2 findings fail the run', 'fix them, then run again'] };
+
+    it('puts compare: inside the box after the warnings line, and the next: lines after the box, before shareable copy: and report:', () => {
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', shareablePath: '/r/share.html', ...given }, STYLE_60);
+
+      expect(rows(lines).slice(-4)).toEqual([
+        '2 warnings (see the report, or use --verbose)',
+        'compare: 2 new, 1 fixed since 20261219-221500-a1b2',
+        'open /r/report.html',
+        'copy /r/share.html',
+      ]);
+      expect(lines.slice(boxOf(lines).length)).toEqual([
+        'next: 2 findings fail the run',
+        'next: fix them, then run again',
+        'shareable copy: /r/share.html',
+        'report: /r/report.html',
+      ]);
+    });
+
+    it('with verbose the warnings come first, then the next: lines, and report: stays last', () => {
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', verbose: true, ...given }, STYLE_60);
+
+      expect(lines.slice(boxOf(lines).length)).toEqual(['  first warning', '  second warning', 'next: 2 findings fail the run', 'next: fix them, then run again', 'report: /r/report.html']);
+    });
+
+    it('adds no line without them, and cuts a long compare: to the box (control)', () => {
+      const without = renderSummaryBox({ report: failing(), reportPath: '/r/report.html' }, STYLE_60);
+      const long = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', compare: 'x'.repeat(120) }, STYLE_60);
+
+      expect(without.join('\n')).not.toContain('compare:');
+      expect(long.filter((l) => l.includes('compare:'))).toHaveLength(1);
+      expect(long.every((l) => visibleWidth(l) <= 60)).toBe(true);
+    });
+
+    it('prints each as one plain line', () => {
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', compare: 'a\u001b[31m\nb', next: ['c\n::error::x'] }, STYLE_60);
+
+      expect(rows(lines)).toContain('compare: a [31m b');
+      expect(lines).toContain('next: c ::error::x');
+    });
+  });
+
   describe('the report path', () => {
     it('the last line is always the literal report line, also with a shareable copy before it', () => {
       const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', shareablePath: '/r/share.html' }, STYLE_60);

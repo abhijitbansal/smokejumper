@@ -3,13 +3,15 @@ import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
 import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
-import { loadConfig, loadSpecs } from '@smokejumper/spec';
+import { loadSpecs } from '@smokejumper/spec';
 import { pickCompareRun } from '../analyze/compare';
 import { buildStats, renderFlagTable } from '../analyze/flags';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig } from '../project-config';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
@@ -137,7 +139,7 @@ function comparedLine(compared: Extract<Compared, { ok: true }>, stats: Analysis
 async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string) => void): Promise<Map<string, string>> {
   const purposes = new Map<string, string>();
   try {
-    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    const { config } = await loadProjectConfig(io, options);
     if (config === null) return purposes;
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) warn(`${loaded.errors.length} spec file(s) in ${config.specsDir} are invalid and were not read: their purposes are not in the pack`);
@@ -259,6 +261,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
   return withSession(callerIo, options, 'analyze', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'analyze', { mode: options.ingest !== undefined ? 'ingest' : options.print === true ? 'print' : 'pack' });
     // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
     const flagProblems: string[] = [];
     if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
@@ -279,6 +282,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
 
     const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
+    setOutcome(io, 'analyze', { runRef: run.ref });
     // the pack names this path in a shell block and in lines of pack.md: a newline would break them
     const dirProblem = runDirProblem(run.dir);
     if (dirProblem !== null) return usageError(io, dirProblem);

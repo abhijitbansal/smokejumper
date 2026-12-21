@@ -1,8 +1,9 @@
 import { join, resolve } from 'node:path';
 import { hasHttpAccess, redactText } from '@smokejumper/core';
-import { applyEnvHeaders, loadConfig, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { z } from 'zod';
 import type { Io } from '../io';
+import { loadProjectConfig } from '../project-config';
 import { firstLine, plainLine } from '../text';
 import { anySpecSignsIn, shellQuote } from './review-pack';
 import { readRunFile } from './run-files';
@@ -67,7 +68,7 @@ async function currentProject(packed: PackedRefresh, io: Io, options: GlobalOpti
   const where = plainLine(project?.configPath ?? 'none recorded');
   if (project === undefined) return { problem: OTHER_PROJECT(where) };
   try {
-    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    const { config } = await loadProjectConfig(io, options);
     // the config file, then the specs folder, as `plan --ingest` compares them
     if (config === null || (config.file ?? '') !== project.configPath) return { problem: OTHER_PROJECT(where) };
     const specsDir = resolve(config.root, config.specsDir);

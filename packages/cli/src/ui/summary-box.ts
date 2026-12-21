@@ -10,6 +10,10 @@ export interface SummaryInput {
   shareablePath?: string;
   /** the warnings follow the box, one per line */
   verbose?: boolean;
+  /** how this run compares with an earlier one: the last line of the box before the links, `compare: <text>` */
+  compare?: string;
+  /** hints for a person: one `next: <text>` line each after the box, before `shareable copy:` and `report:` */
+  next?: readonly string[];
 }
 
 /** how many fixes and how many slow pages the box lists */
@@ -83,8 +87,8 @@ function linkParts(label: string, path: string, columns: number, style: Style): 
 /**
  * The box that closes a run on a terminal (D340, design 8.8): the verdict, what was counted, how many fixes are due and the first
  * ones, the slowest pages, the commit and app, and where the report is. Every value from the report is one line of plain text and
- * every line is cut to the box. After the box, outside it and with no escape, come `shareable copy:` and `report:`, the lines a
- * person copies; `report:` is last and is the line the plain layout prints.
+ * every line is cut to the box. After the box, outside it and with no escape, come the `next:` lines, `shareable copy:` and
+ * `report:`, the lines a person copies; `report:` is last and is the line the plain layout prints.
  */
 export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   const { report, reportPath, shareablePath } = input;
@@ -126,6 +130,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   if (warnings > 0) {
     add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
   }
+  if (input.compare !== undefined) add([`compare: ${plainLine(input.compare)}`]);
 
   const edge = (text: string): string => `${box.v} ${text} ${box.v}`;
   const lines = [
@@ -136,6 +141,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     `${box.bl}${box.h.repeat(width - 2)}${box.br}`,
   ];
   if (input.verbose === true) for (const w of report.warnings) lines.push(style.tone('dim', `  ${plainLine(w)}`));
+  for (const hint of input.next ?? []) lines.push(`next: ${plainLine(hint)}`);
   if (shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
   lines.push(`report: ${reportPath}`);
   return lines;

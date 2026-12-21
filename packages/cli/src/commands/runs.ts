@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { plainLine } from '../text';
 import { runsDirOf, scanRuns, type RunLocation } from './run-ref';
 import { readRunFile } from './run-files';
@@ -160,6 +161,7 @@ export async function runRuns(options: RunsOptions, io: Io): Promise<number> {
     const runsDir = await runsDirOf(io, options);
     const { runs, warnings } = await listRuns(runsDir, { limit });
     for (const warning of warnings) io.err(`warning: ${plainLine(warning)}\n`);
+    setOutcome(io, 'runs', { runs: runs.length });
     if (options.json) {
       io.out(`${JSON.stringify({ runsDir, runs }, null, 2)}\n`);
     } else if (runs.length === 0) {

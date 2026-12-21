@@ -5,6 +5,7 @@ import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { firstLine, plainLine, redactTyped } from '../text';
 import type { Crawled } from './page-data';
 import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, specsCoveringRequest, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
@@ -128,6 +129,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       io.err(`error: ${message}\n`);
       return 2;
     };
+    setOutcome(io, 'plan', { mode: options.refresh === true ? 'refresh' : options.ingest !== undefined ? 'ingest' : options.pack === true ? 'pack' : 'draft' });
     if (options.refresh === true) {
       if (options.pack === true) return fail('--refresh already writes a pack: drop --pack');
       if (options.ingest !== undefined) return fail('--refresh and --ingest cannot be combined: --refresh writes the evidence for an agent, --ingest reads the answer it wrote');
@@ -218,6 +220,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       day: todayUtc(),
       ...(options.format !== undefined ? { format: options.format } : {}),
     });
+    setOutcome(io, 'plan', { drafted: written.length });
     const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
     const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
     io.err(

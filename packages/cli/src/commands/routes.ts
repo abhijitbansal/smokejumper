@@ -2,8 +2,10 @@ import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
 import { listRoutes, type RouteListing } from '@smokejumper/impact';
-import { applyEnvHeaders, loadConfig, loadSpecs, resolveSpecUrl, type ResolvedConfig } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, resolveSpecUrl, type ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { plainLine, redactTyped } from '../text';
 import { rows } from './impact';
 import { crawlAll } from './plan-pages';
@@ -57,9 +59,8 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
     };
     if (options.baseUrl !== undefined && options.crawl !== true) return fail('--base-url only applies together with --crawl');
 
-    const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const found = await loadConfig(cwd, options.config);
-    if (!found) return fail(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`);
+    const { cwd, config: found } = await loadProjectConfig(io, options);
+    if (!found) return fail(noConfigMessage(cwd));
     const config = applyEnvHeaders(found, io.env);
     let baseURL = config.baseURL;
     if (options.baseUrl !== undefined) {
@@ -90,6 +91,7 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
       return fail((e as Error).message);
     }
     for (const w of listing.warnings) io.err(`warning: ${plainLine(w)}\n`);
+    setOutcome(io, 'routes', { routes: listing.routes.length, withoutSpec: listing.routes.filter((r) => r.specId === null).length });
     io.out(options.json ? `${JSON.stringify(listing, null, 2)}\n` : table(listing));
     return 0;
   });

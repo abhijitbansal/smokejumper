@@ -1,10 +1,11 @@
 import { resolve } from 'node:path';
 import { redactText, type Report } from '@smokejumper/core';
 import type { NetworkCall, NetworkPage, NetworkSummary, PerfConfigFacts, ReportExtras, RouteSpecFacts } from '@smokejumper/report';
-import { BUDGET_KEYS, loadConfig, loadSpecs, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { BUDGET_KEYS, loadSpecs, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CallRef, PageStats } from '../analyze/types';
 import type { Io } from '../io';
+import { loadProjectConfig } from '../project-config';
 import { previousRunFacts, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
@@ -126,7 +127,7 @@ export async function buildReportExtras(runDir: string, report: Report, sources:
 /** The specs and perf settings of the project at `--cwd` and `--config`; `{}` with no config or one that cannot be loaded. Never throws, prints nothing. */
 export async function loadExtrasSources(io: Io, options: GlobalOptions): Promise<ExtrasSources> {
   try {
-    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    const { config } = await loadProjectConfig(io, options);
     if (config === null) return {};
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     return { specs: loaded.specs, perf: config.perf };
