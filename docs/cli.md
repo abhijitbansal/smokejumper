@@ -42,6 +42,9 @@ Commands:
                               the specs in the config
   baseline [options]          record the current findings so that later runs
                               fail only on new ones
+  ignore [options] [ids...]   record findings to ignore in
+                              smokejumper/ignore.json, take them back, or list
+                              them; an ignored finding never fails a run
   report [options] [run]      open the HTML report of a run (prints its path
                               with --print, in CI, or when stdout is not a
                               terminal)
@@ -531,6 +534,51 @@ Records the current findings, so that later runs fail only on new ones.
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, as for `run` and `crawl`. The report says `run.command: baseline` (and `run.mode` `run` or `crawl`).
 - The run directory and its reports are written as for any run, but no verdict line is printed.
 - Exit 0 whatever was found; 3 when the run did not complete; 2 for a flag conflict, a config, spec, baseline-file or infrastructure error.
+
+## ignore
+
+```text
+Usage: smokejumper ignore [options] [ids...]
+
+record findings to ignore in smokejumper/ignore.json, take them back, or list
+them; an ignored finding never fails a run
+
+Arguments:
+  ids                    ids of findings to ignore on their own page
+                         (findings[].id of report.json)
+
+Options:
+  --everywhere <ids...>  ids of findings to ignore on every page
+  --reason <text>        why they are ignored: one line of up to 200 characters;
+                         required when adding
+  --run <run>            the run the ids are from: a run id, <name>/<id>, a run
+                         name or a run folder (default: the latest run)
+  --undo <ids...>        take back the entries of these ids
+  --list                 list what smokejumper/ignore.json ignores
+  --json                 print the result as JSON on stdout
+  -h, --help             display help for command
+```
+
+Records findings you have decided to live with in `smokejumper/ignore.json`, next to the config. An ignored finding is still in the report, as ignored, with your reason; it never fails a run. See [Ways to silence a finding](checks.md#ways-to-silence-a-finding) for when to use this, a config rule, a spec file or the baseline.
+
+```sh
+npx smokejumper ignore 3f9a1c2b7d10 --reason "third-party widget, reported to its vendor"
+npx smokejumper ignore --everywhere 8c04e5a19b2f --reason "known console message of the analytics script"
+npx smokejumper ignore --list
+npx smokejumper ignore --undo 3f9a1c2b7d10
+```
+
+- An id is the 12 characters of a finding's `id` in `report.json` (`findings[].id`). The ids are looked up in the latest run, or in the run `--run` names (the same references as `review` and `analyze` take).
+- An id given as an argument is ignored on its own page only: the same defect on another route still counts. `--everywhere` ignores it on every page.
+- `--reason` is required when adding: one line of 1 to 200 characters.
+- All or nothing: when one id is unknown or cannot be ignored, nothing is written, every such id is named and the exit code is 2.
+- Adding an id that is in the file already updates its reason and scope.
+- Some findings cannot be ignored. A page that did not load (`page`) never can: leave it out with [`exclude`](config.md#exclude). A secret in a URL or a page, and a page that scrolls sideways as a whole, can be ignored on their own page but not with `--everywhere`. A hand-edited file cannot do it either: such an entry is not applied and the report has a warning.
+- Commit the file, so that everyone on the project ignores the same findings. It takes effect with the next run; a report that exists is not changed.
+- `--list` shows the entries of the file, not the config's `ignore` rules. `--json` prints `{ "file", "added", "updated" }`, `{ "file", "removed" }` or `{ "file", "entries" }`.
+- A run of the project that covered everything says, in one line, which entries and config rules matched nothing: they may be out of date. It never fails for that.
+- A crawl of another site, and a crawl with no config, read neither the file nor the config's rules.
+- Exit 0, or 2 for a bad flag or id, a missing config, a run that cannot be read, or an ignore file that is not valid (every command that reads the file stops on that, and names it).
 
 ## report
 

@@ -309,6 +309,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
     targets,
     ...(left ? { exclusion: left.exclusion } : {}),
     ...(changed ? { changed } : {}),
+    ...(options.spec !== undefined || options.tag !== undefined || changed ? { narrowed: true } : {}),
     ...(session ? { session } : {}),
     ...(flags ? { flags } : {}),
   };

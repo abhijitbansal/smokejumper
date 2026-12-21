@@ -50,6 +50,7 @@ import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
+import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
 import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
@@ -224,6 +225,8 @@ export interface ExecuteArgs {
   anonymous?: boolean;
   /** what `exclude`, `--exclude` and, in a crawl, `crawl.exclude` leave out (D412); absent when nothing tells the run to leave anything out */
   exclusion?: Exclusion;
+  /** `--spec`, `--tag` or `--changed` picked a part of the specs: an ignore entry that matched nothing then says nothing */
+  narrowed?: boolean;
   /** a crawl with no config file: `config.root` is the working directory, not a project, so its git state is not the run's (D346 (8)) */
   noConfig?: boolean;
   /** a crawl of another origin than the project's baseURL (also with `--project`): that origin, which the crawl is not of (`baseline` names it in its refusal) */
@@ -395,6 +398,7 @@ interface RunSetup {
   nothingToRun: boolean;
   lighthouse: LighthouseRun | null;
   blockedByHttp: boolean;
+  ignores: RunIgnores;
 }
 
 /** The run folder and what was read from git for it. */
@@ -441,8 +445,10 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
   // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
   const blockedByHttp = hasHttpAccess(config.http);
+  // an ignore file that cannot be used stops the command before a browser starts (D413)
+  const ignores = await runIgnores(args);
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs), config.http);
-  return { cli, log, user, nothingToRun, lighthouse, blockedByHttp };
+  return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores };
 }
 
 /**
@@ -619,7 +625,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(crash ? { crash: crash.message } : {}),
       ...(args.exclusion ? { excluded: { patterns: args.exclusion.patterns.map(own.scrub), paths: args.exclusion.paths.map(own.scrub) } } : {}),
     },
-    { baseline, specs: args.specs },
+    { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: setup.ignores.ignoring } : {}) },
   );
 }
 
@@ -648,6 +654,8 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   // how much was left out on purpose, so that a PASS is not read as covering it (D412)
   const leftOut = excludedSentence(report.run.excluded, args.exclusion?.by ?? '');
   if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
+  const stale = unusedIgnoreLine(setup.ignores.unused, report, { narrowed: args.narrowed, specs: args.specs.length });
+  if (stale !== undefined && !setup.cli.quiet) io.err(`${stale}\n`);
   // the request logs are on disk by now; they are read once, for the anomaly scan and for the page
   const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null };
   const reads = await readRunReads(runDir, report, place);

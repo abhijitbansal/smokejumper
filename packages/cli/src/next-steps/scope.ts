@@ -60,6 +60,7 @@ export const CALLS_NO_MODEL: Readonly<Record<string, string>> = {
   impact: 'it reads the git diff and the specs',
   routes: 'it lists routes from files, and from links with --crawl',
   baseline: 'it turns the model off before it runs (recordBaseline)',
+  ignore: 'it reads a report and writes the ignore file',
   report: 'it opens a page that exists',
   runs: 'it lists folders',
   'logs list': 'it reads the tool\'s own log',

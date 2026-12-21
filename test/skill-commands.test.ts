@@ -59,7 +59,7 @@ describe('renderSkillCommands', () => {
 });
 
 describe('SKILL_COMMAND_GUIDANCE', () => {
-  it('has one line of at most 240 characters for each of the 20 leaf commands, in the order of the CLI', () => {
+  it('has one line of at most 240 characters for each of the 21 leaf commands, in the order of the CLI', () => {
     expect(Object.keys(SKILL_COMMAND_GUIDANCE)).toEqual([
       'init',
       'auth from-chrome',
@@ -69,6 +69,7 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
       'routes',
       'run',
       'baseline',
+      'ignore',
       'report',
       'runs',
       'logs list',

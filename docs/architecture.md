@@ -66,14 +66,14 @@ flowchart TD
   E --> G["runFlowPass at the widest viewport: flow executor + judge"]
   F --> H["raw findings"]
   G --> H
-  H --> I["buildReport: merge viewports, suppressions, baseline, draft specs, gating, exit code"]
+  H --> I["buildReport: merge viewports, suppressions, ignores, baseline, draft specs, gating, exit code"]
   I --> J["renderers: json, html, junit, summary.md"]
   C --> K["draftNewRoutes: drafts for new routes"]
   K --> J
   J --> L["comment: upsert one PR comment"]
 ```
 
-`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
+`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions, `smokejumper/ignore.json` and the config's `ignore` ([ignore-apply.ts](../packages/core/src/ignore-apply.ts)) and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
 
 ## 4. One page pass
 
@@ -273,6 +273,7 @@ your project/                                  made by                          
     specs/                                     init, plan, spec accept, review --ingest commit
     auth.setup.ts                              init                                     commit
     baseline.json                              baseline                                 commit
+    ignore.json                                ignore                                   commit
   .auth/<name>.json                            auth, or a setup script during a run     ignored by init
   .claude/skills/  .agents/skills/             skills install                           your choice
   .claude/commands/smokejumper-*.md            skills install                           your choice

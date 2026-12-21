@@ -89,6 +89,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `exclude` | string[] | `[]` | `run`, `crawl`, `baseline`, `plan`, `impact`: pages to leave out (see [`exclude`](#exclude)) |
+| `ignore` | `{ check, rule?, route?, match?, reason }[]` | `[]` | `run`, `crawl`, `baseline`: findings that are reported but never fail a run (see [`ignore`](#ignore)) |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
 | `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
@@ -169,6 +170,33 @@ exclude: ['/admin/**', '/reports/live', '/products/[id]'],
 - The report has `run.excluded` (the globs and the paths) and the terminal says how many routes were left out. A crawl of another site keeps the paths only.
 - `baseline --prune` keeps the entries of a page that was left out, and a comparison counts its problems as "not checked", never as fixed.
 - Not covered: a step of a flow that itself goes to an excluded page, and a request that a page's own script or markup makes to such a path (an image, a fetch).
+
+### `ignore`
+
+Findings that are checked and reported but never fail a run: a console message of a vendor script, a known overflow of one page. A finding a rule matches has the status `suppressed` in the report, with the rule and your reason.
+
+```js
+ignore: [
+  { check: 'console', match: 'ResizeObserver loop', reason: 'harmless browser message' },
+  { check: 'a11y', rule: 'color-contrast', route: '/legal/**', reason: 'legal text, redesign planned' },
+  { check: 'failed-requests', match: 'GET https://stats.example.com/', reason: 'blocked by ad blockers' },
+  { check: 'overflow', route: '/reports', match: '.data-grid', reason: 'the grid scrolls on purpose' },
+],
+```
+
+| Field | Matches |
+| --- | --- |
+| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `flow` |
+| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security` |
+| `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
+| `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |
+| `reason` | required: why, in one line of up to 200 characters |
+
+- Every field that is given must match. At least one of `rule`, `route` and `match` is needed, and none may mean "everything", so a rule never switches a whole check off: for that, see [`checks`](#checks).
+- **Refused:** `check: 'page'` (a page that did not load was not checked: leave it out with [`exclude`](#exclude)). A rule without `route` holds for every page, so it is not applied to a secret in a URL or a page, nor to a page that scrolls sideways as a whole: name the page with `route`. The report then has a warning.
+- A rule that matched nothing in a run that covered everything is named in one line of the terminal: it may be out of date.
+- A crawl of another site reads no rules.
+- To ignore one finding you have seen, without writing a rule: [`smokejumper ignore`](cli.md#ignore). Which way to use when: [checks.md](checks.md#ways-to-silence-a-finding).
 
 ### `auth`: sign-in states
 
