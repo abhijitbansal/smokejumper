@@ -43,4 +43,20 @@ describe('overflow, a page that scrolls sideways in both scans', () => {
     expect(await findings([scroll('#a', 900, 0)], [scroll('#b', 700, 0)])).toEqual([['page-scroll:html', false, 700, 'moves']]);
     expect(await findings([scroll('#a', 900)], [scroll('#b', 700, 0)])).toEqual([['page-scroll:html', true, 700, undefined]]);
   });
+
+  const ad = scroll('#ad', 3000, 0);
+  const suppressedAd = ['page-scroll:#ad', false, 3000, 'moves'];
+
+  it('is reported beside an ignored element that stays, when the others are drawn anew', async () => {
+    expect(await findings([ad, scroll('#t1', 4000)], [ad, scroll('#t2', 3900)])).toEqual([['page-scroll:html', true, 3900, undefined], suppressedAd]);
+  });
+
+  it.each([
+    ['nothing else is wide', [ad], [ad]],
+    ['another element is wide in one scan only', [ad, scroll('#t1', 4000)], [ad]],
+    ['another element becomes wide in the second scan only', [ad], [ad, scroll('#t2', 4000)]],
+    ['what else is drawn anew is ignored too', [ad, scroll('#t1', 4000, 0)], [ad, scroll('#t2', 3900, 0)]],
+  ])('says nothing of the page beside an ignored element when %s', async (_name, first, second) => {
+    expect(await findings(first, second)).toEqual([suppressedAd]);
+  });
 });

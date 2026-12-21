@@ -304,7 +304,7 @@ The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a
 
 ### `overflow.ignore`: CSS selectors
 
-A finding is suppressed when its element, or any ancestor of it, matches the selector (`Element.closest`). A selector the browser cannot parse matches nothing. The page-level finding on `html`, raised when the page scrolls sideways but no element can be named, cannot be suppressed.
+A finding is suppressed when its element, or any ancestor of it, matches the selector (`Element.closest`). A selector the browser cannot parse matches nothing. The page-level finding on `html`, raised when the page scrolls sideways but no element can be named, cannot be suppressed. An ignored element covers itself only: when other wide elements are drawn anew beside it, so that none of them is there in both scans, the page-level finding is raised.
 
 ```yaml
 checks:
