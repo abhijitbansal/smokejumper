@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { InfraError, redactDeep, redactText, type LighthouseSummary, type PageResult } from '@smokejumper/core';
 import { ConfigError } from '@smokejumper/spec';
@@ -24,11 +25,38 @@ const CATEGORIES =['performance', 'accessibility', 'best-practices', 'seo'];
 const MAX_OPPORTUNITIES = 5;
 const NOT_INSTALLED = `--lighthouse needs the lighthouse package, which is not installed. Install it with: npm i -D lighthouse@${LIGHTHOUSE_VERSION}`;
 
+/** The version of the Lighthouse that `import('lighthouse')` finds; null when there is none or it does not say. */
+export function installedLighthouseVersion(): string | null {
+  try {
+    const { version } = createRequire(import.meta.url)('lighthouse/package.json') as { version?: unknown };
+    return typeof version === 'string' ? version : null;
+  } catch {
+    // not installed, or not readable: the import that follows says which
+    return null;
+  }
+}
+
+/** A released 13.x from 13.8.0 on: the versions whose result this file reads. */
+function isSupportedLighthouse(version: string): boolean {
+  const parts = /^13\.(\d+)\.\d+$/.exec(version);
+  return parts !== null && Number(parts[1]) >= 8;
+}
+
 /**
  * Imports Lighthouse before any browser starts, so a missing package is an exit 2 and not a run that did its work first.
- * The package is an optional peer (D266): it is imported here and nowhere else.
+ * The package is an optional peer (D266): it is imported here and nowhere else. The peer accepts every version, because a
+ * range would fail a strict install of a project that has another Lighthouse for its own use (D403); so the range is checked here.
  */
-export async function loadLighthouse(importer: () => Promise<{ default: unknown }> = () => import('lighthouse')): Promise<LighthouseRun> {
+export async function loadLighthouse(
+  importer: () => Promise<{ default: unknown }> = () => import('lighthouse'),
+  readVersion: () => string | null = installedLighthouseVersion,
+): Promise<LighthouseRun> {
+  const version = readVersion();
+  if (version !== null && !isSupportedLighthouse(version)) {
+    throw new InfraError(
+      `--lighthouse needs Lighthouse ${LIGHTHOUSE_VERSION} or a later 13.x, and ${firstLine(version)} is installed. Install it with: npm i -D lighthouse@${LIGHTHOUSE_VERSION}`,
+    );
+  }
   let lighthouse: unknown;
   try {
     lighthouse = (await importer()).default;

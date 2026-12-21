@@ -327,6 +327,7 @@ describe('npm pack --dry-run --json', () => {
       'commands/qa.md',
       'commands/setup.md',
       'commands/specs.md',
+      'dist/THIRD-PARTY-LICENSES.txt',
       'dist/cli.js',
       'dist/index.d.ts',
       'dist/index.js',
@@ -403,7 +404,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
   });
 
   // D266: the one documented non-exact entry. Everything else in dependencies, devDependencies and peerDependencies stays exact (D6).
-  const DOCUMENTED_PEER_RANGES: Record<string, string> = { lighthouse: '>=13.8.0 <14' };
+  const DOCUMENTED_PEER_RANGES: Record<string, string> = { lighthouse: '*' };
   const isExact = (v: string): boolean => /^\d+\.\d+\.\d+$/.test(v);
   const nonExactPeers = (peers: Record<string, string> | undefined): [string, string][] =>
     Object.entries(peers ?? {}).filter(([k, v]) => !isExact(v) && DOCUMENTED_PEER_RANGES[k] !== v);
@@ -418,17 +419,57 @@ describe('the package manifest (packages/cli/package.json)', () => {
   });
 
   it('still rejects any other non-exact peer, and a different range for lighthouse', () => {
-    expect(nonExactPeers({ lighthouse: '>=13.8.0 <14' })).toEqual([]);
+    expect(nonExactPeers({ lighthouse: '*' })).toEqual([]);
     expect(nonExactPeers({ lighthouse: '^13.8.0' })).toEqual([['lighthouse', '^13.8.0']]);
     expect(nonExactPeers({ lighthouse: '>=13.0.0' })).toEqual([['lighthouse', '>=13.0.0']]);
     expect(nonExactPeers({ playwright: '>=1.0.0 <2' })).toEqual([['playwright', '>=1.0.0 <2']]);
   });
 
-  it('declares lighthouse as an optional peer accepting 13.x from 13.8.0, the tested version', async () => {
+  // D403: a range here fails a strict install of a project with another Lighthouse, also one that never uses --lighthouse.
+  it('declares lighthouse as an optional peer that no version conflicts with; the CLI checks the version when --lighthouse runs', async () => {
     const m = await manifest();
-    expect(m.peerDependencies).toEqual({ lighthouse: '>=13.8.0 <14' });
+    expect(m.peerDependencies).toEqual({ lighthouse: '*' });
     expect(m.peerDependenciesMeta).toEqual({ lighthouse: { optional: true } });
     expect(Object.keys(m.dependencies ?? {})).not.toContain('lighthouse');
+  });
+
+  /** Every package that an install of `names` brings, with the peers it declares, optional ones included: a strict install checks those too. */
+  async function peersBroughtBy(names: string[]): Promise<Record<string, string[]>> {
+    const peers: Record<string, string[]> = {};
+    const visit = async (name: string, from: string): Promise<void> => {
+      const candidates = [join(from, 'node_modules', name), join(from, '..', name), join(from, '..', '..', name)];
+      const found = await Promise.all(candidates.map((c) => realpath(c).catch(() => null)));
+      const dir = found.find((c) => c !== null);
+      if (dir === undefined || dir === null) throw new Error(`${name} is not installed next to ${from}`);
+      const m = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as Manifest;
+      if (peers[name] !== undefined) return;
+      peers[name] = Object.keys(m.peerDependencies ?? {});
+      for (const dep of Object.keys(m.dependencies ?? {})) await visit(dep, dir);
+    };
+    for (const name of names) await visit(name, cliDir);
+    return peers;
+  }
+
+  it('brings no package that declares a peer, so an install with strict peer checks cannot conflict with the project (D403)', async () => {
+    const brought = await peersBroughtBy(Object.keys((await manifest()).dependencies ?? {}));
+    // positive controls: the walk reaches a dependency of a dependency, and it sees the optional peers of a package that has them
+    expect(Object.keys(brought)).toContain('playwright-core');
+    const openai = JSON.parse(await readFile(join(repoRoot, 'packages', 'ai', 'node_modules', 'openai', 'package.json'), 'utf8')) as Manifest;
+    expect(Object.keys(openai.peerDependencies ?? {})).toContain('ws');
+    expect(Object.entries(brought).filter(([, peers]) => peers.length > 0)).toEqual([]);
+  });
+
+  it('carries the openai package inside the bundle, with its licence and the licences it carries itself (D403)', async () => {
+    const chunks = (await under(join(cliDir, 'dist'))).filter((f) => f.endsWith('.js'));
+    const imported = (await Promise.all(chunks.map((f) => readFile(f, 'utf8')))).flatMap(moduleSpecifiers);
+    expect(imported).toContain('playwright'); // control: an external import is seen
+    expect(imported.filter((s) => s === 'openai' || s.startsWith('openai/'))).toEqual([]);
+    const openaiDir = join(repoRoot, 'packages', 'ai', 'node_modules', 'openai');
+    const licences = await readFile(join(cliDir, 'dist', 'THIRD-PARTY-LICENSES.txt'), 'utf8');
+    expect(licences).toContain('openai 7.64.0');
+    for (const file of (await under(await realpath(openaiDir))).filter((f) => /^licen[cs]e(\.\w+)?$/i.test(f.split(sep).at(-1) as string))) {
+      expect(licences, file).toContain((await readFile(file, 'utf8')).trim());
+    }
   });
 
   it('publishes dist/, skills/ and commands/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
