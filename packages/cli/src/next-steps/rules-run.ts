@@ -1,6 +1,6 @@
 import { isDynamicRoute } from '@smokejumper/spec';
 import { noSpecReason, planWords } from './new-routes';
-import { gave, plural, words, type OutcomeOf, type Rule } from './rule';
+import { gave, plural, runWords, words, type OutcomeOf, type Rule } from './rule';
 import { ext, ph } from './words';
 
 /** From this many gating findings, a first run on an app that already exists is offered a baseline. */
@@ -28,7 +28,7 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
     id: 'run-fix-open-report',
     when: (o, c) => o.verdict === 'FAIL' && c.terminal,
     reason: (o) => `${plural(o.gating, 'finding fails', 'findings fail')} the run; the report has the fix for each`,
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
   {
     id: 'run-fix-read-report',
@@ -60,7 +60,7 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
     id: 'run-incomplete-report',
     when: (o, c) => o.verdict === 'INCOMPLETE' && c.terminal,
     reason: () => 'the report says what the run could not check',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
   {
     id: 'run-pass-no-specs',
@@ -117,6 +117,6 @@ export const BASELINE_RULES: readonly Rule<'baseline'>[] = [
     id: 'baseline-incomplete',
     when: (o: Baselined, c) => o.code === 3 && c.terminal,
     reason: () => 'no baseline was written, because the run was incomplete; the report says why',
-    command: () => words('report'),
+    command: (o: Baselined) => runWords(o.runRef, 'report'),
   },
 ];

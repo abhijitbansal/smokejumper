@@ -10,7 +10,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { resolveConfig } from '@smokejumper/spec';
 import { specCountOf } from '../src/commands/spec-count';
 import { runCli } from '../src/program';
-import { reportOf, pageOf, writeRun } from './analyze-fixture';
+import { reportOf, pageOf, twoRuns, writeRun } from './analyze-fixture';
 import { overflow, writeDays } from './compare-world';
 import { fakeIo } from './fake-io';
 import { nextSteps } from '../src/next-steps';
@@ -22,8 +22,10 @@ import { richReport } from './report-fixture';
 const CONFIG = "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n";
 const SPEC = 'about:\n  route: /about\n  purpose: Who we are\n  status: draft\n';
 
-async function cli(cwd: string, argv: string[], env: Record<string, string | undefined> = {}) {
+/** `terminal`: stderr is a terminal, as it is for the person who reads the hints; a hint that opens a window is only offered there */
+async function cli(cwd: string, argv: string[], env: Record<string, string | undefined> = {}, terminal = false) {
   const f = fakeIo(cwd, { CI: '', ...env });
+  if (terminal) f.io.stderrIsTTY = true;
   const code = await runCli(argv, f.io);
   return { code, stdout: f.stdout(), stderr: f.stderr() };
 }
@@ -55,6 +57,120 @@ async function ungrouped(days: Array<{ id: string; baseURL: string }>): Promise<
   }
   return cwd;
 }
+
+/** The folder of a run that a `report` line printed: `.../runs/<ref>/report.html` gives `<ref>`. */
+const refPrinted = (stdout: string): string => stdout.trim().split('/runs/')[1]?.replace(/\/report\.html$/, '') ?? stdout;
+
+/** The first hinted command that starts with `first`, run for real with `--print` added when it is `report`, as a person pastes it. */
+async function runHinted(cwd: string, stderr: string, first: string): Promise<{ argv: string[]; code: number; stdout: string } | null> {
+  const argv = hintedArgv(stderr).find((words) => words[0] === first);
+  if (argv === undefined) return null;
+  const done = await cli(cwd, argv, { CI: 'true' });
+  return { argv, code: done.code, stdout: done.stdout };
+}
+
+describe('a hint for report names the run that was worked on, not the latest (H1)', () => {
+  it('compare of an older run: the hinted report prints the folder of that run (exit 0 on the wrong run is the fault)', async () => {
+    const cwd = await ungrouped([
+      { id: '20261203-100000-a1b2', baseURL: 'http://localhost:3000' },
+      { id: '20261204-100000-a1b2', baseURL: 'http://localhost:3000' },
+      { id: '20261205-100000-a1b2', baseURL: 'http://localhost:3000' },
+    ]);
+
+    const asked = await cli(cwd, ['compare', '20261204-100000-a1b2', '--with', '20261203-100000-a1b2'], {}, true);
+    const report = await runHinted(cwd, asked.stderr, 'report');
+
+    expect(asked.code).toBe(0);
+    expect(report?.code).toBe(0);
+    expect(refPrinted(report?.stdout ?? '')).toBe('20261204-100000-a1b2');
+  });
+
+  it('analyze of an older run, and a review that records why none ran: the hinted report prints that run', async () => {
+    const { cwd, runsDir } = await twoRuns();
+    const older = 'pr-42/20261213-100000-a1b1';
+
+    const analyzed = await cli(cwd, ['analyze', older, '--print'], {}, true);
+    const reviewed = await cli(cwd, ['review', older, '--not-run', 'declined'], {}, true);
+
+    expect(runsDir).toContain('.smokejumper');
+    expect(analyzed.code).toBe(0);
+    expect(reviewed.code).toBe(0);
+    for (const asked of [analyzed, reviewed]) {
+      const report = await runHinted(cwd, asked.stderr, 'report');
+      expect(report?.code).toBe(0);
+      expect(refPrinted(report?.stdout ?? '')).toBe(older);
+    }
+  });
+});
+
+describe('runs offers report only where report finds a page (H2)', () => {
+  it('offers none when the only run is a plan pack, where report exits 2 (the command the review ran)', async () => {
+    const cwd = await makeTempDir('sj-works-pack-');
+    const pack = join(cwd, '.smokejumper', 'runs', '20261203-100000-a1b2', 'plan');
+    await mkdir(pack, { recursive: true });
+    await writeFile(join(pack, 'pack.json'), JSON.stringify({ baseURL: 'http://localhost:3000', routes: ['/a'] }));
+
+    const asked = await cli(cwd, ['runs'], {}, true);
+    const report = await cli(cwd, ['report'], { CI: 'true' });
+
+    // the control: the folder is listed, and report really has no page to open there
+    expect(asked.stdout).toContain('20261203-100000-a1b2');
+    expect(report.code).toBe(2);
+    expect(hintedArgv(asked.stderr).map((words) => words[0])).not.toContain('report');
+  });
+
+  it('does not say "no runs yet" when a run folder was there and could not be read (H15)', async () => {
+    const cwd = await makeTempDir('sj-works-broken-');
+    const run = join(cwd, '.smokejumper', 'runs', '20261203-100000-a1b2');
+    await mkdir(run, { recursive: true });
+    await writeFile(join(run, 'report.json'), 'not json');
+    const empty = await makeTempDir('sj-works-empty-');
+
+    const broken = await cli(cwd, ['runs'], {}, true);
+    const none = await cli(empty, ['runs'], {}, true);
+
+    // the control: a folder with no run does say it, and the broken one is named by the warning
+    expect(broken.stderr).toContain('warning: 20261203-100000-a1b2: report.json could not be read');
+    expect(broken.stderr).not.toContain('no runs yet');
+    expect(none.stderr).toContain('no runs yet');
+  });
+
+  it('offers report for a run with a page, and the command it names exits 0', async () => {
+    const cwd = await ungrouped([{ id: '20261203-100000-a1b2', baseURL: 'http://localhost:3000' }]);
+
+    const asked = await cli(cwd, ['runs'], {}, true);
+
+    expect(hintedArgv(asked.stderr).map((words) => words[0])).toContain('report');
+    expect((await runEach(cwd, asked.stderr)).filter((r) => r.code === 2)).toEqual([]);
+  });
+});
+
+describe('--config is carried only onto a command that takes it, and a config that exists is a config (H3)', () => {
+  it('skills install with a --config that is not there: the hinted init does not repeat it, and every hinted command works', async () => {
+    const cwd = await makeTempDir('sj-works-config-');
+
+    const asked = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'nope.ts', '--cwd', cwd], {}, true);
+    const ran = await runEach(cwd, asked.stderr);
+
+    expect(asked.code).toBe(0);
+    // the control: a hint for init is offered at all, and init does refuse --config (the exit 2 of the review)
+    expect(hintedArgv(asked.stderr).map((words) => words[0])).toContain('init');
+    expect((await cli(cwd, ['init', '--config', 'nope.ts', '--cwd', cwd], { CI: 'true' })).code).toBe(2);
+    expect(hintedArgv(asked.stderr).flat()).not.toContain('--config');
+    expect(ran.filter((r) => r.code === 2)).toEqual([]);
+  });
+
+  it('skills install with a --config that is a file: says nothing of "no config yet" (control: a path with no file says it)', async () => {
+    const cwd = await makeTempDir('sj-works-config-');
+    await writeFile(join(cwd, 'mine.config.mjs'), CONFIG);
+
+    const real = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'mine.config.mjs'], {}, true);
+    const missing = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'nope.mjs'], {}, true);
+
+    expect(real.stderr).not.toContain('no smokejumper config yet');
+    expect(missing.stderr).toContain('no smokejumper config yet');
+  });
+});
 
 describe('runs offers compare only where compare works (M10 a)', () => {
   it('offers none for two runs of two sites, where compare would exit 2 (the command the review ran)', async () => {

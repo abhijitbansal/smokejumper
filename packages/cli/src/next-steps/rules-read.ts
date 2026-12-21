@@ -1,5 +1,5 @@
 import { noSpecReason, planWords } from './new-routes';
-import { gave, givenValue, plural, words, type Rule } from './rule';
+import { gave, givenValue, plural, runWords, words, type Rule } from './rule';
 import { ext, ph } from './words';
 
 export const IMPACT_RULES: readonly Rule<'impact'>[] = [
@@ -44,15 +44,15 @@ export const ROUTES_RULES: readonly Rule<'routes'>[] = [
 export const RUNS_RULES: readonly Rule<'runs'>[] = [
   {
     id: 'runs-none',
-    when: (o) => o.runs === 0,
+    when: (o) => o.runs === 0 && o.unreadable === 0,
     reason: () => 'no runs yet; crawl your app',
     command: () => words('crawl', ph('url')),
   },
   {
     id: 'runs-report',
-    when: (o, c) => (o.runs ?? 0) > 0 && c.terminal,
+    when: (o, c) => o.latestReport !== null && c.terminal,
     reason: () => 'open the latest report',
-    command: () => words('report'),
+    command: (o) => runWords(o.latestReport, 'report'),
   },
   {
     id: 'runs-compare',
@@ -74,13 +74,13 @@ export const REVIEW_RULES: readonly Rule<'review'>[] = [
     id: 'review-report',
     when: (o, c) => (o.mode === 'ingest' || o.mode === 'not-run') && c.terminal,
     reason: () => 'the review is in the report',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
   {
     id: 'review-proposals',
     when: (o) => o.mode === 'ingest',
     reason: () => 'the review may propose spec edits',
-    command: () => words('spec', 'proposals'),
+    command: (o) => runWords(o.runRef, 'spec', 'proposals'),
   },
 ];
 
@@ -94,7 +94,7 @@ export const ANALYZE_RULES: readonly Rule<'analyze'>[] = [
     id: 'analyze-report',
     when: (o, c) => (o.mode === 'print' || o.mode === 'ingest') && c.terminal,
     reason: () => 'the findings are in the report',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
 ];
 
@@ -103,7 +103,7 @@ export const COMPARE_RULES: readonly Rule<'compare'>[] = [
     id: 'compare-report',
     when: (o, c) => o.persisted && c.terminal,
     reason: () => 'the report now opens on this comparison',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
   {
     id: 'compare-history',

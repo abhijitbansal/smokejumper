@@ -28,7 +28,7 @@ export const NOT_CARRIED_ACROSS: Readonly<Record<string, string>> = {
 const NOT_CARRIED_SAME = new Set(['--print-config']);
 
 /** The path of the command a hint names: `skills install` for a command with subcommands, else its first word. */
-function pathOfWords(words: readonly Word[], ctx: HintContext): string {
+export function pathOfWords(words: readonly Word[], ctx: HintContext): string {
   const first = litOf(words[0]) ?? '';
   const second = litOf(words[1]);
   return second !== null && !second.startsWith('--') && ctx.options?.has(`${first} ${second}`) === true ? `${first} ${second}` : first;

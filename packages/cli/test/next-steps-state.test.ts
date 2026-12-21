@@ -43,6 +43,57 @@ describe('a new route with a parameter is no page to draft from (M8)', () => {
   });
 });
 
+describe('a hint for the report or the proposals names the run that was worked on (H1)', () => {
+  const OLDER = 'pr-42/20261213-100000-a1b1';
+
+  it('review names the run it reviewed, for the report and for the proposals', () => {
+    expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER }))).toEqual([
+      `the review is in the report: npx smokejumper report ${OLDER}`,
+      `the review may propose spec edits: npx smokejumper spec proposals ${OLDER}`,
+    ]);
+    expect(lines(outcomeOf('review', { mode: 'not-run', runRef: OLDER }))).toEqual([`the review is in the report: npx smokejumper report ${OLDER}`]);
+  });
+
+  it('analyze and compare name their run too', () => {
+    expect(lines(outcomeOf('analyze', { mode: 'print', runRef: OLDER }))).toEqual([`the findings are in the report: npx smokejumper report ${OLDER}`]);
+    expect(lines(outcomeOf('compare', { runRef: OLDER, withRef: 'pr-42/20261212-100000-a1b0', persisted: true }))[0]).toBe(
+      `the report now opens on this comparison: npx smokejumper report ${OLDER}`,
+    );
+  });
+
+  it('a run, a crawl and a baseline name the run they made', () => {
+    const [fail] = nextSteps(outcomeOf('run', { verdict: 'FAIL', findings: 2, gating: 1, specs: 3, runRef: OLDER, earlierRun: true }, { code: 1 }), ctxOf());
+    const [incomplete] = nextSteps(outcomeOf('baseline', { verdict: 'INCOMPLETE', runRef: OLDER }, { code: 3 }), ctxOf());
+
+    expect(fail?.command).toBe(`npx smokejumper report ${OLDER}`);
+    expect(incomplete?.command).toBe(`npx smokejumper report ${OLDER}`);
+  });
+
+  it('gives the reason and no command when the run has no reference the commands find it by', () => {
+    expect(nextSteps(outcomeOf('review', { mode: 'ingest', runRef: null }), ctxOf())).toEqual([
+      { reason: 'the review is in the report', command: null },
+      { reason: 'the review may propose spec edits', command: null },
+    ]);
+    expect(nextSteps(outcomeOf('analyze', { mode: 'print', runRef: null }), ctxOf())).toEqual([{ reason: 'the findings are in the report', command: null }]);
+    expect(nextSteps(outcomeOf('run', { verdict: 'FAIL', findings: 2, gating: 1, specs: 3, runRef: null, earlierRun: true }, { code: 1 }), ctxOf())[0]?.command).toBeNull();
+  });
+});
+
+describe('runs offers the report only when report finds one, and a first crawl only when no run was left unread (H2, H15)', () => {
+  it('offers report naming the run it would open, in a terminal', () => {
+    expect(lines(outcomeOf('runs', { runs: 3, latestReport: '20261206-090000-abcd' }))).toEqual(['open the latest report: npx smokejumper report 20261206-090000-abcd']);
+  });
+
+  it('offers no report when the folder holds runs and none has a page, as with only a plan pack', () => {
+    expect(lines(outcomeOf('runs', { runs: 1, latestReport: null }))).toEqual([]);
+  });
+
+  it('says "no runs yet" only when no run folder was left unread', () => {
+    expect(lines(outcomeOf('runs', { runs: 0, unreadable: 0 }))).toEqual(['no runs yet; crawl your app: npx smokejumper crawl <url>']);
+    expect(lines(outcomeOf('runs', { runs: 0, unreadable: 2 }))).toEqual([]);
+  });
+});
+
 describe('compare is offered after runs only when the latest run has an earlier one (M10 a)', () => {
   it('offers compare when it can work', () => {
     expect(lines(outcomeOf('runs', { runs: 2, comparable: true }), ctxOf({ terminal: false }))).toEqual(['see what changed between the last two runs: npx smokejumper compare']);

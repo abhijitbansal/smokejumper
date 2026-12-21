@@ -102,6 +102,10 @@ export interface RunsFacts {
   runs: number | null;
   /** the latest run has an earlier run to compare with (`compare` with no argument would work) */
   comparable: boolean;
+  /** `<name>/<id>` or `<id>` of the run `report` with no argument opens (the latest one that has a report.html); null: `report` would find none */
+  latestReport: string | null;
+  /** run folders that were listed with a warning because their report.json or plan pack could not be read */
+  unreadable: number;
 }
 
 export interface LogsFacts {
@@ -218,7 +222,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   run: emptyRun('run'),
   baseline: { ...emptyRun('run'), entries: null },
   report: { opened: false, reportPath: null },
-  runs: { runs: null, comparable: false },
+  runs: { runs: null, comparable: false, latestReport: null, unreadable: 0 },
   logs: { sub: 'list', logs: null },
   review: { mode: 'pack', runRef: null },
   analyze: { mode: 'pack', runRef: null },

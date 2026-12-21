@@ -99,7 +99,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('runs: a limit that is not a number lists nothing', async () => {
     const { outcome } = await outcomeOf(['runs', '--limit', 'x'], await project());
 
-    expect(outcome).toEqual({ command: 'runs', code: 2, hasConfig: null, runs: null, comparable: false });
+    expect(outcome).toEqual({ command: 'runs', code: 2, hasConfig: null, runs: null, comparable: false, latestReport: null, unreadable: 0 });
   });
 
   it('logs: a log that does not exist is named and none is shown', async () => {
@@ -192,7 +192,8 @@ describe('the outcome of each command: a command line that succeeds', () => {
   it('runs: counts the runs listed', async () => {
     const { outcome } = await outcomeOf(['runs', '--json'], await project());
 
-    expect(outcome).toEqual({ command: 'runs', code: 0, hasConfig: true, runs: 1, comparable: false });
+    // the run has a report.html, so `report` with no argument would open it; the run folder is read without a warning
+    expect(outcome).toEqual({ command: 'runs', code: 0, hasConfig: true, runs: 1, comparable: false, latestReport: RUN_ID, unreadable: 0 });
   });
 
   it('logs: counts the logs listed, none of them when the folder is empty', async () => {

@@ -4,7 +4,7 @@ import { MAX_HINTS } from '../src/next-steps';
 import { COMMAND_NEEDS } from '../src/next-steps/needs';
 import { shWords, shellSplit } from './next-steps-shell';
 import { parseHint, parseWords } from './next-steps-parse';
-import { ALL_VARIANTS, CONTEXTS, ctxOf, HOSTILE_VALUES, NEVER_PRINTED_VALUES, outcomeOf } from './next-steps-scenarios';
+import { ALL_VARIANTS, CONTEXTS, ctxOf, HOSTILE_VALUES, NEVER_PRINTED_VALUES, outcomeOf, RUN_REF } from './next-steps-scenarios';
 
 const NEEDS_CONFIG = Object.entries(COMMAND_NEEDS).filter(([, needs]) => needs.config === true).map(([name]) => name);
 
@@ -70,7 +70,7 @@ describe('every hinted command is one the real program accepts (design 2)', () =
   });
 
   it.each(HOSTILE_VALUES)('carries the hostile folder %j as one --cwd value, or leaves it as a placeholder', async (value) => {
-    const [first] = nextSteps(outcomeOf('run', { verdict: 'FAIL', findings: 2, gating: 1, specs: 3, earlierRun: true }, { code: 1 }), ctxOf({ cwd: value, config: value }));
+    const [first] = nextSteps(outcomeOf('run', { verdict: 'FAIL', findings: 2, gating: 1, specs: 3, earlierRun: true, runRef: RUN_REF }, { code: 1 }), ctxOf({ cwd: value, config: value }));
     const parsed = await parseHint(first?.command ?? '');
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;

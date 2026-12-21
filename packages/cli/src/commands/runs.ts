@@ -153,6 +153,19 @@ function renderTable(runs: RunEntry[]): string {
 }
 
 /**
+ * The run `report` with no argument opens: the lookup it makes (the latest run that has a report.html, or the one `latest.txt` names).
+ * Null when it finds none, as for a folder that holds only a plan pack, or when the folder cannot be read (H2).
+ */
+async function latestReportOf(io: Io, runsDir: string): Promise<string | null> {
+  try {
+    const found = await resolveRunRef({ runsDir, cwd: io.cwd, ref: undefined, file: 'report.html' });
+    return found.ok ? found.ref : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Whether `compare` with no argument would find an earlier run for the latest one: the same scan that command and the report make
  * (the group, else the same command and address), so two runs of two sites are not "two runs to compare" (M10). False when it cannot be read.
  */
@@ -182,7 +195,12 @@ export async function runRuns(options: RunsOptions, io: Io): Promise<number> {
     const runsDir = await runsDirOf(io, options);
     const { runs, warnings } = await listRuns(runsDir, { limit });
     for (const warning of warnings) io.err(`warning: ${plainLine(warning)}\n`);
-    setOutcome(io, 'runs', { runs: runs.length, comparable: !options.json && runs.length > 0 && (await latestHasEarlier(io, runsDir)) });
+    setOutcome(io, 'runs', {
+      runs: runs.length,
+      comparable: !options.json && runs.length > 0 && (await latestHasEarlier(io, runsDir)),
+      latestReport: await latestReportOf(io, runsDir),
+      unreadable: warnings.length,
+    });
     if (options.json) {
       io.out(`${JSON.stringify({ runsDir, runs }, null, 2)}\n`);
     } else if (runs.length === 0) {

@@ -1,5 +1,6 @@
 import type { CommandName, Outcome } from '../outcome';
-import { carriedFlags } from './carry';
+import { carriedFlags, pathOfWords } from './carry';
+import { takesGlobal } from './globals';
 import { isUsable, litOf, repeatsCommand } from './needs';
 import type { Rule, RuleTable } from './rule';
 import { ANALYZE_RULES, COMPARE_RULES, HISTORY_RULES, IMPACT_RULES, REVIEW_RULES, ROUTES_RULES, RUNS_RULES } from './rules-read';
@@ -51,8 +52,9 @@ export const SILENT: Readonly<Partial<Record<CommandName, string>>> = {
 function carried(words: readonly Word[], outcome: Outcome, ctx: HintContext): Word[] {
   const extra: Word[] = carriedFlags(words, outcome, ctx);
   const has = (flag: string): boolean => words.some((w) => litOf(w) === flag);
-  if (ctx.cwd !== undefined && !has('--cwd')) extra.push({ lit: '--cwd' }, ext(ctx.cwd, 'dir'));
-  if (ctx.config !== undefined && !has('--config')) extra.push({ lit: '--config' }, ext(ctx.config, 'file'));
+  const path = pathOfWords(words, ctx);
+  if (ctx.cwd !== undefined && !has('--cwd') && takesGlobal(path, '--cwd')) extra.push({ lit: '--cwd' }, ext(ctx.cwd, 'dir'));
+  if (ctx.config !== undefined && !has('--config') && takesGlobal(path, '--config')) extra.push({ lit: '--config' }, ext(ctx.config, 'file'));
   return [...words, ...extra];
 }
 
