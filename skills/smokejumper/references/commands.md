@@ -553,7 +553,7 @@ Options:
 
 ## skills install
 
-Copies this skill for Claude Code and for agents that read `.agents/skills`, and the `/smokejumper-<job>` commands into `.claude/commands`. A file the user edited is skipped and listed; use `--force` only after the user agrees.
+Writes only this project's `.claude/skills`, `.agents/skills`, `.claude/commands`; no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user's yes. See `--dry-run`.
 
 ```text
 Usage: smokejumper skills install [options]
