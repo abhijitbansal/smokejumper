@@ -87,15 +87,19 @@ async function compareOne(entry: Entry, now: RunRec, stats: readonly PageStats[]
   };
 }
 
-/** The runs the page compares with: up to 10 of the scan, newest first, and the chosen run, which is marked, and added when the 10 do not hold it. */
+/**
+ * The runs the page compares with: up to 10 of the scan, newest first. A chosen run that the 10 do not hold goes first, and the 10th
+ * of the scan gives way to it, so that the list stays at 10 and the page, which reads at most 10, opens on the chosen run (finding H1).
+ * A chosen run in the list is marked and stays where it is.
+ */
 function entriesOf(scan: ScanResult, chosen: EarlierRun | null): Entry[] {
   const how = scan.how ?? 'group';
   const list: Entry[] = scan.runs.slice(0, COMPARE_RUNS_MAX).map((run) => ({ ...run, how }));
   if (chosen === null) return list;
   const at = list.findIndex((e) => e.rec.ref === chosen.rec.ref);
-  if (at === -1) list.push({ ...chosen, how: 'chosen' });
+  if (at === -1) return [{ ...chosen, how: 'chosen' }, ...list.slice(0, COMPARE_RUNS_MAX - 1)];
   // the default pick, named, is still the default pick: "chosen" means a run the report would not have picked
-  else if (at !== 0) list[at] = { ...(list[at] as Entry), how: 'chosen' };
+  if (at !== 0) list[at] = { ...(list[at] as Entry), how: 'chosen' };
   return list;
 }
 
@@ -105,7 +109,7 @@ function noneOf(place: Place, now: RunRec, scan: ScanResult): PreviousNone {
 }
 
 /**
- * What the Compare tab draws (design, section 4): the comparison with each of up to 10 earlier runs (and the chosen one), the
+ * What the Compare tab draws (design, section 4): the comparison with each of up to 10 earlier runs (the chosen one first, when the 10 newest do not hold it), the
  * history strip and the trends, all from the one `scan`. Only the default pick and the chosen run have their request logs read, for
  * transfer; every other comparison and the trends use what report.json holds. A run that cannot be compared is left out; the result
  * is redacted again, as every text of an earlier run is input. Never throws for an earlier run's folder.

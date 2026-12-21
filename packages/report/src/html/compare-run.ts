@@ -52,6 +52,9 @@ function counts(run: ComparedRun): string {
   return rows === '' ? '' : `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${rows}</dl>`;
 }
 
+/** Whether a note or a cut list says that the two runs may differ in what they looked at: then "this run looked at everything" is not said. The tool changing is not about that. */
+const mayHaveLookedAtLess = (run: ComparedRun): boolean => run.notCompared > 0 || run.notes.some((note) => note !== 'tool-version');
+
 function notChecked(run: ComparedRun): string {
   const w = COPY.compare.notChecked;
   const n = run.notChecked;
@@ -62,6 +65,7 @@ function notChecked(run: ComparedRun): string {
     n.flows > 0 ? w.flows(n.flows) : '',
     n.problems > 0 ? w.problems(n.problems) : '',
   ].filter((item) => item !== '');
+  if (items.length === 0 && mayHaveLookedAtLess(run)) return '';
   const body = items.length === 0 ? `<p data-cmp-empty="not-checked">${e(w.none)}</p>` : `<ul data-part="cmp-not-checked">${items.map((item) => `<li>${e(item)}</li>`).join('')}</ul>`;
   return `<h3>${e(w.heading)}</h3>${body}`;
 }

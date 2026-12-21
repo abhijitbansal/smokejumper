@@ -27,6 +27,10 @@ export interface HistoryOptions extends GlobalOptions {
 export const DEFAULT_LIMIT = PAGE_HISTORY_MAX;
 export const MAX_LIMIT = 200;
 
+/** The note when the list was cut short; it says to raise `--limit` only while that can still help. */
+export const leftOutNote = (limit: number): string =>
+  limit < MAX_LIMIT ? `note: older runs are left out; raise --limit (at most ${MAX_LIMIT})\n` : `note: older runs are left out; ${MAX_LIMIT} is the most that history lists\n`;
+
 function parseLimit(text: string): number | null {
   if (!/^\d+$/.test(text)) return null;
   const n = Number(text);
@@ -102,7 +106,7 @@ export async function runHistory(options: HistoryOptions, io: Io): Promise<numbe
       if (options.json) io.out(`${jsonText({ now: now.ref, how: scan.how ?? null, route, points: rows, cut: stoppedShort })}\n`);
       else io.out(`${routeLines(route, rows).join('\n')}\n`);
     }
-    if (stoppedShort && options.json !== true) io.err(`note: older runs are left out; raise --limit (at most ${MAX_LIMIT})\n`);
+    if (stoppedShort && options.json !== true) io.err(leftOutNote(limit));
     return 0;
   });
 }

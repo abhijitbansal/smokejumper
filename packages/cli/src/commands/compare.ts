@@ -97,7 +97,7 @@ export async function runCompare(runArg: string | undefined, options: CompareOpt
     const written = await writeRunFiles(now.found.dir, '', await withShareCopies(now.found.dir, shown.run.id, files));
     if (!written.ok) return usageError(io, written.message);
     setOutcome(io, 'compare', { persisted });
-    if (outside !== null) io.err(`warning: ${plainLine(outside.found.dir)} is outside the runs directory, so the choice was not kept in ${CHOICE_FILE}; a later review or analyze draws the page with the run it would pick\n`);
+    if (outside !== null) io.err(`warning: ${plainLine(outside.found.dir)} is outside the runs directory, so the choice was not kept in ${CHOICE_FILE}; a ${CHOICE_FILE} that is already there, if any, still applies to a later review or analyze, and without one they draw the page with the run they would pick\n`);
 
     const reportLine = `report: ${join(now.found.dir, 'report.html')}\n`;
     if (options.json) {

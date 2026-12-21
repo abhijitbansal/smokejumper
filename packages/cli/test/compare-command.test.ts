@@ -37,6 +37,18 @@ describe('smokejumper compare: the latest run with the run the report would pick
     expect(await readFile(join(dirs.get(9) as string, 'report.html'), 'utf8')).not.toBe(PLACEHOLDER);
   });
 
+  it('finding M6: the terminal and the JSON give the same two numbers, still there and ignored now, and the terminal gives them on two lines', async () => {
+    const ignored = overflow(2, { status: 'suppressed', gating: false, suppression: { pattern: 'clipped', reason: 'known' } });
+    const { cwd } = await writeDays([
+      { day: 3, findings: [overflow(1), overflow(2)] },
+      { day: 9, findings: [overflow(1), ignored] },
+    ]);
+    const text = await compare(cwd, []);
+    const json = JSON.parse((await compare(cwd, ['--json'])).stdout) as { comparison: ComparedRun };
+    expect([json.comparison.still, json.comparison.nowIgnored]).toEqual([1, 1]);
+    expect(text.stdout.split('\n')).toEqual(expect.arrayContaining(['still there: 1 problem', 'ignored now: 1 problem']));
+  });
+
   it('writes the choice to compare.json in the newer run and touches no other run', async () => {
     const { cwd, dirs } = await writeDays(DAYS);
     await compare(cwd, []);
@@ -100,6 +112,16 @@ describe('smokejumper compare [run] --with <run>', () => {
     expect(r.stdout.split('\n')[0]).toContain('(then), the run you chose');
     expect(await readdir(dirs.get(9) as string)).not.toContain(CHOICE_FILE);
     expect(r.stderr).toMatch(/^warning: .*downloaded.* is outside the runs directory/);
+  });
+
+  it('finding L11: the warning says that an older compare.json of the run still applies to a later review or analyze', async () => {
+    const { cwd, dirs } = await writeDays(DAYS);
+    const outside = join(cwd, 'downloaded', id(2));
+    await mkdir(join(cwd, 'downloaded'), { recursive: true });
+    const { cp } = await import('node:fs/promises');
+    await cp(dirs.get(3) as string, outside, { recursive: true });
+    const r = await compare(cwd, ['--with', outside]);
+    expect(r.stderr).toContain(`so the choice was not kept in ${CHOICE_FILE}; a ${CHOICE_FILE} that is already there, if any, still applies to a later review or analyze, and without one they draw the page with the run they would pick`);
   });
 
   it('the newer run is a folder outside the runs directory: drawn there, compared with a run of the directory, and the choice is not kept', async () => {

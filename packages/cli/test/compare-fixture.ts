@@ -40,8 +40,13 @@ export function page(route: string, viewport: number, over: Partial<PageRec> = {
   return { route, path: route, viewport, kind: 'page', skipped: false, ok: true, unfinished: [], capped: [], lcpMs: 1000, cls: 0, inpMs: 50, requestLog: null, ...over };
 }
 
+/** The steps of the flows of the fixture: a flow that ran to its end got through all of them. */
+export const FLOW_STEPS = 3;
+
+/** A flow that ran to its end; `finished: false` alone is a flow that never started, `{ finished: false, reached: 1 }` one that stopped after one step. */
 export function flow(route: string, viewport: number, over: Partial<FlowRec> = {}): FlowRec {
-  return { route, flowId: 'checkout', viewport, finished: true, ...over };
+  const finished = over.finished ?? true;
+  return { route, flowId: 'checkout', viewport, finished, reached: finished ? FLOW_STEPS : null, ...over };
 }
 
 export interface RunOver extends Partial<Omit<RunRec, 'looked' | 'pages'>> {
@@ -72,6 +77,7 @@ export function run(over: RunOver = {}): RunRec {
     commit: null,
     branch: null,
     recorded: true,
+    crawl: false,
     looked: { checks: new Set(checks), rulesOff: new Set(rulesOff) },
     pages: pages ?? routes.flatMap((route) => widths.map((w) => page(route, w, pageOver))),
     flows: [],

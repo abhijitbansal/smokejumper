@@ -61,11 +61,13 @@ export function trendsOf(now: RunRec, chain: readonly RunRec[]): { trends: PageT
   const perRun = chain.map(lcpByPage);
   const latest = perRun.at(-1) ?? new Map<string, number>();
   const out: PageTrend[] = [];
+  const done = new Set<string>();
   for (const p of now.pages) {
     const id = pageId(p);
     const current = latest.get(id);
     if (current === undefined || p.kind !== 'page' || p.skipped) continue;
-    if (out.some((t) => pageId(t) === id)) continue;
+    if (done.has(id)) continue;
+    done.add(id);
     const values = perRun.map((m) => m.get(id) ?? null);
     const earlier = values.slice(0, -1).filter((v): v is number => v !== null);
     if (earlier.length < TREND_SAMPLES) continue;

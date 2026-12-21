@@ -13,11 +13,11 @@ const measure = (path: string, lcpMs: number | null, transferBytes: number | nul
 
 describe('the digest of a finding with a limit band says what was measured', () => {
   it.each([
-    ['a request: its path, without the query', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, '/api/a'],
+    ['a request: its method and path, without the query (finding M1: the method is part of it)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a'],
     ['the page itself', { ruleId: 'slow-load', band: 'fail' }, ''],
     ['a finding with no band', { ruleId: 'heavy-page', url: 'http://localhost:3000/a' }, null],
   ])('%s', (_name, details, measured) => {
-    const report = reportOn({ day: 1, findings: [overflow(1, { source: 'perf', details })] });
+    const report = reportOn({ day: 1, findings: [overflow(1, { source: 'perf', message: 'GET /api/a took 7.0 s (over 5 s)', details })] });
     expect(recordOf(report).findings.map((f) => f.measured)).toEqual([measured]);
   });
 });
@@ -200,7 +200,21 @@ describe('notes, settings and what was not checked', () => {
     const then = run({ routes: ['/a', '/b', '/c'], widths: [375, 1440], flows: [flow('/a', 375)], findings: [finding({ route: '/b' })] });
     const now = run({ routes: ['/a', '/c'], widths: [375], checks: ['console'], flows: [] });
     const comparison = compareRuns(then, now);
-    expect(notCheckedOf(then, now, comparison)).toEqual({ problems: 1, pages: 1, widths: 2, checks: 8, flows: 1 });
+    // finding M7: /a and /c lost one screen size, 1440, and it is counted once
+    expect(notCheckedOf(then, now, comparison)).toEqual({ problems: 1, pages: 1, widths: 1, checks: 8, flows: 1 });
+  });
+
+  it('finding M7: 20 pages of 3 screen sizes against 2 now lose 1 screen size, not 20; one flow at 3 widths is 1 flow, not 3', () => {
+    const routes = Array.from({ length: 20 }, (_, i) => `/p${i}`);
+    const then = run({ routes, widths: [375, 768, 1440], flows: [375, 768, 1440].map((w) => flow('/p0', w)) });
+    const now = run({ routes, widths: [375, 1440], flows: [] });
+    expect(notCheckedOf(then, now, compareRuns(then, now))).toMatchObject({ pages: 0, widths: 1, flows: 1 });
+  });
+
+  it('finding H3: a flow of the earlier run that this run did not get as far in is counted, and one that got as far is not', () => {
+    const then = run({ flows: [flow('/a', 375, { flowId: 'pay', finished: false, reached: 2 }), flow('/a', 375, { flowId: 'search' }), flow('/a', 375, { flowId: 'skipped', finished: false })] });
+    const now = run({ flows: [flow('/a', 375, { flowId: 'pay', finished: false, reached: 1 }), flow('/a', 375, { flowId: 'search' })] });
+    expect(notCheckedOf(then, now, compareRuns(then, now)).flows).toBe(1);
   });
 
   it('a skipped page of this run is a page it did not load', () => {

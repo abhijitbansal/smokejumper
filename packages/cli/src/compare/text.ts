@@ -1,7 +1,7 @@
 import type { CompareNote, ComparePage, ComparedRun, CompareProblem, HistoryPoint, PageList, ProblemList } from '@smokejumper/report';
 import { plainLine } from '../text';
 
-/** How many rows of a list the terminal shows; the page has 20, the JSON all of them. */
+/** How many rows of a list the terminal shows; the page and the JSON have at most 20 (`COMPARE_LIST_MAX`), and `total` counts them all. */
 export const ROWS_SHOWN = 5;
 /** How many routes `history --route` names when the route is not known. */
 export const NEAREST_SHOWN = 5;
@@ -90,9 +90,11 @@ export function compareLines(run: ComparedRun, nowRef: string): string[] {
   lines.push(...problemList('new', run.fresh, true));
   lines.push(...problemList('fixed', run.fixed, true));
   lines.push(...problemList('fails the run now, and did not then', run.nowGating, false));
-  lines.push(run.still === 0 ? 'still there: none' : `still there: ${problems(run.still)}${run.nowIgnored > 0 ? `, ${run.nowIgnored} of them ignored now` : ''}`);
+  lines.push(run.still === 0 ? 'still there: none' : `still there: ${problems(run.still)}`);
+  // a problem that this run ignores is not one of the still there: the two counts are apart, as on the page and in the JSON
+  if (run.nowIgnored > 0) lines.push(`ignored now: ${problems(run.nowIgnored)}`);
   lines.push(...notCheckedLines(run));
-  if (run.notCompared > 0) lines.push(`not compared: ${problems(run.notCompared)} (a list was cut in one of the runs)`);
+  if (run.notCompared > 0) lines.push(`not compared: ${problems(run.notCompared)} (a list was cut in one of the runs, or a limit that can hide them differs)`);
   if (run.unseen > 0) lines.push(`not seen before: ${problems(run.unseen)} (the earlier run did not look for them)`);
   lines.push(...pageList('slower', run.slower), ...pageList('faster', run.faster));
   lines.push(...configLines(run.config));
@@ -107,7 +109,7 @@ function table(rows: string[][]): string[] {
 
 /** The runs over time, oldest first, one row each; the newest, which the history is of, is marked `(latest)`. */
 export function historyLines(points: readonly HistoryPoint[]): string[] {
-  const rows = points.map((p) => [`${plainLine(p.ref)}${p.current ? ' (latest)' : ''}`, p.startedAt, p.verdict, String(p.must), String(p.should), String(p.pages), p.medianLcpMs === null ? '-' : ms(p.medianLcpMs)]);
+  const rows = points.map((p) => [`${plainLine(p.ref)}${p.current ? ' (latest)' : ''}`, plainLine(p.startedAt), p.verdict, String(p.must), String(p.should), String(p.pages), p.medianLcpMs === null ? '-' : ms(p.medianLcpMs)]);
   return table([['REF', 'STARTED', 'VERDICT', 'MUST', 'SHOULD', 'PAGES', 'MEDIAN LCP'], ...rows]);
 }
 
@@ -129,7 +131,7 @@ export function routeLines(route: string, points: readonly RoutePoint[]): string
   const lines = [`route ${plainLine(route)}`];
   const widths = [...new Set(points.map((p) => p.viewport))].sort((a, b) => a - b);
   for (const width of widths) {
-    const rows = points.filter((p) => p.viewport === width).map((p) => [plainLine(p.ref), p.startedAt, ms(p.lcpMs), cls(p.cls), ms(p.inpMs), kb(p.transferBytes)]);
+    const rows = points.filter((p) => p.viewport === width).map((p) => [plainLine(p.ref), plainLine(p.startedAt), ms(p.lcpMs), cls(p.cls), ms(p.inpMs), kb(p.transferBytes)]);
     lines.push(`${width} px`, ...table([['REF', 'STARTED', 'LCP', 'CLS', 'INP', 'TRANSFER'], ...rows]).map((line) => `  ${line}`));
   }
   return lines;

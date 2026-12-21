@@ -1,11 +1,12 @@
+import { PERF_BUDGET_RULES } from '@smokejumper/spec';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 
 /**
  * Why a run did not look for a finding (v0.4 design, section 4). `check`: the check was not on. `rule`: the rule was switched off
  * (by the config or by `--dev-server`). `page`: the route was not loaded at a path the finding was seen at, or the page was skipped,
  * did not answer 2xx or 3xx, had a `page` finding, or did not finish the check. `width`: the route was loaded, but not at every width
- * of the finding. `flow`: a flow of that route and width did not finish. `auth` and `http-access`: the two runs did not sign in
- * the same way.
+ * of the finding. `flow`: a flow of that route and width did not get as far, or its pass did not finish the check. `auth` and
+ * `http-access`: the two runs did not sign in the same way.
  */
 export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'auth' | 'http-access';
 export type Looked = { looked: true } | { looked: false; why: NotLooked };
@@ -21,6 +22,8 @@ interface RunIndex {
   passes: Map<string, PageRec[]>;
   routes: Set<string>;
   flows: Map<string, FlowRec[]>;
+  /** the checks that did not finish on a flows pass (`kind: flows`), by route and width */
+  flowUnfinished: Map<string, Set<string>>;
   /** route and width of the `page` findings: the page did not load as it should */
   pageFindings: Set<string>;
   /** the rules and checks marked `capped` on any page of the route */
@@ -35,13 +38,19 @@ function addTo<T>(map: Map<string, T[]>, k: string, value: T): void {
   else list.push(value);
 }
 
+function addFlowPass(index: RunIndex, page: PageRec): void {
+  const unfinished = index.flowUnfinished.get(key(page.route, page.viewport)) ?? new Set<string>();
+  for (const check of page.unfinished) unfinished.add(check);
+  index.flowUnfinished.set(key(page.route, page.viewport), unfinished);
+}
+
 function buildIndex(run: RunRec): RunIndex {
-  const index: RunIndex = { passes: new Map(), routes: new Set(), flows: new Map(), pageFindings: new Set(), capped: new Map() };
+  const index: RunIndex = { passes: new Map(), routes: new Set(), flows: new Map(), flowUnfinished: new Map(), pageFindings: new Set(), capped: new Map() };
   for (const page of run.pages) {
     if (page.kind === 'page') {
       addTo(index.passes, key(page.route, page.viewport), page);
       index.routes.add(page.route);
-    }
+    } else if (!page.skipped) addFlowPass(index, page);
     if (page.capped.length === 0) continue;
     const marks = index.capped.get(page.route) ?? new Set<string>();
     for (const mark of page.capped) marks.add(mark);
@@ -85,15 +94,51 @@ function loadedAt(index: RunIndex, f: FindingRec, viewport: number, seenAt: Read
   );
 }
 
-/** Whether the run had a flow of the route at the width that ran to its end; with `flowId`, that flow. */
-export function finishedFlow(index: RunIndex, route: string, viewport: number, flowId: string | null): boolean {
-  return (index.flows.get(key(route, viewport)) ?? []).some((fl) => fl.finished && (flowId === null || fl.flowId === flowId));
-}
-
 function widthProblem(index: RunIndex, f: FindingRec, viewport: number, seenAt: ReadonlySet<string>): NotLooked | null {
   if (loadedAt(index, f, viewport, seenAt)) return null;
   const atWidth = (index.passes.get(key(f.route, viewport)) ?? []).length > 0;
   return index.routes.has(f.route) && !atWidth ? 'width' : 'page';
+}
+
+/**
+ * Whether `now` got at least as far in a flow as `then`: it started, and it ran to its end or past the step where `then` stopped (a
+ * step loop stops at the first step that fails, so the steps after it were never run). Both are the same flow of one route and width.
+ */
+export function gotAsFar(now: FlowRec | undefined, then: FlowRec): boolean {
+  if (now === undefined || now.reached === null) return false;
+  if (now.finished) return true;
+  return !then.finished && now.reached >= (then.reached ?? 0);
+}
+
+/** `none`: the origin run started no flow of the route and width. `as-far`: the observer got as far in every one of them. `short`: it did not. */
+type FlowsAsked = 'none' | 'as-far' | 'short';
+
+const flowAsks = new WeakMap<RunRec, WeakMap<RunRec, Map<string, FlowsAsked>>>();
+
+/** Every flow of the route and width that `origin` started, against the flow of the same id in `observer`; made once for each pair of runs. */
+function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: number): FlowsAsked {
+  const byOrigin = flowAsks.get(observer) ?? new WeakMap<RunRec, Map<string, FlowsAsked>>();
+  flowAsks.set(observer, byOrigin);
+  const cache = byOrigin.get(origin) ?? new Map<string, FlowsAsked>();
+  byOrigin.set(origin, cache);
+  const at = key(route, viewport);
+  const known = cache.get(at);
+  if (known !== undefined) return known;
+  const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null);
+  const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [fl.flowId, fl] as const));
+  const result: FlowsAsked = asked.length === 0 ? 'none' : asked.every((fl) => gotAsFar(have.get(fl.flowId), fl)) ? 'as-far' : 'short';
+  cache.set(at, result);
+  return result;
+}
+
+/** Whether a flow of the finding's route and width stands in the way: one that `origin` started and `observer` did not get as far in, or a flows pass that did not finish the check. */
+function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: number): boolean {
+  const asked = flowsAsked(observer, origin, f.route, viewport);
+  if (asked === 'short') return true;
+  const index = indexOf(observer);
+  const own = f.source === 'flow' && !(index.flows.get(key(f.route, viewport)) ?? []).some((fl) => fl.finished && fl.flowId === f.flowId);
+  const needsCheck = f.source !== 'flow' && f.source !== 'page';
+  return own || (asked === 'as-far' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
 }
 
 /**
@@ -104,7 +149,8 @@ function widthProblem(index: RunIndex, f: FindingRec, viewport: number, seenAt: 
  * 1. the sign-in and the http access are the same in both runs;
  * 2. the check of the finding is in `looked.checks` and its rule is not in `rulesOff`;
  * 3. for every width of the finding, a page pass of the same route, at a path the finding was seen at, loaded as it should;
- * 4. where `origin` had a finished flow of that route and width, `observer` had one too; a `flow` finding needs its own flow.
+ * 4. for every flow of that route and width that `origin` started, `observer` ran the same flow at least as far (to its end, or
+ *    to the same step or a later one), and its flows pass finished the check; a `flow` finding needs its own flow to have passed.
  */
 export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Looked {
   if (observer.crawlAuth !== origin.crawlAuth) return no('auth');
@@ -116,19 +162,52 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
   for (const w of f.viewports) {
     const why = widthProblem(index, f, w, seenAt);
     if (why !== null) return no(why);
-    const hadFlow = finishedFlow(indexOf(origin), f.route, w, null);
-    if (hadFlow && !finishedFlow(index, f.route, w, null)) return no('flow');
-    if (f.source === 'flow' && !finishedFlow(index, f.route, w, f.flowId)) return no('flow');
+    if (flowProblem(observer, origin, f, w)) return no('flow');
   }
   return YES;
 }
 
 /**
- * Whether a list was cut for this finding in either run, so that its absence says nothing: the finding lists as many addresses as
- * the report keeps, an a11y cap dropped nodes of it, or a page of its route in either run names its rule or its check in `capped`.
+ * The settings of `perf.*` that decide whether a rule reports a finding, by rule: a limit that differs between two runs can make a
+ * finding go or come with no change of the app. `perf.gateBudgets` is not here: it decides whether a finding fails the run, not
+ * whether it is there. `slow-api` reads the limits of `slow-request` too, because it reports what `slow-request` does not.
+ */
+export const PERF_LIMITS: Readonly<Record<string, readonly string[]>> = {
+  'oversized-image': ['perf.oversizedImageRatio', 'perf.oversizedImageMinKb'],
+  'uncompressed-text': ['perf.uncompressedTextMinKb'],
+  'large-js': ['perf.largeJsKb'],
+  'heavy-page': ['perf.heavyPageKb'],
+  'slow-api': ['perf.slowApiMs', 'perf.slowWarnMs', 'perf.slowFailMs', 'perf.longRequests'],
+  'render-blocking': ['perf.renderBlockingCssKb'],
+  'lazy-offscreen': ['perf.lazyImageMinKb'],
+  'unused-js': ['perf.unusedJsPercent', 'perf.unusedJsMinKb'],
+  'slow-load': ['perf.slowWarnMs', 'perf.slowFailMs'],
+  'slow-request': ['perf.slowWarnMs', 'perf.slowFailMs', 'perf.longRequests'],
+};
+
+/**
+ * Whether a limit that can hide or show a perf finding differs between the runs. Only a setting that both runs recorded counts. A
+ * budget rule has no setting: a spec carries the budget, which a report does not record, and a crawl applies none. So one run being a
+ * crawl and the other not is what is known; a budget taken out of a spec between two runs of one kind leaves no trace.
+ */
+function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
+  if (f.source !== 'perf' || f.rule === null) return false;
+  if ((PERF_BUDGET_RULES as readonly string[]).includes(f.rule)) return a.crawl !== b.crawl;
+  const [x, y] = [a.settings, b.settings];
+  if (x === null || y === null) return false;
+  return (PERF_LIMITS[f.rule] ?? []).some((setting) => {
+    const [then, now] = [x.get(setting), y.get(setting)];
+    return then !== undefined && now !== undefined && then !== now;
+  });
+}
+
+/**
+ * Whether a list was cut for this finding in either run, or a limit that can hide it differs, so that its absence says nothing: the
+ * finding lists as many addresses as the report keeps, an a11y cap dropped nodes of it, a page of its route in either run names its
+ * rule or its check in `capped`, or a perf limit of the config differs (`limitsDiffer`).
  */
 export function isCut(a: RunRec, b: RunRec, f: FindingRec): boolean {
-  if (f.pathsCut || f.omitted) return true;
+  if (f.pathsCut || f.omitted || limitsDiffer(a, b, f)) return true;
   return [a, b].some((run) => {
     const marks = indexOf(run).capped.get(f.route);
     return marks !== undefined && (marks.has(f.source) || (f.rule !== null && marks.has(f.rule)));

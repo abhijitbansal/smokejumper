@@ -27,7 +27,11 @@ export interface FindingRec {
   subject: string | null;
   /** `details.flowId`, for a finding of source `flow` */
   flowId: string | null;
-  /** what a finding with a limit band (`details.band`: warn or fail) measured: the path of a request, `''` for the page itself; null for any other */
+  /**
+   * what a finding with a limit band (`details.band`: warn or fail), or a `slow-api` finding (the lowest band of a request), measured:
+   * `METHOD host/path` of a request (the host only when it is not the address of the run, the query never), `''` for the page itself;
+   * null for any other. The method is read from the start of the message, because `details` does not hold it.
+   */
   measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
   paths: readonly string[];
@@ -66,8 +70,16 @@ export interface FlowRec {
   route: string;
   flowId: string;
   viewport: number;
-  /** passed, healed or failed: the flow ran to its end. skipped-budget, skipped-no-model and error did not. */
+  /**
+   * passed or healed: every step ran, so the flow ran to its end. A failed flow did not: the step loop stops at the first failed
+   * step (`runStepLoop`), so what comes after it was never run. skipped-budget, skipped-no-model and error did not either.
+   */
   finished: boolean;
+  /**
+   * How far the flow got: the steps that passed or healed before the first that did not (all of them for a finished flow); 0 for a
+   * flow that failed at its first step or ended in error; null for a flow that never started (skipped-budget, skipped-no-model).
+   */
+  reached: number | null;
 }
 
 /**
@@ -90,6 +102,8 @@ export interface RunRec {
   commit: string | null;
   branch: string | null;
   recorded: boolean;
+  /** `run.mode` is crawl: a crawl applies no `budgets` of a spec */
+  crawl: boolean;
   looked: { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> };
   pages: readonly PageRec[];
   flows: readonly FlowRec[];
@@ -120,14 +134,40 @@ export function pathOf(url: string, route: string): string {
 const verdictOf = (exitCode: number): Verdict => (exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE');
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-/** The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands are one problem. */
-function measuredOf(f: Finding): string | null {
-  if (text(f.details?.band) === null) return null;
-  const url = text(f.details?.url);
-  return url === null ? '' : safe(pathOf(url, url).split('?')[0] ?? '');
+const METHOD_AT_START = /^([A-Z]+) /;
+
+/** The host of an address, or `''` when it is the origin of the run (the check names a host only for another origin). */
+function hostOf(url: string, runOrigin: string | null): string {
+  try {
+    const u = new URL(url);
+    return u.origin === runOrigin ? '' : u.host;
+  } catch {
+    return '';
+  }
 }
 
-function findingRec(f: Finding): FindingRec {
+const originOf = (url: string): string | null => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands
+ * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request.
+ */
+function measuredOf(f: Finding, runOrigin: string | null): string | null {
+  if (text(f.details?.band) === null && text(f.details?.ruleId) !== 'slow-api') return null;
+  const url = text(f.details?.url);
+  if (url === null) return '';
+  const method = f.request?.method ?? METHOD_AT_START.exec(f.message)?.[1] ?? '';
+  const path = pathOf(url, url).split('?')[0] ?? '';
+  return safe(`${method} ${hostOf(url, runOrigin)}${path}`);
+}
+
+function findingRec(f: Finding, runOrigin: string | null): FindingRec {
   const omitted = f.details?.omittedNodes;
   const urls = f.urls ?? [];
   const paths = [...new Set([f.url, ...urls].map((url) => safe(pathOf(url, f.route))))];
@@ -143,7 +183,7 @@ function findingRec(f: Finding): FindingRec {
     rule: rule === null ? null : safe(rule),
     subject: subject === null ? null : safe(subject),
     flowId: flowId === null ? null : safe(flowId),
-    measured: measuredOf(f),
+    measured: measuredOf(f, runOrigin),
     paths,
     pathsCut: urls.length >= FINDING_URLS_MAX,
     viewports: f.viewports,
@@ -178,6 +218,21 @@ function pageRec(page: PageResult): PageRec {
   };
 }
 
+const STEP_RAN = new Set(['passed', 'healed']);
+
+/** A flow of the report, reduced to whether it ran to its end and how many steps got through before one did not. */
+function flowRec(f: Report['flows'][number]): FlowRec {
+  const started = f.status !== 'skipped-budget' && f.status !== 'skipped-no-model';
+  const firstStop = f.steps.findIndex((s) => !STEP_RAN.has(s.status));
+  return {
+    route: safe(f.route),
+    flowId: safe(f.flowId),
+    viewport: f.viewport,
+    finished: f.status === 'passed' || f.status === 'healed',
+    reached: !started ? null : firstStop === -1 ? f.steps.length : firstStop,
+  };
+}
+
 /** What a report that has no `run.looked` is assumed to have looked at: every default check, and the rules `--dev-server` leaves out. */
 function assumedLooked(report: Report): { checks: ReadonlySet<string>; rulesOff: ReadonlySet<string> } {
   const looked = lookedOf(defaultChecks, { devServer: report.run.devServer });
@@ -199,6 +254,7 @@ export function recordOf(report: Report): RunRec {
   const recorded = run.looked !== undefined;
   const looked = run.looked === undefined ? assumedLooked(report) : { checks: new Set(run.looked.checks), rulesOff: new Set(run.looked.rulesOff) };
   const counts = fixCounts(report);
+  const runOrigin = originOf(run.baseURL);
   return {
     runId: run.id,
     ref: safe(refOf(report)),
@@ -214,10 +270,11 @@ export function recordOf(report: Report): RunRec {
     commit: run.git ? run.git.commit.slice(0, COMMIT_SHOWN) : null,
     branch: run.git?.branch ? safe(run.git.branch) : null,
     recorded,
+    crawl: run.mode === 'crawl',
     looked,
     pages: report.pages.map(pageRec),
-    flows: report.flows.map((f) => ({ route: safe(f.route), flowId: safe(f.flowId), viewport: f.viewport, finished: f.status === 'passed' || f.status === 'healed' || f.status === 'failed' })),
-    findings: report.findings.map(findingRec),
+    flows: report.flows.map(flowRec),
+    findings: report.findings.map((f) => findingRec(f, runOrigin)),
     pageCount: report.summary.pages,
     must: counts.mustFix,
     should: counts.shouldFix,
