@@ -25,15 +25,15 @@ const DAYS: Day[] = [
 ];
 
 describe('smokejumper history: the runs of the group over time', () => {
-  it('a table of the runs, oldest first, the latest marked, with the verdict, Must fix, Should fix, pages and the median LCP', async () => {
+  it('a table of the runs, oldest first, the latest marked, with the verdict, Must fix, Should fix, pages, the median LCP and what was checked', async () => {
     const { cwd } = await writeDays(DAYS);
     const r = await history(cwd, []);
     expect(r.code).toBe(0);
     const lines = r.stdout.trimEnd().split('\n');
-    expect(lines[0]).toMatch(/^REF\s+STARTED\s+VERDICT\s+MUST\s+SHOULD\s+PAGES\s+MEDIAN LCP$/);
+    expect(lines[0]).toMatch(/^REF\s+STARTED\s+VERDICT\s+MUST\s+SHOULD\s+PAGES\s+MEDIAN LCP\s+CHECKED$/);
     expect(lines.slice(1).map((line) => line.split(/\s{2,}/)[0])).toEqual([refOf(3), refOf(5), `${refOf(9)} (latest)`]);
-    expect(lines[2]).toMatch(/FAIL\s+1\s+0\s+1\s+1200 ms$/);
-    expect(lines[1]).toMatch(/PASS\s+0\s+0\s+1\s+1000 ms$/);
+    expect(lines[2]).toMatch(/FAIL\s+1\s+0\s+1\s+1200 ms\s+1 route$/);
+    expect(lines[1]).toMatch(/PASS\s+0\s+0\s+1\s+1000 ms\s+1 route$/);
   });
 
   it('--limit keeps the newest runs, the latest included', async () => {

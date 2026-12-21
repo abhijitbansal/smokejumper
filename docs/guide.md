@@ -178,7 +178,7 @@ Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs
 
 ## 11. Pull requests and CI
 
-`smokejumper comment` posts `summary.md` as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). A GitHub Action is planned and not released: until then a CI job runs `npx smokejumper run --changed --base origin/main` itself ([docs/action.md](action.md)).
+`smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). A GitHub Action is planned and not released: until then a CI job runs `npx smokejumper run --changed --base origin/main` itself ([docs/action.md](action.md)).
 
 **New in 0.3.0.** `summary.md` and the comment use the four levels of the report, and carry one line for the commit and the dirty state, one for the version of the app, and one for the AI review. `comment` posts the redacted report, so a hand-edited `report.json` cannot put a secret into a comment.
 
@@ -206,6 +206,7 @@ Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejum
 **New in 0.4.0.** Every run stays on your disk under `.smokejumper/runs/`, and the report compares the new one with the ones before it.
 
 - **The Compare tab** of `report.html` says what is new, what is fixed, what fails the run now and did not then, which pages got slower or faster, and which settings differ. A list picks the earlier run: up to 10 of the group, else of the same command and address. The file still opens with no network, because every comparison is written into it.
+- **Checked less.** A run can pass because it looked at less: a new `exclude`, a deleted step, a budget that was removed, a check that no longer gates. The tab says so at the top, names what is gone and why, and shows the lines that changed in each spec and each list setting. The Overview, the terminal, `summary.md` and the pull request comment say it too. It never changes the verdict. Both runs must be made by 0.4.0 or later to see changes inside a spec.
 - **Any past run.** `smokejumper compare --with <run>` compares the latest run with any other, prints the result and draws the report again with it. Two run names compare any two: `smokejumper compare <run> --with <run>`. The older one is always "then".
 - **Charts.** The tab draws the problems and the median load time of each run, before and now for the pages that changed most, and one page over the runs. The same numbers are in the tables below.
 - **"Fixed" means looked for and gone.** A run records which checks it ran, on which pages and screen sizes. A problem that is gone is called fixed only when the later run looked for it there, inside a user journey too. Else it is "not checked in this run", so a crawl of one page never "fixes" the other forty. The tab also says what this run left out: pages, screen sizes, checks, rules that are now off, journeys that stopped earlier.

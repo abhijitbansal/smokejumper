@@ -64,7 +64,7 @@ npx smokejumper run --changed --base origin/main            # 6. test only the s
 | `smokejumper ignore` | Record findings to ignore in `smokejumper/ignore.json`, take them back, or list them. |
 | `smokejumper report` | Open the HTML report of a run, or print its path; `--live` can save ignores, `--zip` packs it. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
-| `smokejumper compare` | Compare a run with any earlier one: what is new, fixed, slower and faster; the report is drawn again with it. |
+| `smokejumper compare` | Compare a run with any earlier one: what is new, fixed, slower and faster, and whether this run checked less; the report is drawn again with it. |
 | `smokejumper history` | The runs of a group over time; `--route` shows the times of one page for each screen size. |
 | `smokejumper logs` | List the run logs in your home folder (`logs list`), or show the passes of one with their times (`logs show`). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |

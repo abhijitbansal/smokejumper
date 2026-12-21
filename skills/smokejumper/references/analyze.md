@@ -46,12 +46,14 @@ Problems are compared, not single findings: one defect on many routes is one pro
 | `fails the run now, and did not then` | it gates now and did not before. A changed limit in the config can do this with no change to the app: read `settings that differ` |
 | `still there` | both runs have it |
 | `ignored now` | both runs have it, and it is ignored in this one (a spec file, `ignore.json` or the config) |
-| `not checked in this run` | the earlier run had it and this run did not look: a page, a screen size, a check or a flow that did not run |
+| `not checked in this run` | the earlier run had it and this run did not look: a page, a screen size, a check or a flow that did not run, or a step, an expectation or a budget that the specs no longer ask for |
 | `not compared` | a list was cut, or a setting that can hide it differs, so the runs cannot be told apart |
 | `not seen before` | only this run has it, and the earlier run did not look, so it may be old |
 | `slower`, `faster` | the LCP or the transfer of a page moved by more than the limits |
 
-Never report a problem that is "not checked in this run" or "not compared" as fixed. A flow that was shortened between the two runs can leave the problem of a removed step under `fixed`, so say so when the flows changed. AI review results, judgments and anomalies are not compared.
+Never report a problem that is "not checked in this run" or "not compared" as fixed. A problem of a step, an expectation or a budget that was taken out of a spec is under `not checked in this run`, not under `fixed`.
+
+**Read the first lines before you call a PASS good.** When the run checked less or judged more softly than the earlier one, a headline says so (`Passes now, but it checked less than the run before. ...`), then `checked less:` and `judged more softly:` say what is gone and why, `also changed:` lists what was narrowed for one call or added, and the lines after `spec <id>` show what was taken out (`-`) and put in (`+`). Tell the user this in the same sentence as the verdict. It never changes the verdict or the exit code. A note says when a run did not record its specs (before 0.4.0, or no config): then say that a change of a spec cannot be seen, not that nothing changed. AI review results, judgments and anomalies are not compared.
 
 `--json` prints `now`, `then`, `persisted` and `comparison`. `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run.
 

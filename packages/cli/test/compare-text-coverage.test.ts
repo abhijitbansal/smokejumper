@@ -89,7 +89,8 @@ describe('compareLines: what was checked', () => {
 
   it('says that the earlier run did not record its specs', () => {
     const lines = compareLines(run({ coverage: coverageOf([], { specsRecorded: { then: false, now: true } }) }), 'now-ref', 'PASS');
-    expect(block(lines)).toEqual(['note: The earlier run did not record its specs, so a change of a spec does not show here.']);
+    expect(block(lines)).toEqual([]);
+    expect(lines.at(-1)).toBe('note: The earlier run did not record its specs, so a change of a spec does not show here.');
   });
 
   it('lists under the settings the entries that were put in and taken out', () => {

@@ -124,7 +124,6 @@ function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined
   const of = (...effects: CoverageEffect[]): ChangeGroup[] => groups.filter((g) => effects.includes(g.effect));
   const specs = coverage.specs.slice(0, ROWS_SHOWN);
   const moreSpecs = Math.max(coverage.specsTotal, coverage.specs.length) - specs.length;
-  const note = specsNote(coverage);
   return [
     ...(headline === null ? [] : [plainLine(headline.text)]),
     ...changeLines('checked less', of('less')),
@@ -132,7 +131,6 @@ function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined
     ...changeLines('also changed', of('narrowed', 'more', 'stricter')),
     ...specs.flatMap(specLines),
     ...(moreSpecs > 0 ? [`and ${moreSpecs} more specs differ`] : []),
-    ...(note === null ? [] : [`note: ${note}`]),
   ];
 }
 
@@ -157,6 +155,9 @@ export function compareLines(run: ComparedRun, nowRef: string, nowVerdict?: Cove
   lines.push(...pageList('slower', run.slower), ...pageList('faster', run.faster));
   lines.push(...configLines(run.config));
   for (const note of run.notes) lines.push(plainLine(`note: ${note === 'viewports' && run.sizes !== undefined ? sizesLine(run.sizes) : NOTE[note]}`));
+  // last: a note on what the two reports can tell, after what is known to differ
+  const specs = run.coverage === undefined ? null : specsNote(run.coverage);
+  if (specs !== null) lines.push(`note: ${specs}`);
   return lines;
 }
 

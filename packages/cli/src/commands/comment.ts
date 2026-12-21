@@ -1,15 +1,16 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
-import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type ComparedRun } from '@smokejumper/report';
+import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type CompareExtras, type ComparedRun } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
+import { resolveChoice } from '../compare/choice';
+import { buildCompareExtras, scanFor } from '../compare/extras';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, type ProjectConfig } from '../project-config';
 import { plainLine } from '../text';
-import { redrawExtras } from './report-extras';
-import { resolveRunArg } from './run-ref';
+import type { RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
 export interface CommentOptions extends GlobalOptions {
@@ -18,8 +19,8 @@ export interface CommentOptions extends GlobalOptions {
   pr?: string;
   /** Test seam: the fetch the GitHub API calls use (default: the global fetch). */
   fetch?: typeof fetch;
-  /** Test seam: what draws the page of a run again, to get its comparison (default: `redrawExtras`). */
-  redraw?: typeof redrawExtras;
+  /** Test seam: what compares the run in a folder with the runs beside it (default: `compareBeside`). */
+  compare?: typeof compareBeside;
 }
 
 // The same rule upsertPrComment applies; checked here first so the error names the input.
@@ -128,18 +129,37 @@ async function readReportFile(file: string, fail: Fail): Promise<Report | number
 }
 
 /**
- * The comparison the page of this report opens on, redacted, for the summary to say what the run checked less (D419). Only for the
- * `report.json` of a run in the runs folder of the project, whose earlier runs lie beside it; undefined for any other file and for
- * whatever cannot be read, so that the comment is posted either way and nothing is printed about it.
- * Finding the runs folder loads the config, which runs it, so a file whose folder is not named like a run is left before that.
+ * The place of a run folder, from the folders alone: `<runsDir>/<id>`, or `<runsDir>/<name>/<id>` for a named run. The runs
+ * directory is the one that holds `latest.txt`; the folder of a name holds one too, so the outer one decides.
  */
-async function comparisonOf(report: Report, file: string, options: CommentOptions, io: Io): Promise<ComparedRun | undefined> {
-  if (basename(file) !== 'report.json' || !RUN_ID_PATTERN.test(basename(dirname(file)))) return undefined;
+async function placeFromFolders(runDir: string): Promise<RunPlace> {
+  const parent = dirname(runDir);
+  const outer = dirname(parent);
+  const named = await lstat(join(outer, 'latest.txt')).then((s) => s.isFile(), () => false);
+  return { runsDir: named ? outer : parent, id: basename(runDir), name: named ? basename(parent) : null };
+}
+
+/**
+ * The run in `runDir` compared with the earlier runs beside it, as the page of the report does it, without the request logs (what
+ * was checked does not need them). The config is not read to find the runs directory: loading it runs it, and a run folder can be a download.
+ */
+export async function compareBeside(report: Report, runDir: string): Promise<CompareExtras> {
+  const place = await placeFromFolders(runDir);
+  const scan = await scanFor(place, report);
+  const chosen = await resolveChoice({ runsDir: place.runsDir, runDir, now: { runId: report.run.id }, scan, warn: () => undefined });
+  return buildCompareExtras({ report, place, stats: null, scan, chosen });
+}
+
+/**
+ * The comparison the page of this report opens on, redacted, for the summary to say what the run checked less (D419). Only for the
+ * `report.json` of a folder named like a run; undefined for any other file and for whatever cannot be read, so that the comment is
+ * posted either way and nothing is printed about it.
+ */
+async function comparisonOf(report: Report, file: string, options: CommentOptions): Promise<ComparedRun | undefined> {
+  const runDir = dirname(file);
+  if (basename(file) !== 'report.json' || !RUN_ID_PATTERN.test(basename(runDir))) return undefined;
   try {
-    const found = await resolveRunArg(io, options, dirname(file), 'report.json');
-    if (!found.ok || found.id === null) return undefined;
-    const extras = await (options.redraw ?? redrawExtras)(io, options, found, report, () => undefined);
-    const chosen = chosenRun(extras.compare);
+    const chosen = chosenRun(await (options.compare ?? compareBeside)(report, runDir));
     return chosen === undefined ? undefined : redactDeep(chosen);
   } catch {
     return undefined;
@@ -210,7 +230,7 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   const runUrl = runUrlFrom(io.env);
   const draftOptions = await draftOptionsFor(report, file, options, io, fail);
   if (typeof draftOptions === 'number') return draftOptions;
-  const comparison = await comparisonOf(report, file, options, io);
+  const comparison = await comparisonOf(report, file, options);
   const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) });
 
   const target = targetOf(options, io, fail);
