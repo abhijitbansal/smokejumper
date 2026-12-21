@@ -172,6 +172,20 @@ describe('a text of an ignore that holds a secret the run knows', () => {
   });
 });
 
+describe('two raw findings of one target of which a spec suppresses one', () => {
+  const own = { pattern: '404', reason: 'known' };
+  const accepted = () => console_({ message: 'code 404', suppressedBy: own, gating: false });
+  const open = () => console_({ message: 'code 500' });
+
+  it.each([
+    ['the suppressed one comes first', [accepted(), open()]],
+    ['the suppressed one comes second', [open(), accepted()]],
+  ])('gate and show the unsuppressed text when %s', (_name, findings) => {
+    const { report } = reportOf(findings);
+    expect(report.findings.map((f) => [f.status, f.gating, f.message])).toEqual([['new', true, 'code 500']]);
+  });
+});
+
 describe('a rule of the config', () => {
   const rule = (over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
   const statusOf = (r: IgnoreRule, over: Partial<Raw> = {}) => reportOf([console_(over)], { rules: [r] }).report.findings[0]?.status;

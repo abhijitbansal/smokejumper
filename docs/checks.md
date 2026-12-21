@@ -113,7 +113,7 @@ Built-in ignores:
 - Messages from browser extensions (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`).
 - The opaque cross-origin `Script error.`.
 
-Suppress with message patterns in `checks.console.ignore`.
+Suppress with message patterns in `checks.console.ignore`. A pattern covers only the texts it matches: digits are folded out of a finding's identity, so two texts that differ only in digits are one finding, and it stays open, and shows the other text, while one of them is not matched.
 
 Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, as medium non-gating findings. **Known limit:** a bundle that the app serves from another origin (a Next.js `assetPrefix`, CloudFront or S3, a Vite `base` on a CDN) is "another origin" too, so every uncaught exception it throws is medium and the run passes until that host is listed in `apiOrigins`. The top frame is read from the stack of the error, so an exception that a third-party script throws from inside an app callback (the app's frame on top) still gates, and one thrown with no readable stack counts as the app's. `console.error` lines are not attributed to a script origin.
 

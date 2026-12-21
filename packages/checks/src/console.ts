@@ -9,6 +9,9 @@ const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
 interface Seen {
   kind: 'console.error' | 'exception';
+  target: string;
+  /** The suppression that matches `text`, and so every text of this entry. */
+  suppressedBy: Suppression | undefined;
   text: string;
   phase: string;
   count: number;
@@ -55,19 +58,24 @@ class ConsoleSession implements CheckSession {
     return origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
   }
 
+  // digits are folded out of a target, so two texts of one target may differ in being suppressed: they are kept apart,
+  // and the report lets the unsuppressed one decide
   private record(kind: Seen['kind'], text: string, location?: string, scriptOrigin?: string): void {
     const target = `${kind}:${normalizeMessage(text)}`;
-    const existing = this.seen.get(target);
+    const known = [this.seen.get(`open ${target}`), this.seen.get(`suppressed ${target}`)].find((entry) => entry?.text === text);
+    const suppressedBy = known ? known.suppressedBy : this.ctx.suppressions.find((s) => matchesTextPattern(s.pattern, text));
+    const key = `${suppressedBy ? 'suppressed' : 'open'} ${target}`;
+    const existing = this.seen.get(key);
     if (existing) {
       existing.count++;
       // one occurrence from the app's own script makes the finding the app's again
       if (scriptOrigin === undefined) delete existing.scriptOrigin;
       return;
     }
-    const entry: Seen = { kind, text, phase: this.ctx.phase(), count: 1 };
+    const entry: Seen = { kind, target, suppressedBy, text, phase: this.ctx.phase(), count: 1 };
     if (location !== undefined) entry.location = location;
     if (scriptOrigin !== undefined) entry.scriptOrigin = scriptOrigin;
-    this.seen.set(target, entry);
+    this.seen.set(key, entry);
   }
 
   async setup(page: Page): Promise<void> {
@@ -93,10 +101,8 @@ class ConsoleSession implements CheckSession {
 
   async evaluate(): Promise<RawFinding[]> {
     const out: RawFinding[] = [];
-    for (const [target, seen] of this.seen) {
-      const suppressedBy: Suppression | undefined = this.ctx.suppressions.find((s) =>
-        matchesTextPattern(s.pattern, seen.text),
-      );
+    for (const seen of this.seen.values()) {
+      const { suppressedBy, target } = seen;
       const text = redactAndCut(seen.text, MAX_MESSAGE_CHARS);
       const thirdParty = seen.scriptOrigin !== undefined;
       const finding: RawFinding = {
