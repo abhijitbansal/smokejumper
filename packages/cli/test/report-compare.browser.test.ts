@@ -1,0 +1,280 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser, Page } from 'playwright';
+import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import type { ReportExtras } from '@smokejumper/report';
+import { writeReportFixture } from './report-fixture';
+import { busyRun, calmRun, compareOf, historyOf, pageReport, problem, runId, trend } from '../../report/test/compare-fixture';
+
+/**
+ * The Compare tab, its history and the trends of report.html in a browser (v0.4, design section 4). These tests were written
+ * without a browser run: the sandbox that wrote them may not start one. The lead runs them. What they hold is the choice of one
+ * comparison out of several, the page without its script, the keyboard, print and sideways scroll.
+ */
+describe('the Compare tab of report.html in a browser', () => {
+  const WIDTHS = [320, 390, 1280] as const;
+  let browser: Browser;
+  const servers = new Map<string, TestServer>();
+
+  /** Three comparisons: the first (the choice when none is named) has 2 new problems, the second 3 (a second sample), the third none. */
+  const extras = (selected: string | null = null): ReportExtras => ({
+    compare: compareOf(
+      [
+        busyRun(3),
+        busyRun(2, { fresh: { rows: [problem(9), problem(8), problem(7)], total: 3 } }),
+        calmRun(1),
+      ],
+      { selected, history: historyOf(5), trends: [trend(1), trend(2, { state: 'faster', current: 900, values: [1500, 1500, 1500, 900] })], trendsTotal: 2 },
+    ),
+    previous: { ref: runId(3), startedAt: '2026-12-03T10:00:00.000Z', how: 'group', compared: 3, worseTotal: 0, worse: [], newPages: 0, gonePages: 0 },
+  });
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    servers.set('three', await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-cmp-three-'), pageReport(), extras()) }));
+    servers.set('named', await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-cmp-named-'), pageReport(), extras(runId(2))) }));
+    servers.set('none', await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-cmp-none-'), pageReport(), {}) }));
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  async function open(name: string, width: number, options: { javaScriptEnabled?: boolean; hash?: string; height?: number; mode?: 'day' | 'night' } = {}): Promise<Page> {
+    const { height = 844, hash = '#compare', javaScriptEnabled, mode } = options;
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...(javaScriptEnabled === undefined ? {} : { javaScriptEnabled }) });
+    await blockNonLoopback(context);
+    if (mode !== undefined) await context.addInitScript((m) => { try { localStorage.setItem('sj-report-mode', m); } catch { /* storage refused */ } }, mode);
+    const page = await context.newPage();
+    await page.goto(`${servers.get(name)!.url}/report.html${hash}`);
+    return page;
+  }
+  const close = (page: Page): Promise<void> => page.context().close();
+  const RUNS = 'section.cmp-run';
+  const SELECT = '#cmp-run';
+  /** The references of the comparisons that are on screen now. */
+  const shown = (page: Page): Promise<string[]> => page.locator(RUNS).evaluateAll((runs) => runs.filter((r) => (r as HTMLElement).offsetHeight > 0).map((r) => r.getAttribute('data-compare-run') ?? ''));
+  const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const compareTabText = (page: Page): Promise<string> => page.getByRole('tab', { name: /^Compare/ }).innerText();
+
+  it('shows the first comparison and the picker when the script runs, and the count of its new problems on the tab', async () => {
+    const page = await open('three', 1280);
+    try {
+      expect(await page.locator(SELECT).isVisible()).toBe(true);
+      expect(await page.locator(`label[for="cmp-run"]`).innerText()).toBe('Compare with');
+      expect(await shown(page)).toEqual([runId(3)]);
+      expect(await page.locator(`${SELECT} option`).count()).toBe(3);
+      expect(await compareTabText(page)).toContain('2 new problems');
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('starts at the run that `selected` names (control: the first run is the start without one)', async () => {
+    const page = await open('named', 1280);
+    try {
+      expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
+      expect(await shown(page)).toEqual([runId(2)]);
+      expect(await compareTabText(page)).toContain('3 new problems');
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('shows only the chosen comparison when the choice changes, and moves the count of the tab with it', async () => {
+    const page = await open('three', 1280);
+    try {
+      await page.locator(SELECT).selectOption(runId(1));
+      expect(await shown(page)).toEqual([runId(1)]);
+      expect(await compareTabText(page)).toContain('0 new problems');
+      await page.locator(SELECT).selectOption(runId(2));
+      expect(await shown(page)).toEqual([runId(2)]);
+      expect(await compareTabText(page)).toContain('3 new problems');
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('does not touch the address, the filters of Findings or the tab when the choice changes', async () => {
+    const page = await open('three', 1280, { hash: '#findings?q=content' });
+    try {
+      const filterBefore = await page.locator('#q').inputValue();
+      expect(filterBefore).toBe('content'); // control: the address set the filter
+      await page.getByRole('tab', { name: /^Compare/ }).click();
+      const hashBefore = await page.evaluate(() => location.hash);
+      await page.locator(SELECT).selectOption(runId(2));
+      expect(await page.evaluate(() => location.hash)).toBe(hashBefore);
+      await page.getByRole('tab', { name: /^Findings/ }).click();
+      expect(await page.locator('#q').inputValue()).toBe('content');
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('is reached with the keyboard: Tab to the select, the arrow keys change the choice', async () => {
+    const page = await open('three', 1280);
+    try {
+      await page.locator(SELECT).focus();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('cmp-run');
+      await page.keyboard.press('ArrowDown');
+      expect(await page.locator(SELECT).inputValue()).toBe(runId(2));
+      expect(await shown(page)).toEqual([runId(2)]);
+      // the focus ring is the one of the page: an outline that is drawn
+      expect(await page.locator(SELECT).evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('shows every comparison one under another, each under its heading, and no picker, when scripts are off', async () => {
+    const page = await open('three', 1280, { javaScriptEnabled: false });
+    try {
+      expect(await page.locator(SELECT).isVisible()).toBe(false);
+      expect(await shown(page)).toEqual([runId(3), runId(2), runId(1)]);
+      const headings = await page.locator(`${RUNS} > h2`).allInnerTexts();
+      expect(headings).toEqual([runId(3), runId(2), runId(1)].map((id) => `Compared with ${id}`));
+      const tops = await page.locator(RUNS).evaluateAll((runs) => runs.map((r) => r.getBoundingClientRect().top));
+      expect([...tops].sort((a, b) => a - b)).toEqual(tops); // in the order of the page: one under another
+      expect(new Set(tops).size).toBe(3);
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('prints the chosen comparison once, without the picker', async () => {
+    const page = await open('three', 1280);
+    try {
+      await page.locator(SELECT).selectOption(runId(2));
+      await page.emulateMedia({ media: 'print' });
+      expect(await shown(page)).toEqual([runId(2)]);
+      expect(await page.locator(SELECT).isVisible()).toBe(false);
+      expect(await page.locator('.cmp-pick').isVisible()).toBe(false);
+      // control: every tab is on paper, and this tab's heading is there
+      expect(await page.locator('#compare').isVisible()).toBe(true);
+      expect(await page.locator('#t-compare').isVisible()).toBe(true);
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('prints the history under the comparison, with its table and its line', async () => {
+    const page = await open('three', 1280);
+    try {
+      await page.emulateMedia({ media: 'print' });
+      expect(await page.locator('[data-part="cmp-history"] table').isVisible()).toBe(true);
+      expect(await page.locator('[data-part="cmp-history"] svg.spark').isVisible()).toBe(true);
+    } finally {
+      await close(page);
+    }
+  });
+
+  it.each(WIDTHS)('does not scroll the page sideways at %i px, with the script and without it', async (width) => {
+    for (const javaScriptEnabled of [true, false]) {
+      const page = await open('three', width, { javaScriptEnabled });
+      try {
+        expect(await sideways(page), `script ${javaScriptEnabled}`).toBeLessThanOrEqual(0);
+        expect(await page.locator('[data-part="cmp-history"]').isVisible()).toBe(true); // control: the widest part is on the page
+      } finally {
+        await close(page);
+      }
+    }
+  });
+
+  it.each(WIDTHS)('keeps the history table inside its own scroll box at %i px', async (width) => {
+    const page = await open('three', width);
+    try {
+      const box = await page.locator('[data-part="cmp-history"] .scroll').evaluate((el) => ({ right: el.getBoundingClientRect().right, view: document.documentElement.clientWidth }));
+      expect(box.right).toBeLessThanOrEqual(box.view + 0.5);
+    } finally {
+      await close(page);
+    }
+  });
+
+  it.each(['day', 'night'] as const)('draws a new problem with its level mark and a fixed one without it, in %s', async (mode) => {
+    const page = await open('three', 390, { mode });
+    try {
+      expect(await page.locator('[data-cmp-row="fresh"] [data-level] svg').first().isVisible()).toBe(true);
+      expect(await page.locator('[data-cmp-row="fixed"] [data-level]').count()).toBe(0);
+      expect(await page.locator('[data-cmp-row="fixed"] .cmp-state').first().innerText()).toBe('Fixed');
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('goes from a new problem to its card on Findings', async () => {
+    const page = await open('three', 1280);
+    try {
+      await page.locator('[data-cmp-row="fresh"] a').first().click();
+      expect(await page.evaluate(() => location.hash)).toBe('#finding-abc123def456');
+      expect(await page.locator('#findings').isVisible()).toBe(true);
+      expect(await page.locator('#finding-abc123def456').isVisible()).toBe(true);
+    } finally {
+      await close(page);
+    }
+  });
+
+  it('says why there is no comparison, and names the command, when the report has none', async () => {
+    const page = await open('none', 390);
+    try {
+      expect(await page.locator('[data-part="cmp-none"]').isVisible()).toBe(true);
+      expect(await page.locator('[data-part="cmp-command"] code').first().innerText()).toBe('smokejumper compare');
+      expect(await page.locator(SELECT).count()).toBe(0);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    } finally {
+      await close(page);
+    }
+  });
+});
+
+describe('the trends and the faster pages on the Performance tab in a browser', () => {
+  let browser: Browser;
+  let server: TestServer;
+  const extras: ReportExtras = {
+    compare: compareOf([busyRun(3)], { history: historyOf(5), trends: [trend(1, { state: 'steady', values: [1500, 1500, 1500, 1500], current: 1500 }), trend(2)], trendsTotal: 2 }),
+    previous: { ref: runId(3), startedAt: '2026-12-03T10:00:00.000Z', how: 'group', compared: 3, worseTotal: 0, worse: [], newPages: 0, gonePages: 0 },
+  };
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-cmp-perf-'), pageReport(), extras) });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+  });
+
+  async function open(width: number): Promise<Page> {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    await page.goto(`${server.url}/report.html#performance`);
+    return page;
+  }
+
+  it.each([320, 390, 1280] as const)('lists the pages out of line first, draws each line and does not scroll sideways at %i px', async (width) => {
+    const page = await open(width);
+    try {
+      const states = await page.locator('[data-part="perf-trends"] li[data-trend]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-state')));
+      expect(states).toEqual(['slower', 'steady']);
+      expect(await page.locator('[data-part="perf-trends"] svg.spark').count()).toBe(2);
+      expect(await page.locator('[data-part="perf-trends"] .tr-state').first().innerText()).toBe('Slower');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('puts the faster pages under the slower ones of the previous run', async () => {
+    const page = await open(1280);
+    try {
+      const previous = await page.locator('[data-part="perf-previous"]').boundingBox();
+      const faster = await page.locator('[data-part="perf-faster"]').boundingBox();
+      expect(previous).not.toBeNull();
+      expect(faster).not.toBeNull();
+      expect(faster!.y).toBeGreaterThan(previous!.y);
+      expect(await page.locator('[data-part="perf-faster"] [data-cmp-row="faster"]').count()).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+});

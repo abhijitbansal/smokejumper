@@ -25,7 +25,7 @@ const WIDE = 1440;
 const HEIGHT = 900;
 const PHONE_HEIGHT = 667;
 const RIGHT_MARGIN_MAX = 60;
-const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+const TABS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
 /** Draws the page in a wide fallback face (the context must have been opened with `bypassCSP`, or the style tag is refused). */
 const useWideFace = async (page: Page): Promise<void> => {
@@ -380,8 +380,8 @@ describe('the shell of report.html in a browser', () => {
     const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false });
     try {
       const sections = page.locator('section.tab');
-      expect(await sections.count()).toBe(7);
-      for (let i = 0; i < 7; i++) {
+      expect(await sections.count()).toBe(8);
+      for (let i = 0; i < 8; i++) {
         const height = (await sections.nth(i).boundingBox())?.height ?? 0;
         expect(height, `section ${i}`).toBeGreaterThan(0);
       }
@@ -402,7 +402,7 @@ describe('the shell of report.html in a browser', () => {
       expect(await page.locator('#w').isVisible()).toBe(true);
       expect(await page.locator('html.js').count()).toBe(1);
       expect(await page.getByRole('tablist').count()).toBe(1);
-      expect(await page.getByRole('tab').count()).toBe(7);
+      expect(await page.getByRole('tab').count()).toBe(8);
       expect(await page.getByRole('tabpanel').count()).toBe(1); // hidden panels are not in the accessibility tree
       expect(await page.locator('.tab-title').first().isVisible()).toBe(false);
     } finally {
@@ -446,7 +446,7 @@ describe('the shell of report.html in a browser', () => {
       expect(await visibleTabs(page)).toEqual(['overview']);
       expect(await activeTabId(page)).toBe('tab-overview');
       // roving tabindex: only the selected tab is in the tab order
-      expect(await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((t) => (t as HTMLElement).tabIndex))).toEqual([0, -1, -1, -1, -1, -1, -1]);
+      expect(await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((t) => (t as HTMLElement).tabIndex))).toEqual([0, -1, -1, -1, -1, -1, -1, -1]);
     } finally {
       await close();
     }
@@ -604,11 +604,11 @@ describe('the shell of report.html in a browser', () => {
       expect(await visibleTabs(page)).toEqual(['findings']); // control: on screen one section is open
       await page.emulateMedia({ media: 'print' });
       const heights = await page.evaluate(() => [...document.querySelectorAll('section.tab')].map((s) => s.getBoundingClientRect().height));
-      expect(heights).toHaveLength(7);
+      expect(heights).toHaveLength(8);
       for (const [i, height] of heights.entries()) expect(height, `section ${i}`).toBeGreaterThan(0);
       // each stacked section keeps its title, which tells them apart on paper (the screen hides it: the tab bar names it)
       const titles = await page.evaluate(() => [...document.querySelectorAll('.tab-title')].map((t) => t.getBoundingClientRect().height));
-      expect(titles).toHaveLength(7);
+      expect(titles).toHaveLength(8);
       for (const height of titles) expect(height).toBeGreaterThan(0);
     } finally {
       await close();
@@ -1746,7 +1746,7 @@ describe('the Overview of report.html after the finish review', () => {
         range.selectNodeContents(tab.firstChild!);
         return { label: tab.firstChild!.textContent!.trim(), lines: range.getClientRects().length };
       }));
-      expect(lines).toHaveLength(7);
+      expect(lines).toHaveLength(8);
       expect(lines.filter((tab) => tab.label === '' || tab.lines !== 1)).toEqual([]);
       // the page itself never scrolls sideways: a strip that does not fit scrolls inside its own box
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
