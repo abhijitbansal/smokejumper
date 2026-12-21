@@ -491,6 +491,14 @@ describe('findingItem: the evidence', () => {
       expect([...html.matchAll(/<details class="shot"><summary>([^<]*)<\/summary>/g)].map((m) => m[1])).toEqual(['Show the picture at 768 px', 'Show the picture at 1440 px']);
     });
 
+    it('a path that is not well-formed text is neither shown nor linked, and the screenshot of the page stands in', () => {
+      // half of a surrogate pair: a hand-edited report.json can hold it, and it cannot be written into a link
+      const broken = 'screenshots/\ud800.png';
+      const html = itemOf(finding({ viewports: [375], evidence: { screenshot: broken, trace: broken, requestLog: broken, pictures: [{ ...at(375), path: broken }] } }));
+      expect(html).not.toMatch(/(href|src)="[^"]*\ud800/);
+      expect(captions(html)).toEqual(['Taken at 375 px. Nothing is marked on this picture.']);
+    });
+
     it('a picture path that leaves the run is neither shown nor linked, and the screenshot of the page stands in', () => {
       const html = itemOf(finding({ viewports: [375], evidence: { pictures: [at(375), at(768)].map((p) => ({ ...p, path: `../${p.path}` })) } }));
       expect(html).not.toContain('own@');

@@ -42,12 +42,13 @@ export function scrollTable(label: string, table: string): string {
 }
 
 /**
- * A plain path inside the run folder: not empty, no scheme or drive (`:`), no root (`/`), no backslash and no `..` segment.
+ * A plain path inside the run folder: not empty, no scheme or drive (`:`), no root (`/`), no backslash and no `..` segment,
+ * and well-formed text (half of a surrogate pair cannot be written into a link: `encodeURI` throws).
  * A stored report is input, so only such a path becomes a link.
  */
 export function isRunPath(path: string | undefined): path is string {
   if (path === undefined || path === '' || path.includes(':') || path.startsWith('/') || path.includes('\\')) return false;
-  return !path.split('/').includes('..');
+  return !/\p{Surrogate}/u.test(path) && !path.split('/').includes('..');
 }
 
 /** Links to the evidence files; `showTraceHint` adds the command that opens a trace. A path outside the run gets no link. */
