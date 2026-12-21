@@ -66,9 +66,18 @@ describe('compareLines: the short result of a comparison', () => {
       'new: 2 problems',
       'fixed: 1 problem',
       'fails the run now, and did not then: 1 problem',
-      'still there: 4 problems, 3 of them ignored now',
+      'still there: 4 problems',
+      'ignored now: 3 problems',
     ]);
     expect(compareLines(run(), NOW).slice(1)).toEqual(['new: none', 'fixed: none', 'still there: none']);
+  });
+
+  it('finding M6: problems that are ignored now are counted on a line of their own, also when none is still there; the JSON has the same two numbers', () => {
+    const only = compareLines(run({ still: 0, nowIgnored: 3 }), NOW);
+    expect(only).toContain('still there: none');
+    expect(only).toContain('ignored now: 3 problems');
+    expect(compareLines(run({ nowIgnored: 1 }), NOW)).toContain('ignored now: 1 problem');
+    expect(compareLines(run({ still: 2 }), NOW).join('\n')).not.toContain('ignored now');
   });
 
   it('lists a row with its level, check, route, how many more routes and the message', () => {
@@ -86,7 +95,7 @@ describe('compareLines: the short result of a comparison', () => {
   it('says why a problem is not checked, in words, and what was not compared or not seen', () => {
     const lines = compareLines(run({ notChecked: { problems: 5, pages: 38, widths: 1, checks: 2, flows: 1 }, notCompared: 2, unseen: 3 }), NOW);
     expect(lines).toContain('not checked in this run: 5 problems (this run did not have 38 pages, 1 screen size, 2 checks and 1 flow of the earlier run)');
-    expect(lines).toContain('not compared: 2 problems (a list was cut in one of the runs)');
+    expect(lines).toContain('not compared: 2 problems (a list was cut in one of the runs, or a limit that can hide them differs)');
     expect(lines).toContain('not seen before: 3 problems (the earlier run did not look for them)');
   });
 

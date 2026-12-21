@@ -135,6 +135,21 @@ describe('what a comparison says, in order', () => {
     expect(calm).not.toContain('<ul data-part="cmp-not-checked">');
   });
 
+  it.each<[string, Partial<ComparedRun>]>([
+    ['a note says that the runs differ (rules off with --dev-server)', { notes: ['dev-server'] }],
+    ['a different sign-in', { notes: ['auth'] }],
+    ['a list was cut in one of the runs', { notCompared: 2 }],
+  ])('finding L5: does not say that this run looked at everything when %s', (_name, over) => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(4, over)])))[0]!;
+    expect(textOf(html)).not.toContain(COPY.compare.notChecked.none);
+    expect(dataValues(html, 'cmp-empty')).not.toContain('not-checked');
+  });
+
+  it('finding L5: says it when the only note is that the tool changed (that note is not about what was looked at)', () => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(4, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
+    expect(dataValues(html, 'cmp-empty')).toContain('not-checked');
+  });
+
   it('leaves out an empty list and closes the lists with one sentence that names what was looked for and is empty', () => {
     const some = sectionsOf(compareTab(compareOf([busyRun(4, { nowGating: { rows: [], total: 0 }, slower: { rows: [], total: 0 }, faster: { rows: [], total: 0 } })])))[0]!;
     expect(dataValues(some, 'cmp-list')).toEqual(['fresh', 'fixed']);
@@ -167,13 +182,13 @@ describe('what a comparison says, in order', () => {
 
   it('leaves out a count of zero, and the whole block when all four are zero', () => {
     const html = sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0 })])))[0]!;
-    expect(textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(html)![1]!)).toBe('Ignored now 1 in both runs, and hidden by your config in this one Not compared 3 a list was cut in one of the runs, so they cannot be told apart');
+    expect(textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(html)![1]!)).toBe('Ignored now 1 in both runs, and hidden by your config in this one Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
     expect(sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0, nowIgnored: 0, notCompared: 0 })])))[0]).not.toContain('cmp-counts');
   });
 
   it('counts the problems that are still there, ignored now, not seen before and not compared, each with what it means', () => {
     const counts = textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(run)![1]!);
-    expect(counts).toBe('Still there 12 in both runs Ignored now 1 in both runs, and hidden by your config in this one Not seen before 2 in this run only, and the earlier run did not look for them Not compared 3 a list was cut in one of the runs, so they cannot be told apart');
+    expect(counts).toBe('Still there 12 in both runs Ignored now 1 in both runs, and hidden by your config in this one Not seen before 2 in this run only, and the earlier run did not look for them Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
   });
 
   it('says what was not checked in this run: pages, screen sizes, checks, user journeys and problems', () => {
@@ -276,7 +291,7 @@ describe('the notes of a comparison', () => {
     ['http-access', 'The two runs had a different HTTP access'],
     ['dev-server', 'One of the runs was made against a dev server'],
     ['viewports', 'The two runs used different screen sizes.'],
-    ['no-record', 'The earlier run was made before 0.4 and does not record which checks ran, so this comparison is weaker'],
+    ['no-record', 'One of the runs was made before 0.4 and does not record which checks ran, so this comparison is weaker'],
   ];
 
   it.each(notes)('says the note %s as a plain sentence, and what it means for the reader', (note, start) => {

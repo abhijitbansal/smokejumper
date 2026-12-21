@@ -57,7 +57,7 @@ export const COMPARE_COPY = {
     'dev-server': 'One of the runs was made against a dev server, which switches some rules off. Those rules are not compared.',
     viewports: 'The two runs used different screen sizes. Only a problem at a size that both used can be called fixed.',
     'no-record':
-      'The earlier run was made before 0.4 and does not record which checks ran, so this comparison is weaker: a problem that is gone may be one that was not looked for.',
+      'One of the runs was made before 0.4 and does not record which checks ran, so this comparison is weaker: a problem that is gone may be one that was not looked for.',
   } satisfies { [K in NoteSentence]: string | ((then: string, now: string) => string) },
   /** One sentence with the result; Fixed is a count here, never a verdict on the run. */
   result: (c: { fresh: number; gating: number; fixed: number; slower: number; faster: number }) => {
@@ -106,7 +106,7 @@ export const COMPARE_COPY = {
     still: { term: 'Still there', means: 'in both runs' },
     nowIgnored: { term: 'Ignored now', means: 'in both runs, and hidden by your config in this one' },
     unseen: { term: 'Not seen before', means: 'in this run only, and the earlier run did not look for them' },
-    notCompared: { term: 'Not compared', means: 'a list was cut in one of the runs, so they cannot be told apart' },
+    notCompared: { term: 'Not compared', means: 'a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart' },
   },
   notChecked: {
     heading: 'Not checked in this run',
@@ -120,7 +120,7 @@ export const COMPARE_COPY = {
   },
   config: {
     heading: 'Settings that differ',
-    none: 'No setting differs.',
+    none: 'No setting of the config differs.',
     unknown: 'One of the runs did not record its config, so its settings cannot be compared.',
     then: 'then',
     now: 'now',
