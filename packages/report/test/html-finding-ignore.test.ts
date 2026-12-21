@@ -29,11 +29,17 @@ const ONE = finding({ id: ID_A, groupKey: 'e'.repeat(64) });
 describe('the Ignore control of a card', () => {
   it.each([
     ['a crawl of a site that is not the project', { anonymous: true as const }],
-    ['a crawl with no config', { config: { file: null, settings: [], flags: [], env: [] } }],
+    ['a crawl with no config', { config: { file: null, settings: [{ key: 'baseURL', value: 'http://x', state: 'set' as const }], flags: [], env: [] } }],
   ])('is not offered in the report of %s, which reads no ignore file', (_name, over) => {
     const base = membersReport([ONE]);
     const html = renderHtml({ ...base, run: { ...base.run, ...over } });
     expect([html.includes('<div class="ig" data-ignore'), html.includes('<div class="ig-bar')]).toEqual([false, false]);
+  });
+
+  it('is offered when the report names no file and does not say there was none', () => {
+    const base = membersReport([ONE]);
+    const html = renderHtml({ ...base, run: { ...base.run, config: { file: null, settings: [], flags: [], env: [] } } });
+    expect([html.includes('<div class="ig" data-ignore'), html.includes('<div class="ig-bar')]).toEqual([true, true]);
   });
 
   it('is a button that waits for the script, with both choices and the removal', () => {
