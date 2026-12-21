@@ -182,6 +182,33 @@ describe('the parts of report.html', () => {
     expect(evidenceLinks({ trace: 'traces/t.zip' }, true)).toContain('npx playwright show-trace traces/t.zip');
   });
 
+  // S20: the command is for pasting into a shell, so a path that a shell reads as more than a name gets no command (its link stays)
+  it.each([
+    ['a semicolon', 'traces/a.zip; touch x'],
+    ['a space', 'traces/a b.zip'],
+    ['a dollar and parentheses', 'traces/$(id).zip'],
+    ['a backtick', 'traces/`id`.zip'],
+    ['an ampersand', 'traces/a&b.zip'],
+    ['a pipe', 'traces/a|b.zip'],
+    ['a quote', "traces/a'b.zip"],
+    ['a double quote', 'traces/a"b.zip'],
+    ['a line break', 'traces/a\nb.zip'],
+    ['a leading dash, which is an option', '-r/a.zip'],
+    ['a glob', 'traces/*.zip'],
+    ['a tilde', '~/a.zip'],
+    ['a hash', 'traces/a#b.zip'],
+    ['text that is not ASCII', 'traces/é.zip'],
+  ])('evidenceLinks prints no show-trace command for a path with %s, and still links it', (_what, trace) => {
+    const html = evidenceLinks({ trace }, true);
+
+    expect(html).not.toContain('show-trace');
+    expect(html).toContain('>trace</a>'); // the link is a path inside the run: it stays
+  });
+
+  it('evidenceLinks prints the command for a path of letters, digits and / . _ - @', () => {
+    expect(evidenceLinks({ trace: 'traces/Products_v2.1-a@375.zip' }, true)).toContain('<code>npx playwright show-trace traces/Products_v2.1-a@375.zip</code>');
+  });
+
   it.each([
     [120, '120 ms'], [999, '999 ms'], [1000, '1.0 s'], [1449, '1.4 s'],
   ])('fmtMs(%i) is %s', (ms, text) => {
