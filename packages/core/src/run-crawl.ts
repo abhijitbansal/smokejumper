@@ -8,7 +8,7 @@ import { runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
-import { excludeListsOf, httpFor, isExcludedPath, keyFor, type RunSession } from './run-session';
+import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -75,6 +75,8 @@ function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boo
   const where = new URL(url);
   warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`);
   s.excludedByAdmission.add(masked);
+  // the link itself is left out too, when `exclude` names where it leads: a baseline or a comparison must not read its entries as gone or fixed
+  if (isLeftOut(s, stopped.pathname)) recordLeftOutByRedirect(s, maskPath(where.pathname));
   return null;
 }
 
@@ -290,6 +292,8 @@ function refusedLanding(c: Crawler, a: Admission, admitted: string): boolean {
     const maskedLanding = maskPath(landedPath);
     warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${maskedLanding}; not visited`);
     s.excludedByAdmission.add(maskedLanding);
+    // as the link a probe sent to a left-out page: a landing that only a built-in list names does not leave the link out
+    if (isLeftOut(s, landedPath)) recordLeftOutByRedirect(s, maskPath(where.pathname));
     return true;
   }
   return false;

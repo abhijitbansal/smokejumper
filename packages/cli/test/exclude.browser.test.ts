@@ -23,6 +23,7 @@ beforeAll(async () => {
       '/admin/landing': respond.html(page('<p>landing</p>')),
       '/moves': respond.html(page('<p>moving</p><script>location.replace("/admin/landing")</script>')),
       '/crawl': respond.html(page('<a href="/admin">admin</a> <a href="/reports">reports</a>')),
+      '/crawl-old': respond.html(page('<a href="/old">old</a> <img src="/crawl-gone.png" alt="">')),
     },
   });
 });
@@ -265,6 +266,21 @@ describe('after a route is left out', () => {
     expect(report.run.excluded.paths).not.toContain('/old');
     const routes = (JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string }> }).entries.map((e) => e.route);
     expect(routes).toContain('/old');
+  });
+
+  it('baseline --crawl --prune keeps the entries of a link that now redirects into a left-out page', async () => {
+    const cwd = await project('', {});
+    await runCli(['baseline', '--crawl', `${site.url}/crawl-old`, '--viewports', '1440'], { cwd });
+    const file = join(cwd, 'smokejumper', 'baseline.json');
+    const stored = JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string; fingerprint: string }> };
+    expect(stored.entries.length).toBeGreaterThan(0);
+    await writeFile(file, JSON.stringify({ ...stored, entries: [...stored.entries, { ...stored.entries[0], route: '/old', fingerprint: 'e'.repeat(64) }] }));
+    const r = await runCli(['baseline', '--crawl', `${site.url}/crawl-old`, '--viewports', '1440', '--prune', '--exclude', '/admin/**'], { cwd });
+    expect(r.code).toBe(0);
+    expect(requested()).not.toContain('/admin/landing');
+    const routes = (JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string }> }).entries.map((e) => e.route);
+    expect(routes).toContain('/old');
+    expect((await latestRun(cwd)).report.run.excluded.paths).toEqual(['/admin/landing', '/old']);
   });
 
   it('a comparison counts its problems as not checked, never as fixed', async () => {

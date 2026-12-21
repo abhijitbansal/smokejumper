@@ -61,6 +61,8 @@ export interface FindingRec {
   otherOrigin: boolean;
   /** the path (`pathname + search`) a broken link points to, which a run that left it out did not ask for (D412); else null */
   linkPath: string | null;
+  /** the whole redacted path (not cut at 300) of every path in `paths` and of `linkPath` that was cut, by the cut one: a glob is matched against the whole path (D412) */
+  fullPaths: ReadonlyMap<string, string>;
 }
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
@@ -140,9 +142,10 @@ export interface RunRec {
   screens: ReadonlyArray<Readonly<{ name: string; width: number; height: number }>>;
   /**
    * what the run left out (`run.excluded`, D412); null when it was told to leave nothing out. `partial`: the report does not say
-   * all of it (the list of paths is cut, a glob is not one that is matched, or the globs are not stored)
+   * all of it (the list of paths is cut, a glob is not one that is matched, or the globs are cut or not stored). `globsRead`: every
+   * glob of the run is stored and read here, so the globs alone tell whether a path was left out by one of them
    */
-  excluded: { paths: ReadonlySet<string>; globs: readonly string[]; partial: boolean } | null;
+  excluded: { paths: ReadonlySet<string>; globs: readonly string[]; partial: boolean; globsRead: boolean } | null;
 }
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
@@ -221,23 +224,32 @@ function measuredOf(f: Finding, runOrigin: string | null): string | null {
   return safe(normalizeTarget(`${method} ${hostOf(url, runOrigin)}${pathOf(url, url)}`));
 }
 
-function linkPathOf(f: Finding): string | null {
-  const url = f.source === 'broken-links' ? text(f.details?.url) : null;
-  return url === null ? null : safe(pathOf(url, url));
+function linkUrlOf(f: Finding): string | null {
+  return f.source === 'broken-links' ? text(f.details?.url) : null;
+}
+
+/** The whole redacted path, by its cut form, for each path that the digest had to cut. */
+function fullPathsOf(pairs: ReadonlyArray<readonly [string, string]>): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  for (const [shortPath, whole] of pairs) if (whole !== shortPath) map.set(shortPath, whole);
+  return map;
 }
 
 function excludedOf(report: Report): RunRec['excluded'] {
   const excluded = report.run.excluded;
   if (excluded === undefined) return null;
   const globs = excluded.patterns.filter(isStoredGlob);
-  const partial = excluded.more > 0 || (excluded.patternCount ?? 0) > 0 || globs.length < excluded.patterns.length;
-  return { paths: new Set(excluded.paths.map((p) => safe(p))), globs, partial };
+  const globsRead = (excluded.patternCount ?? 0) === 0 && globs.length === excluded.patterns.length;
+  return { paths: new Set(excluded.paths.map((p) => safe(p))), globs, partial: excluded.more > 0 || !globsRead, globsRead };
 }
 
 function findingRec(f: Finding, runOrigin: string | null): FindingRec {
   const omitted = f.details?.omittedNodes;
   const urls = f.urls ?? [];
-  const paths = [...new Set([f.url, ...urls].map((url) => safe(pathOf(url, f.route))))];
+  const whole = [f.url, ...urls].map((url) => [safe(pathOf(url, f.route)), redactText(pathOf(url, f.route))] as const);
+  const paths = [...new Set(whole.map(([shortPath]) => shortPath))];
+  const linkUrl = linkUrlOf(f);
+  const linkWhole = linkUrl === null ? null : ([safe(pathOf(linkUrl, linkUrl)), redactText(pathOf(linkUrl, linkUrl))] as const);
   const rule = text(f.details?.ruleId);
   const subject = text(f.details?.subject);
   const flowId = text(f.details?.flowId);
@@ -263,7 +275,8 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     message: safe(f.message, DIGEST_MESSAGE_MAX),
     omitted: typeof omitted === 'number' && omitted > 0,
     otherOrigin: isOtherOrigin(f, runOrigin),
-    linkPath: linkPathOf(f),
+    linkPath: linkWhole === null ? null : linkWhole[0],
+    fullPaths: fullPathsOf(linkWhole === null ? whole : [...whole, linkWhole]),
   };
 }
 

@@ -115,6 +115,18 @@ describe('matchesExcludeGlobs (an exclude names a page, with or without its trai
     expect(matchesExcludeGlobs(['**/logout*'], '/account/login')).toBe(false);
   });
 
+  it.each([
+    ['a letter that is written as an escape', ['/admin/**'], '/%61dmin/x', true],
+    ['an escape in a middle segment, in capitals', ['/admin/users'], '/admin/%75sers', true],
+    ['a hyphen, a dot and a digit written as escapes', ['/a-b.c/1'], '/a%2Db%2Ec/%31', true],
+    ['a built-in logout glob read through an escape', ['**/logout*'], '/%6cogout', true],
+    ['a slash that is written as an escape is no separator, so it names no deeper page', ['/admin/**'], '/%2Fadmin/x', false],
+    ['a path with an escape that is not excluded', ['/admin/**'], '/%61bout/x', false],
+    ['an escape that is no escape', ['/admin/**'], '/%zzadmin', false],
+  ] as const)('reads %s as the page it names, once as written and once with the unreserved characters decoded', (_name, globs, pathname, expected) => {
+    expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
+  });
+
   it('leaves matchesPathGlobs as it was: the slash form is not the page without it', () => {
     expect(matchesPathGlobs(['/admin'], '/admin/')).toBe(false);
   });

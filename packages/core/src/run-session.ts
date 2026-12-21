@@ -36,6 +36,8 @@ export interface RunSession {
   // Pathnames (masked) a crawl did not visit because an exclude glob matched: a link the page pass dropped (`runJob`) or
   // one admission refused. A path the safety list skipped is left out of the outcome's list.
   excludedByAdmission: Set<string>;
+  // The pathnames (masked) of pages that were asked for and that a redirect or a script took to a page `exclude` names (D412). They are also in `excludedByAdmission`; the report keeps them whatever their own name is.
+  leftOutByRedirect: Set<string>;
   // Page passes that ended on a page `exclude` or `--exclude` names, after a script moved the page there (D412).
   movedToLeftOut: number;
   // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
@@ -74,6 +76,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     judgeInputs: [],
     skippedByAdmission: new Set(),
     excludedByAdmission: new Set(),
+    leftOutByRedirect: new Set(),
     movedToLeftOut: 0,
     refusedByLimit: new Set(),
     budgetExhausted: false,
@@ -106,6 +109,12 @@ export function isExcludedPath(s: RunSession, pathname: string): boolean {
 // Whether `exclude` or `--exclude` names the page (D412).
 export function isLeftOut(s: RunSession, pathname: string): boolean {
   return matchesExcludeGlobs(s.plan.leftOut ?? [], pathname);
+}
+
+/** Records that the page asked for at `requested` (masked) was left out, because where it leads is a page `exclude` names (D412). */
+export function recordLeftOutByRedirect(s: RunSession, requested: string): void {
+  s.excludedByAdmission.add(requested);
+  s.leftOutByRedirect.add(requested);
 }
 
 // A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).

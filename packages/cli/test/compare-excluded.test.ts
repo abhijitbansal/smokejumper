@@ -64,7 +64,9 @@ describe('a comparison that cannot tell whether a page was left out', () => {
   it.each([
     ['the list of paths was cut', { patterns: ['/admin/**'], paths: ['/admin'], more: 1 }],
     ['a glob has parentheses', { patterns: ['/(q)'], paths: [] }],
-    ['a glob has braces', { patterns: ['/{q,r}'], paths: [] }],
+    ['a glob has a brace range', { patterns: ['/{1..3}'], paths: [] }],
+    ['a glob has a brace group of one item', { patterns: ['/{q}'], paths: [] }],
+    ['a glob has a double slash', { patterns: ['//q'], paths: [] }],
     ['a glob is too long to match', { patterns: [`/${'q'.repeat(200)}`], paths: [] }],
     ['the globs are not stored', { patterns: [], paths: [], patternCount: 1 }],
   ])('does not call a problem fixed when %s', (_name, excluded) => {
@@ -80,6 +82,71 @@ describe('a comparison that cannot tell whether a page was left out', () => {
     // as a regular expression this glob takes seconds on 16 letters and hours on 40
     const then = built(THEN, [two[0] as (typeof two)[number], { route: '/p/[id]', w: 375, path: `/${'a'.repeat(16)}`, raws: [console_] }]);
     const now = withExcluded(laterRun(), { patterns: ['/((a+)+)+b'], paths: [] });
+    const c = compareBuilt(then, now);
+    expect([c.fixed.length, c.notChecked]).toEqual([0, 1]);
+  });
+});
+
+describe('a comparison with globs that are braces lists, or lists that were cut', () => {
+  const gone = (excluded: { patterns: string[]; paths: string[]; more?: number; patternCount?: number }) => {
+    const then = built(THEN, [{ route: '/a', w: 375, raws: [broken('/gone')] }]);
+    const c = compareBuilt(then, withExcluded(built(NOW, [{ route: '/a', w: 375 }]), excluded));
+    return [c.fixed.length, c.notChecked];
+  };
+
+  it('calls a broken link fixed under a plain brace list that names other pages', () => {
+    expect(gone({ patterns: ['/{admin,internal}/**'], paths: [] })).toEqual([1, 0]);
+  });
+
+  it('does not call it fixed when a brace list names the page it points to', () => {
+    expect(gone({ patterns: ['/{gone,other}'], paths: [] })).toEqual([0, 1]);
+  });
+
+  it('calls a broken link fixed when only the list of paths was cut and every glob is read: the globs decide for a link', () => {
+    expect(gone({ patterns: ['/admin/**'], paths: ['/admin/a'], more: 51 })).toEqual([1, 0]);
+  });
+
+  it('still does not call a problem on a page fixed when the list of paths was cut (the page may be one of those not listed)', () => {
+    const then = built(THEN, [{ route: '/p/[id]', w: 375, path: '/p/2', raws: [console_] }]);
+    const now = withExcluded(built(NOW, [{ route: '/a', w: 375 }]), { patterns: ['/admin/**'], paths: ['/admin/a'], more: 51 });
+    const c = compareBuilt(then, now);
+    expect([c.fixed.length, c.notChecked]).toEqual([0, 1]);
+  });
+
+  it('does not call a broken link fixed when the globs were cut, as the list of globs in the report is not all of them', () => {
+    const globs = Array.from({ length: 100 }, (_, i) => `/g${String(i).padStart(3, '0')}`);
+    expect(gone({ patterns: globs, paths: [], patternCount: 1 })).toEqual([0, 1]);
+  });
+
+  it('decides on the whole path of a link, not on the part the digest keeps', () => {
+    const long = `/${'a'.repeat(400)}/print`;
+    const then = built(THEN, [{ route: '/a', w: 375, raws: [broken(long)] }]);
+    const now = withExcluded(built(NOW, [{ route: '/a', w: 375 }]), { patterns: ['**/print'], paths: [] });
+    const c = compareBuilt(then, now);
+    expect([c.fixed.length, c.notChecked]).toEqual([0, 1]);
+  });
+
+  it('decides on the whole path of a page too', () => {
+    const long = `/${'a'.repeat(400)}/print`;
+    const then = built(THEN, [{ route: '/p/[id]', w: 375, path: long, raws: [console_] }]);
+    const now = withExcluded(built(NOW, [{ route: '/a', w: 375 }]), { patterns: ['**/print'], paths: [] });
+    const c = compareBuilt(then, now);
+    expect([c.fixed.length, c.notChecked]).toEqual([0, 1]);
+  });
+});
+
+describe('a page that the later run loaded is never left out', () => {
+  const home = { route: '/', w: 375, path: '/', raws: [console_] };
+
+  it('calls a problem fixed when the page was loaded and is clean, although a glob such as /* could name it', () => {
+    const then = built(THEN, [home]);
+    const now = withExcluded(built(NOW, [{ route: '/', w: 375, path: '/' }]), { patterns: ['/*'], paths: [] });
+    expect(compareBuilt(then, now).fixed).toHaveLength(1);
+  });
+
+  it('does not call it fixed when the page was not loaded and a glob names it (positive control)', () => {
+    const then = built(THEN, [{ route: '/x', w: 375, path: '/x', raws: [console_] }]);
+    const now = withExcluded(built(NOW, [{ route: '/', w: 375, path: '/' }]), { patterns: ['/*'], paths: [] });
     const c = compareBuilt(then, now);
     expect([c.fixed.length, c.notChecked]).toEqual([0, 1]);
   });

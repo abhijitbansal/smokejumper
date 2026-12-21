@@ -310,7 +310,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
     ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
-    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths) } : {}),
+    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect) } : {}),
     ...(meta.anonymous === true ? { anonymous: true as const } : {}),
   };
 }

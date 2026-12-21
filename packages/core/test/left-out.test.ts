@@ -27,6 +27,17 @@ describe('run.excluded', () => {
     expect(got?.paths).toEqual(['/admin/x']);
   });
 
+  it('keeps a path that a redirect left out even when a built-in logout glob names it, as it is no link the crawl met', () => {
+    const got = excludedOf({ patterns: ['/admin/**'], paths: [] }, { excludedPaths: ['/logout', '/logout-help'], leftOutByRedirect: ['/logout-help'] });
+    expect(got?.paths).toEqual(['/logout-help']);
+  });
+
+  it('says how many globs it cut, so that a reader knows the list is not all of them', () => {
+    const got = excludedOf({ patterns: numbered(130, '/g'), paths: [] });
+    expect([got?.patterns.length, got?.patternCount]).toEqual([100, 30]);
+    expect(excludedOf({ patterns: numbered(100, '/g'), paths: [] })?.patternCount).toBeUndefined();
+  });
+
   it('keeps at most 100 globs and 50 paths, and counts the other paths', () => {
     const got = excludedOf({ patterns: numbered(130, '/g'), paths: numbered(60, '/p') });
     expect([got?.patterns.length, got?.paths.length, got?.paths[49], got?.more]).toEqual([100, 50, '/p049', 10]);

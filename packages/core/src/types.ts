@@ -428,6 +428,8 @@ export interface RunOutcome {
    * A path in `skippedPaths` is not listed here. Absent when none; `buildReport` writes one warning, no report field.
    */
   excludedPaths?: string[];
+  /** the paths of `excludedPaths` that a page was asked for and a redirect or a script took to an excluded page: kept whatever their own name is (D412) */
+  leftOutByRedirect?: string[];
   /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
   crawlAuth?: string;
   /**

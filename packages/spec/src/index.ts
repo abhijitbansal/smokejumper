@@ -43,6 +43,7 @@ export {
   matchesPathGlobs,
   pathGlobMatcher,
   matchesExcludeGlobs,
+  decodeUnreserved,
   matchesRouteGlobs,
   isExcludeGlob,
   BLANKET_REASON,

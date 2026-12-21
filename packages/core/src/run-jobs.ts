@@ -5,7 +5,7 @@ import { runPagePass, type PagePassInput, type PagePassResult } from './page-pas
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
-import { httpFor, sendsAccessTo, type RunSession } from './run-session';
+import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
 
 export interface Job {
@@ -91,7 +91,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
 function recordLeftOut(s: RunSession, job: Job, result: PagePassResult): boolean {
   if (result.movedTo === undefined) return false;
   s.movedToLeftOut++;
-  s.excludedByAdmission.add(maskPath(new URL(job.url).pathname));
+  recordLeftOutByRedirect(s, maskPath(new URL(job.url).pathname));
   s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
   return true;
 }

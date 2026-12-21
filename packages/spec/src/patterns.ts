@@ -178,6 +178,20 @@ export function securityPatternProblem(pattern: string): string | null {
  * `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
  */
 export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
+  const decoded = decodeUnreserved(pathname);
+  return matchesTrimmed(globs, pathname) || (decoded !== pathname && matchesTrimmed(globs, decoded));
+}
+
+/** The path with the escapes of unreserved characters (letters, digits, `-`, `.`, `_`, `~`) written as those characters, which a server reads the same: `/%61dmin` is `/admin`. */
+export function decodeUnreserved(pathname: string): string {
+  if (!pathname.includes('%')) return pathname;
+  return pathname.replace(/%([0-9a-f]{2})/gi, (escape, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /[A-Za-z0-9._~-]/.test(char) ? char : escape;
+  });
+}
+
+function matchesTrimmed(globs: readonly string[], pathname: string): boolean {
   const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
   const nocase = { nocase: true };
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
