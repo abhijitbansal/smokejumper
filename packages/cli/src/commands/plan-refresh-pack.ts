@@ -142,21 +142,21 @@ export function renderRefreshPackMarkdown(pack: PlanPack, notRefreshable: readon
 
 const keyOf = (request: RouteRequest): string => `${request.route ?? ''}\0${request.target}`;
 
-/**
- * `plan --refresh [route...]` for the specs `selected` (every spec, or the ones that cover the routes): visits the page of each
- * once, then writes a run directory with `plan/pack.md`, `pack.json` (`kind: 'refresh'`, `packedAt`, `refreshable`),
- * `updates.schema.json` and the screenshot and page text of each page. Prints the path of `pack.md`. A spec whose page cannot
- * be read is `warning: not refreshable ...` and is listed in `pack.md`; with none readable the command exits 2 and writes no pack.
- */
-export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonly Spec[], runName?: string, session?: Session): Promise<number> {
-  const { config, baseURL, specsDir } = setup;
-  const { targets, notRefreshable } = refreshTargets(selected);
-  const distinct = new Map<string, RouteRequest>();
-  for (const t of targets) distinct.set(keyOf({ route: t.route, target: t.target }), { route: t.route, target: t.target });
-  const max = config.crawl.maxPages;
-  const asked = [...distinct.values()].slice(0, max);
-  if (distinct.size > max) io.err(`warning: --refresh visits the first ${max} of ${distinct.size} pages (crawl.maxPages)\n`);
+/** What reading the pages of a refresh gave: every read, and the targets whose page could be read. */
+interface RefreshReads {
+  reads: RequestRead[];
+  readable: RefreshTarget[];
+}
 
+/** Visits the page of each target once; a spec whose page cannot be read is listed in `notRefreshable`. An exit code when no spec can be refreshed. */
+async function readRefreshPages(
+  io: Io,
+  setup: PlanSetup,
+  targets: readonly RefreshTarget[],
+  asked: RouteRequest[],
+  notRefreshable: NotRefreshable[],
+  max: number,
+): Promise<RefreshReads | number> {
   let reads: RequestRead[] = [];
   if (asked.length > 0) {
     const browser = await launchBrowser(io);
@@ -178,15 +178,18 @@ export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonl
     io.err('error: no spec could be refreshed\n');
     return 2;
   }
+  return { reads, readable };
+}
 
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config, io.env), root: config.root });
-  // the log of a pack is named by the run folder it makes (D344)
-  session?.log.adopt(runId);
-  // the pack names this path in lines of pack.md and in a shell block: a newline would break them
-  if (CONTROL_CHARACTER.test(runDir)) {
-    io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);
-    return 2;
-  }
+/** Writes the refresh pack of the pages read into the plan folder of a new run, says what was packed and prints the path of `pack.md`. */
+async function writeRefreshPack(
+  io: Io,
+  setup: PlanSetup,
+  { reads, readable }: RefreshReads,
+  notRefreshable: NotRefreshable[],
+  runDir: string,
+): Promise<number> {
+  const { config, baseURL, specsDir } = setup;
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
   const routes: PlanPackRoute[] = [];
@@ -218,4 +221,33 @@ export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonl
   io.err(`plan --refresh: packed ${specs.length} ${plural(specs.length, 'spec', 'specs')}${left > 0 ? `, ${left} not refreshable` : ''}\n`);
   io.out(`${join(planDir, 'pack.md')}\n`);
   return 0;
+}
+
+/**
+ * `plan --refresh [route...]` for the specs `selected` (every spec, or the ones that cover the routes): visits the page of each
+ * once, then writes a run directory with `plan/pack.md`, `pack.json` (`kind: 'refresh'`, `packedAt`, `refreshable`),
+ * `updates.schema.json` and the screenshot and page text of each page. Prints the path of `pack.md`. A spec whose page cannot
+ * be read is `warning: not refreshable ...` and is listed in `pack.md`; with none readable the command exits 2 and writes no pack.
+ */
+export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonly Spec[], runName?: string, session?: Session): Promise<number> {
+  const { config } = setup;
+  const { targets, notRefreshable } = refreshTargets(selected);
+  const distinct = new Map<string, RouteRequest>();
+  for (const t of targets) distinct.set(keyOf({ route: t.route, target: t.target }), { route: t.route, target: t.target });
+  const max = config.crawl.maxPages;
+  const asked = [...distinct.values()].slice(0, max);
+  if (distinct.size > max) io.err(`warning: --refresh visits the first ${max} of ${distinct.size} pages (crawl.maxPages)\n`);
+
+  const read = await readRefreshPages(io, setup, targets, asked, notRefreshable, max);
+  if (typeof read === 'number') return read;
+
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config, io.env), root: config.root });
+  // the log of a pack is named by the run folder it makes (D344)
+  session?.log.adopt(runId);
+  // the pack names this path in lines of pack.md and in a shell block: a newline would break them
+  if (CONTROL_CHARACTER.test(runDir)) {
+    io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);
+    return 2;
+  }
+  return writeRefreshPack(io, setup, read, notRefreshable, runDir);
 }
