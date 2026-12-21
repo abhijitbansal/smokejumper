@@ -151,6 +151,28 @@ export interface FindingPicture {
   /** A dashed line is drawn at the right edge of the screen, which is this many px wide. */
   edge?: number;
 }
+/**
+ * Why a finding is ignored. `by` says where it was written (D413): `config` for the config's `ignore`, `file` for `smokejumper/ignore.json`,
+ * absent for a spec file and in a report written before 0.4.0.
+ */
+export interface FindingSuppression extends Suppression {
+  by?: 'config' | 'file';
+}
+
+/** A screen size of a run (D411). `viewport` and `viewports` everywhere else in the report hold its `width`. */
+export interface RunScreen {
+  name: string;
+  width: number;
+  height: number;
+}
+
+/** What a run was told to leave out (D412): the globs of the config and the command line, and the first paths they matched, sorted; `more` counts the rest. */
+export interface RunExcluded {
+  patterns: string[];
+  paths: string[];
+  more: number;
+}
+
 export interface Finding {
   id: string;
   fingerprint: string;
@@ -172,7 +194,7 @@ export interface Finding {
   selector?: string;
   request?: RequestRef;
   evidence: Evidence;
-  suppression?: Suppression;
+  suppression?: FindingSuppression;
   details?: Record<string, unknown>;
 }
 
@@ -559,6 +581,10 @@ export interface Report {
     config?: RunConfig;
     /** What the run looked at, so a later comparison can tell "fixed" from "not looked for" (v0.4). Absent in a report written before 0.4.0. */
     looked?: RunLooked;
+    /** The screen sizes of the run, narrowest first (D411). Absent in a report written before 0.4.0: read the widths from `pages`. */
+    screens?: RunScreen[];
+    /** The routes the run was told to leave out (D412). Absent when it was told of none, and in a report written before 0.4.0. */
+    excluded?: RunExcluded;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

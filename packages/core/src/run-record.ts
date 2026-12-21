@@ -7,6 +7,11 @@
 import { capText } from './redact';
 import type { RunConfig, RunGit, RunGitFile } from './types';
 
+/** The limits of `run.screens` and `run.excluded`: the writer cuts to them before the report is parsed. */
+export const MAX_RUN_SCREENS = 50;
+export const MAX_EXCLUDED_PATTERNS = 100;
+export const MAX_EXCLUDED_PATHS = 50;
+
 export const MAX_CONFIG_SETTINGS = 200;
 export const MAX_CONFIG_FLAGS = 100;
 export const MAX_CONFIG_ENV = 100;

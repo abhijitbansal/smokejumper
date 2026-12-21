@@ -3,7 +3,7 @@ import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
 import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
-import { GIT_FILE_STATUS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES } from './run-record';
+import { GIT_FILE_STATUS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS } from './run-record';
 import { GIT_REASONS, type Report } from './types';
 
 /**
@@ -31,6 +31,12 @@ const runConfig = z.object({
   env: z.array(z.string()).max(MAX_CONFIG_ENV),
 });
 const runLooked = z.object({ checks: z.array(z.string()), rulesOff: z.array(z.string()) });
+const runScreen = z.object({ name: z.string(), width: z.number().int().min(1), height: z.number().int().min(1) });
+const runExcluded = z.object({
+  patterns: z.array(z.string()).max(MAX_EXCLUDED_PATTERNS),
+  paths: z.array(z.string()).max(MAX_EXCLUDED_PATHS),
+  more: z.number().int().min(0),
+});
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
 const source = z.enum([
@@ -81,7 +87,7 @@ const finding = z.object({
   selector: z.string().optional(),
   request: requestRef.optional(),
   evidence,
-  suppression: suppression.optional(),
+  suppression: suppression.extend({ by: z.enum(['config', 'file']).optional() }).optional(),
   details: details.optional(),
 });
 
@@ -200,6 +206,8 @@ export const ReportSchema = z.object({
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
     config: runConfig.optional(),
     looked: runLooked.optional(),
+    screens: z.array(runScreen).max(MAX_RUN_SCREENS).optional(),
+    excluded: runExcluded.optional(),
   }),
   summary: z.object({
     exitCode,
