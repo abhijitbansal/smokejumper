@@ -76,7 +76,7 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
     const [file, ...rest] = readdirSync(logDir);
     expect(rest).toEqual([]);
     const lines = readFileSync(join(logDir, file as string), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { event: string });
-    expect(lines.map((l) => l.event)).toEqual(['start', 'error', 'end']);
+    expect(lines.map((l) => l.event)).toEqual(['start', 'config', 'error', 'end']);
   });
 
   it('a crawl of another site uses the default keep, as the config says, and the refusal is logged', async () => {
@@ -89,7 +89,7 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
     const [file, ...rest] = readdirSync(logDir);
     expect(rest).toEqual([]);
     const lines = readFileSync(join(logDir, file as string), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { event: string });
-    expect(lines.map((l) => l.event)).toEqual(['start', 'error', 'end']);
+    expect(lines.map((l) => l.event)).toEqual(['start', 'config', 'error', 'end']);
   });
 });
 
@@ -124,7 +124,7 @@ describe('every command that reads the config gives it its session, at the call 
     expect(await runCli(await argvOf(cwd), f.io)).toBe(2);
 
     expect(f.stderr()).toContain(message);
-    expect(linesOf(logDir).lines.map((l) => l['event'])).toEqual(['start', 'error', 'end']);
+    expect(linesOf(logDir).lines.map((l) => l['event'])).toEqual(['start', 'config', 'error', 'end']);
   });
 
   // `baseline --crawl` of another site stops at `prepareCrawl`'s result with no browser; the origin of the crawl URL is in its notice and
@@ -140,7 +140,7 @@ describe('every command that reads the config gives it its session, at the call 
     expect(f.stderr()).toContain(`${SECRET}:3001 is not this project's baseURL`);
     expect(f.stderr()).toContain("would record another site's findings");
     const { lines } = linesOf(logDir);
-    expect(lines.map((l) => l['event'])).toEqual(['start', 'error', 'end']);
+    expect(lines.map((l) => l['event'])).toEqual(['start', 'config', 'error', 'end']);
     expect(JSON.stringify(lines)).not.toContain(SECRET);
     expect(lines.find((l) => l['event'] === 'error')?.['text']).toContain("would record another site's findings");
   });

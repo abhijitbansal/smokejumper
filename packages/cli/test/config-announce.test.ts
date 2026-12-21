@@ -102,7 +102,7 @@ describe('the config helper', () => {
 
     const loaded = await loadProjectConfig(fakeIo(cwd).io, {});
 
-    expect(loaded).toEqual({ cwd, config: null });
+    expect(loaded).toEqual({ cwd, config: null, search: { file: null, found: null, lookedUpTo: null } });
   });
 });
 

@@ -332,10 +332,10 @@ interface PackSpecs {
  */
 async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): Promise<PackSpecs> {
   try {
-    const { cwd, config } = await loadProjectConfig(io, options);
+    const { cwd, config, search } = await loadProjectConfig(io, options);
     if (config === null) {
       if (!judging) return { specs: null, configPath: null };
-      throw new Error(noConfigMessage(cwd, 'none'));
+      throw new Error(noConfigMessage(cwd, 'none', search));
     }
     const specsDir = resolve(config.root, config.specsDir);
     const loaded = await loadSpecs(specsDir, config.root);

@@ -30,8 +30,8 @@ function baseUrlFrom(typed: string): string | null {
 
 /** Reads the config, checks the name, applies --base-url and --origin. Every problem is one line for `error:` and exit 2. */
 export async function authSetup(name: string, options: AuthOptions, io: Io, session?: Session): Promise<AuthTarget | { error: string }> {
-  const { cwd, config: loaded } = await loadProjectConfig(io, options);
-  if (!loaded) return { error: noConfigMessage(cwd) };
+  const { cwd, config: loaded, search } = await loadProjectConfig(io, options);
+  if (!loaded) return { error: noConfigMessage(cwd, 'init', search) };
   // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
   useConfig(session, loaded, io.env);
   const config = applyEnvHeaders(loaded, io.env);

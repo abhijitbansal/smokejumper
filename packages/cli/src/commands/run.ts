@@ -70,9 +70,9 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
       io.err(`error: ${named.error}\n`);
       return 2;
     }
-    const { cwd, config: loadedConfig } = await loadProjectConfig(io, options);
+    const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, options);
     if (!loadedConfig) {
-      io.err(`error: ${noConfigMessage(cwd)}\n`);
+      io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
       return 2;
     }
     // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either.

@@ -1,3 +1,6 @@
+import { CONFIG_REFERENCE } from '@smokejumper/spec';
+import { renderConfigTemplate } from './config-template';
+
 /** The impact-map adapters init can write (the other three framework values run generic, D31). */
 export const INIT_FRAMEWORKS = ['nextjs-app', 'astro', 'vite', 'generic'] as const;
 export type InitFramework = (typeof INIT_FRAMEWORKS)[number];
@@ -12,20 +15,12 @@ export function defaultBaseUrl(framework: InitFramework): string {
   return DEFAULT_BASE_URL;
 }
 
-/** `defineConfig` is the identity function, so this file loads as the plain object it spells out. */
+/**
+ * The config file of `init`, made from `CONFIG_REFERENCE` (`renderConfigTemplate`). It imports only a type, which Node erases, so it
+ * loads with no `smokejumper` package installed; the old template imported `defineConfig` and failed under `npx` (D387).
+ */
 export function configTemplate(framework: InitFramework, authSetupFile = 'smokejumper/auth.setup.ts'): string {
-  return `import { defineConfig } from 'smokejumper';
-
-export default defineConfig({
-  // The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.
-  baseURL: process.env.PREVIEW_URL ?? '${defaultBaseUrl(framework)}',
-  // Impact-map adapter for \`smokejumper run --changed\`: nextjs-app, astro, vite or generic.
-  framework: '${framework}',
-  // Specs that set \`auth: user\` use the session in .auth/user.json (git-ignored). The setup script signs in to make it;
-  // or delete \`setup\` and run \`npx smokejumper auth from-chrome user\` to copy the sign-in from your Chrome.
-  auth: { user: { storageState: '.auth/user.json', setup: '${authSetupFile}' } },
-});
-`;
+  return renderConfigTemplate(CONFIG_REFERENCE, { baseURL: defaultBaseUrl(framework), framework, authSetupFile });
 }
 
 export const AUTH_SETUP_TEMPLATE = `// Signs in once for specs that set \`auth: user\` (auth.user in the smokejumper config).

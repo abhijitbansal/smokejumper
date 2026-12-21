@@ -9,7 +9,7 @@ export interface CommandHelp {
 
 /** One line of advice per leaf command path ('run', 'skills install'), in the order of the file. A new command needs a line here. */
 export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
-  init: 'Run once per project, from the app folder. It never overwrites a file, so running it again is safe.',
+  init: 'Run once per project, from the app folder. It never overwrites a file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.',
   'auth from-chrome':
     "Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential), also for `--origin` (a host the CLI names), `--default-port` and `--endpoint` (no dialog may show).",
   'auth login':
