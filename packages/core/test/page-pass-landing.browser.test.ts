@@ -85,6 +85,21 @@ describe('runPagePass', () => {
       expect(r.links).toEqual([]);
     });
 
+    it.each([
+      ['a server redirect', '/go-offsite'],
+      ['a script after load', '/js-offsite'],
+    ])('%s to another origin gates although an exclude glob names the path there', async (_how, path) => {
+      const { r, calls } = await land(path, { leftOut: ['/landing'] }, [trigger]);
+      expect(calls).toEqual(['setup']);
+      expect(r.movedTo).toBeUndefined();
+      expect(r.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-offsite', true]]);
+    });
+
+    it('a page of the site that moves to an excluded path is left out, with no finding (positive control)', async () => {
+      const { r, calls } = await land('/go-dashboard', { leftOut: ['/dashboard'] }, [trigger]);
+      expect([r.movedTo, r.findings, calls]).toEqual(['/dashboard', [], ['setup']]);
+    });
+
     it('a page that lands on /login gates as redirected to the login page and runs no checks', async () => {
       const { r, calls } = await land('/go-login', {}, [trigger]);
       expect(calls).toEqual(['setup']);
@@ -140,6 +155,21 @@ describe('runPagePass', () => {
         const { r, calls } = await land('/js-sso', { storageState }, [trigger]);
         expect(calls).toEqual(['setup']);
         expect(r.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-elsewhere', true]]);
+      });
+
+      it.each([
+        ['a server redirect', '/go-sso'],
+        ['a script after load', '/js-sso'],
+      ])('gates %s to an excluded path: the expired sign-in is not left out (D181)', async (_how, path) => {
+        const storageState = await signedIn();
+        const { r } = await land(path, { storageState, leftOut: ['/sso/**'] }, [trigger]);
+        expect(r.movedTo).toBeUndefined();
+        expect(r.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-elsewhere', true]]);
+      });
+
+      it('the same landing without a sign-in is left out (positive control)', async () => {
+        const { r } = await land('/go-sso', { leftOut: ['/sso/**'] }, [trigger]);
+        expect([r.movedTo, r.findings]).toEqual(['/sso/start', []]);
       });
 
       it('a login path still gates as redirected to the login page (the refresh keys on it)', async () => {

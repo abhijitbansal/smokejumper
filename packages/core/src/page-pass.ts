@@ -1,12 +1,13 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, matchesExcludeGlobs, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
-import { guardDestructiveRequests, maskPath } from './destructive-paths';
+import { guardDestructiveRequests } from './destructive-paths';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { movedToExcluded } from './left-out';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
   bounded,
@@ -177,8 +178,11 @@ async function navigate(st: PagePassState): Promise<void> {
 const classify = (st: PagePassState): LandingProblem | null =>
   classifyLanding(st.input.url, st.page.url(), {
     loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS,
-    signedIn: st.input.signedInBySpec ?? st.input.storageState !== undefined,
+    signedIn: signedInOf(st.input),
   });
+
+/** Whether a landing on another path is the sign-in problem of a spec with `auth` (`PagePassInput.signedInBySpec`). */
+const signedInOf = (input: PagePassInput): boolean => input.signedInBySpec ?? input.storageState !== undefined;
 
 /** Waits for the page to go idle and settle, looks at where it is again, and notes a canonical redirect. */
 async function settleOnLanding(st: PagePassState): Promise<void> {
@@ -360,16 +364,11 @@ async function readPage(st: PagePassState) {
   return { ...links, screenshot, ...full, snapshot };
 }
 
-/**
- * The excluded page that the loaded page moved to, or undefined. The page asked for is never one of them: an excluded
- * route is left out before its pass. A landing on the login page is a finding of the page asked for, not a page left out.
- */
+/** The excluded page that the loaded page moved to, or undefined (`movedToExcluded`). */
 function movedToLeftOut(st: PagePassState): string | undefined {
   const { input } = st;
-  if (!st.navigated || st.landing === 'redirected-to-login' || !input.leftOut?.length) return undefined;
-  const landed = new URL(st.page.url());
-  if (landed.pathname === new URL(input.url).pathname || !matchesExcludeGlobs(input.leftOut, landed.pathname)) return undefined;
-  return maskPath(landed.pathname);
+  if (!st.navigated || !input.leftOut?.length) return undefined;
+  return movedToExcluded(input.url, st.page.url(), { globs: input.leftOut, ...(input.loginPaths ? { loginPaths: input.loginPaths } : {}), signedIn: signedInOf(input) });
 }
 
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
