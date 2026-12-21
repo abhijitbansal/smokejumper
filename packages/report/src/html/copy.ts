@@ -274,6 +274,8 @@ export const COPY = {
     /** `warn` and `fail` are the limits of the run (`perf.slowWarnMs`, `perf.slowFailMs`); a limit that is not stored is named in words. */
     slowIntro: (warn: string | undefined, fail: string | undefined) =>
       `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns.`,
+    /** The same fact as the Overview's speed line: a run with no page load time says "not measured", never "nothing slow". */
+    slowNotMeasured: 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
     slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */

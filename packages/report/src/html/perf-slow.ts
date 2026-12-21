@@ -9,6 +9,7 @@ import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { panel } from './parts';
+import { slowestLoad } from './speed-facts';
 
 const MS_PER_SECOND = 1000;
 
@@ -70,9 +71,10 @@ export function slowLimits(ctx: PageCtx): SlowLimits {
  * The line under the verdict: the run fails (a gating page or request), or nothing went over the fail limit. It is said only when
  * it is true: a fail-band row that does not gate (a dev server) and a budget that gates each leave it out.
  */
-function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLimits): string {
+function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLimits, measured: boolean): string {
   if (rows.some((r) => r.finding.gating)) return COPY.performance.verdictBad;
-  if (exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk(limits.fail);
+  // "nothing went over" is a claim about a measure: with no page load time recorded (a 0.2 report) it is not made
+  if (measured && exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk(limits.fail);
   return '';
 }
 
@@ -81,7 +83,7 @@ export function perfVerdict(ctx: PageCtx): string {
   const live = speedFindings(ctx.report);
   const exceeded = live.filter((f) => levelOf(f) === 'must').length;
   const sentence = COPY.performance.verdict({ exceeded, tips: live.length - exceeded, routes: new Set(live.map((f) => f.route)).size });
-  const long = longSentence(slowRows(ctx.report), exceeded, slowLimits(ctx));
+  const long = longSentence(slowRows(ctx.report), exceeded, slowLimits(ctx), slowestLoad(ctx.report) !== null);
   return `<div data-part="perf-verdict" data-state="${exceeded > 0 ? 'bad' : 'ok'}"><p><strong>${e(sentence)}</strong></p>${long === '' ? '' : `<p>${e(long)}</p>`}<p data-part="hint">${e(COPY.hint.perfVerdict)}</p></div>`;
 }
 
@@ -179,7 +181,7 @@ export function slowPanel(ctx: PageCtx): string {
   const limits = slowLimits(ctx);
   const body =
     rows.length === 0
-      ? `<p>${e(COPY.performance.slowNone(limits.warn))}</p>`
+      ? `<p>${e(slowestLoad(ctx.report) === null ? COPY.performance.slowNotMeasured : COPY.performance.slowNone(limits.warn))}</p>`
       : `<p class="intro">${e(COPY.performance.slowIntro(limits.warn, limits.fail))}</p><ul class="slowlist">${items.join('')}</ul>`;
   return `<div data-part="slow">${panel(COPY.performance.slowTitle, body, { hint: COPY.hint.slow(limits.warn) })}</div>`;
 }

@@ -9,6 +9,9 @@ import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
 
 const performanceOf = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'performance');
 
+/** The pages of the default report with a page load time: the run measured how fast its pages load (the default pages have none, as a 0.2 report). */
+const loaded = (): Partial<Report> => ({ pages: report().pages.map((p) => ({ ...p, metrics: { ...p.metrics, loadMs: 800 } })) });
+
 /** One panel of a tab: from its `<section>` to the end of that section. */
 function panelOf(html: string, title: string): string {
   const start = html.indexOf(`<section aria-labelledby="h-${title.toLowerCase().replace(/\W+/g, '-')}">`);
@@ -380,10 +383,18 @@ describe('the Performance tab, the verdict', () => {
   });
 
   it('a run with nothing over a limit says no page or request went over the fail limit, and the block is ok', () => {
-    const block = verdictBlock(performanceTab(report([perfTip()])));
+    const block = verdictBlock(performanceTab(report([perfTip()], loaded())));
     expect(textOf(block)).toContain(COPY.performance.verdictOk(undefined));
     expect(textOf(block)).not.toContain(COPY.performance.verdictBad);
     expect(block).toContain('data-state="ok"');
+  });
+
+  it('a run that recorded no page load time does not say that nothing went over a limit (the Overview says "not measured" for the same run)', () => {
+    const block = textOf(verdictBlock(performanceTab(report([perfTip()]))));
+    expect(block).not.toContain(NOTHING_OVER);
+    expect(block).toContain(COPY.performance.verdict({ exceeded: 0, tips: 1, routes: 1 })); // the counts of findings are true either way
+    expect(textOf(performanceTab(report([perfTip()])))).toContain(COPY.performance.slowNotMeasured);
+    expect(textOf(performanceTab(report([perfTip()])))).not.toContain('No page or request');
   });
 
   it('a slow page that fails the run says the run fails, and the block is bad', () => {
@@ -529,7 +540,7 @@ describe('the Performance tab, slow pages and requests', () => {
   });
 
   it('a run with no slow finding says that no page or request was slow, with no number, and has no row', () => {
-    const html = slowOf([advice('large-js')]);
+    const html = slowOf([advice('large-js')], loaded());
     expect(textOf(html)).toContain(COPY.performance.slowNone(undefined));
     expect(dataValues(html, 'slow')).toEqual([]);
     // an ignored slow finding is no row
@@ -577,7 +588,7 @@ describe('the Performance tab says the limits of the run, never fixed ones', () 
   });
 
   it('a run with no slow finding takes the limits from the config of the run', () => {
-    const text = sentencesOf(report([advice('large-js')]), { perf: { ...PERF, slowWarnMs: 2000, slowFailMs: 4000 } });
+    const text = sentencesOf(report([advice('large-js')], loaded()), { perf: { ...PERF, slowWarnMs: 2000, slowFailMs: 4000 } });
     expect(text).toContain('No page or request took over 2 s.');
     expect(text).toContain('No page or request went over the fail limit of 4 s. Tips never fail the run.');
     expect(text).not.toMatch(FIXED);
@@ -596,7 +607,7 @@ describe('the Performance tab says the limits of the run, never fixed ones', () 
   });
 
   it('with no finding and no config of the run the sentences name no number of seconds', () => {
-    const text = sentencesOf(report([advice('large-js')]));
+    const text = sentencesOf(report([advice('large-js')], loaded()));
     expect(text).toContain('No page or request went over the warn limit.');
     expect(text).toContain('No page or request went over the fail limit. Tips never fail the run.');
     expect(text).not.toMatch(FIXED);

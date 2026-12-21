@@ -257,6 +257,7 @@ const STRINGS: Record<string, string> = {
   'setup.heading.config': 'Config',
   'setup.heading.flags': 'Flags',
   'setup.heading.env': 'Environment variables',
+  'performance.slowNotMeasured': 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
   'setup.gitNone': "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
   'setup.detached': 'none (detached HEAD)',
   'setup.clean': 'No uncommitted changes.',

@@ -11,6 +11,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
+import { slowestLoad, slowestRequest } from './speed-facts';
 import { THEME } from './theme';
 
 const icon = (path: string): string => `<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(path)}"/></svg>`;
@@ -108,25 +109,6 @@ function limitText(slow: readonly SlowFinding[]): string | undefined {
   if (limits.length === 0) return undefined;
   const ms = Math.min(...limits);
   return ms < MS_PER_SECOND ? `${ms} ms` : `${ms / MS_PER_SECOND} s`;
-}
-
-/**
- * The slowest page load a page pass stored, or null. The `perf` check keeps the load time it judged as `metrics.loadMs`
- * (`PerfSession.metrics` in `packages/checks/src/perf.ts`); a run without `perf`, or a page whose load time could not be read,
- * has none and the line says "not measured". The page duration and the LCP are not a load time and are not read.
- */
-function slowestLoad(report: Report): number | null {
-  const loads = report.pages
-    .filter((p) => p.kind === 'page' && p.skipped === undefined)
-    .map((p) => p.metrics.loadMs)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  return loads.length === 0 ? null : Math.max(...loads);
-}
-
-/** The slowest request the network summary names, in ms, or null. */
-function slowestRequest(ctx: PageCtx): number | null {
-  const times = (ctx.extras.network?.pages ?? []).flatMap((p) => p.slowest.map((c) => c.ms)).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  return times.length === 0 ? null : Math.max(...times);
 }
 
 function speedLine(ctx: PageCtx): string {
