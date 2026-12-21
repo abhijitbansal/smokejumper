@@ -87,12 +87,13 @@ Run these from the repo root, with a clean tree, on the release branch `release/
    - `.claude-plugin/plugin.json`: `version`.
    - `skills/smokejumper/SKILL.md`, in "Check the CLI is there": the three `smokejumper@` install commands, and the words "pinned to version 0.2.0". No test reads those words, so check them yourself. The sentence about a copy made by hand from 0.1.0 names an old skill, not a pin: leave it.
    - `docs/review.md`: the `smokejumper@` install command. Its note that 0.1.0 had no size limit is history: leave it.
+   - `README.md`: a block for the new version at the top of its list of releases: what is new, the user-facing problems that are fixed, what behaves differently (`AGENTS.md`). A test fails while the version of the package has none.
    - The site: `PIN` in `site/src/try-content.ts`, the titles of `site/index.html` and `site/try.html`, `site/src/content.ts` (`site.version`, `kicker`, `badge`) and `site/package.json` (`version`, `description`). `npm run check:commands` in `site/` fails on a pin that differs from `SKILL.md`; it does not read the titles.
 
    The `playwright@` pins move only when the `playwright` dependency of the package does. Run `npx -y pnpm@12.23.0 test` again, because step 1 ran on the old version: the tests fail until `plugin.json` and the `smokejumper@` pins name the new one. Review the changelog, then commit:
 
    ```sh
-   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json skills/smokejumper/SKILL.md docs/review.md site/src/try-content.ts site/index.html site/try.html site/src/content.ts site/package.json
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json README.md skills/smokejumper/SKILL.md docs/review.md site/src/try-content.ts site/index.html site/try.html site/src/content.ts site/package.json
    git add -u .changeset
    git commit
    ```
