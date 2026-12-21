@@ -93,7 +93,6 @@ const DOCUMENT_SELECTORS: Readonly<Record<string, string>> = {
   bypass: 'html',
   'css-orientation-lock': 'html',
   'document-title': 'html',
-  'frame-focusable-content': 'html',
   'html-has-lang': 'html',
   'html-lang-valid': 'html',
   'html-xml-lang-mismatch': 'html',
@@ -103,6 +102,13 @@ const DOCUMENT_SELECTORS: Readonly<Record<string, string>> = {
   'meta-viewport-large': 'meta[name="viewport"]',
   'page-has-heading-one': 'html',
 };
+
+/**
+ * Rules whose selector is `html` but that axe matches only inside a child frame (`frameFocusableContentMatches` is false for the
+ * initiator, the top document): their node is the document of a frame, and the target is the frame's selector then `html`, which names
+ * the frame, a thing.
+ */
+const ONLY_IN_FRAMES: readonly string[] = ['frame-focusable-content'];
 
 /** The rules of axe that are enabled, with the selector each one matches (`axe._audit` is where axe keeps them; it is not typed). */
 function enabledAxeRules(): Array<{ id: string; selector: string }> {
@@ -126,16 +132,20 @@ async function a11yTarget(rule: string, selector: string): Promise<string | unde
 }
 
 describe('R3: an accessibility rule whose node is always the document is about a page as a whole', () => {
-  it('the rules that axe runs and that match one element of a document are the rules of the table', () => {
-    const found = enabledAxeRules().filter((r) => matchesOneElementOfADocument(r.selector)).map((r) => r.id);
+  // axe cannot run in the unit project (no DOM): what these tests hold is axe's own table of rules, and what the a11y session makes
+  // of an answer that has the selector of that table. That axe reports that selector on two real pages is
+  // `packages/checks/test/a11y-document-targets.browser.test.ts`, which the lead runs.
+  it('the rules that axe runs and that match one element of a document are the rules of the table, apart from the ones that match in a frame only', () => {
+    const found = enabledAxeRules()
+      .filter((r) => matchesOneElementOfADocument(r.selector) && !ONLY_IN_FRAMES.includes(r.id))
+      .map((r) => r.id);
     expect(found.sort()).toEqual(Object.keys(DOCUMENT_SELECTORS).sort());
     expect([...CLASSIFIED.a11y].sort()).toEqual(Object.keys(DOCUMENT_SELECTORS).sort());
+    expect(enabledAxeRules().filter((r) => ONLY_IN_FRAMES.includes(r.id)).map((r) => r.selector)).toEqual(['html:not(html *)']);
   });
 
-  it.each(Object.entries(DOCUMENT_SELECTORS))('%s: two pages give one target, and the rule is about a page as a whole', async (rule, selector) => {
-    const [a, b] = [await a11yTarget(rule, selector), await a11yTarget(rule, selector)];
-    expect(a).toBe(`${rule} ${selector}`);
-    expect(b).toBe(a);
+  it.each(Object.entries(DOCUMENT_SELECTORS))('%s: the target the a11y check makes is the rule and the selector alone, and the rule is about a page as a whole', async (rule, selector) => {
+    expect(await a11yTarget(rule, selector)).toBe(`${rule} ${selector}`);
     expect(isAboutPageAsWhole({ source: 'a11y', rule })).toBe(true);
   });
 
@@ -143,7 +153,8 @@ describe('R3: an accessibility rule whose node is always the document is about a
     ['image-alt', 'img.logo', 'img.hero'],
     ['color-contrast', '.price', '.title'],
     ['button-name', '#buy', '#cancel'],
-  ])('%s (control): two pages with another element give two targets, and the rule names a thing', async (rule, first, second) => {
+    ['frame-focusable-content', 'iframe#one html', 'iframe#two html'],
+  ])('%s (control): another element gives another target, and the rule names a thing', async (rule, first, second) => {
     expect(await a11yTarget(rule, first)).not.toBe(await a11yTarget(rule, second));
     expect(isAboutPageAsWhole({ source: 'a11y', rule })).toBe(false);
   });

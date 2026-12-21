@@ -48,13 +48,13 @@ const NAMES_A_THING = (): boolean => false;
  * The axe rules that the a11y check runs and whose selector matches one element that a document has once: the document element, the
  * body or a meta tag of its head. Its target is `<rule> <selector>`, the same on every page, so the page as a whole is the thing. Every
  * other rule of axe has a selector of many elements, and its target names the element. A test holds this set to the rules of axe.
+ * `frame-focusable-content` is not here: its selector is `html`, but axe matches it only in a child frame, where the target names the frame.
  */
 const DOCUMENT_RULES: ReadonlySet<string> = new Set([
   'aria-hidden-body',
   'bypass',
   'css-orientation-lock',
   'document-title',
-  'frame-focusable-content',
   'html-has-lang',
   'html-lang-valid',
   'html-xml-lang-mismatch',
