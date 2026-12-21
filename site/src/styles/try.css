@@ -43,6 +43,13 @@ html:not(.js) .try .cmd__copy {
 .try .note {
   max-width: 40rem;
 }
+/* at 320 px a long address in a checklist is wider than its card: let it break there */
+@media (max-width: 24rem) {
+  .try .try-check .try-code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .try .note .try-code {
   font-size: 0.95em;
 }
