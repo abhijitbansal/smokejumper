@@ -4,8 +4,8 @@
  */
 import type { Report } from '@smokejumper/core';
 import {
-  COMPARE_CONFIG_MAX, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
-  type CompareExtras, type ComparePage, type CompareProblem, type ComparedRun, type HistoryPoint, type PageTrend,
+  COMPARE_CONFIG_MAX, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_RUNS_MAX, COVERAGE_CHANGES_MAX, COVERAGE_LINES_MAX, COVERAGE_NAMES_MAX, COVERAGE_SPECS_MAX, HISTORY_MAX, TRENDS_MAX,
+  type CompareExtras, type ComparePage, type CompareProblem, type ComparedRun, type CoverageChange, type CoverageDiff, type HistoryPoint, type PageTrend, type SoftenedProblem, type SpecDiff,
 } from '../src/html/extras';
 import { finding, report } from './helpers';
 
@@ -78,6 +78,22 @@ function fullProblems(kind: string, level: CompareProblem['level'], total: numbe
   return { rows, total };
 }
 
+/** What was checked (D419) at every cap: 60 changes of 10 long names, 30 specs of 40 lines of 300 characters, and both lists full. */
+function fullCoverage(): CoverageDiff {
+  const long = (prefix: string, length: number): string => prefix.padEnd(length, 'c');
+  const names = (i: number): string[] => Array.from({ length: COVERAGE_NAMES_MAX }, (_, n) => long(`/checked/${i}/${n}/`, 200));
+  const changes = Array.from({ length: COVERAGE_CHANGES_MAX }, (_, i): CoverageChange => ({ effect: i < 30 ? 'less' : 'softer', kind: 'invariant', subject: `spec-${i}`, route: long(`/r/${i}/`, 200), count: 99, names: names(i) }));
+  const specs = Array.from({ length: COVERAGE_SPECS_MAX }, (_, s): SpecDiff => ({
+    id: long(`spec-${s}-`, 100), route: long(`/spec/${s}/`, 200), change: 'changed', more: 99,
+    lines: Array.from({ length: COVERAGE_LINES_MAX }, (_, i) => ({ sign: i % 2 === 0 ? '-' : '+', part: 'step', flow: long(`flow-${i}-`, 100), text: long(`step ${s}.${i} `, 300) })),
+  }));
+  const softened = Array.from({ length: COMPARE_LIST_MAX }, (_, i): SoftenedProblem => ({ ...problem(i, { groupKey: `soft-${i}`, message: long(`soft ${i} `, COMPARE_MESSAGE_MAX), route: long(`/soft/${i}/`, 200), routes: 50 }), because: 'baseline' }));
+  return {
+    changes, totals: { less: 400, softer: 400, narrowed: 0, more: 0, stricter: 0 }, comparable: true, specsRecorded: { then: true, now: true }, specs, specsTotal: 300,
+    softened: list(softened, 400), ignoredNow: list(softened.map(({ because: _, ...p }) => ({ ...p, level: 'ignored' as const })), 400),
+  };
+}
+
 /** One earlier run with every list at its cap: 20 rows in each of five lists, 200-character messages and 30 settings. */
 export function fullRun(n: number): ComparedRun {
   const rows = (kind: string): ComparePage[] => Array.from({ length: COMPARE_LIST_MAX }, (_, i) => pageRow(i, { path: `/shop/${kind}/${i}?page=${i}`.padEnd(200, 'p') }));
@@ -86,7 +102,7 @@ export function fullRun(n: number): ComparedRun {
     slower: list(rows('slower'), 250), faster: list(rows('faster'), 250), still: 900, nowIgnored: 10, unseen: 20, notCompared: 30,
     notChecked: { problems: 5, pages: 100, widths: 2, checks: 3, flows: 4, rules: 6, cut: 7 },
     config: { rows: Array.from({ length: COMPARE_CONFIG_MAX }, (_, i) => ({ key: `section.setting-${i}`.padEnd(100, 'k'), now: 'n'.repeat(200), then: 't'.repeat(200) })), total: 90 },
-    notes: ['tool-version', 'base-url', 'command', 'incomplete', 'auth', 'http-access', 'dev-server', 'viewports', 'no-record'],
+    notes:['tool-version', 'base-url', 'command', 'incomplete', 'auth', 'http-access', 'dev-server', 'viewports', 'no-record'],
     toolVersion: '0.3.0', baseURL: `https://example.test/${'a'.repeat(150)}`, commit: 'c0ffee1'.padEnd(40, '0'), branch: 'b'.repeat(100),
   });
 }
@@ -96,6 +112,14 @@ export function fullCompare(): CompareExtras {
   const runs = Array.from({ length: COMPARE_RUNS_MAX }, (_, i) => fullRun(i + 1));
   const trends = Array.from({ length: TRENDS_MAX }, (_, i) => trend(i, { path: `/shop/trend/${i}`.padEnd(200, 't'), metric: (['lcp', 'cls', 'inp', 'transfer'] as const)[i % 4]!, values: Array.from({ length: HISTORY_MAX }, (_, v) => (v % 7 === 3 ? null : 1000 + v * 10)), state: (['slower', 'faster', 'steady'] as const)[i % 3]! }));
   return compareOf(runs, { history: historyOf(HISTORY_MAX), historyCut: true, trends, trendsTotal: 45 });
+}
+
+/** `fullCompare` with what was checked (D419) at every cap too: the coverage of each run, 200 long entries each way under each setting, and the counts of the history. */
+export function coveredCompare(): CompareExtras {
+  const full = fullCompare();
+  const entries = (letter: string): string[] => Array.from({ length: 200 }, () => letter.repeat(200));
+  const covered = (run: ComparedRun): ComparedRun => ({ ...run, coverage: fullCoverage(), config: { ...run.config, rows: run.config.rows.map((r) => ({ ...r, added: entries('a'), removed: entries('r') })) } });
+  return { ...full, runs: full.runs.map(covered), history: full.history.map((point) => ({ ...point, checked: { routes: 300, flows: 900, steps: 9000 } })) };
 }
 
 /** Markup in every text a comparison holds. */

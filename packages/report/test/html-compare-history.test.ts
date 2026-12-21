@@ -5,7 +5,7 @@ import { HISTORY_MAX, TRENDS_MAX, type CompareExtras, type PreviousRun } from '.
 import { COMPARE_PART } from '../src/html/script-compare';
 import { SCRIPT } from '../src/html/script';
 import { dataValues, panelHints, tab, textOf } from './helpers';
-import { busyRun, calmRun, compareOf, fullCompare, historyOf, pageReport, pageRow, runId, trend } from './compare-fixture';
+import { busyRun, calmRun, compareOf, coveredCompare, fullCompare,historyOf, pageReport, pageRow, runId, trend } from './compare-fixture';
 import { crawlExtras, crawlReport, REPORT_LIMIT_BYTES, tabKb } from './size-fixture';
 
 const compareTab = (compare: CompareExtras): string => tab(renderHtml(pageReport(), { compare }), 'compare');
@@ -232,5 +232,12 @@ describe('the size of the report of a 300-route crawl with 10 full comparisons',
 
   it('writes the same bytes for the same report and comparison', () => {
     expect(renderHtml(crawlReport(), { ...crawlExtras(), compare: fullCompare() })).toBe(html);
+  });
+
+  it('stays under 10 MiB with what was checked at every cap too: 8,790,705 bytes in all and 3,801 KiB for the tab, 2,884,818 bytes more than without (2,121,200 of them the coverage of the runs, the rest the entries under the settings and the Checked column; D419, 2026-12-21)', () => {
+    const covered = renderHtml(crawlReport(), { ...crawlExtras(), compare: coveredCompare() });
+    expect(Buffer.byteLength(covered, 'utf8')).toBeLessThan(8_850_000);
+    expect(tabKb(covered, 'compare')).toBeLessThan(3900);
+    expect(covered.match(/data-part="cmp-coverage"/g)).toHaveLength(10);
   });
 });
