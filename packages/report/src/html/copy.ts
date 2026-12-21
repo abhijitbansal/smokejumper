@@ -291,7 +291,10 @@ export const COPY = {
     previousRun: (ref: string, how: 'group' | 'command-and-base-url', command = 'run') =>
       `Compared with run ${ref}, the previous ${how === 'group' ? 'run of this group' : `${command} of this site`}`,
     previousSummary: ({ compared, worse, newPages, gonePages }: { compared: number; worse: number; newPages: number; gonePages: number }) => {
-      const lead = `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
+      const lead =
+        compared === 0
+          ? 'No page is in both runs, so none could be compared.'
+          : `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
       // "not in" and not "new" or "gone": a run that did not visit every page (`run --changed`) has the others of the earlier run left over
       const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} not in the earlier run.`;
       const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} not in this run.`;

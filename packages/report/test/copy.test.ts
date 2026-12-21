@@ -493,6 +493,11 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
     () => COPY.performance.previousSummary({ compared: 1, worse: 1, newPages: 1, gonePages: 2 }),
     'Of 1 page in both runs, 1 got slower or heavier than the limits. 1 page is not in the earlier run. 2 are not in this run.',
   ],
+  [
+    'performance.previousSummary',
+    () => COPY.performance.previousSummary({ compared: 0, worse: 0, newPages: 2, gonePages: 3 }),
+    'No page is in both runs, so none could be compared. 2 pages are not in the earlier run. 3 are not in this run.',
+  ],
   ['performance.previousMore', () => COPY.performance.previousMore(5), 'and 5 more that got slower or heavier than the limits'],
   ['performance.previousLcp', () => COPY.performance.previousLcp('2.1 s', '0.6 s'), 'LCP 2.1 s, up 0.6 s'],
   ['performance.previousTransfer', () => COPY.performance.previousTransfer('1.4 MB', '380 KB'), 'transfer 1.4 MB, up 380 KB'],
