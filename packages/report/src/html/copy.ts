@@ -592,7 +592,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
   'failed-requests': {
     title: 'A request failed',
-    todo: 'Read the reason on this card. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.',
+    todo: 'Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.',
   },
   a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },
