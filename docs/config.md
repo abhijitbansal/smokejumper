@@ -222,6 +222,9 @@ ignore: [
 | `reason` | required: why, in one line of up to 200 characters |
 
 - Every field that is given must match. At least one of `rule`, `route` and `match` is needed, and none may mean "everything", so a rule never switches a whole check off: for that, see [`checks`](#checks).
+- "Everything" is judged by what a pattern matches, not by how it is written. A `route` that matches any route (`/**`, `/**/*`, `/*/**`, `/{,**}`) and a `match` that matches any text (`/./`, `/.+/`, `/\w/`) are refused. So is a `match` that repeats a group that itself repeats (`/(a+)+/`), because it can take minutes on a long text.
+- A `/regular expression/` reads the first 2,000 characters of a selector, message or request; plain text is looked for in all of it.
+- A secret the run knows (a header value, the password, the model key) is shown as `REDACTED` in the reason and the pattern of the report. The rule still matches as you wrote it.
 - **Refused:** `check: 'page'` (a page that did not load was not checked: leave it out with [`exclude`](#exclude)). A rule without `route` holds for every page, so it is not applied to a secret in a URL or a page, nor to a page that scrolls sideways as a whole: name the page with `route`. The report then has a warning.
 - A rule that matched nothing in a run that covered everything is named in one line of the terminal: it may be out of date.
 - A crawl of another site reads no rules.

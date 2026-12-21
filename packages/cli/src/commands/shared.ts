@@ -638,7 +638,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
     },
-    { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: setup.ignores.ignoring } : {}) },
+    { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
   );
 }
 

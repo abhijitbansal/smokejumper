@@ -1,7 +1,7 @@
 import type { IgnoreRule } from '@smokejumper/spec';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { buildReport, type IgnoreEntry, type Report, type RunOutcome } from '../src/index';
+import { buildReport, entryText, type IgnoreEntry, type Report, type RunOutcome } from '../src/index';
 import { meta, outcome, raw, spec, type Raw } from './report-builder-helpers';
 
 /** What the config's `ignore` and `smokejumper/ignore.json` do to the findings of a report (D413). */
@@ -67,6 +67,64 @@ describe('an entry of the ignore file', () => {
     const f = first([console_()]);
     const { unused } = reportOf([console_({ route: '/b' })], { entries: [entryOf(f)] });
     expect(unused).toEqual([`smokejumper/ignore.json entry ${f.id}`]);
+  });
+});
+
+describe('an entry whose words are not those of the finding it names', () => {
+  const made = (over: Partial<IgnoreEntry>, scope: 'page' | 'everywhere' = 'page') => ({ ...entryOf(first([console_()]), scope), ...over });
+  const refusedWith = (id: string) => `ignore: smokejumper/ignore.json entry ${id} was not applied: the check or route it says is not that of the finding it names; ignore the finding again`;
+
+  it.each([
+    ['another check', made({ check: 'a11y' })],
+    ['another route, on one page', made({ route: '/harmless' })],
+    ['no route, on one page', made({ route: undefined })],
+    ['another check, everywhere', made({ check: 'a11y' }, 'everywhere')],
+  ])('does not apply with %s, and says so', (_name, entry) => {
+    const { report, unused } = reportOf([console_()], { entries: [entry] });
+    expect([report.findings[0]?.status, report.findings[0]?.gating]).toEqual(['new', true]);
+    expect(report.warnings).toEqual([refusedWith(entry.id)]);
+    expect(unused).toEqual([]);
+  });
+
+  it('applies everywhere whatever route it was made on', () => {
+    const { report } = reportOf([console_({ route: '/b' })], { entries: [made({}, 'everywhere')] });
+    expect(report.findings[0]?.status).toBe('suppressed');
+  });
+
+  it('applies to a route that the file holds redacted and cut', () => {
+    const route = `/reset?token=abcdefgh12345678/${'r'.repeat(2100)}`;
+    const f = first([console_({ route })]);
+    const entry = { ...entryOf(f), route: entryText(f.route, 2000) };
+    expect(entry.route).toContain('token=REDACTED');
+    expect(reportOf([console_({ route })], { entries: [entry] }).report.findings[0]?.status).toBe('suppressed');
+  });
+});
+
+describe('a text of an ignore that holds a secret the run knows', () => {
+  const scrub = (text: string): string => text.replaceAll('hunter2-value', 'REDACTED');
+  const run = (ignore: { rules?: IgnoreRule[]; entries?: IgnoreEntry[] }, findings: Raw[]) => {
+    const unused: string[] = [];
+    const report = buildReport(outcome(findings), meta, {
+      baseline: null,
+      specs: [spec('a', 'approved')],
+      ignore: { rules: ignore.rules ?? [], entries: ignore.entries ?? [], scrub, onUnused: (names) => unused.push(...names) },
+    });
+    return { report, unused };
+  };
+
+  it('is taken out of the reason and the pattern of the report, and the rule still matches what the page said', () => {
+    const { report } = run({ rules: [{ check: 'console', match: 'hunter2-value', reason: 'sends hunter2-value' }] }, [console_({ message: 'boom hunter2-value' })]);
+    expect(report.findings[0]?.status).toBe('suppressed');
+    expect(report.findings[0]?.suppression).toEqual({ pattern: 'check=console match=REDACTED', reason: 'sends REDACTED', by: 'config' });
+  });
+
+  it('is taken out of the reason of an entry of the file', () => {
+    const entry = { ...entryOf(first([console_()])), reason: 'hunter2-value' };
+    expect(run({ entries: [entry] }, [console_()]).report.findings[0]?.suppression?.reason).toBe('REDACTED');
+  });
+
+  it('is taken out of what says that a rule matched nothing', () => {
+    expect(run({ rules: [{ check: 'console', match: 'hunter2-value', reason: 'x' }] }, [console_()]).unused).toEqual(['config ignore[0] (check=console match=REDACTED)']);
   });
 });
 

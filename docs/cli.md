@@ -574,6 +574,9 @@ npx smokejumper ignore --undo 3f9a1c2b7d10
 - `--reason` is required when adding: one line of 1 to 200 characters.
 - All or nothing: when one id is unknown or cannot be ignored, nothing is written, every such id is named and the exit code is 2.
 - Adding an id that is in the file already updates its reason and scope.
+- An entry holds the finding's route, message and rule for a person to read, on one line each, without control characters, and cut with a note when long (a message at 500 characters). A reason that grows past 200 characters when a secret in it is masked is cut the same way.
+- An id that is not the start of the finding's `fingerprint` in the report is refused: the report was changed. An entry is also not applied, with a warning, when the check it says (or, for one page, the route) is not that of the finding it names.
+- The file is read again just before it is written, so that an entry another `ignore` command added meanwhile stays.
 - Some findings cannot be ignored. A page that did not load (`page`) never can: leave it out with [`exclude`](config.md#exclude). A secret in a URL or a page, and a page that scrolls sideways as a whole, can be ignored on their own page but not with `--everywhere`. A hand-edited file cannot do it either: such an entry is not applied and the report has a warning.
 - Commit the file, so that everyone on the project ignores the same findings. It takes effect with the next run; a report that exists is not changed.
 - `--list` shows the entries of the file, not the config's `ignore` rules. `--json` prints `{ "file", "added", "updated" }`, `{ "file", "removed" }` or `{ "file", "entries" }`.

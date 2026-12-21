@@ -29,6 +29,34 @@ describe('ignore of the config', () => {
   });
 });
 
+describe('a route of an ignore rule', () => {
+  const rule = (route: string) => ({ check: 'a11y', route, reason });
+
+  it.each(['/**/**', '/{,**}', '/{**,x}', '/!(q)/**', '/?(**)', '/***', '/!(zzz)', '/**?(x)', '/**/*', '/*/**', '/**/', '/+(*)'])('%s is every route, however it is written', (route) => {
+    expect(() => resolve({ ignore: [rule(route)] })).toThrow(`"${route}" is every route`);
+  });
+
+  it.each(['/', '/admin/**', '/legal/*', '/[lang]/about', '/[lang]', '/[...slug]', '/products/[id]', '/**/print', '/a*', '/*/settings'])('%s names some routes', (route) => {
+    expect(resolve({ ignore: [rule(route)] }).ignore[0]?.route).toBe(route);
+  });
+});
+
+describe('a text of an ignore rule', () => {
+  const rule = (match: string) => ({ check: 'console', match, reason });
+
+  it.each(['/./', '/.+/', '/[^]/', '/\\S/', '/(?=.)/', '/\\w/', '/[a-z]/i', '/.{4,}/'])('%s matches anything', (match) => {
+    expect(() => resolve({ ignore: [rule(match)] })).toThrow('blanket suppressions are not allowed');
+  });
+
+  it.each(['ResizeObserver', '/ResizeObserver loop/', '/\\d{3}/', 'e', 'a', '/deprecated/i', '/error/i', '/(ab)+/', '/[+*]+/', '/(\\+)+/', '/v\\d+\\.\\d+/', '/(\\w+) failed/'])('%s is taken', (match) => {
+    expect(resolve({ ignore: [rule(match)] }).ignore[0]?.match).toBe(match);
+  });
+
+  it.each(['/(a+)+$/', '/(\\d*)*x/', '/(?:a|b+){2,}/', '/^(\\w+\\s?)*$/', '/([a-z]+)*!/'])('%s can take very long, so it is refused with why', (match) => {
+    expect(() => resolve({ ignore: [rule(match)] })).toThrow('repeats a group that itself repeats, which can take very long');
+  });
+});
+
 describe('exclude of the config', () => {
   it('takes path globs and refuses a text that is none', () => {
     expect(resolve({ exclude: ['/admin/**', '**/print'] }).exclude).toEqual(['/admin/**', '**/print']);

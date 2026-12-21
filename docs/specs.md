@@ -347,7 +347,7 @@ A malformed pattern is an error that names it, for example `invalid request patt
 
 ### `console.ignore`: message patterns
 
-`/regex/flags` (flags are lowercase letters, such as `i`) is a JavaScript regular expression, which matches anywhere in the message unless you anchor it with `^` or `$`; anything else is a case-sensitive substring. A regular expression that does not compile is an error. Exceptions and unhandled rejections match on their message.
+`/regex/flags` (flags are lowercase letters, such as `i`) is a JavaScript regular expression, which matches anywhere in the message unless you anchor it with `^` or `$`; anything else is a case-sensitive substring. A regular expression reads the first 2,000 characters of a message only; a substring is looked for in all of it. A regular expression that does not compile is an error. Exceptions and unhandled rejections match on their message.
 
 ```yaml
 checks:
