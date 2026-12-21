@@ -11,6 +11,8 @@ import { createEnv, type Env } from './helpers';
  */
 const head = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, user-scalable=no"></head>';
 const pageWith = (body: string): string => `${head}<body aria-hidden="true">${body}</body></html>`;
+/** The control needs a body that is not hidden: axe leaves out what is hidden from a screen reader, and so the images. */
+const openPageWith = (body: string): string => `${head}<body>${body}</body></html>`;
 
 describe('a11y: the target of a rule about the document is the same on every page', () => {
   let env: Env;
@@ -20,6 +22,8 @@ describe('a11y: the target of a rule about the document is the same on every pag
         '/pixel.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>', 'image/svg+xml'),
         '/a11y/document-one.html': respond.html(pageWith('<img id="one" src="/pixel.svg"><p>first page</p>')),
         '/a11y/document-two.html': respond.html(pageWith('<div><img id="two" src="/pixel.svg"></div><p>second page, longer text</p>')),
+        '/a11y/image-one.html': respond.html(openPageWith('<img id="one" src="/pixel.svg">')),
+        '/a11y/image-two.html': respond.html(openPageWith('<div><img id="two" src="/pixel.svg"></div>')),
       },
     });
   });
@@ -45,7 +49,7 @@ describe('a11y: the target of a rule about the document is the same on every pag
   });
 
   it('image-alt (control) has another target on each page: it names the element', async () => {
-    const [one, two] = [await targetsOf('document-one.html'), await targetsOf('document-two.html')];
+    const [one, two] = [await targetsOf('image-one.html'), await targetsOf('image-two.html')];
     expect(one.get('image-alt'), 'page one raised image-alt').toBeDefined();
     expect(two.get('image-alt'), 'page two raised image-alt').toBeDefined();
     expect(two.get('image-alt')).not.toBe(one.get('image-alt'));
