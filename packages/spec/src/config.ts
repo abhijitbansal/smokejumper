@@ -153,7 +153,8 @@ export function defineConfig(config: SmokejumperConfig): SmokejumperConfig {
   return config;
 }
 
-const TOP_KEYS = [
+/** The top-level keys a config accepts, in file order. */
+export const TOP_KEYS = [
   'baseURL',
   'framework',
   'specsDir',
@@ -183,7 +184,8 @@ const MAX_LOG_KEEP = 10_000;
 export const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
-const NESTED_KEYS: Record<string, readonly string[]> = {
+/** The keys of each section that has them, in file order: the second level. The third level is `SECURITY_KEYS`, `SECURITY_RULES`, `CREDENTIALS_KEYS` and `PRICING_KEYS`. */
+export const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
   app: ['version'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
@@ -199,11 +201,18 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   logs: ['keep'],
 };
 
+/** The keys of `checks.security`; its `rules` hold one key for each of `SECURITY_RULES`. */
+export const SECURITY_KEYS = ['enabled', 'rules'] as const;
+/** The keys of `http.credentials`. */
+export const CREDENTIALS_KEYS = ['username', 'password'] as const;
+/** The keys of one `model.pricing` entry, whose own name is the model's. */
+export const PRICING_KEYS = ['inputPerMTok', 'outputPerMTok'] as const;
+
 /** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
 function rejectUnknownSecurityKeys(checks: unknown, where: string): void {
   const security = (checks as { security?: unknown } | undefined)?.security;
   const levels: Array<[string, unknown, readonly string[]]> = [
-    ['checks.security', security, ['enabled', 'rules']],
+    ['checks.security', security, SECURITY_KEYS],
     ['checks.security.rules', (security as { rules?: unknown } | undefined)?.rules, SECURITY_RULES],
   ];
   for (const [path, value, accepted] of levels) {
@@ -469,8 +478,8 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
     for (const [model, entry] of Object.entries(pricingEntries)) {
       if (typeof entry !== 'object' || entry === null) continue;
       for (const key of Object.keys(entry)) {
-        if (key !== 'inputPerMTok' && key !== 'outputPerMTok') {
-          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: inputPerMTok, outputPerMTok`);
+        if (!(PRICING_KEYS as readonly string[]).includes(key)) {
+          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: ${PRICING_KEYS.join(', ')}`);
         }
       }
     }
@@ -478,8 +487,8 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   const credentials = (data.http as { credentials?: unknown } | undefined)?.credentials;
   if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
     for (const key of Object.keys(credentials)) {
-      if (key !== 'username' && key !== 'password') {
-        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: username, password`);
+      if (!(CREDENTIALS_KEYS as readonly string[]).includes(key)) {
+        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: ${CREDENTIALS_KEYS.join(', ')}`);
       }
     }
   }

@@ -1,0 +1,140 @@
+import { DEFAULT_LOGIN_PATHS, NESTED_KEYS, SECURITY_KEYS, TOP_KEYS } from './config';
+import { DEFAULT_PERF } from './perf';
+import { SECURITY_RULES, type SecurityRuleId } from './security';
+
+/**
+ * How a report may show a setting (v0.4 design, section 3). `value`: the setting as JSON text. `names`: names only
+ * (`http.headers` gives header names, `auth` gives sign-in names). `path`: relative to the config's folder when it is
+ * inside it, else `outside the project`. `origin`: only the origin of an address. `set`: only that it is set.
+ */
+export type ConfigReportMode = 'value' | 'names' | 'path' | 'origin' | 'set';
+
+/**
+ * What a crawl of another site may store of a setting. `same`: as `report` says. `count`: how many entries, never the entries
+ * (a list of path globs is a project's private route names). `none`: nothing.
+ */
+export type ConfigElsewhereMode = 'same' | 'count' | 'none';
+
+export interface ConfigRow {
+  /** Dotted path of the setting. A record (`auth`, `http.headers`, `model.pricing`) and an object with fixed keys (`http.credentials`) are one row. */
+  path: string;
+  /** The first segment of `path`: the block of the file the setting belongs to. */
+  section: string;
+  /** One line that says what the setting does. */
+  doc: string;
+  report: ConfigReportMode;
+  elsewhere: ConfigElsewhereMode;
+  /** What `resolveConfig` gives when the key is left out. Absent for a row with `noDefault`. */
+  default?: unknown;
+  /** The setting has no fixed default: it is detected, depends on the machine, or is an example that must not be on by default. */
+  noDefault?: true;
+  /** A line of code for the template when the setting has no fixed default. A secret in it is always `process.env.NAME ?? ''`. */
+  example?: string;
+}
+
+type Extra = Pick<ConfigRow, 'default' | 'noDefault' | 'example'>;
+
+function row(path: string, report: ConfigReportMode, elsewhere: ConfigElsewhereMode, doc: string, extra: Extra): ConfigRow {
+  return { path, section: path.split('.')[0] as string, doc, report, elsewhere, ...extra };
+}
+
+/** A row of the audit thresholds of `perf`, whose defaults are the ones the check reads (`DEFAULT_PERF`). */
+const perfThreshold = (key: keyof typeof DEFAULT_PERF, doc: string): ConfigRow => row(`perf.${key}`, 'value', 'same', doc, { default: DEFAULT_PERF[key] });
+
+const securityRule = (rule: SecurityRuleId, doc: string): ConfigRow => row(`checks.security.rules.${rule}`, 'value', 'same', doc, { default: true });
+
+/**
+ * One row for every setting a config accepts, in file order (the order of `TOP_KEYS` and `NESTED_KEYS`): the template of `init`,
+ * the config that a report stores and a test all read it. A test holds it to the key lists the loader checks a config with and
+ * to the defaults `resolveConfig` gives, so a setting added to the loader without a row fails it.
+ */
+export const CONFIG_REFERENCE: readonly ConfigRow[] = [
+  row('baseURL', 'origin', 'none', 'The address of the app under test.', { noDefault: true, example: "'http://localhost:3000'" }),
+  row('framework', 'value', 'none', 'The framework of the app: it picks how a changed file maps to routes.', { default: 'generic' }),
+  row('specsDir', 'path', 'none', 'The folder that holds the spec files.', { default: 'smokejumper/specs' }),
+  row('viewports', 'value', 'same', 'The widths in pixels that every page is checked at.', { default: [375, 768, 1440] }),
+  row('auth', 'names', 'none', 'Saved sign-ins by name: a state file, and an optional script that makes it.', {
+    noDefault: true,
+    example: "{ admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } }",
+  }),
+  row('loginPaths', 'value', 'count', 'Paths that mean the app sent the page to sign in.', { default: [...DEFAULT_LOGIN_PATHS] }),
+  row('http.headers', 'names', 'none', 'Headers sent to the origin of the page, for a protected preview.', {
+    noDefault: true,
+    example: "{ 'x-vercel-protection-bypass': process.env.PREVIEW_BYPASS ?? '' }",
+  }),
+  row('http.credentials', 'set', 'none', 'HTTP basic auth, offered to the origin of the page when it answers 401.', {
+    noDefault: true,
+    example: "{ username: 'ci', password: process.env.PREVIEW_PASSWORD ?? '' }",
+  }),
+  row('http.ignoreHTTPSErrors', 'value', 'none', 'Accept a certificate the browser does not trust, for a preview with a self-signed one.', { default: false }),
+  row('apiOrigins', 'value', 'none', 'Origins of an API on another host: a failed request to one is a finding, as on the origin of the page.', { default: [] }),
+  row('app.version', 'value', 'none', 'The version of the app under test, as you name it.', { noDefault: true, example: "'1.4.2'" }),
+  row('model.baseURL', 'origin', 'none', 'The endpoint of the model provider (any OpenAI-compatible one).', { default: 'https://api.anthropic.com/v1' }),
+  row('model.name', 'value', 'none', 'The model that resolves flow steps and judges invariants.', { default: 'claude-haiku-5-5' }),
+  row('model.planner', 'value', 'none', 'The model that drafts specs for plan.', { default: 'claude-sonnet-5-5' }),
+  row('model.apiKeyEnv', 'value', 'none', 'The environment variable that holds the model key; never the key.', { default: 'SMOKEJUMPER_API_KEY' }),
+  row('model.judge', 'value', 'same', 'Whether the model judges invariants: off, or advisory.', { default: 'advisory' }),
+  row('model.pricing', 'value', 'none', 'US dollars per million tokens for a model the built-in prices lack.', {
+    noDefault: true,
+    example: "{ 'my-model': { inputPerMTok: 1, outputPerMTok: 5 } }",
+  }),
+  row('cache.dir', 'path', 'none', 'The folder of the action cache.', { default: '.smokejumper/cache' }),
+  row('budget.maxUsdPerRun', 'value', 'same', 'The most US dollars of model calls one run may spend.', { default: 0.5 }),
+  row('budget.maxMinutes', 'value', 'same', 'The most minutes one run may take.', { default: 10 }),
+  row('crawl.maxPages', 'value', 'same', 'The most pages a crawl visits (1 to 1000).', { default: 50 }),
+  row('crawl.sameOrigin', 'value', 'same', 'A crawl follows links on the origin of its start address only.', { default: true }),
+  row('crawl.exclude', 'value', 'count', 'Path globs a crawl does not visit.', { default: [] }),
+  row('crawl.auth', 'names', 'none', 'The saved sign-in that every crawled page is requested with.', { noDefault: true, example: "'admin'" }),
+  row('baseline.file', 'path', 'none', 'The file that holds the findings you accepted.', { default: 'smokejumper/baseline.json' }),
+  row('impact.ignore', 'value', 'none', 'Changed files that never select a spec.', { default: [] }),
+  row('impact.global', 'value', 'none', 'Changed files that select every spec.', { default: [] }),
+  row('capture.fullPage', 'value', 'same', 'Save a full-page screenshot with each page pass.', { default: true }),
+  row('checks.security.enabled', 'value', 'same', 'Run the security check at all.', { default: true }),
+  securityRule('secret-in-url', 'A request URL that carries a secret.'),
+  securityRule('secret-in-page', 'A secret in the page text or the console.'),
+  securityRule('mixed-content', 'An https page that loads or posts to plain http.'),
+  securityRule('cookie-flags', 'A cookie set without Secure, HttpOnly or SameSite.'),
+  securityRule('missing-headers', 'A document response without a security header.'),
+  securityRule('open-cors', 'An API that answers any origin, with credentials.'),
+  securityRule('server-disclosure', 'A response header that names the server software.'),
+  perfThreshold('oversizedImageRatio', 'An image is oversized above this many times the pixels it is shown at.'),
+  perfThreshold('oversizedImageMinKb', 'An image under this many KB is never oversized.'),
+  perfThreshold('uncompressedTextMinKb', 'A text file over this many KB should be compressed.'),
+  perfThreshold('largeJsKb', 'A script over this many KB is large.'),
+  perfThreshold('heavyPageKb', 'A page over this many KB of transfer is heavy.'),
+  perfThreshold('slowApiMs', 'An API call over this many ms is slow.'),
+  perfThreshold('renderBlockingCssKb', 'A blocking stylesheet counts above this many KB.'),
+  perfThreshold('lazyImageMinKb', 'An image over this many KB should load lazily.'),
+  perfThreshold('unusedJsPercent', 'A script is flagged when this share of it is unused (up to 100).'),
+  perfThreshold('unusedJsMinKb', 'The unused bytes of a flagged script exceed this many KB.'),
+  perfThreshold('slowWarnMs', 'A page load or request over this many ms warns.'),
+  perfThreshold('slowFailMs', 'A page load or request over this many ms fails the run.'),
+  row('perf.gateBudgets', 'value', 'same', 'A budget finding of an approved spec fails the run.', { default: false }),
+  row('perf.longRequests', 'value', 'count', 'Path globs of requests meant to be long, such as polling.', { default: [] }),
+  row('lighthouse.enabled', 'value', 'same', 'Run Lighthouse on each route after the checks.', { default: false }),
+  row('lighthouse.formFactor', 'value', 'same', 'The form factor of Lighthouse: mobile or desktop.', { default: 'mobile' }),
+  row('logs.keep', 'value', 'none', 'How many run log files stay after a command ends (0 to 10000).', { default: 200 }),
+  row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
+  row('runIdHost', 'value', 'none', 'Put the short name of this computer in a run id.', { default: true }),
+  row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: '4' }),
+];
+
+/** What `model.apiKeyEnv` must look like to be shown as a value: a variable name. Anything else may be the key itself, so only "set" is shown. */
+export const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * Every dotted path that takes a setting of its own, in file order, derived from the key lists the loader checks a config
+ * with (`TOP_KEYS`, `NESTED_KEYS`, `SECURITY_KEYS`, `SECURITY_RULES`) and never from `CONFIG_REFERENCE`. A record or an object
+ * with fixed keys (`auth`, `http.headers`, `http.credentials`, `model.pricing`) is one path; `checks.security.rules.<rule>` is
+ * one path for each rule.
+ */
+export function configLeafPaths(): string[] {
+  return TOP_KEYS.flatMap((top) => {
+    const nested = NESTED_KEYS[top];
+    if (nested === undefined) return [top];
+    return nested.flatMap((key) => {
+      if (top !== 'checks' || key !== 'security') return [`${top}.${key}`];
+      return SECURITY_KEYS.flatMap((k) => (k === 'rules' ? SECURITY_RULES.map((rule) => `checks.security.rules.${rule}`) : [`checks.security.${k}`]));
+    });
+  });
+}
