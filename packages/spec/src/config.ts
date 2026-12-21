@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
+import { findConfig, type ConfigSeams } from './config-search';
 import { ConfigError } from './errors';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -534,25 +535,49 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   return { ...v, concurrency: v.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
-const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+/** A load error that names the package `smokejumper` itself, as Node words it for an import (`Cannot find package 'smokejumper' imported from ...`). */
+const MISSING_SELF = /Cannot find (?:package|module) 'smokejumper'/;
 
-export async function loadConfig(cwd: string, explicitFile?: string): Promise<ResolvedConfig | null> {
-  let file: string | undefined;
-  if (explicitFile !== undefined) {
-    file = resolve(cwd, explicitFile);
-    if (!existsSync(file)) throw new ConfigError(`config file not found: ${file}`);
-  } else {
-    file = CONFIG_NAMES.map((n) => join(cwd, n)).find((f) => existsSync(f));
-    if (file === undefined) return null;
-  }
+/**
+ * What to do when a config could not load because it imports the package `smokejumper` and none is installed where the file is
+ * (`npx smokejumper` runs with nothing installed, and a 0.3 config imports `defineConfig`), or null for any other error. A type-only
+ * import is erased when Node loads the file, so it needs no install.
+ */
+export function missingPackageHint(message: string): string | null {
+  if (!MISSING_SELF.test(message)) return null;
+  return "install smokejumper in this project (npm install --save-dev smokejumper), or change the import to import type { SmokejumperConfig } from 'smokejumper', which needs no install";
+}
+
+/** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
+export function explicitConfigFile(cwd: string, explicitFile: string): string {
+  const file = resolve(cwd, explicitFile);
+  if (!existsSync(file)) throw new ConfigError(`config file not found: ${file}`);
+  return file;
+}
+
+/** Imports `file`, which runs it, and resolves what it exports. Throws a `ConfigError` that names the file. */
+export async function loadConfigFile(file: string): Promise<ResolvedConfig> {
   let mod: { default?: unknown };
   try {
     mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
   } catch (e) {
-    throw new ConfigError(`could not load ${file}: ${(e as Error).message}`);
+    const message = (e as Error).message;
+    const hint = missingPackageHint(message);
+    throw new ConfigError(`could not load ${file}: ${message}${hint === null ? '' : `. ${hint}`}`);
   }
   if (mod.default === undefined) {
     throw new ConfigError(`${file} must export the config as its default export (export default defineConfig({...}))`);
   }
   return resolveConfig(mod.default, dirname(file), file);
+}
+
+/**
+ * The config of a command run in `cwd`: the file `explicitFile` names (never searched for), else the one `findConfig` finds in `cwd`
+ * or above it; null when there is none. A caller that wants to say which file runs before it runs calls `findConfig` itself and then
+ * `loadConfigFile`.
+ */
+export async function loadConfig(cwd: string, explicitFile?: string, seams?: ConfigSeams): Promise<ResolvedConfig | null> {
+  if (explicitFile !== undefined) return loadConfigFile(explicitConfigFile(cwd, explicitFile));
+  const { file } = await findConfig(cwd, seams);
+  return file === null ? null : loadConfigFile(file);
 }
