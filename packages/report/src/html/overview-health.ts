@@ -57,8 +57,10 @@ function incompleteView(report: Report, counts: ReturnType<typeof countRun>): In
   if (report.summary.exitCode === 2) return { sentence: COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes), cause: COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings') };
   const why = incompleteReasons(report);
   const checked = checkedRoutes(counts.routes, counts.notChecked);
-  // routes skipped for the budget are the budget's cause already, so they are not a second one
-  const causes = [...(counts.notChecked > 0 && !why.budget ? [COPY.verdict.uncheckedOnly(counts.notChecked)] : []), ...reasonCauses(why)];
+  // routes skipped for the budget are the budget's cause already, so they are not a second one; routes that a page finding names (unreachable, sent to a login) are another (R11)
+  const unchecked = uncheckedFacts(report);
+  const uncheckedCause = counts.notChecked > 0 && !why.budget ? [COPY.verdict.uncheckedOnly(counts.notChecked)] : why.budget && unchecked.total > 0 ? [COPY.verdict.uncheckedOnly(unchecked.total, unchecked.unit)] : [];
+  const causes = [...uncheckedCause, ...reasonCauses(why)];
   const stoppedEarly = why.budget || causes.length === 0;
   const sentence = stoppedEarly
     ? COPY.verdict.incomplete(checked, counts.routes)

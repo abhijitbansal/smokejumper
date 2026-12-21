@@ -344,6 +344,15 @@ describe('the verdict', () => {
       expect(incompleteOf({ budgetExhausted: true })).toContain(STOPPED);
     });
 
+    it('a spent budget does not hide a route that could not be checked for another reason (R11)', () => {
+      const text = incompleteOf({ budgetExhausted: true }, { findings: [pageFinding('unreachable', { route: '/products' })] });
+      expect(text).toContain(STOPPED);
+      expect(text).toMatch(/because .*the budget ran out/);
+      expect(text).toContain(COPY.verdict.uncheckedOnly(1)); // "1 route could not be checked"
+      // control: with no page finding the budget is the only cause named
+      expect(incompleteOf({ budgetExhausted: true })).not.toContain('could not be checked');
+    });
+
     it('with more than one cause the sentence names the first and the line under it lists all of them', () => {
       const pages = [pass('/a', 375, vitals(100), { incomplete: ['perf'] })];
       const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1 } }, { pages });
