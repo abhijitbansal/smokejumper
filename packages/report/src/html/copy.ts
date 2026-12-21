@@ -115,7 +115,7 @@ export const COPY = {
       look: 'Low importance. Look when you have time.',
       ignored: 'Hidden on purpose: a spec, the config or ignore.json says so.',
     } satisfies Record<Level, string>,
-    legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden by config' } satisfies Record<Level, string>,
+    legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden on purpose' } satisfies Record<Level, string>,
     legendAi: 'AI: written by a model, advisory, never fails the run.',
     /** The masthead: the address that was scanned, the run facts that stay under it, and the switch between Day and Night. */
     scanned: 'Scanned',
@@ -238,7 +238,8 @@ export const COPY = {
       `suppressed: ${reason}${from ? ` (written in ${{ spec: 'a spec file', file: 'smokejumper/ignore.json', config: 'the config' }[from]})` : ''}`,
     ignoredToggle: (n: number) => `Show ${n} ignored`,
     /** The summary of the closed fold that holds the ignored cards. */
-    ignoredFold: (n: number) => `${plural(n, 'finding')} ignored by a rule of the config`,
+    // a spec file, the config or ignore.json can be what says so: the words name none of them
+    ignoredFold: (n: number) => `${plural(n, 'finding')} ignored on purpose`,
     /** The label of the row that says whether a finding is new, in the baseline or ignored. */
     status: 'Status',
     widthsAll,
