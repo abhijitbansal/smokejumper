@@ -112,9 +112,11 @@ export const COMPARE_COPY = {
     heading: 'Not checked in this run',
     none: 'This run looked at everything that the earlier run did.',
     pages: (n: number) => `${plural(n, 'page')} of the earlier run ${n === 1 ? 'was' : 'were'} not in this run`,
-    widths: (n: number) => `${plural(n, 'screen size')} of the earlier run ${n === 1 ? 'was' : 'were'} not used`,
+    widths: (n: number) => `${plural(n, 'screen size')} of the earlier run ${n === 1 ? 'was' : 'were'} not used on some pages`,
     checks: (n: number) => `${plural(n, 'check')} of the earlier run did not run`,
-    flows: (n: number) => `${plural(n, 'user journey', 'user journeys')} of the earlier run did not run`,
+    flows: (n: number) => `${plural(n, 'user journey', 'user journeys')} of the earlier run did not run as far`,
+    rules: (n: number) => `${plural(n, 'rule')} that ${n === 1 ? 'was' : 'were'} on in the earlier run ${n === 1 ? 'is' : 'are'} off in this run`,
+    cut: (n: number) => `A list was cut by its own limit in one of the runs on ${plural(n, 'route')}, so a problem there can be missing`,
     problems: (n: number) =>
       `${plural(n, 'problem')} of the earlier run cannot be called fixed, because this run did not look for ${n === 1 ? 'it' : 'them'}`,
   },
@@ -128,7 +130,7 @@ export const COMPARE_COPY = {
   },
   history: {
     title: 'Earlier runs',
-    hint: 'This run and the runs before it, newest first. A blank is a run that has no value, never a zero.',
+    hint: 'This run and the runs before it, newest first. Must fix and Should fix count problems, as the header does: a problem on many routes is one. A blank is a run that has no value, never a zero.',
     cols: { run: 'Run', verdict: 'Result', must: 'Must fix', should: 'Should fix', lcp: 'Median LCP' },
     caption: (n: number) => `${plural(n, 'run')}, newest first`,
     thisRun: 'This run',

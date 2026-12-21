@@ -115,7 +115,10 @@ type FlowsAsked = 'none' | 'as-far' | 'short';
 
 const flowAsks = new WeakMap<RunRec, WeakMap<RunRec, Map<string, FlowsAsked>>>();
 
-/** Every flow of the route and width that `origin` started, against the flow of the same id in `observer`; made once for each pair of runs. */
+/** A flow is a spec and a flow id: two specs of one route can have a flow of one id. */
+const flowOfSpec = (fl: FlowRec): string => `${fl.specId}\u0000${fl.flowId}`;
+
+/** Every flow of the route and width that `origin` started, against the flow of the same spec and id in `observer`; made once for each pair of runs. */
 function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: number): FlowsAsked {
   const byOrigin = flowAsks.get(observer) ?? new WeakMap<RunRec, Map<string, FlowsAsked>>();
   flowAsks.set(observer, byOrigin);
@@ -125,8 +128,8 @@ function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: n
   const known = cache.get(at);
   if (known !== undefined) return known;
   const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null);
-  const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [fl.flowId, fl] as const));
-  const result: FlowsAsked = asked.length === 0 ? 'none' : asked.every((fl) => gotAsFar(have.get(fl.flowId), fl)) ? 'as-far' : 'short';
+  const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [flowOfSpec(fl), fl] as const));
+  const result: FlowsAsked = asked.length === 0 ? 'none' : asked.every((fl) => gotAsFar(have.get(flowOfSpec(fl)), fl)) ? 'as-far' : 'short';
   cache.set(at, result);
   return result;
 }
@@ -136,7 +139,9 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
   const asked = flowsAsked(observer, origin, f.route, viewport);
   if (asked === 'short') return true;
   const index = indexOf(observer);
-  const own = f.source === 'flow' && !(index.flows.get(key(f.route, viewport)) ?? []).some((fl) => fl.finished && fl.flowId === f.flowId);
+  // a finding names the file of its spec, not the id, so every flow of that id on the route and width must have finished: another spec's flow of the same id may be the one that failed
+  const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => fl.flowId === f.flowId);
+  const own = f.source === 'flow' && (sameId.length === 0 || !sameId.every((fl) => fl.finished));
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
   return own || (asked === 'as-far' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
 }
@@ -182,20 +187,34 @@ export const PERF_LIMITS: Readonly<Record<string, readonly string[]>> = {
   'lazy-offscreen': ['perf.lazyImageMinKb'],
   'unused-js': ['perf.unusedJsPercent', 'perf.unusedJsMinKb'],
   'slow-load': ['perf.slowWarnMs', 'perf.slowFailMs'],
-  'slow-request': ['perf.slowWarnMs', 'perf.slowFailMs', 'perf.longRequests'],
+  // `slow-api` reports what `slow-request` does not, so a raised `perf.slowApiMs` can make a `slow-request` finding of the earlier run go too
+  'slow-request': ['perf.slowApiMs', 'perf.slowWarnMs', 'perf.slowFailMs', 'perf.longRequests'],
 };
 
+/** The setting that names the origins of an API: a request to one is looked at as a request of the page, so the list decides which requests are findings. */
+export const API_ORIGINS_SETTING = 'apiOrigins';
+/** The perf rules about a request that read it (`own` in the perf audits), and the checks about requests. */
+const API_ORIGIN_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request']);
+const API_ORIGIN_SOURCES: ReadonlySet<string> = new Set(['failed-requests', 'duplicate-requests']);
+
+/** The settings of the config that can make a finding go or come with no change of the app: the limits of its perf rule, and `apiOrigins` for a finding about a request. */
+function decidingSettings(f: FindingRec): readonly string[] {
+  const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
+  const about = API_ORIGIN_SOURCES.has(f.source) || (f.source === 'perf' && f.rule !== null && API_ORIGIN_RULES.has(f.rule));
+  return about ? [...limits, API_ORIGINS_SETTING] : limits;
+}
+
 /**
- * Whether a limit that can hide or show a perf finding differs between the runs. Only a setting that both runs recorded counts. A
- * budget rule has no setting: a spec carries the budget, which a report does not record, and a crawl applies none. So one run being a
- * crawl and the other not is what is known; a budget taken out of a spec between two runs of one kind leaves no trace.
+ * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, and `apiOrigins` for a
+ * finding about a request. Only a setting that both runs recorded counts. A budget rule has no setting: a spec carries the budget,
+ * which a report does not record, and a crawl applies none. So one run being a crawl and the other not is what is known; a budget
+ * taken out of a spec between two runs of one kind leaves no trace.
  */
 function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
-  if (f.source !== 'perf' || f.rule === null) return false;
-  if ((PERF_BUDGET_RULES as readonly string[]).includes(f.rule)) return a.crawl !== b.crawl;
+  if (f.source === 'perf' && f.rule !== null && (PERF_BUDGET_RULES as readonly string[]).includes(f.rule)) return a.crawl !== b.crawl;
   const [x, y] = [a.settings, b.settings];
   if (x === null || y === null) return false;
-  return (PERF_LIMITS[f.rule] ?? []).some((setting) => {
+  return decidingSettings(f).some((setting) => {
     const [then, now] = [x.get(setting), y.get(setting)];
     return then !== undefined && now !== undefined && then !== now;
   });

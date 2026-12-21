@@ -1,5 +1,5 @@
 import { defaultChecks } from '@smokejumper/checks';
-import { fixCounts, lookedOf, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 
@@ -29,9 +29,15 @@ export interface FindingRec {
   /** `details.flowId`, for a finding of source `flow` */
   flowId: string | null;
   /**
+   * `evidence.specFile`: the file of the spec whose job found it, null for a crawl. A flow id is the id of a flow in a spec, so two
+   * specs of one route can have a flow of the same id; a finding does not record the id of its spec, only this file.
+   */
+  specFile: string | null;
+  /**
    * what a finding with a limit band (`details.band`: warn or fail), or a `slow-api` finding (the lowest band of a request), measured:
-   * `METHOD host/path` of a request (the host only when it is not the address of the run, the query never), `''` for the page itself;
-   * null for any other. The method is read from the start of the message, because `details` does not hold it.
+   * `METHOD host/path?name=*` of a request (the host only when it is not the address of the run, ids, hashes and query values
+   * folded as a fingerprint folds them, the names of the query kept), `''` for the page itself; null for any other. The method is
+   * read from the start of the message, because `details` does not hold it.
    */
   measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
@@ -69,6 +75,8 @@ export interface PageRec {
 
 export interface FlowRec {
   route: string;
+  /** the spec of the flow: a flow is a spec and a flow id, and two specs of one route may use one flow id */
+  specId: string;
   flowId: string;
   viewport: number;
   /**
@@ -111,7 +119,10 @@ export interface RunRec {
   findings: readonly FindingRec[];
   /** `summary.pages` */
   pageCount: number;
-  /** `fixCounts`: the terminal's Must fix and Should fix */
+  /**
+   * The Must fix and Should fix of the page header, in problems: the findings of one group key are one problem, at the level of
+   * `levelOfGroup`. The closing box of the terminal counts findings (`fixCounts`); the comparison counts problems everywhere.
+   */
   must: number;
   should: number;
   /** the settings of `run.config` by key, as text; null when the run stored none */
@@ -135,7 +146,8 @@ export function pathOf(url: string, route: string): string {
 const verdictOf = (exitCode: number): Verdict => (exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE');
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-const METHOD_AT_START = /^([A-Z]+) /;
+/** A method is any run of letters: `patch` and `PATCH` are two methods of a server, and `propfind` is one too. */
+const METHOD_AT_START = /^([A-Za-z]+) /;
 
 /** The host of an address, or `''` when it is the origin of the run (the check names a host only for another origin). */
 function hostOf(url: string, runOrigin: string | null): string {
@@ -157,15 +169,16 @@ const originOf = (url: string): string | null => {
 
 /**
  * The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands
- * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request.
+ * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request. The text
+ * is folded as the fingerprint folds a target (`normalizeTarget`: ids, hashes and query values), so a request that changes its id
+ * or its build hash between two runs is the same request; the names of the query stay, so `?users=1` and `?orders=1` are two.
  */
 function measuredOf(f: Finding, runOrigin: string | null): string | null {
   if (text(f.details?.band) === null && text(f.details?.ruleId) !== 'slow-api') return null;
   const url = text(f.details?.url);
   if (url === null) return '';
   const method = f.request?.method ?? METHOD_AT_START.exec(f.message)?.[1] ?? '';
-  const path = pathOf(url, url).split('?')[0] ?? '';
-  return safe(`${method} ${hostOf(url, runOrigin)}${path}`);
+  return safe(normalizeTarget(`${method} ${hostOf(url, runOrigin)}${pathOf(url, url)}`));
 }
 
 function findingRec(f: Finding, runOrigin: string | null): FindingRec {
@@ -175,6 +188,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
   const rule = text(f.details?.ruleId);
   const subject = text(f.details?.subject);
   const flowId = text(f.details?.flowId);
+  const specFile = text(f.evidence?.specFile);
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
@@ -184,6 +198,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     rule: rule === null ? null : safe(rule),
     subject: subject === null ? null : safe(subject),
     flowId: flowId === null ? null : safe(flowId),
+    specFile: specFile === null ? null : safe(specFile),
     measured: measuredOf(f, runOrigin),
     paths,
     pathsCut: urls.length >= FINDING_URLS_MAX,
@@ -227,6 +242,7 @@ function flowRec(f: Report['flows'][number]): FlowRec {
   const firstStop = f.steps.findIndex((s) => !STEP_RAN.has(s.status));
   return {
     route: safe(f.route),
+    specId: safe(f.specId),
     flowId: safe(f.flowId),
     viewport: f.viewport,
     finished: f.status === 'passed' || f.status === 'healed',
@@ -254,8 +270,9 @@ export function recordOf(report: Report): RunRec {
   const { run } = report;
   const recorded = run.looked !== undefined;
   const looked = run.looked === undefined ? assumedLooked(report) : { checks: new Set(run.looked.checks), rulesOff: new Set(run.looked.rulesOff) };
-  const counts = fixCounts(report);
   const runOrigin = originOf(run.baseURL);
+  const findings = report.findings.map((f) => findingRec(f, runOrigin));
+  const counts = problemCounts(findings);
   return {
     runId: run.id,
     ref: safe(refOf(report)),
@@ -275,12 +292,27 @@ export function recordOf(report: Report): RunRec {
     looked,
     pages: report.pages.map(pageRec),
     flows: report.flows.map(flowRec),
-    findings: report.findings.map((f) => findingRec(f, runOrigin)),
+    findings,
     pageCount: report.summary.pages,
-    must: counts.mustFix,
-    should: counts.shouldFix,
+    must: counts.must,
+    should: counts.should,
     settings: settingsOf(report),
   };
+}
+
+/**
+ * The Must fix and Should fix of the page header: problems, as the Findings tab counts them (one for each group key, on any number of
+ * routes), each at the level of `levelOfGroup`. A problem that is only suppressed is neither.
+ */
+export function problemCounts(findings: readonly FindingRec[]): { must: number; should: number } {
+  const groups = new Map<string, FindingRec[]>();
+  for (const f of findings) {
+    const list = groups.get(f.groupKey);
+    if (list === undefined) groups.set(f.groupKey, [f]);
+    else list.push(f);
+  }
+  const levels = [...groups.values()].map(levelOfGroup);
+  return { must: levels.filter((l) => l === 'must').length, should: levels.filter((l) => l === 'should').length };
 }
 
 /** The level of a group of findings of one problem, as the page reads a group: any gating member, the best severity, `new` before `baseline` before `suppressed`. */

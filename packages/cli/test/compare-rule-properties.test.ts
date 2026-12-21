@@ -9,6 +9,10 @@ import { finding, flow, page, run } from './compare-fixture';
  * three routes, two widths, three checks, two flows per route and the slow requests of `/a` in every band, method and gating. A run can
  * only find what it looked at, so a generated run keeps a finding only when its page passes and its check is there. The oracle
  * (`defectOf`, `progress`) is written apart from the rule: a defect is what a person would call one problem.
+ *
+ * The slow requests and the slow load are all on `/a`, so "fails now and failed nowhere then" is one fact here. A finding about a
+ * page as a whole is judged for its own route (finding F1), which needs several routes with a slow load: `compare-rule-reports.test.ts`
+ * has them, over reports that a run makes, with an oracle that reads what the generator put in and not the digest.
  */
 /** a hole in the rule shows only when two runs share a finding and the third change takes away one of its pages: rare, so these properties run many times */
 const MANY = 3000;

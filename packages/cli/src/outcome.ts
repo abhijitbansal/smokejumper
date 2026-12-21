@@ -62,7 +62,7 @@ export interface RunHintFacts {
   crawledOrigin: string | null;
   /** an earlier run of the same group, or of the same command and address, is on disk */
   earlierRun: boolean;
-  /** problems new or fixed since that run; 0 with no earlier run or when the tool's version differs */
+  /** problems new, fixed or failing only now since that run; 0 with no earlier run or when the tool's version differs */
   changedSince: number;
   /** page passes skipped because the time budget ran out */
   skippedPasses: number;

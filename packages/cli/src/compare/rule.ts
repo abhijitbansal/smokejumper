@@ -1,6 +1,7 @@
 import type { Level } from '@smokejumper/report';
 import { isCut, lookedFor, type NotLooked } from './looked';
 import { levelOfGroup, type FindingRec, type RunRec } from './record';
+import { isAboutPageAsWhole } from './scope';
 import { unite } from './unite';
 
 /** What happened to a finding of the earlier run (`then`): there is exactly one of these for each unsuppressed finding of it. */
@@ -85,7 +86,16 @@ function pairByKey(left: readonly FindingRec[], right: readonly FindingRec[], ke
 
 /** The family of a rule that has limit bands: `slow-api` is the lowest band of a request, below the warning of `slow-request`. */
 const familyOf = (rule: string | null): string => (rule === 'slow-api' ? 'slow-request' : (rule ?? ''));
+/** What pairs two findings of one request: the route, the family and what was measured. */
 const measuredKey = (f: FindingRec): string | null => (f.measured === null ? null : `${f.route}\u0000${familyOf(f.rule)}\u0000${f.measured}`);
+/**
+ * What says that two group keys are one problem. A request is the same defect on any page, so its key has no route; the page itself
+ * (`measured` is `''`) is a thing of its route, and its bands are one problem only on one route.
+ */
+const joinKey = (f: FindingRec): string | null => {
+  if (f.measured === null) return null;
+  return f.measured === '' ? measuredKey(f) : `${familyOf(f.rule)}\u0000${f.measured}`;
+};
 /** The one that counts when several findings have one key: visible before suppressed, then failing before warning. */
 const weight = (f: FindingRec): number => Number(isVisible(f)) * 2 + Number(f.gating);
 
@@ -124,15 +134,29 @@ function pairAcrossBands(then: RunRec, now: RunRec, pairs: Pairs, taken: Set<Fin
   }
 }
 
-/** The bands of one request that one run reports at once (a warning at one width and a failure at another) are one problem in that run too. */
+/** The bands of one request that one run reports at once (a warning at one width and a failure at another, on any routes) are one problem in that run too. */
 function linkWithin(run: RunRec, links: Links): void {
   const first = new Map<string, FindingRec>();
   for (const f of run.findings) {
-    const key = isVisible(f) ? measuredKey(f) : null;
+    const key = isVisible(f) ? joinKey(f) : null;
     if (key === null) continue;
     const known = first.get(key);
     if (known === undefined) first.set(key, f);
     else if (known.groupKey !== f.groupKey) links.push([known.groupKey, f.groupKey]);
+  }
+}
+
+/** A request that crossed a limit on another route is the problem of the earlier run too: `pairAcrossBands` pairs only on one route. */
+function linkRequests(then: RunRec, now: RunRec, links: Links): void {
+  const nowKeys = new Map<string, string>();
+  for (const g of now.findings) {
+    const key = isVisible(g) && g.measured !== '' ? joinKey(g) : null;
+    if (key !== null && !nowKeys.has(key)) nowKeys.set(key, g.groupKey);
+  }
+  for (const t of then.findings) {
+    const key = isVisible(t) && t.measured !== '' ? joinKey(t) : null;
+    const partner = key === null ? undefined : nowKeys.get(key);
+    if (partner !== undefined && partner !== t.groupKey) links.push([t.groupKey, partner]);
   }
 }
 
@@ -158,9 +182,11 @@ function pairFindings(then: RunRec, now: RunRec): Pairing {
   pairAcrossBands(then, now, pairs, taken, links);
   linkWithin(then, links);
   linkWithin(now, links);
+  linkRequests(then, now, links);
   const open = (list: readonly FindingRec[], visibleOnly: boolean): FindingRec[] =>
     list.filter((f) => !pairs.has(f) && !taken.has(f) && (!visibleOnly || isVisible(f)));
-  const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.flowId}` : null);
+  // a flow is a spec and a flow id; a finding names its spec by file, so two findings that name two files are two flows
+  const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.specFile ?? ''}\u0000${f.flowId}` : null);
   pairByKey(open(then.findings, true), open(now.findings, false), flowKey, () => true, pairs, taken);
   const renamed = (f: FindingRec): string | null => (f.source === 'flow' || f.source === 'page' ? null : f.groupKey);
   pairByKey(open(then.findings, true), open(now.findings, false), renamed, (a, b) => a.route !== b.route && samePath(a, b), pairs, taken);
@@ -232,7 +258,12 @@ export interface Comparison {
   fresh: Problem[];
   /** problems that were fixed: every finding of them is gone and this run looked for each */
   fixed: Problem[];
-  /** problems still there that fail the run now, on some route, and did not on any route then */
+  /**
+   * problems that fail the run now and did not then: a finding about a thing (a request, an element) fails it on some route and
+   * failed on none then (the problem is still there); a finding about a page as a whole is judged for its own route (`failingNow`),
+   * also when the problem as a whole is "not seen before" and the earlier run loaded that page (`decideNew`: it is counted in
+   * `unseen` and listed here, never in `fresh` or `still`). The problem holds only the findings that fail it now.
+   */
   nowGating: Problem[];
   /** problems in both runs (an unsuppressed finding in each), and the ones ignored now */
   still: number;
@@ -276,12 +307,34 @@ function worst<T extends string>(results: readonly T[], order: readonly T[]): T 
 const GONE_ORDER = ['not-compared', 'not-checked', 'fixed'] as const;
 const NEW_ORDER = ['not-compared', 'unseen', 'fresh'] as const;
 
+interface Runs {
+  then: RunRec;
+  now: RunRec;
+}
+
+/**
+ * The findings of a problem that is in both runs, that fail the run now and did not then. A finding about a thing (a request, an
+ * element, a link) is the same defect on any page, so it counts when the problem failed nowhere in the earlier run. A finding about
+ * a page as a whole (`isAboutPageAsWhole`: a slow load, a heavy page, a budget) is about its own route: it counts when no finding of
+ * the problem failed on that route then, and the earlier run looked there (it had a finding of the problem there, or loaded the page).
+ */
+function failingNow({ then, now }: Runs, items: readonly ThenOutcome[], present: readonly FindingRec[]): FindingRec[] {
+  const failedThen = items.some((i) => i.finding.gating);
+  const there = (g: FindingRec) => items.filter((i) => i.finding.route === g.route || i.with === g);
+  return present.filter((g) => {
+    if (!g.gating) return false;
+    if (!isAboutPageAsWhole(g)) return !failedThen;
+    const earlier = there(g);
+    return !earlier.some((i) => i.finding.gating) && (earlier.length > 0 || lookedFor(then, now, g).looked);
+  });
+}
+
 /**
  * A problem with an unsuppressed finding in both runs is still there, whichever routes the findings are on: it is never fixed and
- * never new. It fails the run now when a finding of it fails now and none failed then. Only a problem with no finding that was
- * paired and a list cut in either run is not compared: the cut may have hidden that these are other findings.
+ * never new. It fails the run now when a finding of it fails now and did not then (`failingNow`). Only a problem with no finding
+ * that was paired and a list cut in either run is not compared: the cut may have hidden that these are other findings.
  */
-function decideThere(c: Comparison, key: string, items: readonly ThenOutcome[], present: readonly FindingRec[], newOnes: readonly NowOutcome[]): void {
+function decideThere(c: Comparison, runs: Runs, key: string, items: readonly ThenOutcome[], present: readonly FindingRec[], newOnes: readonly NowOutcome[]): void {
   const paired = items.some((i) => i.result === 'still');
   const cut = items.some((i) => i.result === 'not-compared') || newOnes.some((o) => o.result === 'not-compared');
   if (!paired && cut) {
@@ -291,8 +344,8 @@ function decideThere(c: Comparison, key: string, items: readonly ThenOutcome[], 
   }
   c.still++;
   c.results.set(key, 'still');
-  const failing = present.filter((g) => g.gating);
-  if (failing.length > 0 && !items.some((i) => i.finding.gating)) c.nowGating.push(problemOf(key, failing));
+  const failing = failingNow(runs, items, present);
+  if (failing.length > 0) c.nowGating.push(problemOf(key, failing));
 }
 
 /** A problem of the earlier run with no unsuppressed finding now: ignored now, or fixed, not checked or not compared. */
@@ -309,13 +362,21 @@ function decideGone(c: Comparison, key: string, items: readonly ThenOutcome[]): 
   else c.fixed.push(problemOf(key, items.map((i) => i.finding)));
 }
 
-/** A problem that the earlier run had no unsuppressed finding of: new, not seen before, or not compared. */
+/**
+ * A problem that the earlier run had no unsuppressed finding of: new, not seen before, or not compared. A problem about a page as a
+ * whole that is "not seen before" because the earlier run did not load one of its pages still fails the run now, and did not then,
+ * where the earlier run did load the page: those findings are listed (`nowGating`), and the problem is counted once, as not seen.
+ */
 function decideNew(c: Comparison, key: string, items: readonly NowOutcome[]): void {
   const result = worst(items.map((i) => i.result), NEW_ORDER);
   c.results.set(key, result);
   if (result === 'fresh') c.fresh.push(problemOf(key, items.map((i) => i.finding)));
   else if (result === 'not-compared') c.notCompared++;
-  else c.unseen++;
+  else {
+    c.unseen++;
+    const failing = items.filter((i) => i.result === 'fresh' && i.finding.gating && isAboutPageAsWhole(i.finding)).map((i) => i.finding);
+    if (failing.length > 0) c.nowGating.push(problemOf(key, failing));
+  }
 }
 
 /** The compared run as the page reads it: findings sorted into results, then decided by problem (findings 26, H2, M2, M4). */
@@ -331,7 +392,7 @@ export function compareRuns(then: RunRec, now: RunRec): Comparison {
   for (const [key, items] of earlier) {
     const there = present.get(key);
     if (there === undefined) decideGone(c, key, items);
-    else decideThere(c, key, items, there, newOnes.get(key) ?? []);
+    else decideThere(c, { then, now }, key, items, there, newOnes.get(key) ?? []);
   }
   for (const [key, items] of newOnes) if (!earlier.has(key)) decideNew(c, key, items);
   return c;

@@ -13,7 +13,7 @@ const measure = (path: string, lcpMs: number | null, transferBytes: number | nul
 
 describe('the digest of a finding with a limit band says what was measured', () => {
   it.each([
-    ['a request: its method and path, without the query (finding M1: the method is part of it)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a'],
+    ['a request: its method and path, the names of the query with their values folded (finding M1: the method is part of it; F8: so are the query names)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a?ms=*'],
     ['the page itself', { ruleId: 'slow-load', band: 'fail' }, ''],
     ['a finding with no band', { ruleId: 'heavy-page', url: 'http://localhost:3000/a' }, null],
   ])('%s', (_name, details, measured) => {
@@ -201,7 +201,27 @@ describe('notes, settings and what was not checked', () => {
     const now = run({ routes: ['/a', '/c'], widths: [375], checks: ['console'], flows: [] });
     const comparison = compareRuns(then, now);
     // finding M7: /a and /c lost one screen size, 1440, and it is counted once
-    expect(notCheckedOf(then, now, comparison)).toEqual({ problems: 1, pages: 1, widths: 1, checks: 8, flows: 1 });
+    expect(notCheckedOf(then, now, comparison)).toEqual({ problems: 1, pages: 1, widths: 1, checks: 8, flows: 1, rules: 0, cut: 0 });
+  });
+
+  it('finding F9e: counts the rules that are off in this run and were on in the earlier one, and not the others', () => {
+    const [then, now] = [run({ rulesOff: ['large-js', 'unused-js'] }), run({ rulesOff: ['large-js', 'slow-load', 'heavy-page', 'oversized-image'] })];
+    expect(notCheckedOf(then, now, compareRuns(then, now))).toMatchObject({ rules: 3 });
+    expect(notCheckedOf(now, then, compareRuns(now, then))).toMatchObject({ rules: 1 });
+    expect(notCheckedOf(then, then, compareRuns(then, then))).toMatchObject({ rules: 0 });
+  });
+
+  it('finding F9e: counts the routes on which a list was cut in either run, each once, and the routes of a finding whose nodes were dropped', () => {
+    const cutAt = (route: string, capped: string[]) => page(route, 375, { capped });
+    const then = run({ pages: [cutAt('/a', ['a11y']), cutAt('/b', []), cutAt('/c', [])] });
+    const now = run({ pages: [cutAt('/a', ['a11y']), cutAt('/b', ['perf']), cutAt('/c', [])] });
+    expect(notCheckedOf(then, now, compareRuns(then, now))).toMatchObject({ cut: 2 });
+    expect(notCheckedOf(then, then, compareRuns(then, then))).toMatchObject({ cut: 1 });
+    const dropped = run({ pages: [cutAt('/a', []), cutAt('/d', [])], findings: [finding({ route: '/d', omitted: true })] });
+    expect(notCheckedOf(dropped, dropped, compareRuns(dropped, dropped))).toMatchObject({ cut: 1 });
+    const longList = run({ pages: [cutAt('/a', []), cutAt('/e', [])], findings: [finding({ route: '/e', pathsCut: true })] });
+    expect(notCheckedOf(longList, longList, compareRuns(longList, longList))).toMatchObject({ cut: 1 });
+    expect(notCheckedOf(run(), run(), compareRuns(run(), run()))).toMatchObject({ cut: 0 });
   });
 
   it('finding M7: 20 pages of 3 screen sizes against 2 now lose 1 screen size, not 20; one flow at 3 widths is 1 flow, not 3', () => {
@@ -247,6 +267,18 @@ describe('problems as rows', () => {
     const many = Array.from({ length: 30 }, (_, i) => problem(`g${String(i).padStart(2, '0')}`, [{}]));
     const list = problemRows(many, true);
     expect([list.total, list.rows.length, list.rows[0]?.groupKey]).toEqual([30, COMPARE_LIST_MAX, 'g00']);
+  });
+
+  it('a problem with a finding that fails the run shows that finding: its message, its id and its route, not the first by route', () => {
+    const rows = problemRows([problem('g', [{ id: 'a-warn', route: '/a', message: 'warning on /a' }, { id: 'b-fail', route: '/b', gating: true, message: 'failure on /b' }], 'must')], true);
+    expect(rows.rows[0]).toMatchObject({ id: 'b-fail', message: 'failure on /b', route: '/b', routes: 2, moreRoutes: 1, level: 'must' });
+  });
+
+  it('with no finding that fails the run, the finding of the worst severity is shown, then the first by route', () => {
+    const [low, high] = [{ id: 'a-low', route: '/a', severity: 'low', message: 'low on /a' }, { id: 'b-high', route: '/b', severity: 'high', message: 'high on /b' }] as const;
+    expect(problemRows([problem('g', [low, high])], true).rows[0]).toMatchObject({ id: 'b-high', route: '/b' });
+    const [first, second] = [{ id: 'a-1', route: '/a' }, { id: 'b-1', route: '/b' }];
+    expect(problemRows([problem('g', [second, first])], true).rows[0]).toMatchObject({ id: 'a-1', route: '/a' });
   });
 
   it('cuts a message to 200 characters with an ellipsis, and leaves 200 as they are', () => {

@@ -45,20 +45,31 @@ export function configRows(then: RunRec, now: RunRec): ComparedRun['config'] {
 const passId = (p: { route: string; path: string; viewport: number }): string => `${p.route}\n${p.path}\n${p.viewport}`;
 const pageOnly = (p: { route: string; path: string }): string => `${p.route}\n${p.path}`;
 
-const flowId = (f: { route: string; flowId: string; viewport: number }): string => `${f.route}\n${f.flowId}\n${f.viewport}`;
+/** A flow is a spec and a flow id: two specs of one route can have a flow of one id. */
+const flowId = (f: { route: string; specId: string; flowId: string; viewport: number }): string => `${f.route}\n${f.specId}\n${f.flowId}\n${f.viewport}`;
 
-/** The flows of the earlier run that this one did not get as far in, counted once each whatever the number of widths: route and flow id. */
+/** The flows of the earlier run that this one did not get as far in, counted once each whatever the number of widths: route, spec and flow id. */
 function flowsLost(then: RunRec, now: RunRec): number {
   const nowFlows = new Map(now.flows.map((f) => [flowId(f), f] as const));
   const lost = then.flows.filter((f) => f.reached !== null && !gotAsFar(nowFlows.get(flowId(f)), f));
-  return new Set(lost.map((f) => `${f.route}\n${f.flowId}`)).size;
+  return new Set(lost.map((f) => `${f.route}\n${f.specId}\n${f.flowId}`)).size;
+}
+
+/**
+ * The routes on which a list was cut by its own limit in either run: a page pass that names a capped rule or check, or a finding
+ * whose nodes were dropped or whose list of addresses is full (the same marks as `isCut` of `looked.ts` reads).
+ */
+function routesCut(then: RunRec, now: RunRec): number {
+  const routes = [then, now].flatMap((run) => [...run.pages.filter((p) => p.capped.length > 0).map((p) => p.route), ...run.findings.filter((f) => f.omitted || f.pathsCut).map((f) => f.route)]);
+  return new Set(routes).size;
 }
 
 /**
  * What the earlier run had that this one did not: `pages` (a page, at any width, that this run did not load), `widths` (the screen sizes
  * at which this run did not load a page that it did load at another size, each size once), `flows` (a flow it started that this run did
- * not get as far in, each flow once), `checks` (a check that did not run), and `problems` (those that could not be called fixed for it).
- * A sign-in or HTTP access that differs is a note, not a count.
+ * not get as far in, each flow once), `checks` (a check that did not run), `rules` (a rule that is off in this run and was on then),
+ * `cut` (the routes on which a list was cut by its own limit in either run) and `problems` (those that could not be called fixed for
+ * it). A sign-in or HTTP access that differs is a note, not a count.
  */
 export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Comparison, 'notChecked'>): ComparedRun['notChecked'] {
   const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped;
@@ -70,5 +81,6 @@ export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Compari
   const pages = new Set([...gone.values()].filter((p) => !nowPages.has(pageOnly(p))).map(pageOnly)).size;
   const widths = new Set([...gone.values()].filter((p) => nowPages.has(pageOnly(p))).map((p) => p.viewport)).size;
   const checks = [...then.looked.checks].filter((c) => !now.looked.checks.has(c)).length;
-  return { problems: comparison.notChecked, pages, widths, checks, flows: flowsLost(then, now) };
+  const rules = [...now.looked.rulesOff].filter((rule) => !then.looked.rulesOff.has(rule)).length;
+  return { problems: comparison.notChecked, pages, widths, checks, flows: flowsLost(then, now), rules, cut: routesCut(then, now) };
 }

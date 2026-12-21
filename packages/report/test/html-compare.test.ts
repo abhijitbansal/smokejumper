@@ -191,9 +191,20 @@ describe('what a comparison says, in order', () => {
     expect(counts).toBe('Still there 12 in both runs Ignored now 1 in both runs, and hidden by your config in this one Not seen before 2 in this run only, and the earlier run did not look for them Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
   });
 
-  it('says what was not checked in this run: pages, screen sizes, checks, user journeys and problems', () => {
+  it('says what was not checked in this run: pages, screen sizes, checks, user journeys, rules, cut lists and problems', () => {
     const list = textOf(/<ul data-part="cmp-not-checked">([\s\S]*?)<\/ul>/.exec(run)![1]!);
-    expect(list).toBe('38 pages of the earlier run were not in this run 1 screen size of the earlier run was not used 2 checks of the earlier run did not run 1 user journey of the earlier run did not run 4 problems of the earlier run cannot be called fixed, because this run did not look for them');
+    expect(list).toBe('38 pages of the earlier run were not in this run 1 screen size of the earlier run was not used on some pages 2 checks of the earlier run did not run 1 user journey of the earlier run did not run as far 3 rules that were on in the earlier run are off in this run A list was cut by its own limit in one of the runs on 2 routes, so a problem there can be missing 4 problems of the earlier run cannot be called fixed, because this run did not look for them');
+  });
+
+  it.each<[string, Partial<ComparedRun['notChecked']>, string]>([
+    ['a rule that was on in the earlier run is off', { rules: 1 }, '1 rule that was on in the earlier run is off in this run'],
+    ['a list was cut on a route', { cut: 1 }, 'A list was cut by its own limit in one of the runs on 1 route, so a problem there can be missing'],
+    ['a flow stopped earlier than it did', { flows: 1 }, '1 user journey of the earlier run did not run as far'],
+    ['a screen size is not used on one page', { widths: 1 }, '1 screen size of the earlier run was not used on some pages'],
+  ])('finding F9: says what is true when %s, and not that this run looked at everything', (_name, over, line) => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(4, { notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, rules: 0, cut: 0, ...over } })])))[0]!;
+    expect(textOf(/<ul data-part="cmp-not-checked">([\s\S]*?)<\/ul>/.exec(html)![1]!)).toBe(line);
+    expect(textOf(html)).not.toContain(COPY.compare.notChecked.none);
   });
 
   it('lists the settings that differ, then and now, and says when a run did not record its config', () => {

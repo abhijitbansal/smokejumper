@@ -63,13 +63,18 @@ function notCheckedLines(run: ComparedRun): string[] {
   const n = run.notChecked;
   const parts = [
     n.pages > 0 ? plural(n.pages, 'page') : null,
-    n.widths > 0 ? plural(n.widths, 'screen size') : null,
+    n.widths > 0 ? `${plural(n.widths, 'screen size')} on some pages` : null,
     n.checks > 0 ? plural(n.checks, 'check') : null,
-    n.flows > 0 ? plural(n.flows, 'flow') : null,
   ].filter((part): part is string => part !== null);
-  if (n.problems === 0 && parts.length === 0) return [];
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
-  return [`not checked in this run: ${problems(n.problems)}${list === '' ? '' : ` (this run did not have ${list} of the earlier run)`}`];
+  const clauses = [
+    list === '' ? null : `this run did not have ${list} of the earlier run`,
+    n.flows > 0 ? `${plural(n.flows, 'flow')} of the earlier run did not run as far` : null,
+    n.rules > 0 ? `${plural(n.rules, 'rule')} that ${n.rules === 1 ? 'was' : 'were'} on ${n.rules === 1 ? 'is' : 'are'} off now` : null,
+    n.cut > 0 ? `a list was cut on ${plural(n.cut, 'route')}` : null,
+  ].filter((clause): clause is string => clause !== null);
+  if (n.problems === 0 && clauses.length === 0) return [];
+  return [`not checked in this run: ${problems(n.problems)}${clauses.length === 0 ? '' : ` (${clauses.join('; ')})`}`];
 }
 
 function configLines(config: ComparedRun['config']): string[] {

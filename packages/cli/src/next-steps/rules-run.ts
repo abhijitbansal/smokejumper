@@ -76,7 +76,7 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   {
     id: 'run-compare-changed',
     when: (o) => o.verdict !== null && o.earlierRun && o.changedSince > 0,
-    reason: (o) => `${plural(o.changedSince, 'problem is', 'problems are')} new or fixed since the last run`,
+    reason: (o) => `${plural(o.changedSince, 'problem is', 'problems are')} new, fixed or failing only now`,
     command: () => words('compare'),
   },
   {

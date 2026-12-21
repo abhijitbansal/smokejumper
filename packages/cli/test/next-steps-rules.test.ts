@@ -30,12 +30,12 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
   it('a failing run with an earlier one says how to fix, then offers compare because something changed', () => {
     expect(lines(outcomeOf('run', { ...FAIL, gating: 2, earlierRun: true, changedSince: 4 }, { code: 1 }))).toEqual([
       `2 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN}`,
-      '4 problems are new or fixed since the last run: npx smokejumper compare',
+      '4 problems are new, fixed or failing only now: npx smokejumper compare',
     ]);
   });
 
   it('offers compare for exactly one changed problem, and not for none', () => {
-    expect(lines(outcomeOf('run', { ...PASS, earlierRun: true, changedSince: 1 }))).toContain('1 problem is new or fixed since the last run: npx smokejumper compare');
+    expect(lines(outcomeOf('run', { ...PASS, earlierRun: true, changedSince: 1 }))).toContain('1 problem is new, fixed or failing only now: npx smokejumper compare');
     expect(lines(outcomeOf('run', { ...PASS, earlierRun: true, changedSince: 0 })).join('\n')).not.toContain('compare');
   });
 
@@ -215,7 +215,7 @@ describe('the table of next steps', () => {
     expect(nextSteps(busy, ctxOf()).map((h) => h.reason.split(';')[0])).toEqual([
       '2 page passes were skipped, because budget.maxMinutes ran out',
       'the report says what the run could not check',
-      '3 problems are new or fixed since the last run',
+      '3 problems are new, fixed or failing only now',
     ]);
   });
 
