@@ -272,6 +272,22 @@ describe('findConfig', () => {
     });
   });
 
+  it.each([
+    ['a folder of another user', (t: Tree): ConfigSeams => ownedByOther(join(t.root, 'apps'))],
+    ['a ceiling', (t: Tree): ConfigSeams => ({ ...mine, env: { GIT_CEILING_DIRECTORIES: join(t.root, 'apps') } })],
+    ['Windows', (): ConfigSeams => ({ ...mine, platform: 'win32' })],
+    ['an unknown user id', (): ConfigSeams => ({ ...mine, uid: undefined })],
+  ])('says nothing of a stop at %s when no repository is above, because nothing was lost (control: it says it with one)', async (_label, seamsOf) => {
+    const without = await tree('none');
+    const within = await tree();
+
+    const quiet = await findConfig(without.sub, seamsOf(without));
+    const said = await findConfig(within.sub, seamsOf(within));
+
+    expect(quiet).toEqual({ file: null, found: null, lookedUpTo: null });
+    expect(said.stopped).toMatch(/not searched/);
+  });
+
   it('finds nothing, and walks nowhere, from a folder that does not exist', async () => {
     const t = await tree();
 

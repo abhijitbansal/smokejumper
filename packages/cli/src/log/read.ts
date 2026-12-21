@@ -41,7 +41,7 @@ export function routeGlobProblem(glob: string): string | null {
 }
 
 const LOG_SUFFIX = '.jsonl';
-const KNOWN_EVENTS = new Set(['start', 'run', 'round', 'pass-start', 'pass-end', 'finding', 'warning', 'error', 'result', 'truncated', 'end']);
+const KNOWN_EVENTS = new Set(['start', 'config', 'run', 'round', 'pass-start', 'pass-end', 'finding', 'warning', 'error', 'result', 'truncated', 'end']);
 
 /** One stored line of a log, as it is in the file (`log`, `v`, `t` and `event` and the fields of its type). */
 export type LogRecord = Record<string, unknown>;

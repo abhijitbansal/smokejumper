@@ -11,6 +11,7 @@ export const LOG_HEAD = '{"log":"smokejumper","v":1,';
  */
 export type LogEvent =
   | { event: 'start'; command: string; flags: string[]; tool: string; node: string; os: { platform: string; release: string; arch: string }; cwd: string }
+  | { event: 'config'; file: string; found: 'cwd' | 'above' | 'flag' }
   | { event: 'run'; runId: string; runRef: string; runDir: string; mode: 'crawl' | 'run'; baseURL: string; git: RunGit | null; gitReason?: GitReason }
   | { event: 'round'; round: number; pages: number }
   | { event: 'pass-start'; label: string; route: string; url: string; width: number; kind: 'page' | 'flows' }
@@ -83,6 +84,9 @@ export function pickEvent(e: LogEvent): LogEvent | null {
         os: { platform: str(os['platform']), release: str(os['release']), arch: str(os['arch']) }, cwd: str(f['cwd']),
       };
     }
+    case 'config':
+      // the file the command ran as its config, and how it was found: in the working directory, above it, or named with --config
+      return { event: 'config', file: str(f['file']), found: str(f['found']) as 'cwd' | 'above' | 'flag' };
     case 'run': {
       const git = f['git'] !== null && typeof f['git'] === 'object' ? fields(f['git']) : null;
       return {

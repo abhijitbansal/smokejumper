@@ -183,12 +183,16 @@ export interface Invocation {
   configLoads: number;
   /** the config files the helper has told the user about, once each; the line `config: <path>` is printed where this is pushed to */
   configAnnounced: string[];
+  /** the warnings about a config that was found and refused, already printed, so a command that loads twice warns once */
+  configWarned: string[];
+  /** what a command with a run log sets, so the log records each config file at the moment it is used (`found`: where the helper found it) */
+  onConfigFile?: (file: string, found: 'cwd' | 'above' | 'flag') => void;
   /** set when the command has ended, by `runCli` */
   outcome: Outcome | undefined;
 }
 
 export function newInvocation(): Invocation {
-  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], outcome: undefined };
+  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], configWarned: [], outcome: undefined };
 }
 
 /** Reports what `command` did so far. Later calls add to or replace the fields of earlier ones; the command's exit code is not part of it. */

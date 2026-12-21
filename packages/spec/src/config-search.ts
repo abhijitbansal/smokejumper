@@ -24,11 +24,14 @@ export interface ConfigSeams {
 export interface ConfigSearch {
   /** The config file, or null. A file of the working directory keeps the name the caller gave; one above is a real path. */
   file: string | null;
-  /** Where it was: in the working directory, in a folder above it, or nowhere. */
-  found: 'cwd' | 'above' | null;
+  /** Where it was: in the working directory, in a folder above it, named by the caller (`flag`, never found by `findConfig`), or nowhere. */
+  found: 'cwd' | 'above' | 'flag' | null;
   /** The folder that holds `.git`, up to which the folders above were searched; null when they were not (no repository above, or the walk stopped). */
   lookedUpTo: string | null;
-  /** Why the walk stopped or a file was not loaded, when a safety rule said so. Whole text, for a message. */
+  /**
+   * Why the walk stopped or a file was not loaded, when a safety rule said so. Whole text, for a message. With `lookedUpTo` set it is
+   * a file that was found and refused; with `lookedUpTo` null it is a walk that stopped before it knew where the repository was.
+   */
   stopped?: string;
 }
 
@@ -117,9 +120,9 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
   const local = CONFIG_NAMES.map((name) => join(cwd, name)).find((file) => existsSync(file));
   if (local !== undefined) return { file: local, found: 'cwd', lookedUpTo: null };
 
-  if ((seams.platform ?? process.platform) === 'win32') return noWalk('the folders above are not searched on Windows');
+  if ((seams.platform ?? process.platform) === 'win32') return stoppedBy('the folders above are not searched on Windows', cwd);
   const uid = 'uid' in seams ? seams.uid : process.getuid?.();
-  if (uid === undefined) return noWalk('the folders above are not searched: the user id of this process is not known');
+  if (uid === undefined) return stoppedBy('the folders above are not searched: the user id of this process is not known', cwd);
   const fileOwner = seams.fileOwner ?? defaultOwner;
   const env = seams.env ?? process.env;
 
@@ -130,7 +133,7 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
     return noWalk();
   }
   const startProblem = await ownerProblem(start, uid, fileOwner);
-  if (startProblem !== null) return noWalk(notSearched(startProblem));
+  if (startProblem !== null) return stoppedBy(notSearched(startProblem), start);
 
   const ceilings = await ceilingFolders(env);
   const guard = async (parent: string): Promise<string | null> => {
@@ -142,9 +145,22 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
   try {
     found = await findGitRoot(start, guard);
   } catch (error) {
-    return noWalk(notSearched((error as Error).message));
+    return stoppedBy(notSearched((error as Error).message), start);
   }
-  if (found.root === null) return noWalk(found.stopped);
+  if (found.root === null) return found.stopped === undefined ? noWalk() : stoppedBy(found.stopped, start);
   if (found.root === start) return noWalk();
   return searchAbove(start, found.root, uid, fileOwner);
+}
+
+/**
+ * A walk that did not happen, with the reason, but only when the reason matters: a repository is above `from` (a `.git` read with no
+ * rule applied, nothing run). Where none is, the walk would have found nothing either way, and a message that blamed a folder of
+ * another user (`/Users`, `/var`) would say something about every project that has no repository.
+ */
+async function stoppedBy(reason: string, from: string): Promise<ConfigSearch> {
+  try {
+    return (await findGitRoot(from)).root === null ? noWalk() : noWalk(reason);
+  } catch {
+    return noWalk(reason);
+  }
 }

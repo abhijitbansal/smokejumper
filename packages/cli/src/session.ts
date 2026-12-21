@@ -246,6 +246,8 @@ export async function withSession(
       logHost = host;
     },
   };
+  // the file that this command line runs as its config goes to the log when it is used, whatever `--quiet` hides on the terminal
+  if (io.invocation !== undefined) io.invocation.onConfigFile = (file, found) => log.event({ event: 'config', file, found });
   log.event({
     event: 'start',
     command,
