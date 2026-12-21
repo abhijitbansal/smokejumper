@@ -4,7 +4,8 @@ import { maskCutShapes, redactAndCut, type CheckContext, type CheckPlugin, type 
 import type { Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
-const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+/** The axe tags the check runs; exported so that a test can hold the comparison's table of document rules to the rules that these enable. */
+export const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const AXE_TIMEOUT_MS = 15_000;
 /** The most characters of an element's HTML that a finding shows. */
 const MAX_HTML_CHARS = 200;
