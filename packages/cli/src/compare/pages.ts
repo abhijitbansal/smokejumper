@@ -13,7 +13,8 @@ export interface Measure {
   transferBytes: number | null;
 }
 
-const idOf = (m: Measure): string => `${m.route}\n${m.path}\n${m.viewport}`;
+/** The identity of a page pass across runs: the text `passId` and `pageId` of analyze give for it. */
+export const idOf = (p: { route: string; path: string; viewport: number }): string => `${p.route}\n${p.path}\n${p.viewport}`;
 /** by code unit, so the list does not depend on the locale */
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 

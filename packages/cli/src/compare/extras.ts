@@ -94,7 +94,8 @@ function entriesOf(scan: ScanResult, chosen: EarlierRun | null): Entry[] {
   if (chosen === null) return list;
   const at = list.findIndex((e) => e.rec.ref === chosen.rec.ref);
   if (at === -1) list.push({ ...chosen, how: 'chosen' });
-  else list[at] = { ...(list[at] as Entry), how: 'chosen' };
+  // the default pick, named, is still the default pick: "chosen" means a run the report would not have picked
+  else if (at !== 0) list[at] = { ...(list[at] as Entry), how: 'chosen' };
   return list;
 }
 

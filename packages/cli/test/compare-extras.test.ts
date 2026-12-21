@@ -1,56 +1,13 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { COMPARE_RUNS_MAX } from '@smokejumper/report';
 import { readRunPages } from '../src/analyze/read-run';
 import { buildCompareExtras, scanFor } from '../src/compare/extras';
 import type { EarlierRun } from '../src/compare/scan';
 import { recordOf } from '../src/compare/record';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { entry, pageOf, reportOf, writeRun } from './analyze-fixture';
-import { richReport } from './report-fixture';
-
-const GROUP = 'pr-42';
-const id = (day: number): string => `202612${String(day).padStart(2, '0')}-100000-a1b2`;
-const KB = 1024;
-
-function overflow(n: number, over: Partial<Finding> = {}): Finding {
-  const key = `${n}`.padEnd(64, 'a');
-  return {
-    id: `f${String(n).padStart(11, '0')}`,
-    fingerprint: key,
-    groupKey: `g${n}`.padEnd(64, 'b'),
-    source: 'overflow',
-    severity: 'high',
-    status: 'new',
-    gating: true,
-    route: '/a',
-    url: 'http://localhost:3000/a',
-    viewports: [375],
-    message: 'Text is clipped horizontally',
-    evidence: {},
-    ...over,
-  };
-}
-
-interface Day {
-  day: number;
-  findings?: Finding[];
-  pages?: PageResult[];
-  logs?: Record<string, unknown>;
-  over?: Partial<Report>;
-}
-
-function reportOn({ day, findings = [], pages = [pageOf('/a', 375)], over = {} }: Day): Report {
-  const base = richReport();
-  const verdict = findings.some((f) => f.gating) ? 1 : 0;
-  return reportOf(id(day), pages, {
-    run: { ...base.run, id: id(day), runName: GROUP, command: 'run', baseURL: 'http://localhost:3000' },
-    findings,
-    summary: { ...base.summary, exitCode: verdict, pages: pages.length },
-    ...over,
-  });
-}
+import { entry, pageOf, writeRun } from './analyze-fixture';
+import { GROUP, id, KB, overflow, reportOn, type Day } from './compare-world';
 
 async function world(days: Day[], now: Day) {
   const runsDir = join(await makeTempDir('sj-extras-'), 'runs');
@@ -142,6 +99,13 @@ describe('buildCompareExtras: one comparison per earlier run, the default pick f
     const outside = w.scan.runs.find((r) => r.rec.ref === `${GROUP}/${id(1)}`) as EarlierRun;
     const added = await buildCompareExtras({ report: w.report, place: w.place, stats: w.stats, scan: w.scan, chosen: outside });
     expect([added.runs.length, added.runs.at(-1)?.ref, added.selected]).toEqual([COMPARE_RUNS_MAX + 1, `${GROUP}/${id(1)}`, `${GROUP}/${id(1)}`]);
+  });
+
+  it('naming the default pick is still the default pick: how stays group, and it is the one selected', async () => {
+    const w = await world([{ day: 3 }, { day: 5 }], { day: 9 });
+    const pick = w.scan.runs[0] as EarlierRun;
+    const extras = await buildCompareExtras({ report: w.report, place: w.place, stats: w.stats, scan: w.scan, chosen: pick });
+    expect([extras.selected, extras.runs[0]?.how, extras.runs.filter((r) => r.how === 'chosen').length]).toEqual([`${GROUP}/${id(5)}`, 'group', 0]);
   });
 
   it('transfer is compared for the default pick, and for no other run, which have no logs read', async () => {
