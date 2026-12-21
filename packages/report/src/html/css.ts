@@ -325,6 +325,10 @@ h2{margin-top:12px}
 .tabs a{padding:12px 9px 9px;font-size:16px}
 .tabs a b,.tabs a .tab-c{margin-left:4px}
 }
+/* a laptop window: the eight tabs fit at 1280 px in a wide fallback face too (Linux with none of the named faces needs 38 px more than a Mac; this gives 48) */
+@media screen and (min-width:1200px) and (max-width:1359px){
+.tabs a{padding:12px 9px 9px}
+}
 /* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
 @media screen and (max-width:899px){
 /* the search and the width stay on one line under the tabs: a wider fallback face (a computer with none of the named faces) put the width on a line of its own */
