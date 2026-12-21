@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { CATEGORIES, LEVELS } from '../classify';
+import { chartScriptHash } from './chart-script';
 import { COPY } from './copy';
 import { COMPARE_PART } from './script-compare';
 import { FINDINGS_PART } from './script-findings';
@@ -567,10 +568,12 @@ export function scriptHash(): string {
 
 /**
  * The policy of `report.html`, unescaped. The page is opened from disk, so `file:` is in `img-src` (the thumbnails
- * of the run folder; `isRunPath` is what keeps an image inside the folder, and refuses any text with a `:`, so a `data:` path of the report is never an image) and `data:` is there for the page's own icon (D319); the one script is allowed by its hash and
- * nothing else runs; the style is the one inline `<style>`; `base-uri` and `form-action` are hardening beyond the
+ * of the run folder; `isRunPath` is what keeps an image inside the folder, and refuses any text with a `:`, so a `data:` path of the report is never an image) and `data:` is there for the page's own icon (D319); the script is allowed by its hash and
+ * nothing else runs (a page with a chart carries a second script, the chart library and its drawing, allowed by its own hash: D415);
+ * the style is the one inline `<style>`; `base-uri` and `form-action` are hardening beyond the
  * design (the page has no `<base>` and no form that submits).
  */
-export function csp(): string {
-  return `default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'; base-uri 'none'; form-action 'none'`;
+export function csp(charts = false): string {
+  const chartHash = charts ? ` 'sha256-${chartScriptHash()}'` : '';
+  return `default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'${chartHash}; base-uri 'none'; form-action 'none'`;
 }

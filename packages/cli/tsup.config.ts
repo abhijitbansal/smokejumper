@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
 import { npmReadme } from '../../scripts/npm-readme';
+import { CHART_LICENCES } from '../report/src/html/vendor/chart-bundle';
 
 /** packages/, where every @smokejumper/* library keeps its TypeScript source. */
 const packagesDir = fileURLToPath(new URL('..', import.meta.url));
@@ -50,7 +51,8 @@ export default defineConfig({
     await rm(cliPath('commands'), { recursive: true, force: true });
     await cp(rootPath('commands'), cliPath('commands'), { recursive: true, dereference: true });
     await copyFile(rootPath('LICENSE'), cliPath('LICENSE'));
-    await writeFile(cliPath('dist/THIRD-PARTY-LICENSES.txt'), await openaiLicences());
+    // Chart.js is in dist/ as the text report.html embeds (D415), not as a dependency: its licences ship with it
+    await writeFile(cliPath('dist/THIRD-PARTY-LICENSES.txt'), [await openaiLicences(), CHART_LICENCES].join(`\n${'-'.repeat(80)}\n\n`));
     // not a plain copy: npm resolves a relative link against packages/cli, where there is no docs/
     await writeFile(cliPath('README.md'), npmReadme(await readFile(rootPath('README.md'), 'utf8')));
   },

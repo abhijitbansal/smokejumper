@@ -105,7 +105,8 @@ function lists(run: ComparedRun, ctx: PageCtx, env: ListEnv, at: number): string
 /** The number the tab strip shows for this comparison: the new problems against this run. */
 export const newCount = (run: ComparedRun): number => Math.max(run.fresh.total, run.fresh.rows.length);
 
-export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: ListEnv): string {
+/** `charts` is the block of before-and-now charts of this comparison, above the lists that hold the same numbers; `''` for none. */
+export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: ListEnv, charts = ''): string {
   const sentence = COPY.compare.result({
     fresh: newCount(run),
     gating: Math.max(run.nowGating.total, run.nowGating.rows.length),
@@ -117,5 +118,5 @@ export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: Lis
   const sentences = run.notes.filter((n): n is Exclude<CompareNote, 'tool-version'> => n !== 'tool-version');
   const notes = sentences.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${sentences.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
   const command = `<p class="muted" data-part="cmp-command">${e(COPY.compare.repeatRun)} <code>${e(commandFor(runRef(ctx.report), run.ref))}</code></p>`;
-  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
+  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${charts}${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
 }

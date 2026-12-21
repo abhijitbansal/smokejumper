@@ -3,9 +3,11 @@
  * picks the run; the script shows that comparison only. Without the script every comparison is on the page, one under another,
  * each under its own heading (the select is `hidden` in the markup, because it does nothing without the script). The page is drawn
  * from `extras.compare`, which the CLI makes when it renders; without runs the tab says why in one sentence and names the command.
- * Printing writes what is shown, so a comparison is in the page once, not once more for the print.
+ * Printing writes what is shown, so a comparison is in the page once, not once more for the print. With the script, charts of the
+ * same numbers stand above the tables (D415, `chart-panel.ts`); they are not printed.
  */
 import { escapeHtml as e } from '../escape';
+import { chartsOf, pairsBlock } from './chart-panel';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { comparedRun, newCount } from './compare-run';
@@ -50,10 +52,12 @@ export function renderCompare(ctx: PageCtx): string {
   const { compare } = ctx.extras;
   const runs = comparedRuns(compare);
   const chosen = chosenRun(compare);
-  const history = historyPanel(compare?.history ?? [], compare?.historyCut === true);
+  const charts = chartsOf(ctx);
+  const history = historyPanel(compare?.history ?? [], compare?.historyCut === true, charts);
   const hint = `<p data-part="hint">${e(COPY.compare.hint)}</p>`;
   if (chosen === undefined) return `${hint}${missing(compare)}${history}`;
   const env = listEnv(ctx);
   const caveats = `<p class="muted" data-part="cmp-caveats">${e(COPY.compare.oneSample)} ${e(COPY.compare.aiNotCompared)}</p>`;
-  return `${hint}${picker(runs, chosen)}${caveats}${otherRunLine()}<div data-part="cmp-runs">${runs.map((run, at) => comparedRun(run, at, ctx, env)).join('')}</div>${history}`;
+  const sections = runs.map((run, at) => comparedRun(run, at, ctx, env, pairsBlock(charts?.pairs[at], at)));
+  return `${hint}${picker(runs, chosen)}${caveats}${otherRunLine()}<div data-part="cmp-runs">${sections.join('')}</div>${history}`;
 }
