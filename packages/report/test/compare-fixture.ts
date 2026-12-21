@@ -32,7 +32,7 @@ export function calmRun(n: number, over: Partial<ComparedRun> = {}): ComparedRun
   return {
     ref: runId(n), startedAt: `2026-12-${String(n).padStart(2, '0')}T10:00:00.000Z`, command: 'crawl', baseURL: 'http://localhost:3100', toolVersion: '0.0.0', verdict: 'FAIL',
     how: 'group', fresh: list([]), fixed: list([]), nowGating: list([]), still: 0, nowIgnored: 0, unseen: 0, notCompared: 0,
-    notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0 }, slower: list([]), faster: list([]), transferCompared: true,
+    notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, rules: 0, cut: 0 }, slower: list([]), faster: list([]), transferCompared: true,
     config: { rows: [], total: 0 }, notes: [], ...over,
   };
 }
@@ -46,7 +46,7 @@ export function busyRun(n: number, over: Partial<ComparedRun> = {}): ComparedRun
     slower: list([pageRow(6)]),
     faster: list([pageRow(7, { before: { lcpMs: 3100, transferBytes: 2_500_000 }, now: { lcpMs: 1500, transferBytes: 1_200_000 } })]),
     still: 12, nowIgnored: 1, unseen: 2, notCompared: 3,
-    notChecked: { problems: 4, pages: 38, widths: 1, checks: 2, flows: 1 },
+    notChecked: { problems: 4, pages: 38, widths: 1, checks: 2, flows: 1, rules: 3, cut: 2 },
     config: { rows: [{ key: 'viewports', now: '[390]', then: '[375,768,1440]' }], total: 1 },
     commit: 'c0ffee1'.padEnd(40, '0'), branch: 'main',
     ...over,
@@ -84,7 +84,7 @@ export function fullRun(n: number): ComparedRun {
   return calmRun(n, {
     fresh: fullProblems('new', 'must', 400), fixed: fullProblems('fixed', 'should', 300), nowGating: fullProblems('gating', 'must', 100),
     slower: list(rows('slower'), 250), faster: list(rows('faster'), 250), still: 900, nowIgnored: 10, unseen: 20, notCompared: 30,
-    notChecked: { problems: 5, pages: 100, widths: 2, checks: 3, flows: 4 },
+    notChecked: { problems: 5, pages: 100, widths: 2, checks: 3, flows: 4, rules: 6, cut: 7 },
     config: { rows: Array.from({ length: COMPARE_CONFIG_MAX }, (_, i) => ({ key: `section.setting-${i}`.padEnd(100, 'k'), now: 'n'.repeat(200), then: 't'.repeat(200) })), total: 90 },
     notes: ['tool-version', 'base-url', 'command', 'incomplete', 'auth', 'http-access', 'dev-server', 'viewports', 'no-record'],
     toolVersion: '0.3.0', baseURL: `https://example.test/${'a'.repeat(150)}`, commit: 'c0ffee1'.padEnd(40, '0'), branch: 'b'.repeat(100),

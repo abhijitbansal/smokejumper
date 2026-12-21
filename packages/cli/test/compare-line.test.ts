@@ -20,7 +20,7 @@ function compared(over: Partial<ComparedRun> = {}): ComparedRun {
     nowIgnored: 0,
     unseen: 0,
     notCompared: 0,
-    notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0 },
+    notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, rules: 0, cut: 0 },
     slower: list(0),
     faster: list(0),
     transferCompared: false,

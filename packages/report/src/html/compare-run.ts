@@ -63,6 +63,8 @@ function notChecked(run: ComparedRun): string {
     n.widths > 0 ? w.widths(n.widths) : '',
     n.checks > 0 ? w.checks(n.checks) : '',
     n.flows > 0 ? w.flows(n.flows) : '',
+    n.rules > 0 ? w.rules(n.rules) : '',
+    n.cut > 0 ? w.cut(n.cut) : '',
     n.problems > 0 ? w.problems(n.problems) : '',
   ].filter((item) => item !== '');
   if (items.length === 0 && mayHaveLookedAtLess(run)) return '';

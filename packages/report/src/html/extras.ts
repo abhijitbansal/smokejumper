@@ -186,7 +186,12 @@ export interface ComparedRun {
   nowIgnored: number;
   unseen: number;
   notCompared: number;
-  notChecked: { problems: number; pages: number; widths: number; checks: number; flows: number };
+  /**
+   * What the earlier run had that this one did not. `widths`: screen sizes not used on some page that this run did load; `flows`:
+   * user journeys that did not run as far; `rules`: rules that are off in this run and were on in the earlier one; `cut`: routes on
+   * which a list was cut by its own limit in either run. Page data only: it is never a key of `report.json`.
+   */
+  notChecked: { problems: number; pages: number; widths: number; checks: number; flows: number; rules: number; cut: number };
   slower: PageList;
   faster: PageList;
   transferCompared: boolean;

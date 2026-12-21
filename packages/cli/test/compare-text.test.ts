@@ -30,7 +30,7 @@ function run(over: Partial<ComparedRun> = {}): ComparedRun {
     nowIgnored: 0,
     unseen: 0,
     notCompared: 0,
-    notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0 },
+    notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, rules: 0, cut: 0 },
     slower: none,
     faster: none,
     transferCompared: false,
@@ -93,10 +93,24 @@ describe('compareLines: the short result of a comparison', () => {
   });
 
   it('says why a problem is not checked, in words, and what was not compared or not seen', () => {
-    const lines = compareLines(run({ notChecked: { problems: 5, pages: 38, widths: 1, checks: 2, flows: 1 }, notCompared: 2, unseen: 3 }), NOW);
-    expect(lines).toContain('not checked in this run: 5 problems (this run did not have 38 pages, 1 screen size, 2 checks and 1 flow of the earlier run)');
+    const lines = compareLines(run({ notChecked: { problems: 5, pages: 38, widths: 1, checks: 2, flows: 1, rules: 0, cut: 0 }, notCompared: 2, unseen: 3 }), NOW);
+    expect(lines).toContain('not checked in this run: 5 problems (this run did not have 38 pages, 1 screen size on some pages, 2 checks and 1 flow run as far of the earlier run)');
     expect(lines).toContain('not compared: 2 problems (a list was cut in one of the runs, or a limit that can hide them differs)');
     expect(lines).toContain('not seen before: 3 problems (the earlier run did not look for them)');
+  });
+
+  it.each([
+    ['rules that are off now', { rules: 3, cut: 0 }, '(3 rules that were on are off now)'],
+    ['one rule that is off now', { rules: 1, cut: 0 }, '(1 rule that was on is off now)'],
+    ['a list that was cut', { rules: 0, cut: 2 }, '(a list was cut on 2 routes)'],
+    ['both, with a page that this run did not load', { rules: 2, cut: 1, pages: 4 }, '(this run did not have 4 pages of the earlier run; 2 rules that were on are off now; a list was cut on 1 route)'],
+  ])('finding F9e: says it when %s, though no page, screen size, check or flow is missing', (_name, over, tail) => {
+    const lines = compareLines(run({ notChecked: { problems: 0, pages: 0, widths: 0, checks: 0, flows: 0, ...over } }), NOW);
+    expect(lines).toContain(`not checked in this run: 0 problems ${tail}`);
+  });
+
+  it('finding F9e: says nothing of what was not checked when nothing is missing (control)', () => {
+    expect(compareLines(run(), NOW).join('\n')).not.toContain('not checked in this run');
   });
 
   it('lists pages that got slower and faster with the LCP of both runs, and the transfer when it was compared', () => {

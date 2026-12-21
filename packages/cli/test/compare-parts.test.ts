@@ -201,7 +201,25 @@ describe('notes, settings and what was not checked', () => {
     const now = run({ routes: ['/a', '/c'], widths: [375], checks: ['console'], flows: [] });
     const comparison = compareRuns(then, now);
     // finding M7: /a and /c lost one screen size, 1440, and it is counted once
-    expect(notCheckedOf(then, now, comparison)).toEqual({ problems: 1, pages: 1, widths: 1, checks: 8, flows: 1 });
+    expect(notCheckedOf(then, now, comparison)).toEqual({ problems: 1, pages: 1, widths: 1, checks: 8, flows: 1, rules: 0, cut: 0 });
+  });
+
+  it('finding F9e: counts the rules that are off in this run and were on in the earlier one, and not the others', () => {
+    const [then, now] = [run({ rulesOff: ['large-js', 'unused-js'] }), run({ rulesOff: ['large-js', 'slow-load', 'heavy-page', 'oversized-image'] })];
+    expect(notCheckedOf(then, now, compareRuns(then, now))).toMatchObject({ rules: 3 });
+    expect(notCheckedOf(now, then, compareRuns(now, then))).toMatchObject({ rules: 1 });
+    expect(notCheckedOf(then, then, compareRuns(then, then))).toMatchObject({ rules: 0 });
+  });
+
+  it('finding F9e: counts the routes on which a list was cut in either run, each once, and the routes of a finding whose nodes were dropped', () => {
+    const cutAt = (route: string, capped: string[]) => page(route, 375, { capped });
+    const then = run({ pages: [cutAt('/a', ['a11y']), cutAt('/b', []), cutAt('/c', [])] });
+    const now = run({ pages: [cutAt('/a', ['a11y']), cutAt('/b', ['perf']), cutAt('/c', [])] });
+    expect(notCheckedOf(then, now, compareRuns(then, now))).toMatchObject({ cut: 2 });
+    expect(notCheckedOf(then, then, compareRuns(then, then))).toMatchObject({ cut: 1 });
+    const dropped = run({ pages: [cutAt('/a', []), cutAt('/d', [])], findings: [finding({ route: '/d', omitted: true })] });
+    expect(notCheckedOf(dropped, dropped, compareRuns(dropped, dropped))).toMatchObject({ cut: 1 });
+    expect(notCheckedOf(run(), run(), compareRuns(run(), run()))).toMatchObject({ cut: 0 });
   });
 
   it('finding M7: 20 pages of 3 screen sizes against 2 now lose 1 screen size, not 20; one flow at 3 widths is 1 flow, not 3', () => {
