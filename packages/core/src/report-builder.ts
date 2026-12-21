@@ -1,5 +1,6 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
+import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
@@ -230,7 +231,12 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
 }
 
 /** The report's findings: the raws grouped by fingerprint, the a11y nodes capped, in the report's order. */
-function findingsOf(outcome: RunOutcome, specById: Map<string, Spec>, baseline: Baseline | null): { findings: Finding[]; cutRules: Map<string, Set<string>> } {
+function findingsOf(
+  outcome: RunOutcome,
+  specById: Map<string, Spec>,
+  baseline: Baseline | null,
+  ignoring: Ignoring | undefined,
+): { findings: Finding[]; cutRules: Map<string, Set<string>>; warnings: string[] } {
   const known = new Set(baseline?.entries.map((e) => e.fingerprint) ?? []);
   const raws = [...outcome.findings].sort(compareRaws);
 
@@ -245,7 +251,8 @@ function findingsOf(outcome: RunOutcome, specById: Map<string, Spec>, baseline: 
   const built: Finding[] = [];
   for (const [fp, group] of groups) built.push(findingOfGroup(fp, group, specById, known));
 
-  const { findings, cutRules } = capA11yNodes(built);
+  const ignored = applyIgnores(built, ignoring);
+  const { findings, cutRules } = capA11yNodes(ignored.findings);
   findings.sort(
     (a, b) =>
       Number(b.gating) - Number(a.gating) ||
@@ -254,7 +261,7 @@ function findingsOf(outcome: RunOutcome, specById: Map<string, Spec>, baseline: 
       a.source.localeCompare(b.source) ||
       a.id.localeCompare(b.id),
   );
-  return { findings, cutRules };
+  return { findings, cutRules, warnings: ignored.warnings };
 }
 
 function flowCounts(outcome: RunOutcome, specById: Map<string, Spec>): Report['summary']['flows'] {
@@ -326,10 +333,10 @@ function summaryOf(outcome: RunOutcome, meta: ReportMeta, findings: Finding[], s
 export function buildReport(
   outcome: RunOutcome,
   meta: ReportMeta,
-  opts: { baseline: Baseline | null; specs: Spec[] },
+  opts: { baseline: Baseline | null; specs: Spec[]; ignore?: Ignoring },
 ): Report {
   const specById = new Map(opts.specs.map((s) => [s.id, s]));
-  const { findings, cutRules } = findingsOf(outcome, specById, opts.baseline);
+  const { findings, cutRules, warnings: ignoreWarnings } = findingsOf(outcome, specById, opts.baseline, opts.ignore);
   const skippedPaths = sortedDistinct(outcome.skippedPaths);
   const excludedPaths = sortedDistinct(outcome.excludedPaths);
   // after every warning the run and the impact map already have, so a stall or incomplete warning keeps its place when a
@@ -357,6 +364,7 @@ export function buildReport(
       ...outcome.warnings,
       ...(meta.impact?.warnings ?? []),
       ...skipWarnings,
+      ...ignoreWarnings,
       ...(meta.crash === undefined ? [] : [`run stopped early: ${meta.crash}`]),
     ],
   };
