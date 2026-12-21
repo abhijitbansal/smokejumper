@@ -60,9 +60,9 @@ export function tabCounts(ctx: PageCtx): Record<TabId, TabCount> {
 }
 
 /** The key to the marks: each level's chip with its line, and the AI mark. `THEME.layout.legend` picks all four levels or only those the run has. */
-export function legend(ctx: PageCtx): string {
+export function legend(ctx: PageCtx, mode: 'all' | 'present' = THEME.layout.legend): string {
   const present = new Set(ctx.report.findings.map(levelOf));
-  const shown = THEME.layout.legend === 'all' ? LEVELS : LEVELS.filter((level) => present.has(level));
+  const shown = mode === 'all' ? LEVELS : LEVELS.filter((level) => present.has(level));
   const items = shown.map((level) => `<li>${levelChip(level)}<span class="lg-line">${e(COPY.shell.legendLong[level])}</span><span class="lg-short">${e(COPY.shell.legendShort[level])}</span></li>`);
   const ai = `<li class="lg-ai"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(THEME.icons.ai)}"/></svg><span>${e(COPY.shell.legendAi)}</span></li>`;
   return `<div data-part="legend" role="group" aria-label="${e(COPY.shell.legendTitle)}"><ul>${items.join('')}${ai}</ul></div>`;

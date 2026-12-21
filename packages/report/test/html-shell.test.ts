@@ -245,12 +245,16 @@ describe('the theme, the icon and the policy of the shell', () => {
 describe('the legend', () => {
   const twoLevels = report([finding({ id: 'must00000001', gating: true }), finding({ id: 'look00000002', gating: false, severity: 'low' })]);
 
-  it.runIf(THEME.layout.legend === 'all')('lists all four levels', () => {
-    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
+  it('lists all four levels in the mode "all"', () => {
+    expect(dataValues(legend(ctxOf(twoLevels), 'all'), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
   });
 
-  it.runIf(THEME.layout.legend === 'present')('lists only the levels that have a finding', () => {
-    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'look']);
+  it('lists only the levels that have a finding in the mode "present"', () => {
+    expect(dataValues(legend(ctxOf(twoLevels), 'present'), 'level')).toEqual(['must', 'look']);
+  });
+
+  it('the page uses the mode that THEME picks', () => {
+    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(dataValues(legend(ctxOf(twoLevels), THEME.layout.legend), 'level'));
   });
 
   it('gives every entry its word and its line', () => {
