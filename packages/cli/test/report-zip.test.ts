@@ -119,6 +119,14 @@ describe('report --zip', () => {
     expect(tested.stdout).toContain('No errors detected');
   });
 
+  it.each(['drafts/new.md', 'review/answer.json', 'analysis/answer.json'])('masks a secret in %s, which a model or an agent wrote and nothing masked', async (rel) => {
+    const { cwd, zip } = await project({ 'report.html': 'page', [rel]: '{"note":"/cb?token=sk9x-planted"}' });
+
+    await cli(cwd, ['--zip']);
+
+    expect(readZip(await readFile(zip)).find((f) => f.name === inRun(rel))?.data.toString('utf8')).toBe('{"note":"/cb?token=REDACTED"}');
+  });
+
   it('never follows a symbolic link, to a file or to a folder', async () => {
     const { cwd, dir, zip } = await project({ 'report.html': 'page' });
     const outside = await tempProject();

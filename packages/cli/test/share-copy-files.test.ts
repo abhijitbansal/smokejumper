@@ -163,19 +163,32 @@ describe('shareCopyOf', () => {
   it('leaves out in order: whole pages, clean screens, other screens, clean logs, other logs, and boxed pictures last', async () => {
     const dir = await runFolder();
     const whole = Buffer.byteLength((await copyOf(dir)).html);
+    // the files of each role in the order they are kept, with the result, which is small, among the logs of a problem
+    const roles = [BOXED, PROBLEM_LOG, CLEAN_LOG, PROBLEM_SHOT, CLEAN_SHOT, WHOLE];
+    const small = new Set([PAGE_TEXT, 'report.json']);
+    const kept: string[] = [];
     // one file of each role is about 40 KB in the copy; each step takes away a little less than that
-    const order: string[] = [];
-    let before = new Set(holds((await copyOf(dir)).html).keys());
-    for (let limit = whole - 1000; limit > 0 && before.size > 0; limit -= 10_000) {
+    for (let limit = whole; limit > 0; limit -= 10_000) {
       const copy = await copyOf(dir, sample(), limit);
-      const now = new Set(holds(copy.html).keys());
-      order.push(...[...before].filter((path) => !now.has(path)));
-      before = now;
-      if (Buffer.byteLength(copy.html) > limit) break; // the page alone is over the limit: nothing is left to take out
+      const held = [...holds(copy.html).keys()].filter((path) => !small.has(path));
+      // whatever the limit, what is left out comes after everything that stays
+      expect(held.sort(), `at ${limit} bytes`).toEqual(roles.slice(0, held.length).sort());
+      kept.push(String(held.length));
+      if (held.length === 0) break;
     }
-    // the first time each is left out: a smaller file of a later role may take the room that a larger one cannot use
-    const big = [...new Set(order)].filter((path) => path !== PAGE_TEXT && path !== 'report.json');
-    expect(big).toEqual([WHOLE, CLEAN_SHOT, PROBLEM_SHOT, CLEAN_LOG, PROBLEM_LOG, BOXED]);
+    expect([...new Set(kept)]).toEqual(['6', '5', '4', '3', '2', '1', '0']);
+  });
+
+  it('never gives the room of a file that did not fit to a file that is left out before it', async () => {
+    const dir = await runFolder();
+    await put(dir, PROBLEM_LOG, JSON.stringify([{ url: randomBytes(3 * PICTURE_BYTES).toString('base64') }]));
+    const whole = Buffer.byteLength((await copyOf(dir)).html);
+    // room for all but most of the large log: the screens would fit in what it leaves free
+    const copy = await copyOf(dir, sample(), whole - 6 * PICTURE_BYTES);
+    const held = holds(copy.html);
+    expect(held.has(PROBLEM_LOG)).toBe(false); // control: the large log did not fit
+    expect(held.has(BOXED)).toBe(true);
+    for (const later of [CLEAN_LOG, PROBLEM_SHOT, CLEAN_SHOT, WHOLE]) expect(held.has(later), later).toBe(false);
   });
 
   it('says in the copy how many files the limit left out', async () => {

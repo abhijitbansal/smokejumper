@@ -89,19 +89,26 @@ async function elementOf(source: Source, file: Candidate): Promise<ShareFile | S
   return { kind: 'log', element: shareElement(file.path, type, gzipSync(content).toString('base64'), true) };
 }
 
-/** Reads the files in the order they are kept and takes each that still fits; a picture that cannot fit is not read. */
+/**
+ * Reads the files in the order they are kept and takes them until one does not fit: what is left out is then the end of that
+ * order, so no file takes the room of one that is kept before it. A file too large even for a copy that holds nothing else is
+ * passed over. A picture that cannot fit is not read.
+ */
 async function take(source: Source, candidates: readonly Candidate[], room: number, gone: Map<string, ShareGone>): Promise<Map<string, ShareFile>> {
   const files = new Map<string, ShareFile>();
   let left = room;
+  let full = false;
   for (const file of candidates) {
-    const tooMany = files.size >= MAX_FILES;
-    const made = tooMany || (file.kind === 'picture' && (file.size * 4) / 3 > left) ? 'size' : await elementOf(source, file);
-    if (typeof made === 'string') gone.set(file.path, made);
-    else if (bytes(made.element) > left) gone.set(file.path, 'size');
-    else {
+    const least = file.kind === 'picture' ? (file.size * 4) / 3 : 0;
+    const made = full || files.size >= MAX_FILES || least > left ? 'size' : await elementOf(source, file);
+    const size = typeof made === 'string' ? 0 : bytes(made.element);
+    if (typeof made !== 'string' && size <= left) {
       files.set(file.path, made);
-      left -= bytes(made.element);
+      left -= size;
+      continue;
     }
+    gone.set(file.path, typeof made === 'string' ? made : 'size');
+    if (gone.get(file.path) === 'size' && Math.max(least, size) <= room) full = true;
   }
   return files;
 }

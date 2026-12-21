@@ -197,6 +197,22 @@ describe('the copy to send, alone in a folder', () => {
     }
   });
 
+  it('report.html, which names the file to send, does not scroll sideways at 390 px for the longest user name', async () => {
+    const run = await makeTempDir('sj-copy-long-');
+    await writeReportFiles(run, sample(), {}, join(run, 'specs'), undefined, 'w'.repeat(63));
+    const context = await browser.newContext({ viewport: { width: PHONE, height: 844 } });
+    try {
+      await context.route(/^(?:https?|wss?):/, (route) => route.abort('blockedbyclient'));
+      const page = await context.newPage();
+      await page.goto(pathToFileURL(join(run, 'report.html')).href);
+
+      expect(await page.locator('[data-part="send"]').textContent()).toContain('w'.repeat(63)); // control: the long name is there
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    } finally {
+      await context.close();
+    }
+  });
+
   it('without a script shows no broken picture and no dead link, and says why in one sentence', async () => {
     const { page, requests, close } = await open({ script: false });
     try {

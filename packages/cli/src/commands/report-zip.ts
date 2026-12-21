@@ -5,10 +5,11 @@
 import { open, readdir, rename, unlink } from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { redactText } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
-import { readReport, runFileInfo, RunFileTooLarge, shareCopies } from './run-files';
+import { readReport, readRunBytes, runFileInfo, RunFileTooLarge, shareCopies } from './run-files';
 
 export interface ZipOptions {
   zip: string | true;
@@ -140,9 +141,17 @@ async function save(file: string, entries: readonly ZipEntry[], force: boolean):
   }
 }
 
+/** What a model or an agent wrote (draft specs, answer files) is not masked where it is written, so it is masked on the way in. */
+const WRITTEN_BY_A_MODEL = /^(?:drafts|analysis|review)\//;
+
+async function entryOf(runDir: string, folder: string, file: Found): Promise<ZipEntry> {
+  const from = WRITTEN_BY_A_MODEL.test(file.rel) ? { content: Buffer.from(redactText((await readRunBytes(runDir, file.rel)).toString('utf8'))) } : { path: file.path };
+  return { name: `${folder}/${file.rel}`, mtime: file.mtime, from };
+}
+
 async function entriesOf(runDir: string, name: string, contents: Contents, withTraces: boolean): Promise<ZipEntry[]> {
   const [copy] = await shareCopies(runDir, name);
-  const files: ZipEntry[] = contents.files.map((file) => ({ name: `smokejumper-${name}/${file.rel}`, mtime: file.mtime, from: { path: file.path } }));
+  const files = await Promise.all(contents.files.map((file) => entryOf(runDir, `smokejumper-${name}`, file)));
   const note: ZipEntry = { name: `smokejumper-${name}/README.txt`, mtime: new Date(), from: { content: readme(contents, copy, withTraces) } };
   return [...files, note].sort((a, b) => (a.name < b.name ? -1 : 1));
 }
