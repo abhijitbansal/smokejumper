@@ -49,7 +49,7 @@ import { chosenRun, renderHtml, renderJson, renderJunit, renderMarkdown, withSen
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
-import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run-setup';
+import { callsModelOf, runSetupOf, savedTextScrubberOf, faultScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftInOwnBrowser } from './drafts';
 import { scrubFound } from '../report-scrub';
@@ -440,6 +440,8 @@ interface Drafted {
   drafts: ReportDraft[];
   draftTexts: Record<string, string>;
   draftClient: ModelClient | null;
+  /** the browser for the drafts did not start */
+  noBrowser?: boolean;
 }
 
 /**
@@ -593,13 +595,14 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   const result = await draftInOwnBrowser(() => launchBrowser(io), {
     routes: args.changed.impact.newRoutes, baseURL: args.baseURL, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
     scrub: savedTextScrubberOf(config, io.env),
+    scrubFault: faultScrubberOf(config, io.env),
     // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
     deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
     // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
     config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
   });
   passes.outcome.warnings.push(...result.warnings);
-  return { drafts: result.drafts, draftTexts: result.texts, draftClient };
+  return { drafts: result.drafts, draftTexts: result.texts, draftClient, noBrowser: result.browserFault !== undefined };
 }
 
 /** The specs that judge this run's pages: those it runs, or in a crawl those that cover a page it visited. */
@@ -682,7 +685,9 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   );
   // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
   const signedIn = signedInKey(report, args.specs, { opened: passes.openedSignIn(), lostWithSignIn: crash !== undefined && hasSignInToUse(args) });
-  return { ...report, run: { ...report.run, ...signedIn } };
+  // no page was checked and the browser for the new routes did not start either: nothing passed (D424)
+  const summary = setup.nothingToRun && drafted.noBrowser ? { ...report.summary, exitCode: 3 as const } : report.summary;
+  return { ...report, summary, run: { ...report.run, ...signedIn } };
 }
 
 /** The result of `buildRunReport`: the report, its folder, the shareable copy, the run's reference and the extras the page was drawn with. */
@@ -821,8 +826,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   // the next steps come before `report:`, which stays the last line (the installed skill reads it)
   const next = await runNextSteps(args, report.summary.exitCode);
   if (args.changed && args.targets.length === 0) {
-    const head = args.changed.head ?? 'HEAD';
-    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\n${nextLines(next).map((l) => `${l}\n`).join('')}report: ${join(runDir, 'report.html')}\n`);
+    args.io.err(`${unaffectedVerdict(args.changed, report)}${nextLines(next).map((l) => `${l}\n`).join('')}report: ${join(runDir, 'report.html')}\n`);
   } else if (args.session?.mode.layout === 'rich') {
     // the box prints the plain `shareable copy:` line itself after the box (and not with --quiet, where the box does not run)
     const rows = args.io.stderrRows?.();
@@ -839,6 +843,18 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
+}
+
+/**
+ * The verdict of a `--changed` run that affected no spec: PASS, or INCOMPLETE when a browser for its new routes did not start,
+ * with the warnings that say why (D424).
+ */
+function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report: Report): string {
+  const blind = report.summary.exitCode === 3;
+  const word = blind ? 'INCOMPLETE (exit 3): no page was checked: the browser could not be started;' : 'PASS (exit 0):';
+  const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
+  const why = blind ? report.warnings.filter((w) => w.startsWith('no draft for ')).map((w) => `warning: ${plainLine(w)}\n`) : [];
+  return `smokejumper ${word} no specs affected by ${changed.base}...${changed.head ?? 'HEAD'}${routes}\n${why.join('')}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);

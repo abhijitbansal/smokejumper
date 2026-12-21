@@ -17,10 +17,11 @@ const opts = {
 const NOT_STARTED = 'the browser could not be started; is it installed (npx playwright install chromium)?';
 
 describe('the browser of the drafts', () => {
-  it('that fails to start is a warning for each concrete route', async () => {
-    const result = await draftInOwnBrowser(() => Promise.reject(new Error('Executable does not exist')), opts);
+  it('that fails to start is a warning for each concrete route, with the first line of the error', async () => {
+    const result = await draftInOwnBrowser(() => Promise.reject(new Error('Executable does not exist\nat somewhere')), opts);
 
-    expect(result).toEqual({ drafts: [], texts: {}, warnings: [`no draft for /a: ${NOT_STARTED}`, `no draft for /b: ${NOT_STARTED}`] });
+    const why = `${NOT_STARTED} (Executable does not exist)`;
+    expect(result).toEqual({ drafts: [], texts: {}, warnings: [`no draft for /a: ${why}`, `no draft for /b: ${why}`], browserFault: why });
   });
 
   it('that gives no answer within the limit is the same warning, and one that starts later is closed', async () => {

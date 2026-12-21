@@ -55,6 +55,9 @@ const homesOf = (env: Readonly<Record<string, string | undefined>>): string[] =>
  */
 export const savedTextScrubberOf = (config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Scrub => scrubberFor(credentialSecrets(config, env));
 
+/** `savedTextScrubberOf` that also writes the home folder as `~`: for the words of an error, which may name a path (D424). */
+export const faultScrubberOf = (config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Scrub => scrubberFor(credentialSecrets(config, env), homesOf(env));
+
 export function scopeOf(input: Pick<RunSetupInput, 'anonymous' | 'noConfig'>): RunScope {
   if (input.anonymous === true) return 'elsewhere';
   return input.noConfig === true ? 'none' : 'project';

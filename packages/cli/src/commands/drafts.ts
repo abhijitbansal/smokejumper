@@ -1,10 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
-import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, scrubDeep, type ReportDraft } from '@smokejumper/core';
+import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, ReadTimeout, redactText, scrubDeep, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
-import { plainLine } from '../text';
+import { firstLine, plainLine } from '../text';
 import { fitProposals, leftOutLine } from './plan-ingest-flows';
 import { draftText, todayUtc, type DraftWho } from './plan-write';
 import { shellQuote } from './review-pack';
@@ -81,6 +81,8 @@ interface NewRouteDrafts {
   readMs?: number;
   /** takes the run's known secrets out of what is read of a page and of the draft made from it (D424) */
   scrub?: (text: string) => string;
+  /** the same for the words of an error, which may name the home folder as well; `scrub` when absent */
+  scrubFault?: (text: string) => string;
 }
 
 /** The start of the `error` of a page the browser did not open at all. */
@@ -132,27 +134,44 @@ async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], exclude
 
 const asWritten = (text: string): string => text;
 
-/** The draft of one page: the model's, or a skeleton without a model. The page's words are masked before the draft cuts them. */
-function draftPageSpec(opts: NewRouteDrafts, { route, page }: VisitedRoute): Promise<DraftSpecResult> {
+/** The longest a timer can wait. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * The draft of one page: the model's, or a skeleton without a model. The page's words are masked before the draft cuts them.
+ * The model has until the end of the run's time budget (D424): with none left, or no answer by then, the draft is a skeleton
+ * and `warnings` says so.
+ */
+async function draftPageSpec(opts: NewRouteDrafts, { route, page }: VisitedRoute, warnings: string[]): Promise<DraftSpecResult> {
   const known = 'title' in page;
   const scrub = opts.scrub ?? asWritten;
-  return draftSpec({
+  const input = {
     route,
     url: draftUrl(opts.baseURL, route),
     title: known ? scrub(page.title) : '',
     ariaSnapshot: known ? scrub(page.ariaSnapshot) : '',
     links: known ? page.links.map(scrub) : [],
     ...(known && page.screenshot ? { screenshot: page.screenshot } : {}),
-    client: opts.client,
     model: opts.config.model.planner,
-  });
+  };
+  if (opts.client === null) return draftSpec({ ...input, client: null });
+  const left = Math.min(opts.deadline - Date.now(), MAX_TIMER_MS);
+  if (left > 0) {
+    try {
+      return await bounded(draftSpec({ ...input, client: opts.client }), left);
+    } catch (e) {
+      if (!(e instanceof ReadTimeout)) throw e;
+    }
+  }
+  warnings.push(`no model draft for ${route}: the model did not answer within the time budget of the run; a skeleton was written`);
+  return draftSpec({ ...input, client: null });
 }
 
 /** The draft of each page; one that cannot be made is left out with a warning. */
 async function draftPageSpecs(opts: NewRouteDrafts, pages: VisitedRoute[], warnings: string[]): Promise<Array<{ route: string; draft: DraftSpecResult }>> {
   const made = await Promise.all(
     pages.map((visited) =>
-      draftPageSpec(opts, visited).then(
+      draftPageSpec(opts, visited, warnings).then(
         (draft) => ({ route: visited.route, draft }),
         () => ({ route: visited.route, draft: null }),
       ),
@@ -165,24 +184,30 @@ async function draftPageSpecs(opts: NewRouteDrafts, pages: VisitedRoute[], warni
   });
 }
 
+/** What the drafting of new routes made: the drafts with their texts, the warnings, and why no browser started. */
+export interface Drafting {
+  drafts: ReportDraft[];
+  texts: Record<string, string>;
+  warnings: string[];
+  browserFault?: string;
+}
+
 /**
  * A draft spec for each new route of a changed-only run (PLAN.md: never silently skipped). Drafts go
  * to `<runDir>/drafts/`, never into the specs folder; a dynamic route has no concrete URL, so it gets none.
- * They are reported but never gate.
+ * They are reported but never gate. `made` is filled as the work goes, so what was done before a fault is kept.
  */
-export async function draftNewRoutes(opts: NewRouteDrafts): Promise<{ drafts: ReportDraft[]; texts: Record<string, string>; warnings: string[] }> {
-  const drafts: ReportDraft[] = [];
-  const texts: Record<string, string> = {};
-  const warnings: string[] = [];
+export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { drafts: [], texts: {}, warnings: [] }): Promise<Drafting> {
+  const { drafts, texts, warnings } = made;
   const taken = new Set<string>();
   const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude, ...opts.config.exclude];
   const concrete = concreteRoutes(opts, excludes, warnings);
   const pages = await visitRoutePages(opts, concrete, excludes, warnings);
-  const made = await draftPageSpecs(opts, pages, warnings);
+  const planned = await draftPageSpecs(opts, pages, warnings);
   const day = todayUtc();
   const specsDir = resolve(opts.config.root, opts.config.specsDir);
   const withFlows: Array<{ name: string; text: string; flows: Flow[] }> = [];
-  for (const { route, draft } of made) {
+  for (const { route, draft } of planned) {
     const name = specFileName(route, taken);
     taken.add(name);
     try {
@@ -200,31 +225,45 @@ export async function draftNewRoutes(opts: NewRouteDrafts): Promise<{ drafts: Re
     }
   }
   warnings.push(...(await proposeDraftFlows({ runDir: opts.runDir, runRef: opts.runRef, specsDir, day, model: opts.config.model.planner, drafted: withFlows })));
-  return { drafts, texts, warnings };
+  return made;
+}
+
+const NO_BROWSER = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+const MAX_FAULT_CHARS = 500;
+
+/** The first line of an error as a report and a terminal may quote it: the known secrets out, then redacted, then cut. */
+function faultLine(e: unknown, scrub: (text: string) => string): string {
+  const message = e instanceof Error ? e.message : String(e);
+  return redactText(plainLine(scrub(firstLine(message)))).slice(0, MAX_FAULT_CHARS);
 }
 
 /**
  * `draftNewRoutes` in a browser of its own, which this starts and closes. It never throws and does not wait without end:
  * the passes are finished when it runs, and their report is written after it. A browser that does not start and any other
- * fault are warnings that name the routes.
+ * fault are warnings, with the first line of the error; the drafts made before a fault are kept.
  */
 export async function draftInOwnBrowser(
   launch: () => Promise<Browser>,
   opts: Omit<NewRouteDrafts, 'browser'>,
   limits: { launchMs: number; closeMs: number } = { launchMs: LAUNCH_MS, closeMs: CLOSE_MS },
-): ReturnType<typeof draftNewRoutes> {
+): Promise<Drafting> {
   const concrete = opts.routes.filter((route) => !/\[.+\]/.test(route));
-  const none = (why: string) => ({ drafts: [], texts: {}, warnings: concrete.map((route) => `no draft for ${route}: ${why}`) });
+  const scrub = opts.scrubFault ?? opts.scrub ?? asWritten;
   const starting = launch();
   let browser: Browser;
   try {
     browser = await bounded(starting, limits.launchMs);
-  } catch {
+  } catch (e) {
     // one that starts after the limit is closed, not left running
     starting.then((late) => late.close()).catch(() => undefined);
-    return none('the browser could not be started; is it installed (npx playwright install chromium)?');
+    // a start that gave no answer in time has no error of its own to quote
+    const why = e instanceof ReadTimeout ? NO_BROWSER : `${NO_BROWSER} (${faultLine(e, scrub)})`;
+    return { drafts: [], texts: {}, warnings: concrete.map((route) => `no draft for ${route}: ${why}`), browserFault: why };
   }
-  const result = await draftNewRoutes({ ...opts, browser }).catch(() => none('the drafting failed'));
+  const result: Drafting = { drafts: [], texts: {}, warnings: [] };
+  await draftNewRoutes({ ...opts, browser }, result).catch((e: unknown) => {
+    result.warnings.push(`the drafting of new routes did not finish: ${faultLine(e, scrub)}`);
+  });
   await bounded(browser.close(), limits.closeMs).catch(() => {
     result.warnings.push(`the browser that drafted ${concrete.join(', ')} did not close`);
   });

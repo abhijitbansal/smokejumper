@@ -4,19 +4,21 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
-import { writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { executeRun, type RunEvent, type RunOutcome } from '@smokejumper/core';
+import { executeRun, type Report, type RunEvent, type RunOutcome } from '@smokejumper/core';
 import { resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { buildRunReport, executeAndReport } from '../src/commands/shared';
 import { withSession } from '../src/session';
 import { fakeIo } from './fake-io';
 
+const launch = vi.hoisted(() => vi.fn(async () => ({ close: async () => undefined })));
+
 vi.mock('playwright', async (importOriginal) => {
   const actual = await importOriginal<typeof import('playwright')>();
-  return { ...actual, chromium: { ...actual.chromium, launch: async () => ({ close: async () => undefined }) } };
+  return { ...actual, chromium: { ...actual.chromium, launch } };
 });
 
 vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
@@ -103,19 +105,53 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
 }
 
 /** `executeAndReport` of `run --changed` with no affected spec, in a project that holds a config file: the whole stderr */
-async function executeChanged(env: Record<string, string> = {}) {
+async function executeChanged(env: Record<string, string> = {}, newRoutes: string[] = []) {
   const project = await makeTempDir('sj-shared-changed-');
   await writeFile(join(project, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}' };\n`);
   const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-shared-log-'), 'logs'), NO_COLOR: '1', ...env });
   const config = resolveConfig({ baseURL }, project, null);
-  const impact = { affected: [], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] };
+  const impact = { affected: [], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes, warnings: [] };
   const code = await withSession(fake.io, {}, 'run', (session) =>
     executeAndReport({
       io: session.io, opts: {}, config, mode: 'run', baseURL, reachableURL: baseURL, specs: [], targets: [],
       changed: { base: 'main', impact }, session,
     }), { ticker: { start: () => () => undefined } });
-  return { code, stderr: fake.stderr() };
+  const report = async (): Promise<Report> => {
+    const runs = join(project, '.smokejumper', 'runs');
+    const [id] = (await readdir(runs)).filter((name) => /^\d{8}-/.test(name));
+    return JSON.parse(await readFile(join(runs, id!, 'report.json'), 'utf8')) as Report;
+  };
+  return { code, stderr: fake.stderr(), report };
 }
+
+describe('executeAndReport: no page was checked because the browser did not start (D424)', () => {
+  it('is INCOMPLETE, exit 3, says why with the first line of the error, and writes the home folder as ~', async () => {
+    launch.mockRejectedValueOnce(new Error("Executable doesn't exist at /home/tester/.cache/chrome\nsecond line of the error"));
+
+    const run = await executeChanged({ HOME: '/home/tester' }, ['/x']);
+
+    const why = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+    expect(run.code).toBe(3);
+    expect(run.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: the browser could not be started; no specs affected by main...HEAD; 1 new route(s) without a spec: /x\n');
+    expect(run.stderr).not.toContain('PASS');
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(3);
+    const [warning] = report.warnings.filter((w) => w.startsWith('no draft for /x: '));
+    expect(warning).toContain(why);
+    expect(warning).toContain("Executable doesn't exist at ~/.cache/chrome");
+    expect(warning).not.toContain('second line');
+    expect(run.stderr).toContain(`warning: ${warning}\n`);
+  });
+
+  it('is still PASS, exit 0, with no new route: no browser was needed (control)', async () => {
+    launch.mockClear();
+
+    const run = await executeChanged();
+
+    expect(run.code).toBe(0);
+    expect(launch).not.toHaveBeenCalled();
+  });
+});
 
 describe('executeAndReport: a --changed run with no affected spec', () => {
   afterEach(() => vi.restoreAllMocks());

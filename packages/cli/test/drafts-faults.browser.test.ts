@@ -11,7 +11,8 @@ import { resolveConfig } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { draftNewRoutes } from '../src/commands/drafts';
+import type { ModelClient } from '@smokejumper/ai';
+import { draftInOwnBrowser, draftNewRoutes } from '../src/commands/drafts';
 import { page } from './helpers';
 
 /** The read of the links asks the page for its anchors, so a page decides here what the first read of `visit` meets. */
@@ -124,6 +125,42 @@ describe('a known secret that a new route gives back', () => {
     // control: the draft holds the words of the page
     expect(written).toContain('Key REDACTED');
     expect([written, ...Object.values(result.texts)].filter((text) => text.includes('hunter2'))).toEqual([]);
+  });
+});
+
+describe('the time and the faults of the drafting (D424)', () => {
+  const opts = async (over: Record<string, unknown> = {}) => {
+    const runDir = await makeTempDir('sj-drafts-');
+    const config = resolveConfig({ baseURL: site.url }, runDir, null);
+    return { routes: ['/ok'], baseURL: site.url, config, client: null, runDir, runRef: 'run', deadline: Date.now() + 60_000, ...over };
+  };
+
+  it('writes a skeleton and says why when the model has not answered at the end of the time budget', async () => {
+    const silent = { call: () => new Promise(() => undefined) } as unknown as ModelClient;
+
+    const result = await draftNewRoutes({ ...(await opts({ client: silent, deadline: Date.now() + 3_000 })), browser });
+
+    expect(result.drafts).toEqual([{ route: '/ok', file: 'drafts/ok.md', drafted: 'skeleton' }]);
+    expect(result.warnings).toEqual(['no model draft for /ok: the model did not answer within the time budget of the run; a skeleton was written']);
+  });
+
+  it('keeps a draft that was written when the drafting fails after it', async () => {
+    const base = await opts();
+    let reads = 0;
+    // the planner's name is read for the draft and its marks, and once more by the last step, which then fails
+    const model = {
+      ...base.config.model,
+      get planner(): string {
+        if (++reads > 2) throw new Error('the last step failed\nits stack');
+        return 'planner';
+      },
+    };
+
+    const result = await draftInOwnBrowser(async () => ({ newContext: (o?: object) => browser.newContext(o), close: async () => undefined }) as unknown as Browser, { ...base, config: { ...base.config, model } });
+
+    expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
+    expect(Object.keys(result.texts)).toEqual(['drafts/ok.md']);
+    expect(result.warnings).toEqual(['the drafting of new routes did not finish: the last step failed']);
   });
 });
 
