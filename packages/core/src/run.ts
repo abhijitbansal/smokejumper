@@ -13,10 +13,15 @@ import { disposeProbes } from './run-probes';
 import { createSession, httpFor, keyFor, type RunSession } from './run-session';
 import type { RunDeps, RunOutcome, RunPlan } from './types';
 
+type Target = RunPlan['targets'][number];
+type PageJob = Job & { target: Target; first: boolean };
+
 /** The page jobs of a run of specs: each target at each of its viewports. */
-function specJobs(s: RunSession, plan: RunPlan): Job[] {
-  const jobs: Job[] = plan.targets.flatMap((t) =>
-    t.viewports.map((width): Job => ({
+function specJobs(s: RunSession, plan: RunPlan): PageJob[] {
+  return plan.targets.flatMap((t) =>
+    t.viewports.map((width, i): PageJob => ({
+      target: t,
+      first: i === 0,
       route: t.spec.frontmatter.route,
       url: resolveSpecUrl(plan.baseURL, t.url),
       width,
@@ -26,45 +31,84 @@ function specJobs(s: RunSession, plan: RunPlan): Job[] {
       key: keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
     })),
   );
-  // the first page job scheduled: the first target at its first width
-  if (jobs[0]) jobs[0].readAppVersion = true;
-  return jobs;
 }
 
 /** The flow jobs of a run of specs: each target that has flows, at its flow viewport. */
-function specFlowJobs(s: RunSession, plan: RunPlan): Array<{ spec: Spec; width: number; key: string }> {
+function specFlowJobs(s: RunSession, plan: RunPlan): Array<{ target: Target; spec: Spec; width: number; key: string }> {
   return plan.targets
     .filter((t) => t.spec.frontmatter.flows.length > 0)
     .map((t) => {
       const width = t.flowViewport ?? Math.max(...t.viewports);
-      return { spec: t.spec, width, key: `${keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows` };
+      return { target: t, spec: t.spec, width, key: `${keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows` };
     });
 }
 
 const NOTHING_CHECKED = 'every selected page redirects to an excluded path, so nothing was checked';
 
-/** Whether the server sends the page of a target on to an excluded one; it is then left out, and the run says so (D412). */
-async function isRedirectedAway(s: RunSession, t: RunPlan['targets'][number], globs: string[]): Promise<boolean> {
+/** The excluded path that the server sends the page of a target on to, or undefined (D412). */
+async function excludedRedirect(s: RunSession, t: Target, globs: string[]): Promise<string | undefined> {
   const url = resolveSpecUrl(s.plan.baseURL, t.url);
-  const { auth, route } = t.spec.frontmatter;
+  const { auth } = t.spec.frontmatter;
   const http = httpFor(s, url);
   const storageState = auth !== undefined && s.deps.auth ? await s.deps.auth.storageStatePath(auth) : undefined;
-  const to = await redirectIntoLeftOut(url, { globs, ...(http ? { http } : {}), ...(storageState !== undefined ? { storageState } : {}) });
+  const to = await redirectIntoLeftOut(url, { globs, deadline: s.plan.deadline, ...(http ? { http } : {}), ...(storageState !== undefined ? { storageState } : {}) });
+  if (to === undefined) return undefined;
   // a redirect to the login page is the finding of a page behind a sign-in, whatever the globs say
-  if (to === undefined || classifyLanding(url, new URL(to, url).href, { loginPaths: s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: auth !== undefined }) === 'redirected-to-login') return false;
-  s.excludedByAdmission.add(maskPath(new URL(url).pathname));
-  s.warnings.push(`route ${route} redirects to the excluded path ${maskPath(to)}; not checked`);
-  return true;
+  const landing = classifyLanding(url, new URL(to, url).href, { loginPaths: s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: auth !== undefined });
+  return landing === 'redirected-to-login' ? undefined : to;
 }
 
-/** The targets of a run without those a redirect leads to an excluded page. One extra request for each, only with `exclude`. */
-async function withoutRedirected(s: RunSession): Promise<RunPlan['targets']> {
-  const { targets, leftOut } = s.plan;
-  if (!leftOut?.length) return targets;
-  const kept: RunPlan['targets'] = [];
-  for (const t of targets) if (!(await isRedirectedAway(s, t, leftOut))) kept.push(t);
-  if (targets.length > 0 && kept.length === 0) throw new InfraError(NOTHING_CHECKED);
-  return kept;
+interface Redirects {
+  /** Whether a redirect leads this target to an excluded page. Asked once, from a job of the pool; no request without `exclude`. */
+  leaves(t: Target): Promise<boolean>;
+  /** Records what was left out, in the order of the targets, and answers how many targets that is. */
+  record(): Promise<number>;
+}
+
+function redirectsOf(s: RunSession): Redirects {
+  const { leftOut, deadline } = s.plan;
+  const asked = new Map<Target, Promise<string | undefined>>();
+  return {
+    async leaves(t) {
+      let answer = asked.get(t);
+      if (answer === undefined) {
+        // past the deadline nothing is asked: the job records its page as skipped
+        if (!leftOut?.length || Date.now() >= deadline) return false;
+        asked.set(t, (answer = excludedRedirect(s, t, leftOut)));
+      }
+      return (await answer) !== undefined;
+    },
+    async record() {
+      let count = 0;
+      for (const t of s.plan.targets) {
+        const to = await asked.get(t)?.catch(() => undefined);
+        if (to === undefined) continue;
+        count++;
+        s.excludedByAdmission.add(maskPath(new URL(resolveSpecUrl(s.plan.baseURL, t.url)).pathname));
+        s.warnings.push(`route ${t.spec.frontmatter.route} redirects to the excluded path ${maskPath(to)}; not checked`);
+      }
+      return count;
+    },
+  };
+}
+
+/** A page job of a run of specs: nothing for a left-out target. The first page that is loaded reads the app's version (D347). */
+async function runSpecJob(s: RunSession, redirects: Redirects, job: PageJob): Promise<void> {
+  if (await redirects.leaves(job.target)) {
+    s.scheduled--;
+    return;
+  }
+  if (job.first) {
+    let readsVersion = true;
+    for (const earlier of s.plan.targets.slice(0, s.plan.targets.indexOf(job.target))) {
+      if (!(await redirects.leaves(earlier))) {
+        readsVersion = false;
+        break;
+      }
+    }
+    if (readsVersion) job.readAppVersion = true;
+  }
+  await runJob(s, job);
 }
 
 /**
@@ -86,19 +130,27 @@ function captureSpecJudgeInputs(s: RunSession): void {
 
 /** A run of specs: every page job and flow job on the pool, then the judge inputs of the specs that no flow pass judges. */
 async function runSpecs(s: RunSession): Promise<void> {
-  const { deps } = s;
-  const plan = { ...s.plan, targets: await withoutRedirected(s) };
+  const { deps, plan } = s;
+  const redirects = redirectsOf(s);
   const jobs = specJobs(s, plan);
   const flowJobs = deps.flows ? specFlowJobs(s, plan) : [];
   const work: Array<() => Promise<void>> = [
-    ...jobs.map((job) => async () => void (await runJob(s, job))),
-    ...flowJobs.map((f) => () => runFlowJob(s, f.spec, f.width, f.key)),
+    ...jobs.map((job) => () => runSpecJob(s, redirects, job)),
+    ...flowJobs.map((f) => async () => {
+      if (await redirects.leaves(f.target)) s.scheduled--;
+      else await runFlowJob(s, f.spec, f.width, f.key);
+    }),
   ];
   s.scheduled = work.length;
-  await pool(work, plan.concurrency, (w) => w());
+  let redirected = 0;
+  try {
+    await pool(work, plan.concurrency, (w) => w());
+  } finally {
+    redirected = await redirects.record();
+  }
   if (deps.captureJudgeInputs && !deps.judge) captureSpecJudgeInputs(s);
-  // every page that was loaded moved on to an excluded one: a run that checked nothing is not a pass
-  if (s.pages.length === 0 && s.movedToLeftOut > 0) throw new InfraError(NOTHING_CHECKED);
+  // every page was redirected or moved on to an excluded one: a run that checked nothing is not a pass
+  if (s.pages.length === 0 && redirected + s.movedToLeftOut > 0) throw new InfraError(NOTHING_CHECKED);
 }
 
 /** What the run did, from what it collected: sorted, with the warnings merged in their fixed order (D203). */

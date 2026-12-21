@@ -195,7 +195,8 @@ exclude: ['/admin/**', '/reports/live', '/products/[id]'],
 
 - A glob matches the path of the page as [`crawl.exclude`](#crawl) does (with or without a trailing slash, any letter case, the base path included). It also matches the route of a spec as written, so `/products/[id]` names that spec, and `/products/*` names it by the page it loads.
 - `--exclude <glob>` on `run`, `crawl`, `baseline` and `plan` adds to it for one command. `crawl.exclude` adds to it in a crawl.
-- A matching spec does not run, and a matching page is not crawled, probed by the link check, visited by `plan` or drafted. A redirect into a matching page is not followed: the check stops before requesting it. A page that its own script moves there has no page entry and no finding.
+- A matching spec does not run, and a matching page is not crawled, probed by the link check, visited by `plan` or drafted.
+- A redirect into a matching page that a `HEAD` request shows is not followed. With `exclude` set, a page is asked by hand before it is loaded, through up to 20 redirects, also ones that pass through another site or go from http to https; the `http` options and the saved sign-in go to the page's own origin only. A server that redirects only a `GET`, a chain that could not be seen to its end (longer, a timeout, an error), and a script of the page can still request the matching page once: it gets no page entry and no finding.
 - The report has `run.excluded` (the globs and the paths) and the terminal says how many routes were left out. A crawl of another site keeps the paths only.
 - `baseline --prune` keeps the entries of a page that was left out, and a comparison counts its problems as "not checked", never as fixed.
 - Not covered: a step of a flow that itself goes to an excluded page, and a request that a page's own script or markup makes to such a path (an image, a fetch).
