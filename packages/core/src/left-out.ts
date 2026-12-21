@@ -46,15 +46,21 @@ export async function redirectIntoLeftOut(
   const own = new URL(url);
   const ofSite = (hop: URL): boolean => isOfSite(own, hop);
   const leftOut = (hop: URL): boolean => hop.href !== own.href && ofSite(hop) && matchesExcludeGlobs(globs, hop.pathname);
+  // another scheme or `www.` of the site is asked without the sign-in: where it sends such a visitor says nothing of the page
+  let askedSignedOut = false;
   const stopped = await firstStoppedHop(url, {
     ...(http ? { http } : {}),
     ...(storageState !== undefined ? { storageState } : {}),
     ...(deadline !== undefined ? { deadline } : {}),
     ...(limitMs !== undefined ? { limitMs } : {}),
-    // the rule protects the session, which only the site's own hops carry
-    stops: (hop) => leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && isDestructivePath(hop.pathname)),
+    stops: (hop) => {
+      // the rule protects the session, which only the site's own hops carry
+      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && isDestructivePath(hop.pathname));
+      if (!stop && carries && hop.origin !== own.origin && ofSite(hop)) askedSignedOut = true;
+      return stop;
+    },
   });
-  return stopped !== undefined && leftOut(stopped) ? stopped.pathname : undefined;
+  return stopped !== undefined && !askedSignedOut && leftOut(stopped) ? stopped.pathname : undefined;
 }
 
 type Told = { patterns: readonly string[]; paths: readonly string[]; patternCount?: number };

@@ -88,12 +88,14 @@ export async function firstStoppedHop(
   const deadline = Math.min(options.deadline ?? Number.POSITIVE_INFINITY, Date.now() + limitMs);
   const origin = new URL(url).origin;
   const own = await pwRequest.newContext({ ...(storageState !== undefined ? { storageState } : {}), ...apiContextOptions(http, origin) });
-  const other = await pwRequest.newContext(httpContextOptions(http));
+  // made inside the try, so that the context that carries the sign-in is closed when the other cannot be made
+  let other: APIRequestContext | undefined;
   try {
+    other = await pwRequest.newContext(httpContextOptions(http));
     const seen = await follow(url, { own, other, origin, stops, deadline });
     return typeof seen === 'object' ? seen.stopped : undefined;
   } finally {
     await own.dispose();
-    await other.dispose();
+    await other?.dispose();
   }
 }
