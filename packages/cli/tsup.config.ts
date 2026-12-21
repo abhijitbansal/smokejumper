@@ -27,11 +27,14 @@ export default defineConfig({
   },
   clean: true,
   noExternal: [/^@smokejumper\//],
-  // The package ships the Claude Code skill, the license and the README; the copies are git-ignored.
-  // skills/ is replaced, not merged, so a removed skill never lingers in the package.
+  // The package ships the Claude Code skill and commands, the license and the README; the copies are git-ignored.
+  // skills/ and commands/ are replaced, not merged, so a removed skill or command never lingers in the package.
+  // commands/ sits beside skills/ and not inside it: `skills install` and `npx skills add` copy the whole skill folder.
   async onSuccess() {
     await rm(cliPath('skills'), { recursive: true, force: true });
     await cp(rootPath('skills'), cliPath('skills'), { recursive: true, dereference: true });
+    await rm(cliPath('commands'), { recursive: true, force: true });
+    await cp(rootPath('commands'), cliPath('commands'), { recursive: true, dereference: true });
     await copyFile(rootPath('LICENSE'), cliPath('LICENSE'));
     // not a plain copy: npm resolves a relative link against packages/cli, where there is no docs/
     await writeFile(cliPath('README.md'), npmReadme(await readFile(rootPath('README.md'), 'utf8')));

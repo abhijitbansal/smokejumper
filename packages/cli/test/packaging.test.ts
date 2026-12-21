@@ -40,24 +40,26 @@ async function run(file: string, args: string[], options: { cwd: string; env?: N
 }
 
 const SKILLS_DIR = join(repoRoot, 'skills');
+const COMMANDS_DIR = join(repoRoot, 'commands');
 const LICENSE_FILE = join(repoRoot, 'LICENSE');
 const README_FILE = join(repoRoot, 'README.md');
 
 /**
  * What the build reads: every package's sources, the tsup config, the CLI manifest, and the
- * skills and LICENSE it copies. Directories count too, so a deleted file makes the build stale.
+ * skills, commands and LICENSE it copies. Directories count too, so a deleted file makes the build stale.
  */
 async function buildInputs(): Promise<string[]> {
   const packages = await readdir(join(repoRoot, 'packages'));
-  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR];
+  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR, COMMANDS_DIR];
   const trees = await Promise.all(roots.map(async (r) => [r, ...(await under(r, { dirs: true }))]));
   return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE, README_FILE];
 }
 
-/** What the build writes: the bundles, the declaration file, and a copy of every skill file and of LICENSE. */
+/** What the build writes: the bundles, the declaration file, and a copy of every skill file, every command and LICENSE. */
 async function buildOutputs(): Promise<string[]> {
   const skills = (await under(SKILLS_DIR)).map((f) => join(cliDir, 'skills', relative(SKILLS_DIR, f)));
-  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills];
+  const commands = (await under(COMMANDS_DIR)).map((f) => join(cliDir, 'commands', relative(COMMANDS_DIR, f)));
+  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills, ...commands];
 }
 
 /**
@@ -156,6 +158,14 @@ describe('files the build copies into the package', () => {
     expect(await treeHashes(join(cliDir, 'skills'))).toEqual(source);
   });
 
+  it('packages/cli/commands/ holds the same files as commands/, byte for byte, and commands/ is not inside the skill folder', async () => {
+    const source = await treeHashes(COMMANDS_DIR);
+    expect(Object.keys(source)).toEqual(['ai-review.md', 'compare.md', 'crawl.md', 'qa.md', 'setup.md', 'specs.md']);
+    expect(await treeHashes(join(cliDir, 'commands'))).toEqual(source);
+    // plan review 65: a folder inside the skill is copied by `skills install` and `npx skills add`, where no agent reads it as commands
+    expect(Object.keys(await treeHashes(SKILLS_DIR)).filter((f) => f.split('/').slice(0, -1).includes('commands'))).toEqual([]);
+  });
+
   it('packages/cli/LICENSE is the root LICENSE, byte for byte', async () => {
     expect(await readFile(LICENSE_FILE, 'utf8')).toMatch(/^\s*Apache License\s+Version 2\.0, January 2004\n/);
     expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
@@ -201,8 +211,9 @@ describe('files the build copies into the package', () => {
 
     const first = await run(process.execPath, [cli, 'skills', 'install'], { cwd: project, env });
     expect({ code: first.code, stderr: first.stderr }).toEqual({ code: 0, stderr: '' });
-    // positive control: one `installed` line per skill and agent folder, so the comparisons below ran against real copies
-    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2);
+    // positive control: one `installed` line per skill and agent folder, and one for the commands, so the comparisons below ran against real copies
+    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2 + 1);
+    expect(first.stdout).toContain('installed .claude/commands (6 commands: /smokejumper-ai-review, ');
 
     for (const name of names) {
       const bundled = await treeHashes(join(SKILLS_DIR, name));
@@ -219,17 +230,32 @@ describe('files the build copies into the package', () => {
       }
     }
 
+    // the commands: each bundled commands/<name>.md is .claude/commands/smokejumper-<name>.md, and only the marker is added
+    const bundledCommands = await treeHashes(COMMANDS_DIR);
+    const { '.smokejumper.json': commandsMarker, ...commandFiles } = await treeHashes(join(project, '.claude', 'commands'));
+    expect(commandsMarker).toEqual(expect.any(String));
+    expect(commandFiles).toEqual(Object.fromEntries(Object.entries(bundledCommands).map(([file, hash]) => [`smokejumper-${file}`, hash])));
+    expect(Object.keys((JSON.parse(await readFile(join(project, '.claude', 'commands', '.smokejumper.json'), 'utf8')) as { commands: object }).commands)).toEqual(Object.keys(commandFiles));
+    expect(await readdir(join(project, '.agents'))).toEqual(['skills']);
+
     const status = await run(process.execPath, [cli, 'skills', 'status', '--json'], { cwd: project, env });
     expect({ code: status.code, stderr: status.stderr }).toEqual({ code: 0, stderr: '' });
-    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }> };
+    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }>; commands: Array<{ state: string }> };
     expect(doc.skills).toHaveLength(names.length * 2);
     expect(doc.skills.map((s) => s.state)).toEqual(doc.skills.map(() => 'current'));
+    expect(doc.commands).toHaveLength(Object.keys(bundledCommands).length);
+    expect(doc.commands.map((c) => c.state)).toEqual(doc.commands.map(() => 'current'));
   });
 
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
-    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
+    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/commands/qa.md', 'packages/cli/package.json'];
     const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
-    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md']);
+    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual([
+      'packages/cli/LICENSE',
+      'packages/cli/README.md',
+      'packages/cli/skills/smokejumper/SKILL.md',
+      'packages/cli/commands/qa.md',
+    ]);
   });
 });
 
@@ -265,7 +291,7 @@ describe('npm pack --dry-run --json', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it('lists the bundles, the declaration file, the skill, LICENSE and package.json, and nothing from src/ or test/', async () => {
+  it('lists the bundles, the declaration file, the skill, the six commands, LICENSE and package.json, and nothing from src/ or test/', async () => {
     expect({ code: pack.code, stderr: pack.stderr }).toEqual({ code: 0, stderr: '' });
     const [entry, ...others] = JSON.parse(pack.stdout) as Array<{ name: string; files: Array<{ path: string }> }>;
     expect(others).toEqual([]);
@@ -276,6 +302,12 @@ describe('npm pack --dry-run --json', () => {
     expect(paths.filter((p) => !chunks.includes(p))).toEqual([
       'LICENSE',
       'README.md',
+      'commands/ai-review.md',
+      'commands/compare.md',
+      'commands/crawl.md',
+      'commands/qa.md',
+      'commands/setup.md',
+      'commands/specs.md',
       'dist/cli.js',
       'dist/index.d.ts',
       'dist/index.js',
@@ -380,11 +412,11 @@ describe('the package manifest (packages/cli/package.json)', () => {
     expect(Object.keys(m.dependencies ?? {})).not.toContain('lighthouse');
   });
 
-  it('publishes dist/ and skills/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
+  it('publishes dist/, skills/ and commands/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
     const m = await manifest();
     expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
       type: 'module',
-      files: ['dist', 'skills'],
+      files: ['dist', 'skills', 'commands'],
       bin: { smokejumper: './dist/cli.js' },
       // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
       publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },
