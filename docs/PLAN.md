@@ -53,7 +53,7 @@ flowchart TD
     flows["Flows: cached replay<br/>plain-English steps run as cached Playwright actions"] -- cache miss --> resolver
     resolver["Resolver (model)<br/>runs only on a cache miss<br/>writes the new action"] -- new action --> flows
     flows --> judge
-    checks["Code checks (GATE)<br/>overflow, duplicate calls, console, 4xx/5xx, a11y"] --> report
+    checks["Code checks (GATE)<br/>overflow, duplicate calls, console, 4xx/5xx; a11y reports"] --> report
     judge["Judge (model)<br/>checks purpose + invariants<br/>advisory unless promoted"] --> report
     report["Report + exit code<br/>JSON, HTML, JUnit, one upserted PR comment"]
 
@@ -132,7 +132,7 @@ These run on every page at every viewport, with no model, and they decide pass/f
 | duplicate-requests | Same method + URL + body hash fired 2+ times within 1000 ms during one load or action | Production build only; ignore polling (fixed intervals seen 3+ times), prefetch (`Purpose: prefetch`, `<link rel=prefetch>`), retries after a 5xx, allowlist patterns | medium |
 | console | `console.error`, uncaught exceptions, unhandled rejections | Ignore browser-extension noise, `ResizeObserver loop` by default, per-route regex allowlist | high (exceptions), medium (errors) |
 | failed-requests | 4xx/5xx on same-origin XHR/fetch, failed scripts/styles, CORS failures | 401/404 allowed if the spec marks them expected; third-party analytics ignored by default | high |
-| a11y | axe-core violations | Only `serious` and `critical` gate; others report | high |
+| a11y | axe-core violations | Reported as Should fix; `serious` and `critical` gate only with `checks.a11y.gate` (D408) | high |
 | broken-links | Same-origin links returning 4xx/5xx | HEAD first, then GET; dedupe per run | medium |
 | vitals | LCP, CLS, INP captured per page | Report only in v1; gate on thresholds from config later | info |
 
