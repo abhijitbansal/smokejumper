@@ -328,5 +328,5 @@ Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<
 - Overflow is horizontal only (D21).
 - A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).
 - Fingerprints ignore the viewport (D18): a known finding that spreads to a new viewport is not new.
-- Caps: 5000 elements per page for overflow, 10 known (baseline or suppressed) elements per rule per route for a11y, with no cap on new ones, 20 pictures of findings per page pass, layout findings first.
+- Caps: 5000 elements per page for overflow, 10 known (baseline or suppressed) elements per rule per route for a11y, with no cap on new ones, 20 pictures of findings per page pass, layout findings first, from at most 40 tries, and none started after 60 seconds.
 - Only Chromium is used.
