@@ -16,14 +16,21 @@
       "show": "screen",
       "src": "assets/checkout@375.png",
       "frame": "phone",
-      "regions": { "total": [0.04, 0.415, 0.6, 0.15], "fields": [0.04, 0.66, 0.92, 0.1] },
-      "zoom": "total",
-      "say": "It looks fine. But one field has no label, and the total forgets the shipping.",
-      "on": [
-        { "at": "word:total", "do": "circle", "target": "region:total" },
-        { "at": "word:label", "do": "underline", "target": "region:fields" }
-      ],
+      "regions": { "fields": [0.04, 0.66, 0.92, 0.1] },
+      "zoom": "fields",
+      "say": "It looks fine. But one field has no *label*.",
+      "on": [{ "at": "word:label", "do": "underline", "target": "region:fields" }],
       "cut": { "type": "slide", "direction": "left" }
+    },
+    {
+      "id": "total",
+      "show": "screen",
+      "src": "assets/checkout@375.png",
+      "frame": "phone",
+      "regions": { "total": [0.04, 0.415, 0.6, 0.15] },
+      "zoom": "total",
+      "say": "And the total forgets the shipping.",
+      "on": [{ "at": "word:total", "do": "circle", "target": "region:total" }]
     },
     { "id": "problem", "show": "statement", "kicker": "The problem", "say": "Tests can pass while the *page* is broken.", "cut": "punch" },
     { "id": "what", "show": "statement", "kicker": "smokejumper", "say": "Smokejumper is a QA agent for *web apps*.", "cut": "cover" },
@@ -49,7 +56,15 @@
       "say": "Crawl a URL, and you need no specs. Run the specs you wrote. Or run only the pages a git diff touches.",
       "cut": "cover"
     },
-    { "id": "gate", "show": "statement", "kicker": "The gate", "say": "Code decides pass or fail. *Zero* model calls in the verdict.", "cut": "punch" },
+    {
+      "id": "gate",
+      "show": "number",
+      "kicker": "Code decides pass or fail",
+      "value": 0,
+      "label": "model calls in the verdict",
+      "say": "Code decides pass or fail. *Zero* model calls in the verdict.",
+      "cut": "punch"
+    },
     {
       "id": "checks",
       "show": "list",
@@ -65,15 +80,13 @@
       "src": "assets/cli-summary-crop.png",
       "frame": "window",
       "title": "smokejumper crawl",
-      "regions": { "box": [0.02, 0.3, 0.96, 0.69], "fail": [0.02, 0.34, 0.2, 0.07], "first": [0.02, 0.575, 0.96, 0.06] },
-      "zoom": "box",
-      "say": "One command, one verdict. Exit code one, eight problems, and the first fix: a checkout field with no label.",
-      "on": [
-        { "at": "word:verdict", "do": "circle", "target": "region:fail" },
-        { "at": "word:label", "do": "underline", "target": "region:first" }
-      ],
+      "regions": { "top": [0.0, 0.0, 1.0, 0.6], "fail": [0.03, 0.27, 0.13, 0.05] },
+      "zoom": "top",
+      "say": "One command, one verdict. Exit code one, and eight problems.",
+      "on": [{ "at": "word:verdict", "do": "circle", "target": "region:fail" }],
       "cut": { "type": "wipe", "direction": "left" }
     },
+    { "id": "fix", "show": "statement", "kicker": "Fix first", "say": "The first fix: a checkout field with no *label*.", "cut": "punch" },
     {
       "id": "evidence",
       "show": "screen",
@@ -101,12 +114,11 @@
     {
       "id": "terminal",
       "show": "media",
-      "src": "assets/cli-progress.mp4",
+      "src": "assets/cli-progress-walkthrough.mp4",
       "muted": true,
-      "in": 0.3,
+      "in": 0,
       "out": 6,
       "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
-      "caption": "A terminal you can watch",
       "say": "The terminal. A live progress bar, the passes running now, and the time left.",
       "cut": "slide"
     },
@@ -119,7 +131,6 @@
       "url": "report.html",
       "regions": { "verdict": [0.03, 0.27, 0.45, 0.28], "legend": [0.03, 0.283, 0.45, 0.032] },
       "zoom": "verdict",
-      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "The report, rebuilt. Four levels: must fix, should fix, worth a look, ignored. Word, shape and colour together.",
       "on": [{ "at": "word:four", "do": "underline", "target": "region:legend" }],
       "cut": { "type": "wipe", "direction": "right" }
@@ -134,7 +145,6 @@
       "url": "report.html",
       "regions": { "slow": [0.03, 0.665, 0.36, 0.33] },
       "zoom": "slow",
-      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "Slow is a finding now. Over five seconds warns. Over ten fails the run. Another site's slow request only warns.",
       "on": [{ "at": "word:ten", "do": "circle", "target": "region:slow" }],
       "cut": { "type": "slide", "direction": "left" }
@@ -144,9 +154,9 @@
       "show": "code",
       "mode": "run",
       "lang": "shell",
-      "title": "New in 0.3.0: signed-in crawl",
-      "command": "smokejumper crawl $APP_URL --auth me",
-      "output": "signed-in safety: 3 path(s) were not requested:\n/account/delete, /users/sign_out,\n/Account/LogOff",
+      "title": "Signed-in crawl",
+      "command": "smokejumper crawl $APP_URL --auth me --verbose",
+      "output": "1 warning(s):\n  signed-in safety: 3 path(s) were not requested:\n  /account/delete, /logout, /users/sign_out",
       "say": "A signed-in crawl never requests log out or delete paths. And it names every path it skipped.",
       "cut": "cover"
     },
@@ -157,9 +167,8 @@
       "frame": "browser",
       "title": "smokejumper report",
       "url": "report.html",
-      "regions": { "headline": [0.03, 0.075, 0.94, 0.28] },
+      "regions": { "headline": [0.03, 0.085, 0.6, 0.19] },
       "zoom": "headline",
-      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "After every run, your agent's own model reviews the pages. It asks first, once. No answer is a no.",
       "cut": { "type": "wipe", "direction": "right" }
     },
@@ -170,9 +179,8 @@
       "frame": "browser",
       "title": "smokejumper report",
       "url": "report.html",
-      "regions": { "total": [0.265, 0.69, 0.5, 0.2] },
+      "regions": { "total": [0.325, 0.715, 0.43, 0.14] },
       "zoom": "total",
-      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "Here it found a checkout total that leaves out the shipping charge.",
       "on": [{ "at": "word:total", "do": "circle", "target": "region:total" }],
       "cut": "punch"
@@ -186,7 +194,6 @@
       "title": "specs.yaml",
       "regions": { "legend": [0.04, 0.085, 0.58, 0.1], "ai": [0.07, 0.62, 0.62, 0.28] },
       "zoom": "ai",
-      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "Specs explain themselves. Every field carries a from mark: you, plan, or the AI.",
       "on": [{ "at": "word:mark", "do": "circle", "target": "region:ai" }],
       "cut": { "type": "slide", "direction": "right" }
@@ -199,7 +206,6 @@
       "title": "specs.yaml",
       "regions": { "stamp": [0.07, 0.78, 0.7, 0.2] },
       "zoom": "stamp",
-      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
       "say": "The same review can refresh your specs. A draft is rewritten in place. An approved spec changes only when you say yes.",
       "cut": "cover"
     },
@@ -213,7 +219,17 @@
       "cut": { "type": "slide", "direction": "up" }
     },
     { "id": "next", "show": "statement", "kicker": "COMING IN 0.4.0", "say": "Coming in zero point *four*.", "cut": "flood" },
-    { "id": "kept", "show": "statement", "kicker": "Planned. Not built yet.", "say": "Every run is already kept. Next: the performance of *every* past run, compared.", "cut": "punch" },
+    {
+      "id": "kept",
+      "show": "timeline",
+      "title": "Planned. Not built yet.",
+      "events": [
+        { "when": "Today", "what": "Every run is kept" },
+        { "when": "0.4.0", "what": "Every past run's performance, compared" }
+      ],
+      "say": "Every run is already kept. Next: the performance of *every* past run, compared.",
+      "cut": "punch"
+    },
     {
       "id": "plan04",
       "show": "list",
