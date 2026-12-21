@@ -50,6 +50,24 @@ describe('finding F1: a page that newly fails the run is listed when another pag
     const now = built(NOW, [at('/a', 375), at('/b', 375, { reqs: [{ url: '/api/s', ms: 14000 }] })]);
     expect(shape(compareBuilt(then, now))).toMatchObject({ failsNow: [], fresh: [], fixed: [], still: 1 });
   });
+
+  it('no page failed then, and now /a fails where the earlier run loaded it and /b fails where it did not: /a is listed, and the problem is counted as not seen before', () => {
+    const then = built(THEN, [at('/a', 375, { loadMs: 900 }), at('/a', 1440, { loadMs: 900 }), at('/b', 375, { loadMs: 900 })]);
+    const now = built(NOW, [at('/a', 1440, { loadMs: 14000 }), at('/b', 1440, { loadMs: 14000 })]);
+    expect(shape(compareBuilt(then, now))).toMatchObject({ failsNow: ['/a Page took 14.0 s to load (over 10 s)'], fresh: [], fixed: [], still: 0, unseen: 1 });
+  });
+
+  it('control: when every page that fails now was loaded in the earlier run, the problem is new, and is in no other list', () => {
+    const then = built(THEN, [at('/a', 1440, { loadMs: 900 }), at('/b', 1440, { loadMs: 900 })]);
+    const now = built(NOW, [at('/a', 1440, { loadMs: 14000 }), at('/b', 1440, { loadMs: 14000 })]);
+    expect(shape(compareBuilt(then, now))).toMatchObject({ failsNow: [], fresh: ['/a Page took 14.0 s to load (over 10 s)', '/b Page took 14.0 s to load (over 10 s)'], unseen: 0, still: 0 });
+  });
+
+  it('control: when no page that fails now was loaded in the earlier run, nothing is listed as failing now and did not then', () => {
+    const then = built(THEN, [at('/a', 375, { loadMs: 900 }), at('/b', 375, { loadMs: 900 })]);
+    const now = built(NOW, [at('/a', 1440, { loadMs: 14000 }), at('/b', 1440, { loadMs: 14000 })]);
+    expect(shape(compareBuilt(then, now))).toMatchObject({ failsNow: [], fresh: [], unseen: 1, still: 0 });
+  });
 });
 
 describe('finding F2: one request that crosses a limit on another route is one problem', () => {

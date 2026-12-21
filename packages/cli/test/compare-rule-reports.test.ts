@@ -130,7 +130,8 @@ function bandOf(s: Spec, route: string): Band {
 /**
  * The slow loads of the site are the problems of the Findings tab: one for the warnings and one for the failures. A route that went
  * from one band to the other joins the two. A page that newly fails is listed for its own route: when the page did not fail then and
- * the earlier run loaded it, however much other pages failed then.
+ * the earlier run loaded it, however much other pages failed then, and also when the problem as a whole is only "not seen before"
+ * because the earlier run did not load another page that fails now.
  */
 function expectedLoads(then: Spec, now: Spec, into: Expected): void {
   const joined = ROUTES.some((r) => {
@@ -149,7 +150,11 @@ function expectedLoads(then: Spec, now: Spec, into: Expected): void {
       else into.notChecked++;
     } else if (nowRoutes.length > 0) {
       if (nowRoutes.every((r) => bandOf(then, r) !== 'none')) into.fresh++;
-      else into.unseen++;
+      else {
+        // not seen before as a problem, but a page that fails now where the earlier run loaded it did not fail then
+        into.unseen++;
+        for (const r of nowRoutes) if (bandOf(now, r) === 'fail' && bandOf(then, r) !== 'none') into.failsNow.push(`load ${r}`);
+      }
     }
   }
 }

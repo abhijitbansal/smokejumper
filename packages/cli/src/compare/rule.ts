@@ -259,9 +259,10 @@ export interface Comparison {
   /** problems that were fixed: every finding of them is gone and this run looked for each */
   fixed: Problem[];
   /**
-   * problems still there that fail the run now and did not then: a finding about a thing (a request, an element) fails it on some
-   * route and failed on none then; a finding about a page as a whole is judged for its own route (`failingNow`). The problem holds
-   * only the findings that fail it now.
+   * problems that fail the run now and did not then: a finding about a thing (a request, an element) fails it on some route and
+   * failed on none then (the problem is still there); a finding about a page as a whole is judged for its own route (`failingNow`),
+   * also when the problem as a whole is "not seen before" and the earlier run loaded that page (`decideNew`: it is counted in
+   * `unseen` and listed here, never in `fresh` or `still`). The problem holds only the findings that fail it now.
    */
   nowGating: Problem[];
   /** problems in both runs (an unsuppressed finding in each), and the ones ignored now */
@@ -361,13 +362,21 @@ function decideGone(c: Comparison, key: string, items: readonly ThenOutcome[]): 
   else c.fixed.push(problemOf(key, items.map((i) => i.finding)));
 }
 
-/** A problem that the earlier run had no unsuppressed finding of: new, not seen before, or not compared. */
+/**
+ * A problem that the earlier run had no unsuppressed finding of: new, not seen before, or not compared. A problem about a page as a
+ * whole that is "not seen before" because the earlier run did not load one of its pages still fails the run now, and did not then,
+ * where the earlier run did load the page: those findings are listed (`nowGating`), and the problem is counted once, as not seen.
+ */
 function decideNew(c: Comparison, key: string, items: readonly NowOutcome[]): void {
   const result = worst(items.map((i) => i.result), NEW_ORDER);
   c.results.set(key, result);
   if (result === 'fresh') c.fresh.push(problemOf(key, items.map((i) => i.finding)));
   else if (result === 'not-compared') c.notCompared++;
-  else c.unseen++;
+  else {
+    c.unseen++;
+    const failing = items.filter((i) => i.result === 'fresh' && i.finding.gating && isAboutPageAsWhole(i.finding)).map((i) => i.finding);
+    if (failing.length > 0) c.nowGating.push(problemOf(key, failing));
+  }
 }
 
 /** The compared run as the page reads it: findings sorted into results, then decided by problem (findings 26, H2, M2, M4). */
