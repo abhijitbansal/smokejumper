@@ -427,7 +427,7 @@ function flowFindings(st: FlowPassState, raw: RunOutcome['findings']): void {
       checkId: 'flow',
       severity: 'high',
       gating: true,
-      message: `Flow ${flow.flowId} failed: ${flow.error ?? 'unknown error'}${stopped && !flow.error?.includes(SAFETY_STOP_MARK) ? ` ${safetyHint(stopped)}` : ''}`,
+      message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}${stopped && !flow.error?.includes(SAFETY_STOP_MARK) ? ` ${safetyHint(stopped)}` : ''}`,
       target: `flow:${flow.flowId}:${index}`,
       details: { flowId: flow.flowId, stepIndex: index, attempts: flow.attempts, ...(flow.error ? { error: flow.error } : {}) },
       route,
