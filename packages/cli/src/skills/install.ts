@@ -27,7 +27,10 @@ export interface InstallResult {
   outcome: InstallOutcome;
   /** `folder-linked`: a folder above the skill is a link; `through` names it. */
   reason?: 'modified' | 'linked' | 'folder-linked';
+  /** The folder above the skill that is a link. On an `unchanged` result: the skill is there through it (F15). */
   through?: string;
+  /** What to do about a `folder-linked` target, from `settleFolderLinks`. */
+  hint?: string;
   modified: string[];
 }
 export interface InstallOptions {

@@ -1,12 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { makeTempDir } from '../../../test/helpers/tmp';
-import { comparePages, pickCompareRun } from '../src/analyze/compare';
-import { listRuns } from '../src/commands/runs';
+import { comparePages } from '../src/analyze/compare';
 import { buildFlags, buildStats, renderFlagTable } from '../src/analyze/flags';
 import type { Flag, Outlier, PageDelta, PageStats, StatusMix } from '../src/analyze/types';
-import type { RunEntry } from '../src/commands/runs';
 import { richReport } from './report-fixture';
 
 const mix = (over: Partial<StatusMix> = {}): StatusMix => ({ '2xx': 30, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0, ...over });
@@ -188,93 +183,6 @@ describe('comparePages: requests, endpoints, status mix and matching', () => {
     const previous = stat({ transferBytes: 409_600, vitals: { lcpMs: 1000, cls: null, inpMs: null, ttfbMs: null }, endpoints: [endpoint('GET /api/old')] });
     const current = stat({ transferBytes: 819_200, vitals: { lcpMs: 2000, cls: null, inpMs: null, ttfbMs: null }, endpoints: [endpoint('GET /api/new')], statusMix: mix({ '5xx': 1 }) });
     expect(comparePages([current], [previous]).pages[0]!.flags).toEqual(['regression-transfer', 'regression-lcp', 'endpoint-new', 'endpoint-gone', 'status-mix']);
-  });
-});
-
-function entry(ref: string, command: RunEntry['command'], over: Partial<RunEntry> = {}): RunEntry {
-  const [name, id] = ref.includes('/') ? ref.split('/') : [null, ref];
-  return {
-    id: id!, name: name ?? null, ref, dir: `/runs/${ref}`, command, verdict: command === 'plan' ? null : 'PASS',
-    exitCode: command === 'plan' ? null : 0, pages: 3, findings: command === 'plan' ? null : 0,
-    startedAt: '2026-12-01T00:00:00.000Z', baseURL: 'http://localhost:3000', ...over,
-  };
-}
-
-describe('pickCompareRun', () => {
-  const A = entry('pr-42/20261213-101500-a1b2', 'run');
-  const B = entry('pr-42/20261213-100000-a1b1', 'run');
-  const C = entry('20261212-090000-0002', 'plan');
-  const D = entry('20261211-080000-0001', 'run');
-  const E = entry('nightly/20261210-070000-0003', 'crawl');
-  const F = entry('20261209-060000-0004', 'run', { baseURL: 'http://localhost:4000' });
-  const runs = [A, B, C, D, E, F];
-  const of = (e: RunEntry) => ({ id: e.id, name: e.name, command: e.command, baseURL: e.baseURL });
-
-  it('takes the previous run of the same group', () => {
-    expect(pickCompareRun(of(A), runs)).toEqual({ entry: B, how: 'group' });
-  });
-
-  it('falls back to the same command and base URL when the group has no earlier run, and skips a plan pack', () => {
-    expect(pickCompareRun(of(B), runs)).toEqual({ entry: D, how: 'command-and-base-url' });
-  });
-
-  it('gives null when only another command, another base URL or a newer run is left', () => {
-    expect(pickCompareRun(of(D), runs)).toBeNull();
-    expect(pickCompareRun(of(E), runs)).toBeNull();
-  });
-
-  it('lets an unnamed run compare with a named run of the same command and base URL', () => {
-    const current = { id: '20261214-000000-ffff', name: null, command: 'run' as const, baseURL: 'http://localhost:3000' };
-    expect(pickCompareRun(current, runs)).toEqual({ entry: A, how: 'command-and-base-url' });
-  });
-
-  it('skips a run with no pages', () => {
-    const empty = runs.map((r) => (r === B ? { ...B, pages: 0 } : r));
-    expect(pickCompareRun(of(A), empty)).toEqual({ entry: D, how: 'command-and-base-url' });
-  });
-
-  it('never picks the run itself or a run with the same id', () => {
-    expect(pickCompareRun(of(D), [D])).toBeNull();
-  });
-
-  it('takes the newest of several candidates', () => {
-    const older = entry('20261201-000000-0001', 'run');
-    const newer = entry('20261205-000000-0002', 'run');
-    const current = { id: '20261210-000000-0003', name: null, command: 'run' as const, baseURL: 'http://localhost:3000' };
-    expect(pickCompareRun(current, [newer, older])).toEqual({ entry: newer, how: 'command-and-base-url' });
-  });
-
-  it('skips a plan pack of the same group', () => {
-    const plan = entry('pr-1/20261205-000000-0002', 'plan');
-    const earlier = entry('pr-1/20261201-000000-0001', 'run');
-    const current = { id: '20261210-000000-0003', name: 'pr-1', command: 'run' as const, baseURL: 'http://localhost:3000' };
-    expect(pickCompareRun(current, [plan, earlier])).toEqual({ entry: earlier, how: 'group' });
-  });
-
-  it('prefers the group over a newer run of another group', () => {
-    const sameGroup = entry('pr-1/20261201-000000-0001', 'run');
-    const newerOther = entry('20261205-000000-0002', 'run');
-    const current = { id: '20261210-000000-0003', name: 'pr-1', command: 'run' as const, baseURL: 'http://localhost:3000' };
-    expect(pickCompareRun(current, [newerOther, sameGroup])).toEqual({ entry: sameGroup, how: 'group' });
-  });
-
-  it('takes the old-shape run as the earlier run of a new-shape run of the same group (D339)', async () => {
-    // real entries, read from two run folders by `listRuns`
-    const runsDir = join(await makeTempDir('sj-compare-'), 'runs');
-    const write = async (rel: string, startedAt: string): Promise<void> => {
-      const run = { id: rel.split('/').at(-1), mode: 'run', command: 'run', runName: 'pr-42', startedAt, baseURL: 'http://localhost:3000' };
-      await mkdir(join(runsDir, rel), { recursive: true });
-      await writeFile(join(runsDir, rel, 'report.json'), JSON.stringify({ schemaVersion: 1, run, summary: { exitCode: 0, pages: 3, findings: 0 } }));
-    };
-    await write('pr-42/20261219-221500-ffff', '2026-12-19T22:15:00.000Z');
-    await write('pr-42/20261219-221501-dev-macbook-pro-0000', '2026-12-19T22:15:01.000Z');
-    const { runs } = await listRuns(runsDir);
-    const [newest, earlier] = runs;
-    expect(newest?.id).toBe('20261219-221501-dev-macbook-pro-0000');
-    expect(pickCompareRun(of(newest as RunEntry), runs)).toEqual({ entry: earlier, how: 'group' });
-    expect(earlier?.id).toBe('20261219-221500-ffff');
-    // control: the other way round, the old-shape run has nothing earlier
-    expect(pickCompareRun(of(earlier as RunEntry), runs)).toBeNull();
   });
 });
 

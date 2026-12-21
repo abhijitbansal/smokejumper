@@ -61,13 +61,14 @@ async function status(s: Setup, options: { json?: boolean } = {}) {
 }
 
 const FOLDERS = ['.claude', '.claude/commands', '.claude/skills', '.agents', '.agents/skills'];
-/** The skill and the commands are left alone where a link is above them. */
+/** The skill and the commands are left alone where a link is above them. A skill says what to do (F15: the link leads outside the project here). */
+const WAY_OUT = ': remove the link, or point it inside the project, to install here';
 const LINE: Record<string, string> = {
-  '.claude': 'skipped .claude/skills/smokejumper (.claude is a link; nothing read or written)\nskipped .claude/commands (.claude is a link; nothing read or written)\n',
+  '.claude': `skipped .claude/skills/smokejumper (.claude is a link; nothing read or written)${WAY_OUT}\nskipped .claude/commands (.claude is a link; nothing read or written)\n`,
   '.claude/commands': 'skipped .claude/commands (.claude/commands is a link; nothing read or written)\n',
-  '.claude/skills': 'skipped .claude/skills/smokejumper (.claude/skills is a link; nothing read or written)\n',
-  '.agents': 'skipped .agents/skills/smokejumper (.agents is a link; nothing read or written)\n',
-  '.agents/skills': 'skipped .agents/skills/smokejumper (.agents/skills is a link; nothing read or written)\n',
+  '.claude/skills': `skipped .claude/skills/smokejumper (.claude/skills is a link; nothing read or written)${WAY_OUT}\n`,
+  '.agents': `skipped .agents/skills/smokejumper (.agents is a link; nothing read or written)${WAY_OUT}\n`,
+  '.agents/skills': `skipped .agents/skills/smokejumper (.agents/skills is a link; nothing read or written)${WAY_OUT}\n`,
 };
 
 describe('skills install, a folder of the project that is a link', () => {

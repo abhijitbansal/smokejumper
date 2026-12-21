@@ -39,9 +39,10 @@ a scanner), and anything that needs a person to run a hostile config file, since
   the file runs when it is not in the working folder, so run commands only in a repository you trust, as with `npm install`
   or `make`. The search above the working folder follows git's `safe.directory` rules: it starts at the real path of the
   working folder, uses a folder or a config only when the user who runs the command owns it (a folder that everyone can write to,
-  or that a group other than your own private group can write to, stops the walk, and a config that is a link is taken
-  only when its target is a file of yours under the same folder), stops at
+  or that a group other than your own private group can write to, stops the walk; a config file that is writable the same way
+  is refused; and a config that is a link is taken only when its target is a file of yours under the same folder, with no
+  folder between them that others can write to), stops at
   `GIT_CEILING_DIRECTORIES` and at the `.git` folder, and is not done on Windows; `--config` never searches. A config in the working folder itself is loaded as before, with none of these checks. It says why
-  when it stops. One gap remains: the file is checked and then imported, so another process that can write to that
+  when it stops: every command that would have used a config prints a warning on stderr with the folder, the reason and the way out (run it from the project root, or pass `--config <path>`). One gap remains: the file is checked and then imported, so another process that can write to that
   folder can swap the file between the two steps. The folder is then not safe to share with that process anyway.
 - Dependency install scripts are off, and dependencies are pinned to exact versions.

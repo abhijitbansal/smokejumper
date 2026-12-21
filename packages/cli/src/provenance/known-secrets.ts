@@ -28,9 +28,14 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
 const MIN_HOME_LENGTH = 3;
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// What may stand just before a home path, or just after it, when it is a name: a path, name or host character. A home such as `/app`
+// or `/root` is also the end of `https://example.com/app`, of `apps/root/page.tsx` and of a branch `feat/root/menu` (F11).
+const NAME_CHAR = '-A-Za-z0-9._~%@+';
+
 /**
- * The home directories as one pattern, the longest first, each with its trailing separator dropped, written with `/` or `\`, and not
- * followed by a character of a longer name (`/Users/alice2` is not `/Users/alice`). Null when there is none.
+ * The home directories as one pattern, the longest first, each with its trailing separator dropped, written with `/` or `\`. A home
+ * path is one only where it stands as a path of its own: not after a path, name or host character (or a separator), and followed by a
+ * separator or the end of the name (`/Users/alice2` is not `/Users/alice`). Null when there is none.
  */
 function homePattern(homes: readonly string[]): RegExp | null {
   const forms = new Set<string>();
@@ -42,5 +47,5 @@ function homePattern(homes: readonly string[]): RegExp | null {
   }
   if (forms.size === 0) return null;
   const alternatives = [...forms].sort((a, b) => b.length - a.length).map(escapeRegExp);
-  return new RegExp(`(?:${alternatives.join('|')})(?![A-Za-z0-9._-])`, 'g');
+  return new RegExp(`(?<![${NAME_CHAR}/\\\\])(?:${alternatives.join('|')})(?![${NAME_CHAR}])`, 'g');
 }

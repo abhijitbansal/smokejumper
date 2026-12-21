@@ -1,7 +1,7 @@
 // The config lookup of a command run in a folder below its project: the line that says which file runs, printed before the file
 // runs and once per command line; the log that records it; and the messages when no config is found or the walk stops. The rules
 // of the walk itself (owner, ceiling, .git) are in packages/spec/test/config-search.test.ts.
-import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -39,6 +39,9 @@ async function project(options: { config?: string | false; git?: boolean } = {})
   if (options.git !== false) await mkdir(join(root, '.git'));
   const config = join(root, 'smokejumper.config.mjs');
   if (options.config !== false) writeFiles(root, { 'smokejumper.config.mjs': options.config ?? CONFIG });
+  // the walk refuses what others can write to: modes of a plain checkout, whatever the umask of the machine is
+  for (const folder of [base, root, join(root, 'apps'), sub]) await chmod(folder, 0o755);
+  if (options.config !== false) await chmod(config, 0o644);
   const dir = join(root, '.smokejumper', 'runs', RUN_ID);
   const report = { ...richReport(), run: { ...richReport().run, id: RUN_ID } };
   await mkdir(join(dir, 'screenshots'), { recursive: true });
@@ -259,7 +262,8 @@ describe('when no config is found', () => {
 
     expect(code).toBe(2);
     expect(f.stderr()).toBe(
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.sub} is owned by another user). Create one with: smokejumper init\n`,
+      `warning: the folders above were not searched: ${p.sub} is owned by another user (only ${p.sub} was searched). Run it from the project root, or pass --config <path>\n` +
+        `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.sub} is owned by another user). Run it from the project root, or pass --config <path>\n`,
     );
     expect(configLines(f.stderr())).toEqual([]);
   });
@@ -271,7 +275,8 @@ describe('when no config is found', () => {
     await runCli(['routes'], f.io);
 
     expect(f.stderr()).toBe(
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root}). Create one with: smokejumper init\n`,
+      `warning: the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root} (only ${p.sub} was searched). Run it from the project root, or pass --config <path>\n` +
+        `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root}). Run it from the project root, or pass --config <path>\n`,
     );
   });
 
@@ -293,8 +298,9 @@ describe('when no config is found', () => {
     const loaded = await loadProjectConfig(f.io, {}, { uid: 1, fileOwner: async (path) => (path === p.config ? 2 : 1) });
 
     expect(loaded.config).toBeNull();
-    expect(f.stderr()).toBe(`warning: ${p.config} was not loaded: it is owned by another user\n`);
-    expect((globalThis as unknown as { __sjOrder: string[] }).__sjOrder).toEqual([`err: warning: ${p.config} was not loaded: it is owned by another user\n`]);
+    const text = `warning: ${p.config} was not loaded: it is owned by another user. Run it from the project root, or pass --config <path>\n`;
+    expect(f.stderr()).toBe(text);
+    expect((globalThis as unknown as { __sjOrder: string[] }).__sjOrder).toEqual([`err: ${text}`]);
   });
 
   it('keeps that reason in the message of a command that needs a config', async () => {
@@ -302,9 +308,122 @@ describe('when no config is found', () => {
 
     const loaded = await loadProjectConfig((await ioIn(p.sub)).io, {}, { uid: 1, fileOwner: async (path) => (path === p.config ? 2 : 1) });
 
+    expect(noConfigMessage(loaded.cwd, 'init', loaded.search)).toContain(`(${p.config} was not loaded: it is owned by another user)`);
+  });
+});
+
+/** The warning lines of a stopped lookup (the ones that say the folders above were not searched, or a file above was not loaded). */
+const stopLines = (stderr: string): string[] => stderr.split('\n').filter((line) => line.startsWith('warning: ') && /not searched|not loaded/.test(line));
+
+/** A project whose root everyone can write to, so the walk up from `apps/web` stops there (F10). */
+async function openRoot(options: { config?: string | false } = {}): Promise<Project> {
+  const p = await project(options);
+  await chmod(p.root, 0o777);
+  return p;
+}
+
+describe('a lookup that a safety rule stopped (F10)', () => {
+  it.each(WALKING)('$name prints one warning with the folder, the reason and the way out', async ({ argv }) => {
+    const p = await openRoot();
+    const f = await ioIn(p.sub);
+
+    await runCli(argv, f.io);
+
+    expect(stopLines(f.stderr())).toEqual([
+      `warning: the folders above were not searched: ${p.root} can be written by everyone (only ${p.sub} was searched). Run it from the project root, or pass --config <path>`,
+    ]);
+  });
+
+  it('prints the warning once for a command that loads the config twice', async () => {
+    const p = await openRoot();
+    const f = await ioIn(p.sub);
+
+    await loadProjectConfig(f.io, {});
+    await loadProjectConfig(f.io, {});
+
+    expect(f.invocation.configLoads).toBe(2);
+    expect(stopLines(f.stderr())).toHaveLength(1);
+  });
+
+  it('keeps standard output clean JSON when the command goes on without a config, with --json', async () => {
+    const p = await openRoot();
+    const f = await ioIn(p.sub);
+
+    expect(await runCli(['runs', '--json'], f.io)).toBe(0);
+
+    expect(stopLines(f.stderr())).toHaveLength(1);
+    expect(JSON.parse(f.stdout())).toMatchObject({ runs: [] });
+  });
+
+  it('does not advise init: the message of a command that needs a config names the way out', async () => {
+    const p = await openRoot();
+    const f = await ioIn(p.sub);
+
+    expect(await runCli(['routes'], f.io)).toBe(2);
+
+    const lines = f.stderr().split('\n');
+    expect(lines.filter((l) => l.startsWith('error: '))).toEqual([
+      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`,
+    ]);
+    expect(f.stderr()).not.toContain('smokejumper init');
+  });
+
+  it('does not advise init when a file above was refused either', async () => {
+    const p = await project();
+    const f = await ioIn(p.sub);
+
+    const loaded = await loadProjectConfig(f.io, {}, { uid: 1, fileOwner: async (path) => (path === p.config ? 2 : 1) });
+
     expect(noConfigMessage(loaded.cwd, 'init', loaded.search)).toBe(
-      `no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} or in a folder above it up to ${p.root}, which holds .git (${p.config} was not loaded: it is owned by another user). Create one with: smokejumper init`,
+      `no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} or in a folder above it up to ${p.root}, which holds .git (${p.config} was not loaded: it is owned by another user). Run it from the project root, or pass --config <path>`,
     );
+    expect(stopLines(f.stderr())).toEqual([`warning: ${p.config} was not loaded: it is owned by another user. Run it from the project root, or pass --config <path>`]);
+  });
+
+  it('still advises init where nothing stopped the lookup (control)', async () => {
+    const p = await project({ config: false });
+    const f = await ioIn(p.sub);
+
+    expect(await runCli(['routes'], f.io)).toBe(2);
+
+    expect(stopLines(f.stderr())).toEqual([]);
+    expect(f.stderr()).toContain('Create one with: smokejumper init');
+  });
+
+  it('prints no warning with --config, which never walks', async () => {
+    const p = await openRoot();
+    const f = await ioIn(p.sub);
+
+    await runCli(['--config', p.config, 'runs'], f.io);
+
+    expect(stopLines(f.stderr())).toEqual([]);
+    expect(f.invocation.configAnnounced).toEqual([p.config]);
+  });
+
+  it('prints no warning when the config is found above (control)', async () => {
+    const p = await project();
+    const f = await ioIn(p.sub);
+
+    await runCli(['runs'], f.io);
+
+    expect(stopLines(f.stderr())).toEqual([]);
+    expect(configLines(f.stderr())).toEqual([`config: ${p.config}`]);
+  });
+
+  it('cuts control characters out of the folder in the warning', async () => {
+    const base = await realpath(await makeTempDir('sj-walk-'));
+    const root = join(base, 'a\u001b[2Jb');
+    const sub = join(root, 'web');
+    await mkdir(join(root, '.git'), { recursive: true });
+    await mkdir(sub);
+    await chmod(root, 0o777);
+    const f = await ioIn(sub);
+
+    await runCli(['runs'], f.io);
+
+    expect(stopLines(f.stderr())).toEqual([
+      `warning: the folders above were not searched: ${join(base, 'a [2Jb')} can be written by everyone (only ${sub.replace('\u001b', ' ')} was searched). Run it from the project root, or pass --config <path>`,
+    ]);
   });
 });
 

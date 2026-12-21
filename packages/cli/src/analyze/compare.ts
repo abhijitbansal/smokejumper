@@ -1,4 +1,3 @@
-import type { RunEntry } from '../commands/runs';
 import { ANALYZE, type CompareFlag, type CompareResult, type NumberDelta, type PageDelta, type PageStats } from './types';
 
 type Compared = Pick<CompareResult, 'pages' | 'onlyInCurrent' | 'onlyInCompare'>;
@@ -80,22 +79,4 @@ export function comparePages(current: readonly PageStats[], previous: readonly P
   }
   const onlyInCompare = previous.filter((page) => !seen.has(pageId(page))).map(label);
   return { pages, onlyInCurrent, onlyInCompare };
-}
-
-/**
- * The run to compare with when `--compare` is not given: older by id (the id starts with the UTC time), never a plan
- * pack, never a run with no pages. The first candidate of the same group, else the first of the same command and
- * base URL, named or not. `runs` comes newest first.
- */
-export function pickCompareRun(
-  current: { id: string; name: string | null; command: string; baseURL: string },
-  runs: readonly RunEntry[],
-): { entry: RunEntry; how: 'group' | 'command-and-base-url' } | null {
-  const candidates = runs.filter((run) => run.id < current.id && run.command !== 'plan' && run.pages > 0);
-  if (current.name !== null) {
-    const inGroup = candidates.find((run) => run.name === current.name);
-    if (inGroup !== undefined) return { entry: inGroup, how: 'group' };
-  }
-  const same = candidates.find((run) => run.command === current.command && run.baseURL === current.baseURL);
-  return same === undefined ? null : { entry: same, how: 'command-and-base-url' };
 }

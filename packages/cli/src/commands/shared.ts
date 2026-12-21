@@ -74,6 +74,7 @@ import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
 import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
+import { errorText } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { summary } from './summary';
@@ -591,7 +592,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       mode: args.mode,
       command: args.command ?? args.mode,
       // origin and path only: a query may hold a token under a name no rule knows (S12)
-      baseURL: own.scrub(withoutQuery(args.baseURL)),
+      baseURL: own.scrubSecrets(withoutQuery(args.baseURL)),
       devServer: setup.cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
       // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)
@@ -769,12 +770,6 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   if (compare !== undefined) args.io.err(`compare: ${plainLine(compare)}\n`);
   return 0;
 }
-
-/**
- * The text of an error as one plain line for a terminal: a credential in it is not printed (D178), and a control character, which a
- * message may carry from a report, a config or a file name, becomes a space, so it cannot move the cursor, set a title or forge a line.
- */
-const errorText = (text: string): string => plainLine(redactText(text));
 
 export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<number>): Promise<number> {
   try {

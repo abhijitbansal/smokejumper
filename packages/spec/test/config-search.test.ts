@@ -35,7 +35,13 @@ async function tree(gitIs: 'folder' | 'file' | 'none' = 'folder'): Promise<Tree 
   return { base, root, sub };
 }
 
-const put = (dir: string, name = 'smokejumper.config.mjs', text = CONFIG): Promise<void> => writeFile(join(dir, name), text);
+/** A file that only its owner can write, whatever the umask of the machine is (the file rule of F12 looks at the mode). */
+async function plainFile(path: string, text = CONFIG): Promise<void> {
+  await writeFile(path, text);
+  if (process.platform !== 'win32') await chmod(path, 0o644);
+}
+
+const put = (dir: string, name = 'smokejumper.config.mjs', text = CONFIG): Promise<void> => plainFile(join(dir, name), text);
 
 describe('findConfig', () => {
   it('finds the config of the working directory as it always did, with no real path taken and no folder above read', async () => {
@@ -294,7 +300,7 @@ describe('findConfig', () => {
 
     it.skipIf(isolated)('takes a link whose target is in the same folder and is the user\'s', async () => {
       const t = await tree();
-      await writeFile(join(t.root, 'real.mjs'), CONFIG);
+      await plainFile(join(t.root, 'real.mjs'));
       await symlink(join(t.root, 'real.mjs'), join(t.root, 'smokejumper.config.mjs'));
 
       expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
@@ -303,7 +309,7 @@ describe('findConfig', () => {
     it.skipIf(isolated)('takes a link whose target is in a folder below the one that holds the link', async () => {
       const t = await tree();
       await mkdir(join(t.root, 'tools'));
-      await writeFile(join(t.root, 'tools', 'config.mjs'), CONFIG);
+      await plainFile(join(t.root, 'tools', 'config.mjs'));
       await symlink(join(t.root, 'tools', 'config.mjs'), join(t.root, 'smokejumper.config.mjs'));
 
       expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
@@ -312,7 +318,7 @@ describe('findConfig', () => {
     it.skipIf(isolated)('refuses a link to a file outside the folder that holds it, and says where it leads', async () => {
       const t = await tree();
       const target = join(t.base, 'elsewhere.mjs');
-      await writeFile(target, CONFIG);
+      await plainFile(target);
       const link = join(t.root, 'smokejumper.config.mjs');
       await symlink(target, link);
 
@@ -324,7 +330,7 @@ describe('findConfig', () => {
     it.skipIf(isolated)('refuses a link whose target another user owns', async () => {
       const t = await tree();
       const target = join(t.root, 'real.mjs');
-      await writeFile(target, CONFIG);
+      await plainFile(target);
       const link = join(t.root, 'smokejumper.config.mjs');
       await symlink(target, link);
 
@@ -341,6 +347,120 @@ describe('findConfig', () => {
       await symlink(target, join(t.sub, 'smokejumper.config.mjs'));
 
       expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+    });
+  });
+
+  describe('the mode of the config file, and of the folders of a link\'s target (F12)', () => {
+    const isolated = process.platform === 'win32';
+    const configIn = (t: Tree): string => join(t.root, 'smokejumper.config.mjs');
+    /** `where` reads as mode `mode` and group `gid`; every other path as 0755 or 0644 of the user's own group. */
+    const modeOf = (where: string, mode: number, gid: number) => async (path: string) => ({ mode: path === where ? mode : 0o755, gid: path === where ? gid : ME });
+
+    it.skipIf(isolated)('refuses a config file that everyone can write to, in folders that others cannot write to, and says so', async () => {
+      const t = await tree();
+      await put(t.root);
+      await chmod(configIn(t), 0o666);
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found).toEqual({ file: null, found: null, lookedUpTo: t.root, stopped: `${configIn(t)} was not loaded: it can be written by everyone` });
+    });
+
+    it.skipIf(isolated).each([0o644, 0o600, 0o755])('takes a config file of mode %o (control)', async (mode) => {
+      const t = await tree();
+      await put(t.root);
+      await chmod(configIn(t), mode);
+
+      expect((await findConfig(t.sub, mine)).file).toBe(configIn(t));
+    });
+
+    it('refuses a config file that a group can write to when the group is not the user\'s own', async () => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, { ...mine, gid: ME, fileMode: modeOf(configIn(t), 0o664, 20) });
+
+      expect(found.file).toBeNull();
+      expect(found.stopped).toBe(`${configIn(t)} was not loaded: it can be written by its group, which is not your own`);
+    });
+
+    it('takes a config file of mode 0664 in the private group of the user (umask 002)', async () => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, { ...mine, gid: ME, fileMode: modeOf(configIn(t), 0o664, ME) });
+
+      expect(found.file).toBe(configIn(t));
+    });
+
+    it('refuses a config file whose mode cannot be read', async () => {
+      const t = await tree();
+      await put(t.root);
+
+      const found = await findConfig(t.sub, { ...mine, fileMode: async (p) => (p === configIn(t) ? null : { mode: 0o755, gid: ME }) });
+
+      expect(found.stopped).toBe(`${configIn(t)} was not loaded: the mode of ${configIn(t)} cannot be read`);
+    });
+
+    it('does not read the working directory\'s own config by this rule (it loads as before)', async () => {
+      const t = await tree();
+      await put(t.sub);
+
+      const found = await findConfig(t.sub, { ...mine, fileMode: modeOf(join(t.sub, 'smokejumper.config.mjs'), 0o666, 20) });
+
+      expect(found.file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+    });
+
+    it.skipIf(isolated)('refuses a link whose target folder everyone can write to, and names that folder', async () => {
+      const t = await tree();
+      const pub = join(t.root, 'pub');
+      await mkdir(pub);
+      await plainFile(join(pub, 'c.mjs'));
+      await chmod(pub, 0o777);
+      await symlink(join(pub, 'c.mjs'), configIn(t));
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found).toEqual({ file: null, found: null, lookedUpTo: t.root, stopped: `${configIn(t)} was not loaded: ${pub} can be written by everyone` });
+    });
+
+    it.skipIf(isolated)('refuses a link when a folder between the config folder and the target can be written by everyone', async () => {
+      const t = await tree();
+      const outer = join(t.root, 'a');
+      const inner = join(outer, 'b');
+      await mkdir(inner, { recursive: true });
+      await plainFile(join(inner, 'c.mjs'));
+      await chmod(outer, 0o777);
+      await chmod(inner, 0o755);
+      await symlink(join(inner, 'c.mjs'), configIn(t));
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found.file).toBeNull();
+      expect(found.stopped).toBe(`${configIn(t)} was not loaded: ${outer} can be written by everyone`);
+    });
+
+    it.skipIf(isolated)('refuses a link whose target file everyone can write to', async () => {
+      const t = await tree();
+      const target = join(t.root, 'real.mjs');
+      await plainFile(target);
+      await chmod(target, 0o666);
+      await symlink(target, configIn(t));
+
+      const found = await findConfig(t.sub, mine);
+
+      expect(found.stopped).toBe(`${configIn(t)} was not loaded: it can be written by everyone`);
+    });
+
+    it.skipIf(isolated)('takes a link into a folder of the user that others cannot write to (control)', async () => {
+      const t = await tree();
+      const tools = join(t.root, 'tools');
+      await mkdir(tools);
+      await chmod(tools, 0o755);
+      await plainFile(join(tools, 'c.mjs'));
+      await symlink(join(tools, 'c.mjs'), configIn(t));
+
+      expect((await findConfig(t.sub, mine)).file).toBe(configIn(t));
     });
   });
 
@@ -415,6 +535,17 @@ describe('findConfig', () => {
       expect(found.file).toBeNull();
       expect(found.stopped).toBe('the folders above are not searched: the user id of this process is not known');
     });
+  });
+
+  it.each([
+    ['Windows', (): ConfigSeams => ({ ...mine, platform: 'win32' })],
+    ['an unknown user id', (): ConfigSeams => ({ ...mine, uid: undefined })],
+    ['a root of another user', (t: Tree): ConfigSeams => ownedByOther(t.root)],
+    ['a ceiling at the folder above the root', (t: Tree): ConfigSeams => ({ ...mine, env: { GIT_CEILING_DIRECTORIES: join(t.root, '..') } })],
+  ])('says nothing of a stop at %s in the folder that holds .git itself: there is no folder above to search, and a new project needs init', async (_label, seamsOf) => {
+    const t = await tree();
+
+    expect(await findConfig(t.root, seamsOf(t))).toEqual({ file: null, found: null, lookedUpTo: null });
   });
 
   it.each([

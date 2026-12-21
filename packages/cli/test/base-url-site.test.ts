@@ -37,6 +37,42 @@ describe('siteKey', () => {
     expect(siteKey('http://localhost:3100/app')).not.toBe(key);
     expect(siteKey('http://localhost:3101')).not.toBe(key);
   });
+
+  // F17: one normal form, whatever way the address was typed or stored
+  it.each([
+    ['https://x.test:443/', 'HTTPS://X.test', 'https://x.test'],
+    ['http://x.test:80', 'http://x.test/', 'http://x.test'],
+    ['https://x.test/app/', 'https://x.test/app', 'https://x.test/app'],
+    ['https://x.test/app//', 'https://x.test/app', 'https://x.test/app'],
+    ['https://x.test/?a=1', 'https://x.test', 'https://x.test'],
+    ['https://x.test/app#top', 'https://x.test/app', 'https://x.test/app'],
+    ['https://ci:pw@x.test/app?t=1', 'https://x.test/app/', 'https://x.test/app'],
+    ['HTTP://LOCALHOST:3100/App', 'http://localhost:3100/App', 'http://localhost:3100/App'],
+  ])('reads %s and %s as one site, %s', (a, b, key) => {
+    expect(siteKey(a)).toBe(key);
+    expect(siteKey(b)).toBe(key);
+  });
+
+  it.each([
+    ['https://x.test:80', 'https://x.test'],
+    ['http://x.test:443', 'http://x.test'],
+    ['http://x.test:8080', 'http://x.test'],
+    ['https://x.test', 'http://x.test'],
+    ['https://x.test/App', 'https://x.test/app'],
+    ['https://x.test/app', 'https://x.test/apps'],
+    ['https://a.x.test', 'https://x.test'],
+  ])('keeps %s and %s apart', (a, b) => {
+    expect(siteKey(a)).not.toBe(siteKey(b));
+  });
+
+  it.each(['https://x.test:443/App/?a=1#z', 'HTTP://LOCALHOST:3100/', 'not an address', '', 'ftp://h/x/?q=1'])('is stable: the key of %j is its own key', (given) => {
+    expect(siteKey(siteKey(given))).toBe(siteKey(given));
+  });
+
+  it('keeps text that is no address as it was, minus a query', () => {
+    expect(siteKey('not an address')).toBe('not an address');
+    expect(siteKey('ftp://h/x?q=1')).toBe('ftp://h/x');
+  });
 });
 
 const GROUP = 'pr-42';
@@ -66,5 +102,11 @@ describe('compare matches runs by the address without its query', () => {
   it('a new run matches an old one that kept its query, and a run of another site stays out', async () => {
     expect((await scan(BASE, `${BASE}/?token=abcdef123456`)).runs).toHaveLength(1);
     expect((await scan('http://other.test/?x=1', BASE)).runs).toHaveLength(0);
+  });
+
+  it('matches an address typed in capitals and with its default port, and keeps a run of another port out (F17)', async () => {
+    expect((await scan('HTTP://LOCALHOST:3100/', BASE)).runs).toHaveLength(1);
+    expect((await scan('https://Preview.test:443/', 'https://preview.test')).runs).toHaveLength(1);
+    expect((await scan('http://localhost:3101', BASE)).runs).toHaveLength(0);
   });
 });

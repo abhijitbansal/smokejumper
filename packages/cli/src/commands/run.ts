@@ -13,6 +13,7 @@ import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
+import { errorText } from '../error-text';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
@@ -69,7 +70,7 @@ function baseUrlFor(options: RunOptions, configured: string, io: Io): string | n
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
     return options.baseUrl.replace(/\/+$/, '');
   } catch {
-    io.err(`error: --base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL\n`);
+    io.err(`error: --base-url "${plainLine(redactTyped(options.baseUrl))}" is not an http(s) URL\n`);
     return 2;
   }
 }
@@ -81,8 +82,9 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
     const glob = options.spec;
     specs = specs.filter((s) => matchesPathGlobs([glob], s.id) || matchesPathGlobs([glob], s.relFile));
     if (specs.length === 0) {
+      // the glob, the spec ids (file names) and the folder are outside text: one plain line (F13)
       io.err(
-        `error: --spec "${glob}" matches no spec. Spec ids: ${loaded.specs.map((s) => s.id).join(', ') || '(none found in ' + config.specsDir + ')'}\n`,
+        `error: ${errorText(`--spec "${glob}" matches no spec. Spec ids: ${loaded.specs.map((s) => s.id).join(', ') || '(none found in ' + config.specsDir + ')'}`)}\n`,
       );
       return 2;
     }
@@ -92,28 +94,29 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
   if (tags.length > 0) {
     const tagged = selectByTags(loaded.specs, tags);
     if ('error' in tagged) {
-      io.err(`error: ${tagged.error}\n`);
+      io.err(`error: ${errorText(tagged.error)}\n`);
       return 2;
     }
     const carrying = new Set(tagged.specs.map((s) => s.id));
     specs = specs.filter((s) => carrying.has(s.id));
     if (specs.length === 0) {
       const tagsNamed = tags.map((t) => `--tag "${t}"`).join(' ');
-      io.err(`error: ${options.spec === undefined ? tagsNamed : `--spec "${plainLine(options.spec)}" and ${tagsNamed}`} select no spec together\n`);
+      io.err(`error: ${errorText(`${options.spec === undefined ? tagsNamed : `--spec "${options.spec}" and ${tagsNamed}`} select no spec together`)}\n`);
       return 2;
     }
   }
   // A project that has just run init has no spec. A plain run then has nothing to run, which is an error; the
   // pull request check (--changed) is told below, once the diff is known, whether a new page needs a draft.
   if (specs.length === 0 && !options.changed) {
-    io.err(`error: no specs found in ${config.specsDir}. Add spec files there (see the README).\n`);
+    io.err(`error: ${errorText(`no specs found in ${config.specsDir}. Add spec files there (see the README).`)}\n`);
     return 2;
   }
   const authNames = Object.keys(config.auth);
   for (const s of specs) {
     const auth = s.frontmatter.auth;
     if (auth !== undefined && !authNames.includes(auth)) {
-      io.err(`error: ${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.join(', ') || '(none configured)'}\n`);
+      // the file name, the auth name and the names of the config are outside text: one plain line (F13)
+      io.err(`error: ${errorText(`${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.join(', ') || '(none configured)'}`)}\n`);
       return 2;
     }
   }
@@ -123,7 +126,7 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
 /** The diff affects specs and `--spec` or `--tag` leaves every one of them out: nothing would run, and a quiet PASS would read as "checked". Exit 2 unless the caller said an empty run is fine. */
 function exitForUnselected(options: RunOptions, tags: readonly string[], impact: ImpactSummary, io: Io): number {
   const flags = [...(options.spec !== undefined ? [`--spec ${options.spec}`] : []), ...tags.map((t) => `--tag ${t}`)].join(' ');
-  const line = `impact: ${plural(impact.affected.length, 'spec')} affected, none selected by ${flags}\n`;
+  const line = `${plainLine(`impact: ${plural(impact.affected.length, 'spec')} affected, none selected by ${flags}`)}\n`;
   if (options.allowEmpty) {
     if (!options.quiet) io.err(line);
     return 0;
@@ -131,8 +134,7 @@ function exitForUnselected(options: RunOptions, tags: readonly string[], impact:
   io.err(line);
   const both = options.spec !== undefined && tags.length > 0;
   const names = options.spec === undefined ? '--tag' : both ? '--spec and --tag' : '--spec';
-  io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);
-  return 2;
+  io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);  return 2;
 }
 
 /** What the diff from `base` (to `--head`, or the working tree) affects. */
