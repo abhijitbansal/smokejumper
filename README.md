@@ -106,7 +106,7 @@ A run id and the shareable copy `smokejumper-<computer>-<run id>.html` hold your
 
 ## Docs
 
-- [docs/quickstart.md](docs/quickstart.md): the step-by-step walkthrough; [docs/specs.md](docs/specs.md): the spec format, suppressions, drafts and approval.
+- [docs/guide.md](docs/guide.md): the whole tool on one page; [docs/quickstart.md](docs/quickstart.md): the walkthrough; [docs/specs.md](docs/specs.md): the spec format and approval.
 - [docs/cli.md](docs/cli.md): every command, flag and environment variable; [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action.
 - [docs/config.md](docs/config.md): every config key, sign-in states (`auth`); [docs/checks.md](docs/checks.md): each check, its gating, false-positive rules and limits.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema; [docs/ai.md](docs/ai.md): flows, the judge and budget; [docs/review.md](docs/review.md): AI review.

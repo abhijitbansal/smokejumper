@@ -1,0 +1,191 @@
+# The whole tool on one page
+
+Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and desktop widths, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
+
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md); for an index of every doc, to [docs/README.md](README.md).
+
+| Part | What it is |
+| --- | --- |
+| [1. Check a site](#1-check-a-site-crawl) | `crawl`: no setup |
+| [2. Specs](#2-specs) | One file per page, or many in one `specs.yaml` |
+| [3. Run the specs](#3-run-the-specs-run) | `run`, tags, `impact` and `run --changed` |
+| [4. Draft and refresh specs](#4-draft-and-refresh-specs-plan-and-spec) | `plan`, `plan --refresh`, `spec` |
+| [5. Existing apps](#5-existing-apps-baseline) | `baseline` |
+| [6. Signed-in pages](#6-signed-in-pages-auth) | `auth`, `crawl --auth`, signed-in safety |
+| [7. The checks](#7-the-checks) | What fails a build and what only advises |
+| [8. The report](#8-the-report) | `report.html`, `report.json`, the run folder |
+| [9. AI review and analysis](#9-ai-review-and-analysis-review-and-analyze) | `review`, `analyze` |
+| [10. The terminal and the run log](#10-the-terminal-and-the-run-log) | The live bar, `logs` |
+| [11. Pull requests and CI](#11-pull-requests-and-ci) | `comment`, exit codes |
+| [12. The agent skill](#12-the-agent-skill) | `skills install`, how an agent uses it |
+| [13. Coming in 0.4.0](#13-coming-in-040) | Performance history and trends, and two held items |
+
+## 1. Check a site: `crawl`
+
+```sh
+npx smokejumper crawl http://localhost:3000 --dev-server
+```
+
+`crawl <url>` follows the same-origin links from the start page (up to 50 pages, `--max-pages` changes it), loads each page at 375, 768 and 1440 px (`--viewports`), and runs every check. It needs no config and no spec, and it never clicks or submits anything. `--dev-server` marks a development server, where React fires effects twice and a slow page only warns. The run ends with a verdict line, the path of `report.html` and an exit code ([part 11](#11-pull-requests-and-ci)).
+
+**New in 0.3.0.** A crawl says when it stopped at its page limit and how many more pages it found (`run.crawl` in `report.json`); the CLI reports and never asks to raise the limit. `crawl --auth <name>` crawls signed in with one saved sign-in ([part 6](#6-signed-in-pages-auth)).
+
+Reference: [cli.md, crawl](cli.md#crawl).
+
+## 2. Specs
+
+A spec says what a page is for and where it is. Many specs go in one `smokejumper/specs/specs.yaml` (an entry per route), or one Markdown file per route:
+
+```yaml
+products-id:
+  route: /products/[id]
+  url: /products/1
+  purpose: Show one product with price and add-to-cart.
+```
+
+A spec carries per-route suppressions (with a reason), a sign-in (`auth`), budgets for the performance check, flows written in plain English, and invariants a judge can check. A spec without `status: approved` is a draft: it runs and reports, and never fails the build. `smokejumper init` writes the config, the specs folder and the `.gitignore` lines, and never overwrites a file.
+
+**New in 0.3.0.**
+
+- Four fields that describe a route for people and for the report: `summary`, `criticality` (`high`, `normal` or `low`), `tags` and `reviewed` (who refreshed the spec, and when). The report shows them, and a high criticality route comes first among equal fixes.
+- A legend at the top of a spec file and a `# from:` comment on a field say what each key is and who wrote it (you, the plan, an AI). A field that is yours is never changed in place; a change to it is a proposal ([part 4](#4-draft-and-refresh-specs-plan-and-spec)). `init` writes the legend, and every first draft carries it.
+
+Reference: [specs.md](specs.md), [config.md](config.md).
+
+## 3. Run the specs: `run`
+
+```sh
+npx smokejumper run
+npx smokejumper run --tag checkout
+npx smokejumper run --changed --base origin/main
+```
+
+`run` runs the code checks, then the flows, then the advisory judge, for the specs in the config, against its `baseURL`. `routes` lists every route the CLI can find and the spec that covers it, `impact` prints the specs a git diff affects and why, and `run --changed` runs only those. It fails open: when it cannot tell, every spec runs. A new route gets a draft spec in the run folder, and the report lists it.
+
+**New in 0.3.0.**
+
+- `--tag <tag>` runs the specs that carry a tag, on `run`, `review` and `plan --refresh`. A tag no spec carries is an error that lists the tags in use, so a typo never passes as an empty run.
+- The flows a model drafts for a new route are a proposal in the run folder, never written into the draft. Every flow change is a proposal on every path, and a flow is a step a later run performs ([part 4](#4-draft-and-refresh-specs-plan-and-spec)).
+- A run records the commit, the branch and whether the working tree had uncommitted changes (`run.git`), and the version of the app under test (`run.app`, from `SMOKEJUMPER_APP_VERSION`, the config's `app.version`, `package.json` or the first page). The report marks a dirty tree; it never changes the exit code.
+
+Reference: [cli.md, run](cli.md#run), [impact.md](impact.md).
+
+## 4. Draft and refresh specs: `plan` and `spec`
+
+`plan` drafts a `status: draft` spec for a route that has none (`plan /checkout`, or `plan --all` to crawl first). With an API key it asks the planner model; without one, `plan --pack` writes the pages and the screenshots for your coding agent's model, and `plan --ingest` writes the answer it wrote. An existing spec is never overwritten.
+
+**New in 0.3.0.**
+
+- `plan --refresh` is the inverse: it packs the pages of the specs you already have, so an agent can bring them back in line with the app. The AI review does the same for the specs of the routes it reviewed.
+- A refresh changes only what the tool wrote: the `purpose`, `summary`, `criticality`, `tags` and invariants of a draft are rewritten in place, with a parse-and-compare guard. Everything else is a proposal: a change to an approved spec, to a field you wrote, and every change to `flows`.
+- `spec proposals` lists the proposals of a run (what the spec holds now and what is proposed), and never writes. `spec accept <run> <spec-id> --proposal <digest>` applies exactly one, after your yes. `review --no-spec-refresh` leaves the spec files alone.
+
+Reference: [cli.md, plan](cli.md#plan), [cli.md, spec](cli.md#spec), [specs.md](specs.md#refreshing-specs).
+
+## 5. Existing apps: `baseline`
+
+On an app that already has problems, `smokejumper baseline` records today's findings in a file, so that later runs fail only on new ones. A baselined finding is shown and never gates. Findings on one route that you accept for a reason are suppressed in its spec instead, and stay in the report as suppressed.
+
+Reference: [cli.md, baseline](cli.md#baseline).
+
+## 6. Signed-in pages: `auth`
+
+A spec with `auth: <name>` runs with a saved sign-in. `smokejumper auth from-chrome <name>` copies the sign-in of your running Chrome (Chrome shows an Allow dialog); `smokejumper auth login <name>` opens a window where you sign in by hand when that cannot be copied. The state file is written with mode 0600 and is git-ignored. Use a test account: the traces of a run hold the session cookie.
+
+**New in 0.3.0.**
+
+- `crawl --auth <name>`, or `crawl.auth` in the config, crawls every page with that saved sign-in, so the pages behind a login are checked and not the login page. `report.json` records the name in `run.crawlAuth`.
+- **Signed-in safety.** A run that carries credentials (a saved sign-in, `http.headers`, `http.credentials`) never requests a logout or delete path, in any pass or probe. `report.json` lists what was skipped (`run.safety`). This also covers a run that only sends a preview-bypass header, which 0.2 did not.
+- `auth from-chrome` has `--default-port`, and names the other host when a sign-in lands on one, so a sign-in copied for one site is not saved for another by mistake.
+- A saved sign-in goes only to its own site: `crawl --auth` on another origin is refused.
+
+Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed-in-safety), [config.md](config.md#auth-sign-in-states).
+
+## 7. The checks
+
+| Check | What it finds | Fails the build |
+| --- | --- | --- |
+| `overflow` | Content cut off or scrolling sideways at one of the widths | yes |
+| `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
+| `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
+| `broken-links` | Links of your own site that answer 400 or more | yes |
+| `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
+| `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
+| `perf` | Audits (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
+| `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
+
+`vitals` also records the Web Vitals of each page and gates on nothing. Every check ships with a page that triggers it and one that must not, and a tool-wide evaluation runs against two fixture apps with planted bugs and traps: it needs every planted bug found, no false positive and no model call.
+
+**New in 0.3.0.** The slow rule: a page load or a finished request over 5 s warns and over 10 s fails the run, to the page's own origin or an `apiOrigins` origin. Another company's server only warns, a stream is skipped, and a request that never got an answer warns and never fails. `perf.longRequests` lists the polling paths of your app. The network idle wait is 10 s.
+
+Reference: [checks.md](checks.md).
+
+## 8. The report
+
+Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versioned), `report.html`, `junit.xml`, `summary.md` and the evidence of each finding (screenshot, trace, request log) into `.smokejumper/runs/<run id>/`. Known secret shapes are masked in all of it. `--run-id <name>` groups the runs of one task, `smokejumper runs` lists them and `smokejumper report` opens one.
+
+`report.html` is one self-contained file that opens from disk, with no network at view time. Its tabs: Overview, Findings, Routes, Performance, Network, Anomalies and Review.
+
+**New in 0.3.0.**
+
+- **A new page.** The first screen answers four questions: did it pass, what to fix first, is it slow, and did an AI look. Under the title it shows the address that was scanned, large, and one line of numbers: pages visited, routes, screen sizes, checks, Must fix, Should fix, how long it took and when.
+- **Four levels**, the same words in the report, the terminal box, `summary.md` and the pull request comment: Must fix (gates), Should fix, Worth a look, Ignored. A level is a word, a shape and a colour, never a colour alone. Findings are cards that say what to do for every rule.
+- **Day and Night.** The page is Day by default, whatever the computer prefers. A button switches to Night and remembers the choice in the browser; a printed page is Day.
+- **Routes as rows**, with a mark for each screen size, the criticality, tags and summary of a spec, and the date of its last AI refresh. The Performance tab says what is slow and, in "Since the previous run", which pages got slower or heavier than the run before, with the same limits `analyze` uses. The Network tab lists problems only.
+- **A shareable copy.** A run id carries the short name of the computer, and the page is also written as `smokejumper-<computer>-<run id>.html` for sending. `runIdHost: false` in the config, or `SMOKEJUMPER_RUN_ID_HOST=0` for any one command, leaves the name out. Read a page before you send it: a signed-in run shows what the session saw.
+- `report.json` has no schema change for the new page.
+
+Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
+
+## 9. AI review and analysis: `review` and `analyze`
+
+`smokejumper review` writes a pack for a coding agent to review the pages the way a manual tester would: wording, layout that looks wrong, confusing UX. It makes no model call itself and runs no browser. `review --ingest <file>` attaches the agent's answer to the report as an advisory "AI review" section, and `review --judge-only` is the same for spec invariants when no API key judged them. A review never gates.
+
+`smokejumper analyze` computes network and performance statistics for a run, compares them with an earlier run, and writes a pack for an agent to find anomalies; `analyze --ingest` attaches the answer.
+
+**New in 0.3.0.**
+
+- The pack lists the routes with problems first and names every route it left out. `review --variants <n>` offers more than one URL of a route that stands for many pages, and an answer may name the URL it saw and list the pages it reviewed.
+- `review --not-run unattended|declined` records why no review ran. With nobody to ask, a review never runs.
+- The summary and the pull request comment carry one AI review line, and the Review tab says what the review covered.
+- An answer may carry spec updates ([part 4](#4-draft-and-refresh-specs-plan-and-spec)), and an AI review may report the version of the app that a page shows.
+
+Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md](analyze.md).
+
+## 10. The terminal and the run log
+
+**New in 0.3.0.** On a terminal, `run` and `crawl` show a banner, a live progress bar and a closing box (the verdict, the count of routes, screen sizes and checks, Must fix and Should fix, the first fixes, the slowest pages and the path of the report). `NO_COLOR`, `FORCE_COLOR` and `SMOKEJUMPER_PLAIN` change it; a pipe, CI and `--json` get the plain lines of 0.2, unchanged.
+
+Every command that makes or reads a run writes a private log of what it did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
+
+Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs).
+
+## 11. Pull requests and CI
+
+`smokejumper comment` posts `summary.md` as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). A GitHub Action is planned and not released: until then a CI job runs `npx smokejumper run --changed --base origin/main` itself ([docs/action.md](action.md)).
+
+**New in 0.3.0.** `summary.md` and the comment use the four levels of the report, and carry one line for the commit and the dirty state, one for the version of the app, and one for the AI review. `comment` posts the redacted report, so a hand-edited `report.json` cannot put a secret into a comment.
+
+Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-codes).
+
+## 12. The agent skill
+
+`npx smokejumper skills install` copies a skill for Claude Code, Codex, Cursor and others into your repository. It never overwrites a file you edited, and `skills status` says whether it is current. The skill runs the CLI, reads `report.json`, fixes the gating findings, and reviews the pages afterwards.
+
+**New in 0.3.0.**
+
+- The skill asks once, before the first run, whether the review may run, and apart from it whether to draft specs for routes that have none. One yes covers a site's runs, and names its sign-in.
+- It defines what a public site is, and asks before a signed-in crawl. A host is public only if anyone on the internet can open it without a VPN, tunnel or sign-in.
+- It opens a screenshot only for a public run that did not sign in, or after the yes, and never a trace.
+
+Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejumper/SKILL.md).
+
+## 13. Coming in 0.4.0
+
+Planned, not built. These are the notes for the next design, not promises of a shape.
+
+- **Performance history and trends.** Today every run is kept under `.smokejumper/runs/<id>/` and `analyze` compares one run with one earlier run. 0.4.0 is for keeping the performance of past runs and comparing across many of them: per route and screen size, LCP, CLS, INP, transfer and slow requests over time; a trend chart in the report; and comparing any two runs by id. Open questions: how long to keep runs, history across machines and CI, and how many samples a trend needs before it calls a change.
+- **A findings list of what is new and what is fixed.** A list of the findings that are new since the last run, and of those that were fixed since the last run. Held for 0.4.0 on the owner's ruling of 2026-12-20.
+- **Pages that got faster.** "Since the previous run" in the Performance tab lists only the pages that got slower or heavier; showing the ones that got faster waits for 0.4.0 too, with the trends.
+
+Design notes: [the 0.4 notes](superpowers/specs/2026-12-19-v0.4-notes.md).

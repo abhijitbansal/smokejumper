@@ -7,6 +7,7 @@
 | [Branch review](branch-review-GPT-6.2-Astra-Medium-Thinking.md) | Companion review of PR gating, security and milestone readiness. |
 | [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, unreleased); design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
+| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with "New in 0.3.0" marked on each part and what is planned for 0.4.0. |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package, or `npx skills add abhijitbansal/smokejumper --skill smokejumper` from the public repository before it. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
@@ -35,6 +36,6 @@
 | [launch/smokejumper-explainer.html](launch/smokejumper-explainer.html) | Explainer page: how it works, a sample report, setup. Open it from disk. |
 | [launch/promo/smokejumper.explainer.json](launch/promo/smokejumper.explainer.json) | The source of the explainer page. |
 | [launch/promo/film.json](launch/promo/film.json) | The source of the film. |
-| [launch/promo/sample-report/report.html](launch/promo/sample-report/report.html) | A sample `report.html` of the 0.3 page: the reference run of `fixtures/buggy-shop`, rendered from `packages/cli/test/fixtures/reference/`. It has no screenshots, so thumbnails are empty. |
+| [launch/promo/sample-report/report.html](launch/promo/sample-report/report.html) | A sample `report.html` of the 0.3.0 page (the address under the title, a Day page with a Night switch): the reference run of `fixtures/buggy-shop`, rendered from `packages/cli/test/fixtures/reference/` with `SJ_RENDER_DIR` set (D321 (11)). It has no screenshots, so thumbnails are empty. |
 
 Outside `docs/`: [../README.md](../README.md) (overview), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).
