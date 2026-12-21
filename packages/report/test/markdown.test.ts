@@ -210,6 +210,15 @@ describe('renderMarkdown', () => {
     expect(md).not.toContain('| /ok |');
   });
 
+  it('says that the links of a crawl start page were not read, and lists them as no check', () => {
+    const base = report([]);
+    const md = (incomplete: string[]) => renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 3 }, pages: [{ ...base.pages[0]!, route: '/', viewport: 1440, incomplete }] });
+    const only = md(['links']);
+    expect(only).toContain('**No gating findings, but the links of the start page of a crawl could not be read.**');
+    expect(only).not.toContain('### Checks that did not complete');
+    expect(md(['console', 'links'])).toContain('| / | 1440 | console |');
+  });
+
   it('names both causes when the budget ran out and a check did not complete', () => {
     const base = report([]);
     const md = renderMarkdown({

@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, redactText, UNREAD_LINKS, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { levelOf } from './classify';
 import { crashMessage } from './crash';
@@ -392,11 +392,13 @@ function addFindingBlocks(sections: Sections, report: Report): void {
 }
 
 function addIncompleteBlocks(sections: Sections, report: Report): void {
-  const incompletePages = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0);
+  // unread links are no check: the verdict line names them
+  const checks = report.pages.map((p) => ({ ...p, incomplete: (p.incomplete ?? []).filter((id) => id !== UNREAD_LINKS) }));
+  const incompletePages = checks.filter((p) => p.incomplete.length > 0);
   if (incompletePages.length === 0) return;
   const { blocks, maxRows } = sections;
   blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
-  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
+  blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, p.incomplete.join(', ')]), maxRows));
   addMore(sections, incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
 }
 

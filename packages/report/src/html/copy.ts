@@ -1,4 +1,4 @@
-import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
+import { appSourceLabel, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 import { COMPARE_COPY } from './copy-compare';
 import { PREVIOUS_SCAN_FOLDERS } from './extras';
@@ -343,8 +343,8 @@ export const COPY = {
     checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
       notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
     more: 'Details',
-    /** The checks of a route that did not complete (D140), by id. */
-    incomplete: (ids: readonly string[]) => `incomplete: ${ids.join(', ')}`,
+    /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
+    incomplete: (ids: readonly string[]) => `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id)).join(', ')}`,
     tags: 'Tags',
     tagFilter: 'Show only routes with a tag',
     /** The number after a tag in the filter: the routes of the run that hold it. */
