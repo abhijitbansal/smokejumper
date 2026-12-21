@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { PageResult, Report } from '@smokejumper/core';
+import { routeSlug, type PageResult, type Report } from '@smokejumper/core';
 import { checkNamedPath, checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun, UNUSABLE_NAME } from '../commands/review-paths';
 import { buildPageStats, parseRequestLog, passId, type PageStatsOptions } from './stats';
 import type { AnalysisStats, PageStats } from './types';
@@ -99,6 +100,9 @@ interface RunRead {
   pageStats: PageStatsOptions;
 }
 
+/** The key of a page whose log name is left out, in the form of `keyFor` (one for each URL): a key is never the report's own text. */
+const namedKey = (page: PageResult): string => `${routeSlug(page.route)}-v${createHash('sha1').update(page.url).digest('hex').slice(0, 6)}@${page.viewport}`;
+
 /** The statistics of one page, or `null` when it is left out (and, where it is not silent, why is in `notAnalyzed` and `warnings`). */
 async function readPage(run: RunRead, page: PageResult, id: string | null): Promise<PageStats | null> {
   const where = `${page.route} at ${page.viewport}`;
@@ -128,7 +132,8 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
   if (parsed.dropped > 0) run.warnings.push(`${where}: ${parsed.dropped} entries of ${page.requestLog} were not read`);
   const named = await withNamedPaths(run.realRunDir, run.dir, page, run.warnings);
   const stats = buildPageStats(named.page, parsed.entries, run.report.findings, run.pageStats);
-  return named.unusableName ? { ...stats, unusableName: true } : stats;
+  if (!named.unusableName) return stats;
+  return { ...stats, unusableName: true, ...(stats.requestLog === '' ? { key: namedKey(page) } : {}) };
 }
 
 /**
