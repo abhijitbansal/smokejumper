@@ -23,6 +23,8 @@ function stat(over: Partial<PageStats> = {}): PageStats {
     statusMix: mix(),
     failedCount: 0,
     failed: [],
+    cancelledCount: 0,
+    cancelled: [],
     slowest: [],
     largest: [],
     duplicates: [],

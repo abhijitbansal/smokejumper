@@ -52,6 +52,16 @@ describe('buildReportExtras', () => {
     expect(extras.network?.notAnalyzed).toEqual([]);
   });
 
+  it('lists 25 of the failed calls of a run folder, not the 10 of stats.json, and redacts the type', async () => {
+    const runs = await makeTempDir('sj-extras-');
+    const report = reportOf(RUN_ID, [pageOf('/a', 1440)]);
+    const log = Array.from({ length: 30 }, (_, i) => entry({ url: `${ORIGIN}/f${i}`, status: 500, resourceType: 'fetch?token=abc123' }));
+    const dir = await writeRun(runs, RUN_ID, report, { 'requests/a@1440.json': log });
+    const [page] = (await buildReportExtras(dir, report)).network?.pages ?? [];
+    expect([page?.failed.length, page?.failedCount]).toEqual([25, 30]);
+    expect(page?.failed[0]?.resourceType).toBe('fetch?token=REDACTED');
+  });
+
   it('lists a page whose log is missing, with the reason', async () => {
     const { dir, report } = await twoPageRun();
     await rm(join(dir, 'requests', 'b@1440.json'));
@@ -147,24 +157,50 @@ describe('networkSummary', () => {
   const slow = (n: number): RequestLogEntry[] => Array.from({ length: n }, (_, i) => entry({ url: `${ORIGIN}/s${i + 1}`, ms: 100 * (i + 1) }));
   const bad = (n: number): RequestLogEntry[] => Array.from({ length: n }, (_, i) => entry({ url: `${ORIGIN}/f${i + 1}`, status: 500, ms: undefined }));
 
+  const aborted = (n: number): RequestLogEntry[] => Array.from({ length: n }, (_, i) => entry({ url: `${ORIGIN}/c${i + 1}`, status: undefined, ms: undefined, failure: 'net::ERR_ABORTED' }));
+  const manyStats = (log: RequestLogEntry[], route = '/a') => buildPageStats(pageOf(route, 1440), log, [], { problemCalls: 40 });
+
   it.each([
     { calls: 5, kept: 3 },
     { calls: 3, kept: 3 },
     { calls: 2, kept: 2 },
-  ])('keeps at most three slowest and three failed calls ($calls of each gives $kept)', ({ calls, kept }) => {
-    const stats = statsOf([...slow(calls), ...bad(calls)]);
-    const [page] = networkSummary([stats], []).pages;
+  ])('keeps at most three slowest calls ($calls gives $kept)', ({ calls, kept }) => {
+    const [page] = networkSummary([statsOf(slow(calls))], []).pages;
     expect(NETWORK_TOP_CALLS).toBe(3);
     expect(page?.slowest).toHaveLength(kept);
-    expect(page?.failed).toHaveLength(kept);
-    expect(page?.failedCount).toBe(calls);
   });
 
-  it('lists the slowest first and the failed calls as the stats have them', () => {
-    const stats = statsOf([...slow(5), ...bad(5)]);
-    const [page] = networkSummary([stats], []).pages;
+  it.each([
+    { calls: 26, kept: 25 },
+    { calls: 25, kept: 25 },
+    { calls: 4, kept: 4 },
+  ])('lists at most 25 failed and 25 cancelled calls of a pass, with the whole counts ($calls gives $kept)', ({ calls, kept }) => {
+    const [page] = networkSummary([manyStats([...bad(calls), ...aborted(calls)])], []).pages;
+    expect([page?.failed.length, page?.failedCount, page?.cancelled?.length, page?.cancelledCount]).toEqual([kept, calls, kept, calls]);
+  });
+
+  it('lists the slowest first and the failed and cancelled calls as the stats have them, with their type', () => {
+    const [page] = networkSummary([statsOf([...slow(5), ...bad(2), ...aborted(1)])], []).pages;
     expect(page?.slowest.map((c) => c.path)).toEqual(['/s5', '/s4', '/s3']);
-    expect(page?.failed.map((c) => c.path)).toEqual(['/f1', '/f2', '/f3']);
+    expect(page?.failed.map((c) => [c.path, c.resourceType])).toEqual([['/f1', 'fetch'], ['/f2', 'fetch']]);
+    expect(page?.cancelled).toEqual([{ method: 'GET', path: '/c1', resourceType: 'fetch', failure: 'net::ERR_ABORTED', transferBytes: 1024 }]);
+  });
+
+  it('lists at most 1,000 requests over the whole run, the failed ones before the cancelled ones', () => {
+    // 30 passes of 25 failed calls are 750; 30 passes of 25 cancelled calls get the 250 that are left
+    const stats = Array.from({ length: 30 }, (_, i) => manyStats([...bad(25), ...aborted(25)], `/r${i}`));
+    const { pages } = networkSummary(stats, []);
+    const listed = (of: 'failed' | 'cancelled'): number => pages.reduce((sum, p) => sum + (p[of]?.length ?? 0), 0);
+    expect([listed('failed'), listed('cancelled')]).toEqual([750, 250]);
+    expect(pages.map((p) => [p.failedCount, p.cancelledCount])).toEqual(stats.map(() => [25, 25]));
+  });
+
+  it('keeps one failed call of every failing pass when the cap is reached, so that each row can say why', () => {
+    const stats = Array.from({ length: 60 }, (_, i) => manyStats(bad(25), `/r${i}`));
+    const { pages } = networkSummary(stats, []);
+    expect(pages.reduce((sum, p) => sum + p.failed.length, 0)).toBe(1000);
+    expect(pages.every((p) => p.failed.length >= 1)).toBe(true);
+    expect([pages[0]?.failed.length, pages[59]?.failed.length]).toEqual([25, 1]);
   });
 
   it('copies only the six fields of a call', () => {
@@ -176,18 +212,24 @@ describe('networkSummary', () => {
   it('keeps a key only when the stats have it', () => {
     const stats = statsOf([{ method: 'POST', url: `${ORIGIN}/api/t`, resourceType: 'xhr', phase: 'load', failure: 'net::ERR_FAILED' }]);
     const failed = networkSummary([stats], []).pages[0]?.failed[0];
-    expect(failed).toEqual({ method: 'POST', path: '/api/t', failure: 'net::ERR_FAILED' });
+    expect(failed).toEqual({ method: 'POST', path: '/api/t', resourceType: 'xhr', failure: 'net::ERR_FAILED' });
   });
 
-  it('cuts a path at 120 characters', () => {
-    const exact = `/${'p'.repeat(NETWORK_PATH_MAX - 1)}`;
-    const over = `/${'p'.repeat(NETWORK_PATH_MAX)}`;
+  it('cuts a path at 300 characters', () => {
+    const exact = `/${'p'.repeat(299)}`;
+    const over = `/${'p'.repeat(300)}`;
     const stats = statsOf([entry({ url: `${ORIGIN}${exact}`, ms: 200 }), entry({ url: `${ORIGIN}${over}`, ms: 100 })]);
     const paths = networkSummary([stats], []).pages[0]?.slowest.map((c) => c.path);
+    expect(NETWORK_PATH_MAX).toBe(300);
     expect(paths?.[0]).toBe(exact);
-    expect(paths?.[0]).toHaveLength(120);
-    expect(paths?.[1]).toBe(`${over.slice(0, 119)}…`);
-    expect(paths?.[1]).toHaveLength(120);
+    expect(paths?.[1]).toBe(`${over.slice(0, 299)}…`);
+    expect(paths?.[1]).toHaveLength(300);
+  });
+
+  it('cuts a method, a type and an error text that a log file makes long', () => {
+    const stats = statsOf([entry({ method: 'M'.repeat(50), resourceType: 't'.repeat(50), status: undefined, failure: 'e'.repeat(500) })]);
+    const [call] = networkSummary([stats], []).pages[0]?.failed ?? [];
+    expect([call?.method, call?.resourceType, call?.failure]).toEqual([`${'M'.repeat(19)}…`, `${'t'.repeat(29)}…`, `${'e'.repeat(199)}…`]);
   });
 
   it('copies the third-party counts and not the host list', () => {
