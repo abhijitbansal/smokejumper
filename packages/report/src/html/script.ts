@@ -410,7 +410,7 @@ ${ROUTES_PART}
     write();
   });
 
-  // Under 900 px the tab strip scrolls sideways: the class "more" (an arrow at its right edge, in the stylesheet) is set while there is more to scroll to.
+  // Tabs that do not fit scroll sideways: the class "more" (an arrow at its right edge, in the stylesheet) is set while there is more to scroll to.
   function strip() {
     nav.classList.toggle('more', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
   }
