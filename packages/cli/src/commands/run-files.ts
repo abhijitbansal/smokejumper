@@ -59,12 +59,12 @@ export async function readRunBytes(runDir: string, rel: string): Promise<Buffer>
 }
 
 /** The real path and size of the file `rel` of the run, refused as `readRunBytes` says; a missing file throws `ENOENT`. */
-export async function runFileInfo(runDir: string, rel: string): Promise<{ path: string; size: number; mtime: Date }> {
+export async function runFileInfo(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<{ path: string; size: number; mtime: Date }> {
   const file = join(runDir, rel);
   const info = await lstat(file);
   if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
   if (!info.isFile()) throw new Error('it is not a regular file');
-  if (info.size > MAX_RUN_FILE_BYTES) throw new RunFileTooLarge();
+  if (info.size > maxBytes) throw new RunFileTooLarge();
   const real = await realpath(file);
   if (real !== join(await realpath(runDir), rel)) throw new Error('it is reached through a link, or it is not inside the run folder');
   return { path: real, size: info.size, mtime: info.mtime };

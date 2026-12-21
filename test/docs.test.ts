@@ -297,8 +297,9 @@ describe('guide prose that states a fact about the product', () => {
       }
     });
 
-    it('says to send the copy and `screenshots/`, and never `traces/`', () => {
-      expect(paragraph).toContain('send the copy and the `screenshots/` folder');
+    it('says that the copy shows the screens, offers the zip for every file, and never `traces/`', () => {
+      expect(paragraph).toContain('SHOWS the screens of your app');
+      expect(paragraph).toContain('send the zip of [`report --zip`]');
       expect(paragraph).toContain('never `traces/`');
       expect(paragraph).toContain('session cookie');
       expect(paragraph).toContain('authorization');

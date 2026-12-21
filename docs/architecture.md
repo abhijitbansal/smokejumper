@@ -285,7 +285,7 @@ your project/                                  made by                          
       <name>/latest.txt, <name>/<run id>/      --run-id <name>: a group of runs
       <run id>/
         report.json, report.html               run, crawl, baseline
-        smokejumper-<user>-<run id>.html       run, crawl, baseline: the copy to send
+        smokejumper-<run id>.html              run, crawl, baseline: the copy to send, files inside
         junit.xml, summary.md                  run, crawl, baseline
         screenshots/ snapshots/ requests/      run, crawl, baseline
         traces/                                a pass with a finding; holds the session
@@ -301,7 +301,9 @@ your project/                                  made by                          
 ~/.smokejumper/logs/<run id>.jsonl             run, crawl, baseline, plan, review, analyze, auth
 ```
 
-The folders under your project are the defaults; `specsDir`, `runsDir`, `cache.dir` and `baseline.file` move them ([config.md](config.md)). `init` adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore` and nothing else, so the action cache is committed with the specs. `routes`, `impact`, `report`, `runs`, `logs` and `history` write nothing into the project. A `plan` pack takes `latest.txt` although it holds no report: name the run for `report`, `review`, `analyze` or `compare` after one. The files of a run folder are listed one by one in [cli.md](cli.md#the-run-directory).
+The folders under your project are the defaults; `specsDir`, `runsDir`, `cache.dir` and `baseline.file` move them ([config.md](config.md)). `init` adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore` and nothing else, so the action cache is committed with the specs. `routes`, `impact`, `report`, `runs`, `logs` and `history` write nothing into the project, except that `report --zip` writes one zip of a run into the current folder. A `plan` pack takes `latest.txt` although it holds no report: name the run for `report`, `review`, `analyze` or `compare` after one. The files of a run folder are listed one by one in [cli.md](cli.md#the-run-directory).
+
+**The copy to send** is `report.html` with the pictures, request logs, page snapshots, draft specs and `report.json` in it as base64 elements that a script of the page opens (at most 25 MB; [cli.md](cli.md#the-run-directory)). It holds no trace, no Lighthouse report and no model log. It shows the screens of the app to whoever gets it.
 
 ## Design principles in code
 
