@@ -219,6 +219,8 @@ describe('notes, settings and what was not checked', () => {
     expect(notCheckedOf(then, then, compareRuns(then, then))).toMatchObject({ cut: 1 });
     const dropped = run({ pages: [cutAt('/a', []), cutAt('/d', [])], findings: [finding({ route: '/d', omitted: true })] });
     expect(notCheckedOf(dropped, dropped, compareRuns(dropped, dropped))).toMatchObject({ cut: 1 });
+    const longList = run({ pages: [cutAt('/a', []), cutAt('/e', [])], findings: [finding({ route: '/e', pathsCut: true })] });
+    expect(notCheckedOf(longList, longList, compareRuns(longList, longList))).toMatchObject({ cut: 1 });
     expect(notCheckedOf(run(), run(), compareRuns(run(), run()))).toMatchObject({ cut: 0 });
   });
 

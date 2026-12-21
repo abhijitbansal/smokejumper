@@ -55,9 +55,12 @@ function flowsLost(then: RunRec, now: RunRec): number {
   return new Set(lost.map((f) => `${f.route}\n${f.specId}\n${f.flowId}`)).size;
 }
 
-/** The routes on which a list was cut by its own limit in either run: a page pass that names a capped rule or check, or a finding whose nodes were dropped. */
+/**
+ * The routes on which a list was cut by its own limit in either run: a page pass that names a capped rule or check, or a finding
+ * whose nodes were dropped or whose list of addresses is full (the same marks as `isCut` of `looked.ts` reads).
+ */
 function routesCut(then: RunRec, now: RunRec): number {
-  const routes = [then, now].flatMap((run) => [...run.pages.filter((p) => p.capped.length > 0).map((p) => p.route), ...run.findings.filter((f) => f.omitted).map((f) => f.route)]);
+  const routes = [then, now].flatMap((run) => [...run.pages.filter((p) => p.capped.length > 0).map((p) => p.route), ...run.findings.filter((f) => f.omitted || f.pathsCut).map((f) => f.route)]);
   return new Set(routes).size;
 }
 
