@@ -112,7 +112,7 @@ When you ask your agent to QA a change, it reviews the pages after the run, once
 - After the yes the skill picks a model: a small model that can read images (for example `claude-haiku-5-5`), else your agent's own model, else a text-only review of the page snapshots, and it says which in the reply. It writes the model into the answer's `reviewer.model` (`text only` for the text-only review). The choice of a model never replaces the yes.
 - `smokejumper analyze '<run directory>' --print` always runs: it uses no model and nothing leaves your machine.
 - When a crawl stopped at its page limit and the report says it found more pages (`run.crawl.moreFound`), the skill says so and does not ask when the user chose that limit (or one URL); otherwise it asks whether to check every page (`--max-pages` up to 1000), raise the limit to a number, or stop.
-- Every reply that reports a QA run ends with one line: `AI page review: <R> of <O> routes in the pack reviewed, <K> suggestions`, `AI page review: not run (no one to approve sending pages)`, `AI page review: not run (declined)` or `AI page review: spec rules judged, pages not reviewed`, and says that `report.html` updates when the review is attached.
+- Every reply that reports a QA run ends with one line: `AI page review: <R> of <O> routes in the pack reviewed (as reported by the reviewer), <K> suggestions`, `AI page review: not run (no one to approve sending pages)`, `AI page review: not run (declined)` or `AI page review: spec rules judged, pages not reviewed`, and says that `report.html` updates when the review is attached.
 
 ## The skill: one folder, any agent
 

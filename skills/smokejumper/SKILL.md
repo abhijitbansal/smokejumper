@@ -29,7 +29,7 @@ When the pack command uses another `--max-pages`, the question says that number 
 
 ## One browser at a time
 
-Every run starts its own Chromium, and two at once can wedge a machine. Run `pgrep -fl chrome-headless-shell`: when it lists a process, another run owns the browser, so wait until it is gone. The commands are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows PowerShell, put paths in double quotes instead of single quotes, and skip the `pgrep` check (or use `Get-Process chrome-headless-shell`).
+Every run starts its own Chromium, and two at once can wedge a machine. Run `pgrep -fl chrome-headless-shell`: count only the lines without `--type=` (the others are helpers of one browser): when one is left, another run owns the browser, so wait until it is gone. If it is still there after a few minutes, tell the user what is running and ask. The commands are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows PowerShell, put paths in double quotes instead of single quotes, and skip the `pgrep` check (or use `Get-Process chrome-headless-shell`).
 
 ## Sign-in
 

@@ -1,6 +1,6 @@
 # Refresh specs that are out of date
 
-A spec describes a page, and the page changes. `plan --refresh` brings the specs back in line with what your agent sees on the pages now. The review of a QA run already does this for the routes it looked at (step 10 of [review.md](review.md)); this file is for the specs no review covered.
+A spec describes a page, and the page changes. `plan --refresh` brings the specs back in line with what your agent sees on the pages now. The review of a QA run already does this for the routes it looked at (steps 9 and 10 of [review.md](review.md)); this file is for the specs no review covered.
 
 ## When to use it
 
@@ -26,8 +26,8 @@ The rules for the yes are those of What counts as the yes, in [SKILL.md](../SKIL
 
 ## The steps
 
-1. Check for another browser run: `pgrep -fl chrome-headless-shell`. When it lists a process, wait.
-2. Build the pack: `npx --no-install smokejumper plan --refresh` for every spec, `npx --no-install smokejumper plan --refresh <route>` for the specs of a route, or add `--tag <tag>` for the specs that carry a tag. It makes one browser run and no model call, writes no spec, and prints the path of `pack.md`.
+1. Check for another browser run: `pgrep -fl chrome-headless-shell`. Count only the lines without `--type=` (the others are helpers of one browser): when one is left, wait for it to end; if it is still there after a few minutes, tell the user what is running and ask.
+2. Start the dev server if it is not running (note its process id; add `--base-url http://localhost:<port>` when it listens elsewhere), because `plan --refresh` exits 2 when the base URL does not answer, and stop the one you started when you are done, also when a step failed. Then build the pack: `npx --no-install smokejumper plan --refresh` for every spec, `npx --no-install smokejumper plan --refresh <route>` for the specs of a route, or add `--tag <tag>` for the specs that carry a tag. It makes one browser run and no model call, writes no spec, and prints the path of `pack.md`.
 3. Read `pack.md` completely: the job, each spec with its flows and invariants in full and the fields that are the user's, and the page text and screenshot it was read from. The format of the answer is in [answer.md](answer.md) (`specUpdates`) and the exact ingest command is in the pack.
 4. Write the answer to the path `pack.md` names (in the `plan` folder of the run directory, beside `pack.json`): `{ "drafter": { "model": "...", "harness": "..." }, "specUpdates": [...] }`. Leave out a spec, and a field, that is right.
 5. Attach it: `npx --no-install smokejumper plan --ingest '<answer>'`, with `SMOKEJUMPER_HEADERS` set as it was for step 2 when it was set there. It lists every problem with its JSON path and writes nothing when it exits 2: fix the file and run it again. On success it prints one `spec <id>: ...` line per update and a closing `<n> spec files changed in your repository` line (`1 spec file changed ...` for one).
