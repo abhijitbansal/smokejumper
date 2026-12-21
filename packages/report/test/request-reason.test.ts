@@ -136,6 +136,43 @@ describe('requestReason: browser errors', () => {
   });
 });
 
+describe('requestReason: blocks and network changes (F14)', () => {
+  it.each([
+    ['net::ERR_BLOCKED_BY_CSP', 'Blocked by the content policy of the page', 'content security policy'],
+    ['net::ERR_NETWORK_CHANGED', 'The network changed', 'changed while the request was on its way'],
+    ['net::ERR_QUIC_PROTOCOL_ERROR', 'Protocol error', 'HTTP/3'],
+    ['net::ERR_BLOCKED_BY_RESPONSE.NotSameOrigin', "Blocked by the answer's own rules", 'The headers of the answer'],
+    ['net::ERR_BLOCKED_BY_RESPONSE.NotSameOriginAfterDefaultedToSameOriginByCoep', "Blocked by the answer's own rules", 'The headers of the answer'],
+  ])('explains %s', (failure, title, part) => {
+    const said = requestReason({ failure });
+    expect(said.title).toBe(title);
+    expect(said.reason).toContain(part);
+  });
+});
+
+describe('a request for a page that did not load (F3)', () => {
+  const download = { status: 200, failure: 'net::ERR_ABORTED', resourceType: 'document', pageDidNotLoad: true };
+
+  it('is failed although the browser only stopped it, because the page did not load', () => {
+    expect(requestOutcome(download)).toBe('failed');
+    expect(requestReason(download)).toEqual({
+      outcome: 'failed',
+      title: 'The page did not load',
+      reason: 'The server answered 200, but the browser stopped the request for the page itself (net::ERR_ABORTED), so the page did not load. The usual cause is an address that answers with a file to download.',
+    });
+  });
+
+  it('says so when no answer arrived', () => {
+    expect(requestReason({ failure: 'net::ERR_ABORTED', pageDidNotLoad: true }).reason).toBe(
+      'The browser stopped the request for the page itself (net::ERR_ABORTED), so the page did not load. The usual cause is an address that answers with a file to download.',
+    );
+  });
+
+  it('keeps the words of the status for a page that was refused', () => {
+    expect(requestReason({ status: 404, failure: 'net::ERR_ABORTED', pageDidNotLoad: true }).title).toBe('Not found (404)');
+  });
+});
+
 describe('requestReason: requests that did not fail', () => {
   it.each([
     [{ status: 200 }, 'Answered', 'The server answered 200.'],

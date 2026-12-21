@@ -157,6 +157,34 @@ describe('buildPageStats', () => {
     expect([s.failedCount, s.failed.length, s.cancelledCount, s.cancelled.length]).toEqual([failed, failed, cancelled, cancelled]);
   });
 
+  // what a run records for a page that answers with a download: a finding with no load, and the document request aborted
+  const notLoaded = (over: Partial<Finding> = {}): Finding =>
+    finding({ source: 'page', severity: 'high', gating: true, message: 'Page did not load: page.goto: Download is starting', details: { kind: 'unreachable' }, ...over });
+  const downloadLog = [e({ url: 'http://app.test/pricing', resourceType: 'document', status: 200, failure: 'net::ERR_ABORTED' })];
+
+  it('counts the request of a page that did not load as failed, not as cancelled (F3)', () => {
+    const s = buildPageStats(PAGE, downloadLog, [notLoaded()]);
+    expect([s.statusMix.failed, s.statusMix.cancelled, s.failedCount, s.cancelledCount]).toEqual([1, 0, 1, 0]);
+    expect(s.failed[0]).toMatchObject({ path: '/pricing', pageDidNotLoad: true });
+  });
+
+  it.each([
+    ['no such finding', []],
+    ['the finding is of another width', [notLoaded({ viewports: [375] })]],
+    ['the finding is of another route', [notLoaded({ route: '/other' })]],
+    ['the finding is of another URL of the route', [notLoaded({ url: 'http://app.test/pricing?plan=b' })]],
+    ['the page finding is of another kind', [notLoaded({ details: { kind: 'redirected-offsite' } })]],
+  ])('leaves an aborted document request cancelled when %s', (_name, findings) => {
+    const s = buildPageStats(PAGE, downloadLog, findings);
+    expect([s.failedCount, s.cancelledCount]).toEqual([0, 1]);
+    expect(s.cancelled[0]).not.toHaveProperty('pageDidNotLoad');
+  });
+
+  it('leaves an aborted call of a page that did not load cancelled when it is not the document', () => {
+    const s = buildPageStats(PAGE, [e({ url: 'http://app.test/api/x', failure: 'net::ERR_ABORTED' })], [notLoaded()]);
+    expect([s.failedCount, s.cancelledCount]).toEqual([0, 1]);
+  });
+
   it('lists the cancelled calls apart, by path', () => {
     const aborted = (path: string) => e({ url: `http://app.test${path}`, failure: 'net::ERR_ABORTED' });
     const s = buildPageStats(PAGE, [aborted('/b'), aborted('/a'), e({ url: 'http://app.test/c', status: 500 })], []);

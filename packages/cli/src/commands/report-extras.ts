@@ -43,6 +43,7 @@ function callOf(call: CallRef): NetworkCall {
   if (call.failure !== undefined) out.failure = cutText(call.failure, FAILURE_MAX);
   if (call.ms !== undefined) out.ms = call.ms;
   if (call.transferBytes !== undefined) out.transferBytes = call.transferBytes;
+  if (call.pageDidNotLoad === true) out.pageDidNotLoad = true;
   return out;
 }
 

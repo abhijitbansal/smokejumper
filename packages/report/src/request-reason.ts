@@ -16,6 +16,8 @@ export interface RequestFacts {
   pendingMs?: number;
   /** the browser console said that a CORS rule blocked it; such a request has no status and no error of its own */
   corsBlocked?: boolean;
+  /** the request for a page that did not load: the run has a finding that says so, so an abort here is a failure */
+  pageDidNotLoad?: boolean;
 }
 
 export interface RequestReason {
@@ -82,6 +84,9 @@ const ERRORS: ReadonlyMap<string, Words> = new Map<string, Words>([
   ['ERR_INCOMPLETE_CHUNKED_ENCODING', [CUT_SHORT, 'The answer ended before its last part arrived. The usual cause is a server that stopped while sending.']],
   ['ERR_CONTENT_LENGTH_MISMATCH', [CUT_SHORT, 'The size of the answer did not match the size the server announced. The usual cause is a server that stopped while sending.']],
   ['ERR_FAILED', ['The browser refused or lost the request', 'The browser gives only a general error here. This is usually a cross-origin (CORS) block: the other server did not allow this page to read the answer.']],
+  ['ERR_BLOCKED_BY_CSP', ['Blocked by the content policy of the page', 'The content security policy of the page does not allow this request, so the browser did not make it or did not use the answer. The usual cause is an address that is missing from the policy.']],
+  ['ERR_NETWORK_CHANGED', ['The network changed', 'The network of the computer that ran the check changed while the request was on its way. The usual causes are a VPN or Wi-Fi that switched.']],
+  ['ERR_QUIC_PROTOCOL_ERROR', ['Protocol error', 'The HTTP/3 (QUIC) connection broke a rule of the protocol. The usual causes are a fault in the server or a network that blocks or cuts this kind of connection.']],
 ]);
 
 /** Families of error codes that have one explanation. */
@@ -96,7 +101,7 @@ const hasStatus = (status: number | undefined): status is number => status !== u
 const isFailingStatus = (status: number | undefined): boolean => hasStatus(status) && status >= FIRST_FAILING_STATUS;
 
 export function requestOutcome(facts: RequestFacts): RequestOutcome {
-  if (isFailingStatus(facts.status) || facts.corsBlocked === true) return 'failed';
+  if (isFailingStatus(facts.status) || facts.corsBlocked === true || facts.pageDidNotLoad === true) return 'failed';
   if (facts.failure !== undefined) return facts.failure.includes(ABORTED) ? 'cancelled' : 'failed';
   if (facts.pendingMs !== undefined) return 'pending';
   return hasStatus(facts.status) ? 'ok' : 'unknown';
@@ -133,11 +138,21 @@ function errorWords(failure: string): Words {
   return ['Unrecognised browser error', `The browser reported ${said} and gave no more detail.`];
 }
 
-function failedWords({ status, failure, corsBlocked }: RequestFacts): Words {
+/** A page whose own request the browser stopped: it did not load, and the run says so. */
+function unloadedPageWords({ status, failure }: RequestFacts): Words {
+  const answered = hasStatus(status) ? `The server answered ${status}, but the browser` : 'The browser';
+  return [
+    'The page did not load',
+    `${answered} stopped the request for the page itself (${quoted(failure ?? ABORTED)}), so the page did not load. The usual cause is an address that answers with a file to download.`,
+  ];
+}
+
+function failedWords({ status, failure, corsBlocked, pageDidNotLoad }: RequestFacts): Words {
   if (isFailingStatus(status)) {
     const [title, sentence] = statusWords(status as number);
     return [title, failure === undefined || failure === '' ? sentence : `${sentence} The browser also reported ${quoted(failure)}.`];
   }
+  if (pageDidNotLoad === true && (failure ?? ABORTED).includes(ABORTED)) return unloadedPageWords({ status, failure });
   if (failure === undefined) return corsBlocked === true ? CORS : errorWords('');
   const [title, sentence] = errorWords(failure);
   // a status below 400 and an error: the answer started, then broke off
