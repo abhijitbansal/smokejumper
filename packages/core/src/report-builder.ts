@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { findingId, fingerprint, groupKey } from './findings';
+import { findingId, fingerprint, groupKey, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { UNREAD_LINKS } from './pass-warnings';
@@ -9,7 +9,6 @@ import { boundedAsked, boundedConfig, boundedGit } from './run-record';
 import { runScreensOf } from './viewport';
 import type { Baseline, Evidence, Finding, FindingPicture, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
-const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 /** The most URLs `findings[].urls` lists (D311); the schema holds the same bound. */
 const MAX_FINDING_URLS = 20;
 /** The most characters of one string of a report; what is over is cut and counted (`capText`). */

@@ -1,6 +1,6 @@
 // Which findings the ignore file and the config's `ignore` suppress (D413). It runs in the report builder, once fingerprints and group keys exist.
 import { matchesRouteGlobs, matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS, type IgnoreRule } from '@smokejumper/spec';
-import { MAX_FOLDED_TEXTS } from './findings';
+import { MAX_FOLDED_TEXTS, SEVERITY_RANK } from './findings';
 import { entryRuleText, entryText, IGNORE_FILE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, type IgnoreEntry } from './ignore-file';
 import { capText, MAX_REPORT_STRING_CHARS, redactText } from './redact';
 import type { Finding, FindingSuppression } from './types';
@@ -199,18 +199,26 @@ function scrubbed(candidate: Candidate, scrub: (text: string) => string): Candid
 
 /**
  * A finding that the rules cover only in part stays, and shows a part that none of them covers (one that gates first), so
- * the report names what is still open. Its identity, severity, screen sizes and addresses stay those of the whole.
+ * the report names what is still open. It gates, and is as severe, as the open parts are. Its identity, screen sizes and
+ * addresses stay those of the whole.
  */
 function showingUncovered(finding: Finding, candidates: readonly Candidate[], parts: Parts): Finding {
-  const rules = candidates.flatMap((c) => c.covers ?? []);
-  const open = partsOf(finding, parts).filter((part) => !rules.some((covers) => covers(part)));
-  const part = open.find((p) => p.gating) ?? open[0];
-  if (part === undefined || part === finding || !partsOf(finding, parts).some((p) => rules.some((covers) => covers(p)))) return finding;
+  // a rule that may not ignore this finding covers nothing of it
+  const rules = candidates.filter((c) => c.refusal(finding) === null).flatMap((c) => c.covers ?? []);
+  const all = partsOf(finding, parts);
+  const open = all.filter((part) => !rules.some((covers) => covers(part)));
+  const gating = open.filter((p) => p.gating);
+  const counted = gating.length > 0 ? gating : open;
+  const part = counted[0];
+  if (part === undefined || open.length === all.length) return finding;
+  const severity = counted.reduce((best, p) => (SEVERITY_RANK[p.severity] < SEVERITY_RANK[best] ? p.severity : best), part.severity);
   const { selector, request, details, ...whole } = finding;
   // what is said of the whole stays: that it holds more texts than were read
   const shownDetails = details?.['moreTexts'] === true ? { ...part.details, moreTexts: true } : part.details;
   return {
     ...whole,
+    severity,
+    gating: gating.length > 0,
     message: part.message,
     url: part.url,
     evidence: part.evidence,

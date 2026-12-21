@@ -235,6 +235,41 @@ describe('a rule of the config and a finding with several raw findings folded in
   });
 });
 
+describe('a finding that a rule covers in part', () => {
+  const rule = (match: string): IgnoreRule => ({ check: 'console', match, reason: 'vendor' });
+  const own = (over: Partial<Raw> = {}) => console_({ message: 'own code 500', severity: 'high', gating: true, ...over });
+  const theirs = (over: Partial<Raw> = {}) => console_({ message: 'vendor code 404', severity: 'medium', gating: false, ...over });
+  const shown = (report: Report) => report.findings.map((f) => [f.status, f.gating, f.severity, f.message]);
+
+  it.each([
+    ['first', [own(), theirs()]],
+    ['last', [theirs(), own()]],
+  ])('neither gates nor keeps the severity of the covered text, when the gating one comes %s', (_name, findings) => {
+    const { report } = reportOf(findings, { rules: [rule('own code')] });
+    expect(shown(report)).toEqual([['new', false, 'medium', 'vendor code 404']]);
+    expect([report.summary.gating, report.summary.exitCode]).toEqual([0, 0]);
+  });
+
+  it('gates at its own severity when the covered text is the advisory one', () => {
+    const { report } = reportOf([own(), theirs({ severity: 'critical' })], { rules: [rule('vendor code')] });
+    expect(shown(report)).toEqual([['new', true, 'high', 'own code 500']]);
+  });
+
+  it('stays in the baseline, and does not gate', () => {
+    const findings = [own(), theirs()];
+    const { report } = reportOf(findings, { rules: [rule('vendor code')] }, [first(findings)]);
+    expect(shown(report)).toEqual([['baseline', false, 'high', 'own code 500']]);
+  });
+
+  it('still gates when the rule that covers the gating text may not ignore it', () => {
+    const sideways = (message: string, gating: boolean) => raw({ target: 'page-scroll:html', selector: 'html', message, gating, viewport: gating ? 375 : 1440 });
+    const { report } = reportOf([sideways('wide by a lot', true), sideways('wide by a little', false)], {
+      rules: [{ check: 'overflow', match: 'by a lot', reason: 'vendor' }],
+    });
+    expect(report.findings.map((f) => [f.status, f.gating])).toEqual([['new', true]]);
+  });
+});
+
 describe('a rule of the config', () => {
   const rule =(over: Partial<IgnoreRule>): IgnoreRule => ({ check: 'console', reason: 'vendor', ...over });
   const statusOf = (r: IgnoreRule, over: Partial<Raw> = {}) => reportOf([console_(over)], { rules: [r] }).report.findings[0]?.status;

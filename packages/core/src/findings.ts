@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { FindingSource } from './types';
+import type { FindingSource, Severity } from './types';
 
 const HASH_SEGMENT = /(?<=\/)(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,})(?=[/?#\s"')]|$)/gi;
 const HASH_IN_FILENAME = /([-.])[0-9a-f]{8,}(?=\.[A-Za-z0-9]+(?:[?#\s"')]|$))/gi;
@@ -47,6 +47,9 @@ export function normalizeTarget(target: string): string {
   const mark = createHash('sha256').update(once.slice(head)).digest('hex').slice(0, HASH_CHARS);
   return `${settled(once.slice(0, head))} ~${mark}`;
 }
+
+/** The lower, the more severe. */
+export const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
 /** The most distinct texts of one target that a check hands on; a finding past it says that it holds more (`details.moreTexts`). */
 export const MAX_FOLDED_TEXTS = 50;
