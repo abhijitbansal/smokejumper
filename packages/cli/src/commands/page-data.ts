@@ -16,7 +16,7 @@ import {
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import type { Browser, Page } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -103,6 +103,29 @@ async function readCrawled(page: Page, final: URL, links: string[], withScreensh
 }
 
 /**
+ * Keeps a visit off the excluded paths of `origin` (D424). No document of one is loaded, in the page or a frame; and the
+ * first one that was asked for, or that the page showed as its address, is remembered, so a script cannot hide it again with
+ * `history.replaceState`. A redirect hop reaches no route, so every request is looked at as well. A `fetch` or an image is no
+ * document and stays as it was (D412).
+ */
+async function keepOffExcluded(context: BrowserContext, origin: string, globs: readonly string[]): Promise<{ watch(page: Page): void; seen(): string | undefined }> {
+  let first: string | undefined;
+  const isExcluded = (address: string): boolean => {
+    if (!URL.canParse(address)) return false;
+    const at = new URL(address);
+    if (at.origin !== origin || !matchesExcludeGlobs(globs, at.pathname)) return false;
+    first ??= at.pathname;
+    return true;
+  };
+  context.on('request', (request) => {
+    if (request.resourceType() === 'document') isExcluded(request.url());
+  });
+  // registered last, so asked first; an empty answer leaves the page or the frame as it was
+  await context.route('**/*', (route) => (route.request().resourceType() === 'document' && isExcluded(route.request().url()) ? route.fulfill({ status: 204 }) : route.fallback()));
+  return { watch: (page) => page.on('framenavigated', (frame) => isExcluded(frame.url())), seen: () => first };
+}
+
+/**
  * Loads `url` in a context of its own. With `http.headers` or `http.credentials` the page is never a logout or delete path
  * (the caller refuses it first, and it is refused here too) and the context never requests one for the page, as a pass of
  * `run` does (D304): a script that fetches or navigates to such a path gets an empty answer.
@@ -137,25 +160,26 @@ export async function visit(
     if (carriesAccess) await guardDestructiveRequests(context, new URL(url).origin, createSkippedPaths());
     // a page that sends the visitor to another origin is never opened: the planner would draft the other site
     const guard = await guardOrigin(context, new URL(url).origin);
+    // what no script may lead a draft or a planner to (D412): the pages `exclude` names, and, in a run that sends http access, every excluded one (D352)
+    const kept = await keepOffExcluded(context, new URL(url).origin, carriesAccess ? [...leftOut, ...excludes] : leftOut);
+    const excluded = (): { status: null; error: string } | undefined => {
+      const pathname = kept.seen();
+      return pathname === undefined ? undefined : { status: null, error: redirectsIntoExcluded(pathname) };
+    };
     const page = await context.newPage();
+    kept.watch(page);
     const elsewhere = (origin: string) => ({ status: null, error: `${OFF_ORIGIN_ERROR} (${origin})` });
     let response;
     try {
       response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
     } catch (e) {
       const blocked = guard.takeBlocked();
-      return blocked !== null ? elsewhere(blocked) : { status: null, error: (e as Error).message.split('\n')[0] as string };
+      return excluded() ?? (blocked !== null ? elsewhere(blocked) : { status: null, error: (e as Error).message.split('\n')[0] as string });
     }
     const status = response?.status() ?? null;
     const type = (response?.headers()['content-type'] ?? '').toLowerCase();
-    if (status === null || status >= 400 || !type.includes('html')) return { status };
+    if (status === null || status >= 400 || !type.includes('html')) return excluded() ?? { status };
     await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
-    // what no script may lead a draft or a planner to (D412): the pages `exclude` names, and, in a run that sends http access, every excluded one (D352)
-    const kept = carriesAccess ? [...leftOut, ...excludes] : leftOut;
-    const movedToExcluded = (): { status: null; error: string } | undefined => {
-      const { pathname } = new URL(page.url());
-      return matchesExcludeGlobs(kept, pathname) ? { status: null, error: redirectsIntoExcluded(pathname) } : undefined;
-    };
     try {
       const links = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)));
       // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
@@ -164,11 +188,11 @@ export async function visit(
       const final = new URL(page.url());
       // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
       if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
-      const excluded = movedToExcluded();
-      if (excluded !== undefined) return excluded;
+      const hidden = excluded();
+      if (hidden !== undefined) return hidden;
       const crawled = await readCrawled(page, final, links, withScreenshot, read);
       // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
-      return movedToExcluded() ?? crawled;
+      return excluded() ?? crawled;
     } catch (e) {
       // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
       return { status: null, error: notRead(e) };

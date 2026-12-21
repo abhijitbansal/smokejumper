@@ -28,6 +28,14 @@ beforeAll(async () => {
       // a script sends the visitor on once the page has loaded: no probe of a redirect sees it
       '/moves': respond.html(page('<p>moving</p>', '<script>addEventListener("load", () => location.replace("/admin/landing"))</script>')),
       '/admin/landing': respond.html(page('<h1>Admin</h1><p>not for a draft</p>')),
+      '/swaps': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.assign("/admin/swap"))</script>')),
+      '/admin/swap': respond.html(page('<h1>Admin</h1>', '<script>history.replaceState(null, "", "/swaps")</script>')),
+      '/frames': respond.html(page('<p>x</p><iframe src="/admin/landing"></iframe>')),
+      // in the body: a client-side router shows the other page and puts the address back, with no request
+      '/client': respond.html(page('<p>x</p><script>history.pushState(null, "", "/admin/client"); document.querySelector("main").innerHTML = "<h1>Admin</h1>"; history.replaceState(null, "", "/client")</script>')),
+      '/hops': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.assign("/hop"))</script>')),
+      '/hop': respond.redirect('/admin/landing'),
+      '/linker': respond.html(page('<a href="/admin/landing">Admin</a>', '<script>fetch("/admin/data")</script>')),
       '/boom': respond.html(onRead("throw new Error('the page says no');")),
       '/loop': respond.html(onRead('for (;;) {}')),
       '/reloads': respond.html(page('<p>again</p>', '<script>addEventListener("load", () => setTimeout(() => location.reload(), 1))</script>')),
@@ -65,6 +73,42 @@ describe('a new route whose page a script sends on to an excluded path', () => {
     expect(result.drafts.map((d) => d.route)).toEqual(['/moves']);
     expect(Object.values(result.texts).join('')).toContain('route: /moves');
     expect(result.warnings).toEqual([]);
+  });
+});
+
+describe('a new route whose page asks for or shows an excluded page, and then hides it (D424)', () => {
+  const settings = { exclude: ['/admin/**'] };
+  const hits = (path: string): number => site.requests.filter((request) => request.url === path).length;
+
+  it.each([
+    ['sends itself there, where a script would put the first address back', '/swaps', '/admin/swap'],
+    ['frames it', '/frames', '/admin/landing'],
+    ['moves its address there and back with no request', '/client', '/admin/client'],
+  ])('is not drafted when a page %s, and the excluded page is never loaded', async (_how, route, excluded) => {
+    const before = hits(excluded);
+
+    const result = await draftsOf([route, '/ok'], 20_000, settings);
+
+    expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
+    expect(result.warnings).toEqual([`no draft for ${route}: redirected to the excluded path ${excluded}`]);
+    expect(hits(excluded)).toBe(before);
+  });
+
+  it('is not drafted when a script goes there through a redirect of the server', async () => {
+    const result = await draftsOf(['/hops', '/ok'], 20_000, settings);
+
+    expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
+    expect(result.warnings).toEqual(['no draft for /hops: redirected to the excluded path /admin/landing']);
+  });
+
+  it('is drafted when a page only links to it and fetches from it, and the link is not requested (control)', async () => {
+    const before = hits('/admin/landing');
+
+    const result = await draftsOf(['/linker'], 20_000, settings);
+
+    expect(result.drafts.map((d) => d.route)).toEqual(['/linker']);
+    expect(result.warnings).toEqual([]);
+    expect(hits('/admin/landing')).toBe(before);
   });
 });
 
