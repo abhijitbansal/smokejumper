@@ -591,7 +591,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       mode: args.mode,
       command: args.command ?? args.mode,
       // origin and path only: a query may hold a token under a name no rule knows (S12)
-      baseURL: own.scrub(withoutQuery(args.baseURL)),
+      baseURL: own.scrubSecrets(withoutQuery(args.baseURL)),
       devServer: setup.cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
       // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)

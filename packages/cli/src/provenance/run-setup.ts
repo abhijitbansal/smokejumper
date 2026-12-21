@@ -27,8 +27,10 @@ export interface RunSetup {
   git?: RunGit | null;
   /** the impact of `--changed` with the known secrets taken out of its file names, and absent when there was none */
   impact?: ImpactSummary;
-  /** the known secrets of the session, for the other free text of the report that comes from the command line (the address, `--base`) */
+  /** the known secrets of the session and the home folder, for the other free text of the report that comes from the command line (`--base`) */
   scrub: Scrub;
+  /** the known secrets only, for the address of the run: a home folder such as `/app` is part of an address, and is never replaced in it (F11) */
+  scrubSecrets: Scrub;
 }
 
 /** The home directory of the user as the environment names it (`HOME`, `USERPROFILE`), never the operating system's. */
@@ -55,6 +57,7 @@ export function runSetupOf(input: RunSetupInput): RunSetup {
     ...(input.gitRead === null ? {} : { git: input.gitRead.git === null ? null : scrubbedGit(input.gitRead.git, scrub) }),
     ...(input.impact === undefined ? {} : { impact: scrubbedImpact(input.impact, scrub) }),
     scrub,
+    scrubSecrets: scrubberFor(secrets),
   };
 }
 
