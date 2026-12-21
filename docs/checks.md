@@ -1,6 +1,6 @@
 # Checks
 
-Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `security` finding fails a run, and no `perf` audit does, except `slow-load` over 10 s and a finished `slow-request` over 10 s to the app's own origin or an `apiOrigins` origin, which fail the run unless `--dev-server` is set ([perf](#perf)).
+Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `security` finding fails a run, and no `perf` audit does, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin over the fail limit (10 s by default, `perf.slowFailMs`), which fail the run unless `--dev-server` is set ([perf](#perf)).
 
 ## How a page is checked
 
@@ -26,7 +26,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
-| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` over 10 s and a finished `slow-request` over 10 s to the app's own origin or an `apiOrigins` origin; a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
+| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin, over the fail limit (10 s by default); a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
 | `security` | info to high, by rule ([security](#security)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
@@ -161,7 +161,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 ## perf
 
-Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit, and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget, a `slow-load` or a `slow-request` gates.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit (a `slow-request` to another site stays `medium` in the warn band: it never gates), and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget, a `slow-load` or a `slow-request` gates.
 
 Nine audits (the two time rules, [`slow-load` and `slow-request`](#slow-loads-and-slow-requests), come after them): six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 
@@ -209,11 +209,11 @@ A `slow-request` never counts a failed request (`failed-requests` owns it), a re
 
 When the network does not go idle within 10 s, the page pass waits for each request that has had no response yet, until it has finished or has been open for `slowFailMs` plus 1 s, so a page like that takes up to 11 s longer per pass. A request that has had a response is waited for only 1 s after the response (D313). A request that is still without a response then is the `pending` warning (`<METHOD> <path> did not finish within 10 s`); a request that started during the wait is judged only if it finished.
 
-One slow image gives two findings on its page, a `slow-load` and a `slow-request`: two rules, two targets, one cause. They are not merged. A request that `slow-request` reports is not reported again as `slow-api`.
+One slow image gives two findings on its page, a `slow-load` and a `slow-request`: two rules, two targets, one cause. They are not merged. A request that `slow-request` reports is not reported again as `slow-api`. A request that `slow-request` does not count (a stream, or a path of `perf.longRequests`) can still be a `slow-api` tip, which never fails a run.
 
 With `--dev-server` both rules still run but never gate: a page or request over the fail limit only warns. The ladder for a page is: over 5 s warn, over 10 s fail, and a navigation that does not finish in 30 s twice is `Page did not load` (the `perf` check does not run on such a page).
 
-Suppress one request with `checks.perf.ignore`, for example `slow-request /api/events*` in one spec, or list the paths of an app's long polling in `perf.longRequests` (works for a crawl too).
+Suppress one request with `checks.perf.ignore`, for example `slow-request /api/events*` in one spec, or list the paths of an app's long polling in `perf.longRequests` (works for a crawl too). A listed path is not counted by `slow-request`, but the `slow-api` tip can still name it when the call is slow; ignore `slow-api` too for a path you accept.
 
 ### Budgets
 

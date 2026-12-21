@@ -23,7 +23,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `broken-links` | Links of your own site that answer 400 or more | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
-| `perf` | Nine audits (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
+| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 
 Each check, its false-positive rules and its limits: [docs/checks.md](docs/checks.md). An optional model runs written flows and advisory judgments ([docs/ai.md](docs/ai.md)).
@@ -88,7 +88,7 @@ products-id:
 ## Output
 
 Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs. See [docs/cli.md](docs/cli.md#the-run-directory).
-A run id and the shareable copy `smokejumper-<computer>-<run id>.html` hold your computer's name; `runIdHost: false` leaves it out ([docs/config.md](docs/config.md#runidhost)).
+A run id and its shareable copy hold your computer's name; `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out ([config](docs/config.md#runidhost)).
 
 ## With a coding agent
 

@@ -14,7 +14,7 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 - **`routes`** lists every route the CLI can find and the spec that covers it; **`runs`** lists the runs on disk (`--run-id <name>` groups the runs of one task); **`analyze`** computes network statistics for a run, compares them with the previous run and writes a pack for your agent to find anomalies ([docs/analyze.md](analyze.md)).
 - **Reports**: `report.json`, a self-contained `report.html` (the address that was scanned and the numbers of the run under the title, four levels of findings that say what to fix first, a Day page with a Night switch), `junit.xml` and a pull request comment `summary.md` ([docs/cli.md](cli.md#reporthtml)).
 - **Signed in**: `auth from-chrome` or `auth login` saves a sign-in, and `crawl --auth <name>` crawls with it; a run that signs in never requests a logout or delete path ([docs/cli.md](cli.md#signed-in-safety)).
-- **Logs**: every command that makes or reads a run writes a private run log in `~/.smokejumper/logs`; `logs` lists them and shows the slowest passes ([docs/cli.md](cli.md#logs)).
+- **Logs**: `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` write a private run log in `~/.smokejumper/logs`; `logs` lists them and shows the slowest passes ([docs/cli.md](cli.md#logs)).
 - A **Claude Code skill** and an `init` command. The whole tool on one page: [docs/guide.md](guide.md).
 
 How it fits together: [docs/architecture.md](architecture.md) (with an [interactive diagram](diagrams/architecture.html)). Every doc: [docs/README.md](README.md).

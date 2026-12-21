@@ -128,7 +128,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 
 **New in 0.3.0.**
 
-- **A new page.** The first screen answers four questions: did it pass, what to fix first, is it slow, and did an AI look. Under the title it shows the address that was scanned, large, and one line of numbers: pages visited, routes, screen sizes, checks, Must fix, Should fix, how long it took and when.
+- **A new page.** The first screen answers four questions: did it pass, what to fix first, is it slow, and did an AI look. Under the title it shows the address that was scanned, large, and one line of numbers: URLs visited, routes, screen sizes, checks, Must fix, Should fix, how long it took and when.
 - **Four levels**, the same words in the report, the terminal box, `summary.md` and the pull request comment: Must fix (gates), Should fix, Worth a look, Ignored. A level is a word, a shape and a colour, never a colour alone. Findings are cards that say what to do for every rule.
 - **Day and Night.** The page is Day by default, whatever the computer prefers. A button switches to Night and remembers the choice in the browser; a printed page is Day.
 - **Routes as rows**, with a mark for each screen size, the criticality, tags and summary of a spec, and the date of its last AI refresh. The Performance tab says what is slow and, in "Since the previous run", which pages got slower or heavier than the run before, with the same limits `analyze` uses. The Network tab lists problems only.
@@ -154,9 +154,9 @@ Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md]
 
 ## 10. The terminal and the run log
 
-**New in 0.3.0.** On a terminal, `run` and `crawl` show a banner, a live progress bar and a closing box (the verdict, the count of routes, screen sizes and checks, Must fix and Should fix, the first fixes, the slowest pages and the path of the report). `NO_COLOR`, `FORCE_COLOR` and `SMOKEJUMPER_PLAIN` change it; a pipe, CI and `--json` get the plain lines of 0.2, unchanged.
+**New in 0.3.0.** On a terminal, `run`, `crawl` and `baseline` show a banner, a live progress bar and a closing box (the verdict, the count of routes, screen sizes and checks, Must fix and Should fix, the first fixes, the slowest pages and the path of the report). `NO_COLOR`, `FORCE_COLOR` and `SMOKEJUMPER_PLAIN` change it; a pipe, CI and `--json` get the plain lines (the layout of 0.2, with the new `dirty:` and `shareable copy:` lines).
 
-Every command that makes or reads a run writes a private log of what it did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
+`run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` (`from-chrome` and `login`) write a private log of what they did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
 
 Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs).
 
