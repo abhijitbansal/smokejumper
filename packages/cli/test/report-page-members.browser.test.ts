@@ -194,6 +194,18 @@ describe('a card of several pages in a browser', () => {
     }
   });
 
+  it('shows the member an address names when the address changes in the open page', async () => {
+    const { page, close } = await open('#findings?route=%2Fa');
+    try {
+      await expectPage(group(page), 'a', 'b');
+      await page.evaluate((id) => { location.hash = `#finding-${id}`; }, B);
+      await page.waitForFunction(() => (document.getElementById('f-route') as HTMLSelectElement).value === '');
+      await expectPage(group(page), 'b', 'a');
+    } finally {
+      await close();
+    }
+  });
+
   it('opens the ignored findings for an address that names one of them', async () => {
     const { page, close } = await open('#finding-222222222222');
     try {
@@ -355,14 +367,20 @@ describe('a card of several pages in a browser', () => {
       }
     });
 
-    it.each(['light', 'dark'] as const)('fits a phone, in %s, with the bar and the list open', async (scheme) => {
-      const { page, close } = await open('#findings', { viewport: { width: 390, height: 844 }, colorScheme: scheme });
+    it.each(['Day', 'Night'] as const)('fits a phone, in %s mode, with the bar and the list open', async (mode) => {
+      const { page, close } = await open('#findings', { viewport: { width: 390, height: 844 } });
       try {
+        const bar = page.locator('[data-ig-bar]');
+        const ground = (): Promise<string> => bar.evaluate((el) => getComputedStyle(el).backgroundColor);
         await choose(group(page), 'page');
         await page.locator('#ig-reason').fill('known');
         await group(page).locator('details.also > summary').click();
         await big(page).locator('details.also > summary').click();
-        expect(await page.locator('[data-ig-bar]').isVisible()).toBe(true); // control: the bar is what is measured
+        const day = await ground();
+        if (mode === 'Night') await page.locator('[data-part="mode-toggle"]').click();
+        // control: Night is the page's own switch, and the bar takes its ground
+        expect((await ground()) === day).toBe(mode === 'Day');
+        expect(await bar.isVisible()).toBe(true); // control: the bar is what is measured
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
       } finally {
         await close();
