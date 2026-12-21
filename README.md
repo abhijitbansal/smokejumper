@@ -9,7 +9,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 
 - **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [90-second tour][tour] shows a run.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
-- **Made for agents.** A bundled skill lets Claude Code, Codex or Cursor run it, read `report.json`, fix and rerun. Nothing prompts.
+- **Made for agents.** A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read `report.json`, fix and rerun. Nothing prompts.
 - **Evidence, redacted.** `report.html` links each finding to its screenshot, trace and requests; known secret shapes are masked.
 - **Works behind a login.** `auth from-chrome` copies the sign-in of your running Chrome; `auth login` opens a window instead.
 
