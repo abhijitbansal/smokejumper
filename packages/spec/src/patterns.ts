@@ -145,6 +145,19 @@ export function matchesExcludeGlobs(globs: readonly string[], pathname: string):
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
 }
 
+/** What `exclude` and `--exclude` take (D412): a path glob that starts with `/` or `*`. */
+export function isExcludeGlob(glob: string): boolean {
+  return /^[/*]/.test(glob);
+}
+
+/**
+ * Whether a glob names a route (D412, D413): the route as a spec writes it (`/products/[id]`, where `[id]` is text and not a
+ * character class), or the path of the page, when there is one. Matched as `matchesExcludeGlobs` matches.
+ */
+export function matchesRouteGlobs(globs: readonly string[], route: string, pathname?: string): boolean {
+  return globs.includes(route) || matchesExcludeGlobs(globs, route) || (pathname !== undefined && matchesExcludeGlobs(globs, pathname));
+}
+
 /**
  * `matchesPathGlobs` for many paths: each glob is compiled once, and the returned function answers for one pathname (with or without
  * its leading slashes) as `matchesPathGlobs` does. A caller that matches a long list takes this, since `picomatch.isMatch` compiles

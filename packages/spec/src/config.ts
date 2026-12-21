@@ -7,6 +7,7 @@ import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { findConfig, type ConfigSeams } from './config-search';
 import { ConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
+import { isExcludeGlob } from './patterns';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -401,7 +402,7 @@ const ConfigSchema = z.object({
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
   specsDir: z.string().min(1).default('smokejumper/specs'),
   viewports: viewportsSchema.default([375, 768, 1440]),
-  exclude: z.array(z.string().refine((v) => /^[/*]/.test(v), 'must be a path glob that starts with / or *')).default([]),
+  exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
   auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
