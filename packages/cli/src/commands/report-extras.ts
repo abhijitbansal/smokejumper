@@ -8,7 +8,7 @@ import type { Io } from '../io';
 import { loadProjectConfig } from '../project-config';
 import { resolveChoice } from '../compare/choice';
 import { buildCompareExtras, scanFor } from '../compare/extras';
-import type { EarlierRun } from '../compare/scan';
+import type { EarlierRun, ScanResult } from '../compare/scan';
 import { previousRunFacts, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
@@ -102,20 +102,34 @@ export interface ExtrasSources {
   onWarning?: (text: string) => void;
   /** the earlier run to compare with, given by `smokejumper compare`; without it the run folder's `compare.json` says, else the default pick */
   chosen?: EarlierRun;
+  /** what `readRunReads` already read for this run and place; without it `buildReportExtras` reads it */
+  reads?: RunReads;
+}
+
+/** What is read once from the run folders for one render, and for the scan of a finished run (D406). */
+export interface RunReads {
+  /** the statistics of this run's page passes; null when they could not be read */
+  read: Awaited<ReturnType<typeof readRunPages>> | null;
+  /** the one scan of the earlier runs; null with no place, or when it failed */
+  scan: ScanResult | null;
+}
+
+/** Never throws: a part that cannot be read is null. */
+export async function readRunReads(runDir: string, report: Report, place?: RunPlace): Promise<RunReads> {
+  const read = await readRunPages(runDir, report).catch(() => null);
+  const scan = place === undefined ? null : await scanFor(place, report).catch(() => null);
+  return { read, scan };
 }
 
 /**
  * The parts that read the earlier runs, from one scan of them: the change since the previous run (`previous`) and the Compare tab
  * (`compare`). Each is left out when it cannot be built, so a render never fails for an earlier run's folder.
  */
-async function addComparisons(extras: ReportExtras, runDir: string, report: Report, place: RunPlace, stats: PageStats[] | null, sources: ExtrasSources): Promise<void> {
+async function addComparisons(extras: ReportExtras, runDir: string, report: Report, place: RunPlace, reads: RunReads, sources: ExtrasSources): Promise<void> {
   const onWarning = sources.onWarning ?? (() => undefined);
-  let scan;
-  try {
-    scan = await scanFor(place, report);
-  } catch {
-    return;
-  }
+  const { scan } = reads;
+  if (scan === null) return;
+  const stats = reads.read?.pages ?? null;
   if (stats !== null) extras.previous = await previousRunFacts(place, report, stats, scan);
   try {
     const now = { runId: report.run.id };
@@ -134,16 +148,15 @@ async function addComparisons(extras: ReportExtras, runDir: string, report: Repo
  */
 export async function buildReportExtras(runDir: string, report: Report, sources: ExtrasSources = {}): Promise<ReportExtras> {
   const extras: ReportExtras = {};
-  let stats: PageStats[] | null = null;
+  const reads = sources.reads ?? (await readRunReads(runDir, report, sources.place));
   try {
-    const { pages, notAnalyzed } = await readRunPages(runDir, report);
-    stats = pages;
+    const { pages = [], notAnalyzed = [] } = reads.read ?? {};
     if (pages.length > 0 || notAnalyzed.length > 0) extras.network = networkSummary(pages, notAnalyzed);
   } catch {
     // the report is still written, without a Network tab
   }
   // the stats of this run are read once, above; without them there is no `previous` and no transfer to compare
-  if (sources.place !== undefined) await addComparisons(extras, runDir, report, sources.place, stats, sources);
+  if (sources.place !== undefined) await addComparisons(extras, runDir, report, sources.place, reads, sources);
   try {
     if (sources.specs !== undefined) extras.specs = specFacts(sources.specs);
     if (sources.perf !== undefined) extras.perf = perfFacts(sources.perf);

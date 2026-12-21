@@ -606,15 +606,35 @@ export interface Report {
     anomalies: StoredAnomaly[];
   };
   /**
-   * what `smokejumper analyze --print` counted, recorded so the report can say the code found nothing odd without a model (D318):
-   * `passes` is the number of page passes with a request log it read, `flags` the number of flagged items. Never gates.
+   * what the anomaly scan of the code counted and flagged, without a model: at the end of every `run`, `crawl` and `baseline`
+   * (D406) and by `smokejumper analyze --print` (D318). `passes` is the number of page passes with a request log it read,
+   * `flags` the number of flagged items, `items` the first 100 of them. Never gates.
    */
   analysisStats?: {
     /** ISO time */
     computedAt: string;
     passes: number;
     flags: number;
+    items?: AnalysisItem[];
+    /** the earlier run the flags about change were measured against (a run reference or a run id) */
+    comparedWith?: string;
+    /** why no earlier run was compared */
+    compareNote?: string;
   };
+}
+
+/** One flagged item of the anomaly scan (D406): a place to look, never a finding. */
+export interface AnalysisItem {
+  /** `F1`, `F2`, ... as in `analysis/stats.json` */
+  id: string;
+  /** which rule flagged it, such as `outlier-transfer`; free text, so that a later kind still reads */
+  kind: string;
+  route: string;
+  viewport: number;
+  /** `METHOD path` of the call the item is about */
+  endpoint?: string;
+  /** what was measured, as one sentence */
+  message: string;
 }
 
 export const silentLogger: Logger = {

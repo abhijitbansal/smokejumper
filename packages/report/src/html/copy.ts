@@ -355,7 +355,7 @@ export const COPY = {
       'Nothing recorded whether a review ran. The run was made without the smokejumper skill, or before 0.3. To add one, ask your coding agent to review this run.',
     who: 'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
     looks: 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
-    difference: 'How it differs from AI anomalies: this tab looks at pages; AI anomalies looks at numbers.',
+    difference: 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
     ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
     ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',
     /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
@@ -381,13 +381,44 @@ export const COPY = {
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
   },
 
-  /** The AI anomalies tab. */
+  /** The Anomalies tab: what the scan of the code flagged (D406), then what an AI said about the numbers. */
   anomalies: {
-    title: 'AI anomalies in the numbers',
-    who: 'Who runs it: smokejumper analyze --print computes the numbers with no model and costs nothing; the skill runs it after every QA run. An AI explains the flags only when you ask.',
-    looks: 'What it looks at: numbers only. No screenshot or page text leaves your machine for this step.',
+    title: 'Anomalies in the numbers',
+    who: 'What runs by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
+    looks: 'What the scan reads: the request logs and timings of this run, on your computer. It sends nothing anywhere.',
+    ai: 'What does not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
     difference: 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
     passes: (n: number) => `Compared ${plural(n, 'group')} of numbers.`,
+    compared: (ref: string) => `Compared with the earlier run ${ref}.`,
+    notCompared: (why: string) => `Not compared with an earlier run: ${why}.`,
+    itemsTitle: 'What the scan flagged',
+    hints: 'These are hints to look at. They never fail the run.',
+    words: 'LCP is the time until the largest part of a page shows. The median is the middle value.',
+    countOnly: 'This report holds the count only. To add the list, run smokejumper analyze --print on this run.',
+    firstOf: (shown: number, all: number) => `The first ${shown} of ${all} are shown. analysis/stats.json in the run folder has them all.`,
+    column: { what: 'What stands out', page: 'Page', width: 'Screen width', measured: 'What was measured', against: 'Compared with' },
+    kind: {
+      'outlier-transfer': 'Much heavier or lighter than your other pages',
+      'outlier-requests': 'Many more or fewer requests than your other pages',
+      'outlier-lcp': 'Main content shows later than on your other pages',
+      'outlier-latency': 'A request is slower than it usually is',
+      'regression-transfer': 'Heavier than in the earlier run',
+      'regression-lcp': 'Main content shows later than in the earlier run',
+      'endpoint-new': 'Makes a request the earlier run did not',
+      'endpoint-gone': 'No longer makes a request the earlier run made',
+      'status-mix': 'Request errors changed since the earlier run',
+    },
+    otherPages: 'the other pages of this run at the same width',
+    sameRequest: 'the same request on the other page visits of this run',
+    earlierRun: (ref: string) => `the earlier run ${ref}`,
+    anEarlierRun: 'an earlier run',
+    /** Why a report holds no scan. */
+    why: {
+      noPages: 'The run visited no page, so there was nothing to scan.',
+      allSkipped: 'Every page was skipped, so there was nothing to scan.',
+      noLog: 'No page of this run has a request log that could be read, so there was nothing to scan.',
+      missing: 'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
+    },
   },
 
   /** One line per AI state, used on Overview, Routes and both AI tabs. */
@@ -524,6 +555,7 @@ export const COPY = {
     reviewCoverage: 'Which routes the AI was offered and which it says it reviewed.',
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
+    scanItems: 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
     notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
     judgments: 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
     drafts: 'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',

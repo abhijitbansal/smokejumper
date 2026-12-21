@@ -1,0 +1,173 @@
+// A finished run scans itself (D406): `run`, `crawl` and `baseline` put what the scan flagged in report.json, in the page and
+// in `--json`, and say so in one terminal line. The runner and the browser are doubles that write the request logs of the run
+// folder, as a real pass does; everything after the passes is the real code.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { executeRun, RunInterruptedError, type PageResult, type Report, type RunOutcome } from '@smokejumper/core';
+import { resolveConfig } from '@smokejumper/spec';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { executeAndReport, recordBaseline, type ExecuteArgs } from '../src/commands/shared';
+import { withSession } from '../src/session';
+import { entry, pageOf } from './analyze-fixture';
+import { fakeIo } from './fake-io';
+
+vi.mock('playwright', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('playwright')>();
+  return { ...actual, chromium: { ...actual.chromium, launch: async () => ({ close: async () => undefined }) } };
+});
+
+vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
+
+const LINE = 'anomalies: 1 flagged, see the Anomalies tab of the report';
+const MESSAGE = 'transfers 488.3 KB; the median of 5 pages at 375 px is 1.0 KB';
+
+let server: Server;
+let baseURL: string;
+beforeAll(async () => {
+  server = createServer((_req, res) => res.end('ok'));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+const outcomeOf = (pages: PageResult[]): RunOutcome => ({ pages, findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-21T10:15:00.000Z', durationMs: 1, budgetExhausted: false });
+
+/**
+ * A runner that visits `routes` at 375 px, writes their request logs into the run folder and returns their page passes; `/e`
+ * transfers 500,000 bytes and each of the others 1,024. With `crash` it throws after the logs, as a lost browser does.
+ */
+function runnerThat(routes: readonly string[], crash?: Error): void {
+  vi.mocked(executeRun).mockImplementation(async (plan) => {
+    await mkdir(join(plan.runDir, 'requests'), { recursive: true });
+    for (const route of routes) {
+      const call = entry({ url: `${baseURL}${route}`, transferBytes: route === '/e' ? 500_000 : 1024 });
+      await writeFile(join(plan.runDir, `requests${route}@375.json`), JSON.stringify([call]));
+    }
+    const outcome = outcomeOf(routes.map((route) => pageOf(route, 375, { url: `${baseURL}${route}` })));
+    if (crash) throw new RunInterruptedError(crash, outcome);
+    return outcome;
+  });
+}
+
+const FIVE = ['/a', '/b', '/c', '/d', '/e'];
+
+beforeEach(() => {
+  vi.mocked(executeRun).mockReset();
+});
+
+async function setup(opts: ExecuteArgs['opts'] = {}, layout: 'rich' | 'plain' = 'plain') {
+  const project = await makeTempDir('sj-scan-wiring-');
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-scan-wiring-log-'), 'logs'), NO_COLOR: '1' });
+  if (layout === 'rich') {
+    fake.io.stderrIsTTY = true;
+    fake.io.stderrColumns = () => 100;
+    fake.io.stderrRows = () => 40;
+  }
+  const config = resolveConfig({ baseURL, runIdHost: false }, project, null);
+  const args = (io: typeof fake.io): ExecuteArgs => ({
+    io, opts, config, mode: 'crawl', baseURL, reachableURL: baseURL, specs: [], targets: [],
+    crawl: { startURL: baseURL, maxPages: 5, excludes: [], viewports: [375] },
+  });
+  const runDir = async (): Promise<string> => {
+    const runs = join(project, '.smokejumper', 'runs');
+    const [id] = (await readdir(runs)).filter((name) => /^\d{8}-/.test(name));
+    return join(runs, id!);
+  };
+  const report = async (): Promise<Report> => JSON.parse(await readFile(join(await runDir(), 'report.json'), 'utf8')) as Report;
+  return { fake, args, runDir, report };
+}
+
+/** `executeAndReport` of the run, in a session of its own. */
+async function execute(opts: ExecuteArgs['opts'] = {}, layout: 'rich' | 'plain' = 'plain') {
+  const run = await setup(opts, layout);
+  const code = await withSession(run.fake.io, {}, 'crawl', (session) => executeAndReport({ ...run.args(session.io), session }), { ticker: { start: () => () => undefined } });
+  return { ...run, code };
+}
+
+const anomaliesTab = (html: string): string => html.slice(html.indexOf('<section id="anomalies"'), html.indexOf('<section id="review"'));
+
+describe('a finished run scans its own request logs', () => {
+  it('writes what it flagged into report.json, the page, the shareable copy, --json and stats.json, and passes', async () => {
+    runnerThat(FIVE);
+
+    const { code, fake, runDir, report } = await execute({ json: true });
+
+    expect(code).toBe(0);
+    const written = await report();
+    expect(written.summary.exitCode).toBe(0);
+    expect(written.analysisStats).toMatchObject({ passes: 5, flags: 1, items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 375, message: MESSAGE }] });
+    expect((JSON.parse(fake.stdout()) as Report).analysisStats).toEqual(written.analysisStats);
+    const dir = await runDir();
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(anomaliesTab(html)).toContain(MESSAGE);
+    const copy = (await readdir(dir)).find((name) => name.startsWith('smokejumper-'))!;
+    expect(await readFile(join(dir, copy), 'utf8')).toBe(html);
+    expect((JSON.parse(await readFile(join(dir, 'analysis', 'stats.json'), 'utf8')) as { flags: unknown[] }).flags).toHaveLength(1);
+  });
+
+  it('says how many it flagged in one line, before report:, which stays last', async () => {
+    runnerThat(FIVE);
+
+    const { fake } = await execute();
+
+    const lines = fake.stderr().trimEnd().split('\n');
+    expect(lines.filter((line) => line.startsWith('anomalies:'))).toEqual([LINE]);
+    expect(lines.at(-1)).toMatch(/^report: .+report\.html$/);
+  });
+
+  it('says it in the box of a terminal too', async () => {
+    runnerThat(FIVE);
+
+    const { fake } = await execute({}, 'rich');
+
+    expect(fake.stderr()).toContain(`│ ${LINE}`);
+  });
+
+  it.each([
+    ['with --quiet', FIVE, { quiet: true }],
+    ['when nothing was flagged', ['/a', '/b'], {}],
+  ] as const)('says no line %s', async (_name, routes, opts) => {
+    runnerThat(routes);
+
+    const { fake, report } = await execute(opts);
+
+    expect(fake.stderr()).not.toContain('anomalies:');
+    // control: the scan ran
+    expect((await report()).analysisStats?.passes).toBe(routes.length);
+  });
+
+  it('leaves analysisStats out when the run visited no page, and the tab says why', async () => {
+    runnerThat([]);
+
+    const { code, report, runDir } = await execute();
+
+    expect(code).toBe(0);
+    expect(await report()).not.toHaveProperty('analysisStats');
+    const tab = anomaliesTab(await readFile(join(await runDir(), 'report.html'), 'utf8'));
+    expect(tab).toContain('The run visited no page, so there was nothing to scan.');
+  });
+
+  it('scans what a crashed run measured into the partial report, and still exits 2 with its error', async () => {
+    runnerThat(FIVE, new Error('the browser went away'));
+
+    const { code, fake, report } = await execute();
+
+    expect(code).toBe(2);
+    expect(fake.stderr()).toContain('the browser went away');
+    expect((await report()).analysisStats).toMatchObject({ passes: 5, flags: 1 });
+  });
+
+  it('baseline scans too, and says the line', async () => {
+    runnerThat(FIVE);
+    const { fake, args, report } = await setup();
+
+    const code = await recordBaseline(args(fake.io));
+
+    expect(code).toBe(0);
+    expect((await report()).analysisStats).toMatchObject({ passes: 5, flags: 1 });
+    expect(fake.stderr()).toContain(`${LINE}\n`);
+  });
+});

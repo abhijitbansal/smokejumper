@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Browser, type Page } from 'playwright';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
-import { writeReportFixture } from './report-fixture';
+import { sheetReport, writeReportFixture } from './report-fixture';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const PHONE_HEIGHT = 667;
@@ -49,6 +49,29 @@ describe('rendered HTML report', () => {
       expect(widths.scroll).toBeLessThanOrEqual(widths.client);
     } finally {
       await close();
+    }
+  });
+
+  // the longest a row gets: a route and an endpoint with no place to break
+  it('the table of what the scan flagged is on screen and the page does not scroll sideways at 375 px', async () => {
+    const long = 'notifications-unread-counts-grouped-by-channel-and-account-'.repeat(3);
+    const items = [
+      { id: 'F1', kind: 'endpoint-new', route: `/${long}`, viewport: 375, endpoint: `GET /api/${long}`, message: `GET /api/${long} is new (the compare run did not call it)` },
+    ];
+    const report = { ...sheetReport(), analysisStats: { computedAt: '2026-12-21T10:00:00.000Z', passes: 3, flags: 1, items, comparedWith: `pr-42/${long}` } };
+    const server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-scan-'), report) });
+    const context = await browser.newContext({ viewport: { width: 375, height: PHONE_HEIGHT } });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${server.url}/report.html#anomalies`);
+      const row = page.locator('#anomalies [data-part="scan-item"]');
+      expect(await row.isVisible()).toBe(true); // control: the row is drawn, so the width below is of a page that holds it
+      const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+    } finally {
+      await context.close();
+      await server.close();
     }
   });
 

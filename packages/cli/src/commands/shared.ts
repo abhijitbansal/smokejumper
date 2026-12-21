@@ -48,8 +48,9 @@ import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { callsModelOf, runSetupOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
-import { buildReportExtras } from './report-extras';
+import { buildReportExtras, readRunReads } from './report-extras';
 import { runHost } from './run-name';
+import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
@@ -77,7 +78,7 @@ import { runHintFacts, runNextSteps } from './run-hints';
 import { errorText } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
-import { summary } from './summary';
+import { anomalyLine, summary } from './summary';
 
 export interface GlobalOptions {
   config?: string;
@@ -623,8 +624,8 @@ export interface RunReportResult {
 }
 
 /**
- * The log, the page limit of a crawl, the request-log extras and the files. A crash writes the partial report and throws the error
- * that stopped the run, for the caller to report as exit 2.
+ * The log, the page limit of a crawl, the anomaly scan, the request-log extras and the files. A crash writes the partial report and
+ * throws the error that stopped the run, for the caller to report as exit 2.
  */
 async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes, drafted: Drafted, report: Report): Promise<RunReportResult> {
   const { io, config, session } = args;
@@ -634,16 +635,16 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   // it reports and never asks (D309)
   const limit = report.run.crawl;
   if (limit && limit.moreFound > 0 && !setup.cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
-  // the request logs are on disk by now; building the extras never throws and prints nothing, so the run's output is as it was
-  const extras = await buildReportExtras(runDir, report, {
-    specs: args.specs,
-    perf: config.perf,
-    place: { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null },
-  });
+  // the request logs are on disk by now; they are read once, for the anomaly scan and for the page
+  const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null };
+  const reads = await readRunReads(runDir, report, place);
+  // the report with what the scan flagged (D406): every file and `--json` are written from it. Neither step throws.
+  const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
+  const extras = await buildReportExtras(runDir, scanned, { specs: args.specs, perf: config.perf, place, reads });
   // the caller reports the original error and exits 2
-  if (passes.crash) return failWithPartialReport(io, runDir, report, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.host);
-  await writeReportFiles(runDir, report, drafted.draftTexts, config.specsDir, extras, setup.host);
-  return { report, runDir, shareablePath: join(runDir, shareName(report.run.id, setup.host)), runRef: folder.runRef, extras };
+  if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.host);
+  await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.host);
+  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.host)), runRef: folder.runRef, extras };
 }
 
 export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
@@ -765,9 +766,11 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
   if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
   if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
-  // baseline prints no summary, so the compare line is one plain line here, as in the summary of a run
+  // baseline prints no summary, so the compare and anomalies lines are plain lines here, as in the summary of a run
   const compare = args.opts.quiet ? undefined : compareText(extras.compare);
   if (compare !== undefined) args.io.err(`compare: ${plainLine(compare)}\n`);
+  const anomalies = args.opts.quiet ? undefined : anomalyLine(report);
+  if (anomalies !== undefined) args.io.err(`${anomalies}\n`);
   return 0;
 }
 

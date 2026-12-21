@@ -14,6 +14,12 @@ function dirtyLineOf(git: Report['run']['git']): string | null {
   return `  dirty: ${files} (${where})`;
 }
 
+/** `anomalies: 3 flagged, ...` when the anomaly scan flagged something (D406). */
+export function anomalyLine(report: Report): string | undefined {
+  const flags = report.analysisStats?.flags ?? 0;
+  return flags > 0 ? `anomalies: ${flags} flagged, see the Anomalies tab of the report` : undefined;
+}
+
 /** What `summary` adds to the flags of the command: the lines a run may print between its findings and its report path. */
 export interface SummaryOptions extends GlobalOptions {
   /** the copy of the report for sharing (D339) */
@@ -25,8 +31,9 @@ export interface SummaryOptions extends GlobalOptions {
 }
 
 /**
- * The text a run prints to stderr, in this order: the verdict, the findings, the warnings, `dirty:`, `compare:`, `next:`,
- * `shareable copy:` and `report:`, which stays last: the skill reads it. With `--quiet` only the verdict, its reasons and `report:`.
+ * The text a run prints to stderr, in this order: the verdict, the findings, the warnings, `dirty:`, `compare:`, `anomalies:`,
+ * `next:`, `shareable copy:` and `report:`, which stays last: the skill reads it. With `--quiet` only the verdict, its reasons and
+ * `report:`.
  */
 export function summary(report: Report, reportPath: string, opts: SummaryOptions): string {
   const s = report.summary;
@@ -50,6 +57,8 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
   if (dirtyLine !== null) lines.push(dirtyLine);
   if (!opts.quiet) {
     if (opts.compare !== undefined) lines.push(`compare: ${plainLine(opts.compare)}`);
+    const anomalies = anomalyLine(report);
+    if (anomalies !== undefined) lines.push(anomalies);
     lines.push(...nextLines(opts.next ?? []));
     if (opts.shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(opts.shareablePath)}`);
   }
