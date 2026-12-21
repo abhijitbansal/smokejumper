@@ -61,12 +61,17 @@ function saysAnother(entry: IgnoreEntry, f: Finding): boolean {
   return entry.scope === 'page' && entryText(entry.route ?? '', MAX_IGNORE_ROUTE) !== entryText(asReported(f.route), MAX_IGNORE_ROUTE);
 }
 
+/** Why a run does not apply the entry to a finding that its key names, or null. What shows a finding as ignored asks this too. */
+export function entryRefusal(entry: IgnoreEntry, f: Finding): string | null {
+  return saysAnother(entry, f) ? OTHER_WORDS : neverIgnored(f, entry.scope === 'everywhere');
+}
+
 function entryCandidate(entry: IgnoreEntry): Candidate {
   return {
     name: `${IGNORE_FILE} entry ${entry.id}`,
     suppression: { pattern: entry.id, reason: entry.reason, by: 'file' },
     matches: (f) => (entry.scope === 'page' ? f.fingerprint : f.groupKey) === entry.key,
-    refusal: (f) => (saysAnother(entry, f) ? OTHER_WORDS : neverIgnored(f, entry.scope === 'everywhere')),
+    refusal: (f) => entryRefusal(entry, f),
   };
 }
 

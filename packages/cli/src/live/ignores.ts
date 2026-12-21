@@ -4,7 +4,7 @@
  * write waits for the other, so none is lost. The body is what a page sent: nothing of it is trusted.
  */
 import { resolve } from 'node:path';
-import { addIgnoreEntries, IGNORE_FILE, MAX_IGNORE_ENTRIES, neverIgnored, readIgnoreFile, redactText, removeIgnoreEntries, writeIgnoreFile, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
+import { addIgnoreEntries, IGNORE_FILE, MAX_IGNORE_ENTRIES, entryRefusal, readIgnoreFile, redactText, removeIgnoreEntries, writeIgnoreFile, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
 import { ConfigError, MAX_IGNORE_REASON } from '@smokejumper/spec';
 import { z } from 'zod';
 import { entriesFor, reasonFits, type IgnoreRequest } from '../ignore-add';
@@ -77,10 +77,8 @@ function coversOf(findings: readonly Finding[], entries: readonly IgnoreEntry[])
   const page = byKey(entries, 'page');
   const everywhere = byKey(entries, 'everywhere');
   return findings.flatMap((finding) => {
-    const found = [
-      neverIgnored(finding, false) === null ? (page.get(finding.fingerprint) ?? []) : [],
-      neverIgnored(finding, true) === null ? (everywhere.get(finding.groupKey ?? '') ?? []) : [],
-    ];
+    const applied = (named: readonly IgnoreEntry[] = []): IgnoreEntry[] => named.filter((entry) => entryRefusal(entry, finding) === null);
+    const found = [applied(page.get(finding.fingerprint)), applied(everywhere.get(finding.groupKey ?? ''))];
     return found.filter((covering) => covering.length > 0).map((covering) => ({ finding, entries: covering }));
   });
 }
