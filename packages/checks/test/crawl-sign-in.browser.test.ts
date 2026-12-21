@@ -157,6 +157,93 @@ describe('a crawl that carries a sign-in', () => {
     });
   });
 
+  describe('that is sent away from the pages it asks for', () => {
+    let idp: TestServer;
+    beforeAll(async () => {
+      idp = await startServer({ routes: { '/authorize': html('Sign in') } });
+    });
+    afterAll(async () => {
+      await idp.close();
+    });
+
+    /** `/` links to `paths`; each path of `moved` redirects to its value, and `IDP` is the other origin's sign-in page. */
+    function site(paths: string[], moved: Record<string, string>): Promise<TestServer> {
+      const redirects = Object.entries(moved).map(([from, to]) => [from, respond.redirect(to.replace('IDP', `${idp.url}/authorize?state=s3cret`))]);
+      return startServer({ routes: { '/': html('Home', links(...paths)), '/open': html('Open'), '/docs': html('Docs'), '/session/new': html('Sign in'), ...Object.fromEntries(redirects) } });
+    }
+
+    const LOST = (n: number) =>
+      `signed-in crawl: all ${n} links it followed were sent to another origin, such as ${idp.url}/authorize, so no linked page was checked and the crawl is incomplete; the sign-in may be lost`;
+    const trailWarnings = (report: Report) => report.warnings.filter((w) => w.startsWith('signed-in crawl:'));
+    const startPage = (report: Report) => report.pages.find((p) => p.route === '/')!;
+
+    it.each([
+      ['two walled links', ['/a', '/b']],
+      ['two walled links and a link back to the start page', ['/', '/a', '/b']],
+    ])('is incomplete and says the sign-in may be lost, with %s', async (_name, paths) => {
+      await withSite(site(paths, { '/a': 'IDP', '/b': 'IDP' }), async (app) => {
+        const report = await crawl(app);
+        expect([report.summary.exitCode, gatingOf(report), startPage(report).incomplete, startPage(report).unfinished]).toEqual([3, [], ['sign-in'], ['links']]);
+        expect(trailWarnings(report)).toEqual([LOST(2)]);
+      });
+    });
+
+    it('is incomplete also when a draft spec covers the start page', async () => {
+      const draft = parseSpec('---\nroute: /\npurpose: p\nstatus: draft\n---\n', '/r/home.md', '/r').spec;
+      await withSite(site(['/a', '/b'], { '/a': 'IDP', '/b': 'IDP' }), async (app) => {
+        const report = await crawl(app, { specs: [draft] });
+        expect([report.summary.exitCode, startPage(report).incomplete]).toEqual([3, ['sign-in']]);
+      });
+    });
+
+    it.each([
+      ['there is one link only', ['/a'], { '/a': 'IDP' }],
+      ['one linked page is checked', ['/a', '/open'], { '/a': 'IDP' }],
+    ])('passes without a word of the sign-in when %s (control)', async (_name, paths, moved) => {
+      await withSite(site(paths, moved as Record<string, string>), async (app) => {
+        const report = await crawl(app);
+        expect([report.summary.exitCode, startPage(report).incomplete, trailWarnings(report)]).toEqual([0, undefined, []]);
+      });
+    });
+
+    it('passes a crawl without a sign-in whose links all leave the site (control)', async () => {
+      await withSite(site(['/a', '/b'], { '/a': 'IDP', '/b': 'IDP' }), async (app) => {
+        const report = await crawl(app, { signedIn: false });
+        expect([report.summary.exitCode, startPage(report).incomplete, trailWarnings(report)]).toEqual([0, undefined, []]);
+      });
+    });
+
+    it('warns once, and passes, when two links of several end on one address of another origin', async () => {
+      await withSite(site(['/a', '/b', '/open'], { '/a': 'IDP', '/b': 'IDP' }), async (app) => {
+        const report = await crawl(app);
+        expect(report.summary.exitCode).toBe(0);
+        expect(trailWarnings(report)).toEqual([
+          `signed-in crawl: 2 links were sent to ${idp.url}/authorize, on another origin, so the pages behind them were not checked; if that is where you sign in, the saved sign-in may be lost (loginPaths covers sign-in pages of this origin only)`,
+        ]);
+      });
+    });
+
+    it('warns once, and passes, when two links end on one path that no link names', async () => {
+      await withSite(site(['/a', '/b'], { '/a': '/session/new', '/b': '/session/new' }), async (app) => {
+        const report = await crawl(app);
+        expect(report.summary.exitCode).toBe(0);
+        expect(trailWarnings(report)).toEqual([
+          'signed-in crawl: 2 links were sent to /session/new, which no link names; if that is a sign-in page, the pages behind them were not checked: add its path to loginPaths, so that such a link fails the run',
+        ]);
+      });
+    });
+
+    it.each([
+      ['a path that a link names', ['/old-a', '/old-b', '/docs'], '/docs'],
+      ['the start page', ['/old-a', '/old-b'], '/'],
+    ])('says nothing of old links that are redirected to %s (control)', async (_name, paths, to) => {
+      await withSite(site(paths, { '/old-a': to, '/old-b': to }), async (app) => {
+        const report = await crawl(app);
+        expect([report.summary.exitCode, trailWarnings(report)]).toEqual([0, []]);
+      });
+    });
+  });
+
   it('finds no problem in a link to the login page itself, under its own path or one that redirects to it', async () => {
     const routes = {
       '/': html('Home', links('/login', '/signin')),

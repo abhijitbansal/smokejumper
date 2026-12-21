@@ -217,6 +217,12 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
     expect(reasonLine(summary(incomplete({ incomplete: ['links'] }), '/r/report.html', {}))).toBe('INCOMPLETE: the links of the start page of a crawl could not be read');
   });
 
+  it('names a crawl whose links all left the site as that, and not as a check', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['sign-in'] }), '/r/report.html', {}))).toBe(
+      'INCOMPLETE: every link of a signed-in crawl was sent to another origin, so the sign-in may be lost',
+    );
+  });
+
   it('names both when a check did not finish on that start page too', () => {
     expect(reasonLine(summary(incomplete({ incomplete: ['console', 'links'] }), '/r/report.html', {}))).toBe(
       'INCOMPLETE: a check did not finish on 1 page pass; the links of the start page of a crawl could not be read',

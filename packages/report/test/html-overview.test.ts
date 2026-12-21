@@ -293,6 +293,14 @@ describe('the verdict', () => {
       expect(text).not.toContain(STOPPED);
     });
 
+    it('links of a signed-in crawl that all left the site: says the sign-in may be lost, and names no flow or check that did not happen', () => {
+      const text = incompleteOf({}, { pages: [pass('/a', 375, vitals(100), { incomplete: ['sign-in'] })] });
+      expect(text).toContain('Every link was sent to another site, so no linked page was checked. The sign-in may be lost: sign in again and run again.');
+      expect(text).not.toContain('a model');
+      expect(text).not.toContain('did not complete');
+      expect(text).not.toContain(STOPPED);
+    });
+
     it('routes that were not checked: says how many were and were not, and not that the run stopped', () => {
       const text = incompleteOf({}, { findings: [pageFinding('unreachable', { route: '/products' })] });
       expect(text).toContain(COPY.verdict.incompleteUnchecked(0, 1));

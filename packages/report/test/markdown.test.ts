@@ -219,6 +219,13 @@ describe('renderMarkdown', () => {
     expect(md(['console', 'links'])).toContain('| / | 1440 | console |');
   });
 
+  it('says that the sign-in may be lost when every link of a signed-in crawl left the site, and lists it as no check', () => {
+    const base = report([]);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 3 }, pages: [{ ...base.pages[0]!, route: '/', viewport: 1440, incomplete: ['sign-in'] }] });
+    expect(md).toContain('**No gating findings, but every link of a signed-in crawl was sent to another origin, so the sign-in may be lost.**');
+    expect(md).not.toContain('### Checks that did not complete');
+  });
+
   it('names both causes when the budget ran out and a check did not complete', () => {
     const base = report([]);
     const md = renderMarkdown({

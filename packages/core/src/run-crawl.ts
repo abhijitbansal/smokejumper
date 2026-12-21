@@ -1,4 +1,5 @@
 import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
@@ -21,6 +22,8 @@ interface Crawler {
   /** The crawl origin; it moves when the start URL leads to another origin of the same site. */
   origin: string;
   visited: Set<string>;
+  /** Where the links led; judged at the end of a signed-in crawl. */
+  trail: LinkTrail;
 }
 
 /** The link being admitted, with what is known of it before it is probed. */
@@ -278,6 +281,7 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
   const keepRequested =
     ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
     (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
+  if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
   if (problem === 'redirected-offsite' && !keepRequested) {
     // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
     c.s.warnings.push(`cross-origin redirect from ${a.url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
@@ -399,6 +403,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   const { s, crawl } = c;
   const url = onCrawlOrigin(c, link);
   if (url === null) return null;
+  noteNamed(c.trail, url);
   const pathname = new URL(url).pathname;
   const spec = specForPath(s.plan.specs, pathname);
   const { links } = await authFor(s, spec?.frontmatter.auth ?? crawl.auth, foundOnGuardedPage);
@@ -409,11 +414,14 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
   if (refusedByPath(c, a, pathname, guarded && isDestructivePath(pathname))) return null;
+  // a link back to the start page is no linked page
+  if (!isStart && url !== normalizeUrl(crawl.startURL)) noteAsked(c.trail, url);
   const landing = landingOfProbe(c, a, await probeAdmission(c, a));
   if (landing === null) return null;
   if (refusedLanding(c, a, landing.admitted)) return null;
   if (await refusedOnReprobe(c, a, landing.admitted)) return null;
   if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return null;
+  if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);
   if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
     warnOnce(s, `${new URL(url).pathname} was redirected to the login page (${new URL(landing.admitted).pathname}); the crawl checked the login page, not the page behind it`);
@@ -476,13 +484,16 @@ export async function runCrawl(s: RunSession): Promise<void> {
   const crawl = s.plan.crawl;
   if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
   const startURL = normalizeUrl(crawl.startURL);
-  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set() };
+  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), trail: newLinkTrail() };
   s.trustedOrigins.add(c.origin);
   const widest = Math.max(...crawl.viewports);
 
   let frontier: string[] = [];
   const first = await admit(c, startURL, true);
-  if (first) frontier = [first];
+  if (first) {
+    frontier = [first];
+    noteNamed(c.trail, first);
+  }
   let round = 0;
   while (frontier.length > 0) {
     round++;
@@ -492,5 +503,6 @@ export async function runCrawl(s: RunSession): Promise<void> {
   if (round > 0 && s.pages.length === 0 && s.movedToLeftOut > 0) {
     throw new InfraError(`cannot crawl ${startURL}: every page of the crawl moves to an excluded path (${excludeListsOf(s)}), so nothing was checked`);
   }
+  if (crawl.auth !== undefined && first) judgeLinkTrail(s, c.trail, first);
   if (s.refusedByLimit.size > 0) s.warnings.push(pageLimitSentence(crawl.maxPages, s.refusedByLimit.size));
 }

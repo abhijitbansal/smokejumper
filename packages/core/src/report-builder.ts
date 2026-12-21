@@ -2,7 +2,7 @@ import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
-import { UNREAD_LINKS } from './pass-warnings';
+import { isCheckId } from './pass-warnings';
 import { capDeep, capText, MAX_REPORT_STRING_CHARS, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedAsked, boundedConfig, boundedGit } from './run-record';
@@ -51,8 +51,9 @@ function withoutDraftIncomplete(specById: Map<string, Spec>): (page: PageResult)
     const kept: PageResult = page.unfinished === undefined ? { ...page, unfinished: page.incomplete } : page;
     if (page.specId === undefined || specById.get(page.specId)?.frontmatter.status !== 'draft') return kept;
     const { incomplete, ...rest } = kept;
-    // a crawl that looked for no other page is incomplete whatever the status of the start page's spec
-    return incomplete?.includes(UNREAD_LINKS) ? { ...rest, incomplete: [UNREAD_LINKS] } : rest;
+    // a crawl that checked no linked page is incomplete whatever the status of the start page's spec
+    const marks = incomplete?.filter((id) => !isCheckId(id)) ?? [];
+    return marks.length > 0 ? { ...rest, incomplete: marks } : rest;
   };
 }
 
