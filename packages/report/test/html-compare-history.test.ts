@@ -223,7 +223,7 @@ describe('the size of the report of a 300-route crawl with 10 full comparisons',
     expect(html.match(/<li data-trend=/g)).toHaveLength(TRENDS_MAX);
   });
 
-  it('adds about 1.6 MiB: the Compare tab of 10 full comparisons is under 1.2 MiB, the charts add about 320 KB and the pages of the cards about 330 KB, as measured (5,905,887 bytes in all, 985 KiB for the tab, 2026-12-21; the page of each size of a card without a marked picture added 72,972 bytes, 1.25 percent)', () => {
+  it('adds about 1.6 MiB: the Compare tab of 10 full comparisons is under 1.2 MiB, the charts add about 320 KB and the pages of the cards about 330 KB, as measured (5,906,937 bytes in all, 1,050 of them the style of what was checked, D419, and 985 KiB for the tab, 2026-12-21;the page of each size of a card without a marked picture added 72,972 bytes, 1.25 percent)', () => {
     expect(tabKb(html, 'compare')).toBeLessThan(1200);
     // of the whole, the Network tab at its worst (1,000 listed requests with the longest texts, D407) is about 2.2 MiB; the chart library
     // and its data (D415) are on a page with a comparison only; the blocks of the second and third page of each card of 3 pages (D414)
@@ -234,7 +234,7 @@ describe('the size of the report of a 300-route crawl with 10 full comparisons',
     expect(renderHtml(crawlReport(), { ...crawlExtras(), compare: fullCompare() })).toBe(html);
   });
 
-  it('stays under 10 MiB with what was checked at every cap too: 8,790,705 bytes in all and 3,801 KiB for the tab, 2,884,818 bytes more than without (2,121,200 of them the coverage of the runs, the rest the entries under the settings and the Checked column; D419, 2026-12-21)', () => {
+  it('stays under 10 MiB with what was checked at every cap too: 8,790,705 bytes in all and 3,801 KiB for the tab, 2,883,768 bytes more than without (2,121,200 of them the coverage of the runs, the rest the entries under the settings and the Checked column; D419, 2026-12-21)', () => {
     const covered = renderHtml(crawlReport(), { ...crawlExtras(), compare: coveredCompare() });
     expect(Buffer.byteLength(covered, 'utf8')).toBeLessThan(8_850_000);
     expect(tabKb(covered, 'compare')).toBeLessThan(3900);

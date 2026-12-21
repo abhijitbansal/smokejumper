@@ -118,7 +118,8 @@ export function fullCompare(): CompareExtras {
 export function coveredCompare(): CompareExtras {
   const full = fullCompare();
   const entries = (letter: string): string[] => Array.from({ length: 200 }, () => letter.repeat(200));
-  const covered = (run: ComparedRun): ComparedRun => ({ ...run, coverage: fullCoverage(), config: { ...run.config, rows: run.config.rows.map((r) => ({ ...r, added: entries('a'), removed: entries('r') })) } });
+  const withEntries = (config: ComparedRun['config']): ComparedRun['config'] => (config === null ? null : { ...config, rows: config.rows.map((r) => ({ ...r, added: entries('a'), removed: entries('r') })) });
+  const covered = (run: ComparedRun): ComparedRun => ({ ...run, coverage: fullCoverage(), config: withEntries(run.config) });
   return { ...full, runs: full.runs.map(covered), history: full.history.map((point) => ({ ...point, checked: { routes: 300, flows: 900, steps: 9000 } })) };
 }
 
