@@ -233,7 +233,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       written,
       stamp: { at: todayUtc(), model: config.model.planner },
       target: { ok: true, runDir: llmLogDir, earlier: null },
-      left: 'not kept: plan the routes again in smaller groups',
+      left: 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)',
       io,
     });
   });
