@@ -197,7 +197,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('crawl a site (same origin) and run the code checks; no specs needed')
     .argument('<url>', 'start URL')
     .option('--max-pages <n>', 'stop after this many pages (default 50)')
-    .option('--viewports <w,w>', 'viewport widths, comma-separated (default 375,768,1440)')
+    .option('--viewports <w,w>', 'screen sizes, comma-separated: widths or names such as phone, macbook-16 (default: the config\'s viewports)')
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS, a slow page or request only warns')
     .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
     .option('--json', 'print report.json on stdout')

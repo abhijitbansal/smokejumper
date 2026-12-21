@@ -8,7 +8,7 @@ import { findConfig, type ConfigSeams } from './config-search';
 import { ConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
-import { screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
+import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
@@ -400,7 +400,7 @@ const ConfigSchema = z.object({
   }, 'must be an absolute http(s) URL'),
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
   specsDir: z.string().min(1).default('smokejumper/specs'),
-  viewports: viewportsSchema.default([375, 768, 1440]),
+  viewports: viewportsSchema.default([...DEFAULT_VIEWPORTS]),
   exclude: z.array(z.string().refine((v) => /^[/*]/.test(v), 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
   auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),

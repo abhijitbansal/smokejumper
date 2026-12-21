@@ -168,7 +168,8 @@ Arguments:
 
 Options:
   --max-pages <n>    stop after this many pages (default 50)
-  --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
+  --viewports <w,w>  screen sizes, comma-separated: widths or names such as
+                     phone, macbook-16 (default: the config's viewports)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      the perf audits that measure the build are skipped, and the
                      security check does not ask for a CSP or HSTS, a slow page
@@ -369,8 +370,9 @@ Arguments:
 
 Options:
   --max-pages <n>     review at most this many routes (default 25)
-  --widths <w,w>      viewport widths to review, comma-separated (default: the
-                      smallest and the largest of the run)
+  --widths <w,w>      screen sizes to review, comma-separated: widths or names
+                      of the run's screens (default: the smallest and the
+                      largest of the run)
   --variants <n>      offer up to this many URLs of a route that has several, 1
                       to 5 (default 1)
   --judge-only        write a pack of the invariants the run could not judge

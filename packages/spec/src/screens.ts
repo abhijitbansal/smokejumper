@@ -29,6 +29,9 @@ export const SCREEN_NAMES = Object.keys(SCREEN_PRESETS) as ScreenName[];
 
 export type ViewportEntry = number | ScreenName | ScreenSize;
 
+/** `viewports` when a config does not set it (D411). */
+export const DEFAULT_VIEWPORTS: readonly ScreenName[] = ['phone', 'tablet', 'windows-16', 'macbook-16'];
+
 export const MIN_SCREEN_PX = 200;
 export const MAX_SCREEN_PX = 4000;
 const TABLET_WIDTH = 768;

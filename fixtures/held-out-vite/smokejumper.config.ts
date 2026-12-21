@@ -9,6 +9,8 @@ export default defineConfig({
   baseURL: process.env.PREVIEW_URL ?? 'http://127.0.0.1:4173',
   framework: 'vite',
   runsDir: process.env.SMOKEJUMPER_RUNS_DIR ?? '.smokejumper/runs',
+  // not the default screens: `manifest.json` names the widths each planted bug is found at, and `eval` scores exactly those (D411)
+  viewports: [375, 768, 1440],
   ...(apiOrigin ? { apiOrigins: [apiOrigin] } : {}),
   checks: { a11y: { gate: true } },
 });
