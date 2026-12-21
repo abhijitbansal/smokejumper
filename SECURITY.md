@@ -42,6 +42,6 @@ a scanner), and anything that needs a person to run a hostile config file, since
   or that a group other than your own private group can write to, stops the walk, and a config that is a link is taken
   only when its target is a file of yours under the same folder), stops at
   `GIT_CEILING_DIRECTORIES` and at the `.git` folder, and is not done on Windows; `--config` never searches. A config in the working folder itself is loaded as before, with none of these checks. It says why
-  when it stops. One gap remains: the file is checked and then imported, so another process that can write to that
+  when it stops: every command that would have used a config prints a warning on stderr with the folder, the reason and the way out (run it from the project root, or pass `--config <path>`). One gap remains: the file is checked and then imported, so another process that can write to that
   folder can swap the file between the two steps. The folder is then not safe to share with that process anyway.
 - Dependency install scripts are off, and dependencies are pinned to exact versions.

@@ -32,11 +32,21 @@ The search is a walk to a parent, and a config is code that runs, so it follows 
 
 When the config is found above the working directory, the command writes `config: <path>` to stderr before it runs the file, once per command line. Stdout is never changed, `--json` included, and `--quiet` leaves the line out. The run log records the file used with a `config` line. The project root is the folder of that config, so a command typed in `apps/web` reads and writes the runs, specs and cache of the project, not of `apps/web`. For a second app of a monorepo that needs its own config, run `npx smokejumper init --cwd apps/web`, or `npx smokejumper init --cwd .` from inside it: a config in the working directory itself is always the one used.
 
+When one of these rules stops the search, or refuses a file that was found, every command that would have used the config prints one warning on stderr. It names the folder, the reason and the way out. This holds also for a command that goes on with the defaults (`crawl`) and with `--json` (stdout stays clean JSON). There is no warning when nothing stopped the search, and none with `--config`:
+
+```text
+warning: the folders above were not searched: /work/proj can be written by everyone (only /work/proj/apps/web was searched). Run it from the project root, or pass --config <path>
+```
+
+A common cause is a checkout that everyone can write to (mode 0777: some CI runners, WSL drives and shared VM folders). The way out is the one in the warning: run the command from the project root, where the config is used as it is, or pass `--config <path>`.
+
 When no config is found, the message names the folder it looked in and, when it searched above, the folder it went up to and why it stopped:
 
 ```text
 error: no smokejumper.config.{ts,mts,mjs,js} found in /work/proj/apps/web or in a folder above it up to /work/proj, which holds .git. Create one with: smokejumper init
 ```
+
+When a rule stopped the search or refused the file, the message does not advise `init` (it would make a second config in the subfolder). It ends with the way out of the warning: `Run it from the project root, or pass --config <path>`.
 
 ### What init writes
 

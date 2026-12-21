@@ -33,10 +33,10 @@ export async function loadProjectConfig(io: ProjectIo, options: { config?: strin
       ? { file: explicitConfigFile(cwd, options.config), found: 'flag', lookedUpTo: null }
       : await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }), ...seams });
   const invocation = io.invocation;
-  const refused = search.file === null && search.lookedUpTo !== null ? search.stopped : undefined;
-  if (refused !== undefined && !(invocation?.configWarned.includes(refused) ?? false)) {
-    invocation?.configWarned.push(refused);
-    io.err(`warning: ${plainLine(refused)}\n`);
+  const stopped = stopWarning(cwd, search);
+  if (stopped !== undefined && !(invocation?.configWarned.includes(stopped) ?? false)) {
+    invocation?.configWarned.push(stopped);
+    io.err(`warning: ${stopped}\n`);
   }
   if (search.file !== null && search.found !== null && !(invocation?.configAnnounced.includes(search.file) ?? false)) {
     if (search.found === 'above' && options.quiet !== true) io.err(`config: ${plainLine(search.file)}\n`);
@@ -49,6 +49,19 @@ export async function loadProjectConfig(io: ProjectIo, options: { config?: strin
     invocation.configLoads += 1;
   }
   return { cwd, config, search };
+}
+
+/** What a stopped lookup tells the person to do: the config is probably there, and a rule kept the command from taking it (F10). */
+const WAY_OUT = 'Run it from the project root, or pass --config <path>';
+
+/**
+ * The warning of a lookup that a safety rule stopped, as one plain line, or undefined when none did (nothing was stopped, or the
+ * file was named with `--config`): the folder and the reason, and the way out. A walk that never began names the folder searched.
+ */
+function stopWarning(cwd: string, search: ConfigSearch): string | undefined {
+  if (search.file !== null || search.stopped === undefined) return undefined;
+  const what = search.lookedUpTo === null ? `${search.stopped} (only ${cwd} was searched)` : search.stopped;
+  return plainLine(`${what}. ${WAY_OUT}`);
 }
 
 /** How a "no config" message ends: the way out, nothing, or where to run the command. */
@@ -72,5 +85,6 @@ export function noConfigMessage(cwd: string, ending: NoConfigEnding = 'init', se
   const where = searched(cwd, search);
   if (ending === 'none') return `${head} ${where}`;
   if (ending === 'run-made-for') return `${head} ${where}: run this command in the project the run was made for`;
-  return `${head} ${where}. Create one with: smokejumper init`;
+  // a lookup that a rule stopped may have missed a config that exists: `init` would make a second one (F10)
+  return `${head} ${where}. ${search?.stopped === undefined ? 'Create one with: smokejumper init' : WAY_OUT}`;
 }
