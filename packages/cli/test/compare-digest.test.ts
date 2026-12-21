@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
+import { SAME_ORIGIN } from '../../checks/src/security-audits';
 import { recordOf } from '../src/compare/record';
 import { pageOf } from './analyze-fixture';
 import { overflow, reportOn } from './compare-world';
@@ -52,9 +53,18 @@ describe('R2: whether a finding is about another origin than the run, which is w
     ['a slow request of the own origin (details.url)', overflow(1, { source: 'perf', details: { ruleId: 'slow-request', url: 'http://localhost:3000/api/a' } }), false],
     ['a slow request of another origin (details.url)', overflow(1, { source: 'perf', details: { ruleId: 'slow-request', url: 'https://api.other.test/a' } }), true],
     ['a finding whose address does not parse: the origin is not known', overflow(1, { source: 'failed-requests', request: request('not a url') }), true],
-    ['a finding with no address: the origin is not known', overflow(1, { source: 'security', details: { ruleId: 'cookie-flags' } }), true],
-    ['a console finding from the script of another origin (details.scriptOrigin)', overflow(1, { source: 'console', details: { scriptOrigin: 'https://cdn.test' } }), true],
-    ['a console finding that names no origin: not known', overflow(1, { source: 'console', details: { count: 1 } }), true],
+    ['a finding with no address: the origin is not known', overflow(1, { source: 'perf', details: { ruleId: 'uncompressed-text' } }), true],
+    // the list changes only whether an exception gates, never whether it is reported, so an exception that names no foreign script is the app's own
+    ['an exception of the app: no script of another origin is named, so it is the own origin', overflow(1, { source: 'console', details: { count: 1, phase: 'load' } }), false],
+    ['a console error with the address of its own script', overflow(1, { source: 'console', details: { count: 1, phase: 'load', location: 'http://localhost:3000/app.js' } }), false],
+    ['an exception from the script of another origin (details.scriptOrigin)', overflow(1, { source: 'console', details: { count: 1, phase: 'load', scriptOrigin: 'https://cdn.test' } }), true],
+    // security findings carry no address: the host of a secret in a URL and of an open CORS header is `details.subject`, the page's own origin is `same-origin` there
+    ['a secret in the address of a request to the own host (details.subject)', overflow(1, { source: 'security', details: { ruleId: 'secret-in-url', subject: 'localhost:3000' } }), false],
+    ['a secret in the address of a request to another host', overflow(1, { source: 'security', details: { ruleId: 'secret-in-url', subject: 'api.other.test' } }), true],
+    ['an open CORS header of the page itself', overflow(1, { source: 'security', details: { ruleId: 'open-cors', subject: SAME_ORIGIN } }), false],
+    ['an open CORS header of another host', overflow(1, { source: 'security', details: { ruleId: 'open-cors', subject: 'api.other.test' } }), true],
+    ['a cookie names no origin: not known', overflow(1, { source: 'security', details: { ruleId: 'cookie-flags', subject: 'session' } }), true],
+    ['a server header names no origin: not known', overflow(1, { source: 'security', details: { ruleId: 'server-disclosure', subject: 'x-powered-by' } }), true],
   ])('%s', (_name, f, expected) => {
     expect(otherOriginOf(f)).toEqual([expected]);
   });

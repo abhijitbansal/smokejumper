@@ -192,11 +192,18 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     expect(compareRuns(then, now)).toMatchObject({ fresh: [], notCompared: 1 });
   });
 
+  it('R2, through the digest of reports: an uncaught exception of the app that is new is new, though an unrelated origin was added to apiOrigins', () => {
+    const exception = overflow(1, { source: 'console', gating: true, details: { count: 1, phase: 'load' } });
+    const withList = (list: string): RunRec => ({ ...recordOf(reportOn({ day: list === '[]' ? 1 : 2, findings: list === '[]' ? [] : [exception] })), settings: new Map([['apiOrigins', list]]) });
+    const comparison = compareRuns(withList('[]'), withList('["https://cdn.test"]'));
+    expect({ fresh: comparison.fresh.length, notCompared: comparison.notCompared }).toEqual({ fresh: 1, notCompared: 0 });
+  });
+
   /** The files of the checks and of the core that read `apiOrigins`: each is in the table of `decidingSettings`, for the rules that it reads it for. */
   it('R1: the readers of apiOrigins are the ones the table was made for, so that a new reader is looked at', () => {
     const readers = ['checks', 'core'].flatMap((pkg) => {
       const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', pkg, 'src');
-      return readdirSync(dir)
+      return readdirSync(dir, { recursive: true, encoding: 'utf8' })
         .filter((name) => name.endsWith('.ts') && /\bapiOrigins\b/.test(readFileSync(join(dir, name), 'utf8')))
         .map((name) => `${pkg}/${name}`);
     });
