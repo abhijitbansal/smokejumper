@@ -12,6 +12,8 @@ export interface Exclusion {
   globs: string[];
   /** What `run.excluded.patterns` stores: the globs, and `crawl.exclude` in a crawl. None in a crawl of another site. */
   patterns: string[];
+  /** How many globs there were, set only when `patterns` may not list them. */
+  patternCount?: number;
   /** The URL paths (masked) of the specs that were left out before the run. */
   paths: string[];
   /** The routes of those specs. */
@@ -43,7 +45,10 @@ export function exclusionOf(config: ResolvedConfig, flags: readonly string[] | u
     ...((flags?.length ?? 0) > 0 ? ['--exclude'] : []),
     ...(crawlOnly.length > 0 ? ['crawl.exclude'] : []),
   ]);
-  return { globs, patterns: kind.anonymous ? [] : [...new Set([...globs, ...crawlOnly])], paths: [], routes: [], by };
+  const patterns = [...new Set([...globs, ...crawlOnly])];
+  // the report of a crawl of another site says how many globs there were and never which (D412)
+  const told = kind.anonymous ? { patterns: [], patternCount: patterns.length } : { patterns };
+  return { globs, ...told, paths: [], routes: [], by };
 }
 
 /** The specs that stay, and the exclusion with the routes and paths of those that are left out. */

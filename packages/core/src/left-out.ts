@@ -34,12 +34,13 @@ export async function redirectIntoLeftOut(
  * visit), sorted and distinct and cut to the limits of the schema. A path that only the built-in logout globs name is not
  * one the run was told of.
  */
-export function runExcludedOf(told: { patterns: readonly string[]; paths: readonly string[] }, met: readonly string[] = []): RunExcluded {
+export function runExcludedOf(told: { patterns: readonly string[]; paths: readonly string[]; patternCount?: number }, met: readonly string[] = []): RunExcluded {
   const named = met.filter((path) => !matchesExcludeGlobs(DEFAULT_EXCLUDES, path) || matchesExcludeGlobs(told.patterns, path));
   const paths = [...new Set([...told.paths, ...named])].sort();
   return {
     patterns: told.patterns.slice(0, MAX_EXCLUDED_PATTERNS),
     paths: paths.slice(0, MAX_EXCLUDED_PATHS),
     more: Math.max(0, paths.length - MAX_EXCLUDED_PATHS),
+    ...(told.patternCount !== undefined ? { patternCount: told.patternCount } : {}),
   };
 }

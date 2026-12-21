@@ -17,6 +17,11 @@ describe('run.excluded', () => {
     expect(got).toEqual({ patterns: ['/admin/**'], paths: ['/admin/a', '/admin/b', '/admin/c'], more: 0 });
   });
 
+  it('says how many globs there were when it may not list them, as for a crawl of another site (D412)', () => {
+    const got = excludedOf({ patterns: [], paths: ['/admin'], patternCount: 2 });
+    expect(got).toEqual({ patterns: [], paths: ['/admin'], more: 0, patternCount: 2 });
+  });
+
   it('leaves out a path that only the built-in logout excludes name', () => {
     const got = excludedOf({ patterns: ['/admin/**'], paths: [] }, { excludedPaths: ['/logout', '/admin/x'] });
     expect(got?.paths).toEqual(['/admin/x']);

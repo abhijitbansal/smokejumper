@@ -23,6 +23,13 @@ interface Candidate {
 }
 
 const SECRET_RULES: ReadonlySet<string> = new Set(['secret-in-url', 'secret-in-page']);
+/** The most refusals a report lists; a hand-edited file can hold one for every entry. */
+const MAX_IGNORE_WARNINGS = 10;
+
+function capped(warnings: string[]): string[] {
+  const more = warnings.length - MAX_IGNORE_WARNINGS;
+  return more <= 0 ? warnings : [...warnings.slice(0, MAX_IGNORE_WARNINGS), `ignore: ${more} more entries or rules were not applied`];
+}
 
 /** Why a finding may not be ignored by this candidate, or null. A hand-edited file is held to this as the command is. */
 export function neverIgnored(finding: Pick<Finding, 'source' | 'selector' | 'details'>, everywhere: boolean): string | null {
@@ -101,5 +108,5 @@ export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | 
     return { ...finding, status: 'suppressed' as const, gating: false, suppression };
   });
   ignoring.onUnused?.(candidates.filter((c) => !used.has(c)).map((c) => c.name));
-  return { findings: applied, warnings: [...warnings] };
+  return { findings: applied, warnings: capped([...warnings]) };
 }

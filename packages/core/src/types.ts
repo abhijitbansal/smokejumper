@@ -171,6 +171,8 @@ export interface RunExcluded {
   patterns: string[];
   paths: string[];
   more: number;
+  /** how many globs there were, written only when `patterns` may not list them: a crawl of another site */
+  patternCount?: number;
 }
 
 export interface Finding {
@@ -547,7 +549,7 @@ export interface ReportMeta {
   newRoutes?: string[];
   drafts?: ReportDraft[];
   /** What the run was told to leave out (D412): the globs to store and the paths left out before it started; `buildReport` writes `run.excluded`. */
-  excluded?: { patterns: string[]; paths: string[] };
+  excluded?: { patterns: string[]; paths: string[]; patternCount?: number };
   modelCalls: number;
   costUsd: number;
   /** the message of the error that stopped the run early; the report then has exit code 2 */

@@ -137,6 +137,16 @@ describe('what can never be ignored', () => {
   });
 });
 
+describe('the warnings of refused entries', () => {
+  it('are ten at most, the rest counted', () => {
+    const broken = Array.from({ length: 13 }, (_, i) => raw({ checkId: 'page', target: 'status', route: `/p${i}`, message: 'status 500' }));
+    const entries = reportOf(broken).report.findings.map((f) => entryOf(f));
+    const { warnings } = reportOf(broken, { entries }).report;
+    expect(warnings).toHaveLength(11);
+    expect(warnings[10]).toBe('ignore: 3 more entries or rules were not applied');
+  });
+});
+
 describe('a suppressed finding', () => {
   const findings: fc.Arbitrary<RunOutcome['findings']> = fc.array(
     fc.record({ route: fc.constantFrom('/a', '/b'), message: fc.constantFrom('boom', 'bang') }).map((o) => console_({ ...o, target: `console:${o.message}` })),

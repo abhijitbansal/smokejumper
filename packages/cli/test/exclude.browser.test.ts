@@ -140,12 +140,12 @@ describe('crawl with exclude', () => {
     expect(r.stderr).toContain('excluded: 2 routes left out by exclude in the config and --exclude: /admin, /reports\n');
   });
 
-  it('stores no glob of the project in a crawl of another site', async () => {
+  it('stores the number of globs and no glob of the project in a crawl of another site', async () => {
     const cwd = await tempProject({ 'smokejumper.config.mjs': `export default { baseURL: 'http://127.0.0.1:1', viewports: [1440], exclude: ['/admin', '/secret-area/**'] };\n` });
     await runCli(['crawl', `${site.url}/crawl`], { cwd });
     const { report } = await latestRun(cwd);
     expect(requested()).not.toContain('/admin');
-    expect(report.run.excluded).toEqual({ patterns: [], paths: ['/admin'], more: 0 });
+    expect(report.run.excluded).toEqual({ patterns: [], paths: ['/admin'], more: 0, patternCount: 2 });
     expect(JSON.stringify(report)).not.toContain('secret-area');
   });
 });

@@ -22,14 +22,23 @@ export async function runIgnores(run: { config: ResolvedConfig; anonymous?: bool
   return { unused, ignoring: { rules: run.config.ignore, entries: file?.entries ?? [], onUnused } };
 }
 
+/** Whether something the run started on is missing: it stopped on an error (exit 2), or a budget, a flow or a check was left undone. */
+function cutShort(report: Report): boolean {
+  if (report.summary.exitCode === 2 || report.summary.budgetExhausted) return true;
+  if (report.flows.some((flow) => flow.status.startsWith('skipped'))) return true;
+  if (report.pages.some((page) => (page.unfinished?.length ?? 0) > 0)) return true;
+  return incompleteReasons(report).length > 0;
+}
+
 /**
  * Whether the run covered all the project has: every spec (or, with no spec, every page of a crawl), nothing left out and
  * nothing cut short. Only then does an entry that matched nothing say something about the entry.
  */
 function coveredEverything(report: Report, run: { narrowed?: boolean; specs: number }): boolean {
-  if (run.narrowed === true || report.run.excluded !== undefined) return false;
+  const left = report.run.excluded;
+  if (run.narrowed === true || (left !== undefined && left.paths.length + left.more > 0)) return false;
   if (report.run.mode === 'crawl' && (run.specs > 0 || (report.run.crawl?.moreFound ?? 0) > 0)) return false;
-  return incompleteReasons(report).length === 0;
+  return !cutShort(report);
 }
 
 export function unusedIgnoreLine(unused: readonly string[], report: Report, run: { narrowed?: boolean; specs: number }): string | undefined {

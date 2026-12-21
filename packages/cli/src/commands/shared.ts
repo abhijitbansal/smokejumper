@@ -41,6 +41,7 @@ import {
   type RunOutcome,
   type RunPlan,
   type SpecTarget,
+  type ReportMeta,
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
@@ -585,6 +586,12 @@ function addRunWarnings(args: ExecuteArgs, passes: Passes): void {
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
 }
 
+/** What the report is told was left out (D412), known secrets taken out. */
+function excludedOf(exclusion: Exclusion, scrub: (text: string) => string): NonNullable<ReportMeta['excluded']> {
+  const { patterns, paths, patternCount } = exclusion;
+  return { patterns: patterns.map(scrub), paths: paths.map(scrub), ...(patternCount !== undefined ? { patternCount } : {}) };
+}
+
 /** The report of the run: the app version and the baseline are read, and everything the run and the CLI know goes into `buildReport`. */
 async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes, drafted: Drafted, useBaseline: boolean): Promise<Report> {
   const { io, config } = args;
@@ -623,7 +630,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
       ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
       ...(crash ? { crash: crash.message } : {}),
-      ...(args.exclusion ? { excluded: { patterns: args.exclusion.patterns.map(own.scrub), paths: args.exclusion.paths.map(own.scrub) } } : {}),
+      ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
     },
     { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: setup.ignores.ignoring } : {}) },
   );
