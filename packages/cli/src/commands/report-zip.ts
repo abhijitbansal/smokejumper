@@ -41,7 +41,7 @@ export interface ZipLimits {
 const LIMITS: ZipLimits = { maxFiles: 60_000, maxBytes: 2_000_000_000 };
 
 /** The files of the run folder that are not drawn again; `report.html`, `report.json` and the copies are (see `runReportZip`). */
-const TOP_FILES: ReadonlySet<string> = new Set(['summary.md', 'junit.xml', 'compare.json', 'spec-proposals.json']);
+const TOP_FILES: ReadonlySet<string> = new Set(['summary.md', 'junit.xml', 'spec-proposals.json']);
 const FOLDERS: Readonly<Record<string, RegExp>> = {
   screenshots: /\.(?:png|jpe?g|webp)$/,
   requests: /\.json$/,
@@ -212,12 +212,20 @@ const refused = (io: Io, message: string): number => {
   return 2;
 };
 
-/** The report of the folder, redacted, and its text; or why `report` would not read it. */
+/** `value` without what names another run of the folder (its id holds a time and a user name); the rest is kept as it is. */
+function withoutOtherRuns<T>(value: T): T {
+  const stats = (value as { analysisStats?: Record<string, unknown> }).analysisStats;
+  if (stats === undefined) return value;
+  const { comparedWith: _named, compareNote: _why, ...own } = stats;
+  return { ...value, analysisStats: own };
+}
+
+/** The report of the folder, redacted and without the names of other runs, and its text; or why `report` would not read it. */
 async function redactedReportOf(runDir: string): Promise<{ report: Report; json: string } | string> {
   const read = await readReport(runDir);
   if ('error' in read) return read.error;
   const parsed = reportFromValue(redactDeep(read.raw), join(runDir, 'report.json'));
-  return 'error' in parsed ? parsed.error : { report: parsed.report, json: `${JSON.stringify(parsed.raw, null, 2)}\n` };
+  return 'error' in parsed ? parsed.error : { report: withoutOtherRuns(parsed.report), json: `${JSON.stringify(withoutOtherRuns(parsed.raw), null, 2)}\n` };
 }
 
 /** What the zip holds and has to say, once the report is read. */

@@ -33,7 +33,6 @@ describe('report --zip, a run folder that is input', () => {
       'report.json': leaky,
       'summary.md': `# summary\nsee ${LEAK}\n`,
       'junit.xml': `<testsuites name="${LEAK}"/>\n`,
-      'compare.json': `{"u":"${LEAK}"}\n`,
       'spec-proposals.json': `["${LEAK}"]\n`,
       'requests/a@375.json': `[{"url":"${LEAK}"}]\n`,
       'snapshots/a@375.yml': `- link "${LEAK}"\n`,
