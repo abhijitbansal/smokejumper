@@ -28,7 +28,7 @@ export function sameContent(a: Buffer, b: Buffer): boolean {
   return normalizeLineEndings(a).equals(normalizeLineEndings(b));
 }
 
-function sha256Hex(bytes: Buffer): string {
+export function sha256Hex(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
@@ -102,7 +102,7 @@ export async function readMarker(dir: string): Promise<SkillMarker | null> {
   return isPathList ? { version, sha256, files: files as string[] } : { version, sha256 };
 }
 
-/** `<package root>/skills`: the nearest ancestor of this module that holds a package.json, plus `skills`. */
+/** `<package root>/skills`: the nearest ancestor of this module that holds a package.json, plus `skills`. The Claude Code commands sit beside it, in `<package root>/commands`. */
 export function bundledSkillsDir(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (;;) {

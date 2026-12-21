@@ -39,8 +39,8 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   comment:
     'For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.',
   'skills install':
-    'Copies this skill into the project for Claude Code and for agents that read `.agents/skills`. A file the user edited is skipped and listed; use `--force` only after the user agrees.',
-  'skills status': 'Says whether the installed copy of this skill is current, outdated, modified or missing. Run it after the package is upgraded.',
+    'Copies this skill for Claude Code and for agents that read `.agents/skills`, and the `/smokejumper-<job>` commands into `.claude/commands`. A file the user edited is skipped and listed; use `--force` only after the user agrees.',
+  'skills status': 'Says whether the installed copy of this skill and its commands is current, outdated, modified or missing. Run it after the package is upgraded.',
 };
 
 const FENCE = '```';
