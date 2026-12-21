@@ -197,6 +197,12 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #findings [data-part="urls"] li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:2px 0}
 #findings [data-copy]{padding:2px 10px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
 #findings pre{margin:0}
+/* a card of several pages (D414): what differs between them is swapped whole; in the list of the More fold the wrapper of one page takes no box of its own */
+#findings .more dl>div{display:contents}
+#findings .also{margin-top:8px}
+#findings .also summary{cursor:pointer}
+#findings .also ul{margin:6px 0 0;padding-left:1.3em}
+#findings .also a{display:inline-block;min-height:24px}
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
 .shot figure{margin:6px 0 0}

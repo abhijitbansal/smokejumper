@@ -98,7 +98,7 @@ function kindRows(report: Report): string {
 
 
 /** A route as the value of a filter link. Half of a surrogate pair (a hand-edited report) cannot be encoded, so U+FFFD stands for it. */
-const routeQuery = (route: string): string => encodeURIComponent(route.replace(/\p{Surrogate}/gu, '\ufffd'));
+export const routeQuery = (route: string): string =>encodeURIComponent(route.replace(/\p{Surrogate}/gu, '\ufffd'));
 
 /** The routes with the most unsuppressed findings, most first, a more critical route before a less critical one on a tie. */
 function routeTable(ctx: PageCtx): string {
