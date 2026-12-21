@@ -7,6 +7,9 @@ function plural(n: number, singular: string, pluralForm = `${singular}s`): strin
 /** The cause of a run that skipped work for its budget, and the one named when an exit code 3 report records no cause. */
 export const BUDGET_CAUSE = 'the budget ran out before the run completed';
 
+/** The cause named when an exit code 3 report has no page pass and records no cause: the browser of a `run --changed` did not start (D424). */
+export const NO_PAGE_CAUSE = 'no page was checked (see the warnings)';
+
 /** What a report records as the reasons of an exit code 3: work skipped for the budget, page passes with a check that threw, flows that need a model. */
 export interface IncompleteReasons {
   budget: boolean;
@@ -42,11 +45,12 @@ export function reasonCauses(why: IncompleteReasons): string[] {
 /**
  * Why an exit code 3 report is incomplete, one clause per cause: the budget ran out (or work was
  * skipped for it), a check threw on some page passes, flows need a model or a cached action. Never
- * empty: a report that names none of them is still incomplete for the budget.
+ * empty: a report that names none of them had no page to check, or is incomplete for the budget.
  */
 export function incompleteCauses(report: Report): string[] {
   const causes = reasonCauses(incompleteReasons(report));
-  return causes.length === 0 ? [BUDGET_CAUSE] : causes;
+  if (causes.length > 0) return causes;
+  return report.pages.length === 0 ? [NO_PAGE_CAUSE] : [BUDGET_CAUSE];
 }
 
 /** The causes as one phrase: `a`, `a and b`, `a, b and c`. */

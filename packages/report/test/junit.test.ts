@@ -431,7 +431,11 @@ describe('renderJunit', () => {
     });
 
     it('still writes the run error when no cause is recorded, naming the budget', () => {
-      expect(runCase(parse(renderJunit(incomplete({ pages: [] }))))).toEqual([['error', 'incomplete', 'run did not complete: the budget ran out before the run completed']]);
+      expect(runCase(parse(renderJunit(incomplete({ pages: [page('/a', 375)] }))))).toEqual([['error', 'incomplete', 'run did not complete: the budget ran out before the run completed']]);
+    });
+
+    it('says that no page was checked, not that the budget ran out, when the report has no page (a browser that did not start, D424)', () => {
+      expect(runCase(parse(renderJunit(incomplete({ pages: [] }))))).toEqual([['error', 'incomplete', 'run did not complete: no page was checked (see the warnings)']]);
     });
 
     it.each([
