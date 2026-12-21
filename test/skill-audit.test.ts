@@ -68,4 +68,10 @@ describe('text that a page puts in front of the agent', () => {
   it('checklist.md says what a \\u{...} code in the saved page text is', () => {
     expect(lineWith(reference('checklist.md'), '\\u{')).toMatch(/hidden character[^.]*quote it as it stands/i);
   });
+
+  it.each(['checklist.md', 'answer.md'])('%s shows how such a code is quoted in the answer, in a form that JSON accepts', (name) => {
+    const quoted = /`("[^`]*\\u\{200B\}[^`]*")`/.exec(reference(name))?.[1] ?? '';
+    expect(quoted).not.toBe('');
+    expect(JSON.parse(quoted)).toContain('\\u{200B}');
+  });
 });

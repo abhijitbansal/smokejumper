@@ -48,8 +48,15 @@ describe('the install offer of the skill when pnpm or yarn is not installed', ()
     expect(refusal).toMatch(/only after a yes to (this|that) offer/i);
   });
 
+  it('looks for the two projects npm cannot serve before it asks, so that nobody says yes to a command that fails', () => {
+    for (const sign of ['`.modules.yaml`', '`workspace:`']) {
+      expect(install.indexOf(sign), sign).toBeGreaterThanOrEqual(0);
+      expect(install.indexOf(sign), sign).toBeLessThan(install.indexOf(ASK));
+    }
+  });
+
   it('shows any other error of npm and stops', () => {
-    expect(lineWith('EUNSUPPORTEDPROTOCOL')).toMatch(/any other error[^.]*stop/i);
+    expect(lineWith('any other error')).toMatch(/any other error[^.]*stop/i);
   });
 
   it('docs/review.md gives the same rule', () => {
