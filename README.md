@@ -112,7 +112,7 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 - **New: compare runs.** What is new, fixed, slower and faster: a Compare tab, `smokejumper compare` and `smokejumper history`.
 - **New:** every run checks its own numbers for anything odd, with no AI. The Anomalies tab lists what stands out.
-- **New:** the report says why each request failed. One that the browser cancelled after a 200 no longer counts as failed.
+- **New:** the report says why each request failed. One that the browser cancelled after a 200 no longer counts as failed, unless it was the page itself.
 - **New:** a layout problem shows a picture with a box round the element that does not fit.
 - **New:** `init` writes every setting, commented out and explained. The report shows how a run was set up.
 - **New:** commands end with what to do next, and Claude Code gets six commands, such as `/smokejumper-qa`.
