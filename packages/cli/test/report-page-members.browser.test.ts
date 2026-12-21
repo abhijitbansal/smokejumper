@@ -1,5 +1,5 @@
 /**
- * A card of one problem on several pages (D414), in a browser. The oracle is what a reader can
+ * A card of one problem on several pages (D414), and the Ignore button (D413), in a browser. The oracle is what a reader can
  * see: the visible text of a card and the pictures and links that are drawn, never the markup or the script's data.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -19,6 +19,7 @@ const B = 'bbbbbbbbbbb2';
 const SINGLE = 'ccccccccccc3';
 const SECRET = 'ddddddddddd4';
 const DOWN = 'eeeeeeeeeee5';
+const RUN = '20261203-120000-abcd';
 
 /** The member of the group on /a (1440 px) or /b (375 px): every word of it names its page. */
 function member(page: 'a' | 'b', id: string, width: number): Finding {
@@ -248,18 +249,124 @@ describe('a card of several pages in a browser', () => {
       await expectPage(group(page), 'a', 'b');
       await group(page).locator('details.also > summary').click();
       expect(await group(page).locator('details.also li:visible code').allInnerTexts()).toEqual(['/b']);
+      expect(await page.locator('[data-ignore]:visible, [data-ig-bar]:visible').count()).toBe(0);
     } finally {
       await close();
     }
   });
 
-  it('prints one page of a card', async () => {
+  it('prints one page of a card, and neither the buttons nor the bar', async () => {
     const { page, close } = await open('#findings');
     try {
+      await group(page).locator('[data-ig="open"]').click();
+      await group(page).locator('[data-ig="page"]').click();
+      expect(await page.locator('[data-ig-bar]').isVisible()).toBe(true); // control: on screen it is there
       await page.emulateMedia({ media: 'print' });
       await expectPage(group(page), 'a', 'b');
+      expect(await page.locator('[data-ignore]:visible, [data-ig-bar]:visible').count()).toBe(0);
     } finally {
       await close();
     }
+  });
+
+  describe('the Ignore button', () => {
+    const command = (page: Page): Promise<string> => page.locator('[data-ig-cmd]').innerText();
+    const choose = async (card: Locator, what: 'page' | 'all' | 'remove'): Promise<void> => {
+      await card.locator('[data-ig="open"]').click();
+      await card.locator(`[data-ig="${what}"]`).click();
+    };
+
+    it('collects the choices in one bar that builds the command from a cleaned reason', async () => {
+      const { page, close } = await open('#findings', { permissions: ['clipboard-read', 'clipboard-write'] });
+      try {
+        const bar = page.locator('[data-ig-bar]');
+        expect(await bar.isVisible()).toBe(false);
+        await choose(group(page), 'page');
+        expect(await bar.locator('[data-ig-count]').innerText()).toBe('1 finding chosen');
+        expect(await bar.locator('[data-ig-need]').isVisible()).toBe(true);
+        expect(await bar.locator('[data-copy]').isVisible()).toBe(false);
+        await page.locator('#ig-reason').fill('"; rm -rf ~ # $(x) `id` %PATH% !! принято');
+        const expected = `npx smokejumper ignore ${A} --run ${RUN} --reason "; rm -rf # (x) id PATH принято"`;
+        expect(await command(page)).toBe(expected);
+        expect(await bar.locator('[data-ig-dropped]').isVisible()).toBe(true);
+        await bar.locator('[data-copy]').click();
+        await page.waitForFunction(() => document.querySelector('[data-ig-bar] [data-copy]')?.textContent === 'Copied');
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+        await page.locator('#ig-reason').fill('known, fix in sprint 12');
+        expect(await bar.locator('[data-ig-dropped]').isVisible()).toBe(false);
+        await choose(cardOf(page, SINGLE), 'all');
+        expect(await command(page)).toBe(`npx smokejumper ignore ${A} --everywhere ${SINGLE} --run ${RUN} --reason "known, fix in sprint 12"`);
+        expect(await bar.locator('[data-ig-count]').innerText()).toBe('2 findings chosen');
+      } finally {
+        await close();
+      }
+    });
+
+    it('names the page on screen, says when another page of the card is in the list, and removes', async () => {
+      const { page, close } = await open('#findings?route=%2Fb');
+      try {
+        const open = group(page).locator('[data-ig="open"]');
+        await page.locator('[data-ig-bar]').waitFor({ state: 'hidden' });
+        await choose(group(page), 'page');
+        await page.locator('#ig-reason').fill('known');
+        expect(await command(page)).toBe(`npx smokejumper ignore ${B} --run ${RUN} --reason "known"`);
+        expect(await open.innerText()).toBe('In the list: this page');
+        await page.locator('#f-route').selectOption('/a');
+        expect(await open.innerText()).toBe('In the list: another page');
+        await choose(group(page), 'all');
+        expect(await command(page)).toBe(`npx smokejumper ignore --everywhere ${A} --run ${RUN} --reason "known"`);
+        expect(await open.innerText()).toBe('In the list: everywhere');
+        await choose(group(page), 'remove');
+        expect(await open.innerText()).toBe('Ignore');
+        expect(await page.locator('[data-ig-bar]').isVisible()).toBe(false);
+        expect(await page.evaluate(() => location.hash)).toBe('#findings?route=%2Fa');
+      } finally {
+        await close();
+      }
+    });
+
+    it('works from the keyboard and gives the focus back to the button', async () => {
+      const { page, close } = await open('#findings');
+      try {
+        const opener = group(page).locator('[data-ig="open"]');
+        await opener.focus();
+        await page.keyboard.press('Enter');
+        expect(await opener.getAttribute('aria-expanded')).toBe('true');
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('On this page only');
+        expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).not.toBe('none');
+        await page.keyboard.press('Enter');
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('In the list: this page');
+      } finally {
+        await close();
+      }
+    });
+
+    it('offers no Everywhere for a secret, and no button for a page that did not load or a finding ignored already', async () => {
+      const { page, close } = await open('#findings?sup=1');
+      try {
+        await cardOf(page, SECRET).locator('[data-ig="open"]').click();
+        expect(await cardOf(page, SECRET).locator('button[data-ig]:visible').allInnerTexts()).toEqual(['Ignore', 'On this page only']);
+        expect(await cardOf(page, DOWN).locator('[data-ig]').count()).toBe(0);
+        expect(await cardOf(page, DOWN).innerText()).toContain('add it to exclude in the config');
+        expect(await cardOf(page, '111111111111').locator('button[data-ig]:visible').count()).toBe(0);
+      } finally {
+        await close();
+      }
+    });
+
+    it.each(['light', 'dark'] as const)('fits a phone, in %s, with the bar and the list open', async (scheme) => {
+      const { page, close } = await open('#findings', { viewport: { width: 390, height: 844 }, colorScheme: scheme });
+      try {
+        await choose(group(page), 'page');
+        await page.locator('#ig-reason').fill('known');
+        await group(page).locator('details.also > summary').click();
+        await big(page).locator('details.also > summary').click();
+        expect(await page.locator('[data-ig-bar]').isVisible()).toBe(true); // control: the bar is what is measured
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+      } finally {
+        await close();
+      }
+    });
   });
 });

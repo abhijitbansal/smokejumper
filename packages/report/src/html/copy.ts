@@ -203,6 +203,25 @@ export const COPY = {
     beyond: 'The pictures and files of this page are not on this report page. Look in report.json for the id',
   },
 
+  /** The Ignore button of a card and the bar that builds the command (D413). The page only builds the command: it writes nothing. */
+  ignore: {
+    open: 'Ignore',
+    page: 'On this page only',
+    everywhere: 'Everywhere',
+    remove: 'Remove from the list',
+    listedPage: 'In the list: this page',
+    listedEverywhere: 'In the list: everywhere',
+    listedOther: 'In the list: another page',
+    pageNote: 'This page did not load, so there is nothing to ignore. To leave it out of runs, add it to exclude in the config.',
+    barTitle: 'Findings to ignore',
+    countOne: 'finding chosen',
+    countMany: 'findings chosen',
+    reason: 'Why ignore them? (required)',
+    needReason: 'Type a reason to see the command.',
+    dropped: 'Some characters were left out, so the command is safe to paste.',
+    explain: 'The page cannot change your project, so paste this in the project’s folder. The next run then lists them under Ignored.',
+  },
+
   /** The picture of a finding and what its caption says is on it (D410). */
   picture: {
     show: 'Show the picture',

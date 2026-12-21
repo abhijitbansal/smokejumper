@@ -2,12 +2,15 @@
  * The sort and filter half of the page script: a part of the one IIFE of `script.ts`, concatenated into `SCRIPT` at the
  * place its functions stood, so it shares that closure (state, fRows, fStatus, fControls, KEYS, LEVELS, WORDS,
  * NO_CONTROL, canonSort, render and write are all defined there). Like `SCRIPT` it is a constant string with no report
- * data in it and holds no `</script`, no `<!--` and no `<script`. The member a card shows is chosen in `script-members.ts`,
- * which is part of this one.
+ * data in it and holds no `</script`, no `<!--` and no `<script`. The member a card shows is chosen in `script-members.ts`
+ * and its Ignore button is in `script-ignore.ts`; both are part of this one.
  */
+import { IGNORE_PART } from './script-ignore';
 import { MEMBERS_PART } from './script-members';
 
 export const FINDINGS_PART = `${MEMBERS_PART}
+
+${IGNORE_PART}
 
   function compare(a, b) {
     return a < b ? -1 : a > b ? 1 : 0;
@@ -48,6 +51,7 @@ export const FINDINGS_PART = `${MEMBERS_PART}
   function applyFindings() {
     if (fRows.length === 0) return;
     fmBind();
+    igBind();
     var focused = document.activeElement;
     fmPick();
     applySort();
@@ -63,6 +67,7 @@ export const FINDINGS_PART = `${MEMBERS_PART}
         && (state.cat === '' || d.cat === state.cat);
       row.el.hidden = !on;
       fmShow(row);
+      igShow(row);
       if (on) shown++;
     });
     fmKeepFocus(focused);

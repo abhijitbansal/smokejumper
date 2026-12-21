@@ -12,6 +12,7 @@ import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { dataBlock } from './embed';
+import { canIgnore, ignoreBar, ignoreControl } from './finding-ignore';
 import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedOf, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
 import { levelChip, panel } from './parts';
 import { ruleOf as copyRuleOf } from './overview-fix';
@@ -23,6 +24,8 @@ export interface FindingRowMember {
   widths: number[];
   /** lower case: what the search of the page reads for this member alone */
   text: string;
+  /** set when this member gets no Ignore button */
+  off?: true;
   /** set for a member past the ones the card renders: what the script writes for it */
   far?: { sizes: string; message: string; url: string; selector: string };
 }
@@ -65,6 +68,7 @@ function searchText(routes: readonly string[], members: readonly Finding[]): str
 
 function memberOf(ctx: PageCtx, m: Finding, isFar: boolean): FindingRowMember {
   const member: FindingRowMember = { id: m.id, route: m.route, widths: m.viewports, text: searchText([m.route], [m]) };
+  if (!canIgnore(m)) member.off = true;
   if (isFar) member.far = { sizes: sizesOf(ctx, m), message: m.message, url: m.url, selector: m.selector ?? '' };
   return member;
 }
@@ -163,6 +167,7 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
     + perField(ctx, g, (m) => proofBlock(ctx, m), ' data-slot="proof"')
     + alsoOn(g)
     + moreFold(ctx, g)
+    + ignoreControl(g)
     + '</article>';
 }
 
@@ -212,6 +217,6 @@ export function renderFindings(ctx: PageCtx): string {
   if (report.findings.length === 0) return panel(COPY.findings.title, '<p>No findings.</p>', { hint: COPY.hint.findings });
   const rows = findingRows(ctx);
   const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length, groups.length))}</p>`;
-  const body = intro + a11yLink(groups) + controls(rows) + LEVELS.map((level) => levelGroup(ctx, level)).join('') + dataBlock('sj-findings', rows);
+  const body = intro + a11yLink(groups) + controls(rows) + LEVELS.map((level) => levelGroup(ctx, level)).join('') + ignoreBar(ctx) + dataBlock('sj-findings', rows);
   return panel(COPY.findings.title, body, { hint: COPY.hint.findings });
 }
