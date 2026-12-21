@@ -100,7 +100,7 @@ describe('the next steps of a command run through runCli', () => {
   it('name the folder and the config the person gave, quoted for a shell, in every hint with a command', async () => {
     const { cwd } = await writeDays(THREE_DAYS);
     const parent = await makeTempDir('sj-wiring-parent-');
-    const odd = join(parent, "it's a $(dir)");
+    const odd = join(parent, 'a b $(dir);x');
     await mkdir(odd);
     await cp(cwd, odd, { recursive: true });
 

@@ -1,4 +1,5 @@
 import type { CommandName, Outcome } from '../outcome';
+import { carriedFlags } from './carry';
 import { isUsable, litOf, repeatsCommand } from './needs';
 import type { Rule, RuleTable } from './rule';
 import { ANALYZE_RULES, COMPARE_RULES, HISTORY_RULES, IMPACT_RULES, REVIEW_RULES, ROUTES_RULES, RUNS_RULES } from './rules-read';
@@ -43,9 +44,12 @@ export const SILENT: Readonly<Partial<Record<CommandName, string>>> = {
   comment: 'it runs in CI, where no hint is printed, and what it does ends at the pull request',
 };
 
-/** `--cwd` and `--config` as the person typed them, so a hint runs against the same folder and config. */
-function carried(words: readonly Word[], ctx: HintContext): Word[] {
-  const extra: Word[] = [];
+/**
+ * The words of a hint with what the person typed that it needs to mean the same: the flags of this run that the hinted command also
+ * has (`carriedFlags`), and `--cwd` and `--config`, so it runs against the same target, folder and config.
+ */
+function carried(words: readonly Word[], outcome: Outcome, ctx: HintContext): Word[] {
+  const extra: Word[] = carriedFlags(words, outcome, ctx);
   const has = (flag: string): boolean => words.some((w) => litOf(w) === flag);
   if (ctx.cwd !== undefined && !has('--cwd')) extra.push({ lit: '--cwd' }, ext(ctx.cwd, 'dir'));
   if (ctx.config !== undefined && !has('--config')) extra.push({ lit: '--config' }, ext(ctx.config, 'file'));
@@ -55,7 +59,7 @@ function carried(words: readonly Word[], ctx: HintContext): Word[] {
 function hintOf(rule: Rule<CommandName>, outcome: Outcome, ctx: HintContext): Hint | null {
   const made = rule.command?.(outcome as never, ctx);
   if (made !== undefined && (!isUsable(made, outcome, ctx) || repeatsCommand(made, outcome, ctx))) return null;
-  return { reason: rule.reason(outcome as never, ctx), command: made === undefined ? null : renderCommand(ctx.prefix, carried(made, ctx)) };
+  return { reason: rule.reason(outcome as never, ctx), command: made === undefined ? null : renderCommand(ctx.prefix, carried(made, outcome, ctx), ctx.platform) };
 }
 
 /** The rows that fired for this result, in table order, before the cut to `MAX_HINTS` and the removal of a repeated command. */

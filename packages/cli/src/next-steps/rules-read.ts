@@ -1,3 +1,4 @@
+import { noSpecReason, planWords } from './new-routes';
 import { gave, givenValue, plural, words, type Rule } from './rule';
 import { ext, ph } from './words';
 
@@ -14,8 +15,8 @@ export const IMPACT_RULES: readonly Rule<'impact'>[] = [
   {
     id: 'impact-new-routes',
     when: (o) => o.newRoutes > 0,
-    reason: (o) => `${plural(o.newRoutes, 'new route has', 'new routes have')} no spec`,
-    command: () => words('plan', '--all'),
+    reason: (o) => noSpecReason(o.newRoutes - o.newDynamic, o.newDynamic),
+    command: (o) => planWords(o.newRoutes - o.newDynamic, undefined),
   },
 ];
 
@@ -55,7 +56,7 @@ export const RUNS_RULES: readonly Rule<'runs'>[] = [
   },
   {
     id: 'runs-compare',
-    when: (o) => (o.runs ?? 0) > 1,
+    when: (o) => o.comparable,
     reason: () => 'see what changed between the last two runs',
     command: () => words('compare'),
   },

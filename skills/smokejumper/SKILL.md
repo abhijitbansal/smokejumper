@@ -5,7 +5,7 @@ description: 'Run Smokejumper against a web app: code checks and spec flows on t
 
 # Smokejumper
 
-Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments. Specs live in the specs folder (`smokejumper/specs/` by default): a `.md` file per spec, or entries in `specs.yaml` (`specs.yml` also works); the config is `smokejumper.config.ts` (or `.mts`). Run every command from the directory that holds the config.
+Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments. Specs live in the specs folder (`smokejumper/specs/` by default): a `.md` file per spec, or entries in `specs.yaml` (`specs.yml` also works); the config is `smokejumper.config.ts` (or `.mts`). Run every command from the project.
 
 Every command in this skill uses `npx --no-install smokejumper`, which never fetches from npm. Install nothing without the user's yes: the only installs are the one below and the browser install that `references/qa-change.md` names under its exit codes. If the user gave another way to start it (for example `node <path>/cli.js`), use that in place of the prefix.
 
@@ -54,7 +54,7 @@ Before the first run, [references/qa-change.md](references/qa-change.md) asks th
 
 ## Jobs by first word
 
-A user can name the job: `/smokejumper <job> ...` in any agent, `$smokejumper <job> ...` in Codex, and in Claude Code also the command `/smokejumper:<job>` (the plugin) or `/smokejumper-<job>` (`skills install`). Take the first word as the job and the rest as its argument. Every rule of this file still holds, and naming a job is a yes to that job only.
+A user can name the job: `/smokejumper <job> ...` in any agent, `$smokejumper <job> ...` in Codex, and in Claude Code also the command `/smokejumper:<job>` (the plugin) or `/smokejumper-<job>` (`skills install`). Take the first word as the job and the rest as its argument. Every rule of this file still holds, and naming a job is a yes to that job only: it does not allow pages to be sent to a model, and it does not allow a sign-in to be used.
 
 | First word | The job | Read |
 | --- | --- | --- |

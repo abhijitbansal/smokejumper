@@ -249,10 +249,10 @@ describe.each([
     expect(baseURL.endsWith(viaFlag ? '/p' : '/shop')).toBe(true);
   });
 
-  it('names the variables of the environment that were set and none that is not on the list', () => {
+  it('names the variables of the environment that the run read and none that is not on the list (the run is --no-model and its address is not PREVIEW_URL, so neither of those two, L7)', () => {
     const config = ReportSchema.parse(JSON.parse(s.reportJson)).run.config;
 
-    expect(config?.env).toEqual(['SMOKEJUMPER_HEADERS', 'SMOKEJUMPER_API_KEY', 'PREVIEW_URL']);
+    expect(config?.env).toEqual(['SMOKEJUMPER_HEADERS']);
     expect(s.reportJson).not.toContain('MY_COMPANY_SECRET');
   });
 

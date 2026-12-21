@@ -15,6 +15,7 @@ export function runHintFacts(args: ExecuteArgs, report: Report, extras: ReportEx
     skippedPasses: report.pages.filter((p) => p.skipped !== undefined).length,
     budgetExhausted: report.summary.budgetExhausted,
     baselined: report.summary.baseline,
+    flowsSkipped: report.summary.flows.skipped,
   };
 }
 

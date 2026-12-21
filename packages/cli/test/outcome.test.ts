@@ -62,7 +62,7 @@ describe('the outcome of each command: a failing command line', () => {
   ])('auth $sub: a name the config does not have saves nothing', async ({ sub, argv }) => {
     const { code, outcome } = await outcomeOf(argv, await project());
 
-    expect(outcome).toEqual({ command: 'auth', code, hasConfig: true, sub, name: 'nobody', saved: false });
+    expect(outcome).toEqual({ command: 'auth', code, hasConfig: true, sub, name: 'nobody', saved: false, specs: null });
     expect(code).toBe(2);
   });
 
@@ -81,7 +81,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('impact: with no config it affects nothing', async () => {
     const { outcome } = await outcomeOf(['impact', '--base', 'HEAD'], await project(false));
 
-    expect(outcome).toEqual({ command: 'impact', code: 2, hasConfig: false, affected: null, newRoutes: 0, escalated: false });
+    expect(outcome).toEqual({ command: 'impact', code: 2, hasConfig: false, affected: null, newRoutes: 0, newDynamic: 0, escalated: false });
   });
 
   it('routes: with no config it lists nothing', async () => {
@@ -99,7 +99,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('runs: a limit that is not a number lists nothing', async () => {
     const { outcome } = await outcomeOf(['runs', '--limit', 'x'], await project());
 
-    expect(outcome).toEqual({ command: 'runs', code: 2, hasConfig: null, runs: null });
+    expect(outcome).toEqual({ command: 'runs', code: 2, hasConfig: null, runs: null, comparable: false });
   });
 
   it('logs: a log that does not exist is named and none is shown', async () => {
@@ -147,7 +147,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('skills: an agent that does not exist installs nothing', async () => {
     const { outcome } = await outcomeOf(['skills', 'install', '--agent', 'bogus'], await project());
 
-    expect(outcome).toEqual({ command: 'skills', code: 2, hasConfig: null, sub: 'install', changed: 0 });
+    expect(outcome).toEqual({ command: 'skills', code: 2, hasConfig: null, sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0 });
   });
 });
 
@@ -192,7 +192,7 @@ describe('the outcome of each command: a command line that succeeds', () => {
   it('runs: counts the runs listed', async () => {
     const { outcome } = await outcomeOf(['runs', '--json'], await project());
 
-    expect(outcome).toEqual({ command: 'runs', code: 0, hasConfig: true, runs: 1 });
+    expect(outcome).toEqual({ command: 'runs', code: 0, hasConfig: true, runs: 1, comparable: false });
   });
 
   it('logs: counts the logs listed, none of them when the folder is empty', async () => {

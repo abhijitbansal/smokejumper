@@ -20,6 +20,7 @@ export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise
   ]);
   return {
     prefix,
+    platform: io.platform,
     hasConfig: found,
     hasGit: git.root !== null,
     terminal: io.stderrIsTTY === true,
@@ -27,6 +28,7 @@ export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise
     json: given.json,
     quiet: given.quiet,
     given: given.flags,
+    ...(given.options === undefined ? {} : { options: given.options }),
     ...(given.cwd === undefined ? {} : { cwd: given.cwd }),
     ...(given.config === undefined ? {} : { config: given.config }),
   };

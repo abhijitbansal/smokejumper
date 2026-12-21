@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
-import { setOutcome } from '../outcome';
+import { setOutcome, type SkillsFacts } from '../outcome';
 import { installCommandLines, statusCommandLines } from '../skills/command-lines';
 import {
   COMMANDS_FOLDER,
@@ -189,6 +189,18 @@ interface CommandRows {
   rows: CommandStatus[];
 }
 
+/**
+ * What `skills status` found, by what `skills install` does with it: it writes a missing copy and updates an old one that was not
+ * edited (in the project; the home folder needs `--global`), and leaves an edited one, which only `--force` replaces. An obsolete file
+ * is none of these: install never removes it, so it is not counted (L2, L3).
+ */
+function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[]): Pick<SkillsFacts, 'changed' | 'missing' | 'outdated' | 'edited' | 'outdatedHome'> {
+  const found = [...rows.map(({ row, scope }) => ({ state: row.state as string, scope })), ...groups.flatMap((g) => g.rows.map((row) => ({ state: row.state as string, scope: g.scope })))];
+  const count = (state: string, scope?: 'project' | 'home'): number => found.filter((f) => f.state === state && (scope === undefined || f.scope === scope)).length;
+  const facts = { missing: count('missing', 'project'), outdated: count('outdated', 'project'), edited: count('modified'), outdatedHome: count('outdated', 'home') };
+  return { ...facts, changed: facts.missing + facts.outdated + facts.edited + facts.outdatedHome };
+}
+
 async function commandRows(commands: CommandBundle, root: string, scope: 'project' | 'home', linked?: ReadonlySet<string>): Promise<CommandRows> {
   const all = await commandStatus(commands, { root, linked });
   const rows = scope === 'home' ? all.filter((row) => row.state !== 'missing') : all;
@@ -238,8 +250,7 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
       commandGroups.push(await commandRows(commands, home, 'home'));
     }
 
-    const notCurrent = commandGroups.flatMap((group) => group.rows).filter((row) => row.state !== 'current').length;
-    setOutcome(io, 'skills', { changed: rows.filter(({ row }) => row.state !== 'current').length + notCurrent });
+    setOutcome(io, 'skills', statusFacts(rows, commandGroups));
     if (options.json === true) {
       io.out(statusJson(version, rows, obsolete, commandGroups));
       return 0;

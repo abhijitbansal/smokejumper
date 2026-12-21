@@ -309,7 +309,7 @@ export const cli = {
   agents: 'Not a terminal, CI=true, --json or --quiet: you get today\u2019s plain lines, so agents and CI read the same text.',
   hints: {
     since: '0.4.0',
-    body: 'Every command that ends on a terminal now says what you may want to do next: at most three next: lines on stderr, none with --json, --quiet or in CI, and the report: line stays the last.',
+    body: 'Most commands now say what you may want to do next: at most three next: lines on stderr (report, logs and comment say none), none with --json, --quiet or in CI, and the report: line stays the last.',
   },
   log: {
     title: 'A run log in your home folder',

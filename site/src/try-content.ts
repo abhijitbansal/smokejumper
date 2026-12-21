@@ -388,11 +388,11 @@ export const remove = {
         { text: 'ls .smokejumper' },
         { text: 'npx smokejumper skills status' },
       ],
-      note: 'If the first command prints anything, your team committed those files: leave them in place, and steps 3 and 5 say what to do instead. A file it prints under `.claude/commands` that is not `smokejumper-<name>.md` or `.smokejumper.json` is yours. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. `skills status` is the last use of the CLI: it lists each slash command as `current`, `modified` or `missing`. Git cannot bring back a file that was never committed or is ignored.',
+      note: 'If the first command prints anything, your team committed those files: leave them in place, and steps 3 and 5 say what to do instead. A file it prints under `.claude/commands` that is not `smokejumper-<name>.md` or `.smokejumper.json` is yours. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. `skills status` is the last use of the CLI: it counts the slash commands that are `current` or `missing` and names each one that is `modified`. Git cannot bring back a file that was never committed or is ignored.',
     },
     {
       label: '3. Remove the slash commands',
-      body: 'Only if you ran `skills install`: `npx skills add` writes no commands. Run a line only for a command that `skills status` listed `current`, which is still the file `skills install` wrote. Skip a `modified` one, which holds your edit, a `missing` one, and any path that git printed in step 2.',
+      body: 'Only if you ran `skills install`: `npx skills add` writes no commands. `skills status` counts the commands that are `current` and does not name them, so run every line below except the one for a command it names as `modified`, which holds your edit, and any path that git printed in step 2. A line for a `missing` file only says that it is not there.',
       lines: [
         { text: 'rm .claude/commands/smokejumper-setup.md' },
         { text: 'rm .claude/commands/smokejumper-qa.md' },

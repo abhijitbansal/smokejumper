@@ -19,7 +19,7 @@ const NAMES = ['ai-review', 'compare', 'crawl', 'qa', 'setup', 'specs'];
 const SHARED =
   'Load the skill `smokejumper` (`smokejumper:smokejumper` when it is installed as a plugin) and follow all its rules, also where this file says nothing. ' +
   'Every question the skill asks before it acts is still asked, and every answer is still the user\'s own. ' +
-  'Typing this command is a yes to this one job and to nothing else.';
+  'Typing this command is a yes to this one job and to nothing else: it does not allow pages to be sent to a model, and it does not allow a sign-in to be used.';
 
 interface Command {
   name: string;

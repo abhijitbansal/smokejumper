@@ -1,8 +1,14 @@
 import { COMMAND_NAMES, finishOutcome, newInvocation, type CommandName, type FactsByCommand, type Outcome } from '../src/outcome';
+import { optionTableOf } from '../src/next-steps/options';
 import type { HintContext } from '../src/next-steps/types';
+import { buildProgram } from '../src/program';
+import { fakeIo } from './fake-io';
+
+/** The options of every command of the real program, as `runCli` gives them to the hints. */
+export const OPTIONS = optionTableOf(buildProgram(fakeIo('/tmp').io, () => {}));
 
 /** The context of a person at a terminal in a project with a config and git, who started the tool with npx. */
-export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
+export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', platform: 'linux', options: OPTIONS, hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
 
 export const ctxOf = (over: Partial<HintContext> = {}): HintContext => ({ ...BASE_CTX, ...over });
 
@@ -26,7 +32,13 @@ export const HOSTILE_VALUES = [
   '--config=evil',
   'a b',
   'x;y',
+  'x\u2019;calc;\u2018y',
+  '/a&calc',
+  '%PATH%',
 ] as const;
+
+/** The hostile values a hint never prints, on any platform: it names the placeholder in their place. The others are quoted, on a POSIX machine. */
+export const NEVER_PRINTED_VALUES: ReadonlySet<string> = new Set([`it's`, '`touch /tmp/pwned`', 'a\nb', 'a\u001b[31mb', '-rf', '--config=evil', 'x\u2019;calc;\u2018y', '/a&calc', '%PATH%']);
 
 interface Variant {
   name: string;
@@ -53,7 +65,10 @@ function runVariants(command: 'run' | 'crawl'): Variant[] {
     run('a passing run of another site', { ...PASSING, anonymous: true, specs: null }),
     run('a run that skipped passes for the time budget', { verdict: 'INCOMPLETE', skippedPasses: 4, budgetExhausted: true, specs: 3, url: 'http://localhost:3000' }),
     run('a run that ran out of model budget', { verdict: 'INCOMPLETE', skippedPasses: 0, budgetExhausted: true, specs: 3, url: 'http://localhost:3000' }),
-    run('an incomplete run with another cause', { verdict: 'INCOMPLETE', specs: 3, url: 'http://localhost:3000' }),
+    run('a run whose budget ran out with flows skipped', { verdict: 'INCOMPLETE', skippedPasses: 0, budgetExhausted: true, flowsSkipped: 2, specs: 3, url: 'http://localhost:3000' }),
+    run('a passing run with a new route that has a parameter', { ...PASSING, specs: 3, newRoutes: ['/products/[id]'] }),
+    run('a passing run with a new route that has a parameter and a plain one', { ...PASSING, specs: 3, newRoutes: ['/products/[id]', '/pricing'] }),
+    run('an incomplete run with another cause',{ verdict: 'INCOMPLETE', specs: 3, url: 'http://localhost:3000' }),
     run('a passing run with a draft for a new route', { ...PASSING, specs: 3, drafts: 1, newRoutes: ['/new'] }),
     run('a passing run with one new route and no draft', { ...PASSING, specs: 3, newRoutes: ['/new page'] }),
     run('a passing run with two new routes and no draft', { ...PASSING, specs: 3, newRoutes: ['/a', '/b'] }),
@@ -78,8 +93,10 @@ const initVariants = (): Variant[] => [
 ];
 
 const authVariants = (): Variant[] => [
-  v('auth: saved a sign-in', outcomeOf('auth', { saved: true, name: 'admin' })),
-  v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: "o'brien" })),
+  v('auth: saved a sign-in, the project has specs', outcomeOf('auth', { saved: true, name: 'admin', specs: 3 })),
+  v('auth: saved a sign-in, the project has no spec', outcomeOf('auth', { saved: true, name: 'admin', specs: 0 })),
+  v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: 'o brien' })),
+  v('auth: saved under a name with a quote', outcomeOf('auth', { saved: true, name: "o'brien" })),
   v('auth: saved under a name with a control character', outcomeOf('auth', { saved: true, name: 'a\nb' })),
   v('auth: saved nothing', outcomeOf('auth', { saved: false }, { code: 1 })),
 ];
@@ -87,6 +104,8 @@ const authVariants = (): Variant[] => [
 const impactVariants = (): Variant[] => [
   v('impact: specs affected', outcomeOf('impact', { affected: 2, newRoutes: 0 })),
   v('impact: a new route', outcomeOf('impact', { affected: 0, newRoutes: 1 })),
+  v('impact: new routes, one with a parameter', outcomeOf('impact', { affected: 0, newRoutes: 3, newDynamic: 1 })),
+  v('impact: a new route with a parameter', outcomeOf('impact', { affected: 0, newRoutes: 1, newDynamic: 1 })),
   v('impact: nothing affected', outcomeOf('impact', { affected: 0, newRoutes: 0 })),
 ];
 
@@ -130,7 +149,10 @@ const specVariants = (): Variant[] => [
 const skillsVariants = (): Variant[] => [
   v('skills install: copied files', outcomeOf('skills', { sub: 'install', changed: 2 }, { sub: 'install' })),
   v('skills install: nothing to copy', outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install' })),
-  v('skills status: a copy is not current', outcomeOf('skills', { sub: 'status', changed: 1 }, { sub: 'status' })),
+  v('skills status: nothing is installed', outcomeOf('skills', { sub: 'status', changed: 8, missing: 8 }, { sub: 'status' })),
+  v('skills status: a copy is old', outcomeOf('skills', { sub: 'status', changed: 1, outdated: 1 }, { sub: 'status' })),
+  v('skills status: a copy was edited', outcomeOf('skills', { sub: 'status', changed: 1, edited: 1 }, { sub: 'status' })),
+  v('skills status: a copy in the home folder is old', outcomeOf('skills', { sub: 'status', changed: 1, outdatedHome: 1 }, { sub: 'status' })),
   v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
 ];
 
@@ -151,7 +173,7 @@ export function variantsOf(command: CommandName): Variant[] {
     case 'routes':
       return routesVariants();
     case 'runs':
-      return [v('runs: none', outcomeOf('runs', { runs: 0 })), v('runs: one', outcomeOf('runs', { runs: 1 })), v('runs: several', outcomeOf('runs', { runs: 4 }))];
+      return [v('runs: none', outcomeOf('runs', { runs: 0 })), v('runs: one', outcomeOf('runs', { runs: 1 })), v('runs: several, the latest has an earlier run', outcomeOf('runs', { runs: 4, comparable: true })), v('runs: several, the latest has none', outcomeOf('runs', { runs: 4 }))];
     case 'review':
       return reviewVariants();
     case 'analyze':
@@ -177,6 +199,22 @@ export function variantsOf(command: CommandName): Variant[] {
 
 export const ALL_VARIANTS: Variant[] = COMMAND_NAMES.flatMap((c) => variantsOf(c));
 
+/** Flags a person may have typed on any of the commands, all at once: the walk checks that each hinted command still parses with the ones it carries. */
+const ALL_GIVEN_FLAGS: HintContext['given'] = [
+  { flag: '--base-url', value: 'http://localhost:4000' },
+  { flag: '--dev-server', value: true },
+  { flag: '--project', value: true },
+  { flag: '--spec', value: 'checkout*' },
+  { flag: '--viewports', value: '375' },
+  { flag: '--lighthouse', value: true },
+  { flag: '--auth', value: 'admin' },
+  { flag: '--run-id', value: 'pr-42' },
+  { flag: '--tag', value: ['smoke', 'nightly'] },
+  { flag: '--no-judge', value: true },
+  { flag: '--allow-empty', value: true },
+  { flag: '--crawl', value: true },
+];
+
 /** The contexts every variant is tried in: with and without a config, git and a terminal, and a bare or an npx prefix. */
 export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
   { name: 'project, git, terminal', ctx: ctxOf() },
@@ -184,5 +222,7 @@ export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
   { name: 'no git', ctx: ctxOf({ hasGit: false }) },
   { name: 'not a terminal', ctx: ctxOf({ terminal: false }) },
   { name: 'nothing, bare prefix', ctx: ctxOf({ hasConfig: false, hasGit: false, terminal: false, prefix: 'smokejumper' }) },
-  { name: 'cwd and config carried', ctx: ctxOf({ cwd: '../my app', config: "conf'ig.mts" }) },
+  { name: 'cwd and config carried', ctx: ctxOf({ cwd: '../my app', config: 'conf ig.mts' }) },
+  { name: 'flags of the run carried', ctx: ctxOf({ given: ALL_GIVEN_FLAGS }) },
+  { name: 'windows', ctx: ctxOf({ platform: 'win32', cwd: '..', config: 'c.mts' }) },
 ];
