@@ -66,6 +66,8 @@ interface HeaderRule {
   id: string;
   /** What the document response lacks, as the message says it. */
   lacks: string;
+  /** A dev server is not asked for this one: it rarely sends the header. The run records it as left out (`DEV_SERVER_HEADER_RULES`). */
+  skippedOnDevServer?: true;
   isMissing(doc: DocumentFacts, page: DocumentPage): boolean;
 }
 
@@ -74,7 +76,8 @@ const HEADER_RULES: readonly HeaderRule[] = [
   {
     id: 'content-security-policy',
     lacks: 'Content-Security-Policy',
-    isMissing: (doc, page) => !page.devServer && !page.metaCsp && !doc.csp?.trim(),
+    skippedOnDevServer: true,
+    isMissing: (doc, page) => !page.metaCsp && !doc.csp?.trim(),
   },
   {
     id: 'frame-protection',
@@ -85,13 +88,17 @@ const HEADER_RULES: readonly HeaderRule[] = [
   {
     id: 'strict-transport-security',
     lacks: 'Strict-Transport-Security',
-    isMissing: (doc, page) => page.isHttps && !page.devServer && !doc.names.has('strict-transport-security'),
+    skippedOnDevServer: true,
+    isMissing: (doc, page) => page.isHttps && !doc.names.has('strict-transport-security'),
   },
   { id: 'referrer-policy', lacks: 'Referrer-Policy', isMissing: (doc, page) => !page.metaReferrer && !doc.names.has('referrer-policy') },
 ];
 
+/** The parts of `missing-headers` that a run with `--dev-server` leaves out, by their `details.subject`: what `rulesOff` declares. */
+export const DEV_SERVER_HEADER_RULES: readonly string[] = HEADER_RULES.filter((rule) => rule.skippedOnDevServer).map((rule) => rule.id);
+
 export function auditDocumentHeaders(doc: DocumentFacts, page: DocumentPage): SecurityIssue[] {
-  return HEADER_RULES.filter((rule) => rule.isMissing(doc, page)).map((rule) => ({
+  return HEADER_RULES.filter((rule) => !(page.devServer && rule.skippedOnDevServer) && rule.isMissing(doc, page)).map((rule) => ({
     ruleId: 'missing-headers',
     severity: 'low',
     target: rule.id,

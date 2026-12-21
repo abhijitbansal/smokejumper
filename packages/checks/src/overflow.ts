@@ -19,6 +19,8 @@ interface ScanResult {
   examined: number;
   total: number;
   capped: boolean;
+  /** More elements qualified as page-scroll findings than `maxPageScroll`: the rest are not listed. */
+  pageScrollCut: boolean;
   viewportWidth: number;
 }
 
@@ -68,6 +70,7 @@ function scan(
     });
 
   const candidates: Candidate[] = [];
+  let pageScrollCut = false;
   const bodyHides = isClipX(de) || isClipX(document.body);
   if (de.scrollWidth > de.clientWidth + 1 && !bodyHides) {
     const picked = new Set<Element>();
@@ -87,9 +90,13 @@ function scan(
         }
       }
       if (covered) continue;
+      // one more element that qualifies, past the limit: the list is cut
+      if (found.length >= arg.maxPageScroll) {
+        pageScrollCut = true;
+        break;
+      }
       picked.add(el);
       found.push(el);
-      if (found.length >= arg.maxPageScroll) break;
     }
     if (found.length === 0) {
       candidates.push({ kind: 'page-scroll', selector: 'html', ignoreIdx: -1, right: de.scrollWidth });
@@ -137,7 +144,7 @@ function scan(
       });
     }
   }
-  return { candidates, examined: els.length, total: all.length, capped, viewportWidth: vw };
+  return { candidates, examined: els.length, total: all.length, capped, pageScrollCut, viewportWidth: vw };
 }
 
 class OverflowSession implements CheckSession {
@@ -169,6 +176,11 @@ class OverflowSession implements CheckSession {
   warnings(): string[] {
     const r = this.result;
     return r?.capped ? [`overflow examined ${r.examined} of ${r.total} elements`] : [];
+  }
+
+  /** `overflow` when the scan looked at the first 5000 elements only, or listed the first page-scroll findings and left more out. */
+  capped(): string[] {
+    return this.result?.capped || this.result?.pageScrollCut ? ['overflow'] : [];
   }
 
   async evaluate(): Promise<RawFinding[]> {

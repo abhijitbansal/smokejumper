@@ -10,6 +10,7 @@ import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, maskPa
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { refuseGuardedLoad } from './pre-load-probe';
 import type { PerfContext } from './perf';
+import { cappedMarks, needsPage } from './coverage';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { redactText } from './redact';
@@ -319,8 +320,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       incomplete.add(checkId);
       unread.add(checkId);
     };
-    /** The check cannot finish without a live page: it reads the page itself, and does not say it can do without (D292). */
-    const needsPage = (plugin: CheckPlugin): boolean => plugin.needsPage ?? !plugin.listener;
+    /** Rule ids and check ids whose findings on this page are not all there (`CheckSession.capped`; a check that answered after a stall). */
+    const capped = new Set<string>();
     /**
      * `work` (a check's phase, a read), bounded by the page's answers and not by its own length: a check may take long
      * (it probes links, it waits to settle). When `work` is still pending after `readMs`, a trivial read of the page is
@@ -499,6 +500,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       } catch (e) {
         noteThrown(plugin.id, 'warnings', e);
       }
+      for (const id of cappedMarks(plugin, session, stalled)) capped.add(id);
     }
 
     let pageLinks: string[] = [];
@@ -697,6 +699,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     if (snapshot) result.snapshot = snapshot;
     if (traceSaved) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
+    if (capped.size > 0) result.capped = [...capped].sort();
     const skipped = skippedPaths.list();
     if (skipped) result.skippedPaths = skipped;
     return {

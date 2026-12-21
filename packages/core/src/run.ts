@@ -12,6 +12,7 @@ import {
   type HttpOptions,
   type Spec,
 } from '@smokejumper/spec';
+import { lookedOf } from './coverage';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
 import { apiContextOptions, httpContextOptions } from './http-access';
@@ -820,6 +821,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: refusedByLimit.size } } : {}),
     ...(appVersion ? { appVersion } : {}),
+    // what the run did, from the checks it ran and what each leaves out for this run: never derived from the config
+    looked: lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) }),
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted,

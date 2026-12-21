@@ -2,6 +2,7 @@ import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
 import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
+import { boundedConfig, boundedGit } from './run-record';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
@@ -37,13 +38,27 @@ export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' |
   return skipped ? 3 : 0;
 }
 
-/** A draft spec's pages never gate, so a check that threw on one is a warning only and not `incomplete` (D140). */
+/**
+ * A draft spec's pages never gate, so a check that threw on one is a warning only and not `incomplete` (D140). `unfinished` keeps
+ * the same ids on every page, draft or not, so that a comparison can tell that the check did not finish there (v0.4): it is
+ * written from `incomplete` first, unless the pass wrote its own.
+ */
 function withoutDraftIncomplete(specById: Map<string, Spec>): (page: PageResult) => PageResult {
   return (page) => {
-    if (page.incomplete === undefined || page.specId === undefined) return page;
-    if (specById.get(page.specId)?.frontmatter.status !== 'draft') return page;
-    const { incomplete: _dropped, ...rest } = page;
+    if (page.incomplete === undefined) return page;
+    const kept: PageResult = page.unfinished === undefined ? { ...page, unfinished: page.incomplete } : page;
+    if (page.specId === undefined || specById.get(page.specId)?.frontmatter.status !== 'draft') return kept;
+    const { incomplete: _dropped, ...rest } = kept;
     return rest;
+  };
+}
+
+/** The pages with `capped` made whole: what the pass wrote and the a11y rules `capA11yNodes` cut for the route, sorted and distinct. */
+function withCappedRules(cutByRoute: ReadonlyMap<string, ReadonlySet<string>>): (page: PageResult) => PageResult {
+  return (page) => {
+    const cut = cutByRoute.get(page.route);
+    if (cut === undefined) return page;
+    return { ...page, capped: [...new Set([...(page.capped ?? []), ...cut])].sort() };
   };
 }
 
@@ -95,37 +110,41 @@ const MAX_A11Y_NODES_PER_RULE = 10;
  * Caps the baseline and suppressed a11y findings of one rule on one route at `MAX_A11Y_NODES_PER_RULE` minus the
  * rule's `new` findings, and counts what it dropped in `details.omittedNodes` of the findings it kept. A `new`
  * finding is never dropped: the cap runs after the baseline status is known, so ten known nodes earlier in the DOM
- * cannot push an eleventh, new one out of the report (D174). Keeps the order it is given.
+ * cannot push an eleventh, new one out of the report (D174). Keeps the order it is given. `cutRules` says, for each route, the
+ * a11y rules that lost a finding here: the pages of that route are `capped` for them (v0.4).
  */
-function capA11yNodes(findings: Finding[]): Finding[] {
-  const groups = new Map<string, Finding[]>();
+function capA11yNodes(findings: Finding[]): { findings: Finding[]; cutRules: Map<string, Set<string>> } {
+  const groups = new Map<string, { route: string; rule: string; list: Finding[] }>();
   for (const f of findings) {
     const rule = f.source === 'a11y' ? f.details?.ruleId : undefined;
     if (typeof rule !== 'string') continue;
     const key = `${f.route}\u0000${rule}`;
-    const list = groups.get(key);
-    if (list) list.push(f);
-    else groups.set(key, [f]);
+    const group = groups.get(key);
+    if (group) group.list.push(f);
+    else groups.set(key, { route: f.route, rule, list: [f] });
   }
   const dropped = new Set<Finding>();
   const omittedBy = new Map<Finding, number>();
-  for (const group of groups.values()) {
-    if (group.length <= MAX_A11Y_NODES_PER_RULE) continue;
-    const fresh = group.filter((f) => f.status === 'new');
-    const known = group.filter((f) => f.status !== 'new');
+  const cutRules = new Map<string, Set<string>>();
+  for (const { route, rule, list } of groups.values()) {
+    if (list.length <= MAX_A11Y_NODES_PER_RULE) continue;
+    const fresh = list.filter((f) => f.status === 'new');
+    const known = list.filter((f) => f.status !== 'new');
     const room = Math.max(0, MAX_A11Y_NODES_PER_RULE - fresh.length);
     const omitted = known.length - Math.min(room, known.length);
     if (omitted === 0) continue;
     for (const f of known.slice(room)) dropped.add(f);
     for (const f of [...fresh, ...known.slice(0, room)]) omittedBy.set(f, omitted);
+    cutRules.set(route, (cutRules.get(route) ?? new Set<string>()).add(rule));
   }
-  if (dropped.size === 0) return findings;
-  return findings
+  if (dropped.size === 0) return { findings, cutRules };
+  const kept = findings
     .filter((f) => !dropped.has(f))
     .map((f) => {
       const omitted = omittedBy.get(f);
       return omitted === undefined ? f : { ...f, details: { ...f.details, omittedNodes: omitted } };
     });
+  return { findings: kept, cutRules };
 }
 
 /** The most paths `run.safety` lists; `more` counts the rest. */
@@ -208,7 +227,7 @@ export function buildReport(
     built.push(finding);
   }
 
-  const findings = capA11yNodes(built);
+  const { findings, cutRules } = capA11yNodes(built);
   findings.sort(
     (a, b) =>
       Number(b.gating) - Number(a.gating) ||
@@ -263,9 +282,11 @@ export function buildReport(
       ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
       ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
       ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
-      ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...meta.git, branch: cappedBranch(meta.git.branch) } } : {}),
+      ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...boundedGit(meta.git), branch: cappedBranch(meta.git.branch) } } : {}),
       ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
       ...(meta.app !== undefined ? { app: meta.app } : {}),
+      ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
+      ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
     },
     summary: {
       exitCode: 0,
@@ -281,7 +302,7 @@ export function buildReport(
       costUsd: meta.costUsd,
       budgetExhausted: outcome.budgetExhausted,
     },
-    pages: outcome.pages.map(withoutDraftIncomplete(specById)),
+    pages: outcome.pages.map(withoutDraftIncomplete(specById)).map(withCappedRules(cutRules)),
     findings,
     flows: outcome.flows,
     judgments: outcome.judgments,

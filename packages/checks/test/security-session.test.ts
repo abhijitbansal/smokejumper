@@ -185,6 +185,62 @@ describe('security session', () => {
     ]);
   });
 
+  describe('capped', () => {
+    it('names the rules that have findings left out of the list, and not the check', async () => {
+      const { page, respond, load } = fakePage('https://app.test/a');
+      const check = session('https://app.test');
+      await check.setup(page);
+      respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }]));
+      for (let i = 0; i < 25; i += 1) load(`http://m${String(i).padStart(2, '0')}.third.test/a.png`, []);
+      await check.collect(page);
+      await check.evaluate();
+      expect(check.capped?.()).toEqual(['mixed-content']);
+    });
+
+    it('names nothing when every finding is listed', async () => {
+      const { page, respond } = fakePage('https://app.test/a');
+      const check = session('https://app.test');
+      await check.setup(page);
+      respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }]));
+      await check.collect(page);
+      await check.evaluate();
+      expect(check.capped?.()).toEqual([]);
+    });
+
+    it.each([
+      ['a page HTML over 2 MB', { ...EMPTY_DOM, truncated: true }],
+      ['a DOM read that gave an unexpected result', null],
+    ])('names the check when it read %s', async (_name, read) => {
+      const fake = fakePage('http://app.test/a', read);
+      const check = session();
+      await check.setup(fake.page);
+      fake.respond(Promise.resolve(COMPLETE));
+      await check.collect(fake.page);
+      await check.evaluate();
+      expect(check.capped?.()).toEqual(['security']);
+    });
+
+    it('names the check when response headers could not be read', async () => {
+      const { page, respond } = fakePage();
+      const check = session();
+      await check.setup(page);
+      respond(Promise.reject(new Error('Target closed')));
+      await check.collect(page);
+      await check.evaluate();
+      expect(check.capped?.()).toEqual(['security']);
+    });
+
+    it('names the check when the console was cut', async () => {
+      const { page, log } = fakePage('http://app.test/a');
+      const check = session();
+      await check.setup(page);
+      log('x'.repeat(MAX_CONSOLE_MESSAGE_CHARS + 1));
+      await check.collect(page);
+      await check.evaluate();
+      expect(check.capped?.()).toEqual(['security']);
+    });
+  });
+
   it('shortens an opaque run in the path that open-cors shows', async () => {
     const { page, load } = fakePage('http://app.test/a');
     const check = session('http://app.test', ['http://api.test']);

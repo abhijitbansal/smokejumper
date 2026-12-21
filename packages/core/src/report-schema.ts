@@ -3,6 +3,7 @@ import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
 import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
+import { GIT_FILE_STATUS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES } from './run-record';
 import { GIT_REASONS, type Report } from './types';
 
 /**
@@ -17,7 +18,19 @@ const runGit = z.object({
   changedFiles: z.number().int().min(0).nullable(),
   // the git-lfs files that read modified in the work tree and were not compared (D346 (6)); absent when there are none
   notCompared: z.number().int().min(1).optional(),
+  // the first uncommitted files and how many more there were (v0.4). The bounds are on the lists only: `buildReport` cuts both before
+  // it parses, and redacts a path before it cuts it, so a path made longer by redaction cannot refuse the report
+  files: z.array(z.object({ status: z.string().regex(GIT_FILE_STATUS), path: z.string() })).max(MAX_GIT_FILES).optional(),
+  moreFiles: z.number().int().min(1).optional(),
 });
+
+const runConfig = z.object({
+  file: z.string().nullable(),
+  settings: z.array(z.object({ key: z.string(), value: z.string(), state: z.enum(['default', 'changed', 'set']) })).max(MAX_CONFIG_SETTINGS),
+  flags: z.array(z.object({ name: z.string(), value: z.string() })).max(MAX_CONFIG_FLAGS),
+  env: z.array(z.string()).max(MAX_CONFIG_ENV),
+});
+const runLooked = z.object({ checks: z.array(z.string()), rulesOff: z.array(z.string()) });
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
 const source = z.enum([
@@ -97,6 +110,8 @@ const pageResult = z.object({
   skipped: z.literal('time').optional(),
   skippedPaths: z.array(z.string()).optional(),
   incomplete: z.array(z.string()).optional(),
+  unfinished: z.array(z.string()).optional(),
+  capped: z.array(z.string()).optional(),
 });
 
 const stepResult = z.object({
@@ -182,6 +197,8 @@ export const ReportSchema = z.object({
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
+    config: runConfig.optional(),
+    looked: runLooked.optional(),
   }),
   summary: z.object({
     exitCode,
