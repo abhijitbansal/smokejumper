@@ -14,7 +14,7 @@ import { historyPanel } from './compare-history';
 import { COMPARE_RUNS_MAX, type CompareExtras, type ComparedRun } from './extras';
 import { fmtCollected } from './parts';
 
-/** The runs the page compares with: at most 10, in the order given (the CLI puts the pick first). */
+/** The runs the page compares with: at most 10, in the order given (the CLI puts a chosen run that the 10 newest do not hold first, and keeps the list at 10). */
 export function comparedRuns(compare: CompareExtras | undefined): ComparedRun[] {
   return compare === undefined ? [] : compare.runs.slice(0, COMPARE_RUNS_MAX);
 }

@@ -88,7 +88,7 @@ describe('buildCompareExtras: one comparison per earlier run, the default pick f
     expect(extras.history[0]?.ref).toBe(`${GROUP}/${id(1)}`);
   });
 
-  it('a chosen run is selected and comes with how: chosen; a chosen run past the list is added to it', async () => {
+  it('a chosen run is selected and comes with how: chosen; a chosen run past the list goes first and the list stays at 10 (finding H1)', async () => {
     const days = Array.from({ length: 12 }, (_, i) => ({ day: i + 1 }));
     const w = await world(days, { day: 20 });
     const inList = w.scan.runs.find((r) => r.rec.ref === `${GROUP}/${id(5)}`) as EarlierRun;
@@ -98,7 +98,9 @@ describe('buildCompareExtras: one comparison per earlier run, the default pick f
     expect(named.runs.filter((r) => r.how === 'chosen')).toHaveLength(1);
     const outside = w.scan.runs.find((r) => r.rec.ref === `${GROUP}/${id(1)}`) as EarlierRun;
     const added = await buildCompareExtras({ report: w.report, place: w.place, stats: w.stats, scan: w.scan, chosen: outside });
-    expect([added.runs.length, added.runs.at(-1)?.ref, added.selected]).toEqual([COMPARE_RUNS_MAX + 1, `${GROUP}/${id(1)}`, `${GROUP}/${id(1)}`]);
+    expect([added.runs.length, added.runs[0]?.ref, added.runs[0]?.how, added.selected]).toEqual([COMPARE_RUNS_MAX, `${GROUP}/${id(1)}`, 'chosen', `${GROUP}/${id(1)}`]);
+    // the 10th default entry gave way: 12 days, so the list is the oldest, then the newest nine
+    expect(added.runs.slice(1).map((r) => r.ref)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4].map((day) => `${GROUP}/${id(day)}`));
   });
 
   it('naming the default pick is still the default pick: how stays group, and it is the one selected', async () => {
