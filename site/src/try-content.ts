@@ -164,6 +164,7 @@ export const prompts = {
       what: 'Change a page first: a heading or a style, in the working tree or on a branch. The skill picks the base, selects the specs your change touches, runs them on your dev server, reads `report.json` and fixes the findings that gate. With no spec yet, or no page changed, it says so and offers a crawl as in prompt 1.',
       ground: { file: 'SKILL.md', phrase: 'QA my change' },
       check: [
+        'With no config yet, it offered `init` first and ran it only after your yes.',
         'It named the specs it ran and the changed files that selected them, or said there was nothing to test and offered a crawl.',
         'It asked before it started the crawl. It did not start one on its own.',
         'The run ended with a verdict and the path of `report.html`.',
@@ -348,13 +349,13 @@ export const remove = {
     {
       label: '4. Remove what smokejumper made',
       lines: [{ text: 'rm -r .smokejumper' }, { text: 'rm smokejumper.config.ts' }, { text: 'rm -r smokejumper' }],
-      body: 'Skip every path that git printed in step 3, and every path that was there before smokejumper. `smokejumper/` may hold specs you wrote.',
+      body: 'Skip a line when git printed that path, or anything under it, in step 3, or when it was there before smokejumper. If git printed only files under `.smokejumper/cache/`, run `rm -r .smokejumper/runs` in place of the first line: the runs hold your session cookie. `smokejumper/` may hold specs you wrote.',
       note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.ts` is the config (the file may be `smokejumper.config.mts`). `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added.',
     },
     {
       label: '5. Edit .gitignore last, by hand',
       lines: [],
-      note: 'Do this only when `.smokejumper/` and `.auth/` are both gone: the lines below keep session cookies out of git. Open `.gitignore` and delete the block `init` added: the lines `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
+      note: 'Do this only when `.smokejumper/` is gone and `.auth/` holds no saved sign-in: the lines below keep session cookies out of git. Open `.gitignore` and delete the block `init` added, or the line you added yourself: `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
     },
   ] satisfies Labelled[],
   after: {
