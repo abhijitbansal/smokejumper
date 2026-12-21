@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { type FileHandle, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { ReportSchema, userSlug, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
@@ -50,30 +52,109 @@ export async function readRunFile(runDir: string, rel: string): Promise<string> 
   return readFile(real, 'utf8');
 }
 
-/**
- * `readRunFile` for bytes, for a file that goes whole into something that is sent (the copy, a zip). The same refusals, and
- * one more: no symbolic link anywhere below the run folder, so a linked folder cannot pass another file of the run off as this one.
- */
-export async function readRunBytes(runDir: string, rel: string): Promise<Buffer> {
-  return readFile((await runFileInfo(runDir, rel)).path);
-}
-
-/** The real path and size of the file `rel` of the run, refused as `readRunBytes` says; a missing file throws `ENOENT`. */
-export async function runFileInfo(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<{ path: string; size: number; mtime: Date }> {
+/** The real path, size and date of the file `rel` of the run, refused as `openRunFile` says; a missing file throws `ENOENT`. Nothing is opened. */
+export async function runFileInfo(
+  runDir: string,
+  rel: string,
+  maxBytes = MAX_RUN_FILE_BYTES,
+): Promise<{ path: string; size: number; mtime: Date; dev: number; ino: number }> {
   const file = join(runDir, rel);
   const info = await lstat(file);
   if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
   if (!info.isFile()) throw new Error('it is not a regular file');
-  if (info.size > maxBytes) throw new RunFileTooLarge();
+  if (info.size > maxBytes) throw new RunFileTooLarge(maxBytes);
   const real = await realpath(file);
   if (real !== join(await realpath(runDir), rel)) throw new Error('it is reached through a link, or it is not inside the run folder');
-  return { path: real, size: info.size, mtime: info.mtime };
+  return { path: real, size: info.size, mtime: info.mtime, dev: info.dev, ino: info.ino };
 }
 
 export class RunFileTooLarge extends Error {
-  constructor() {
-    super('it is larger than 20 MB');
+  constructor(limit = MAX_RUN_FILE_BYTES) {
+    super(`it is larger than ${Math.round(limit / (1024 * 1024))} MB`);
   }
+}
+
+/** A file that was longer when it was read than when it was checked: another process is writing it. */
+export class RunFileChanged extends Error {
+  constructor() {
+    super('it changed while it was read');
+  }
+}
+
+/** A file of the run, open and checked: its size is the one it was checked at, and no read goes past it. */
+export interface OpenRunFile {
+  handle: FileHandle;
+  /** the real path, for a message */
+  path: string;
+  size: number;
+  mtime: Date;
+}
+
+/**
+ * Opens the file `rel` of the run for a read that goes into something sent on (the copy, a zip, a page served by `--live`). The path is
+ * checked (no link anywhere on it, a regular file, within `maxBytes`, inside the run), then the file is opened without following a link
+ * and without blocking, and the open handle is checked again: a file swapped in between is the one refused, not the one read.
+ * The caller closes the handle (`readOpened` and `streamOpened` do).
+ */
+export async function openRunFile(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<OpenRunFile> {
+  const info = await runFileInfo(runDir, rel, maxBytes);
+  const handle = await open(info.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) throw new Error('it is not a regular file');
+    if (opened.size > maxBytes) throw new RunFileTooLarge(maxBytes);
+    if (info.ino !== 0 && (opened.ino !== info.ino || opened.dev !== info.dev)) throw new RunFileChanged();
+    return { handle, path: info.path, size: opened.size, mtime: info.mtime };
+  } catch (e) {
+    await handle.close().catch(() => undefined);
+    throw e;
+  }
+}
+
+/** The whole content of an open file, which is then closed. Over its checked size is `RunFileChanged`. */
+export async function readOpened(file: OpenRunFile): Promise<Buffer> {
+  try {
+    const bytes = Buffer.alloc(file.size + 1);
+    let have = 0;
+    while (have < bytes.length) {
+      const { bytesRead } = await file.handle.read(bytes, have, bytes.length - have, have);
+      if (bytesRead === 0) break;
+      have += bytesRead;
+    }
+    if (have > file.size) throw new RunFileChanged();
+    return bytes.subarray(0, have);
+  } finally {
+    await file.handle.close().catch(() => undefined);
+  }
+}
+
+const STREAM_CHUNK_BYTES = 64 * 1024;
+
+async function* chunksOf(file: OpenRunFile): AsyncGenerator<Buffer> {
+  try {
+    const chunk = Buffer.alloc(STREAM_CHUNK_BYTES);
+    let total = 0;
+    for (;;) {
+      const { bytesRead } = await file.handle.read(chunk, 0, chunk.length, total);
+      if (bytesRead === 0) return;
+      total += bytesRead;
+      if (total > file.size) throw new RunFileChanged();
+      yield Buffer.from(chunk.subarray(0, bytesRead));
+    }
+  } finally {
+    await file.handle.close().catch(() => undefined);
+  }
+}
+
+/** The content of an open file as a stream, which closes it at the end or on an error. Over its checked size is `RunFileChanged`. */
+export const streamOpened = (file: OpenRunFile): Readable => Readable.from(chunksOf(file));
+
+/**
+ * `readRunFile` for bytes, for a file that goes whole into something that is sent (the copy, a zip, `--live`). The same refusals,
+ * and more: no symbolic link anywhere below the run folder, the file opened without following a link and checked on the handle.
+ */
+export async function readRunBytes(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<Buffer> {
+  return readOpened(await openRunFile(runDir, rel, maxBytes));
 }
 
 export async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
