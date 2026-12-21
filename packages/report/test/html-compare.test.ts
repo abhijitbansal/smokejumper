@@ -145,12 +145,12 @@ describe('what a comparison says, in order', () => {
     expect(some.indexOf('data-part="cmp-nothing-else"')).toBeLessThan(some.indexOf('data-part="cmp-counts"'));
   });
 
-  it.each([
+  it.each<[string, Partial<ComparedRun>, string]>([
     ['slower', { slower: { rows: [], total: 0 } }, 'Nothing else: no page slower.'],
     ['faster', { faster: { rows: [], total: 0 } }, 'Nothing else: no page faster.'],
     ['new problems', { fresh: { rows: [], total: 0 } }, 'Nothing else: no new problem.'],
     ['fixed problems', { fixed: { rows: [], total: 0 } }, 'Nothing else: no problem fixed.'],
-  ] as const)('names a single empty list in its own words (%s)', (_name, over, sentence) => {
+  ])('names a single empty list in its own words (%s)', (_name, over, sentence) => {
     const html = sectionsOf(compareTab(compareOf([busyRun(4, over)])))[0]!;
     expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(html)![1]!)).toBe(sentence);
   });
