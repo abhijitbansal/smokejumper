@@ -161,27 +161,30 @@ describe('report --zip', () => {
   it.each([
     ['a run of this project', true],
     ['a run folder from another place', false],
-  ])('takes the purposes of the specs of this folder only for %s', async (_name, ofThisProject) => {
+  ])('takes the specs and perf settings of this folder only for %s', async (_name, ofThisProject) => {
     const route = '/shop/route-1';
     const purpose = 'PURPOSE-OF-THIS-FOLDER';
     const page = { route, url: `http://localhost:3100${route}`, viewport: 375, kind: 'page', status: 200, durationMs: 900, metrics: {} };
     const json = JSON.stringify({ ...(JSON.parse(REPORT_JSON) as object), pages: [page] });
-    const { cwd, dir } = await project({ 'report.json': json });
-    await put(cwd, 'smokejumper.config.mjs', "export default { baseURL: 'http://localhost:3100' };\n");
+    const { cwd, dir } = await project({ 'report.json': json, [COPY]: 'the copy' });
+    await put(cwd, 'smokejumper.config.mjs', "export default { baseURL: 'http://localhost:3100', perf: { gateBudgets: true } };\n");
     await put(cwd, 'smokejumper/specs/shop.md', `---\nroute: ${route}\npurpose: ${purpose}\nstatus: approved\n---\n`);
     let run = dir;
     if (!ofThisProject) {
       run = join(await tempProject(), 'downloaded');
       await put(run, 'report.json', json);
       await put(run, 'report.html', 'a page');
+      await put(run, COPY, 'the copy');
     }
 
     const result = await cli(cwd, [run, '--zip']);
 
     expect(result.code).toBe(0);
     const made = (await readdir(cwd)).find((name) => name.endsWith('.zip')) as string;
-    const drawn = (await filesIn(join(cwd, made))).find((f) => f.name.endsWith('/report.html'))?.data.toString('utf8') ?? '';
-    expect(drawn.includes(purpose)).toBe(ofThisProject);
+    // every page of the zip: report.html and the copy to send
+    const drawn = (await filesIn(join(cwd, made))).filter((f) => f.name.endsWith('.html')).map((f) => f.data.toString('utf8'));
+    expect(drawn.length).toBe(2);
+    expect(drawn.map((html) => [html.includes(purpose), html.includes('perf.gateBudgets is on')])).toEqual(drawn.map(() => [ofThisProject, ofThisProject]));
   });
 
   it('adds the traces with --with-traces, and warns what they hold before it writes', async () => {

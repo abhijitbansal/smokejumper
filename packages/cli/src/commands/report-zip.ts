@@ -237,9 +237,9 @@ async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { repo
   const runDir = found.dir;
   // the pages are drawn from the redacted report; the folder's own pages are never read. With no `place`, so with no Compare and no
   // "previous run" facts: the findings and routes of the other runs of the folder are not the receiver's to see
-  const { specs, ...others } = await loadExtrasSources(io, options);
-  // a run folder from outside this project's runs (it has no place in them) is not described by the specs here
-  const page = renderHtml(report, await buildReportExtras(runDir, report, { ...others, ...(found.ref === null || specs === undefined ? {} : { specs }) }));
+  // a run folder from outside this project's runs (it has no place in them) is not described by the specs and settings here
+  const sources = found.ref === null ? {} : await loadExtrasSources(io, options);
+  const page = renderHtml(report, await buildReportExtras(runDir, report, sources));
   const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`));
   const contents = await zipContents(runDir, new Set(drawn.map(([name]) => name).concat(['report.html', 'report.json'])), options.withTraces === true);
   const memory = drawn.map(([name, text]) => ({ name, text, size: Buffer.byteLength(text) }));
