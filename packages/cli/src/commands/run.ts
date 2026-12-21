@@ -250,7 +250,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session,
   const targets: SpecTarget[] = specs.map((spec) => ({
     spec,
     url: spec.frontmatter.url ?? spec.frontmatter.route,
-    viewports: spec.frontmatter.viewports ?? config.viewports,
+    viewports: spec.frontmatter.viewports ?? config.screens.map((s) => s.width),
     flowViewport: null,
   }));
   return {

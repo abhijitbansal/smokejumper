@@ -6,7 +6,9 @@ import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { findConfig, type ConfigSeams } from './config-search';
 import { ConfigError } from './errors';
+import { ignoreSchema, type IgnoreRule } from './ignore';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
+import { screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
@@ -59,7 +61,12 @@ export interface SmokejumperConfig {
   baseURL: string;
   framework?: Framework;
   specsDir?: string;
-  viewports?: number[];
+  /** The screens every page is checked at: a name (`SCREEN_NAMES`), a width in pixels, or a screen of your own with a height or a ratio (D411). One screen for a width. */
+  viewports?: ViewportEntry[];
+  /** Path globs that no command visits or checks, such as `/admin/**` (D412). `crawl.exclude` adds to it. */
+  exclude?: string[];
+  /** Findings to list as ignored, with a reason: they never fail a run (D413). `smokejumper ignore` writes single findings to `smokejumper/ignore.json`. */
+  ignore?: IgnoreRule[];
   auth?: Record<string, { storageState: string; setup?: string }>;
   loginPaths?: string[];
   http?: HttpOptions;
@@ -117,7 +124,12 @@ export interface ResolvedConfig {
   baseURL: string;
   framework: Framework;
   specsDir: string;
-  viewports: number[];
+  /** as the config writes them; `screens` is what they mean */
+  viewports: ViewportEntry[];
+  /** the screens of `viewports`, in its order: one for a width */
+  screens: Screen[];
+  exclude: string[];
+  ignore: IgnoreRule[];
   auth: Record<string, { storageState: string; setup?: string }>;
   loginPaths: string[];
   http: HttpOptions;
@@ -163,6 +175,8 @@ export const TOP_KEYS = [
   'framework',
   'specsDir',
   'viewports',
+  'exclude',
+  'ignore',
   'auth',
   'loginPaths',
   'http',
@@ -386,7 +400,9 @@ const ConfigSchema = z.object({
   }, 'must be an absolute http(s) URL'),
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
   specsDir: z.string().min(1).default('smokejumper/specs'),
-  viewports: z.array(z.number().int().min(200).max(4000)).min(1).default([375, 768, 1440]),
+  viewports: viewportsSchema.default([375, 768, 1440]),
+  exclude: z.array(z.string().refine((v) => /^[/*]/.test(v), 'must be a path glob that starts with / or *')).default([]),
+  ignore: ignoreSchema.default([]),
   auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   http: httpSchema.prefault({}),
@@ -557,7 +573,7 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   if (!result.success) throw schemaError(result.error, data, where);
   const warnings: string[] = [];
   crossChecks(result.data, where, warnings);
-  return { ...result.data, concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
+  return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
 /** A load error that names the package `smokejumper` itself, as Node words it for an import (`Cannot find package 'smokejumper' imported from ...`). */

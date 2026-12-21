@@ -46,7 +46,8 @@ describe('CONFIG_REFERENCE covers the accepted keys', () => {
       }
       leaves.push(path);
     };
-    const { root: _root, file: _file, warnings: _warnings, ...config } = resolved;
+    // `screens` is what `viewports` means, not a setting
+    const { root: _root, file: _file, warnings: _warnings, screens: _screens, ...config } = resolved;
     walk(config, '');
     expect(leaves.length).toBeGreaterThan(40);
     const withoutRow = leaves.filter((path) => rowOf(path) === undefined);
@@ -121,6 +122,8 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
     ['baseURL', 'origin', 'none'],
     ['specsDir', 'path', 'none'],
     ['viewports', 'value', 'same'],
+    ['exclude', 'value', 'count'],
+    ['ignore', 'value', 'none'],
     ['auth', 'names', 'none'],
     ['loginPaths', 'value', 'count'],
     ['http.headers', 'names', 'none'],
@@ -151,7 +154,7 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
   });
 
   it('shows a list of path globs in a crawl of another site as a count and no other row so', () => {
-    expect(CONFIG_REFERENCE.filter((row) => row.elsewhere === 'count').map((row) => row.path)).toEqual(['loginPaths', 'crawl.exclude', 'perf.longRequests']);
+    expect(CONFIG_REFERENCE.filter((row) => row.elsewhere === 'count').map((row) => row.path)).toEqual(['exclude', 'loginPaths', 'crawl.exclude', 'perf.longRequests']);
   });
 
   it('shows no path, origin or names row in a crawl of another site', () => {

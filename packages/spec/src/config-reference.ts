@@ -52,7 +52,9 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('baseURL', 'origin', 'none', 'The address of the app under test.', { noDefault: true, example: "'http://localhost:3000'" }),
   row('framework', 'value', 'none', 'The framework of the app: it picks how a changed file maps to routes.', { default: 'generic' }),
   row('specsDir', 'path', 'none', 'The folder that holds the spec files.', { default: 'smokejumper/specs' }),
-  row('viewports', 'value', 'same', 'The widths in pixels that every page is checked at.', { default: [375, 768, 1440] }),
+  row('viewports', 'value', 'same', 'The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.', { default: [375, 768, 1440] }),
+  row('exclude', 'value', 'count', 'Path globs that no command visits or checks.', { default: [] }),
+  row('ignore', 'value', 'none', 'Findings to list as ignored, each with a check, a reason and a rule, route or match.', { default: [] }),
   row('auth', 'names', 'none', 'Saved sign-ins by name: a state file, and an optional script that makes it.', {
     noDefault: true,
     example: "{ admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } }",

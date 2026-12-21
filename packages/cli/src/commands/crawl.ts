@@ -166,7 +166,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
       excludes: config.crawl.exclude,
-      viewports: viewportsFlag ?? config.viewports,
+      viewports: viewportsFlag ?? config.screens.map((s) => s.width),
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
     },
     ...(session ? { session } : {}),
