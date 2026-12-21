@@ -60,17 +60,44 @@ function pairByKey(left: readonly FindingRec[], right: readonly FindingRec[], ke
   }
 }
 
+const measuredKey = (f: FindingRec): string | null => (f.measured === null ? null : `${f.route}\u0000${f.rule ?? ''}\u0000${f.measured}`);
+
+/**
+ * A slow page or request that is past another limit now (it warned over 5 s and fails over 10 s) is one problem, though its two
+ * findings have two fingerprints. The two bands can be there at once, at two widths, so several findings may have one partner. An
+ * earlier warning that was suppressed is left out: it does not cover a failure.
+ */
+function pairAcrossBands(then: RunRec, now: RunRec, pairs: Pairs, taken: Set<FindingRec>): void {
+  const partners = new Map<string, FindingRec>();
+  for (const g of now.findings) {
+    const key = measuredKey(g);
+    const known = key === null ? undefined : partners.get(key);
+    // the one that counts is preferred: visible before suppressed, then failing before warning
+    if (key !== null && (known === undefined || Number(isVisible(g)) * 2 + Number(g.gating) > Number(isVisible(known)) * 2 + Number(known.gating))) partners.set(key, g);
+  }
+  const before = new Set<string>();
+  for (const t of then.findings.filter(isVisible)) {
+    const key = measuredKey(t);
+    const g = key === null ? undefined : partners.get(key);
+    if (key === null || g === undefined) continue;
+    before.add(key);
+    if (!pairs.has(t)) pairs.set(t, g);
+  }
+  for (const g of now.findings) if (before.has(measuredKey(g) ?? '')) taken.add(g);
+}
+
 const samePath = (a: FindingRec, b: FindingRec): boolean => a.paths.some((p) => b.paths.includes(p));
 
 /**
  * The findings of the two runs that stand for one defect. By fingerprint first. Then a flow that now fails at another step is the
- * same flow, matched by route and flow id (finding 19). Then a finding whose route was renamed is matched by group key and address
+ * same flow, matched by route and flow id (finding 19); a slow page or request keeps its identity across the two limits. Then a finding whose route was renamed is matched by group key and address
  * path (finding 31). A finding of the earlier run that is suppressed there is matched too, so that it is not new when it comes back.
  */
 function pairFindings(then: RunRec, now: RunRec): { pairs: Pairs; taken: Set<FindingRec> } {
   const pairs: Pairs = new Map();
   const taken = new Set<FindingRec>();
   pairByFingerprint(then, now, pairs, taken);
+  pairAcrossBands(then, now, pairs, taken);
   const open = (list: readonly FindingRec[], visibleOnly: boolean): FindingRec[] =>
     list.filter((f) => !pairs.has(f) && !taken.has(f) && (!visibleOnly || isVisible(f)));
   const flowKey = (f: FindingRec): string | null => (f.source === 'flow' && f.flowId !== null ? `${f.route}\u0000${f.flowId}` : null);

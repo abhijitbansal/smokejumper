@@ -27,6 +27,8 @@ export interface FindingRec {
   subject: string | null;
   /** `details.flowId`, for a finding of source `flow` */
   flowId: string | null;
+  /** what a finding with a limit band (`details.band`: warn or fail) measured: the path of a request, `''` for the page itself; null for any other */
+  measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
   paths: readonly string[];
   /** the finding lists as many addresses as the report keeps: it may have been seen at more */
@@ -118,6 +120,13 @@ export function pathOf(url: string, route: string): string {
 const verdictOf = (exitCode: number): Verdict => (exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE');
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
+/** The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands are one problem. */
+function measuredOf(f: Finding): string | null {
+  if (text(f.details?.band) === null) return null;
+  const url = text(f.details?.url);
+  return url === null ? '' : safe(pathOf(url, url).split('?')[0] ?? '');
+}
+
 function findingRec(f: Finding): FindingRec {
   const omitted = f.details?.omittedNodes;
   const urls = f.urls ?? [];
@@ -134,6 +143,7 @@ function findingRec(f: Finding): FindingRec {
     rule: rule === null ? null : safe(rule),
     subject: subject === null ? null : safe(subject),
     flowId: flowId === null ? null : safe(flowId),
+    measured: measuredOf(f),
     paths,
     pathsCut: urls.length >= FINDING_URLS_MAX,
     viewports: f.viewports,

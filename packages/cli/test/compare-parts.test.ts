@@ -3,11 +3,24 @@ import { COMPARE_CONFIG_MAX, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, HISTORY_MAX,
 import { historyOf, medianOf, trendsOf } from '../src/compare/history';
 import { configRows, notCheckedOf, notesOf, toolChanged } from '../src/compare/notes';
 import { measuresOfRec, pageChanges, type Measure } from '../src/compare/pages';
+import { recordOf } from '../src/compare/record';
 import { problemRows } from '../src/compare/rows';
 import { compareRuns, type Problem } from '../src/compare/rule';
 import { finding, flow, page, run } from './compare-fixture';
+import { overflow, reportOn } from './compare-world';
 
 const measure = (path: string, lcpMs: number | null, transferBytes: number | null, viewport = 375): Measure => ({ route: path, path, viewport, lcpMs, transferBytes });
+
+describe('the digest of a finding with a limit band says what was measured', () => {
+  it.each([
+    ['a request: its path, without the query', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, '/api/a'],
+    ['the page itself', { ruleId: 'slow-load', band: 'fail' }, ''],
+    ['a finding with no band', { ruleId: 'heavy-page', url: 'http://localhost:3000/a' }, null],
+  ])('%s', (_name, details, measured) => {
+    const report = reportOn({ day: 1, findings: [overflow(1, { source: 'perf', details })] });
+    expect(recordOf(report).findings.map((f) => f.measured)).toEqual([measured]);
+  });
+});
 
 describe('slower and faster use the limits of analyze, in both directions', () => {
   it('LCP: more than 30 percent and more than 300 ms is slower, and the same pair swapped is faster', () => {

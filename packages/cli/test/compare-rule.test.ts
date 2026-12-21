@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classify, compareRuns } from '../src/compare/rule';
 import type { RunRec } from '../src/compare/record';
-import { ALL_CHECKS, finding, flow, page, run } from './compare-fixture';
+import { ALL_CHECKS, finding, flow, page, run, type FindingOver } from './compare-fixture';
 
 /** The result of the earlier finding `id`, and why it was not looked for when it was not. */
 function thenResult(then: RunRec, now: RunRec, id: string): { result: string; why?: string } {
@@ -212,6 +212,50 @@ describe('a finding of the earlier run: one result, read only from what the two 
   it('a finding that failed the run then and still does is not "fails now" (control)', () => {
     const outcome = classify(run({ ...same, findings: [F({ gating: true })] }), run({ ...same, findings: [F({ gating: true })] })).before[0];
     expect(outcome).toMatchObject({ result: 'still', nowGating: false });
+  });
+
+  describe('a page or a request that was slow, and is past another limit now', () => {
+    const warn = (over: FindingOver = {}) => F({ source: 'perf', rule: 'slow-load', measured: '', fingerprint: 'fp-warn', groupKey: 'gk-warn', ...over });
+    const fail = (over: FindingOver = {}) => F({ id: 'f2', source: 'perf', rule: 'slow-load', measured: '', fingerprint: 'fp-fail', groupKey: 'gk-fail', gating: true, ...over });
+
+    it('is still there and fails the run now, and is neither fixed nor new', () => {
+      const comparison = compareRuns(run({ ...same, findings: [warn()] }), run({ ...same, findings: [fail()] }));
+      expect(comparison).toMatchObject({ still: 1, fixed: [], fresh: [] });
+      expect(comparison.nowGating.map((p) => p.findings.map((f) => f.id))).toEqual([['f2']]);
+    });
+
+    it('is still there when it only warns now', () => {
+      const comparison = compareRuns(run({ ...same, findings: [fail()] }), run({ ...same, findings: [warn()] }));
+      expect(comparison).toMatchObject({ still: 1, fixed: [], fresh: [], nowGating: [] });
+    });
+
+    it('is not called fixed at the width where it warned, when one finding fails at every width now', () => {
+      const then = run({ ...same, findings: [warn({ viewports: [375] }), fail({ viewports: [1440] })] });
+      const comparison = compareRuns(then, run({ ...same, findings: [fail({ viewports: [375, 1440] })] }));
+      expect(comparison).toMatchObject({ fixed: [], fresh: [] });
+    });
+
+    it('is not called new at the width where it only warns now, when it failed at every width before', () => {
+      const now = run({ ...same, findings: [warn({ viewports: [375] }), fail({ viewports: [1440] })] });
+      const comparison = compareRuns(run({ ...same, findings: [fail({ viewports: [375, 1440] })] }), now);
+      expect(comparison).toMatchObject({ fixed: [], fresh: [] });
+    });
+
+    it('is new when the warning was suppressed: an accepted warning does not cover a failure', () => {
+      const comparison = compareRuns(run({ ...same, findings: [warn({ status: 'suppressed' })] }), run({ ...same, findings: [fail()] }));
+      expect(comparison.fresh.map((p) => p.groupKey)).toEqual(['gk-fail']);
+    });
+
+    it.each([
+      ['another request', { rule: 'slow-request', measured: '/api/a' }, { rule: 'slow-request', measured: '/api/b' }],
+      ['another rule', { rule: 'slow-request' }, {}],
+      ['another route', { route: '/b' }, {}],
+    ])('%s is another problem (control)', (_name, before, after) => {
+      const comparison = compareRuns(run({ ...same, findings: [warn(before)], pages: [page('/a', 375), page('/b', 375)] }), run({ ...same, findings: [fail(after)], pages: [page('/a', 375), page('/b', 375)] }));
+      expect(comparison).toMatchObject({ still: 0, nowGating: [] });
+      expect(comparison.fresh).toHaveLength(1);
+      expect(comparison.fixed).toHaveLength(1);
+    });
   });
 
   it('finding 31: a finding whose route was renamed, at the same address path and with the same group key, is still there', () => {
