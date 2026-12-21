@@ -27,6 +27,14 @@ describe('the logger writes each message as one plain line', () => {
     expect(fake.stderr()).toBe(`${prefix}${PLAIN}\n`);
   });
 
+  it('masks a credential that an invisible character split, once the character is removed', () => {
+    const fake = fakeIo('.');
+
+    logger(fake.io, {}).warn('cannot open /?pass\u200eword=hunter2secret now');
+
+    expect(fake.stderr()).toBe('warning: cannot open /?password=REDACTED now\n');
+  });
+
   it("does the same for Lighthouse's progress line of the terminal layout", () => {
     const fake = fakeIo('.');
     const session = { mode: { layout: 'rich' }, style: { tone: (_tone: string, text: string) => text }, io: fake.io };

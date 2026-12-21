@@ -5,9 +5,10 @@ import { plainLine } from './text';
 /**
  * The text of an error as one plain line for a terminal: a credential in it is not printed (D178), and a control character, which a
  * message may carry from a report, a config, a flag or a file name, becomes a space, so it cannot move the cursor, set a title or
- * forge a line. Every `error:` line that holds text from outside goes through it (S4, F13).
+ * forge a line. Every `error:` line that holds text from outside goes through it (S4, F13). It is redacted again after the
+ * cleaning: a removed character can join a credential that no pattern saw while it was split (D424).
  */
-export const errorText = (text: string): string => plainLine(redactText(text));
+export const errorText = (text: string): string => redactText(plainLine(redactText(text)));
 
 /** `warning: <text>` as one plain line, for a warning written straight to the terminal (D424). */
 export const warnLine = (io: Pick<Io, 'err'>, text: string): void => io.err(`warning: ${errorText(text)}\n`);
