@@ -214,7 +214,7 @@ export const files = {
       { depth: 2, name: 'report.html', what: 'The same for people, in one offline file.' },
       { depth: 2, name: 'smokejumper-\u2026.html', what: 'A copy of the page with the run id in its name, to send.' },
       { depth: 2, name: 'junit.xml, summary.md', what: 'For a test reporter and for a pull request.' },
-      { depth: 2, name: 'screenshots/', what: 'Each page at each width, the whole page, and a crop of each finding.' },
+      { depth: 2, name: 'screenshots/', what: 'Each page at each width, the whole page, and a marked picture of each finding that names an element.' },
       { depth: 2, name: 'snapshots/', what: 'The text of each page.' },
       { depth: 2, name: 'requests/', what: 'The request log of each page.' },
       { depth: 2, name: 'traces/', what: 'A Playwright trace, kept only for a page with a finding that is not suppressed and not only a security one.' },

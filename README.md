@@ -111,17 +111,17 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 ### 0.4.0
 
 - **New: compare runs.** What is new, fixed, slower and faster: a Compare tab, `smokejumper compare` and `smokejumper history`.
+- **New:** every run checks its own numbers for anything odd, with no AI. The Anomalies tab lists what stands out.
+- **New:** the report says why each request failed. One that the browser cancelled after a 200 no longer counts as failed.
+- **New:** a layout problem shows a picture with a box round the element that does not fit.
 - **New:** `init` writes every setting, commented out and explained. The report shows how a run was set up.
-- **New:** a command ends with what you may do next. Claude Code gets six commands, such as `/smokejumper-qa`.
-- **Fixed:** after `npx smokejumper init` with nothing installed, commands failed with `Cannot find package 'smokejumper'`. The config now loads.
-- **New:** the skill installs with npm when your project uses pnpm or Yarn and that program is missing. It asks first.
-- **Fixed:** a strict install (pnpm `strictPeerDependencies`, npm `--strict-peer-deps`) failed next to an older `ws` or Lighthouse.
-- **Fixed:** `skills install` skipped an unedited skill that `npx skills add` had copied. It now updates it.
-- **Fixed:** a page could hide text from you that your agent reads. The saved page text now shows such characters as codes.
-- **Fixed:** after a plain `plan`, `latest` named a folder with no report, and an unfinished page showed a load time of 0 ms.
-- **Fixed:** spec edits waiting for your yes are no longer lost when the list is full or its file cannot be read.
+- **New:** commands end with what to do next, and Claude Code gets six commands, such as `/smokejumper-qa`.
+- **Changed:** accessibility problems are "Should fix" and no longer fail a run. `checks: { a11y: { gate: true } }` brings that back.
+- **Changed:** run ids hold your user name, not your computer's, and the report names your uncommitted files. Look before you send one.
 - **Changed:** in a subfolder, a command uses the project's config and runs folder. `init` prints next steps on stderr.
-- **Changed:** the report and `report.json` now name your uncommitted files. Look before you send one.
+- **Fixed:** installs. Commands work after `npx smokejumper init` with nothing installed, strict peer checks pass, and the skill can use npm when pnpm or Yarn is missing.
+- **Fixed:** `skills install` updates an unedited skill that `npx skills add` had copied. Saved page text shows hidden characters as codes.
+- **Fixed:** after a plain `plan`, `latest` named a folder with no report. Spec edits waiting for your yes are no longer lost.
 
 ### 0.3.0
 
