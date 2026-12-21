@@ -1,6 +1,6 @@
 # smokejumper showcase site
 
-The scroll-driven page that shows what smokejumper 0.3.0 does. A self-contained Vite, React and TypeScript project. It is not a workspace package and not part of the npm package (see D375 in `docs/DECISIONS.md`). It is not deployed.
+The scroll-driven page that shows what smokejumper 0.3.0 does. A self-contained Vite, React and TypeScript project. It is not a workspace package and not part of the npm package (see D375 in `docs/DECISIONS.md`). It deploys to GitHub Pages from `main` through `.github/workflows/pages.yml` (a push to `main` that changes `site/`) once the owner switches Pages on in the repository settings (source: GitHub Actions); until then nothing is published.
 
 ## Commands
 
