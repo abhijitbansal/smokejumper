@@ -72,7 +72,7 @@ describe('compareLines: the short result of a comparison', () => {
     expect(compareLines(run(), NOW).slice(1)).toEqual(['new: none', 'fixed: none', 'still there: none']);
   });
 
-  it('finding M6: problems that are ignored now are counted on a line of their own, also when none is still there; the JSON has the same two numbers', () => {
+  it('finding M6: problems that are ignored now are counted on a line of their own, also when none is still there', () => {
     const only = compareLines(run({ still: 0, nowIgnored: 3 }), NOW);
     expect(only).toContain('still there: none');
     expect(only).toContain('ignored now: 3 problems');

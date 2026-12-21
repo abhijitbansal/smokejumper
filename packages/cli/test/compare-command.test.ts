@@ -37,6 +37,18 @@ describe('smokejumper compare: the latest run with the run the report would pick
     expect(await readFile(join(dirs.get(9) as string, 'report.html'), 'utf8')).not.toBe(PLACEHOLDER);
   });
 
+  it('finding M6: the terminal and the JSON give the same two numbers, still there and ignored now, and the terminal gives them on two lines', async () => {
+    const ignored = overflow(2, { status: 'suppressed', gating: false, suppression: { pattern: 'clipped', reason: 'known' } });
+    const { cwd } = await writeDays([
+      { day: 3, findings: [overflow(1), overflow(2)] },
+      { day: 9, findings: [overflow(1), ignored] },
+    ]);
+    const text = await compare(cwd, []);
+    const json = JSON.parse((await compare(cwd, ['--json'])).stdout) as { comparison: ComparedRun };
+    expect([json.comparison.still, json.comparison.nowIgnored]).toEqual([1, 1]);
+    expect(text.stdout.split('\n')).toEqual(expect.arrayContaining(['still there: 1 problem', 'ignored now: 1 problem']));
+  });
+
   it('writes the choice to compare.json in the newer run and touches no other run', async () => {
     const { cwd, dirs } = await writeDays(DAYS);
     await compare(cwd, []);

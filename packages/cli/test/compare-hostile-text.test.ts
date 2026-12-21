@@ -104,6 +104,14 @@ describe('finding S3: every string of an earlier report that history prints is o
 });
 
 describe('finding S3: every string of an earlier report that compare prints is one plain line', () => {
+  it('guard: an earlier report with every free string hostile (also the routes, addresses and spec ids), compared with a clean run, prints plain text on stdout and stderr', async () => {
+    const hostile = poisoned(richReport(), identity).report;
+    const r = await say(await project(asRun(hostile, 3), asRun(richReport(), 9)), ['compare']);
+    expect(r.code).toBe(0);
+    expectPlain(r.stdout);
+    expectPlain(r.stderr);
+  });
+
   /** an earlier run with a problem that this run fixed and a setting that differs, both in hostile text */
   const earlier = (): Report => {
     const run = reportOn({ day: 3, findings: [overflow(1)] });
