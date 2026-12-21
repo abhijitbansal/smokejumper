@@ -120,6 +120,46 @@ describe('run.git.files from the status call of readRunGit', () => {
     expect(covered(g)).toBe(g.changedFiles);
   });
 
+  describe('a project in a folder of a larger repository (S8)', () => {
+    it('names only the files under the folder it is run in, counts the others in moreFiles, and keeps the count of the whole repository', async () => {
+      const repo = await repoWith({ 'web/app.ts': 'one\n', 'web/deep/x.ts': 'one\n' });
+      writeFiles(repo, { 'web/app.ts': 'two\n', 'web/new.txt': 'n', 'web/deep/y.ts': 'n', 'layoff-plan-secret.txt': 's', 'other/notes.txt': 'o', 'webish.txt': 'w' });
+
+      const read = await readRunGit(join(repo, 'web'), { env });
+
+      const g = read.git as RunGit;
+      expect(g.files).toEqual([
+        { status: ' M', path: 'web/app.ts' },
+        { status: '??', path: 'web/deep/y.ts' },
+        { status: '??', path: 'web/new.txt' },
+      ]);
+      expect(g.moreFiles).toBe(3);
+      expect(g.changedFiles).toBe(6);
+      expect(g.dirty).toBe(true);
+      expect(covered(g)).toBe(g.changedFiles);
+      expect(JSON.stringify(g)).not.toContain('layoff-plan-secret');
+    });
+
+    it('names no file when every uncommitted file is outside the folder, and still counts them', async () => {
+      const repo = await repoWith({ 'web/app.ts': 'one\n' });
+      writeFiles(repo, { 'tax-return-private.pdf': 'x' });
+
+      const g = (await readRunGit(join(repo, 'web'), { env })).git as RunGit;
+
+      expect(g).toMatchObject({ dirty: true, changedFiles: 1, files: [], moreFiles: 1 });
+    });
+
+    it('names every file when it is run at the top of the repository, as before', async () => {
+      const repo = await repoWith();
+      writeFiles(repo, { 'a/one.txt': '1', 'b.txt': '2' });
+
+      const g = await gitOf(repo);
+
+      expect(g.files?.map((f) => f.path)).toEqual(['a/', 'b.txt']);
+      expect(g).not.toHaveProperty('moreFiles');
+    });
+  });
+
   it('lists a staged rename as the deleted old name and the added new one: the two records of the count', async () => {
     const repo = await repoWith();
     git(repo, 'mv', 'tracked.txt', 'renamed.txt');
