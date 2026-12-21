@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hostSlug, RUN_ID_PATTERN } from '@smokejumper/core';
+import { RUN_ID_PATTERN, userSlug } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { CLEAN_PAGE, runCli, tempProject } from './helpers';
 
@@ -146,17 +146,17 @@ describe('--run-id on the commands that make a run', () => {
     expect(await top(cwd)).toMatch(new RegExp(`^${ID}\n$`));
   });
 
-  // owner ruling of 2026-12-20 (L4, D374): SMOKEJUMPER_RUN_ID_HOST=0 leaves the computer's name out of the run id and of the shareable file name, for any run,
+  // owner ruling of 2026-12-20 (L4, D374): SMOKEJUMPER_RUN_ID_HOST=0 leaves the user's name out of the run id and of the shareable file name, for any run,
   // config or not, and beats `runIdHost: true`; any other value is an error that lists the accepted ones
   describe('SMOKEJUMPER_RUN_ID_HOST', () => {
-    const slug = hostSlug(os.hostname(), 20);
+    const slug = userSlug(os.userInfo().username, 20);
     const crawlArgs = (): string[] => ['crawl', `${server.url}/clean`, '--viewports', '1440'];
     const shareFiles = async (cwd: string, id: string) => (await readdir(join(runsOf(cwd), id))).filter((n) => n.startsWith('smokejumper-') && n.endsWith('.html'));
     // the id in `<title>smokejumper report <id>: <verdict></title>` of report.html
     const titleId = async (cwd: string, id: string) => /<title>smokejumper report (\S+): /.exec(await readFile(join(runsOf(cwd), id, 'report.html'), 'utf8'))?.[1];
 
-    // the computer of the test has a name with a letter or digit in it; with none, the id has no host in any case and the control proves nothing
-    it.skipIf(slug === null)('unset: the run id and the shareable file carry the name of this computer (control)', async () => {
+    // the user of the test has a name with a letter or digit in it; with none, the id has no name in any case and the control proves nothing
+    it.skipIf(slug === null)('unset: the run id and the shareable file carry the user name (control)', async () => {
       const cwd = await tempProject();
       const r = await runCli(crawlArgs(), { cwd });
       expect(r.code).toBe(0);
@@ -168,7 +168,7 @@ describe('--run-id on the commands that make a run', () => {
       expect(await titleId(cwd, id)).toBe(id);
     });
 
-    it('0: a crawl with no config has no host in the run id, run.id or the shareable file name', async () => {
+    it('0: a crawl with no config has no name in the run id, run.id or the shareable file name', async () => {
       const cwd = await tempProject();
       const r = await runCli(crawlArgs(), { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '0' } });
       expect(r.code).toBe(0);
@@ -198,7 +198,7 @@ describe('--run-id on the commands that make a run', () => {
       const r = await runCli(args, { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '1' } });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(
-        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n',
+        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave your user name out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n',
       );
       expect(await readdir(runsOf(cwd)).catch(() => [])).toEqual([]);
     });

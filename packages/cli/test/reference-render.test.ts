@@ -163,7 +163,7 @@ it('the Routes tab of buggy-shop orders the high-criticality route first among i
   expect(dataValues(routes, 'tag')).toEqual(expect.arrayContaining(['checkout', 'payments']));
 });
 
-// no computer name in a committed file
+// no computer or user name in a committed file
 const ID_SHAPED = /\b\d{8}-\d{6}-(?:[a-z0-9-]+-)?[0-9a-f]{4}\b/g;
 it.each([
   ['buggy-shop.report.json', [REFERENCE_RUN_ID]],

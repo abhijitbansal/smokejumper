@@ -10,12 +10,13 @@ import { richReport, sheetExtras, sheetReport } from './report-fixture';
 
 describe('shareName', () => {
   it.each([
-    ['20261219-221500-dev-macbook-pro-a1b2', 'Dev-MacBook-Pro.local', 'smokejumper-dev-macbook-pro-20261219-221500-dev-macbook-pro-a1b2.html'],
+    ['20261219-221500-pat-tester-a1b2', 'Pat.Tester', 'smokejumper-pat-tester-20261219-221500-pat-tester-a1b2.html'],
     ['20261219-221500-a1b2', null, 'smokejumper-20261219-221500-a1b2.html'],
     ['20261219-221500-a1b2', '---', 'smokejumper-20261219-221500-a1b2.html'],
-  ] as const)('shareName(%j, %j) is %j', (id, host, want) => expect(shareName(id, host)).toBe(want));
+    ['20261219-221500-a1b2', 'CORP\\Pat.Tester', 'smokejumper-pat-tester-20261219-221500-a1b2.html'],
+  ] as const)('shareName(%j, %j) is %j', (id, user, want) => expect(shareName(id, user)).toBe(want));
 
-  it('cuts the computer part at 63 characters, the longest label of a host name', () => {
+  it('cuts the name part at 63 characters, the most that shareCopies matches', () => {
     expect(shareName('20261219-221500-a1b2', 'a'.repeat(70))).toBe(`smokejumper-${'a'.repeat(63)}-20261219-221500-a1b2.html`);
   });
 });
@@ -23,7 +24,7 @@ describe('shareName', () => {
 describe('shareCopies', () => {
   const id = '20261219-221500-dev-mbp-a1b2';
 
-  it('lists a copy with and without a computer name, and not a link, another run\'s copy or report.html', async () => {
+  it('lists a copy with and without a name in it, and not a link, another run\'s copy or report.html', async () => {
     const dir = await tempProject();
     await writeFile(join(dir, `smokejumper-${id}.html`), 'x');
     await writeFile(join(dir, `smokejumper-dev-mbp-${id}.html`), 'x');
@@ -51,17 +52,17 @@ describe('writeReportFiles', () => {
     expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
   });
 
-  it('a run writes report.html and one shareable copy named with the computer, with the same bytes', async () => {
+  it('a run writes report.html and one shareable copy named with the user, with the same bytes', async () => {
     const dir = await tempProject();
-    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, 'Dev-MacBook-Pro.local');
+    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, 'Pat.Tester');
     const copies = (await readdir(dir)).filter((n) => n.startsWith('smokejumper-'));
-    expect(copies).toEqual(['smokejumper-dev-macbook-pro-20261206-090000-abcd.html']);
+    expect(copies).toEqual(['smokejumper-pat-tester-20261206-090000-abcd.html']);
     const page = await readFile(join(dir, 'report.html'), 'utf8');
     expect(page.length).toBeGreaterThan(1000);
     expect(await readFile(join(dir, copies[0] as string), 'utf8')).toBe(page);
   });
 
-  it('with no host (runIdHost: false) the copy name holds no computer name (control)', async () => {
+  it('with no user (runIdHost: false) the copy name holds no name (control)', async () => {
     const dir = await tempProject();
     await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, null);
     expect((await readdir(dir)).filter((n) => n.startsWith('smokejumper-'))).toEqual(['smokejumper-20261206-090000-abcd.html']);

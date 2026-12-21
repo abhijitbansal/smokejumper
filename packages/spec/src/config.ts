@@ -104,8 +104,8 @@ export interface SmokejumperConfig {
   logs?: { keep?: number };
   runsDir?: string;
   /**
-   * Whether a run id and the name of the shareable copy of its report carry the short name of this computer (default `true`).
-   * `false` leaves it out, also of the name of the run log's file.
+   * Whether a run id and the name of the shareable copy of its report carry your user name (default `true`; D409).
+   * `false` leaves it out, also of the name of the run log's file. The setting is named for the computer's name, which 0.3 put there.
    */
   runIdHost?: boolean;
   concurrency?: number;

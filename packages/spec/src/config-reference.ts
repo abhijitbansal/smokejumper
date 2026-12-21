@@ -115,7 +115,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('lighthouse.formFactor', 'value', 'same', 'The form factor of Lighthouse: mobile or desktop.', { default: 'mobile' }),
   row('logs.keep', 'value', 'none', 'How many run log files stay after a command ends (0 to 10000).', { default: 200 }),
   row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
-  row('runIdHost', 'value', 'none', 'Put the short name of this computer in a run id.', { default: true }),
+  row('runIdHost', 'value', 'none', 'Put your user name in a run id and a report file name (the key is named as in 0.3).', { default: true }),
   row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: '4' }),
 ];
 

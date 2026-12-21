@@ -14,7 +14,7 @@ import { runPlanIngest } from './plan-ingest';
 import { proposeFlows } from './plan-ingest-flows';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
-import { runHost, runNameFrom } from './run-name';
+import { runNameFrom, runUser } from './run-name';
 import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
 import { selectByTags, collectTag } from './spec-tags';
 import { withSession, type Session } from '../session';
@@ -231,7 +231,7 @@ async function draftSpecs(io: Io, setup: PlanSetup, requests: readonly RouteRequ
   const { config, baseURL, specs } = setup;
   // this folder holds llm.jsonl and maybe spec-proposals.json, never a report: latest.txt keeps naming the last run that has one (F16)
   const llmLogDir = modelAvailable(io, config, options)
-    ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root, pointer: false })).runDir
+    ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { user: runUser(config, io.env), root: config.root, pointer: false })).runDir
     : '';
   const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
   for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
