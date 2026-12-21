@@ -128,7 +128,8 @@ describe('CONFIG_REFERENCE report and elsewhere modes', () => {
     ['app.version', 'value', 'none'],
     ['model.baseURL', 'origin', 'none'],
     ['model.apiKeyEnv', 'value', 'none'],
-    ['model.pricing', 'value', 'none'],
+    // the keys of the record are model names, free text of the project's own: a report says only that prices are set
+    ['model.pricing', 'set', 'none'],
     ['cache.dir', 'path', 'none'],
     ['budget.maxUsdPerRun', 'value', 'same'],
     ['crawl.maxPages', 'value', 'same'],
