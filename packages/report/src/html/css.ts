@@ -199,6 +199,22 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #findings [data-part="urls"] li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:2px 0}
 #findings [data-copy]{padding:2px 10px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
 #findings pre{margin:0}
+/* a card of several pages (D414): what differs between them is swapped whole; in the list of the More fold the wrapper of one page takes no box of its own */
+#findings .more dl>div{display:contents}
+#findings .also{margin-top:8px}
+#findings .also summary{cursor:pointer}
+#findings .also ul{margin:6px 0 0;padding-left:1.3em}
+#findings .also a{display:inline-block;min-height:24px}
+/* the Ignore button, its choices and the bar of the chosen findings (D413); the bar stays at the foot of the window while the tab scrolls */
+#findings .ig,#findings .ig>span{display:flex;flex-wrap:wrap;gap:8px}
+#findings .ig{margin-top:10px}
+#findings .ig button,#findings .ig-bar button{padding:4px 12px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
+#findings .ig-bar{position:sticky;bottom:0;z-index:1;margin-top:20px;padding:10px 14px;max-height:60vh;overflow:auto;background:var(--ground);border:2px solid var(--ink)}
+#findings .ig-bar p{margin:4px 0}
+#findings .ig-bar input{width:100%;max-width:40rem;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
+#findings .ig-bar code{display:block;word-break:break-all;margin-bottom:6px}
+/* a control reached by keyboard is scrolled clear of the bar */
+html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
 .shot figure{margin:6px 0 0}
@@ -457,6 +473,6 @@ ${COMPARE_CSS}
 .tools{display:none}
 .tabs-next{display:none}
 .tabs ul{flex-wrap:wrap}
-.no-print{display:none!important}
+.no-print,#findings .ig{display:none!important}
 }
 `;

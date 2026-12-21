@@ -34,10 +34,10 @@ export interface ListEnv {
   screens: PageCtx['report']['run']['screens'];
 }
 
-/** The id of the card of a finding of this run on the Findings tab: any member of a group stands for the group's first. */
+/** The id of the card of a finding of this run on the Findings tab: a member of a group has an address of its own, which shows that member (D414). */
 export function listEnv(ctx: PageCtx): ListEnv {
   const cards = new Map<string, string>();
-  for (const group of ctx.groups) for (const member of group.members) cards.set(member.id, group.first.id);
+  for (const group of ctx.groups) for (const member of group.members) cards.set(member.id, member.id);
   return { cards, widths: runWidths(ctx.report), screens: ctx.report.run.screens };
 }
 
