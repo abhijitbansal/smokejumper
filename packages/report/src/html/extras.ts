@@ -108,9 +108,133 @@ export type PreviousRun =
   | { ref: string; startedAt: string; how: 'group' | 'command-and-base-url'; compared: number; worseTotal: number; worse: PreviousPage[]; newPages: number; gonePages: number }
   | { none: PreviousNone };
 
+/** The limits of the comparison data (0.4.0). The CLI cuts to these when it builds `CompareExtras`; the page draws what it is given. */
+export const COMPARE_LIST_MAX = 20;
+/** the longest message of a `CompareProblem`, in characters */
+export const COMPARE_MESSAGE_MAX = 200;
+/** the most rows of settings that changed between two runs */
+export const COMPARE_CONFIG_MAX = 30;
+/** the most earlier runs one page compares with */
+export const COMPARE_RUNS_MAX = 10;
+/** the most points of the history strip */
+export const HISTORY_MAX = 20;
+/** the most page trends listed */
+export const TRENDS_MAX = 20;
+
+/** A problem as a comparison lists it: one row for a `groupKey`, with the routes folded into a count. `moreRoutes` is how many routes past the first are not named. */
+export interface CompareProblem {
+  groupKey: string;
+  id?: string;
+  source: string;
+  level: 'must' | 'should' | 'look' | 'ignored';
+  route: string;
+  routes: number;
+  viewports: number[];
+  message: string;
+  moreRoutes?: number;
+}
+
+/** At most `COMPARE_LIST_MAX` rows; `total` counts them all. */
+export interface ProblemList {
+  rows: CompareProblem[];
+  total: number;
+}
+
+/** A page whose speed or weight changed against an earlier run; `lcpMs` and `transferBytes` are null when a run has no value. */
+export interface ComparePage {
+  route: string;
+  path: string;
+  viewport: number;
+  before: { lcpMs: number | null; transferBytes: number | null };
+  now: { lcpMs: number | null; transferBytes: number | null };
+  changed: Array<'lcp' | 'transfer'>;
+}
+
+/** At most `COMPARE_LIST_MAX` rows; `total` counts them all. */
+export interface PageList {
+  rows: ComparePage[];
+  total: number;
+}
+
+/** Why a comparison may not mean what it seems to: the two runs differ in a way that changes what they look at. */
+export type CompareNote =
+  | 'tool-version'
+  | 'base-url'
+  | 'command'
+  | 'incomplete'
+  | 'auth'
+  | 'http-access'
+  | 'dev-server'
+  | 'viewports'
+  | 'no-record';
+
+/** One earlier run, and what changed from it to this one. */
+export interface ComparedRun {
+  ref: string;
+  startedAt: string;
+  command: string;
+  baseURL: string;
+  toolVersion: string;
+  verdict: 'PASS' | 'FAIL' | 'INCOMPLETE';
+  commit?: string;
+  branch?: string;
+  how: 'group' | 'command-and-base-url' | 'chosen';
+  fresh: ProblemList;
+  fixed: ProblemList;
+  nowGating: ProblemList;
+  still: number;
+  nowIgnored: number;
+  unseen: number;
+  notCompared: number;
+  notChecked: { problems: number; pages: number; widths: number; checks: number; flows: number };
+  slower: PageList;
+  faster: PageList;
+  transferCompared: boolean;
+  /** the settings that differ, at most `COMPARE_CONFIG_MAX` rows; null when one of the runs did not record its config */
+  config: { rows: Array<{ key: string; now: string; then: string }>; total: number } | null;
+  notes: CompareNote[];
+}
+
+/** One run of the history strip; `current` is the run the page is of. */
+export interface HistoryPoint {
+  ref: string;
+  startedAt: string;
+  verdict: 'PASS' | 'FAIL' | 'INCOMPLETE';
+  must: number;
+  should: number;
+  medianLcpMs: number | null;
+  pages: number;
+  current: boolean;
+}
+
+/** One measure of one page over the runs of the history; `values` has a null where a run has no value. */
+export interface PageTrend {
+  route: string;
+  path: string;
+  viewport: number;
+  metric: 'lcp' | 'cls' | 'inp' | 'transfer';
+  values: Array<number | null>;
+  median: number;
+  current: number;
+  state: 'slower' | 'faster' | 'steady';
+}
+
+/** What the comparison section draws. Made when the page is rendered, from the runs on disk then; never a key of `report.json`. */
+export interface CompareExtras {
+  runs: ComparedRun[];
+  selected: string | null;
+  none?: PreviousNone;
+  history: HistoryPoint[];
+  historyCut: boolean;
+  trends: PageTrend[];
+  trendsTotal: number;
+}
+
 export interface ReportExtras {
   network?: NetworkSummary;
   specs?: RouteSpecFacts[];
   perf?: PerfConfigFacts;
   previous?: PreviousRun;
+  /** 0.4.0; `previous` stays until the comparison section replaces it */
+  compare?: CompareExtras;
 }
