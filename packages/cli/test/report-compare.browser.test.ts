@@ -207,6 +207,29 @@ describe('the Compare tab of report.html in a browser', () => {
     }
   });
 
+  it.each([390, 1280] as const)('puts the state word, the level and the title of a row on one baseline at %i px', async (width) => {
+    const page = await open('three', width);
+    try {
+      // the baseline of the first text in an element: the bottom of its text box less the descent of its font
+      const baselines = await page.locator('[data-cmp-row="fresh"]').first().evaluate((row) => {
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        const baselineOf = (el: Element): number => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent!.trim() === '' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+          const text = walker.nextNode()!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const style = getComputedStyle(text.parentElement!);
+          canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          return range.getBoundingClientRect().bottom - canvas.measureText('x').fontBoundingBoxDescent;
+        };
+        return ['.cmp-state', '[data-level]', '.cmp-text'].map((selector) => baselineOf(row.querySelector(selector)!));
+      });
+      for (const b of baselines) expect(Math.abs(b - baselines[0]!), `baselines ${baselines.join(', ')}`).toBeLessThanOrEqual(1);
+    } finally {
+      await close(page);
+    }
+  });
+
   it('goes from a new problem to its card on Findings', async () => {
     const page = await open('three', 1280);
     try {

@@ -26,8 +26,9 @@ export const COMPARE_CSS = `
 .cmp-list [data-cmp-row="fixed"] .cmp-state,.tr-state-faster{border-style:dashed}
 .cmp-level{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 .cmp-text{flex:1 1 14rem;font-weight:600}
-#compare span[data-level]{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
-#compare span[data-level] svg{flex:none;fill:currentColor}
+/* the text of the chip is what sits on the baseline of the row; the mark has none of its own, so it is centred on the text and does not decide where the chip's baseline is */
+#compare span[data-level]{display:inline-flex;align-items:baseline;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
+#compare span[data-level] svg{flex:none;align-self:center;fill:currentColor}
 #compare span[data-level="must"]{color:var(--sj-must)}
 #compare span[data-level="should"]{color:var(--sj-should)}
 #compare span[data-level="look"]{color:var(--sj-look)}
