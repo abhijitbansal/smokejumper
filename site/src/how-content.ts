@@ -326,7 +326,7 @@ export const verdict = {
       [{ title: 'Does it fail the run?', via: 'only new findings', body: 'Yes, when its check gates and its spec is not a draft.' }],
     ],
   } satisfies FlowData,
-  gates: 'Which findings gate: a page that does not load, a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility when axe says critical or serious; duplicate requests, a load or request over 10 seconds and a budget you opted into, unless `--dev-server`; security never.',
+  gates: 'Which findings gate: a page that does not load, or that is sent to another site or (when it is the start page or has a spec) to the login page; a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility when axe says critical or serious; duplicate requests, a load or request over 10 seconds and a budget you opted into, unless `--dev-server`; security never.',
   exitsLabel: 'Exit codes',
   exits: [
     { code: '0', body: 'Pass.' },
