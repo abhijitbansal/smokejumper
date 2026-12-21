@@ -4,7 +4,7 @@ import { InfraError } from './errors';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
-import { runJob, type Job } from './run-jobs';
+import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
@@ -456,6 +456,7 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
     const found = await runJob(s, job);
     for (const url of found.links) discovered.set(url, found.guarded || discovered.get(url) === true);
   });
+  if (round === 1) markDroppedStartLinks(s);
   const next: string[] = [];
   for (const url of [...discovered.keys()].sort()) {
     try {

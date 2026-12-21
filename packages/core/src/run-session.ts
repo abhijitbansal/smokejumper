@@ -40,6 +40,8 @@ export interface RunSession {
   leftOutByRedirect: Set<string>;
   // Page passes that ended on a page `exclude` or `--exclude` names, after a script moved the page there (D412).
   movedToLeftOut: number;
+  // Set when such a page pass was the one that reads the start page's links: no size of that page read any.
+  droppedStartLinks?: { route: string; url: string; width: number };
   // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
   // A set, so a URL linked from many pages and rounds counts once (D309).
   refusedByLimit: Set<string>;

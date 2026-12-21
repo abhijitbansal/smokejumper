@@ -111,10 +111,26 @@ function withStartLinks(s: RunSession, job: Job, result: PagePassResult, page: P
   return { ...page, incomplete: [...(page.incomplete ?? []), UNREAD_LINKS] };
 }
 
+/**
+ * The pass that reads the start page's links moved to an excluded page, so it was dropped: each size of the start page
+ * that was kept is incomplete, as for links that could not be read. Asked after the round, when every size is in. With no
+ * size kept, the crawl checked nothing and says so itself.
+ */
+export function markDroppedStartLinks(s: RunSession): void {
+  const dropped = s.droppedStartLinks;
+  if (dropped === undefined) return;
+  const kept = s.pages.filter((p) => p.url === dropped.url && p.skipped === undefined);
+  if (kept.length === 0) return;
+  for (const page of kept) page.incomplete = [...(page.incomplete ?? []), UNREAD_LINKS];
+  const message = 'the start page moved to an excluded path at the size that reads its links, so no other page was looked for and the crawl is incomplete';
+  s.passWarnings.push({ route: dropped.route, kind: 'page', width: dropped.width, message });
+}
+
 /** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
 function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   if (result.movedTo !== undefined) {
     recordLeftOut(s, job.url, { route: job.route, kind: 'page', width: job.width, message: `the page moves to the excluded path ${result.movedTo}; not checked` });
+    if (job.startsCrawl === true) s.droppedStartLinks = { route: job.route, url: job.url, width: job.width };
     return;
   }
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
