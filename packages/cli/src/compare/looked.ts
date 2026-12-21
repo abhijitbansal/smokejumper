@@ -1,5 +1,5 @@
 import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers, signInAdded } from './asked-rule';
-import { entriesDiffer } from './coverage-settings';
+import { entriesDiffer, listOf } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 import { nowNamed } from './renames';
 import { storedGlobsMatcher } from './stored-globs';
@@ -327,7 +327,7 @@ function readsApiOrigins(f: FindingRec): boolean {
  * no longer named is checked as if it were the page (D423).
  */
 export function decidingSettings(f: FindingRec): readonly string[] {
-  if (f.landing) return ['loginPaths'];
+  if (f.landing) return [LOGIN_PATHS_SETTING];
   const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
   return readsApiOrigins(f) ? [...limits, API_ORIGINS_SETTING] : limits;
 }
@@ -342,30 +342,55 @@ function budgetsDiffer(a: RunRec, b: RunRec, f: FindingRec, budget: NonNullable<
   return x.size > 0 && y.size > 0 && (x.size !== y.size || [...x].some((value) => !y.has(value)));
 }
 
+const LOGIN_PATHS_SETTING = 'loginPaths';
+
 /**
- * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, and `apiOrigins` for a
- * finding about a request. Only a setting that both runs recorded counts. A budget rule has no setting: a spec carries the budget,
- * which `run.asked` records (`budgetsDiffer`).
+ * Whether `origin`, the run that has a landing problem, had a login path that `observer` has not, or a list that cannot tell. Only
+ * such a path can hide the problem: a path that `observer` added can only make it stricter (D423).
  */
-function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
+function loginPathLost(observer: RunRec, origin: RunRec): boolean {
+  const [had, has] = [origin.settings?.get(LOGIN_PATHS_SETTING), observer.settings?.get(LOGIN_PATHS_SETTING)];
+  if (had === undefined || has === undefined || (had === has && !entriesDiffer(observer, origin, LOGIN_PATHS_SETTING))) return false;
+  const [before, after] = [listOf(origin, LOGIN_PATHS_SETTING), listOf(observer, LOGIN_PATHS_SETTING)];
+  if (before === null || after === null || !before.complete) return true;
+  const kept = new Set(after.items);
+  return before.items.some((path) => !kept.has(path));
+}
+
+/**
+ * Whether one run stored no settings or no specs, so that nothing says whether the login paths, the sign-in or what counts as a
+ * duplicate request were the same: a landing or a request to another origin that is gone is then not "fixed" (D423).
+ */
+export function unrecorded(a: RunRec, b: RunRec, f: FindingRec): boolean {
+  if (!f.landing && !(f.source === 'duplicate-requests' && f.otherOrigin)) return false;
+  return (a.settings === null) !== (b.settings === null) || (a.asked === null) !== (b.asked === null);
+}
+
+/**
+ * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, `apiOrigins` for a finding
+ * about a request, and a login path that `origin` had and `observer` has not. Only a setting that both runs recorded counts. A
+ * budget rule has no setting: a spec carries the budget, which `run.asked` records (`budgetsDiffer`).
+ */
+function limitsDiffer(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
   const budget = budgetKeyOf(f);
-  if (budget !== null) return budgetsDiffer(a, b, f, budget);
-  const [x, y] = [a.settings, b.settings];
+  if (budget !== null) return budgetsDiffer(observer, origin, f, budget);
+  if (f.landing) return loginPathLost(observer, origin);
+  const [x, y] = [observer.settings, origin.settings];
   if (x === null || y === null) return false;
   return decidingSettings(f).some((setting) => {
     const [then, now] = [x.get(setting), y.get(setting)];
-    return then !== undefined && now !== undefined && (then !== now || entriesDiffer(a, b, setting));
+    return then !== undefined && now !== undefined && (then !== now || entriesDiffer(observer, origin, setting));
   });
 }
 
 /**
  * Whether a list was cut for this finding in either run, or a limit that can hide it differs, so that its absence says nothing: the
  * finding lists as many addresses as the report keeps, an a11y cap dropped nodes of it, a page of its route in either run names its
- * rule or its check in `capped`, or a perf limit of the config differs (`limitsDiffer`).
+ * rule or its check in `capped`, or a setting that decides it differs (`limitsDiffer`). `origin` is the run that has `f`.
  */
-export function isCut(a: RunRec, b: RunRec, f: FindingRec): boolean {
-  if (f.pathsCut || f.omitted || limitsDiffer(a, b, f)) return true;
-  return [a, b].some((run) => {
+export function isCut(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
+  if (f.pathsCut || f.omitted || limitsDiffer(observer, origin, f)) return true;
+  return [observer, origin].some((run) => {
     const marks = indexOf(run).capped.get(f.route);
     return marks !== undefined && (marks.has(f.source) || (f.rule !== null && marks.has(f.rule)));
   });

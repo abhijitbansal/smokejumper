@@ -82,6 +82,68 @@ describe('a landing when the login paths changed (C1)', () => {
   });
 });
 
+describe('which change of the login paths stands in the way (L13)', () => {
+  const paths = (items: string[], over: { moreItems?: number } = {}): Told => ({ settings: [setting('loginPaths', items, { items, ...over })] });
+
+  it('a path added beside the repair does not deny the fix', async () => {
+    const got = await gone([landing('redirected-to-login')], paths(['/login']), paths(['/login', '/sso']));
+
+    expect(got.run.fixed.total).toBe(1);
+  });
+
+  it('a path taken out does not deny that a landing is new', async () => {
+    const got = await surfaces(report(NOW, cartWith(landing('redirected-to-login')), paths(['/login'])), report(THEN, at('/cart'), paths(['/login', '/sso'])));
+
+    expect(got.run.fresh.total).toBe(1);
+  });
+
+  it('a list that was cut cannot say that nothing was taken out', async () => {
+    const got = await gone([landing('redirected-to-login')], paths(['/login'], { moreItems: 3 }), paths(['/login', '/sso']));
+
+    expect(got.run.notCompared).toBe(1);
+  });
+
+  it('a redirect that an added path turns into a login wall is not fixed', async () => {
+    const got = await surfaces(report(NOW, cartWith(landing('redirected-to-login')), paths(['/login', '/session'])), report(THEN, cartWith(landing('redirected-elsewhere')), paths(['/login'])));
+
+    expect(got.run.fixed.total).toBe(0);
+  });
+});
+
+describe('a landing or another origin against a run that stored no settings or no specs (L14)', () => {
+  const stored: Told = { asked: [cart()], settings: [setting('loginPaths', ['/login'], { items: ['/login'] })] };
+  const noSpecs: Told = { settings: stored.settings };
+  const noSettings: Told = { asked: stored.asked };
+
+  it.each([
+    ['a landing, no specs', landing('redirected-to-login'), noSpecs],
+    ['a landing, no settings', landing('redirected-to-login'), noSettings],
+    ['a landing, neither', landing('redirected-to-login'), {}],
+    ['a request to another origin', duplicate('http://api.test/x'), noSpecs],
+  ])('is not compared: %s', async (_what, raw, earlier) => {
+    const got = await gone([raw], earlier, stored);
+
+    saysNotFixed(got);
+    expect(got.run.notCompared).toBe(1);
+    expect(got.terminal).toContain('a list was cut, or a setting that decides it differs or was not recorded');
+  });
+
+  it('is still new when it appears, as it fails the run', async () => {
+    const got = await surfaces(report(NOW, cartWith(landing('redirected-to-login')), stored), report(THEN, at('/cart'), noSpecs));
+
+    expect(got.run.fresh.total).toBe(1);
+  });
+
+  it.each([
+    ['both runs stored both', landing('redirected-to-login'), stored, stored],
+    ['neither run stored anything', landing('redirected-to-login'), {}, {}],
+    ['a page that did not load', landing('unreachable'), noSpecs, stored],
+    ['a request to its own origin', duplicate('http://localhost:3000/api'), noSpecs, stored],
+  ])('is still fixed: %s', async (_what, raw, then, now) => {
+    expect((await gone([raw], then, now)).run.fixed.total).toBe(1);
+  });
+});
+
 describe('the sign-in of a spec (C2)', () => {
   const signedIn = (auth?: string): Told => ({ asked: [cart(auth === undefined ? {} : { auth })] });
 
