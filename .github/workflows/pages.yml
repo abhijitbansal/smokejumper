@@ -37,6 +37,12 @@ jobs:
       - name: Build the site
         working-directory: site
         run: pnpm run build
+      - name: Check the commands the site shows
+        working-directory: site
+        run: pnpm run check:commands
+      - name: Check the built pages
+        working-directory: site
+        run: pnpm run check:build
       - name: Upload the site
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

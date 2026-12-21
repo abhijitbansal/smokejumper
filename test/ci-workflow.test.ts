@@ -67,10 +67,33 @@ describe('site workflow', () => {
     expect(install?.run).toContain('--frozen-lockfile');
     expect(runs.find((s) => s.run === 'pnpm run build')).toBeDefined();
     expect(runs.find((s) => s.run === 'pnpm run check:commands')).toBeDefined();
+    // check:build reads dist/, so it comes after the build (try-page review T26: removing it used to pass)
+    const order = runs.map((s) => s.run);
+    expect(order.indexOf('pnpm run check:build')).toBeGreaterThan(order.indexOf('pnpm run build'));
     for (const step of runs) expect(step['working-directory']).toBe('site');
   });
 
   it('does not deploy: it has no pages permission and no deploy action', () => {
     expect(siteText).not.toMatch(/deploy-pages|upload-pages-artifact|pages:\s*write/);
+  });
+});
+
+// Try-page review T26: pages.yml deployed with neither site check, so a push that broke a command or the markup went live.
+describe('pages workflow', () => {
+  const pages = parse(readFileSync(join(root, '.github', 'workflows', 'pages.yml'), 'utf8')) as { jobs: Record<string, { steps: Step[] }> };
+  const buildSteps = pages.jobs.build?.steps ?? [];
+  const runs = buildSteps.map((s) => s.run ?? s.uses ?? '');
+
+  it('builds, checks the commands and the build, and only then uploads the site', () => {
+    const at = (needle: string): number => runs.findIndex((r) => r.startsWith(needle));
+    expect(at('pnpm run build'), 'the build step').toBeGreaterThan(-1);
+    expect(at('pnpm run check:commands')).toBeGreaterThan(at('pnpm run build'));
+    expect(at('pnpm run check:build')).toBeGreaterThan(at('pnpm run build'));
+    expect(at('actions/upload-pages-artifact')).toBeGreaterThan(at('pnpm run check:build'));
+    expect(at('actions/upload-pages-artifact')).toBeGreaterThan(at('pnpm run check:commands'));
+  });
+
+  it('runs the checks inside site/', () => {
+    for (const step of buildSteps.filter((s) => s.run?.startsWith('pnpm run check:'))) expect(step['working-directory']).toBe('site');
   });
 });

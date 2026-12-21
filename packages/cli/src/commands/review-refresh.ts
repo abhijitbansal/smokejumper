@@ -9,7 +9,7 @@ import { readRunFile } from './run-files';
 import type { GlobalOptions } from './shared';
 import { MAX_SPEC_UPDATES, OfferedSpecSchema, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
 import { planRefresh, reviewDay, type RefreshItem, type RefreshStamp } from './spec-refresh-plan';
-import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, readSpecMarks, writeSpecRefresh, type SpecProposal, type WriteFailure } from './spec-refresh-write';
+import { bySpecId, PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, readSpecMarks, writeSpecRefresh, type SpecProposal, type WriteFailure } from './spec-refresh-write';
 
 /**
  * The spec refresh of `review --ingest` (v0.3, D332). The answer's `specUpdates` were validated against the specs the pack
@@ -177,8 +177,6 @@ async function proposalsOfOtherCommands(dir: string): Promise<SpecProposal[]> {
   if ('error' in earlier) return [];
   return earlier.proposals.filter((p) => p.stamp !== undefined || earlier.source !== 'review').map((p) => ({ ...p, stamp: p.stamp ?? earlier.stamp }));
 }
-
-const bySpecId = (a: SpecProposal, b: SpecProposal): number => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0);
 
 /**
  * What a review leaves in a proposals file that already holds the proposals of another command: at most `MAX_SPEC_UPDATES`. A

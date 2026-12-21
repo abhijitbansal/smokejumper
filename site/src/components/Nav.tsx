@@ -11,6 +11,9 @@ const go = (e: MouseEvent, href: string) => {
 export function Nav() {
   return (
     <header className="nav">
+      <a className="skip" href="#top">
+        {nav.skip}
+      </a>
       <a className="nav__brand" href="#top" onClick={(e) => go(e, '#drop')} aria-label={`${site.name} ${site.version}`}>
         <img src="./favicon.svg" alt="" width="24" height="24" />
         <span>{site.name}</span>
@@ -22,7 +25,7 @@ export function Nav() {
           </a>
         ))}
       </nav>
-      <div className="nav__end">
+      <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}
         </a>
@@ -33,7 +36,7 @@ export function Nav() {
         <a className="btn btn--solid btn--sm" href={nav.cta.href} onClick={(e) => go(e, nav.cta.href)}>
           {nav.cta.label}
         </a>
-      </div>
+      </nav>
     </header>
   );
 }

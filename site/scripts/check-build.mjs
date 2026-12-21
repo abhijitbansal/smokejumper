@@ -55,6 +55,24 @@ if (!problems.length) {
   }
   if (!tryPage.includes(escapeHtml(tryFooter))) problems.push('dist/try.html: the footer is not in the markup');
 
+  // T21: with scripts off the main page is an empty root, so it must say what it is and link to the page that does read.
+  const noscript = /<noscript>([\s\S]*?)<\/noscript>/.exec(mainPage)?.[1] ?? '';
+  if (!noscript.includes(`href="${tryNav.href}"`)) problems.push(`dist/index.html: no <noscript> block with a link to ${tryNav.href}`);
+
+  // T22: the cards are hidden until a script reveals them, so no inline script may add the "js" class: a module that
+  // fails to load (a blocked asset, a file opened from disk) would leave the page invisible. try-main.tsx adds it.
+  if (/classList\.add\(['"]js['"]\)/.test(tryPage)) problems.push('dist/try.html: an inline script adds the "js" class, which hides every card until the module runs');
+  if (!/classList\.add\(['"]js['"]\)/.test(read('src/try-main.tsx'))) problems.push('src/try-main.tsx does not add the "js" class itself');
+  if (!/@media print[\s\S]*data-reveal/.test(read('src/styles/base.css'))) problems.push('src/styles/base.css: no print rule that shows the [data-reveal] cards');
+
+  // T24: the Try it link sits inside a nav landmark and both pages have a skip link.
+  for (const [name, html] of [['index.html', mainPage], ['try.html', tryPage]]) {
+    if (name === 'try.html' && !/<nav[^>]*>(?:(?!<\/nav>)[\s\S])*href="\.\/try\.html"/.test(html)) problems.push('dist/try.html: the Try it link is outside every <nav> landmark');
+    if (name === 'try.html' && !/class="skip"[^>]*href="#top"|href="#top"[^>]*class="skip"/.test(html)) problems.push('dist/try.html: no skip link to #top');
+  }
+  if (!/<nav[^>]*>(?:(?!<\/nav>)[\s\S])*href=\{tryNav\.href\}/.test(read('src/components/Nav.tsx'))) problems.push('src/components/Nav.tsx: the Try it link is outside every <nav> landmark');
+  if (!/className="skip"/.test(read('src/components/Nav.tsx'))) problems.push('src/components/Nav.tsx: no skip link');
+
   // Relative links only: a root-absolute path would break under /smokejumper/.
   for (const [name, html] of [['index.html', mainPage], ['try.html', tryPage]]) {
     for (const m of html.matchAll(/\b(?:href|src)="(\/[^"]*)"/g)) {

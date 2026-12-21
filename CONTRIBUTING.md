@@ -41,6 +41,8 @@ Run the built CLI from the repository with `node packages/cli/dist/cli.js <comma
 The package is published on npm as `smokejumper` (first release: 0.1.0). To try a change that is not released yet, build it and install the tarball into your app:
 
 ```sh
+cd /path/outside/your-app   # clone next to your app, never inside it: the clone is a folder named smokejumper
+git clone https://github.com/abhijitbansal/smokejumper.git
 cd smokejumper
 npx -y pnpm@12.23.0 install --frozen-lockfile
 npx -y pnpm@12.23.0 build
@@ -50,7 +52,7 @@ cd /path/to/your-app
 npm i -D /tmp/smokejumper-<version>.tgz   # the file name that pack printed
 ```
 
-Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
+Do this before you ask your agent to QA the app. Skip every `npm i -D smokejumper@<version>` line of the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html), because npm has no such version until the release is published. Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - Its version is the one in `packages/cli/package.json`, which moves only at release ([docs/releasing.md](docs/releasing.md)), so a local build can carry the number of a published release and still differ from it.
@@ -74,6 +76,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `skills/smokejumper/` | The skill (QA run, AI review and the command reference; works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries it. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
 | `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
+| `site/` | The showcase site (a main page and a Try it page): its own Vite project, outside the workspace and the npm package (D375); `site/README.md` has its commands. Deployed to GitHub Pages by `.github/workflows/pages.yml`; `.github/workflows/site.yml` checks it on a pull request. |
 | `scripts/` | The eval and fixture scripts. |
 | `test/` | Repository-wide tests: package boundaries, the network guard, the action, the skill, the docs. |
 
@@ -91,7 +94,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 - Every check ships with a fixture page that triggers it and one that must not, under `packages/checks/test/fixtures/pages/<check>/` (`trigger-*.html` and `clean-*.html`).
 - Never weaken a planted-trap expectation to make a test pass; fix the check.
 - No network in unit tests: `vitest.setup.ts` blocks `fetch` to any host that is not loopback, and test browser contexts abort requests to other hosts.
-- One browser at a time: browser tests connect to the one browser server that vitest's global setup starts. Check `pgrep -fl chrome-headless-shell` before a browser run.
+- Each browser test run connects to the one browser server that vitest's global setup starts, and at most five browser runs go at a time (AGENTS.md). Check `pgrep -fl chrome-headless-shell` and count the browsers before a browser run.
 - The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
 - Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
 - Test first: write the failing test, see it fail, then write the code.

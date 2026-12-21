@@ -286,6 +286,8 @@ export interface SpecProposal {
    */
   stamp?: RefreshStamp;
 }
+/** Proposals in the order of their spec ids: the order of the file, and the order that decides which fit under the cap. */
+export const bySpecId = (a: SpecProposal, b: SpecProposal): number => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0);
 export interface SpecProposalsFile {
   schemaVersion: 1;
   source: 'review' | 'plan';

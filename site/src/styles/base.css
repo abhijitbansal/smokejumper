@@ -251,6 +251,15 @@ code {
   transform: none;
 }
 
+/* Printing before the page was scrolled must not print blank cards. */
+@media print {
+  .js [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
 .hero-in {
   animation: rise 0.9s var(--ease-out) both;
   animation-delay: calc(0.15s + var(--i, 1) * 0.09s);
@@ -300,6 +309,27 @@ code {
 }
 .nav > * {
   pointer-events: auto;
+}
+/* The skip link: out of sight until the keyboard reaches it, then the first thing on the bar. */
+.skip {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: var(--gutter);
+  z-index: 1;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  background: var(--text);
+  color: #0b0715;
+  font-weight: 700;
+  font-size: 0.86rem;
+  text-decoration: none;
+  transform: translateY(-300%);
+}
+.skip:not(:focus-visible) {
+  clip-path: inset(50%);
+}
+.skip:focus-visible {
+  transform: none;
 }
 .nav__brand {
   display: inline-flex;

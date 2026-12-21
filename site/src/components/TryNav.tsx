@@ -9,6 +9,9 @@ import { tryNav } from '../try-content';
 export function TryNav() {
   return (
     <header className="nav">
+      <a className="skip" href="#top">
+        {nav.skip}
+      </a>
       <a className="nav__brand" href={tryNav.home.href} aria-label={`${site.name} ${site.version}: ${tryNav.home.label}`}>
         <img src="./favicon.svg" alt="" width="24" height="24" />
         <span>{site.name}</span>
@@ -20,7 +23,7 @@ export function TryNav() {
           </a>
         ))}
       </nav>
-      <div className="nav__end">
+      <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}
         </a>
@@ -30,7 +33,7 @@ export function TryNav() {
         <a className="btn btn--solid btn--sm" href={tryNav.home.href}>
           {tryNav.home.label}
         </a>
-      </div>
+      </nav>
     </header>
   );
 }

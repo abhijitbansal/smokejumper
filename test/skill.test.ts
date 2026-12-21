@@ -1175,6 +1175,49 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
 
 });
 
+// Try-it page review T3: on a fresh repository `routes`, `impact` and `run` exit 2 (no config), and after `init` a project with no spec
+// and no changed page prints "nothing was tested", exits 0 and writes no report. The agent must not be left there.
+describe('a fresh project: no config, then no spec and no change', () => {
+  const qaChange = readFileSync(join(root, 'skills', 'smokejumper', 'references', 'qa-change.md'), 'utf8');
+  const step = (from: string, to: string): string => {
+    const start = qaChange.indexOf(from);
+    const end = qaChange.indexOf(to, start + 1);
+    expect(start, `start marker not found: ${JSON.stringify(from)}`).toBeGreaterThan(-1);
+    expect(end, `end marker not found: ${JSON.stringify(to)}`).toBeGreaterThan(start);
+    return qaChange.slice(start, end);
+  };
+  const step0 = (): string => step('\n0. **Check the CLI is there**', '\n1. **');
+  const step2 = (): string => step('\n2. **See what the change touches**', '\n3. **');
+
+  it('step 0 offers init when the config is missing, and runs it only after the user\'s own yes', () => {
+    const text = step0();
+    expect(text).toContain('no smokejumper.config');
+    expect(text).toContain('npx --no-install smokejumper init');
+    expect(text).toContain('only after the user\'s yes');
+    expect(text).toMatch(/no person to ask[^\n]*(do not run it|does not run it|never runs it)/i);
+  });
+
+  it('step 0 says init writes files and never overwrites, and to set baseURL to the dev server\'s address', () => {
+    const text = step0();
+    expect(text).toContain('never overwrites');
+    expect(text).toContain('`baseURL`');
+  });
+
+  it('step 2 offers a crawl when no spec exists or nothing changed, and starts it only on the user\'s yes', () => {
+    const text = step2();
+    expect(text).toContain('nothing was tested');
+    expect(text).toContain('offer a crawl of the running app');
+    expect(text).toContain('without `--max-pages 1`');
+    expect(text).toContain('only on the user\'s yes');
+  });
+
+  it('step 2 keeps the stop for a person-less run, and the crawl keeps the review block', () => {
+    const text = step2();
+    expect(text).toMatch(/no person to ask[^\n]*stop/i);
+    expect(text).toContain('the review block');
+  });
+});
+
 describe('.claude-plugin/plugin.json', () => {
   it('parses, names the plugin smokejumper like its skill, and carries the release fields', () => {
     const plugin = JSON.parse(readFileSync(PLUGIN_FILE, 'utf8')) as Record<string, unknown>;
