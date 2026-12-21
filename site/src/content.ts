@@ -185,7 +185,7 @@ export const report = {
     { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes that matter. A leaked secret is Should fix, with a callout, even on a pass.' },
     { capture: 'report-routes', title: 'Routes', body: 'Every page, at every screen size. Routes and URLs are counted apart.' },
     { capture: 'report-perf', title: 'Performance', body: 'Slow loads, and the change since the previous run.' },
-    { capture: 'report-a11y', title: 'Accessibility', body: 'Its own section: impact, element, HTML and the axe link.' },
+    { capture: 'report-a11y', title: 'Accessibility', body: 'Filter the findings to Accessibility: importance, element, HTML, the axe link and an Ignore button.' },
   ],
   intro: 'One offline file',
   offline: 'report.html is a single file with no network at view time. Open it from a CI artifact or from disk.',
