@@ -1,0 +1,189 @@
+import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
+import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
+import { redactText } from './redact';
+import { authFor, byHandState, passWithRefresh } from './run-probes';
+import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
+import { httpFor, sendsAccessTo, type RunSession } from './run-session';
+import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
+
+export interface Job {
+  route: string;
+  url: string;
+  width: number;
+  spec?: Spec;
+  discover: boolean;
+  /** the widest viewport of this page: only the JavaScript coverage of `unused-js` runs only there; the other audits and the budgets run at every viewport */
+  widest: boolean;
+  key: string;
+  /** Set on exactly one job of a run, the first one scheduled: its page pass reads the app's version (D347). */
+  readAppVersion?: boolean;
+}
+
+const BUDGET_TARGET = /^budget:(.+)$/;
+
+/**
+ * The spec line a finding's evidence points at: the suppression that matched it, else (a budget finding, target
+ * `budget:<key>`) the line of that budget, else the route.
+ */
+function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined, target: string): number | undefined {
+  if (patternUsed !== undefined && checkId in CHECK_KEYS) {
+    const kind = CHECK_KEYS[checkId as keyof ChecksConfig];
+    const list = (spec.frontmatter.checks as Record<string, Record<string, Array<{ pattern: string }>> | undefined>)[checkId]?.[kind] ?? [];
+    const i = list.findIndex((s) => s.pattern === patternUsed);
+    const line = i >= 0 ? spec.lines[`checks.${checkId}.${kind}.${i}`] : undefined;
+    if (line !== undefined) return line;
+  }
+  const budgetKey = checkId === 'perf' ? BUDGET_TARGET.exec(target)?.[1] : undefined;
+  const budgetLine = budgetKey === undefined ? undefined : spec.lines[`budgets.${budgetKey}`];
+  return budgetLine ?? spec.lines.route;
+}
+
+/** The options of the page pass of a job, for the given sign-in state. */
+function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): PagePassInput {
+  const { plan, deps } = s;
+  return {
+    ...(signInAgain !== undefined ? { signInAgain } : {}),
+    browser: s.browser,
+    route: job.route,
+    url: job.url,
+    width: job.width,
+    checks: deps.checks,
+    ...(job.spec ? { checksConfig: job.spec.frontmatter.checks } : {}),
+    ...(state ? { storageState: state } : {}),
+    ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+    ...(httpFor(s, job.url) ? { http: httpFor(s, job.url) } : {}),
+    ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
+    ...(s.movedFrom.size > 0 ? { linkOrigins: [...s.movedFrom] } : {}),
+    crawl: plan.mode === 'crawl',
+    // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
+    ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
+    fullPage: plan.capture?.fullPage === true,
+    ...(job.readAppVersion === true ? { readAppVersion: true } : {}),
+    perf: {
+      thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
+      widest: job.widest,
+      ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
+      ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
+      ...(plan.perf?.longRequests ? { longRequests: plan.perf.longRequests } : {}),
+    },
+    ...(plan.security ? { security: plan.security } : {}),
+    devServer: plan.devServer,
+    links,
+    // a pass with a saved sign-in, or one that sends http access, never requests a logout or delete path
+    ...(state !== undefined || sendsAccessTo(s, job.url) ? { guardDestructive: true } : {}),
+    // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
+    ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
+    excludes: plan.excludes,
+    runDir: plan.runDir,
+    key: job.key,
+  };
+}
+
+/** What a page pass found goes into the run: its page, the app version it read, its warnings and its findings. */
+function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
+  const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
+  s.pages.push(page);
+  if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
+  for (const message of result.warnings) s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
+  for (const f of result.findings) {
+    const evidence: Evidence = { ...f.evidence };
+    const out = { ...f, evidence } as RunOutcome['findings'][number];
+    if (job.spec) {
+      out.specId = job.spec.id;
+      evidence.specFile = job.spec.relFile;
+      const line = specLineFor(job.spec, f.checkId, f.suppressedBy?.pattern, f.target);
+      if (line !== undefined) evidence.specLine = line;
+    }
+    s.findings.push(out);
+  }
+}
+
+/** `links` are the page's same-origin links when the job discovers; `guarded` is true when the pass carried credentials. */
+export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]; guarded: boolean }> {
+  const { plan, deps } = s;
+  const id: PassId = { label: passLabel(s, job), route: job.route, url: redactText(job.url), width: job.width, kind: 'page' };
+  if (Date.now() >= plan.deadline) {
+    s.budgetExhausted = true;
+    s.pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
+    reportProgress(s, id, 'skipped');
+    return { links: [], guarded: false };
+  }
+  startPass(s, id);
+  const startedAt = Date.now();
+  const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
+  const { links } = await authFor(s, authName);
+  const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+  const signInAgain = byHandState(s, authName);
+  const result = await passWithRefresh(s, authName, job.route, storageState, (state) => runPagePass(pagePassInput(s, job, links, signInAgain, state)));
+  recordPage(s, job, result);
+  reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
+  // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
+  if (job.discover) for (const p of result.excludedPaths ?? []) s.excludedByAdmission.add(p);
+  return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(s, job.url) };
+}
+
+/** The options of the flow pass of a spec at a width, for the given sign-in state. */
+function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, url: string, links: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): FlowPassInput {
+  const { plan, deps } = s;
+  return {
+    ...(signInAgain !== undefined ? { signInAgain } : {}),
+    browser: s.browser,
+    spec,
+    baseURL: plan.baseURL,
+    width,
+    checks: deps.checks.filter((c) => c.listener),
+    checksConfig: spec.frontmatter.checks,
+    ...(state ? { storageState: state } : {}),
+    ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+    ...(httpFor(s, url) ? { http: httpFor(s, url) } : {}),
+    ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
+    devServer: plan.devServer,
+    links,
+    ...(state !== undefined || sendsAccessTo(s, url) ? { guardDestructive: true } : {}),
+    excludes: plan.excludes,
+    runDir: plan.runDir,
+    key,
+    flows: deps.flows as NonNullable<RunDeps['flows']>,
+    ...(deps.judge ? { judge: deps.judge } : {}),
+    ...(deps.captureJudgeInputs ? { captureJudgeInputs: true } : {}),
+  };
+}
+
+/** What a flow pass found goes into the run: its page, flows, judgments, warnings and findings. */
+function recordFlows(s: RunSession, spec: Spec, width: number, result: FlowPassResult): void {
+  const route = spec.frontmatter.route;
+  s.pages.push(result.page);
+  s.flowResults.push(...result.flows);
+  s.judgments.push(...result.judgments);
+  s.judgeInputs.push(...result.judgeInputs);
+  for (const message of result.warnings) s.passWarnings.push({ route, kind: 'flows', width, message });
+  for (const f of result.findings) {
+    const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
+    const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern, f.target);
+    if (line !== undefined) evidence.specLine = line;
+    s.findings.push({ ...f, evidence });
+  }
+}
+
+export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: string): Promise<void> {
+  const { plan, deps } = s;
+  const route = spec.frontmatter.route;
+  const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
+  const id: PassId = { label: `${route}@${width}:flows`, route, url: redactText(url), width, kind: 'flows' };
+  if (Date.now() >= plan.deadline) {
+    s.budgetExhausted = true;
+    s.pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
+    reportProgress(s, id, 'skipped');
+    return;
+  }
+  startPass(s, id);
+  const startedAt = Date.now();
+  const authName = spec.frontmatter.auth;
+  const { links } = await authFor(s, authName);
+  const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+  const signInAgain = byHandState(s, authName);
+  const result = await passWithRefresh(s, authName, route, storageState, (state) => runFlowPass(flowPassInput(s, spec, width, key, url, links, signInAgain, state)));
+  recordFlows(s, spec, width, result);
+  reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
+}

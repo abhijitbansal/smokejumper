@@ -165,13 +165,54 @@ function pathsWarning(prefix: string, what: string, paths: readonly string[]): s
   return `${prefix} ${paths.length} path(s) ${what}: ${shown}${rest > 0 ? ` and ${rest} more` : ''}`;
 }
 
-export function buildReport(
-  outcome: RunOutcome,
-  meta: ReportMeta,
-  opts: { baseline: Baseline | null; specs: Spec[] },
-): Report {
-  const specById = new Map(opts.specs.map((s) => [s.id, s]));
-  const known = new Set(opts.baseline?.entries.map((e) => e.fingerprint) ?? []);
+/** One finding for the raws that share a fingerprint: the status, the representative raw and the best severity. */
+function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map<string, Spec>, known: Set<string>): Finding {
+  const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
+  // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
+  // for it, written by an older version or by hand, must not turn that into a pass (D172).
+  const isBaselined = known.has(fp) && (group[0] as Raw).checkId !== 'page';
+  const status: Finding['status'] = allSuppressed ? 'suppressed' : isBaselined ? 'baseline' : 'new';
+  const isEligible = (r: Raw): boolean => r.gating && r.suppressedBy === undefined && !isDraftRaw(r, specById);
+  const gating = status === 'new' && group.some(isEligible);
+  // the raw whose message, selector and evidence stand for the group: the first that could gate,
+  // else the first unsuppressed one, else the first (the group is already in a fixed order)
+  const first = (group.find(isEligible) ?? group.find((r) => r.suppressedBy === undefined) ?? group[0]) as Raw;
+  // the best severity over the raws that count: those that could gate (so a draft spec's critical raw does not raise
+  // an approved high one), else the unsuppressed ones, else the whole group (an all-suppressed group keeps its best)
+  const counted = [group.filter(isEligible), group.filter((r) => r.suppressedBy === undefined), group].find((raws) => raws.length > 0) as Raw[];
+  const severity = counted.reduce<Severity>(
+    (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
+    first.severity,
+  );
+  const finding: Finding = {
+    id: findingId(fp),
+    fingerprint: fp,
+    groupKey: groupKey(first.checkId, first.target, ruleOf(first)),
+    source: first.checkId,
+    severity,
+    status,
+    gating,
+    route: first.route,
+    url: first.url,
+    viewports: [...new Set(group.map((r) => r.viewport))].sort((a, b) => a - b),
+    message: first.message,
+    evidence: first.evidence,
+  };
+  if (first.selector !== undefined) finding.selector = first.selector;
+  if (first.request !== undefined) finding.request = first.request;
+  const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
+  if (suppression) finding.suppression = suppression;
+  if (first.details !== undefined) finding.details = first.details;
+  // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
+  // differing only in a credential count once, and the sort and the cut at 20 see what the report will show
+  const urls = [...new Set(group.map((r) => redactText(r.url)))].sort(cmp);
+  if (urls.length >= 2) finding.urls = urls.slice(0, MAX_FINDING_URLS);
+  return finding;
+}
+
+/** The report's findings: the raws grouped by fingerprint, the a11y nodes capped, in the report's order. */
+function findingsOf(outcome: RunOutcome, specById: Map<string, Spec>, baseline: Baseline | null): { findings: Finding[]; cutRules: Map<string, Set<string>> } {
+  const known = new Set(baseline?.entries.map((e) => e.fingerprint) ?? []);
   const raws = [...outcome.findings].sort(compareRaws);
 
   const groups = new Map<string, RunOutcome['findings']>();
@@ -183,49 +224,7 @@ export function buildReport(
   }
 
   const built: Finding[] = [];
-  for (const [fp, group] of groups) {
-    const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
-    // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
-    // for it, written by an older version or by hand, must not turn that into a pass (D172).
-    const isBaselined = known.has(fp) && (group[0] as Raw).checkId !== 'page';
-    const status: Finding['status'] = allSuppressed ? 'suppressed' : isBaselined ? 'baseline' : 'new';
-    const isEligible = (r: Raw): boolean => r.gating && r.suppressedBy === undefined && !isDraftRaw(r, specById);
-    const gating = status === 'new' && group.some(isEligible);
-    // the raw whose message, selector and evidence stand for the group: the first that could gate,
-    // else the first unsuppressed one, else the first (the group is already in a fixed order)
-    const first = (group.find(isEligible) ?? group.find((r) => r.suppressedBy === undefined) ?? group[0]) as Raw;
-    // the best severity over the raws that count: those that could gate (so a draft spec's critical raw does not raise
-    // an approved high one), else the unsuppressed ones, else the whole group (an all-suppressed group keeps its best)
-    const counted = [group.filter(isEligible), group.filter((r) => r.suppressedBy === undefined), group].find((raws) => raws.length > 0) as Raw[];
-    const severity = counted.reduce<Severity>(
-      (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
-      first.severity,
-    );
-    const finding: Finding = {
-      id: findingId(fp),
-      fingerprint: fp,
-      groupKey: groupKey(first.checkId, first.target, ruleOf(first)),
-      source: first.checkId,
-      severity,
-      status,
-      gating,
-      route: first.route,
-      url: first.url,
-      viewports: [...new Set(group.map((r) => r.viewport))].sort((a, b) => a - b),
-      message: first.message,
-      evidence: first.evidence,
-    };
-    if (first.selector !== undefined) finding.selector = first.selector;
-    if (first.request !== undefined) finding.request = first.request;
-    const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
-    if (suppression) finding.suppression = suppression;
-    if (first.details !== undefined) finding.details = first.details;
-    // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
-    // differing only in a credential count once, and the sort and the cut at 20 see what the report will show
-    const urls = [...new Set(group.map((r) => redactText(r.url)))].sort(cmp);
-    if (urls.length >= 2) finding.urls = urls.slice(0, MAX_FINDING_URLS);
-    built.push(finding);
-  }
+  for (const [fp, group] of groups) built.push(findingOfGroup(fp, group, specById, known));
 
   const { findings, cutRules } = capA11yNodes(built);
   findings.sort(
@@ -236,8 +235,11 @@ export function buildReport(
       a.source.localeCompare(b.source) ||
       a.id.localeCompare(b.id),
   );
+  return { findings, cutRules };
+}
 
-  const flows = {
+function flowCounts(outcome: RunOutcome, specById: Map<string, Spec>): Report['summary']['flows'] {
+  return {
     passed: outcome.flows.filter((f) => f.status === 'passed').length,
     healed: outcome.flows.filter((f) => f.status === 'healed').length,
     failed: outcome.flows.filter((f) => f.status === 'failed' || f.status === 'error').length,
@@ -246,13 +248,68 @@ export function buildReport(
     // a draft spec never gates, so its flows that need a model do not make the run incomplete (D140)
     needModel: outcome.flows.filter((f) => f.status === 'skipped-no-model' && specById.get(f.specId)?.frontmatter.status !== 'draft').length,
   };
-  const judgments = {
+}
+
+function judgmentCounts(outcome: RunOutcome): Report['summary']['judgments'] {
+  return {
     pass: outcome.judgments.filter((j) => j.verdict === 'pass').length,
     fail: outcome.judgments.filter((j) => j.verdict === 'fail').length,
     unsure: outcome.judgments.filter((j) => j.verdict === 'unsure').length,
     skipped: outcome.judgments.filter((j) => j.verdict === 'skipped-budget').length,
   };
+}
 
+/** The `run` block: what the run was and did, with the safety list cut at `MAX_SAFETY_PATHS`. */
+function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[]): Report['run'] {
+  return {
+    id: meta.runId,
+    runName: meta.runName ?? null,
+    mode: meta.mode,
+    command: meta.command ?? meta.mode,
+    startedAt: outcome.startedAt,
+    durationMs: outcome.durationMs,
+    baseURL: meta.baseURL,
+    devServer: meta.devServer,
+    judge: meta.judge,
+    ...(meta.changed ? { changed: meta.changed } : {}),
+    ...(skippedPaths.length > 0
+      ? { safety: { skippedPaths: skippedPaths.slice(0, MAX_SAFETY_PATHS), more: Math.max(0, skippedPaths.length - MAX_SAFETY_PATHS) } }
+      : {}),
+    ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
+    ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
+    ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
+    ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...boundedGit(meta.git), branch: cappedBranch(meta.git.branch) } } : {}),
+    ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
+    ...(meta.app !== undefined ? { app: meta.app } : {}),
+    ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
+    ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
+  };
+}
+
+function summaryOf(outcome: RunOutcome, meta: ReportMeta, findings: Finding[], specById: Map<string, Spec>): Report['summary'] {
+  return {
+    exitCode: 0,
+    pages: outcome.pages.length,
+    findings: findings.length,
+    gating: findings.filter((f) => f.gating).length,
+    new: findings.filter((f) => f.status === 'new').length,
+    baseline: findings.filter((f) => f.status === 'baseline').length,
+    suppressed: findings.filter((f) => f.status === 'suppressed').length,
+    flows: flowCounts(outcome, specById),
+    judgments: judgmentCounts(outcome),
+    modelCalls: meta.modelCalls,
+    costUsd: meta.costUsd,
+    budgetExhausted: outcome.budgetExhausted,
+  };
+}
+
+export function buildReport(
+  outcome: RunOutcome,
+  meta: ReportMeta,
+  opts: { baseline: Baseline | null; specs: Spec[] },
+): Report {
+  const specById = new Map(opts.specs.map((s) => [s.id, s]));
+  const { findings, cutRules } = findingsOf(outcome, specById, opts.baseline);
   const skippedPaths = sortedDistinct(outcome.skippedPaths);
   const excludedPaths = sortedDistinct(outcome.excludedPaths);
   // after every warning the run and the impact map already have, so a stall or incomplete warning keeps its place when a
@@ -265,43 +322,8 @@ export function buildReport(
   const report: Report = {
     schemaVersion: 1,
     tool: { name: 'smokejumper', version: meta.toolVersion },
-    run: {
-      id: meta.runId,
-      runName: meta.runName ?? null,
-      mode: meta.mode,
-      command: meta.command ?? meta.mode,
-      startedAt: outcome.startedAt,
-      durationMs: outcome.durationMs,
-      baseURL: meta.baseURL,
-      devServer: meta.devServer,
-      judge: meta.judge,
-      ...(meta.changed ? { changed: meta.changed } : {}),
-      ...(skippedPaths.length > 0
-        ? { safety: { skippedPaths: skippedPaths.slice(0, MAX_SAFETY_PATHS), more: Math.max(0, skippedPaths.length - MAX_SAFETY_PATHS) } }
-        : {}),
-      ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
-      ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
-      ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
-      ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...boundedGit(meta.git), branch: cappedBranch(meta.git.branch) } } : {}),
-      ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
-      ...(meta.app !== undefined ? { app: meta.app } : {}),
-      ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
-      ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
-    },
-    summary: {
-      exitCode: 0,
-      pages: outcome.pages.length,
-      findings: findings.length,
-      gating: findings.filter((f) => f.gating).length,
-      new: findings.filter((f) => f.status === 'new').length,
-      baseline: findings.filter((f) => f.status === 'baseline').length,
-      suppressed: findings.filter((f) => f.status === 'suppressed').length,
-      flows,
-      judgments,
-      modelCalls: meta.modelCalls,
-      costUsd: meta.costUsd,
-      budgetExhausted: outcome.budgetExhausted,
-    },
+    run: runBlock(outcome, meta, skippedPaths),
+    summary: summaryOf(outcome, meta, findings, specById),
     pages: outcome.pages.map(withoutDraftIncomplete(specById)).map(withCappedRules(cutRules)),
     findings,
     flows: outcome.flows,
