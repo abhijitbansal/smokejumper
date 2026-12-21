@@ -480,3 +480,23 @@ describe('a baseURL that goes through an identity provider that --origin keeps',
     expect(r.stderr).toContain(`add --origin ${IDP}`);
   });
 });
+
+describe('auth from-chrome outcome facts', () => {
+  it('a saved sign-in sets the name and saved', async () => {
+    const f = fakeIo(await project());
+
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f);
+
+    expect(code).toBe(0);
+    expect(f.invocation.facts).toEqual({ name: 'user', saved: true });
+  });
+
+  it('a Chrome with nothing of the kept origins saves nothing: the name is set and saved is not', async () => {
+    const f = fakeIo(await project());
+
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: fakeChrome({ cookies: [] }).connect }, f);
+
+    expect(code).toBe(1);
+    expect(f.invocation.facts).toEqual({ name: 'user' });
+  });
+});
