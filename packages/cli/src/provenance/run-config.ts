@@ -26,11 +26,15 @@ export interface RunConfigInput {
   env: Readonly<Record<string, string | undefined>>;
   /** the known secrets of the session (`knownSecrets`) */
   secrets: readonly string[];
+  /** false when the command makes no model client whatever the flags say (`baseline`); absent: `--no-model` among the flags decides */
+  callsModel?: boolean;
 }
 
 /**
- * The environment variables that change a run, by name. One fixed list: a name is stored only when it is on it and set, and no value
- * ever is. `PREVIEW_URL` is the variable the template of `init` reads for `baseURL`.
+ * The environment variables that change a run, by name. One fixed list of names (the key variable is the one the config names, so
+ * `model.apiKeyEnv` adds its own): a name is stored only when it is set and the run read it, and no value ever is. The model key is
+ * read unless the run is `--no-model` or its command calls no model. `PREVIEW_URL` is the variable the template of `init` reads for
+ * `baseURL`: it counts only when the project's config address is that address.
  */
 export const RUN_ENV_NAMES = [
   'SMOKEJUMPER_HEADERS',
@@ -61,8 +65,40 @@ export function runConfigOf(input: RunConfigInput): RunConfig {
     file: input.scope === 'project' && input.config.file !== null ? scrub(basename(input.config.file)) : null,
     settings: settingsOf(input.config, input.scope, ctx),
     flags: flagsOf(input.flags, input.scope, ctx),
-    env: RUN_ENV_NAMES.filter((name) => (input.env[name] ?? '').trim() !== ''),
+    env: envNamesOf(input),
   };
+}
+
+const isSet = (env: RunConfigInput['env'], name: string): boolean => (env[name] ?? '').trim() !== '';
+
+/** The two addresses are the same address: `https://a.test` and `https://a.test/` are, and so is a value that is no address only when it is the same text. */
+function sameAddress(a: string, b: string): boolean {
+  try {
+    return new URL(a.trim()).href === new URL(b.trim()).href;
+  } catch {
+    return a.trim() === b.trim();
+  }
+}
+
+/** The name of the model key variable when the run read it: the config's `model.apiKeyEnv` if it is a variable name, and not with `--no-model` or a command that calls no model. */
+function keyVariableOf(input: RunConfigInput): string | null {
+  const name = input.config.model.apiKeyEnv;
+  const off = input.callsModel === false || input.flags.some((f) => f.flag === '--no-model');
+  return off || !ENV_NAME_PATTERN.test(name) ? null : name;
+}
+
+/** The names of the variables that were set and read by this run, the fixed ones in the order of their list, then a key variable of another name. */
+function envNamesOf(input: RunConfigInput): string[] {
+  const key = keyVariableOf(input);
+  const read = (name: string): boolean => {
+    if (!isSet(input.env, name)) return false;
+    if (name === 'SMOKEJUMPER_API_KEY') return key === name;
+    if (name === 'PREVIEW_URL') return input.scope === 'project' && sameAddress(input.env[name] as string, input.config.baseURL);
+    return true;
+  };
+  const names: string[] = RUN_ENV_NAMES.filter(read);
+  if (key !== null && !(RUN_ENV_NAMES as readonly string[]).includes(key) && isSet(input.env, key)) names.push(key);
+  return names;
 }
 
 function valueAt(config: ResolvedConfig, path: string): unknown {

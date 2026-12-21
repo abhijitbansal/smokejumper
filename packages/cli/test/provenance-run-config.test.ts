@@ -313,18 +313,63 @@ describe('runConfigOf: the environment', () => {
     const env = {
       SMOKEJUMPER_RUN_ID: 'nightly',
       SMOKEJUMPER_HEADERS: `x-bypass: ${PLAIN}`,
-      PREVIEW_URL: `https://u:${PLAIN}@preview.example.test`,
+      PREVIEW_URL: 'https://preview.example.test',
       SMOKEJUMPER_APP_VERSION: '1.2.3',
       SMOKEJUMPER_API_KEY: PLAIN,
       HOME: '/Users/jane',
       SECRET_OF_THE_COMPANY: PLAIN,
     };
 
-    const out = run({ env });
+    // the config reads PREVIEW_URL for its address, as the template of init does
+    const out = run({ env, config: configOf({ baseURL: 'https://preview.example.test' }) });
 
     expect(out.env).toEqual(RUN_ENV_NAMES.filter((name) => name in env));
     expect(out.env).toEqual(expect.arrayContaining(['SMOKEJUMPER_HEADERS', 'SMOKEJUMPER_APP_VERSION', 'SMOKEJUMPER_RUN_ID', 'PREVIEW_URL', 'SMOKEJUMPER_API_KEY']));
     expect(JSON.stringify(out.env)).not.toMatch(/HOME|COMPANY|hunter2|jane/);
+  });
+
+  describe('lists a name only when the run read it (L7)', () => {
+    const PREVIEW = 'https://preview.example.test';
+
+    it('lists PREVIEW_URL when the config address is that address, with or without the slash at its end', () => {
+      expect(run({ env: { PREVIEW_URL: PREVIEW }, config: configOf({ baseURL: PREVIEW }) }).env).toEqual(['PREVIEW_URL']);
+      expect(run({ env: { PREVIEW_URL: `${PREVIEW}/` }, config: configOf({ baseURL: PREVIEW }) }).env).toEqual(['PREVIEW_URL']);
+    });
+
+    it('does not list PREVIEW_URL when the config has another address, as with a fixed one or a --base-url', () => {
+      expect(run({ env: { PREVIEW_URL: PREVIEW } }).env).toEqual([]);
+    });
+
+    it('does not list PREVIEW_URL for a crawl of another site or a run with no config file, which did not read the config', () => {
+      const same = configOf({ baseURL: PREVIEW });
+
+      expect(run({ env: { PREVIEW_URL: PREVIEW }, config: same, scope: 'elsewhere' }).env).toEqual([]);
+      expect(run({ env: { PREVIEW_URL: PREVIEW }, config: same, scope: 'none' }).env).toEqual([]);
+    });
+
+    it('lists the key variable the config names, not the default name, when it is set', () => {
+      const config = configOf({ model: { apiKeyEnv: 'ANTHROPIC_API_KEY' } });
+
+      expect(run({ config, env: { ANTHROPIC_API_KEY: PLAIN } }).env).toEqual(['ANTHROPIC_API_KEY']);
+      expect(run({ config, env: { SMOKEJUMPER_API_KEY: PLAIN } }).env).toEqual([]);
+    });
+
+    it('lists the default key variable when the config does not name one', () => {
+      expect(run({ env: { SMOKEJUMPER_API_KEY: PLAIN } }).env).toEqual(['SMOKEJUMPER_API_KEY']);
+    });
+
+    it('lists no key with --no-model, and none when the command calls no model', () => {
+      const env = { SMOKEJUMPER_API_KEY: PLAIN };
+
+      expect(run({ env, flags: [{ flag: '--no-model', value: true }] }).env).toEqual([]);
+      expect(runConfigOf({ config: configOf(), scope: 'project', flags: [], env, secrets: [], callsModel: false }).env).toEqual([]);
+    });
+
+    it('never lists a name that is not the shape of a variable name, which may be the key itself', () => {
+      const config = configOf({ model: { apiKeyEnv: `sk-${PLAIN}!` } });
+
+      expect(run({ config, env: { [`sk-${PLAIN}!`]: PLAIN } }).env).toEqual([]);
+    });
   });
 
   it('does not name a variable that is empty or only blanks', () => {
