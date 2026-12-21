@@ -250,12 +250,12 @@ export interface SpecDiff {
 /**
  * Why a problem that failed the earlier run does not fail this one and is not called fixed (D423). Still there: `baseline`, `draft`,
  * `setting` (a setting that decides it differs), `unknown` (the reports do not tell) and `ignored`. Not looked for: `exclude` (its page
- * was left out), `page`, `width`, `check`, `rule`, `flow`, `spec`, `auth`, `http-access`. `not-compared`: a list was cut, or a
- * setting that decides whether it is there differs.
+ * was left out), `page`, `width`, `check`, `rule`, `flow`, `spec`, `spec-auth` (its spec signs in another way), `auth`,
+ * `http-access`. `not-compared`: a list was cut, or a setting that decides whether it is there differs or was not recorded.
  */
 export type LostReason =
   | 'baseline' | 'draft' | 'setting' | 'unknown' | 'ignored'
-  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'auth' | 'http-access' | 'not-compared';
+  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access' | 'not-compared';
 
 /** A failed earlier run that says what the chosen comparison does not: the line is `Run <ref> <what>.` (D423). */
 export interface FailedRun {

@@ -364,6 +364,7 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   rule: 'its rule was off',
   flow: 'its flow did not get as far',
   spec: 'its spec no longer asks for it',
+  'spec-auth': 'its spec signs in another way now',
   auth: 'the run signed in another way',
   'http-access': 'the run used a different HTTP access',
   'not-compared': 'a list was cut, or a setting that decides it differs',

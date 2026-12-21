@@ -1,4 +1,4 @@
-import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers } from './asked-rule';
+import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers, signInAdded } from './asked-rule';
 import { entriesDiffer } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 import { storedGlobsMatcher } from './stored-globs';
@@ -9,9 +9,10 @@ import { storedGlobsMatcher } from './stored-globs';
  * did not answer 2xx or 3xx, had a `page` finding, or did not finish the check. `width`: the route was loaded, but not at every width
  * of the finding. `flow`: a flow of that route and width did not get as far, or its pass did not finish the check. `auth` and
  * `http-access`: the two runs did not sign in the same way. `spec`: the run was not asked for it (D419): the budget is gone from
- * the spec of the route, or the step or expectation a flow failed at is gone from that flow.
+ * the spec of the route, or the step or expectation a flow failed at is gone from that flow. `spec-auth`: the spec of the route
+ * signs in another way, or no more, or for the first time.
  */
-export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'auth' | 'http-access';
+export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'spec-auth' | 'auth' | 'http-access';
 export type Looked = { looked: true } | { looked: false; why: NotLooked };
 
 const YES: Looked = { looked: true };
@@ -188,14 +189,21 @@ function budgetGone(observer: RunRec, f: FindingRec): boolean {
 const budgetKeyOf = (f: FindingRec) => (f.source === 'perf' && f.rule !== null ? (BUDGET_KEYS[f.rule] ?? null) : null);
 
 /**
- * Whether the two runs were asked the same of this finding by the specs of its route: the sign-in decides what a `page` finding
- * says, and `crossOrigin` whether a request to another origin is counted (D423).
+ * Why the specs of the route did not ask the same of this finding in the two runs, or null. Another sign-in is another view of the
+ * page, so it decides what every check finds there; a page that did not load or went to another site is what it is, signed in or
+ * not. `crossOrigin` decides whether a request to another origin is counted (D423).
  */
-function askedOtherwise(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
-  if (budgetGone(observer, f)) return true;
-  if (f.source === 'page') return reachDiffers(observer, origin, f.route, 'auth');
-  return f.source === 'duplicate-requests' && f.otherOrigin && reachDiffers(observer, origin, f.route, 'crossOrigin');
+function askedOtherwise(observer: RunRec, origin: RunRec, f: FindingRec): NotLooked | null {
+  if (budgetGone(observer, f)) return 'spec';
+  if ((f.source !== 'page' || f.landing) && reachDiffers(observer, origin, f.route, 'auth')) return 'spec-auth';
+  return f.source === 'duplicate-requests' && f.otherOrigin && reachDiffers(observer, origin, f.route, 'crossOrigin') ? 'spec' : null;
 }
+
+/**
+ * Whether a landing problem that is gone was repaired by the sign-in its spec has now: the finding itself asks for one. Only for
+ * "fixed": a problem of a spec that signs in no longer is never "new" for it.
+ */
+export const repairedBySignIn = (then: RunRec, now: RunRec, f: FindingRec): boolean => f.landing && signInAdded(then, now, f.route);
 
 /**
  * Whether the run left out, or may have left out, one path the finding was seen at or the page its broken link points to. A page
@@ -248,7 +256,8 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }
   // last: a route that was not loaded says so first
-  return askedOtherwise(observer, origin, f) ? no('spec') : YES;
+  const why = askedOtherwise(observer, origin, f);
+  return why === null ? YES : no(why);
 }
 
 /**

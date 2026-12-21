@@ -1,5 +1,5 @@
 import type { Level } from '@smokejumper/report';
-import { isCut, lookedFor, type NotLooked } from './looked';
+import { isCut, lookedFor, repairedBySignIn, type NotLooked } from './looked';
 import { levelOfGroup, type FindingRec, type RunRec } from './record';
 import { isAboutPageAsWhole } from './scope';
 import { unite } from './unite';
@@ -197,7 +197,8 @@ function pairFindings(then: RunRec, now: RunRec): Pairing {
 function outcomeOfGone(then: RunRec, now: RunRec, f: FindingRec): ThenOutcome {
   if (isCut(then, now, f)) return { finding: f, result: 'not-compared' };
   const looked = lookedFor(now, then, f);
-  return looked.looked ? { finding: f, result: 'fixed' } : { finding: f, result: 'not-checked', why: looked.why };
+  if (looked.looked || (looked.why === 'spec-auth' && repairedBySignIn(then, now, f))) return { finding: f, result: 'fixed' };
+  return { finding: f, result: 'not-checked', why: looked.why };
 }
 
 function outcomeOfPair(f: FindingRec, g: FindingRec): ThenOutcome {
