@@ -42,6 +42,8 @@ export interface Io {
   stderrRows?: () => number | undefined;
   /** The user id of the process (POSIX); the run log's folder must belong to it. */
   uid?: number;
+  /** The script this process runs (`process.argv[1]`), so a hint can tell how the tool was started (`next-steps/launcher.ts`); absent in a hand-built `Io`. */
+  entryFile?: string;
   /** Open a file with the desktop's default application. */
   open(target: string): Promise<void>;
   /**
@@ -70,6 +72,7 @@ export function processIo(): Io {
     stderrColumns: () => process.stderr.columns,
     stderrRows: () => process.stderr.rows,
     ...(process.getuid ? { uid: process.getuid() } : {}),
+    ...(process.argv[1] !== undefined ? { entryFile: process.argv[1] } : {}),
     open: (target) =>
       new Promise((resolve, reject) => {
         const opener = openerFor(process.platform);

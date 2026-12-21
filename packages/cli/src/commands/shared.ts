@@ -71,6 +71,8 @@ import {
 } from '../lighthouse';
 import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
+import { nextLines } from '../next-steps/print';
+import { runHintFacts, runNextSteps } from './run-hints';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { summary } from './summary';
@@ -697,26 +699,34 @@ export async function failWithPartialReport(
 
 /** Where a finished run is, and how many specs the project holds: a crawl reads none (`null`), as a crawl of another site is no project's. */
 function factsWhere(args: ExecuteArgs, runDir: string, runRef: string): Parameters<typeof runFactsOf>[1] {
-  return { runRef, reportPath: join(runDir, 'report.html'), specs: args.mode === 'crawl' ? null : args.specs.length, anonymous: args.anonymous === true };
+  // a crawl of the project's own app has read its specs too; another site's crawl, and a crawl with no config, has none to count
+  const readSpecs = args.mode === 'run' || (args.anonymous !== true && args.noConfig !== true);
+  return { runRef, reportPath: join(runDir, 'report.html'), specs: readSpecs ? args.specs.length : null, anonymous: args.anonymous === true };
 }
 
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   const { report, runDir, shareablePath, runRef, extras } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
-  setOutcome(args.io, args.mode, runFactsOf(report, factsWhere(args, runDir, runRef)));
+  setOutcome(args.io, args.mode, { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
   // one line from the comparison the page was drawn with (no second scan); none with --quiet, with no earlier run, or when the tool's version differs
   const compare = args.opts.quiet ? undefined : compareText(extras.compare);
+  // the next steps come before `report:`, which stays the last line (the installed skill reads it)
+  const next = await runNextSteps(args, report.summary.exitCode);
   if (args.changed && args.targets.length === 0) {
     const head = args.changed.head ?? 'HEAD';
-    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
+    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\n${nextLines(next).map((l) => `${l}\n`).join('')}report: ${join(runDir, 'report.html')}\n`);
   } else if (args.session?.mode.layout === 'rich') {
     // the box prints the plain `shareable copy:` line itself after the box (and not with --quiet, where the box does not run)
+    const rows = args.io.stderrRows?.();
     const box = renderSummaryBox(
-      { report, reportPath: join(runDir, 'report.html'), shareablePath, ...(compare === undefined ? {} : { compare }), ...(args.opts.verbose ? { verbose: true } : {}) },
+      {
+        report, reportPath: join(runDir, 'report.html'), shareablePath, next,
+        ...(rows === undefined ? {} : { rows }), ...(compare === undefined ? {} : { compare }), ...(args.opts.verbose ? { verbose: true } : {}),
+      },
       args.session.style,
     );
     args.io.err(`${box.join('\n')}\n`);
   } else {
-    args.io.err(summary(report, join(runDir, 'report.html'), { ...args.opts, shareablePath, ...(compare === undefined ? {} : { compare }) }));
+    args.io.err(summary(report, join(runDir, 'report.html'), { ...args.opts, shareablePath, next, ...(compare === undefined ? {} : { compare }) }));
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
@@ -737,7 +747,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
   const { report, runDir, runRef, extras } = await buildRunReport(args, { useBaseline: false });
-  setOutcome(args.io, 'baseline', runFactsOf(report, factsWhere(args, runDir, runRef)));
+  setOutcome(args.io, 'baseline', { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
     args.io.err(`error: baseline not written: the run did not complete (${reasons.join('; ')}). The baseline file was not changed.\n`);

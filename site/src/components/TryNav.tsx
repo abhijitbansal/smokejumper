@@ -1,5 +1,6 @@
 import { nav, site } from '../content';
 import { tryNav } from '../try-content';
+import { SectionsMenu } from './SectionsMenu';
 
 /**
  * The top bar of the Try it page: the same bar as the main page, built from plain links so the page
@@ -23,6 +24,7 @@ export function TryNav() {
           </a>
         ))}
       </nav>
+      <SectionsMenu label={nav.menu} landmark={tryNav.sections} links={nav.links} base={tryNav.home.href} />
       <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}

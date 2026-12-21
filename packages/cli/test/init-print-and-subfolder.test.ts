@@ -119,17 +119,24 @@ describe('init in a folder below a project that has a config', () => {
   it('writes nothing, says which config is used there, and names --cwd', async () => {
     const { root, app } = await monorepo();
     const before = await tree(root);
-    const f = fakeIo(app);
+    const f = fakeIo(app, { CI: '' });
 
-    const code = await runInit({}, f.io);
+    const code = await runCli(['init'], f.io);
 
     expect(code).toBe(0);
-    expect(f.stdout()).toBe(
-      `skipped smokejumper.config.* (${join('..', '..', 'smokejumper.config.mjs')} is the config used here)\n` +
-        'next: to give this folder its own config, run npx smokejumper init --cwd .\n',
-    );
-    expect(f.stderr()).toBe('');
+    // the hint moved from stdout to stderr (design 2, review finding 11): stdout holds what init did, stderr what to do next
+    expect(f.stdout()).toBe(`skipped smokejumper.config.* (${join('..', '..', 'smokejumper.config.mjs')} is the config used here)\n`);
+    expect(f.stderr()).toBe('next: to give this folder its own config: npx smokejumper init --cwd .\n');
     expect(await tree(root)).toEqual(before);
+  });
+
+  it('prints no hint in CI (control: the test above prints one)', async () => {
+    const { app } = await monorepo();
+    const f = fakeIo(app, { CI: 'true' });
+
+    expect(await runCli(['init'], f.io)).toBe(0);
+
+    expect(f.stderr()).toBe('');
   });
 
   it('records that the config existed, and that none was created', async () => {

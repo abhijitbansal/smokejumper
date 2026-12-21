@@ -206,7 +206,8 @@ describe('files the build copies into the package', () => {
     const project = await makeTempDir('sj-skills-pkg-');
     await mkdir(join(project, '.git'));
     // HOME is an empty temp dir, so `status` has no home copy to list and the real home is never touched.
-    const env = { ...process.env, HOME: await makeTempDir('sj-skills-home-') };
+    // CI is set as on a runner, so no next-step hint (design 2) lands in the stderr this test pins; the hints of the built CLI are checked in the next test
+    const env = { ...process.env, CI: 'true', HOME: await makeTempDir('sj-skills-home-') };
     const cli = join(cliDir, 'dist', 'cli.js');
 
     const first = await run(process.execPath, [cli, 'skills', 'install'], { cwd: project, env });
@@ -245,6 +246,24 @@ describe('files the build copies into the package', () => {
     expect(doc.skills.map((s) => s.state)).toEqual(doc.skills.map(() => 'current'));
     expect(doc.commands).toHaveLength(Object.keys(bundledCommands).length);
     expect(doc.commands.map((c) => c.state)).toEqual(doc.commands.map(() => 'current'));
+  });
+
+  it('the built CLI prints its next steps on stderr after `skills install`, and none with CI set, --quiet or --json (design 2)', async () => {
+    const project = await makeTempDir('sj-skills-hints-');
+    await mkdir(join(project, '.git'));
+    const home = await makeTempDir('sj-skills-home-');
+    const cli = join(cliDir, 'dist', 'cli.js');
+    const at = (ci: string) => ({ cwd: project, env: { ...process.env, CI: ci, HOME: home } });
+
+    const person = await run(process.execPath, [cli, 'skills', 'install'], at(''));
+    expect(person.code).toBe(0);
+    expect(person.stdout).not.toContain('next:');
+    expect(person.stderr).toMatch(/^next: start your agent again so that it loads the skills\nnext: this folder has no smokejumper config yet: (npx )?smokejumper init\n$/);
+
+    // each of these leaves the same install with no hint; the person's run above is the control that hints exist
+    const runner = await run(process.execPath, [cli, 'skills', 'install'], at('true'));
+    const quiet = await run(process.execPath, [cli, 'skills', 'install', '--quiet'], at(''));
+    expect([runner.stderr, quiet.stderr]).toEqual(['', '']);
   });
 
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {

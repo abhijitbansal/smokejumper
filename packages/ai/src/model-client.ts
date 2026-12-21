@@ -35,6 +35,91 @@ const MAX_ATTEMPTS = 2;
 const INPUT_ESTIMATE_MARGIN = 1.5;
 const MAX_ERROR_CHARS = 1_000;
 
+interface ClientDeps {
+  provider: ChatProvider;
+  budget: Budget;
+  logger: LlmLogger;
+}
+
+/** What one attempt came to: the end of the call (no budget, a provider error), or a charged answer to check. */
+type AttemptEnd<T> = { final: CallResult<T> } | { attemptUsd: number; text: string; checked: ReturnType<typeof validate<T>> };
+
+/** One attempt: reserve, ask the provider, charge the real usage, validate the reply, log it. */
+async function runAttempt<T>(
+  deps: ClientDeps,
+  counter: { calls: number },
+  pricing: Pricing,
+  purpose: ModelPurpose,
+  req: ModelCallRequest<T>,
+  messages: ChatMessage[],
+  correction: string | undefined,
+  attempt: number,
+): Promise<AttemptEnd<T>> {
+  const estimateUsd = costUsd(pricing, Math.ceil(estimateInputTokens(messages) * INPUT_ESTIMATE_MARGIN), req.maxTokens);
+  const reservation = deps.budget.reserve(estimateUsd);
+  if (!reservation) return { final: { ok: false, reason: 'budget' } };
+
+  const base: Pick<LlmLogEntry, 'ts' | 'purpose' | 'model' | 'attempt' | 'request'> = {
+    ts: new Date().toISOString(),
+    purpose,
+    model: req.model,
+    attempt,
+    request: { system: req.system, user: req.user, ...(correction !== undefined ? { correction } : {}) },
+  };
+  const started = performance.now();
+  counter.calls += 1;
+  let result: CompletionResult;
+  try {
+    result = await deps.provider.complete({ model: req.model, messages: [...messages], maxTokens: req.maxTokens });
+  } catch (err) {
+    reservation.release();
+    const error = clip(err instanceof Error ? err.message || err.name : String(err));
+    await deps.logger.append({ ...base, ok: false, durationMs: since(started), costUsd: 0, error });
+    return { final: { ok: false, reason: 'error', error } };
+  }
+  const durationMs = since(started);
+  const usage = usageOf(result, messages);
+  const attemptUsd = costUsd(pricing, usage.inputTokens, usage.outputTokens);
+  reservation.settle(attemptUsd);
+
+  const checked = validate(result.text, req.schema);
+  await deps.logger.append({
+    ...base,
+    ok: checked.ok,
+    durationMs,
+    costUsd: attemptUsd,
+    usage,
+    response: { text: result.text },
+    ...(checked.ok ? {} : { error: checked.error }),
+  });
+  return { attemptUsd, text: result.text, checked };
+}
+
+/** The attempts of one call: at most MAX_ATTEMPTS, the second one told what was wrong with the first (D35). */
+async function callModel<T>(deps: ClientDeps, counter: { calls: number }, pricing: Pricing, purpose: ModelPurpose, req: ModelCallRequest<T>): Promise<CallResult<T>> {
+  const messages: ChatMessage[] = [
+    { role: 'system', content: req.system },
+    { role: 'user', content: req.user },
+  ];
+  let correction: string | undefined;
+  let totalUsd = 0;
+  let lastError = '';
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const end = await runAttempt(deps, counter, pricing, purpose, req, messages, correction, attempt);
+    if ('final' in end) return end.final;
+    totalUsd += end.attemptUsd;
+    if (end.checked.ok) return { ok: true, value: end.checked.value, costUsd: totalUsd };
+
+    lastError = end.checked.error;
+    if (attempt < MAX_ATTEMPTS) {
+      correction = `Your answer did not match the required JSON schema: ${end.checked.error.replace(/[.\s]+$/, '')}. Reply with only the corrected JSON.`;
+      messages.push({ role: 'assistant', content: end.text }, { role: 'user', content: correction });
+    }
+  }
+  return { ok: false, reason: 'invalid', error: lastError };
+}
+
 /**
  * Every model call goes through here: the budget is checked before each attempt (D37, input estimate
  * plus `maxTokens` of output), the actual usage is charged after it, the reply's JSON is validated
@@ -47,8 +132,8 @@ export function createModelClient(opts: {
   baseURL: string;
   pricing?: Record<string, Pricing>;
 }): ModelClient {
-  const { provider, budget, logger } = opts;
-  let calls = 0;
+  const { budget } = opts;
+  const counter = { calls: 0 };
   const warnings: string[] = [];
   const prices = new Map<string, Pricing>();
 
@@ -63,73 +148,10 @@ export function createModelClient(opts: {
     return pricing;
   };
 
-  async function call<T>(purpose: ModelPurpose, req: ModelCallRequest<T>): Promise<CallResult<T>> {
-    const pricing = priceOf(req.model);
-    const messages: ChatMessage[] = [
-      { role: 'system', content: req.system },
-      { role: 'user', content: req.user },
-    ];
-    let correction: string | undefined;
-    let totalUsd = 0;
-    let lastError = '';
-
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const estimateUsd = costUsd(pricing, Math.ceil(estimateInputTokens(messages) * INPUT_ESTIMATE_MARGIN), req.maxTokens);
-      const reservation = budget.reserve(estimateUsd);
-      if (!reservation) return { ok: false, reason: 'budget' };
-
-      const base: Pick<LlmLogEntry, 'ts' | 'purpose' | 'model' | 'attempt' | 'request'> = {
-        ts: new Date().toISOString(),
-        purpose,
-        model: req.model,
-        attempt,
-        request: { system: req.system, user: req.user, ...(correction !== undefined ? { correction } : {}) },
-      };
-      const started = performance.now();
-      calls += 1;
-      let result: CompletionResult;
-      try {
-        result = await provider.complete({ model: req.model, messages: [...messages], maxTokens: req.maxTokens });
-      } catch (err) {
-        reservation.release();
-        const error = clip(err instanceof Error ? err.message || err.name : String(err));
-        await logger.append({ ...base, ok: false, durationMs: since(started), costUsd: 0, error });
-        return { ok: false, reason: 'error', error };
-      }
-      const durationMs = since(started);
-      const usage = {
-        inputTokens: tokens(result.usage?.inputTokens) ?? estimateInputTokens(messages),
-        outputTokens: tokens(result.usage?.outputTokens) ?? estimateTextTokens(result.text),
-      };
-      const attemptUsd = costUsd(pricing, usage.inputTokens, usage.outputTokens);
-      reservation.settle(attemptUsd);
-      totalUsd += attemptUsd;
-
-      const checked = validate(result.text, req.schema);
-      await logger.append({
-        ...base,
-        ok: checked.ok,
-        durationMs,
-        costUsd: attemptUsd,
-        usage,
-        response: { text: result.text },
-        ...(checked.ok ? {} : { error: checked.error }),
-      });
-      if (checked.ok) return { ok: true, value: checked.value, costUsd: totalUsd };
-
-      lastError = checked.error;
-      if (attempt < MAX_ATTEMPTS) {
-        correction = `Your answer did not match the required JSON schema: ${checked.error.replace(/[.\s]+$/, '')}. Reply with only the corrected JSON.`;
-        messages.push({ role: 'assistant', content: result.text }, { role: 'user', content: correction });
-      }
-    }
-    return { ok: false, reason: 'invalid', error: lastError };
-  }
-
   return {
-    call,
+    call: async (purpose, req) => callModel(opts, counter, priceOf(req.model), purpose, req),
     get calls() {
-      return calls;
+      return counter.calls;
     },
     get spentUsd() {
       return budget.spentUsd;
@@ -140,6 +162,13 @@ export function createModelClient(opts: {
     get warnings() {
       return warnings;
     },
+  };
+}
+
+function usageOf(result: CompletionResult, messages: ChatMessage[]): { inputTokens: number; outputTokens: number } {
+  return {
+    inputTokens: tokens(result.usage?.inputTokens) ?? estimateInputTokens(messages),
+    outputTokens: tokens(result.usage?.outputTokens) ?? estimateTextTokens(result.text),
   };
 }
 

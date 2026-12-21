@@ -408,7 +408,7 @@ describe('smokejumper logs reads only regular files, as plain text', () => {
 
 describe('logs outcome', () => {
   async function outcomeOf(args: string[], dir: string) {
-    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const f = fakeIo(process.cwd(), { CI: '', SMOKEJUMPER_LOG_DIR: dir });
     const code = await runCli(['logs', ...args], f.io);
     return { code, outcome: f.invocation.outcome };
   }

@@ -30,7 +30,7 @@ function clock(startMs = 0): { now: () => number; advance: (ms: number) => void 
 async function setup(env: Record<string, string | undefined> = {}): Promise<{ dir: string; fake: ReturnType<typeof fakeIo>; deps: SessionDeps; time: ReturnType<typeof clock> }> {
   const dir = join(await makeTempDir('sj-session-'), 'logs');
   const time = clock(Date.parse('2026-12-19T10:15:00Z'));
-  return { dir, fake: fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: dir, ...env }), deps: { now: time.now, newId: () => OWN_ID }, time };
+  return { dir, fake: fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: dir, ...env }), deps: { now: time.now, newId: () => OWN_ID }, time };
 }
 
 describe('withSession', () => {
@@ -42,7 +42,7 @@ describe('withSession', () => {
     const START = Date.UTC(2026, 11, 19, 22, 15, 0); // 2026-12-19T22:15:00Z
     const logNames = async (set: (s: Session) => void, deps: Partial<SessionDeps> = {}): Promise<string[]> => {
       const dir = join(await makeTempDir('sj-session-'), 'logs');
-      const io = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: dir }).io;
+      const io = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: dir }).io;
       await withSession(io, {}, 'review', async (s) => {
         set(s);
         return 0;
@@ -175,7 +175,7 @@ describe('withSession', () => {
     // control: the same call with a folder wrote a file
     expect(readdirSync(withHome.dir)).toEqual([`${OWN_ID}.jsonl`]);
 
-    const none = fakeIo('/work/project', {});
+    const none = fakeIo('/work/project', { CI: '' });
     const code = await withSession(none.io, {}, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
     expect(code).toBe(0);
     expect(none.stderr()).toBe('');
@@ -185,7 +185,7 @@ describe('withSession', () => {
     const parent = await makeTempDir('sj-session-');
     const inTheWay = join(parent, 'a-file');
     writeFileSync(inTheWay, 'not a folder');
-    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
+    const fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
     const code = await withSession(fake.io, {}, 'review', async (s) => {
       s.io.err('plan: done\n');
       return 1;
@@ -198,14 +198,14 @@ describe('withSession', () => {
     const parent = await makeTempDir('sj-session-');
     const inTheWay = join(parent, 'a-file');
     writeFileSync(inTheWay, 'not a folder');
-    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
+    const fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
     const code = await withSession(fake.io, { quiet: true }, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
     expect(code).toBe(0);
     expect(fake.stderr()).toBe('');
   });
 
   it('warns that a relative SMOKEJUMPER_LOG_DIR is refused, and runs the body', async () => {
-    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: 'relative/logs' });
+    const fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: 'relative/logs' });
     const code = await withSession(fake.io, {}, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
     expect(code).toBe(0);
     expect(fake.stderr()).toBe('warning: run log is off: SMOKEJUMPER_LOG_DIR must be an absolute path\n');
@@ -470,7 +470,7 @@ describe('withSession on a terminal: the header and the result line of a command
 describe('logger on a terminal', () => {
   it('prints no info line when rich, and the same warn, error and debug lines as before', () => {
     const lines: string[] = [];
-    const io = fakeIo('/work/project').io;
+    const io = fakeIo('/work/project', { CI: '' }).io;
     const capture = { ...io, err: (t: string) => void lines.push(t) };
     const rich = logger(capture, { verbose: true }, true);
     rich.info('[1/3] /a@375 0 findings 1.0s');

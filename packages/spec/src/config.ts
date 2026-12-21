@@ -450,12 +450,8 @@ const ConfigSchema = z.object({
   concurrency: z.number().int().min(1).max(16).optional(),
 });
 
-export function resolveConfig(input: unknown, root: string, file: string | null): ResolvedConfig {
-  const where = file ?? 'config';
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-    throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
-  }
-  const data = input as Record<string, unknown>;
+/** Rejects an unknown key at the top level or in a nested section, naming the keys accepted there. */
+function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   for (const key of Object.keys(data)) {
     if (!(TOP_KEYS as readonly string[]).includes(key)) {
       throw new ConfigError(`${where}: unknown config key "${key}"; accepted keys: ${TOP_KEYS.join(', ')}`);
@@ -493,27 +489,30 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       }
     }
   }
-  const result = ConfigSchema.safeParse(data);
-  if (!result.success) {
-    const issue = result.error.issues[0]!;
-    const path = issue.path.map(String).join('.');
-    let cursor: unknown = data;
-    for (const seg of issue.path) {
-      cursor = typeof cursor === 'object' && cursor !== null ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
-    }
-    if (cursor === undefined) throw new ConfigError(`${where}: missing required config key "${path}"`);
-    // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
-    const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
-    const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
-    // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
-    // never a value (the messages do not hold one)
-    const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
-    const others = inHeaders(issue) ? result.error.issues.slice(1).filter(inHeaders) : [];
-    const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
-    throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
+}
+
+/** The error for the first schema issue (and the other header issues after it), never echoing a secret. */
+function schemaError(error: z.ZodError, data: Record<string, unknown>, where: string): ConfigError {
+  const issue = error.issues[0]!;
+  const path = issue.path.map(String).join('.');
+  let cursor: unknown = data;
+  for (const seg of issue.path) {
+    cursor = typeof cursor === 'object' && cursor !== null ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
   }
-  const warnings: string[] = [];
-  const v = result.data;
+  if (cursor === undefined) return new ConfigError(`${where}: missing required config key "${path}"`);
+  // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
+  const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
+  const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
+  // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
+  // never a value (the messages do not hold one)
+  const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
+  const others = inHeaders(issue) ? error.issues.slice(1).filter(inHeaders) : [];
+  const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
+  throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
+}
+
+/** Checks that span fields (a threshold order, a glob prefix, a named auth), and warns on a framework without an adapter. */
+function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: string[]): void {
   if (v.perf.slowFailMs <= v.perf.slowWarnMs) {
     throw new ConfigError(`${where}: invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (${v.perf.slowWarnMs})`);
   }
@@ -532,7 +531,20 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,
     );
   }
-  return { ...v, concurrency: v.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
+}
+
+export function resolveConfig(input: unknown, root: string, file: string | null): ResolvedConfig {
+  const where = file ?? 'config';
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
+  }
+  const data = input as Record<string, unknown>;
+  rejectUnknownKeys(data, where);
+  const result = ConfigSchema.safeParse(data);
+  if (!result.success) throw schemaError(result.error, data, where);
+  const warnings: string[] = [];
+  crossChecks(result.data, where, warnings);
+  return { ...result.data, concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
 /** A load error that names the package `smokejumper` itself, as Node words it for an import (`Cannot find package 'smokejumper' imported from ...`). */

@@ -22,6 +22,7 @@ export function finding(over: FindingOver = {}): FindingRec {
     rule,
     subject: over.subject ?? null,
     flowId: over.flowId ?? null,
+    measured: over.measured ?? null,
     paths: over.paths ?? [route],
     pathsCut: false,
     viewports: [375],

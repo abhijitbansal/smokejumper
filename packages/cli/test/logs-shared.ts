@@ -60,7 +60,7 @@ export async function logFolder(files: Record<string, string[]> = {}): Promise<{
 }
 
 export async function runLogs(args: string[], dir: string | null, env: Record<string, string | undefined> = {}) {
-  const f = fakeIo(process.cwd(), dir === null ? env : { SMOKEJUMPER_LOG_DIR: dir, ...env });
+  const f = fakeIo(process.cwd(), dir === null ? { CI: '', ...env } : { CI: '', SMOKEJUMPER_LOG_DIR: dir, ...env });
   const code = await programWith(registerLogs, f.io).run(['logs', ...args]);
   return { code, out: f.stdout(), err: f.stderr() };
 }

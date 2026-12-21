@@ -196,11 +196,32 @@ flowchart LR
   O --> F["~/.smokejumper/logs/run id.jsonl, newest 200 kept"]
   F --> LG["logs list, logs show --slowest n"]
   C --> G["readRunGit and resolveAppVersion: commit, branch, dirty, app version"]
-  G --> RJ["report.json: run.git, run.app"]
+  G --> RJ["report.json: run.git, run.app, run.config, run.looked"]
+  C --> S["runSetup: config, flags and names of environment variables, through two allowlists"]
+  S --> RJ
   RJ --> OUT["report.html, summary.md, terminal box, PR comment"]
 ```
 
 The eight commands that write a run log open it at the start ([packages/cli/src/log/run-log.ts](../packages/cli/src/log/run-log.ts)); a line holds no header, cookie, body or page text ([secrets.ts](../packages/cli/src/log/secrets.ts)), and a log that cannot be written turns itself off with one warning and never changes an exit code. `logs` ([logs.ts](../packages/cli/src/commands/logs.ts)) only reads. The commit, the branch, whether the working tree was dirty and the version of the app under test ([provenance/](../packages/cli/src/provenance)) go into `report.json` as `run.git` and `run.app`, and the report, `summary.md`, the terminal box and the pull request comment mark a dirty tree and never fail a run for it. A run that carries credentials skips logout and delete paths ([destructive-paths.ts](../packages/core/src/destructive-paths.ts)) and records what it skipped in `run.safety`. See [cli.md](cli.md#the-run-log).
+
+## 10. Comparing runs
+
+```mermaid
+flowchart LR
+  N["the run being drawn"] --> SC["scanEarlier: at most 60 folders, 20 matching runs, 60 MB"]
+  SC --> D["one digest per run: findings, pages, what it looked at"]
+  D --> RU["rule: still, ignored, fixed, not checked, not compared, new, not seen before"]
+  D --> H["history and trends: median of at least 3 earlier runs"]
+  RU --> X["CompareExtras, redacted"]
+  H --> X
+  X --> P["report.html: Compare tab, Performance tab"]
+  X --> T["the compare: line of run, crawl and baseline"]
+  K["compare --with: any run"] --> D
+  K --> CJ["compare.json in the newer run"]
+  CJ --> P
+```
+
+A run records what it looked at (`run.looked`, `pages[].unfinished`, `pages[].capped`), so the rule can tell a fixed problem from one that was not looked for (D394). The rule is a pure module ([rule.ts](../packages/cli/src/compare/rule.ts), [looked.ts](../packages/cli/src/compare/looked.ts)) with property tests. One scan ([scan.ts](../packages/cli/src/compare/scan.ts)) serves the tab, "Since the previous run", the terminal line, `analyze` and `history`. An earlier run is input: it is read by the bounded reader that never follows a link, redacted, and escaped on the page (D270, D395). `report` gets plain data and reads no file.
 
 ## Design principles in code
 

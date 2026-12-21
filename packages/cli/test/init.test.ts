@@ -10,6 +10,7 @@ import { LEGEND_BEGIN, legendText, loadConfig, loadSpecs, readMarks, resolveConf
 import { register, runInit, type InitOptions } from '../src/commands/init';
 import { writeDrafts } from '../src/commands/plan-write';
 import { configTemplate } from '../src/init/templates';
+import { runCli } from '../src/program';
 import { fakeIo, programWith } from './fake-io';
 
 const execFileAsync = promisify(execFile);
@@ -35,6 +36,16 @@ const read = (dir: string, rel: string) => readFile(join(dir, rel), 'utf8');
 async function init(cwd: string, options: InitOptions = {}) {
   const f = fakeIo(cwd);
   const code = await runInit(options, f.io);
+  return { code, stdout: f.stdout(), stderr: f.stderr() };
+}
+
+/**
+ * The same through the real program, with no CI: what a person at a terminal sees, the next-step hints included (design 2).
+ * `runInit` alone prints no hint; `runCli` prints them after the command, on stderr.
+ */
+async function initCli(cwd: string, args: string[] = [], env: Record<string, string | undefined> = {}) {
+  const f = fakeIo(cwd, { CI: '', ...env });
+  const code = await runCli(['init', ...args], f.io);
   return { code, stdout: f.stdout(), stderr: f.stderr() };
 }
 
@@ -112,9 +123,6 @@ describe('smokejumper init', () => {
         'created smokejumper/specs/specs.yaml',
         'created smokejumper/auth.setup.mts',
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
-        'next: start your app, then run npx smokejumper crawl http://localhost:3000',
-        'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
-        'next: install the agent skills: npx smokejumper skills install',
         '',
       ].join('\n'),
     );
@@ -278,6 +286,23 @@ describe('smokejumper init', () => {
     expect(r.stdout).not.toContain('next:');
   });
 
+  // Design 2 changes what init says after an existing config: it once printed no step, and now it names the crawl, the plan and
+  // the skills like after a new config, on stderr, with the baseURL of the config it found.
+  it('after an existing config prints the next steps on stderr with that config\'s baseURL, and nothing on stdout', async () => {
+    const dir = await project({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:4321', framework: 'vite' };\n" });
+    const r = await initCli(dir);
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain('next:');
+    expect(r.stderr).toBe(
+      [
+        'next: start your app, then crawl it: npx smokejumper crawl http://localhost:4321',
+        'next: or draft a spec for a page: npx smokejumper plan http://localhost:4321',
+        'next: install the agent skills: npx smokejumper skills install',
+        '',
+      ].join('\n'),
+    );
+  });
+
   it('names the framework a config that sets none resolves to (generic)', async () => {
     const dir = await project({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000' };\n" });
     const r = await init(dir);
@@ -318,7 +343,9 @@ describe('smokejumper init', () => {
     expect(r.stdout.split('\n')[0]).toBe(line);
     expect(await configFiles(dir)).toEqual([existing]);
     expect(await read(dir, existing)).toBe(mine);
+    // runInit alone prints no hint at all; the hints for a found config are in the test above (through runCli)
     expect(r.stdout).not.toContain('next:');
+    expect(r.stderr).toBe('');
   });
 
   it.each([
@@ -433,21 +460,25 @@ describe('smokejumper init', () => {
     expect(config).toContain("auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.mts' } }");
   });
 
-  it('leaves out the next-step hints with --quiet', async () => {
+  it.each([
+    ['--quiet', ['--quiet'], { CI: '' }],
+    ['CI set', [], { CI: 'true' }],
+  ])('leaves out the next-step hints with %s, on stdout and on stderr', async (_label, args, env) => {
     const dir = await project();
-    const r = await init(dir, { quiet: true });
+    const r = await initCli(dir, args, env);
     expect(r.code).toBe(0);
     expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.mts (framework generic: no package.json)');
-    expect(r.stdout).not.toContain('next:');
-    expect(r.stdout).not.toContain('smokejumper plan');
+    expect(r.stdout + r.stderr).not.toContain('next:');
+    expect(r.stdout + r.stderr).not.toContain('smokejumper plan');
   });
 
-  it('prints the crawl and the plan next steps with the config baseURL when it created the config', async () => {
+  it('prints the crawl and the plan next steps with the config baseURL on stderr, not stdout, when it created the config (control: the three tests above print none)', async () => {
     const dir = await project();
-    const r = await init(dir);
-    expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
-      'next: start your app, then run npx smokejumper crawl http://localhost:3000',
-      'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+    const r = await initCli(dir);
+    expect(r.stdout).not.toContain('next:');
+    expect(r.stderr.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
+      'next: start your app, then crawl it: npx smokejumper crawl http://localhost:3000',
+      'next: or draft a spec for a page: npx smokejumper plan http://localhost:3000',
       'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
@@ -463,13 +494,14 @@ describe('smokejumper init', () => {
     ['a vite dependency, detected', {}, { 'package.json': VITE }, 5173],
   ])('writes the framework dev-server port into the config and the next steps: %s', async (_label, options, files, port) => {
     const dir = await project(files);
-    const r = await init(dir, options);
+    const framework = (options as InitOptions).framework;
+    const r = await initCli(dir, framework === undefined ? [] : ['--framework', framework]);
     const url = `http://localhost:${port}`;
     expect(r.code).toBe(0);
     expect(await read(dir, 'smokejumper.config.mts')).toContain(`\n  baseURL: process.env.PREVIEW_URL ?? '${url}',\n`);
-    expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
-      `next: start your app, then run npx smokejumper crawl ${url}`,
-      `next: or draft a spec for a page with npx smokejumper plan ${url}`,
+    expect(r.stderr.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
+      `next: start your app, then crawl it: npx smokejumper crawl ${url}`,
+      `next: or draft a spec for a page: npx smokejumper plan ${url}`,
       'next: install the agent skills: npx smokejumper skills install',
     ]);
   });

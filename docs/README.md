@@ -5,10 +5,10 @@
 | Doc | What it is |
 | --- | --- |
 | [../README.md](../README.md) | The overview, and the page npm shows. |
-| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with "New in 0.3.0" marked on each part and what is planned for 0.4.0. |
+| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0 and 0.4.0 marked on each part. |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package, or `npx skills add abhijitbansal/smokejumper --skill smokejumper` from the public repository before it. |
-| [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.3.0 does, in pictures, with captures of a real run. Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |
+| [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.4.0 does, in pictures, with captures of a real run (three captures of the 0.4.0 compare view, run setup and compare output are still to be made, and their frames are text cards until then). Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |
 | [Try it](https://abhijitbansal.github.io/smokejumper/try.html) | A page of the site: install the skill in your own app, start the dev server, ask your agent. Commands to copy, six prompts (the first gives a report on a fresh app), what to check, how to remove it. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, the run log, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval, refreshing specs and proposals. |
@@ -27,13 +27,14 @@
 | Doc | What it is |
 | --- | --- |
 | [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
-| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, review and spec refresh, the run log, CI run (planned, unreleased); design principles and the code that enforces them. |
+| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, review and spec refresh, the run log, comparing runs, CI run (planned, unreleased); design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package, with the 0.3.0 note. |
 | [going-public.md](going-public.md) | Branch protection on `main`, and the owner's steps to make the repository public, in order. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building, numbered D1 onward (binding). |
 | [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |
-| [superpowers/specs/2026-12-19-v0.4-notes.md](superpowers/specs/2026-12-19-v0.4-notes.md) | Notes for 0.4.0: performance history and trends, and the follow-ups carried over from 0.3.0. |
+| [superpowers/specs/2026-12-19-v0.4-notes.md](superpowers/specs/2026-12-19-v0.4-notes.md) | The notes 0.4.0 started from: performance history and trends, and the follow-ups carried over from 0.3.0. |
+| [superpowers/specs/2026-12-21-v0.4-design.md](superpowers/specs/2026-12-21-v0.4-design.md), [superpowers/plans/2026-12-21-v0.4.md](superpowers/plans/2026-12-21-v0.4.md) | The design and the plan of 0.4.0: the config file, next steps, the run setup, comparing runs, slash commands. |
 | [test-checklists/feat-v0.3-test-checklist.html](test-checklists/feat-v0.3-test-checklist.html) | Manual test checklist for 0.3.0, for what automation could not cover (Markdown twin and spec beside it). |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md), [../SECURITY.md](../SECURITY.md), [../action/README.md](../action/README.md) | Building and testing; rules for agent sessions; reporting a vulnerability; the unreleased Action. |
 
