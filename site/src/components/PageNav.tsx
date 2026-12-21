@@ -1,13 +1,14 @@
-import { nav, site } from '../content';
+import { howNav, nav, site } from '../content';
 import { tryNav } from '../try-content';
 import { SectionsMenu } from './SectionsMenu';
 
 /**
- * The top bar of the Try it page: the same bar as the main page, built from plain links so the page
- * needs no scroll engine and works with scripts off. Every link is relative, so it holds under
- * /smokejumper/ on GitHub Pages and in a plain static folder.
+ * The top bar of the Try it and How it works pages: the same bar as the main page, built from plain links so the
+ * page needs no scroll engine and works with scripts off. Every link is relative, so it holds under /smokejumper/
+ * on GitHub Pages and in a plain static folder.
  */
-export function TryNav() {
+export function PageNav({ current }: { current: 'try' | 'how' }) {
+  const here = (page: 'try' | 'how') => (current === page ? 'page' : undefined);
   return (
     <header className="nav">
       <a className="skip" href="#top">
@@ -24,13 +25,22 @@ export function TryNav() {
           </a>
         ))}
       </nav>
-      <SectionsMenu label={nav.menu} landmark={tryNav.sections} links={nav.links} base={tryNav.home.href} />
+      <SectionsMenu
+        label={nav.menu}
+        landmark={tryNav.sections}
+        links={nav.links}
+        base={tryNav.home.href}
+        pages={[{ ...howNav, current: current === 'how' }]}
+      />
       <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}
         </a>
-        <a className="nav__try" href={tryNav.href} aria-current="page">
+        <a className="nav__try" href={tryNav.href} aria-current={here('try')}>
           {tryNav.label}
+        </a>
+        <a className="nav__try nav__how" href={howNav.href} aria-current={here('how')}>
+          {howNav.label}
         </a>
         <a className="btn btn--solid btn--sm" href={tryNav.home.href}>
           {tryNav.home.label}

@@ -32,9 +32,12 @@ export const nav = {
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
   skip: 'Skip to content',
-  /** The button that opens the section links under 62 rem, where the bar has no room for them. */
+  /** The button that opens the section links under 72 rem, where the bar has no room for them. */
   menu: 'Sections',
 } as const;
+
+/** The link to the How it works page, in the top bar of all three pages (its words: how-content.ts). */
+export const howNav = { label: 'How it works', href: './how.html' } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */
 

@@ -15,9 +15,10 @@ const escapeHtml = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
 const { tryNav, tryMeta, tryCommandLines, tryPrompts, tryFooter } = await import('../src/try-content.ts');
-const { nav, slash, captures } = await import('../src/content.ts');
+const { nav, howNav, slash, captures } = await import('../src/content.ts');
 const { menuAfter } = await import('../src/lib/menu.ts');
 const { mayAutoplay } = await import('../src/lib/motion.ts');
+const how = await import('../src/how-content.ts');
 
 for (const file of ['index.html', 'try.html']) {
   if (!existsSync(join(dist, file))) problems.push(`dist/${file} is missing: run npm run build first`);
@@ -83,7 +84,9 @@ if (!problems.length) {
     }
   }
 
-  // T24, the section menu under 62 rem: a <details> in the markup of the try page, so it opens with scripts off, and it
+  checkHowPage(mainPage, tryPage, bundles);
+
+  // T24, the section menu under 72 rem: a <details> in the markup of the try page, so it opens with scripts off, and it
   // holds a link to every section of the main page. The main page draws its own menu by script from the same component.
   const menu = /<details[^>]*class="nav__menu"[^>]*>([\s\S]*?)<\/details>/.exec(tryPage)?.[1];
   if (!menu) problems.push('dist/try.html: no <details class="nav__menu"> in the markup, so there is no menu without a script');
@@ -96,8 +99,8 @@ if (!problems.length) {
     }
   }
   if (/<details[^>]*class="nav__menu"[^>]*\bhidden\b/.test(tryPage)) problems.push('dist/try.html: the menu is hidden in the markup');
-  for (const file of ['src/components/Nav.tsx', 'src/components/TryNav.tsx']) {
-    if (!/<SectionsMenu\b/.test(read(file))) problems.push(`${file} does not render <SectionsMenu>`);
+  for (const file of ['src/components/Nav.tsx', 'src/components/PageNav.tsx']) {
+    if (!existsSync(join(root, file)) || !/<SectionsMenu\b/.test(read(file))) problems.push(`${file} does not render <SectionsMenu>`);
   }
   // Escape closes the menu and puts focus back on its button; a click or focus outside closes it and leaves focus alone.
   if (menuAfter(true, 'escape').open !== false || menuAfter(true, 'escape').focusButton !== true) problems.push('lib/menu.ts: Escape on an open menu must close it and return focus to the button');
@@ -136,8 +139,64 @@ if (!problems.length) {
   }
 }
 
+/**
+ * The How it works page: it exists, the bars of the other pages link to it, it links back and marks itself, its
+ * words (commands, headings, diagram steps) are in the markup, and it has no root-absolute link.
+ */
+function checkHowPage(mainPage, tryPage, bundles) {
+  const { howMeta, howFooter, howCommandLines, howSequences, howFlows, howTrees, limits, howToc } = how;
+  const file = join(dist, 'how.html');
+  if (!existsSync(file)) problems.push('dist/how.html is missing: run npm run build first');
+  const html = existsSync(file) ? read('dist/how.html') : '';
+  const need = (ok, text) => {
+    if (!ok) problems.push(text);
+  };
+  const has = (text) => html.includes(escapeHtml(text));
+  const tags = [...html.matchAll(/<a [^>]*>/g)].map((m) => m[0]);
+
+  need(has(howMeta.title) && html.includes(`<title>${escapeHtml(howMeta.title)}</title>`), `dist/how.html: <title> is not "${howMeta.title}" (how-content.ts howMeta)`);
+  need(tags.some((t) => t.includes(`href="${howNav.href}"`) && t.includes('aria-current="page"')), 'dist/how.html: the How it works link is missing or lacks aria-current="page"');
+  need(html.includes(`href="${tryNav.home.href}"`), `dist/how.html: no link back to ${tryNav.home.href}`);
+  need(html.includes(`href="${tryNav.href}"`), `dist/how.html: no link to ${tryNav.href}`);
+  need(/class="skip"[^>]*href="#top"|href="#top"[^>]*class="skip"/.test(html), 'dist/how.html: no skip link to #top');
+
+  // the other two pages link to it: the try page in its markup, the main page from its bar and install part
+  need(tryPage.includes(`href="${howNav.href}"`), `dist/try.html: no link to ${howNav.href}`);
+  need(mainPage.includes(`href="${howNav.href}"`), `dist/index.html: the <noscript> block has no link to ${howNav.href}`);
+  need(/href=\{howNav\.href\}/.test(read('src/sections/Install.tsx')), 'src/sections/Install.tsx does not link to howNav.href');
+  for (const f of ['src/components/Nav.tsx', 'src/components/PageNav.tsx']) {
+    need(existsSync(join(root, f)) && /\bhowNav\b/.test(read(f)), `${f} does not link to howNav`);
+  }
+  need(
+    bundles.some((f) => readFileSync(join(dist, 'assets', f), 'utf8').includes(howNav.href)),
+    `no script of dist/assets holds the nav link ${howNav.href}`,
+  );
+
+  // readable with scripts off
+  for (const line of howCommandLines) need(has(line), `dist/how.html: the command is not in the markup: ${line}`);
+  need(has(howFooter), 'dist/how.html: the footer is not in the markup');
+  for (const item of howToc.items) need(html.includes(`id="${item.id}"`), `dist/how.html: no section with id "${item.id}"`);
+  for (const d of [...howSequences, ...howFlows, ...howTrees]) need(has(d.caption), `dist/how.html: the diagram "${d.caption}" is not in the markup`);
+  for (const d of howSequences) for (const s of d.steps) need(has(s.text), `dist/how.html: the step is not in the markup: ${s.text}`);
+  const alternatives = (html.match(/<details[^>]*class="alt"/g) ?? []).length;
+  need(alternatives === howSequences.length + howFlows.length, `dist/how.html: ${alternatives} diagrams have a list beside them, not ${howSequences.length + howFlows.length}`);
+
+  // every doc the page links to is a file of docs/
+  for (const r of limits.refs) {
+    need(html.includes(`href="${limits.refBase}${r.file}"`), `dist/how.html: no link to the reference doc ${r.file}`);
+    need(existsSync(join(root, '..', 'docs', r.file)), `how-content.ts links docs/${r.file}, which does not exist`);
+  }
+
+  for (const m of html.matchAll(/\b(?:href|src)="(\/[^"]*)"/g)) {
+    if (!m[1].startsWith('//')) problems.push(`dist/how.html: root-absolute link ${m[0]}`);
+  }
+  need(!/classList\.add\(['"]js['"]\)/.test(html), 'dist/how.html: an inline script adds the "js" class');
+  need(existsSync(join(root, 'src/how-main.tsx')) && /classList\.add\(['"]js['"]\)/.test(read('src/how-main.tsx')), 'src/how-main.tsx does not add the "js" class itself');
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
 console.log(`dist/try.html and the nav link are in place; ${tryCommandLines.length} commands and ${tryPrompts.length} prompts are in its markup`);
+console.log(`dist/how.html is in place; ${how.howCommandLines.length} commands and ${how.howSequences.length + how.howFlows.length + how.howTrees.length} diagrams are in its markup`);
