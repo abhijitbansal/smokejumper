@@ -16,17 +16,17 @@ They are made against the fixture shop only (synthetic data, no real site, no re
 
 | id | ratio (w/h) | what it must show |
 | --- | --- | --- |
-| `report-overview` | 1.6 | The Overview tab of a failing run of the fixture shop: the verdict line, the four-level legend (Must fix, Should fix, Worth a look, Ignored), the first fixes. |
-| `report-routes` | 1.6 | The Routes tab: routes with the result at each of the three widths (375, 768, 1440) and a thumbnail. |
+| `report-overview` | 1.6 | The Overview tab of a failing run of the fixture shop: the verdict line, the line that names the file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored), the first fixes. |
+| `report-routes` | 1.6 | The Routes tab: a route with the result at each of the four screen sizes (375, 768, 1536, 1728) and a thumbnail. |
 | `report-perf` | 1.6 | The Performance tab of a run that has a previous run: slow loads over 5 s and over 10 s, and the change since the previous run. |
-| `report-a11y` | 1.6 | The Accessibility section with one finding open: impact, element, HTML and the axe help link. |
-| `cli-run` | 1.45 | A terminal recording (video, or a still) of a crawl of the fixture shop: the banner, finished passes, the live progress bar. Dark terminal, 100 columns. |
+| `report-a11y` | 1.6 | The Findings tab filtered to Accessibility, with one finding open: importance, element, HTML, the axe help link, the four picture folds and the Ignore button. The accessibility gate is off, so it sits under Should fix. |
+| `cli-run` | 1.45 | A terminal recording (video, or a still) of a crawl of the fixture shop at four screen sizes: the banner, finished passes, the live progress bar, the summary box. Dark terminal. |
 | `cli-summary` | 1.45 | The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, the slowest pages, the report link. |
 | `spec-legend` | 1.3 | A spec file in an editor: the legend block at the top and at least one each of `# from: you`, `# from: plan skeleton` and `# from: ai`. |
 | `ai-review` | 1.6 | The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings. |
-| `report-compare` | 1.6 | The Compare tab of a run that has earlier runs, on the fixture shop, from the picker down: one earlier run chosen, the line that sums up the change, then the lists "Fail the run now, and did not then", new, fixed and slower. |
-| `report-setup` | 1.6 | The "Run setup" fold open under the header: the commit, the branch and the uncommitted files with their status, the config file, the settings that differ from the default first, and the flags. Fixture shop only: no real path, no key. |
-| `cli-compare` | 1.45 | A dark terminal with the whole output of `npx smokejumper compare`: new, fixed, failing only now, still there, not checked in this run, slower, faster, the settings that differ and the `report:` line. |
+| `report-compare` | 1.6 | The Compare tab of a run that has earlier runs, on the fixture shop, from the "Compared with" heading down: the facts of the run chosen (not the previous one, so the sum-up has new, fixed, slower and faster), the line that sums up the change, and the chart of transferred size, before and now. The lists are below the frame. |
+| `report-setup` | 1.6 | The Overview block "How this run was set up", with the list of all settings open under it: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit and the uncommitted file, and the settings with the changed one first. Fixture shop only: no real path, no key. |
+| `cli-compare` | 1.45 | A dark terminal with the whole output of `npx smokejumper compare --with <run>`: new, fixed, failing only now, still there, slower, faster, the settings that differ and the `report:` line. |
 
 ## Until a src is set
 
