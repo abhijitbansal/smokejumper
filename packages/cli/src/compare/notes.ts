@@ -1,0 +1,64 @@
+import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from '@smokejumper/report';
+import type { RunRec } from './record';
+import type { Comparison } from './rule';
+
+const NOT_SET = '(not set)';
+
+const minorOf = (version: string): string | null => /^(\d+)\.(\d+)/.exec(version)?.slice(1, 3).join('.') ?? null;
+
+/** Whether the major or minor version of the tool differs: the lists then stand under "the tool changed", with no `compare:` line (28). A patch or a pre-release does not. */
+export function toolChanged(a: string, b: string): boolean {
+  const [x, y] = [minorOf(a), minorOf(b)];
+  return x === null || y === null ? a !== b : x !== y;
+}
+
+const widthsOf = (rec: RunRec): string => [...new Set(rec.pages.filter((p) => !p.skipped).map((p) => p.viewport))].sort((a, b) => a - b).join(',');
+
+/** Why a comparison of `then` with `now` may not mean what it seems to; in a fixed order, each once. */
+export function notesOf(then: RunRec, now: RunRec): CompareNote[] {
+  const notes: Array<[boolean, CompareNote]> = [
+    [toolChanged(then.toolVersion, now.toolVersion), 'tool-version'],
+    [then.baseURL !== now.baseURL, 'base-url'],
+    [then.command !== now.command, 'command'],
+    [then.verdict === 'INCOMPLETE' || now.verdict === 'INCOMPLETE', 'incomplete'],
+    [then.crawlAuth !== now.crawlAuth, 'auth'],
+    [then.httpAccess !== now.httpAccess, 'http-access'],
+    [then.devServer !== now.devServer, 'dev-server'],
+    [widthsOf(then) !== widthsOf(now), 'viewports'],
+    [!then.recorded || !now.recorded, 'no-record'],
+  ];
+  return notes.filter(([on]) => on).map(([, note]) => note);
+}
+
+/** The settings of `run.config` that differ, by key; null when either run stored none. At most 30 rows, `total` counts all. */
+export function configRows(then: RunRec, now: RunRec): ComparedRun['config'] {
+  if (then.settings === null || now.settings === null) return null;
+  const keys = [...new Set([...then.settings.keys(), ...now.settings.keys()])].sort();
+  const rows = keys
+    .map((key) => ({ key, now: now.settings?.get(key) ?? NOT_SET, then: then.settings?.get(key) ?? NOT_SET }))
+    .filter((row) => row.now !== row.then);
+  return { rows: rows.slice(0, COMPARE_CONFIG_MAX), total: rows.length };
+}
+
+const passId = (p: { route: string; path: string; viewport: number }): string => `${p.route}\n${p.path}\n${p.viewport}`;
+const pageOnly = (p: { route: string; path: string }): string => `${p.route}\n${p.path}`;
+
+/**
+ * What the earlier run had that this one did not: `pages` (a page, at any width, that this run did not load), `widths` (a page that this
+ * run loaded, but not at that width), `flows` (a finished flow it did not finish), `checks` (a check that did not run), and `problems`
+ * (those that could not be called fixed for it). A sign-in or HTTP access that differs is a note, not a count.
+ */
+export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Comparison, 'notChecked'>): ComparedRun['notChecked'] {
+  const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped;
+  const had = now.pages.filter(loaded);
+  const nowPasses = new Set(had.map(passId));
+  const nowPages = new Set(had.map(pageOnly));
+  const before = then.pages.filter(loaded);
+  const gone = new Map(before.filter((p) => !nowPasses.has(passId(p))).map((p) => [passId(p), p]));
+  const pages = new Set([...gone.values()].filter((p) => !nowPages.has(pageOnly(p))).map(pageOnly)).size;
+  const widths = [...gone.values()].filter((p) => nowPages.has(pageOnly(p))).length;
+  const flowsNow = new Set(now.flows.filter((f) => f.finished).map((f) => `${f.route}\n${f.flowId}\n${f.viewport}`));
+  const flows = then.flows.filter((f) => f.finished && !flowsNow.has(`${f.route}\n${f.flowId}\n${f.viewport}`)).length;
+  const checks = [...then.looked.checks].filter((c) => !now.looked.checks.has(c)).length;
+  return { problems: comparison.notChecked, pages, widths, checks, flows };
+}

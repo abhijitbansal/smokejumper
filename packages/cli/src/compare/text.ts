@@ -1,0 +1,156 @@
+import type { CompareNote, ComparePage, ComparedRun, CompareProblem, HistoryPoint, PageList, ProblemList } from '@smokejumper/report';
+import { plainLine } from '../text';
+
+/** How many rows of a list the terminal shows; the page has 20, the JSON all of them. */
+export const ROWS_SHOWN = 5;
+/** How many routes `history --route` names when the route is not known. */
+export const NEAREST_SHOWN = 5;
+
+const BYTES_PER_KB = 1024;
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+const problems = (n: number): string => plural(n, 'problem');
+
+const HOW: Record<ComparedRun['how'], string> = {
+  group: 'the previous run of the group',
+  'command-and-base-url': 'the previous run of the same command and address',
+  chosen: 'the run you chose',
+};
+
+const NOTE: Record<CompareNote, string> = {
+  'tool-version': 'the tool changed between these runs, so a list may differ for that reason',
+  'base-url': 'the two runs are of different addresses',
+  command: 'the two runs are of different commands',
+  incomplete: 'a run did not complete, so it did not look at every page',
+  auth: 'the two runs used a different sign-in',
+  'http-access': 'the two runs used a different HTTP access',
+  'dev-server': 'the two runs differ in --dev-server, which turns some rules off',
+  viewports: 'the two runs used different screen sizes',
+  'no-record': 'a run was made before 0.4 and did not record what it looked at, so the comparison is weaker',
+};
+
+function problemRow(row: CompareProblem): string {
+  const more = row.moreRoutes === undefined ? '' : ` and on ${plural(row.moreRoutes, 'more route')}`;
+  return plainLine(`  ${row.level} ${row.source} ${row.route}${more} (${row.viewports.join(', ')}): ${row.message}`);
+}
+
+/** A list of problems: its count, then up to 5 rows and how many more. */
+function problemList(title: string, list: ProblemList, always: boolean): string[] {
+  if (list.total === 0) return always ? [`${title}: none`] : [];
+  const lines = [`${title}: ${problems(list.total)}`, ...list.rows.slice(0, ROWS_SHOWN).map(problemRow)];
+  const more = list.total - Math.min(list.rows.length, ROWS_SHOWN);
+  return more > 0 ? [...lines, `  and ${more} more`] : lines;
+}
+
+const kb = (bytes: number | null): string => (bytes === null ? '-' : `${Math.round(bytes / BYTES_PER_KB)} KB`);
+const ms = (value: number | null): string => (value === null ? '-' : `${Math.round(value)} ms`);
+
+function pageRow(row: ComparePage): string {
+  const parts: string[] = [];
+  if (row.changed.includes('lcp')) parts.push(`LCP ${ms(row.before.lcpMs)} to ${ms(row.now.lcpMs)}`);
+  if (row.changed.includes('transfer')) parts.push(`transfer ${kb(row.before.transferBytes)} to ${kb(row.now.transferBytes)}`);
+  return plainLine(`  ${row.path} at ${row.viewport}: ${parts.join('; ')}`);
+}
+
+function pageList(title: string, list: PageList): string[] {
+  if (list.total === 0) return [];
+  const lines = [`${title}: ${plural(list.total, 'page')}`, ...list.rows.slice(0, ROWS_SHOWN).map(pageRow)];
+  const more = list.total - Math.min(list.rows.length, ROWS_SHOWN);
+  return more > 0 ? [...lines, `  and ${more} more`] : lines;
+}
+
+function notCheckedLines(run: ComparedRun): string[] {
+  const n = run.notChecked;
+  const parts = [
+    n.pages > 0 ? plural(n.pages, 'page') : null,
+    n.widths > 0 ? plural(n.widths, 'screen size') : null,
+    n.checks > 0 ? plural(n.checks, 'check') : null,
+    n.flows > 0 ? plural(n.flows, 'flow') : null,
+  ].filter((part): part is string => part !== null);
+  if (n.problems === 0 && parts.length === 0) return [];
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '');
+  return [`not checked in this run: ${problems(n.problems)}${list === '' ? '' : ` (this run did not have ${list} of the earlier run)`}`];
+}
+
+function configLines(config: ComparedRun['config']): string[] {
+  if (config === null) return ['settings: not compared, a run did not store its settings'];
+  if (config.total === 0) return [];
+  const lines = [`settings that differ: ${config.total}`, ...config.rows.slice(0, ROWS_SHOWN).map((r) => plainLine(`  ${r.key}: ${r.then} then, ${r.now} now`))];
+  const more = config.total - Math.min(config.rows.length, ROWS_SHOWN);
+  return more > 0 ? [...lines, `  and ${more} more`] : lines;
+}
+
+/**
+ * The short result of one comparison, for the terminal: what is new, fixed, fails the run now, still there, not checked (and why), not
+ * compared, slower, faster, the settings that differ, and how the two runs differ. Counts are of problems (a defect on 20 routes is one).
+ * Every value that came from a report goes through `plainLine`. `nowRef` is the newer run; the older one is always "then".
+ */
+export function compareLines(run: ComparedRun, nowRef: string): string[] {
+  const lines = [`compare: ${plainLine(nowRef)} (now) with ${plainLine(run.ref)} (then), ${HOW[run.how]}`];
+  lines.push(...problemList('new', run.fresh, true));
+  lines.push(...problemList('fixed', run.fixed, true));
+  lines.push(...problemList('fails the run now, and did not then', run.nowGating, false));
+  lines.push(run.still === 0 ? 'still there: none' : `still there: ${problems(run.still)}${run.nowIgnored > 0 ? `, ${run.nowIgnored} of them ignored now` : ''}`);
+  lines.push(...notCheckedLines(run));
+  if (run.notCompared > 0) lines.push(`not compared: ${problems(run.notCompared)} (a list was cut in one of the runs)`);
+  if (run.unseen > 0) lines.push(`not seen before: ${problems(run.unseen)} (the earlier run did not look for them)`);
+  lines.push(...pageList('slower', run.slower), ...pageList('faster', run.faster));
+  lines.push(...configLines(run.config));
+  for (const note of run.notes) lines.push(`note: ${NOTE[note]}`);
+  return lines;
+}
+
+function table(rows: string[][]): string[] {
+  const widths = (rows[0] ?? []).map((_, i) => Math.max(...rows.map((row) => row[i]?.length ?? 0)));
+  return rows.map((row) => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  '));
+}
+
+/** The runs over time, oldest first, one row each; the newest, which the history is of, is marked `(latest)`. */
+export function historyLines(points: readonly HistoryPoint[]): string[] {
+  const rows = points.map((p) => [`${plainLine(p.ref)}${p.current ? ' (latest)' : ''}`, p.startedAt, p.verdict, String(p.must), String(p.should), String(p.pages), p.medianLcpMs === null ? '-' : ms(p.medianLcpMs)]);
+  return table([['REF', 'STARTED', 'VERDICT', 'MUST', 'SHOULD', 'PAGES', 'MEDIAN LCP'], ...rows]);
+}
+
+/** One page pass of one run of a route: the values `history --route` shows. */
+export interface RoutePoint {
+  ref: string;
+  startedAt: string;
+  viewport: number;
+  lcpMs: number | null;
+  cls: number | null;
+  inpMs: number | null;
+  transferBytes: number | null;
+}
+
+const cls = (value: number | null): string => (value === null ? '-' : String(Math.round(value * 1000) / 1000));
+
+/** A route over the runs: one table for each screen size, oldest run first, `-` for a value a run does not have. */
+export function routeLines(route: string, points: readonly RoutePoint[]): string[] {
+  const lines = [`route ${plainLine(route)}`];
+  const widths = [...new Set(points.map((p) => p.viewport))].sort((a, b) => a - b);
+  for (const width of widths) {
+    const rows = points.filter((p) => p.viewport === width).map((p) => [plainLine(p.ref), p.startedAt, ms(p.lcpMs), cls(p.cls), ms(p.inpMs), kb(p.transferBytes)]);
+    lines.push(`${width} px`, ...table([['REF', 'STARTED', 'LCP', 'CLS', 'INP', 'TRANSFER'], ...rows]).map((line) => `  ${line}`));
+  }
+  return lines;
+}
+
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next.push(Math.min((row[j] as number) + 1, (next[j - 1] as number) + 1, (row[j - 1] as number) + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    row = next;
+  }
+  return row[b.length] as number;
+}
+
+/** The routes nearest to a typed one, by edit distance and then by text, at most 5. */
+export function nearestRoutes(route: string, routes: readonly string[]): string[] {
+  const unique = [...new Set(routes)];
+  return unique
+    .map((candidate) => ({ candidate, d: distance(route, candidate) }))
+    .sort((a, b) => a.d - b.d || (a.candidate < b.candidate ? -1 : a.candidate > b.candidate ? 1 : 0))
+    .slice(0, NEAREST_SHOWN)
+    .map((entry) => entry.candidate);
+}

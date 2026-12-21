@@ -375,18 +375,17 @@ describe('analyze reads a run directory as input', () => {
     expect(stats.flags.map((f) => f.kind)).toEqual(['endpoint-new']);
   });
 
-  it('a compare run whose report does not match the schema is a warning, and the run is not compared', async () => {
+  // 0.4: the shared scan reads each report through the full schema, so a report that does not match it is skipped with the warning of a report that is not JSON (before, `runs` read less, picked it, and then failed to read it)
+  it('a compare run whose report does not match the schema is skipped with a warning, and the run is not compared', async () => {
     const { cwd, older, newer } = await twoRuns();
-    // what `runs` reads is there, so the run is picked; the report schema wants more
     const run = { id: '20261213-100000-a1b1', mode: 'run', startedAt: '2026-12-13T10:00:00.000Z', baseURL: 'http://localhost:3000' };
     await writeFile(join(older, 'report.json'), JSON.stringify({ schemaVersion: 1, run, summary: { exitCode: 0, pages: 2, findings: 0 } }));
     const r = await analyze(cwd, []);
     const stats = await statsOf(newer);
     expect(r.code).toBe(0);
     expect(stats.compare).toBeNull();
-    expect(stats.compareNote).toBe(`the earlier run ${OLDER_REF} could not be read`);
-    expect(r.stderr).toContain(`warning: compare run ${OLDER_REF}: ${join(older, 'report.json')} does not match the report schema: `);
-    expect(r.stderr).toContain(`not compared: the earlier run ${OLDER_REF} could not be read\n`);
+    expect(stats.compareNote).toBe('no earlier run to compare with; name one with --compare');
+    expect(r.stderr).toBe(`warning: ${OLDER_REF}: report.json could not be read\nnot compared: no earlier run to compare with; name one with --compare\n`);
   });
 
   it('prints the warnings of the runs scan, and compares with nothing when the earlier report is not JSON', async () => {

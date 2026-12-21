@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { redactDeep, type Report } from '@smokejumper/core';
 import { readRunPages } from '../src/analyze/read-run';
 import type { PageStats } from '../src/analyze/types';
-import { PREVIOUS_SCAN_LIMIT, previousRunFacts, type RunPlace } from '../src/commands/report-previous';
+import { scanFor } from '../src/compare/extras';
+import { SCAN_FOLDERS } from '../src/compare/scan';
+import { previousRunFacts, type RunPlace } from '../src/commands/report-previous';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry, pageOf, reportOf, writeRun } from './analyze-fixture';
 import { richReport } from './report-fixture';
@@ -139,16 +141,16 @@ describe('previousRunFacts: the run folders it opens', () => {
     return { ...now, runsDir, brokenDirs };
   }
 
-  it('stops after PREVIOUS_SCAN_LIMIT run folders even when none of them can be read, and says the earlier run could not be read', async () => {
-    const { place, report, pages, brokenDirs } = await withBroken(PREVIOUS_SCAN_LIMIT + 10);
+  // 0.4: the shared scan opens the SCAN_FOLDERS (60) newest folders older than this run, readable or not
+  it('stops after SCAN_FOLDERS older run folders even when none of them can be read, and says the earlier run could not be read', async () => {
+    const { place, report, pages, brokenDirs } = await withBroken(SCAN_FOLDERS + 10);
     reads.length = 0;
     const facts = await previousRunFacts(place, report, pages);
-    // the good run is older than all 30 broken ones, so it is out of reach (control: the next test finds it with fewer broken ones)
+    // the good run is older than all 70 broken ones, so it is out of reach (control: the next test finds it with fewer broken ones)
     expect(facts).toEqual({ none: 'unreadable' });
     const opened = brokenDirs.filter((dir) => readsOf(join(dir, 'report.json')) > 0).length;
-    // the folders are looked at newest first: the current run is one, so the cap leaves room for PREVIOUS_SCAN_LIMIT - 1 broken ones
-    expect(opened).toBe(PREVIOUS_SCAN_LIMIT - 1);
-    expect(readsOf('report.json')).toBeLessThanOrEqual(PREVIOUS_SCAN_LIMIT + 1);
+    expect(opened).toBe(SCAN_FOLDERS);
+    expect(readsOf('report.json')).toBeLessThanOrEqual(SCAN_FOLDERS);
   });
 
   it('still finds the earlier run behind a few unreadable ones (control)', async () => {
@@ -156,10 +158,19 @@ describe('previousRunFacts: the run folders it opens', () => {
     expect(await previousRunFacts(place, report, pages)).toMatchObject({ ref: `${GROUP}/${EARLIER}`, compared: 1 });
   });
 
-  it('reads the report.json of the run it compares with once', async () => {
+  // 0.4: the scan keeps a digest of each report and drops the report, so the run it compares with is read once for the scan and once more for its request logs
+  it('reads the report.json of the run it compares with twice at most: for the scan and for its request logs', async () => {
     const { place, report, pages, runsDir } = await withBroken(0);
     reads.length = 0;
     expect(await previousRunFacts(place, report, pages)).toMatchObject({ ref: `${GROUP}/${EARLIER}`, compared: 1 });
+    expect(readsOf(join(runsDir, GROUP, EARLIER, 'report.json'))).toBe(2);
+  });
+
+  it('reads it once when the caller gives the scan it already made', async () => {
+    const { place, report, pages, runsDir } = await withBroken(0);
+    const scan = await scanFor(place, report);
+    reads.length = 0;
+    expect(await previousRunFacts(place, report, pages, scan)).toMatchObject({ ref: `${GROUP}/${EARLIER}`, compared: 1 });
     expect(readsOf(join(runsDir, GROUP, EARLIER, 'report.json'))).toBe(1);
   });
 });
