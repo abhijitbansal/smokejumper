@@ -1,0 +1,117 @@
+import { createHash } from 'node:crypto';
+import type { APIRequestContext, Browser } from 'playwright';
+import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
+import { isDestructivePath } from './destructive-paths';
+import { pageKey } from './page-key';
+import { DEFAULT_EXCLUDES } from './page-pass';
+import type { PassWarning } from './pass-warnings';
+import type { FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+
+/** The probe cache of an auth state: its request context, its link checks, and how to close what it opened. */
+export interface ProbeCache {
+  api: APIRequestContext;
+  links: LinkStatusCache;
+  dispose?: () => Promise<void>;
+}
+
+/** Everything one `executeRun` shares between its passes, its admissions and its end: the plan, the deps and what the run has collected. */
+export interface RunSession {
+  plan: RunPlan;
+  deps: RunDeps;
+  browser: Browser;
+  /** the probe cache of each auth state, by key (`run-probes.ts`) */
+  caches: Map<string, Promise<ProbeCache>>;
+  pages: PageResult[];
+  findings: RunOutcome['findings'];
+  // Run-level warnings (origin moves, skipped links, round notes) in the order they are produced; the warnings of the
+  // passes are collected apart and merged into a fixed order at the end (D203).
+  warnings: string[];
+  passWarnings: PassWarning[];
+  flowResults: FlowResult[];
+  judgments: Judgment[];
+  judgeInputs: JudgeInput[];
+  // Pathnames (masked) that crawl admission did not request: a destructive link, or a probe that stopped at a destructive
+  // hop. The pages' own `skippedPaths` join them in the outcome (D304).
+  skippedByAdmission: Set<string>;
+  // Pathnames (masked) a crawl did not visit because an exclude glob matched: a link the page pass dropped (`runJob`) or
+  // one admission refused. A path the safety list skipped is left out of the outcome's list.
+  excludedByAdmission: Set<string>;
+  // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
+  // A set, so a URL linked from many pages and rounds counts once (D309).
+  refusedByLimit: Set<string>;
+  budgetExhausted: boolean;
+  /** What the one page pass that was asked to read the app's version found (D347). */
+  appVersion: RunOutcome['appVersion'];
+  keyOwners: Map<string, string>;
+  /** The origins that carry the http options (D154): a page of a spec that names another site's URL gets none. */
+  trustedOrigins: Set<string>;
+  // The origins a crawl moved away from (D145, D179): a link to one of them is the same app, so it is mapped onto the
+  // crawl origin instead of being dropped as another origin.
+  movedFrom: Set<string>;
+  // Whether `http` holds a header or a credential that a crawl must not hand to an origin it only passed through (D198).
+  hasAccess: boolean;
+  refreshNotes: Set<string>;
+  // Progress: one `deps.log.info` line per finished pass, numbered out of the passes scheduled so far (a crawl adds
+  // a round of passes at a time).
+  scheduled: number;
+  finished: number;
+}
+
+export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): RunSession {
+  return {
+    plan,
+    deps,
+    browser,
+    caches: new Map(),
+    pages: [],
+    findings: [],
+    warnings: [],
+    passWarnings: [],
+    flowResults: [],
+    judgments: [],
+    judgeInputs: [],
+    skippedByAdmission: new Set(),
+    excludedByAdmission: new Set(),
+    refusedByLimit: new Set(),
+    budgetExhausted: false,
+    appVersion: undefined,
+    keyOwners: new Map(),
+    trustedOrigins: new Set([new URL(plan.baseURL).origin]),
+    movedFrom: new Set(),
+    hasAccess: Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined,
+    refreshNotes: new Set(),
+    scheduled: 0,
+    finished: 0,
+  };
+}
+
+// Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
+// keeps the plain key and every other one gets a short hash of its URL, in job-creation order.
+export function keyFor(s: RunSession, route: string, url: string, width: number): string {
+  const base = pageKey(route, url, 0).slice(0, -2);
+  const owner = s.keyOwners.get(base);
+  if (owner === undefined) s.keyOwners.set(base, url);
+  const unique = owner === undefined || owner === url ? base : `${base}-v${createHash('sha1').update(url).digest('hex').slice(0, 6)}`;
+  return `${unique}@${width}`;
+}
+
+// The never-visit list of a crawl: the built-in and configured exclude globs (D304 (5)).
+export function isExcludedPath(s: RunSession, pathname: string): boolean {
+  return matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...s.plan.excludes, ...(s.plan.crawl?.excludes ?? [])], pathname);
+}
+
+// A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
+export function skipHop(s: RunSession, url: URL): boolean {
+  return isDestructivePath(url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname));
+}
+
+// The http options (D154) belong to the app under test: a page of a spec that names another site's URL gets none.
+export function httpFor(s: RunSession, url: string): HttpOptions | undefined {
+  return s.plan.http !== undefined && s.trustedOrigins.has(new URL(url).origin) ? s.plan.http : undefined;
+}
+
+// Whether the pages of `url` get a header or a credential from `http`: the test `sendAccessTo` makes before it sends them.
+export function sendsAccessTo(s: RunSession, url: string): boolean {
+  const http = httpFor(s, url);
+  return http !== undefined && (Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined);
+}
