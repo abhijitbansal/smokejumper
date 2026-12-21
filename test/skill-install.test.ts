@@ -33,6 +33,8 @@ describe('the install offer of the skill when pnpm or yarn is not installed', ()
   it('says in the one question what npm writes beside the other lockfile, and how to avoid it', () => {
     const note = lineWith('in that same question');
     for (const words of ['`package-lock.json`', 'next to', 'rewrites', '`yarn.lock`', '`--no-package-lock`']) expect(note, words).toContain(words);
+    // npm installs the whole project, not only the new package, and the flag above does not change that
+    expect(note).toMatch(/other dependencies/i);
     // the note is part of the question, so it comes before anything is installed
     expect(install.indexOf('in that same question')).toBeLessThan(install.indexOf('Only after a yes'));
   });
