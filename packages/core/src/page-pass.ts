@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests } from './destructive-paths';
@@ -44,6 +44,8 @@ export interface PagePassInput {
   route: string;
   url: string;
   width: number;
+  /** The run's screens: the pass opens its page at the height of the one with `width` (`viewportFor`). */
+  screens?: readonly Screen[];
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
   storageState?: string;

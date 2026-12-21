@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
 import type { RunApp } from './app-version';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
@@ -292,6 +292,8 @@ export interface RunPlan {
   targets: SpecTarget[];
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
+  screens?: Screen[];
   specs: Spec[];
   excludes: string[];
   concurrency: number;
@@ -538,6 +540,8 @@ export interface ReportMeta {
   app?: RunApp;
   /** The config and flags snapshot; `buildReport` writes it as `run.config`. Absent when the caller made none. */
   config?: RunConfig;
+  /** The screens the run had (D411); `buildReport` writes those of the widths its pages have as `run.screens`. */
+  screens?: readonly Screen[];
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];

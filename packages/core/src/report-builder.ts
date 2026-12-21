@@ -3,6 +3,7 @@ import { findingId, fingerprint, groupKey } from './findings';
 import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedConfig, boundedGit } from './run-record';
+import { runScreensOf } from './viewport';
 import type { Baseline, Evidence, Finding, FindingPicture, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
@@ -300,6 +301,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
     ...(meta.app !== undefined ? { app: meta.app } : {}),
     ...(meta.config !== undefined ? { config: boundedConfig(meta.config) } : {}),
+    ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
   };
 }

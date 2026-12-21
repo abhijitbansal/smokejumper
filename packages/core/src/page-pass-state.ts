@@ -124,7 +124,7 @@ export async function openPagePass(input: PagePassInput): Promise<PagePassEnv> {
   const passMs = input.timeouts?.passMs ?? PASS_ROUNDS * readMs;
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
   const guard = input.guardDestructive === true;
-  const viewport = viewportFor(input.width);
+  const viewport = viewportFor(input.width, input.screens);
   const skippedPaths = createSkippedPaths();
   const env = {
     input,
