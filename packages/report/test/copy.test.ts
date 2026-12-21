@@ -200,7 +200,7 @@ const STRINGS: Record<string, string> = {
   'review.who':
     'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
   'review.looks': 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
-  'review.difference': 'How it differs from AI anomalies: this tab looks at pages; AI anomalies looks at numbers.',
+  'review.difference': 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
   'review.ranEmpty': 'An AI reviewed the pages and found nothing to suggest.',
   'review.notRunUnattended':
     'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
@@ -208,11 +208,38 @@ const STRINGS: Record<string, string> = {
   'review.coverageTitle': 'What the AI looked at',
   'review.coverageHint': "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
 
-  'anomalies.title': 'AI anomalies in the numbers',
-  'anomalies.who':
-    'Who runs it: smokejumper analyze --print computes the numbers with no model and costs nothing; the skill runs it after every QA run. An AI explains the flags only when you ask.',
-  'anomalies.looks': 'What it looks at: numbers only. No screenshot or page text leaves your machine for this step.',
+  'anomalies.title': 'Anomalies in the numbers',
+  'anomalies.who': 'What ran by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
+  'anomalies.looks': 'What the scan reads: the request logs and timings of this run, on your computer. It sends nothing anywhere.',
+  'anomalies.ai':
+    'What did not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
   'anomalies.difference': 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
+  'anomalies.itemsTitle': 'What the scan flagged',
+  'anomalies.hints': 'These are hints to look at. They never fail the run.',
+  'anomalies.words': 'LCP is the time until the largest part of a page shows. The median is the middle value.',
+  'anomalies.countOnly': 'This report holds the count only. To add the list, run smokejumper analyze --print on this run.',
+  'anomalies.column.what': 'What stands out',
+  'anomalies.column.page': 'Page',
+  'anomalies.column.width': 'Screen width',
+  'anomalies.column.measured': 'What was measured',
+  'anomalies.column.against': 'Compared with',
+  'anomalies.kind.outlier-transfer': 'Much heavier or lighter than your other pages',
+  'anomalies.kind.outlier-requests': 'Many more or fewer requests than your other pages',
+  'anomalies.kind.outlier-lcp': 'Main content shows later than on your other pages',
+  'anomalies.kind.outlier-latency': 'A request is slower than it usually is',
+  'anomalies.kind.regression-transfer': 'Heavier than in the earlier run',
+  'anomalies.kind.regression-lcp': 'Main content shows later than in the earlier run',
+  'anomalies.kind.endpoint-new': 'Makes a request the earlier run did not',
+  'anomalies.kind.endpoint-gone': 'No longer makes a request the earlier run made',
+  'anomalies.kind.status-mix': 'Request errors changed since the earlier run',
+  'anomalies.otherPages': 'the other pages of this run at the same width',
+  'anomalies.sameRequest': 'the same request on the other page visits of this run',
+  'anomalies.anEarlierRun': 'an earlier run',
+  'anomalies.why.noPages': 'The run visited no page, so there was nothing to scan.',
+  'anomalies.why.allSkipped': 'Every page was skipped, so there was nothing to scan.',
+  'anomalies.why.noLog': 'No page of this run has a request log that could be read, so there was nothing to scan.',
+  'anomalies.why.missing':
+    'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
 
   'ai.badge': 'AI',
   'ai.notRecorded': 'not run (no review was recorded for this run)', // FIXED
@@ -242,6 +269,7 @@ const STRINGS: Record<string, string> = {
   'hint.reviewCoverage': 'Which routes the AI was offered and which it says it reviewed.',
   'hint.reviewItems': 'What the AI suggested. These have their own scale and never fail the run.',
   'hint.analysisItems': 'Numbers an AI judged odd, with the reason.',
+  'hint.scanItems': 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
   'hint.notAnalyzed': 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
   'hint.judgments': 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
   'hint.drafts':
@@ -597,6 +625,10 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
 
   ['anomalies.passes', () => COPY.anomalies.passes(6), 'Compared 6 groups of numbers.'],
   ['anomalies.passes', () => COPY.anomalies.passes(1), 'Compared 1 group of numbers.'],
+  ['anomalies.compared', () => COPY.anomalies.compared('pr-42/r1'), 'Compared with the earlier run pr-42/r1.'],
+  ['anomalies.notCompared', () => COPY.anomalies.notCompared('there is none'), 'Not compared with an earlier run: there is none.'],
+  ['anomalies.earlierRun', () => COPY.anomalies.earlierRun('pr-42/r1'), 'the earlier run pr-42/r1'],
+  ['anomalies.firstOf', () => COPY.anomalies.firstOf(100, 250), 'The first 100 of 250 are shown. analysis/stats.json in the run folder has them all.'],
 
   ['ai.notRun', () => COPY.ai.notRun('unattended'), 'not run (no one to approve sending pages)'], // FIXED
   ['ai.notRun', () => COPY.ai.notRun('declined'), 'not run (declined)'], // FIXED
