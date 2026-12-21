@@ -92,7 +92,7 @@ describe('summary: the shareable copy (D339)', () => {
   const copy = '/r/smokejumper-20261219-221500-a1b2.html';
 
   it('on a dirty tree the last three lines are dirty:, shareable copy: and report:, in that order', () => {
-    const out = lines(summary(dirtyReport(), '/r/report.html', {}, copy));
+    const out = lines(summary(dirtyReport(), '/r/report.html', { shareablePath: copy }));
     expect(out.slice(-4)).toEqual([
       '  dirty: 3 files are not committed (commit aaaaaaa on main)',
       `shareable copy: ${copy}`,
@@ -103,28 +103,28 @@ describe('summary: the shareable copy (D339)', () => {
 
   it('on a clean run the shareable copy line is the line before report:, and nothing else changes', () => {
     const without = lines(summary(richReport(), '/r/report.html', {}));
-    const out = lines(summary(richReport(), '/r/report.html', {}, copy));
+    const out = lines(summary(richReport(), '/r/report.html', { shareablePath: copy }));
     expect(out).toHaveLength(without.length + 1);
     expect(out.slice(-3)).toEqual([`shareable copy: ${copy}`, 'report: /r/report.html', '']);
     expect(out.filter((l) => !l.startsWith('shareable copy: '))).toEqual(without);
   });
 
   it('with --quiet the summary names the report and no shareable copy', () => {
-    const out = summary(richReport(), '/r/report.html', { quiet: true }, copy);
+    const out = summary(richReport(), '/r/report.html', { quiet: true, shareablePath: copy });
     expect(out).not.toContain('shareable copy:');
     expect(out.endsWith('report: /r/report.html\n')).toBe(true);
     // control: the same call without --quiet names it
-    expect(summary(richReport(), '/r/report.html', {}, copy)).toContain(`shareable copy: ${copy}`);
+    expect(summary(richReport(), '/r/report.html', { shareablePath: copy })).toContain(`shareable copy: ${copy}`);
   });
 
-  it('with no fourth argument the summary ends on the report line and names no copy (control; the whole text is pinned above)', () => {
+  it('with no shareablePath the summary ends on the report line and names no copy (control; the whole text is pinned above)', () => {
     const out = lines(summary(richReport(), '/r/report.html', {}));
     expect(out.slice(-2)).toEqual(['report: /r/report.html', '']);
     expect(out.filter((l) => l.startsWith('shareable copy:'))).toEqual([]);
   });
 
   it('prints the path of the copy as one plain line', () => {
-    const out = summary(richReport(), '/r/report.html', {}, '/r/a\n::error::x.html');
+    const out = summary(richReport(), '/r/report.html', { shareablePath: '/r/a\n::error::x.html' });
     for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
     expect(out).toContain('shareable copy: /r/a ::error::x.html\n');
   });
@@ -212,6 +212,56 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
     const out = summary({ ...report, summary: { ...report.summary, exitCode: exitCode as 0 | 1 } }, '/r/report.html', {});
     expect(reasonLine(out)).toBeUndefined();
     expect(out).toContain(`(exit ${exitCode})`);
+  });
+});
+
+describe('summary: compare: and next: lines (design section 2)', () => {
+  const sha = 'a'.repeat(40);
+  const dirtyReport = (): Report => {
+    const base = richReport();
+    return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
+  };
+  const copy = '/r/smokejumper-20261219-221500-a1b2.html';
+  const all = { shareablePath: copy, compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: ['2 findings fail the run; open the report: npx smokejumper report', 'fix them, then run again'] };
+  /** from the warnings line to the end: the part of the text the options place */
+  const tail = (out: string): string[] => lines(out).slice(lines(out).findIndex((l) => l.includes('warning(s)')));
+
+  it('prints warnings, dirty:, compare:, next:, shareable copy: and report: in that order', () => {
+    expect(tail(summary(dirtyReport(), '/r/report.html', all))).toEqual([
+      '  1 warning(s) (see the report, or use --verbose)',
+      '  dirty: 3 files are not committed (commit aaaaaaa on main)',
+      'compare: 2 new, 1 fixed since 20261219-221500-a1b2',
+      'next: 2 findings fail the run; open the report: npx smokejumper report',
+      'next: fix them, then run again',
+      `shareable copy: ${copy}`,
+      'report: /r/report.html',
+      '',
+    ]);
+  });
+
+  it('prints nothing more when neither is given, and an empty next list adds no line (control: the text equals the one without options)', () => {
+    const plain = summary(richReport(), '/r/report.html', {});
+
+    expect(summary(richReport(), '/r/report.html', { next: [] })).toBe(plain);
+    expect(summary(richReport(), '/r/report.html', { compare: 'x' })).not.toBe(plain);
+  });
+
+  it('prints neither with --quiet (control: the same options print both without it)', () => {
+    const quiet = summary(dirtyReport(), '/r/report.html', { ...all, quiet: true });
+
+    expect(quiet).not.toContain('compare:');
+    expect(quiet).not.toContain('next:');
+    expect(quiet.endsWith('report: /r/report.html\n')).toBe(true);
+    expect(summary(dirtyReport(), '/r/report.html', all)).toContain('compare:');
+    expect(summary(dirtyReport(), '/r/report.html', all)).toContain('next: fix them, then run again');
+  });
+
+  it('prints each text as one plain line, so a page title in a hint cannot start a workflow command', () => {
+    const out = summary(richReport(), '/r/report.html', { compare: 'a\n::error::x', next: ['b\n::stop-commands::t\u001b[31m'] });
+
+    expect(out).toContain('compare: a ::error::x\n');
+    expect(out).toContain('next: b ::stop-commands::t [31m\n');
+    for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
   });
 });
 

@@ -285,11 +285,21 @@ function dirtyLineOf(git: Report['run']['git']): string | null {
   return `  dirty: ${files} (${where})`;
 }
 
+/** What `summary` adds to the flags of the command: the lines a run may print between its findings and its report path. */
+export interface SummaryOptions extends GlobalOptions {
+  /** the copy of the report for sharing (D339) */
+  shareablePath?: string;
+  /** how this run compares with an earlier one: one line, `compare: <text>` */
+  compare?: string;
+  /** hints for a person, one `next: <text>` line each */
+  next?: readonly string[];
+}
+
 /**
- * The text a run prints to stderr. With `shareablePath` (the copy of the report for sharing, D339) and no `--quiet`, a
- * `shareable copy: <path>` line comes just before `report:`, which stays last: the skill reads it.
+ * The text a run prints to stderr, in this order: the verdict, the findings, the warnings, `dirty:`, `compare:`, `next:`,
+ * `shareable copy:` and `report:`, which stays last: the skill reads it. With `--quiet` only the verdict, its reasons and `report:`.
  */
-export function summary(report: Report, reportPath: string, opts: GlobalOptions, shareablePath?: string): string {
+export function summary(report: Report, reportPath: string, opts: SummaryOptions): string {
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
   const lines = [
@@ -309,7 +319,11 @@ export function summary(report: Report, reportPath: string, opts: GlobalOptions,
   }
   const dirtyLine = opts.quiet ? null : dirtyLineOf(report.run.git);
   if (dirtyLine !== null) lines.push(dirtyLine);
-  if (!opts.quiet && shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
+  if (!opts.quiet) {
+    if (opts.compare !== undefined) lines.push(`compare: ${plainLine(opts.compare)}`);
+    for (const hint of opts.next ?? []) lines.push(`next: ${plainLine(hint)}`);
+    if (opts.shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(opts.shareablePath)}`);
+  }
   lines.push(`report: ${reportPath}`);
   return lines.join('\n') + '\n';
 }
@@ -641,7 +655,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
     );
     args.io.err(`${box.join('\n')}\n`);
   } else {
-    args.io.err(summary(report, join(runDir, 'report.html'), args.opts, shareablePath));
+    args.io.err(summary(report, join(runDir, 'report.html'), { ...args.opts, shareablePath }));
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
