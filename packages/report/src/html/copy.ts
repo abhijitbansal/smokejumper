@@ -651,7 +651,7 @@ export const COPY = {
     ignored: (n: number) => `${plural(n, 'finding')}: show ${n === 1 ? 'it' : 'them'}`,
     changeFile: 'To change a setting, edit',
     changeNoFile: 'To change a setting, add it to a smokejumper config file (npx smokejumper init writes one).',
-    printShows: 'shows every setting and its default.',
+    printShows: 'To see every setting and its default, run',
     allSummary: (n: number) =>
       n === 0 ? 'Show the rest of the setup' : `Show ${n === 1 ? 'the 1 setting' : `all ${n} settings`}, the flags, variables and uncommitted files`,
     heading: { config: 'Settings', excluded: 'Left out of the run', flags: 'Flags', env: 'Environment variables', git: 'Git status' },

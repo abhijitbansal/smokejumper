@@ -96,7 +96,7 @@ function changeLine(config: RunConfig | undefined): string {
   const command = `<code>${e(INIT)} <span class="rs-flag">${e(PRINT_FLAG)}</span></code>`;
   const file = config?.file ?? null;
   const how = file === null ? e(COPY.setup.changeNoFile) : `${e(COPY.setup.changeFile)} <code>${e(file)}</code>.`;
-  return `<p class="rs-change">${how} ${command} ${e(COPY.setup.printShows)}</p>`;
+  return `<p class="rs-change">${how} ${e(COPY.setup.printShows)} ${command}.</p>`;
 }
 
 /**

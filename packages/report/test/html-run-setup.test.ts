@@ -162,11 +162,11 @@ describe('how to change a setting', () => {
   const lineOf = (r: Report): string => textOf(/<p class="rs-change"[\s\S]*?<\/p>/.exec(closedOf(renderHtml(r)))![0]);
 
   it('names the config file and the command that prints every setting', () => {
-    expect(lineOf(exampleReport())).toBe('To change a setting, edit smokejumper.config.mts. npx smokejumper init --print-config shows every setting and its default.');
+    expect(lineOf(exampleReport())).toBe('To change a setting, edit smokejumper.config.mts. To see every setting and its default, run npx smokejumper init --print-config.');
   });
 
   it('says to add the setting to a config file when the report names none', () => {
-    expect(lineOf(v03Report())).toBe('To change a setting, add it to a smokejumper config file (npx smokejumper init writes one). npx smokejumper init --print-config shows every setting and its default.');
+    expect(lineOf(v03Report())).toBe('To change a setting, add it to a smokejumper config file (npx smokejumper init writes one). To see every setting and its default, run npx smokejumper init --print-config.');
   });
 });
 

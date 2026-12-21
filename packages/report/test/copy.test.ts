@@ -349,7 +349,7 @@ const STRINGS: Record<string, string> = {
   'setup.unchecked': 'changes not checked',
   'setup.changeFile': 'To change a setting, edit',
   'setup.changeNoFile': 'To change a setting, add it to a smokejumper config file (npx smokejumper init writes one).',
-  'setup.printShows': 'shows every setting and its default.',
+  'setup.printShows': 'To see every setting and its default, run',
   'setup.group.pages': 'Pages and screens',
   'setup.group.checks': 'Checks',
   'setup.group.speed': 'Speed limits',

@@ -102,6 +102,30 @@ describe('the shell of report.html in a browser', () => {
     const hashOf = (page: Page): Promise<string> => page.evaluate(() => location.hash);
     const paramOf = async (page: Page, key: string): Promise<string | null> => new URLSearchParams((await hashOf(page)).split('?')[1] ?? '').get(key);
 
+    it('the number of a level says how many of its cards a filter leaves, and its total without one', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      const numbers = (): Promise<Record<string, string>> =>
+        page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#findings [data-level-group]')]
+          .filter((group) => (group as HTMLElement).checkVisibility())
+          .map((group) => [group.getAttribute('data-level') ?? group.getAttribute('data-level-group'), group.querySelector('.lv-n')?.textContent ?? ''])));
+      const perLevel = async (): Promise<Map<string, number>> =>
+        (await shownLevels(page)).reduce((sum, level) => sum.set(level, (sum.get(level) ?? 0) + 1), new Map<string, number>());
+      try {
+        const all = await perLevel();
+        const before = await numbers();
+        expect(before['must']).toBe(String(all.get('must')));
+        await page.evaluate(() => { location.hash = '#findings?route=%2Fshop%2Froute-1'; });
+        await expect.poll(() => status(page)).not.toBe(`Showing ${ROWS - 1} of ${ROWS} rows`);
+        const left = await perLevel();
+        expect(left.get('must')).toBeLessThan(all.get('must') as number); // control: the filter hides some of them
+        expect((await numbers())['must']).toBe(`${left.get('must')} of ${all.get('must')}`);
+        await page.evaluate(() => { location.hash = '#findings'; });
+        await expect.poll(numbers).toEqual(before);
+      } finally {
+        await close();
+      }
+    });
+
     it('ignored cards are hidden until the toggle, which counts them', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {

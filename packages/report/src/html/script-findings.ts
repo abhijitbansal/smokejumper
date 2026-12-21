@@ -73,7 +73,12 @@ ${IGNORE_PART}
     fmKeepFocus(focused);
     // a heading with no card under it is not left alone on the page
     Array.prototype.forEach.call(document.querySelectorAll('#findings [data-level-group], #findings [data-category-group]'), function (group) {
-      group.hidden = group.querySelector('[data-finding]:not([hidden])') === null;
+      var left = group.querySelectorAll('[data-finding]:not([hidden])').length;
+      group.hidden = left === 0;
+      // the number of a level is its total, and under a filter how many of them are left
+      var count = group.querySelector('.lv-n');
+      var total = group.querySelectorAll('[data-finding]').length;
+      if (count) count.textContent = left < total ? left + ' of ' + total : String(total);
     });
     // the fold of the ignored cards is open exactly while the toggle shows them
     Array.prototype.forEach.call(document.querySelectorAll('#findings details[data-fold]'), function (fold) {
