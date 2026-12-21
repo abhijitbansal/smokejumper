@@ -62,7 +62,7 @@ const evidence = z.object({
   specLine: z.number().optional(),
   pictures: z.array(z.object({ path: z.string(), viewport: z.number(), box: z.boolean(), edge: z.number().optional() })).max(8).optional(),
 });
-const details =z.record(z.string(), z.unknown());
+const details = z.record(z.string(), z.unknown());
 const exitCode = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
 const finding = z.object({
