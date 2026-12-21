@@ -49,6 +49,15 @@ describe('the compare line of a run', () => {
     expect(compareText(extras([compared({ fresh: list(1), fixed: list(0), still: 0 })]))).toBe('1 new, 0 fixed, 0 still there since pr-42/20261216-100000-a1b1');
   });
 
+  it('says how many problems that were there before now fail the run, between the counts and the run', () => {
+    expect(compareText(extras([compared({ nowGating: list(2) })]))).toBe('2 new, 1 fixed, 4 still there, 2 now fail the run since pr-42/20261216-100000-a1b1');
+  });
+
+  it('says "fails" for one problem that now fails the run and says nothing when none does', () => {
+    expect(compareText(extras([compared({ nowGating: list(1) })]))).toBe('2 new, 1 fixed, 4 still there, 1 now fails the run since pr-42/20261216-100000-a1b1');
+    expect(compareText(extras([compared({ nowGating: list(0) })]))).not.toContain('now fail');
+  });
+
   it('is the default pick, the newest of the runs, when no run was chosen', () => {
     const newer = compared({ ref: 'r-newer', fresh: list(9) });
     expect(compareText(extras([newer, compared()]))).toBe('9 new, 1 fixed, 4 still there since r-newer');
@@ -81,6 +90,11 @@ describe('what a next-step hint reads of the comparison (compareFacts)', () => {
     expect(compareFacts(extras([compared()]))).toEqual({ earlierRun: true, changedSince: 3 });
   });
 
+  it('counts a problem that now fails the run as a change since the last run, though it is neither new nor fixed', () => {
+    expect(compareFacts(extras([compared({ fresh: list(0), fixed: list(0), nowGating: list(2) })]))).toEqual({ earlierRun: true, changedSince: 2 });
+    expect(compareFacts(extras([compared({ nowGating: list(2) })]))).toEqual({ earlierRun: true, changedSince: 5 });
+  });
+
   it('counts the selected run, not the first (control: the first one has other counts)', () => {
     const first = compared({ ref: 'r-first', fresh: list(9), fixed: list(9) });
     const chosen = compared({ ref: 'r-chosen', fresh: list(1), fixed: list(0) });
@@ -94,7 +108,7 @@ describe('what a next-step hint reads of the comparison (compareFacts)', () => {
   });
 
   it('says nothing changed when the tool version differs: no better or worse is claimed then', () => {
-    expect(compareFacts(extras([compared({ notes: ['tool-version'] })]))).toEqual({ earlierRun: true, changedSince: 0 });
+    expect(compareFacts(extras([compared({ notes: ['tool-version'], nowGating: list(2) })]))).toEqual({ earlierRun: true, changedSince: 0 });
   });
 
   it.each([['no run at all', undefined], ['no earlier run', extras([], null, 'no-earlier-run')]] as const)('has no earlier run with %s', (_label, compare) => {
