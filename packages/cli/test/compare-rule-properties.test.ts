@@ -150,10 +150,13 @@ describe('the comparison of two runs, over any run', () => {
     const c = compareRuns(then, now);
     const [earlier, later] = [defectsOf(then.findings), defectsOf(now.findings)];
     for (const p of [...c.fixed, ...c.fresh, ...c.nowGating]) expect(defectsOf(p.findings).size).toBe(1);
-    const both = [...earlier].filter((d) => later.has(d)).length;
+    const shared = [...earlier].filter((d) => later.has(d));
+    // a failing finding that was not looked for again, with nothing of its defect failing now, is lost where it was: not "still there" (L10)
+    const lostThere = shared.filter((d) => !now.findings.some((f) => f.gating && defectOf(f) === d) && c.before.some((o) => o.finding.gating && o.result === 'not-checked' && defectOf(o.finding) === d));
+    const both = shared.length - lostThere.length;
     expect(c.still).toBe(both);
     expect(c.fixed.length + c.notChecked).toBe(earlier.size - both);
-    expect(c.fresh.length + c.unseen).toBe(later.size - both);
+    expect(c.fresh.length + c.unseen).toBe(later.size - shared.length);
     expect(c.notCompared + c.nowIgnored).toBe(0);
   });
 

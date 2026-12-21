@@ -354,11 +354,33 @@ function failingNow({ then, now }: Runs, items: readonly ThenOutcome[], present:
 }
 
 /**
+ * What a problem that failed the earlier run and fails nothing now counts as, when it was not found again where it failed: its
+ * findings on other routes do not make it "still there" (L10). Null for any other problem. The order is that of the reasons.
+ */
+function lostWhere(items: readonly ThenOutcome[], present: readonly FindingRec[]): 'not-checked' | 'not-compared' | 'ignored' | null {
+  if (present.some((f) => f.gating)) return null;
+  const failed = items.filter((i) => i.finding.gating);
+  return (['not-checked', 'not-compared', 'ignored'] as const).find((result) => failed.some((i) => i.result === result)) ?? null;
+}
+
+function countAs(c: Comparison, key: string, result: ProblemResult): void {
+  c.results.set(key, result);
+  if (result === 'not-checked') c.notChecked++;
+  else if (result === 'not-compared') c.notCompared++;
+  else if (result === 'ignored') c.nowIgnored++;
+}
+
+/**
  * A problem with an unsuppressed finding in both runs is still there, whichever routes the findings are on: it is never fixed and
  * never new. It fails the run now when a finding of it fails now and did not then (`failingNow`). Only a problem with no finding
  * that was paired and a list cut in either run is not compared: the cut may have hidden that these are other findings.
  */
 function decideThere(c: Comparison, runs: Runs, key: string, items: readonly ThenOutcome[], present: readonly FindingRec[], newOnes: readonly NowOutcome[]): void {
+  const lost = lostWhere(items, present);
+  if (lost !== null) {
+    countAs(c, key, lost);
+    return;
+  }
   const paired = items.some((i) => i.result === 'still');
   const cut = items.some((i) => i.result === 'not-compared') || newOnes.some((o) => o.result === 'not-compared');
   if (!paired && cut) {

@@ -57,11 +57,11 @@ function reasonOf(then: RunRec, now: RunRec, outcome: ThenOutcome, there: readon
   return outcome.why === 'page' && wasLeftOut(now, outcome.finding) ? 'exclude' : (outcome.why as LostReason);
 }
 
-/** The findings a row shows: this run's where it has them, so that the row links to them; else the earlier run's. */
-function shownOf(outcomes: readonly ThenOutcome[], there: readonly FindingRec[]): FindingRec[] {
-  if (there.length > 0) return [...there];
-  return outcomes.map((o) => o.with ?? o.finding);
-}
+/**
+ * The findings a row shows: the ones that failed, where they failed. This run's one where it stands for them, so that the row links
+ * to it; else the earlier run's. A route where the problem never failed is not named for it (L10).
+ */
+const shownOf = (outcomes: readonly ThenOutcome[]): FindingRec[] => [...new Set(outcomes.map((o) => o.with ?? o.finding))];
 
 interface Lost {
   problem: Problem;
@@ -76,8 +76,9 @@ function lostOf(then: RunRec, now: RunRec, c: Comparison): Lost[] {
     const there = present.get(key) ?? [];
     if (there.some((f) => f.gating)) return [];
     const [first] = [...outcomes].sort((a, b) => REASON_ORDER.indexOf(a.result) - REASON_ORDER.indexOf(b.result));
-    const because = reasonOf(then, now, first as ThenOutcome, there);
-    return [{ problem: { groupKey: key, findings: shownOf(outcomes, there), level: levelOfGroup(outcomes.map((o) => o.finding)) }, because }];
+    const shown = shownOf(outcomes);
+    const because = reasonOf(then, now, first as ThenOutcome, shown);
+    return [{ problem: { groupKey: key, findings: shown, level: levelOfGroup(outcomes.map((o) => o.finding)) }, because }];
   });
 }
 
