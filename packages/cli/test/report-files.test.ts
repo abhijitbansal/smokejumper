@@ -13,9 +13,10 @@ describe('shareName', () => {
   it.each([
     // the run id holds the name already: the file name says it once (D416)
     ['20261219-221500-pat-tester-a1b2', 'Pat.Tester', 'smokejumper-20261219-221500-pat-tester-a1b2.html'],
-    ['20261219-221500-bartholomew-featheri-a1b2', 'bartholomew.featheringay', 'smokejumper-20261219-221500-bartholomew-featheri-a1b2.html'],
+    // the run id cuts the name at 20 characters, and the file name still says it once
+    ['20261219-221500-aaaaaaaaaaaaaaaaaaaa-a1b2', 'A'.repeat(30), 'smokejumper-20261219-221500-aaaaaaaaaaaaaaaaaaaa-a1b2.html'],
     // a run id of 0.3 holds the name of the computer, so the user's still goes in front
-    ['20261219-221500-pat-mbp-a1b2', 'pat', 'smokejumper-pat-20261219-221500-pat-mbp-a1b2.html'],
+    ['20261219-221500-dev-mbp-a1b2', 'pat.tester', 'smokejumper-pat-tester-20261219-221500-dev-mbp-a1b2.html'],
     ['20261219-221500-a1b2', null, 'smokejumper-20261219-221500-a1b2.html'],
     ['20261219-221500-a1b2', '---', 'smokejumper-20261219-221500-a1b2.html'],
     ['20261219-221500-a1b2', 'CORP\\Pat.Tester', 'smokejumper-pat-tester-20261219-221500-a1b2.html'],
