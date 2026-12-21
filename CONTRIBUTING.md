@@ -56,7 +56,7 @@ Do this before you ask your agent to QA the app. Skip every `npm i -D smokejumpe
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - Its version is the one in `packages/cli/package.json`, which moves only at release ([docs/releasing.md](docs/releasing.md)), so a local build can carry the number of a published release and still differ from it.
-- The tarball holds `dist/`, the skill (`skills/smokejumper/SKILL.md` and its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
+- The tarball holds `dist/` (with `THIRD-PARTY-LICENSES.txt`), the six slash commands (`commands/`), the skill (`skills/smokejumper/SKILL.md` and its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
 - Its type declarations (`dist/index.d.ts`) import no module, so `defineConfig` is typed with no `@smokejumper/*` package installed (D55; `packages/cli/test/packaging.test.ts` runs `tsc` on a config to prove it).
 
 ## Layout and the package graph

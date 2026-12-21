@@ -23,7 +23,7 @@ Publishing needs the owner. The name `smokejumper` is registered: `smokejumper@0
 | `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
 | `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
 | `skills/smokejumper/SKILL.md` | the skill, copied from `skills/` by the build |
-| `skills/smokejumper/references/*.md` | the seven reference files of the skill (D234, D242, D269), copied the same way; `commands.md` is generated from the CLI's `--help` (`npx -y pnpm@12.23.0 gen:skill-commands`) |
+| `skills/smokejumper/references/*.md` | the eight reference files of the skill (D234, D242, D269), copied the same way; `commands.md` is generated from the CLI's `--help` (`npx -y pnpm@12.23.0 gen:skill-commands`) |
 | `commands/*.md` | the six Claude Code commands (`ai-review`, `compare`, `crawl`, `qa`, `setup`, `specs`), copied from `commands/` at the repo root by the build. They sit beside `skills/`, not inside it, so `npx skills add` and the skill copy never carry them. `skills install` writes them to `.claude/commands/smokejumper-<name>.md`. |
 | `LICENSE` | Apache-2.0, copied from the repo root by the build |
 | `README.md` | the repository README, copied from the repo root by the build |

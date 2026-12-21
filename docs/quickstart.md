@@ -101,7 +101,7 @@ The code checks catch what a rule can describe. For what a manual tester would n
 
 ### 5. Write a spec
 
-One Markdown file per route in `smokejumper/specs/`, for example `smokejumper/specs/checkout.md`. Many small specs can instead share one compact `smokejumper/specs.yaml` ([docs/specs.md](specs.md)), and `npx smokejumper routes` lists the routes of the app with and without a spec (the skill's bootstrap reference fills the gaps). A Markdown spec looks like this:
+One Markdown file per route in `smokejumper/specs/`, for example `smokejumper/specs/checkout.md`. Many small specs can instead share one compact `smokejumper/specs/specs.yaml` ([docs/specs.md](specs.md)), and `npx smokejumper routes` lists the routes of the app with and without a spec (the skill's bootstrap reference fills the gaps). A Markdown spec looks like this:
 
 ```markdown
 ---

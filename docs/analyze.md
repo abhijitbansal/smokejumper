@@ -117,14 +117,14 @@ The agent that reads `pack.md` writes one JSON file, `<run dir>/analysis/answer.
   "anomalies": [
     {
       "route": "/products",
-      "viewport": 1440,
+      "viewport": 1728,
       "kind": "n-plus-one",
       "severity": "medium",
       "confidence": "high",
       "title": "One price call per product",
-      "evidence": "GET /api/price is called 24 times with 24 different ids (see the near-duplicates of /products at 1440 px).",
+      "evidence": "GET /api/price is called 24 times with 24 different ids (see the near-duplicates of /products at 1728 px).",
       "suggestion": "Return the prices with the product list, or add one endpoint that takes the ids of the page.",
-      "cites": ["F3", "requests/products@1440.json"]
+      "cites": ["F3", "requests/products@1728.json"]
     }
   ]
 }
@@ -160,7 +160,7 @@ The seven kinds:
 | `cache-miss` | The same call made again with nothing to say the first answer could be kept. |
 | `other` | Anything that stands out and fits none of the above. |
 
-**The cite rule.** Every anomaly names what it stands on. A cite is a flag id of the pack (`F1`, `F2`, ...) or a file the pack lists (`analysis/stats.json`, or the request log or a screenshot of a page, written relative to the run directory, such as `requests/products@1440.json`). The ingest compares each cite, as text, with the `citable` list of `analysis/pack.json`: the list the agent was shown, frozen when the pack was written. A path is never opened or resolved, so `../../etc/passwd` is refused like any other cite that is not in the list. Run `analyze` again and the flag ids may change; ingest an answer only against the pack it was written for.
+**The cite rule.** Every anomaly names what it stands on. A cite is a flag id of the pack (`F1`, `F2`, ...) or a file the pack lists (`analysis/stats.json`, or the request log or a screenshot of a page, written relative to the run directory, such as `requests/products@1728.json`). The ingest compares each cite, as text, with the `citable` list of `analysis/pack.json`: the list the agent was shown, frozen when the pack was written. A path is never opened or resolved, so `../../etc/passwd` is refused like any other cite that is not in the list. Run `analyze` again and the flag ids may change; ingest an answer only against the pack it was written for.
 
 **The error lines.** An answer that is not accepted exits 2, writes nothing, and lists every problem, one line each, so all can be fixed in one pass (at most 50 lines, then `  and <n> more`):
 

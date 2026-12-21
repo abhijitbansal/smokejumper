@@ -186,7 +186,7 @@ Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-c
 
 ## 12. The agent skill
 
-`npx smokejumper skills install` copies a skill for Claude Code, Codex, Cursor and others into your repository. It never overwrites a file you edited, and `skills status` says whether it is current. The skill runs the CLI, reads `report.json`, fixes the gating findings, and reviews the pages afterwards.
+`npx smokejumper skills install` copies a skill for Claude Code, Codex and others (Cursor: unconfirmed) into your repository. It never overwrites a file you edited, and `skills status` says whether it is current. The skill runs the CLI, reads `report.json`, fixes the gating findings, and reviews the pages afterwards.
 
 **New in 0.3.0.**
 

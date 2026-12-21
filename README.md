@@ -38,17 +38,17 @@ npx smokejumper skills install
 ```
 
 - Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second command), and git (for `impact` and `run --changed`).
-- pnpm or Yarn: [quickstart step 1](docs/quickstart.md#1-install). Your own Playwright: [step 2](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
-- To try it on your own app with your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
+- pnpm or Yarn, or your own Playwright: [quickstart](docs/quickstart.md#1-install). With your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
 
 ## Quickstart
 
 ```sh
 npx smokejumper init                                        # 1. write the config, the specs folder and .gitignore lines
 npx smokejumper crawl http://localhost:3000 --dev-server    # 2. check every linked page of the running app; no specs needed
-npx smokejumper run                                         # 3. run the page specs in smokejumper/specs/
-npx smokejumper baseline                                    # 4. on an existing app: record today's findings so only new ones fail
-npx smokejumper run --changed --base origin/main            # 5. test only the specs your diff touches
+npx smokejumper plan --all                                  # 3. draft a spec for each page (the app runs at the baseURL of the config)
+npx smokejumper run                                         # 4. run the page specs in smokejumper/specs/
+npx smokejumper baseline                                    # 5. on an existing app: record today's findings so only new ones fail
+npx smokejumper run --changed --base origin/main            # 6. test only the specs your diff touches
 ```
 
 ## Commands

@@ -144,7 +144,7 @@ Run `npx smokejumper skills install`. It copies the skill into `.claude/skills/s
 
 The installer writes only the `.claude/skills` and `.agents/skills` folders (project or home). `.github/skills`, `.gemini/skills`, `.cursor/skills` and `~/.copilot/skills` are not written by it: copy the folder there yourself, or rely on `.agents/skills`. The Cursor paths come from a search summary and are not confirmed: its documentation page redirected away when this was written, so check it before relying on them. If your agent is not in the table, any agent that can read files and images can follow `pack.md` by hand, with no skill at all.
 
-Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot, Gemini and Cursor, and `.claude/skills/` by Claude Code (and Copilot and Cursor). The default `skills install` writes both, so Copilot and Cursor then see the skill twice; for them, use `skills install --agent agents`. This repository is also a Claude Code plugin ([`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)), which carries the one skill.
+Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot, Gemini and Cursor, and `.claude/skills/` by Claude Code (and Copilot and Cursor). The default `skills install` writes both, so Copilot and Cursor then see the skill twice; for them, use `skills install --agent agents`. This repository is also a Claude Code plugin ([`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)), which carries the one skill and six slash commands.
 
 ## The answer format
 
