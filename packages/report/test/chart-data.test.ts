@@ -153,7 +153,8 @@ describe('one page over the runs', () => {
 describe('whatever the comparison holds', () => {
   const measure = fc.option(fc.integer({ min: 0, max: 100_000_000 }), { nil: null });
   const side = fc.record({ lcpMs: measure, transferBytes: measure });
-  const rows = fc.array(fc.record({ id: fc.integer({ min: 0, max: 30 }), before: side, now: side, changed: fc.subarray(['lcp', 'transfer'] as const) }), { maxLength: 30 });
+  // `size: 'max'`: with the default the lists are too short to ever reach the cap of 10 pages
+  const rows = fc.array(fc.record({ id: fc.integer({ min: 0, max: 80 }), before: side, now: side, changed: fc.subarray(['lcp', 'transfer'] as const) }), { maxLength: 80, size: 'max' });
 
   it.prop([rows])('a chart of before and now never holds more than 10 pages, a page twice, a missing value or a smaller move before a bigger one', (generated) => {
     const made = chartData(compareOf([calmRun(1, { slower: list(generated.map((r) => pageRow(r.id, { before: r.before, now: r.now, changed: [...r.changed] }))) })]), WIDTHS)!;
