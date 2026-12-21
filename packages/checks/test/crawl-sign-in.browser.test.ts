@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildReport, executeRun, silentLogger, type Report, type ReportMeta, type RunPlan } from '@smokejumper/core';
+import { parseSpec, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -51,7 +52,7 @@ describe('a crawl that carries a sign-in', () => {
     await browser.close();
   });
 
-  async function crawl(site: TestServer, over: { signedIn?: boolean; exclude?: string[] } = {}): Promise<Report> {
+  async function crawl(site: TestServer, over: { signedIn?: boolean; exclude?: string[]; specs?: Spec[] } = {}): Promise<Report> {
     const root = await makeTempDir('sj-crawl-sign-in-');
     const state = join(root, 'user.json');
     await writeFile(state, JSON.stringify({ cookies: [{ name: 'sid', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }));
@@ -60,7 +61,7 @@ describe('a crawl that carries a sign-in', () => {
       mode: 'crawl',
       baseURL: site.url,
       targets: [],
-      specs: [],
+      specs: over.specs ?? [],
       excludes: exclude,
       ...(exclude.length ? { leftOut: exclude } : {}),
       crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440], ...(over.signedIn === false ? {} : { auth: 'user' }) },
@@ -70,7 +71,7 @@ describe('a crawl that carries a sign-in', () => {
       deadline: Date.now() + 60_000,
     };
     const outcome = await executeRun(plan, { checks: [failedRequests], log: silentLogger, browser, auth: { storageStatePath: async () => state } });
-    return buildReport(outcome, reportMeta(site.url), { baseline: null, specs: [] });
+    return buildReport(outcome, reportMeta(site.url), { baseline: null, specs: over.specs ?? [] });
   }
 
   const gatingOf = (report: Report) => report.findings.filter((f) => f.gating).map((f) => [f.source, f.route, f.message.split(' and not checked')[0]]);
@@ -128,6 +129,31 @@ describe('a crawl that carries a sign-in', () => {
     await withSite(neverSignedIn(answer), async (site) => {
       const report = await crawl(site, { signedIn: false });
       expect([report.summary.exitCode, gatingOf(report)]).toEqual([0, []]);
+    });
+  });
+
+  /** `/dash` answers `status`; the spec of it signs in when `auth` is set. */
+  const dash = (status: number): Promise<TestServer> => startServer({ routes: { '/': html('Home', links('/dash')), '/dash': respond.html('<!doctype html><title>d</title><h1>Dash</h1>', status) } });
+  const dashSpec = (auth: boolean): Spec => parseSpec(`---\nroute: /dash\npurpose: p\nstatus: approved\n${auth ? 'auth: user\n' : ''}---\n`, '/r/dash.md', '/r').spec;
+
+  it.each([401, 403])('gates a page whose spec signs in when the app answers %s, in a crawl without a sign-in of its own', async (status) => {
+    await withSite(dash(status), async (site) => {
+      const report = await crawl(site, { signedIn: false, specs: [dashSpec(true)] });
+      expect([report.summary.exitCode, gatingOf(report)]).toEqual([1, [['failed-requests', '/dash', `GET /dash returned ${status} (document)`]]]);
+    });
+  });
+
+  it('leaves a 401 link out of the findings when its spec does not sign in either (D201)', async () => {
+    await withSite(dash(401), async (site) => {
+      const report = await crawl(site, { signedIn: false, specs: [dashSpec(false)] });
+      expect([report.summary.exitCode, gatingOf(report), report.pages.map((p) => p.route)]).toEqual([0, [], ['/']]);
+    });
+  });
+
+  it('passes a page whose spec signs in when the app takes the sign-in', async () => {
+    await withSite(dash(200), async (site) => {
+      const report = await crawl(site, { signedIn: false, specs: [dashSpec(true)] });
+      expect([report.summary.exitCode, report.pages.map((p) => p.route)]).toEqual([0, ['/', '/dash']]);
     });
   });
 

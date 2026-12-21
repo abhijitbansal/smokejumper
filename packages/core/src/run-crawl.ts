@@ -224,11 +224,12 @@ function sentToSignIn(c: Crawler, requested: string, landed: string): boolean {
 }
 
 /**
- * A link that refuses the crawl's own sign-in is loaded all the same, so that its page pass gates it: a redirect to the
- * login page, or a 401 or 403 to the signed-in probe. A start URL that answers 401 or 403 stays an error.
+ * A link that refuses the sign-in it was asked with, its spec's or the crawl's, is loaded all the same, so that its page
+ * pass gates it: a redirect to the login page (a spec's is judged by `classifyAdmission`), or a 401 or 403 to the
+ * signed-in probe. A start URL that answers 401 or 403 stays an error.
  */
 function refusesSignIn(c: Crawler, a: Admission, res: LinkStatus): boolean {
-  if (c.crawl.auth === undefined) return false;
+  if ((a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return false;
   if (!a.isStart && (res.status === 401 || res.status === 403)) return true;
   return sentToSignIn(c, a.url, res.finalUrl ?? a.url);
 }
