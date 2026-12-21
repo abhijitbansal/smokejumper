@@ -39,6 +39,10 @@
   - `review` and `analyze` name a file of a run folder only when smokejumper writes such a name, so text in a downloaded report cannot reach your agent as a file name. `spec proposals` reads the status and the reason of a proposal from your spec, and `spec accept` refuses a proposals file that says otherwise.
   - Fixed: a problem while a new page is drafted no longer stops `run --changed` or loses its report; it is a warning that names the page. A baseline file that cannot be used is reported before the browser starts. `init` stops before it writes when a file it needs is a link. A pipe or a file over 5 MiB in the specs folder is an error, not an endless wait.
   - The warning that a copy shows what a signed-in session saw comes only when the run used a sign-in; for a run made before 0.4 it says that this is not known.
+  - Fixed: runs that passed when they should not. A signed-in crawl whose sign-in your app refuses (the login page, a 401 or a 403) fails now. A crawl that cannot read the links of its start page ends INCOMPLETE. A page that redirects to another site fails the run even when `exclude` names the path, and so does a lost sign-in. A page that scrolls sideways is reported even when the element that causes it is drawn again between the two looks.
+  - Fixed: an `ignore` rule and `checks.console.ignore` hide only what they match, not everything that is folded into the same finding, and a regular expression that is switched off because it is slow hides nothing.
+  - Signed-in runs load scripts, styles, fonts and images whose file name says delete or logout. When a page has an error after a request was held back, the report names that request.
+  - A crawl says when only draft specs cover its pages, and `run --changed` picks up a Markdown file outside the project that a spec names or a page imports.
 
 ## 0.3.0
 
