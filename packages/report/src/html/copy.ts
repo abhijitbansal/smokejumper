@@ -447,6 +447,21 @@ export const COPY = {
     tool: (version: string) => `smokejumper ${version}`,
   },
 
+  /**
+   * The "Run setup" fold under the masthead (v0.4): one line when it is closed, and when it is open the run, the git status, the
+   * settings, the flags and the names of the environment variables. A part of the line that is not known is left out of it.
+   */
+  setup: {
+    line: (parts: readonly string[]) => `Run setup: ${parts.join(' · ')}`,
+    partRun: (command: string, ref: string) => `${command} ${ref}`,
+    partConfig: (file: string, changed: number) => `${file}, ${changed} changed`,
+    partNoConfig: 'no config file',
+    partGit: (short: string, files: number | null) =>
+      files === null ? `${short}, files not committed` : `${short}, ${files === 1 ? '1 file' : `${files} files`} not committed`,
+    partGitClean: (short: string) => `${short}, clean`,
+    partGitUnchecked: (short: string) => `${short}, changes not checked`,
+  },
+
   /** The "i" hint under the heading of each panel. */
   hint: {
     label: 'About this section',

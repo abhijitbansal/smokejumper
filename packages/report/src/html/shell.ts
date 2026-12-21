@@ -6,6 +6,7 @@ import { CSS } from './css';
 import { FAVICON_HREF } from './favicon';
 import { header } from './header';
 import { levelChip, verdictOf } from './parts';
+import { runSetup } from './run-setup';
 import { csp, SCRIPT } from './script';
 import { networkRowCount } from './tab-network';
 import { THEME } from './theme';
@@ -106,6 +107,7 @@ export function renderShell(ctx: PageCtx, tabs: readonly Tab[]): string {
 </head>
 <body>
 ${header(ctx)}
+${runSetup(ctx)}
 ${tabIndex(ctx, tabs)}
 ${legend(ctx)}
 <main>

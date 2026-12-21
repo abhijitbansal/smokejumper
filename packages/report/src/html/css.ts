@@ -25,7 +25,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.m .n,.specimen dd,.verdict span,.tabs a b,.scanned-url,.stats,.mode{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.rs-run dd,.verdict span,.tabs a b,.scanned-url,.stats,.mode,.run-setup>summary{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -46,17 +46,27 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 /* the run in one line of numbers; plain ink, since a level colour belongs to a finding */
 .stats{display:flex;flex-wrap:wrap;gap:2px 0;list-style:none;margin:8px 0 0;padding:0;font-size:15px}
 .stats li:not(:last-child)::after{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
-/* the switch, the verdict and the run's reference share a column at the right of the title; on a phone they wrap under it */
+/* the switch and the verdict share a column at the right of the title; on a phone they wrap under it */
 .side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
-.side .specimen{margin:0;justify-content:end;text-align:right}
 .mode{padding:5px 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
 .mode[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
 .mode[aria-pressed="true"]::before{content:"\\2713" / "";margin-right:6px}
-.specimen{display:grid;grid-template-columns:repeat(2,auto);justify-content:start;gap:6px 36px;margin:12px 0 0;font-size:16px}
-.specimen div{min-width:0}
-.specimen dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.specimen dd{margin:0}
-.specimen code{font:inherit;word-break:normal;overflow-wrap:anywhere}
+/* Run setup (v0.4): one line when closed, at every width. The line has a fixed height and it replaces the run reference and the command that the masthead held,
+   so a phone loses no room: under 721 px the masthead's last row (13 px, 1.3, and a 4 px gap) was about 21 px, and this line is 16 px and 2 px of padding above and below.
+   The cut is an ellipsis and the title holds the whole text; the arrow is a shape, so open and closed read without colour. */
+.run-setup{margin:0}
+.run-setup>summary{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:13px;line-height:16px;color:var(--muted);cursor:pointer;list-style:none}
+.run-setup>summary::-webkit-details-marker{display:none}
+.run-setup>summary::before{content:"\\25B8" / "";flex:none}
+.run-setup[open]>summary::before{content:"\\25BE" / ""}
+.rs-line{min-width:0;flex:1 1 auto;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rs-print{display:none}
+.rs-body{margin:2px 0 8px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+.rs-run{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;margin:0}
+.rs-run div{min-width:0}
+.rs-run dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.rs-run dd{margin:0;overflow-wrap:anywhere}
+.rs-run code{font:inherit;word-break:normal;overflow-wrap:anywhere}
 .verdict{display:flex;align-items:center;gap:14px;margin:0;padding:10px 20px;border:3px solid var(--ink);color:var(--ink);font-weight:700}
 .verdict strong{font-size:46px;line-height:1;letter-spacing:.04em}
 .verdict span{font-size:15px;font-weight:600;line-height:1.3}
@@ -259,8 +269,6 @@ body{padding:0 16px}
 .top{padding:14px 0 12px;gap:10px}
 .mark{font-size:18px}
 h1{font-size:28px}
-.specimen{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin-top:8px;font-size:14px}
-.specimen dt{font-size:11px}
 .verdict{padding:4px 12px;gap:10px}
 .verdict strong{font-size:28px}
 .verdict span{font-size:14px}
@@ -378,10 +386,6 @@ h1{font-size:22px}
 .stats{margin-top:4px;font-size:13px}
 .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;width:100%;gap:4px 10px}
 .mode{padding:2px 10px;font-size:13px}
-/* one line for the run's reference; the command is in Run details (Mode) */
-.side .specimen{flex-basis:100%;grid-template-columns:minmax(0,1fr);justify-content:start;text-align:left;font-size:13px}
-.specimen div{display:flex;gap:6px;align-items:baseline}
-.specimen div:nth-child(2){display:none}
 .verdict{padding:2px 10px}
 .verdict strong{font-size:22px}
 .verdict span{font-size:13px}
@@ -399,6 +403,9 @@ h1{font-size:22px}
 #overview .covered,#overview .cause{margin-top:2px}
 }
 @media print{
+/* a closed fold does not print: the setup prints from its second copy, open */
+.run-setup{display:none}
+.rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
 .tab[hidden]{display:block!important}
 .tools{display:none}
 .tabs ul{flex-wrap:wrap}

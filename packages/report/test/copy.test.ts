@@ -249,6 +249,9 @@ const STRINGS: Record<string, string> = {
   'hint.audits': 'Advice from the speed audits, one row per audit. They are suggestions and never fail the run.',
   'hint.budgets': 'The limits your specs set for a route, against what was measured.',
   'hint.lighthouse': 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
+
+  // the Run setup fold under the masthead (v0.4)
+  'setup.partNoConfig': 'no config file',
 };
 
 /** Every function of COPY: its path, a call with the samples of copy.md, and the sentence it must give. */
@@ -620,6 +623,18 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['run.app', () => COPY.run.app('3.1.0', 'meta'), 'app version 3.1.0 (from a meta tag of the page)'],
   ['run.app', () => COPY.run.app('2.14.0', 'ai'), 'app version 2.14.0 (read from the page by the AI review, not verified)'],
   ['run.tool', () => COPY.run.tool('0.3.0'), 'smokejumper 0.3.0'],
+
+  // the one line of the closed Run setup fold (v0.4): each part, and the line they make
+  ['setup.line', () => COPY.setup.line(['crawl shop-42', 'smokejumper.config.mts, 3 changed']), 'Run setup: crawl shop-42 · smokejumper.config.mts, 3 changed'],
+  ['setup.line', () => COPY.setup.line(['crawl shop-42']), 'Run setup: crawl shop-42'],
+  ['setup.partRun', () => COPY.setup.partRun('crawl', 'shop-42'), 'crawl shop-42'],
+  ['setup.partConfig', () => COPY.setup.partConfig('smokejumper.config.mts', 3), 'smokejumper.config.mts, 3 changed'],
+  ['setup.partConfig', () => COPY.setup.partConfig('smokejumper.config.mts', 0), 'smokejumper.config.mts, 0 changed'],
+  ['setup.partGit', () => COPY.setup.partGit('5aa3f21', 2), '5aa3f21, 2 files not committed'],
+  ['setup.partGit', () => COPY.setup.partGit('5aa3f21', 1), '5aa3f21, 1 file not committed'],
+  ['setup.partGit', () => COPY.setup.partGit('5aa3f21', null), '5aa3f21, files not committed'],
+  ['setup.partGitClean', () => COPY.setup.partGitClean('5aa3f21'), '5aa3f21, clean'],
+  ['setup.partGitUnchecked', () => COPY.setup.partGitUnchecked('5aa3f21'), '5aa3f21, changes not checked'],
 ];
 
 /** Every path of COPY that holds a string or a function. */
