@@ -1,0 +1,160 @@
+// The routes, screen sizes, checks and rules that one run looked at and the other did not (D419).
+import type { AskedSpec } from '@smokejumper/core';
+import { COPY, type CoverageCause, type CoverageChange } from '@smokejumper/report';
+import { byText, changeOf } from './coverage-change';
+import type { PageRec, RunRec } from './record';
+import { storedGlobsMatcher } from './stored-globs';
+
+/** The page passes of a run that were loaded, by route. */
+export function routesOf(run: RunRec): ReadonlyMap<string, readonly PageRec[]> {
+  const out = new Map<string, PageRec[]>();
+  for (const page of run.pages) {
+    if (page.kind !== 'page' || page.skipped) continue;
+    const list = out.get(page.route);
+    if (list === undefined) out.set(page.route, [page]);
+    else list.push(page);
+  }
+  return out;
+}
+
+const specsByRoute = (run: RunRec): ReadonlyMap<string, readonly AskedSpec[]> => {
+  const out = new Map<string, AskedSpec[]>();
+  for (const spec of run.asked?.specs ?? []) {
+    const list = out.get(spec.route);
+    if (list === undefined) out.set(spec.route, [spec]);
+    else list.push(spec);
+  }
+  return out;
+};
+
+/** What the causes of a route that `to` did not load are read from, made once for a pair of runs. */
+interface Sides {
+  to: RunRec;
+  fromSpecs: ReadonlyMap<string, readonly AskedSpec[]>;
+  toSpecs: ReadonlyMap<string, readonly AskedSpec[]>;
+  toIds: ReadonlySet<string>;
+  skipped: ReadonlySet<string>;
+  named: (pathname: string) => boolean | undefined;
+}
+
+function sidesOf(from: RunRec, to: RunRec): Sides {
+  return {
+    to,
+    fromSpecs: specsByRoute(from),
+    toSpecs: specsByRoute(to),
+    toIds: new Set((to.asked?.specs ?? []).map((s) => s.id)),
+    skipped: new Set(to.pages.filter((p) => p.skipped).map((p) => p.route)),
+    named: storedGlobsMatcher(to.excluded?.globs ?? []),
+  };
+}
+
+function wasExcluded(sides: Sides, route: string, passes: readonly PageRec[]): boolean {
+  const specs = sides.toSpecs.get(route) ?? [];
+  if (specs.length > 0 && specs.every((s) => s.run === 'excluded')) return true;
+  const { excluded } = sides.to;
+  if (excluded === null) return false;
+  return passes.every((pass) => {
+    const pathname = pass.path.split('?')[0] as string;
+    return excluded.paths.has(pathname) || sides.named(pathname) === true;
+  });
+}
+
+function specGone(sides: Sides, route: string): boolean {
+  const had = sides.fromSpecs.get(route) ?? [];
+  return had.length > 0 && sides.to.asked?.more === 0 && had.every((s) => !sides.toIds.has(s.id));
+}
+
+/** Why `to` did not load a route: the first that holds, in the order of the design. */
+function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): CoverageCause {
+  const { to } = sides;
+  const specs = sides.toSpecs.get(route) ?? [];
+  if (wasExcluded(sides, route, passes)) return 'exclude';
+  if (specGone(sides, route)) return 'spec-gone';
+  if (specs.length > 0 && specs.every((s) => s.run === 'not-chosen')) return 'not-chosen';
+  if (sides.skipped.has(route) || to.verdict === 'INCOMPLETE') return 'stopped';
+  return to.crawl && to.crawlCut ? 'page-limit' : 'unknown';
+}
+
+/** The routes that `from` loaded and `to` did not, by why. */
+export function routeMoves(from: RunRec, to: RunRec): ReadonlyMap<CoverageCause, readonly string[]> {
+  const loaded = routesOf(to);
+  const sides = sidesOf(from, to);
+  const out = new Map<CoverageCause, string[]>();
+  for (const [route, passes] of routesOf(from)) {
+    if (loaded.has(route)) continue;
+    const cause = causeOf(sides, route, passes);
+    const list = out.get(cause);
+    if (list === undefined) out.set(cause, [route]);
+    else list.push(route);
+  }
+  return out;
+}
+
+export interface Routes {
+  changes: CoverageChange[];
+  /** the routes only one run loaded: what their specs hold is told as the route, not again */
+  moved: ReadonlySet<string>;
+  /** why a route was gone or is new: the setting behind it is not told again */
+  causes: ReadonlySet<CoverageCause>;
+}
+
+export function routeChanges(then: RunRec, now: RunRec): Routes {
+  const [gone, back] = [routeMoves(then, now), routeMoves(now, then)];
+  const changes = [...gone].map(([cause, routes]) => changeOf({ effect: cause === 'not-chosen' ? 'narrowed' : 'less', kind: 'route', subject: '', cause }, routes));
+  const added = [...back.values()].flat();
+  if (added.length > 0) changes.push(changeOf({ effect: 'more', kind: 'route', subject: '' }, added));
+  return {
+    changes,
+    moved: new Set([...gone.values(), ...back.values()].flat()),
+    causes: new Set([...gone.keys(), ...back.keys()]),
+  };
+}
+
+const sizeName = (run: RunRec, width: number): string => {
+  const name = COPY.sizes.name(width, run.screens);
+  return name === null ? `${width} px` : `${name} (${width} px)`;
+};
+
+/** The widths at which `from` loaded a route that `to` also loaded, but not at that width. */
+function lostWidths(from: RunRec, to: RunRec): { widths: ReadonlySet<number>; stopped: boolean } {
+  const loaded = routesOf(to);
+  const skipped = new Set(to.pages.filter((p) => p.skipped).map((p) => `${p.route}\u0000${p.viewport}`));
+  const widths = new Set<number>();
+  let stopped = true;
+  for (const [route, passes] of routesOf(from)) {
+    const have = loaded.get(route);
+    if (have === undefined) continue;
+    const at = new Set(have.map((p) => p.viewport));
+    for (const pass of passes) {
+      if (at.has(pass.viewport)) continue;
+      widths.add(pass.viewport);
+      stopped &&= skipped.has(`${route}\u0000${pass.viewport}`);
+    }
+  }
+  return { widths, stopped };
+}
+
+export function sizeChanges(then: RunRec, now: RunRec): CoverageChange[] {
+  const [lost, gained] = [lostWidths(then, now), lostWidths(now, then)];
+  const names = (run: RunRec, widths: ReadonlySet<number>): string[] => [...widths].sort((a, b) => a - b).map((w) => sizeName(run, w));
+  const out: CoverageChange[] = [];
+  if (lost.widths.size > 0) {
+    out.push(changeOf({ effect: 'less', kind: 'size', subject: '', ...(lost.stopped ? { cause: 'stopped' as const } : {}) }, names(then, lost.widths)));
+  }
+  if (gained.widths.size > 0) out.push(changeOf({ effect: 'more', kind: 'size', subject: '' }, names(now, gained.widths)));
+  return out;
+}
+
+const without = (a: ReadonlySet<string>, b: ReadonlySet<string>): string[] => [...a].filter((x) => !b.has(x)).sort(byText);
+
+/** Checks and rules, only between two runs that recorded what they looked for. */
+export function lookedChanges(then: RunRec, now: RunRec): CoverageChange[] {
+  if (!then.recorded || !now.recorded) return [];
+  const lists = [
+    { effect: 'less', kind: 'check', names: without(then.looked.checks, now.looked.checks) },
+    { effect: 'more', kind: 'check', names: without(now.looked.checks, then.looked.checks) },
+    { effect: 'less', kind: 'rule', names: without(now.looked.rulesOff, then.looked.rulesOff) },
+    { effect: 'more', kind: 'rule', names: without(then.looked.rulesOff, now.looked.rulesOff) },
+  ] as const;
+  return lists.filter((l) => l.names.length > 0).map((l) => changeOf({ effect: l.effect, kind: l.kind, subject: '' }, l.names));
+}

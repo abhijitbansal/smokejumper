@@ -4,6 +4,7 @@ import { pageId } from '../analyze/compare';
 import { readRunPages } from '../analyze/read-run';
 import type { PageStats } from '../analyze/types';
 import { readReport } from '../commands/run-files';
+import { coverageOf } from './coverage';
 import { historyOf, trendsOf } from './history';
 import { configRows, notCheckedOf, notesOf, sizesChanged } from './notes';
 import { measuresOfRec, measuresOfStats, pageChanges, type Measure } from './pages';
@@ -88,6 +89,7 @@ async function compareOne(entry: Entry, now: RunRec, stats: readonly PageStats[]
     faster: changes.faster,
     transferCompared,
     config: configRows(then, now),
+    coverage: coverageOf(then, now, comparison),
     notes: notesOf(then, now),
     ...sizesOf(then, now),
   };

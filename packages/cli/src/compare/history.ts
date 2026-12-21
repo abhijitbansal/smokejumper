@@ -1,5 +1,6 @@
-import { HISTORY_MAX, TRENDS_MAX, type HistoryPoint, type PageTrend } from '@smokejumper/report';
+import { HISTORY_MAX, TRENDS_MAX, type CheckedCounts, type HistoryPoint, type PageTrend } from '@smokejumper/report';
 import { lcpGrew } from '../analyze/compare';
+import { routesOf } from './coverage-routes';
 import type { RunRec } from './record';
 
 /** A trend needs this many earlier samples of the page at that width (design, section 4). */
@@ -17,6 +18,16 @@ export function medianOf(values: readonly number[]): number | null {
 
 const lcpOfRun = (rec: RunRec): number[] => rec.pages.filter((p) => p.kind === 'page' && !p.skipped && p.lcpMs !== null).map((p) => p.lcpMs as number);
 
+/** What a run was asked to check (D419): the routes it loaded, and the flows and steps of the specs it ran where the run recorded them all. */
+function checkedOf(rec: RunRec): CheckedCounts {
+  const routes = routesOf(rec).size;
+  const asked = rec.asked;
+  const ran = asked?.specs.filter((s) => s.run === 'yes') ?? [];
+  if (asked === null || asked.more > 0 || ran.some((s) => s.cut === true)) return { routes, flows: null, steps: null };
+  const flows = rec.crawl ? [] : ran.flatMap((s) => s.flows);
+  return { routes, flows: flows.length, steps: flows.reduce((sum, flow) => sum + flow.steps.length, 0) };
+}
+
 /**
  * The runs of the history strip, oldest first, the current run last: at most `max` (20); `cut` when older runs were left out.
  * `earlier` comes newest first, as the scan gives it. Returns the runs too, for the trends.
@@ -33,6 +44,7 @@ export function historyOf(now: RunRec, earlier: readonly RunRec[], max = HISTORY
     should: rec.should,
     medianLcpMs: medianOf(lcpOfRun(rec)),
     pages: rec.pageCount,
+    checked: checkedOf(rec),
     current: rec === now,
   }));
   return { points, cut: keep.length < all.length, chain };

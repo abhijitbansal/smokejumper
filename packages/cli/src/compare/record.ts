@@ -95,6 +95,11 @@ export interface PageRec {
   requestLog: string | null;
 }
 
+export interface SettingList {
+  items: readonly string[];
+  complete: boolean;
+}
+
 export interface FlowRec {
   route: string;
   /** the spec of the flow: a flow is a spec and a flow id, and two specs of one route may use one flow id */
@@ -153,6 +158,12 @@ export interface RunRec {
   should: number;
   /** the settings of `run.config` by key, as text; null when the run stored none */
   settings: ReadonlyMap<string, string> | null;
+  /** the entries of the list settings the run stored them for (D419); `complete`: none is past what a report holds */
+  settingItems: ReadonlyMap<string, SettingList>;
+  /** `--no-judge` was typed; null when the run stored no config */
+  noJudge: boolean | null;
+  /** the crawl stopped at its page limit with pages left */
+  crawlCut: boolean;
   /** `run.screens`: the name and height of each width; empty for a run made before 0.4 */
   screens: ReadonlyArray<Readonly<{ name: string; width: number; height: number }>>;
   /**
@@ -417,6 +428,15 @@ function settingsOf(report: Report): ReadonlyMap<string, string> | null {
   return new Map(config.settings.map((s) => [s.key, safe(s.value)] as const));
 }
 
+/** The stored entries of the list settings, input (D270): each redacted and cut as a `run.asked` text is. */
+function settingItemsOf(report: Report): ReadonlyMap<string, SettingList> {
+  const out = new Map<string, SettingList>();
+  for (const s of report.run.config?.settings ?? []) {
+    if (s.items !== undefined) out.set(s.key, { items: s.items.map((item) => safe(item, READ_TEXT_MAX)), complete: s.moreItems === undefined });
+  }
+  return out;
+}
+
 /** The place of a run: `<name>/<id>` for a run filed under a group, else `<id>`. */
 export const refOf = (report: Pick<Report, 'run'>): string => (report.run.runName ? `${report.run.runName}/${report.run.id}` : report.run.id);
 
@@ -453,6 +473,9 @@ export function recordOf(report: Report): RunRec {
     must: counts.must,
     should: counts.should,
     settings: settingsOf(report),
+    settingItems: settingItemsOf(report),
+    noJudge: run.config === undefined ? null : run.config.flags.some((f) => f.name === '--no-judge'),
+    crawlCut: (run.crawl?.moreFound ?? 0) > 0,
     screens: (run.screens ?? []).map(({ name, width, height }) => ({ name: safe(name), width, height })),
     excluded: excludedOf(report),
     asked: askedOf(report),

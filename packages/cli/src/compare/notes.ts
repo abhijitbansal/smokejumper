@@ -1,5 +1,6 @@
-import { COMPARE_CONFIG_MAX, COPY, type CompareNote, type ComparedRun, type SizeSaid, type SizesChanged } from '@smokejumper/report';
+import { COMPARE_CONFIG_MAX, COMPARE_LIST_MAX, COPY, type CompareNote, type ComparedRun, type SizeSaid, type SizesChanged } from '@smokejumper/report';
 import { siteKey } from '../provenance/shown';
+import { entriesPutIn, listOf } from './coverage-settings';
 import { gotAsFar } from './looked';
 import type { RunRec } from './record';
 import type { Comparison } from './rule';
@@ -52,14 +53,29 @@ export function notesOf(then: RunRec, now: RunRec): CompareNote[] {
   return notes.filter(([on]) => on).map(([, note]) => note);
 }
 
+type ConfigRow = NonNullable<ComparedRun['config']>['rows'][number];
+
+/** The entries of a list setting that were put in and taken out (D419); nothing for a setting that is no list in both runs. */
+function entriesOf(then: RunRec, now: RunRec, key: string): Pick<ConfigRow, 'added' | 'removed'> {
+  const [before, after] = [listOf(then, key), listOf(now, key)];
+  if (before === null || after === null) return {};
+  return { added: entriesPutIn(before, after).slice(0, COMPARE_LIST_MAX), removed: entriesPutIn(after, before).slice(0, COMPARE_LIST_MAX) };
+}
+
+/** Whether the stored entries differ, for two one-line values that are cut to the same text. */
+function entriesDiffer(then: RunRec, now: RunRec, key: string): boolean {
+  const [a, b] = [then.settingItems.get(key), now.settingItems.get(key)];
+  return a !== undefined && b !== undefined && JSON.stringify(a.items) !== JSON.stringify(b.items);
+}
+
 /** The settings of `run.config` that differ, by key; null when either run stored none. At most 30 rows, `total` counts all. */
 export function configRows(then: RunRec, now: RunRec): ComparedRun['config'] {
   if (then.settings === null || now.settings === null) return null;
   const keys = [...new Set([...then.settings.keys(), ...now.settings.keys()])].sort();
   const rows = keys
     .map((key) => ({ key, now: now.settings?.get(key) ?? NOT_SET, then: then.settings?.get(key) ?? NOT_SET }))
-    .filter((row) => row.now !== row.then);
-  return { rows: rows.slice(0, COMPARE_CONFIG_MAX), total: rows.length };
+    .filter((row) => row.now !== row.then || entriesDiffer(then, now, row.key));
+  return { rows: rows.slice(0, COMPARE_CONFIG_MAX).map((row) => ({ ...row, ...entriesOf(then, now, row.key) })), total: rows.length };
 }
 
 const passId = (p: { route: string; path: string; viewport: number }): string => `${p.route}\n${p.path}\n${p.viewport}`;
