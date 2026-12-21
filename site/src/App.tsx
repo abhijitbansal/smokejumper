@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Nav } from './components/Nav';
-import { startScroll } from './lib/engine';
+import { jumpToHash, startScroll } from './lib/engine';
 import { Drop } from './scene/Drop';
 import { Cli } from './sections/Cli';
 import { Gate } from './sections/Gate';
@@ -13,7 +13,11 @@ import { Safety } from './sections/Safety';
 import { Specs } from './sections/Specs';
 
 export function App() {
-  useEffect(() => startScroll(), []);
+  useEffect(() => {
+    const stop = startScroll();
+    jumpToHash();
+    return stop;
+  }, []);
   return (
     <>
       <Nav />
