@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import * as index from '../src/index';
-import { refreshSpecMarkdown, refreshSpecsYaml, REFRESH_KEYS, specFingerprint, SpecError, SpecRefreshError, type SpecFrontmatter } from '../src/index';
+import { refreshSpecMarkdown, REFRESH_KEYS, specFingerprint, SpecError, SpecRefreshError, type SpecFrontmatter } from '../src/index';
 import { entry, HOSTILE, md, MD, MD_FILE } from './refresh-helpers';
 
 describe('refreshSpecMarkdown', () => {
