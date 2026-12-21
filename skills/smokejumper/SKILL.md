@@ -1,6 +1,6 @@
 ---
 name: smokejumper
-description: 'QA for a web app with Smokejumper: real-browser code checks and spec flows that find layout overflow, console errors, failed or duplicate requests, accessibility problems and broken links, fixes for what fails the run, and a review of the pages like a manual tester (wording and typos, placeholder text, layout that looks wrong, confusing UX). Use it whenever the user says "test this page", "QA my change", "check the preview", "crawl my app", "review the site like a manual tester", "does the wording look right", "QA the copy" or "look for visual or UX issues", and after editing UI files (pages, components, styles) in a repo with smokejumper.config.ts or smokejumper.config.mts, even when Smokejumper is not named. Also installs or updates Smokejumper and its agent skills, and looks up any command or flag. Code checks decide pass or fail; review findings are advisory.'
+description: 'QA for a web app with Smokejumper: real-browser code checks and spec flows that find layout overflow, console errors, failed or duplicate requests, accessibility problems and broken links, fixes for what fails the run, a review of the pages like a manual tester (wording and typos, placeholder text, layout that looks wrong, confusing UX), and comparisons of runs. Use it whenever the user says "test this page", "QA my change", "check the preview", "crawl my app", "review the site like a manual tester", "does the wording look right", "QA the copy", "look for visual or UX issues", "what changed since the last run", "did my fix work" or "is it slower than last week", and after editing UI files (pages, components, styles) in a repo with smokejumper.config.ts or smokejumper.config.mts, even when Smokejumper is not named. Also installs or updates Smokejumper and its agent skills, and looks up any command or flag. Code checks decide pass or fail; review findings are advisory.'
 license: Apache-2.0
 compatibility: 'Needs Node.js 22.18 or later (on 23, 23.6 or later), the Smokejumper package from npm, Playwright Chromium (roughly 200 MB, installed only after a yes) and a POSIX shell (macOS, Linux, WSL, Git Bash) or Windows PowerShell.'
 ---
@@ -10,7 +10,7 @@ compatibility: 'Needs Node.js 22.18 or later (on 23, 23.6 or later), the Smokeju
 Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments.
 
 - Specs live in the specs folder (`smokejumper/specs/` by default): a `.md` file per spec, or entries in `specs.yaml` (`specs.yml` also works); the config is `smokejumper.config.ts` (or `.mts`).
-- Run every command from the project.
+- Run every command from the project: its folder or one below it. The CLI looks upward for the config, up to the folder with `.git`, and prints `config: <path>` before it runs one from above.
 - Every command in this skill uses `npx --no-install smokejumper`, which never fetches from npm.
 - Install nothing without the user's yes: the only installs are the one below and the browser install that `references/qa-change.md` names under its exit codes.
 - If the user gave another way to start it (for example `node <path>/cli.js`), use that in place of the prefix.
@@ -134,7 +134,8 @@ A signed-in crawl is any of: `crawl --auth`, `crawl.auth` in the config, `auth f
 | To test a change or a page, fix what the code checks found, judge invariants, draft a spec for a new route | [references/qa-change.md](references/qa-change.md) |
 | A review like a manual tester: wording, layout, UX | [references/review.md](references/review.md) |
 | Specs for every route of the app; routes the CLI cannot list | [references/bootstrap-specs.md](references/bootstrap-specs.md) |
-| To find performance or network anomalies in a run, or what got slower since the last run | [references/analyze.md](references/analyze.md) |
+| To know what changed since the last run, whether a fix worked, what got slower since the last run, or whether it is slower than last week | [references/analyze.md](references/analyze.md), "Compare runs" |
+| To find performance or network anomalies in a run | [references/analyze.md](references/analyze.md) |
 | Specs that are old after the app changed: refresh the drafts, show and accept proposals | [references/refresh-specs.md](references/refresh-specs.md) |
 | Any command or flag; installing or updating this skill | [references/commands.md](references/commands.md) |
 
@@ -163,3 +164,4 @@ A first word that is not in the table is no job: ask the user what they want. Th
 - Run one smokejumper run at a time: each run starts its own browser.
 - Never paste the API key or other secrets into specs, reports, answer files or messages.
 - Never read or print a file under `.auth/`: it is the user's session.
+- Before the user shares a report (`report.html`, its shareable copy, `report.json` or a log with `--json` output), tell them what it names: the "Run setup" fold and `report.json` list the branch, the commit, the name of each environment variable that changed the run and up to 30 uncommitted files. Values of headers, credentials and keys are not stored.
