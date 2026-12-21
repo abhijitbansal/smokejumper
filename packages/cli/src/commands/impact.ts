@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact, type ImpactResult } from '@smokejumper/impact';
-import { ConfigError, loadSpecs, type Framework } from '@smokejumper/spec';
+import { ConfigError, loadSpecs, type Framework, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -46,6 +46,29 @@ function table(result: ImpactResult, framework: Framework, base: string, head: s
   return `${lines.join('\n')}\n`;
 }
 
+/** The specs of the project; null, after saying which files are invalid, when one is. The warnings of the others go to stderr. */
+async function loadSpecsOrSay(config: ResolvedConfig, io: Io): Promise<Spec[] | null> {
+  const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+  if (loaded.errors.length > 0) {
+    io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
+    for (const err of loaded.errors) io.err(`  ${err.message}\n`);
+    return null;
+  }
+  for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+  return loaded.specs;
+}
+
+/** Prints the result as JSON, or as the table. */
+function printResult(result: ImpactResult, options: ImpactOptions, framework: Framework, base: string, io: Io): void {
+  if (options.json) {
+    const { affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings } = result;
+    io.out(`${JSON.stringify({ affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings }, null, 2)}\n`);
+    return;
+  }
+  const workingTree = options.workingTree ?? (options.head === undefined || options.head === 'HEAD');
+  io.out(table(result, framework, base, options.head, workingTree));
+}
+
 /**
  * `smokejumper impact --base <ref> [--head <ref>] [--no-working-tree] [--json]`: maps the diff to
  * the specs it affects with computeImpact and prints the result, as JSON (`affected`, `reason`,
@@ -66,13 +89,8 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
     if (!config) return fail(noConfigMessage(cwd, 'init', search));
     for (const w of config.warnings) io.err(`warning: ${w}\n`);
 
-    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
-    if (loaded.errors.length > 0) {
-      io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
-      for (const err of loaded.errors) io.err(`  ${err.message}\n`);
-      return 2;
-    }
-    for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+    const specs = await loadSpecsOrSay(config, io);
+    if (specs === null) return 2;
 
     let result: ImpactResult;
     try {
@@ -81,7 +99,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
         base,
         head: options.head,
         workingTree: options.workingTree,
-        specs: loaded.specs,
+        specs,
         framework: config.framework,
         specsDir: config.specsDir,
         cacheDir: config.cache.dir,
@@ -95,13 +113,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
     }
 
     setOutcome(io, 'impact', { affected: result.affected.length, newRoutes: result.newRoutes.length, escalated: result.escalated });
-    if (options.json) {
-      const { affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings } = result;
-      io.out(`${JSON.stringify({ affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings }, null, 2)}\n`);
-    } else {
-      const workingTree = options.workingTree ?? (options.head === undefined || options.head === 'HEAD');
-      io.out(table(result, config.framework, base, options.head, workingTree));
-    }
+    printResult(result, options, config.framework, base, io);
     return 0;
   } catch (e) {
     if (e instanceof ConfigError) return fail(e.message);
