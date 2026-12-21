@@ -230,11 +230,13 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
 
 const NO_BROWSER = 'the browser could not be started; is it installed (npx playwright install chromium)?';
 const MAX_FAULT_CHARS = 500;
+// what `launchRunBrowser` puts around the browser's own words: `NO_BROWSER` says both already
+const LAUNCH_WRAPPING = /^could not start the browser: |\. Install it with: npx playwright install chromium$/g;
 
 /** The first line of an error as a report and a terminal may quote it: the known secrets out, then redacted, then cut. */
 function faultLine(e: unknown, scrub: (text: string) => string): string {
   const message = e instanceof Error ? e.message : String(e);
-  return redactText(plainLine(scrub(firstLine(message)))).slice(0, MAX_FAULT_CHARS);
+  return redactText(scrub(plainLine(firstLine(message).replace(LAUNCH_WRAPPING, '')))).slice(0, MAX_FAULT_CHARS);
 }
 
 /**
