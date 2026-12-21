@@ -7,6 +7,7 @@ import { levelOf, reviewState } from '../classify';
 import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
 import { incompleteCauses, incompleteReasons, joinCauses, reasonCauses } from '../incomplete';
+import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { uncheckedFacts } from './overview-limits';
@@ -129,15 +130,10 @@ function speedLine(ctx: PageCtx): string {
   return `<li data-part="speed">${label}${e(text)}</li>`;
 }
 
-/**
- * The distinct offered routes a review says it looked at, or null when the reviewer gave no list. The list is the reviewer's
- * own words: a route the pack did not hold is not one of the offered routes, so it is not counted ("N of M" never has N above M).
- */
+/** The distinct offered routes a review says it looked at, or null when the reviewer gave no list (`coverageFacts` counts it for every place that says it). */
 function reviewedRoutes(report: Report): number | null {
   const coverage = report.review?.coverage;
-  if (coverage?.reviewed === undefined) return null;
-  const offered = new Set(coverage.offered.map((o) => o.route));
-  return new Set(coverage.reviewed.map((r) => r.route).filter((route) => offered.has(route))).size;
+  return coverage === undefined ? null : coverageFacts(coverage).reviewedRoutes;
 }
 
 /** The one sentence of the review's state, with the coverage it can name. */
