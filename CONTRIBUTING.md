@@ -82,7 +82,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 
 The six libraries are private and export their TypeScript source (`"exports": "./src/index.ts"`), with no build of their own; tsup bundles them into the CLI. They depend on each other only along this graph (D14):
 
-- `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `ai` on `spec`); `impact` depends only on `spec`.
+- `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `checks` and `ai` on `spec`); `impact` depends only on `spec`.
 - `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` and `fixtures/held-out-vite` depend on `smokejumper` only.
 - `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks, the flow executor and the judge into the runner.
 

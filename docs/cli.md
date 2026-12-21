@@ -1128,7 +1128,7 @@ Right under the header a **Run setup** fold says how the run was made. Closed, i
 
 `report`, `review`, `analyze`, `compare`, `spec proposals` and `spec accept` take the same `[run]` argument (`analyze` also for its `--compare <run>`, `compare` for its `--with <run>`), read in this order (the first form that fits wins):
 
-1. nothing, or `latest`: the run in `<runsDir>/latest.txt`; with no `latest.txt`, the newest run that has the file the command needs (`report.html` for `report`, `report.json` for `review`, `analyze` and `compare`, `spec-proposals.json` for `spec`).
+1. nothing, or `latest`: the run in `<runsDir>/latest.txt` (a `plan` pack writes it too and holds no report, so name the run after one); with no `latest.txt`, the newest run that has the file the command needs (`report.html` for `report`, `report.json` for `review`, `analyze` and `compare`, `spec-proposals.json` for `spec`).
 2. a run id, `20261213-101500-a1b2` or with a computer name `20261213-101500-dev-mbp-a1b2`: `<runsDir>/<id>` when that folder exists; otherwise the group that holds the id. An id found in two or more groups is an error that lists them: name one as `<name>/<id>`.
 3. `<name>/<id>`: always looked up in `<runsDir>`, never in the working directory (write `./<name>/<id>` for a folder of the working directory).
 4. a run name `<name>`: the run in `<runsDir>/<name>/latest.txt`, or the newest run of that group.
