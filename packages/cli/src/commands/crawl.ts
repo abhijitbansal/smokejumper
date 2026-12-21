@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { errorText } from '../error-text';
 import { collectExclude, EXCLUDE_OPTION, excludeProblem, exclusionOf } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -117,7 +118,7 @@ function crawlConfig(found: ResolvedConfig | null, start: URL, foreign: boolean,
 /** The specs of the project, which a crawl of its own site is judged by; an invalid one is a warning. */
 async function readSpecs(config: ResolvedConfig, io: Io): Promise<Spec[]> {
   const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
-  for (const err of loaded.errors) io.err(`warning: ignoring spec: ${err.message}\n`);
+  for (const err of loaded.errors) io.err(`warning: ignoring spec: ${errorText(err.message)}\n`);
   return loaded.specs;
 }
 

@@ -643,6 +643,8 @@ export interface Report {
     crawlAuth?: string;
     /** `true` when the run sent `http.headers` or `http.credentials` (`SMOKEJUMPER_HEADERS` included) to the site (D357). Absent otherwise, and in a report written before 0.3.0. */
     httpAccess?: true;
+    /** Whether the run used a sign-in: headers or basic auth, a crawl's saved sign-in, or a pass of a spec with `auth`. Absent in a report written before 0.4.0. */
+    signedIn?: boolean;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
     /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */

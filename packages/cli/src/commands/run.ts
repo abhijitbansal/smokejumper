@@ -15,7 +15,7 @@ import { collectExclude, everySpecLeftOut, EXCLUDE_OPTION, excludeProblem, exclu
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
-import { errorText } from '../error-text';
+import { errorText, specWarningText } from '../error-text';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
@@ -194,10 +194,10 @@ function impactOf(options: RunOptions, base: string, config: ResolvedConfig, all
 function reportSpecProblems(options: RunOptions, loaded: LoadedSpecs, io: Io): boolean {
   if (loaded.errors.length > 0) {
     io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
-    for (const err of loaded.errors) io.err(`  ${err.message}\n`);
+    for (const err of loaded.errors) io.err(`  ${errorText(err.message)}\n`);
     return true;
   }
-  if (!options.quiet) for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+  if (!options.quiet) for (const w of loaded.warnings) io.err(`warning: ${specWarningText(w)}\n`);
   return false;
 }
 

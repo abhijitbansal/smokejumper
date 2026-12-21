@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
 import { CONFIG_NAMES, findConfig, withLegend } from '@smokejumper/spec';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig } from '../project-config';
@@ -15,6 +16,7 @@ import {
   INIT_FRAMEWORKS,
   type InitFramework,
 } from '../init/templates';
+import { refusedTarget } from '../init/targets';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
@@ -101,7 +103,7 @@ async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection
     return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${pkg.reason}); using framework generic` };
   }
   if (pkg.state === 'invalid') {
-    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${pkg.message}); using framework generic` };
+    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${errorText(pkg.message)}); using framework generic` };
   }
   const lists = (name: string): boolean =>
     ['dependencies', 'devDependencies'].some((field) => {
@@ -272,6 +274,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
 
   const say = (line: string) => io.out(`${line}\n`);
   try {
+    const linked = await refusedTarget(cwd, ['package.json']);
+    if (linked !== null) return fail(linked);
     const pkg = await readPackageJson(cwd);
     const configFile = configFileFor(pkg);
     // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
@@ -287,6 +291,9 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       setOutcome(io, 'init', { configExisted: true, configAbove: true });
       return 0;
     }
+    // every path the scaffold reads or writes, before the first write
+    const target = await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore']);
+    if (target !== null) return fail(target);
     setOutcome(io, 'init', { configExisted: existing !== null });
     if (existing !== null) await sayExistingConfig(options, io, say, existing, configFile);
     else await createConfig(cwd, io, say, pkg, chosen, configFile, authSetupFile);

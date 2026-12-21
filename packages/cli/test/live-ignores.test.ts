@@ -201,9 +201,9 @@ describe('findings that share one fingerprint, with many entries on it (S14)', (
   const ENTRIES = 30;
   const FINGERPRINT = 'e'.repeat(64);
   const hex = (n: number): string => n.toString(16).padStart(12, '0');
-  const entry = (n: number) => ({ id: hex(0x500 + n), scope: 'page', key: FINGERPRINT, check: 'failed-requests', message: 'm', reason: `reason ${n}`, addedAt: '2026-12-01T00:00:00.000Z' });
+  const entry = (n: number) => ({ id: hex(0x500 + n), scope: 'page', key: FINGERPRINT, check: 'failed-requests', route: '/shop', message: 'm', reason: `reason ${n}`, addedAt: '2026-12-01T00:00:00.000Z' });
   const crowded = (): Promise<LiveRun> =>
-    liveRun({ ...liveReport(), findings: Array.from({ length: FINDINGS }, (_, n) => finding({ id: hex(0x100 + n), fingerprint: FINGERPRINT, groupKey: hex(0x100 + n).padEnd(64, '1'), route: `/shop${n}`, selector: '.card' })) });
+    liveRun({ ...liveReport(), findings: Array.from({ length: FINDINGS }, (_, n) => finding({ id: hex(0x100 + n), fingerprint: FINGERPRINT, groupKey: hex(0x100 + n).padEnd(64, '1'), source: 'failed-requests', route: '/shop', selector: '.card' })) });
 
   it('answers with one item for each finding and scope, not one for each entry', async () => {
     const run = await crowded();
@@ -251,7 +251,7 @@ describe('findings that share one fingerprint, with many entries on it (S14)', (
 describe('the state of a page that is opened', () => {
   it('shows the entries the file has already, matched as a run matches them, whatever id they were made from', async () => {
     const { run, state } = await live();
-    const older = { id: '0123456789ab', scope: 'page', key: ID_A.padEnd(64, '0'), check: 'failed-requests', message: 'm', reason: 'from an older run', addedAt: '2026-12-01T00:00:00.000Z' };
+    const older = { id: '0123456789ab', scope: 'page', key: ID_A.padEnd(64, '0'), check: 'failed-requests', route: '/a', message: 'm', reason: 'from an older run', addedAt: '2026-12-01T00:00:00.000Z' };
     await writeIgnore(run, JSON.stringify({ version: 1, entries: [older] }));
     expect((await state()).body.ignored).toEqual([{ finding: ID_A, entry: '0123456789ab', scope: 'page', reason: 'from an older run' }]);
   });
@@ -260,6 +260,18 @@ describe('the state of a page that is opened', () => {
     const { run, state } = await live();
     const entry = (id: string, key: string) => ({ id, scope: 'everywhere', key, check: 'x', message: 'm', reason: 'r', addedAt: '2026-12-01T00:00:00.000Z' });
     await writeIgnore(run, JSON.stringify({ version: 1, entries: [entry(ID_SECRET, '9'.repeat(64))] }));
+    expect((await state()).body.ignored).toEqual([]);
+  });
+
+  it.each([
+    ['says another check', { check: 'console' }],
+    ['names a rule the finding has not', { rule: 'broken-image' }],
+    ['says another route', { route: '/b' }],
+    ['is for one page and names no route', { route: undefined }],
+  ])('does not say ignored for an entry that %s, as a run would not apply it', async (_name, other) => {
+    const { run, state } = await live();
+    const entry = { id: ID_A, scope: 'page', key: ID_A.padEnd(64, '0'), check: 'failed-requests', route: '/a', message: 'm', reason: 'r', addedAt: '2026-12-01T00:00:00.000Z' };
+    await writeIgnore(run, JSON.stringify({ version: 1, entries: [{ ...entry, ...other }] }));
     expect((await state()).body.ignored).toEqual([]);
   });
 

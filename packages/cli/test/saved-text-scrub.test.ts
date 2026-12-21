@@ -1,9 +1,11 @@
 // What a run replaces in the request logs and the page text it saves (D416 8): the values of headers that are secrets, and the run's
 // credentials. Never an ordinary header value (`origin`, `x-env`, `cache-control`), which the page's own text and addresses also hold.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { requestLogText, type PageResult, type RequestLogEntry } from '@smokejumper/core';
 import { resolveConfig } from '@smokejumper/spec';
 import { buildPageStats, parseRequestLog } from '../src/analyze/stats';
+import { isSecretHeader } from '../src/log/secrets';
 import { savedTextScrubberOf } from '../src/provenance/run-setup';
 
 const config = (http: Record<string, unknown>) => resolveConfig({ baseURL: 'http://localhost:3100', http }, '/r', null);
@@ -82,6 +84,69 @@ describe('the scrubber of the saved request logs and page text', () => {
 
     for (const secret of ['abcdefgh-12345678', 'key-VALUE-98765432', 'cookie-VALUE-1111', 'session-VALUE-2222']) expect(text).not.toContain(secret);
     expect(JSON.parse(text)[0].url).toBe('http://localhost:3100/a?k=REDACTED&s=REDACTED');
+  });
+
+  // the parts of D416 (8), and `bypass`, as whole words between `-` and `_`
+  it.each([
+    'x-api-key',
+    'x_api_key',
+    'x-goog-api-key',
+    'apikey',
+    'x-apikey',
+    'x-authtoken',
+    'sessionid',
+    'x-authorization',
+    'x-shopify-access-token',
+    'x-hub-signature-256',
+    'x-vercel-protection-bypass',
+    'CF-Access-Client-Id',
+    'cf-access-client-secret',
+  ])('replaces the value of %s', (name) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: 'abcdefgh-12345678' } }), {})('see abcdefgh-12345678')).toBe('see REDACTED');
+  });
+
+  // a listed part inside a longer word says nothing, and a value that is the app's own address or a version is no secret
+  it.each([
+    ['x-author', 'Ada Lovelace'],
+    ['x-monkey-mode', 'gorilla-mode'],
+    ['x-api-host', 'localhost:3100'],
+    ['x-api-host', 'http://localhost:3100'],
+    ['x-api-base', 'http://localhost:3100/'],
+    ['x-api-version', '2024-01-01'],
+    ['x-api-version', 'v2.14.0-preview'],
+  ])('does not replace the value of %s when it is %s', (name, value) => {
+    const text = `at ${value} now`;
+
+    expect(savedTextScrubberOf(config({ headers: { [name]: value } }), {})(text)).toBe(text);
+  });
+
+  it.each([
+    ['x-api-host', 'api.internal.example'],
+    ['x-api-key', '1234567890123456'],
+    ['x-api-key', 'localhost:3100-abcdef'],
+  ])('keeps %s secret when its value %s is neither the address of the app nor a version', (name, value) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: value } }), {})(value)).toBe('REDACTED');
+  });
+
+  it('does not replace a parameter of an Authorization value that is the address of the app', () => {
+    const value = 'Digest username="ana", realm="localhost:3100", uri="http://localhost:3100", response="0123456789abcdef"';
+
+    const scrub = savedTextScrubberOf(config({ headers: { authorization: value } }), {});
+
+    expect(scrub('http://localhost:3100/a on localhost:3100 with 0123456789abcdef')).toBe('http://localhost:3100/a on localhost:3100 with REDACTED');
+  });
+
+  // the header names our own documents show a user: each must be masked, whatever the rule becomes
+  it.each([
+    ['docs/config.md', /headers: \{ '?([A-Za-z0-9_-]+)'?:/g],
+    ['docs/action.md', /headers: \|\n\s+([A-Za-z0-9_-]+):/g],
+    ['action/action.yml', /`([A-Za-z0-9_-]+):` followed by/g],
+  ])('treats every header name that %s shows as a secret', (file, shown) => {
+    const text = readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
+    const names = [...text.matchAll(shown)].map((match) => match[1] as string);
+
+    expect(names).toContain('x-vercel-protection-bypass');
+    expect(names.filter((name) => !isSecretHeader(name))).toEqual([]);
   });
 
   it('replaces the password of the credentials, and the secret headers of SMOKEJUMPER_HEADERS but not its origin', () => {

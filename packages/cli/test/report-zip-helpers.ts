@@ -13,8 +13,8 @@ export const ZIP = `smokejumper-${RUN_ID}.zip`;
 export const COPY = `smokejumper-${RUN_ID}.html`;
 export const TREE = `.smokejumper/runs/${RUN_ID}`;
 
-/** The `report.json` of the run folders of these tests: valid, with the run id of `RUN_ID`. */
-export const REPORT_JSON = renderJson(report([], { run: { ...report([]).run, id: RUN_ID } }));
+/** The `report.json` of the run folders of these tests: valid, with the run id of `RUN_ID`, of a run that was not signed in. */
+export const REPORT_JSON = renderJson(report([], { run: { ...report([]).run, id: RUN_ID, signedIn: false } }));
 
 export async function put(root: string, rel: string, content: Buffer | string): Promise<void> {
   await mkdir(dirname(join(root, rel)), { recursive: true });

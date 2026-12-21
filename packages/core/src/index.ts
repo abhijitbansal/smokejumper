@@ -71,6 +71,7 @@ export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, userSlug, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
+export { bounded, READ_TIMEOUT_MS, ReadTimeout } from './page-pass-state';
 export { savedPageText, showHiddenCharacters } from './page-text';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
@@ -86,7 +87,7 @@ export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MA
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
 export { redactText, redactDeep, redactAndCut, capText, capDeep, REDACTED } from './redact';
 export { IGNORE_FILE, MAX_IGNORE_ENTRIES, MAX_IGNORE_MESSAGE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, addIgnoreEntries, entryRuleText, entryText, readIgnoreFile, removeIgnoreEntries, writeIgnoreFile, type IgnoreEntry, type IgnoreFile } from './ignore-file';
-export { neverIgnored, type Ignoring } from './ignore-apply';
+export { entryRefusal, neverIgnored, type Ignoring } from './ignore-apply';
 export { findSecrets, MAX_SEARCH_CHARS, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
 export {
   createSkippedPaths,

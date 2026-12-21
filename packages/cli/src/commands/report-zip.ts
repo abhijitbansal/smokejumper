@@ -41,7 +41,7 @@ export interface ZipLimits {
 const LIMITS: ZipLimits = { maxFiles: 60_000, maxBytes: 2_000_000_000 };
 
 /** The files of the run folder that are not drawn again; `report.html`, `report.json` and the copies are (see `runReportZip`). */
-const TOP_FILES: ReadonlySet<string> = new Set(['summary.md', 'junit.xml', 'compare.json', 'spec-proposals.json']);
+const TOP_FILES: ReadonlySet<string> = new Set(['summary.md', 'junit.xml', 'spec-proposals.json']);
 const FOLDERS: Readonly<Record<string, RegExp>> = {
   screenshots: /\.(?:png|jpe?g|webp)$/,
   requests: /\.json$/,
@@ -132,13 +132,16 @@ async function zipContents(runDir: string, drawn: ReadonlySet<string>, withTrace
   return contents;
 }
 
-function readme(contents: Contents, copy: string | undefined, withTraces: boolean): Buffer {
+/** Whether a trace is in the zip: only `--with-traces` lists them, and a run may have none. */
+const packsTraces = (contents: Contents): boolean => contents.files.some((file) => file.rel.startsWith('traces/'));
+
+function readme(contents: Contents, copy: string | undefined): Buffer {
   const lines = [
     'Open report.html first: it is the whole report, with the pictures in screenshots/.',
     copy === undefined ? 'This run has no single file to send: send the zip.' : `To send one file and not the zip, send ${copy}: the pictures and logs are inside it.`,
     'report.json is the same result for a program, summary.md the short text.',
     'The pictures and logs show the screens of the app and what its pages said.',
-    withTraces && contents.files.some((file) => file.rel.startsWith('traces/'))
+    packsTraces(contents)
       ? 'traces/ holds the sign-in of the test session: keep this zip private. Model logs are not in it.'
       : 'Browser traces and model logs are not in this zip.',
   ];
@@ -212,12 +215,20 @@ const refused = (io: Io, message: string): number => {
   return 2;
 };
 
-/** The report of the folder, redacted, and its text; or why `report` would not read it. */
+/** `value` without what names another run of the folder (its id holds a time and a user name); the rest is kept as it is. */
+function withoutOtherRuns<T>(value: T): T {
+  const stats = (value as { analysisStats?: Record<string, unknown> }).analysisStats;
+  if (stats === undefined) return value;
+  const { comparedWith: _named, compareNote: _why, ...own } = stats;
+  return { ...value, analysisStats: own };
+}
+
+/** The report of the folder, redacted and without the names of other runs, and its text; or why `report` would not read it. */
 async function redactedReportOf(runDir: string): Promise<{ report: Report; json: string } | string> {
   const read = await readReport(runDir);
   if ('error' in read) return read.error;
   const parsed = reportFromValue(redactDeep(read.raw), join(runDir, 'report.json'));
-  return 'error' in parsed ? parsed.error : { report: parsed.report, json: `${JSON.stringify(parsed.raw, null, 2)}\n` };
+  return 'error' in parsed ? parsed.error : { report: withoutOtherRuns(parsed.report), json: `${JSON.stringify(withoutOtherRuns(parsed.raw), null, 2)}\n` };
 }
 
 /** What the zip holds and has to say, once the report is read. */
@@ -226,7 +237,9 @@ async function zipPlan(io: Io, found: FoundRun, options: ZipOptions, own: { repo
   const runDir = found.dir;
   // the pages are drawn from the redacted report; the folder's own pages are never read. With no `place`, so with no Compare and no
   // "previous run" facts: the findings and routes of the other runs of the folder are not the receiver's to see
-  const page = renderHtml(report, await buildReportExtras(runDir, report, await loadExtrasSources(io, options)));
+  // a run folder from outside this project's runs (it has no place in them) is not described by the specs and settings here
+  const sources = found.ref === null ? {} : await loadExtrasSources(io, options);
+  const page = renderHtml(report, await buildReportExtras(runDir, report, sources));
   const drawn = await withShareCopies(runDir, report.run.id, [['report.html', page], ['report.json', json]], (text) => io.err(`warning: ${text}\n`));
   const contents = await zipContents(runDir, new Set(drawn.map(([name]) => name).concat(['report.html', 'report.json'])), options.withTraces === true);
   const memory = drawn.map(([name, text]) => ({ name, text, size: Buffer.byteLength(text) }));
@@ -240,14 +253,13 @@ export async function runReportZip(found: FoundRun, options: ZipOptions, io: Io)
   if (typeof own === 'string') return refused(io, own);
   const name = runName(own.report, runDir);
   const file = resolve(io.cwd, options.cwd ?? '.', options.zip === true ? `smokejumper-${name}.zip` : options.zip);
-  const withTraces = options.withTraces === true;
   const plan = await zipPlan(io, found, options, own);
   if (plan.refusal !== null) return refused(io, `${plan.refusal}. Nothing was written.`);
   const [copy] = await shareCopies(runDir, own.report.run.id);
   const folder = `smokejumper-${name}`;
-  const note: ZipEntry = { name: `${folder}/README.txt`, mtime: new Date(), from: { content: readme(plan.contents, copy, withTraces) } };
+  const note: ZipEntry = { name: `${folder}/README.txt`, mtime: new Date(), from: { content: readme(plan.contents, copy) } };
   const entries = [...plan.memory.map((m) => memoryEntry(folder, m.name, m.text)), ...plan.contents.files.map((f) => entryOf(runDir, folder, f)), note].sort((a, b) => (a.name < b.name ? -1 : 1));
-  if (withTraces) io.err(TRACE_WARNING);
+  if (packsTraces(plan.contents)) io.err(TRACE_WARNING);
   const interrupt = options.signal === undefined ? listenForInterrupt() : undefined;
   const signal = options.signal ?? (interrupt as ReturnType<typeof listenForInterrupt>).signal;
   let bytes: number;
