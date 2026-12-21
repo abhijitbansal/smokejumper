@@ -6,6 +6,46 @@ import { commitSpecsYaml, type SpecsYamlSnapshot } from '../src/commands/plan-wr
 import { writeSpecRefresh } from '../src/commands/spec-refresh-write';
 import { STAMP, MARK, LEGEND, patchOfFields, project, load, pick, text, SPECS_YAML, ABOUT_MD, withMode } from './spec-refresh-write-shared';
 
+/** `specs.yaml` after the first test writes `home` and `cart` into it. */
+const REFRESHED_SPECS_YAML = `${LEGEND}
+
+home:
+  route: /
+  purpose: New home # the landing page # from: ai (claude-code, 2026-12-19)
+  summary: The home page. ${MARK}
+  status: draft
+  reviewed:
+    at: 2026-12-19
+    model: claude-test
+    harness: claude-code
+cart:
+  route: /cart
+  purpose: Old cart # from: ai (claude-code, 2026-01-01)
+  criticality: high ${MARK}
+  invariants:
+    # from: ai (claude-code, 2026-12-19)
+    - New fact
+  status: draft
+  reviewed:
+    at: 2026-12-19
+    model: claude-test
+    harness: claude-code
+`;
+
+/** `about.md` after the first test writes its purpose. */
+const REFRESHED_ABOUT_MD = `---
+${LEGEND}
+route: /about
+purpose: New about ${MARK}
+status: draft
+reviewed:
+  at: 2026-12-19
+  model: claude-test
+  harness: claude-code
+---
+Body text of the about page.
+`;
+
 describe('writeSpecRefresh: what is written', () => {
   it('rewrites two entries of specs.yaml in one write and a .md spec beside them, one legend per file and a mark on each field set', async () => {
     const p = await project({ 'specs.yaml': SPECS_YAML, 'about.md': ABOUT_MD });
@@ -34,42 +74,8 @@ describe('writeSpecRefresh: what is written', () => {
       { specId: 'about', written: true },
     ]);
     expect(committed).toEqual([join(p.specsDir, 'specs.yaml'), join(p.specsDir, 'about.md')]);
-    expect(await text(p, 'specs.yaml')).toBe(`${LEGEND}
-
-home:
-  route: /
-  purpose: New home # the landing page # from: ai (claude-code, 2026-12-19)
-  summary: The home page. ${MARK}
-  status: draft
-  reviewed:
-    at: 2026-12-19
-    model: claude-test
-    harness: claude-code
-cart:
-  route: /cart
-  purpose: Old cart # from: ai (claude-code, 2026-01-01)
-  criticality: high ${MARK}
-  invariants:
-    # from: ai (claude-code, 2026-12-19)
-    - New fact
-  status: draft
-  reviewed:
-    at: 2026-12-19
-    model: claude-test
-    harness: claude-code
-`);
-    expect(await text(p, 'about.md')).toBe(`---
-${LEGEND}
-route: /about
-purpose: New about ${MARK}
-status: draft
-reviewed:
-  at: 2026-12-19
-  model: claude-test
-  harness: claude-code
----
-Body text of the about page.
-`);
+    expect(await text(p, 'specs.yaml')).toBe(REFRESHED_SPECS_YAML);
+    expect(await text(p, 'about.md')).toBe(REFRESHED_ABOUT_MD);
   });
 
   it('a second write of the same patch changes no byte (the legend and the marks are not doubled)', async () => {
