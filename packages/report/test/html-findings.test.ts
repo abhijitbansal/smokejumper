@@ -499,6 +499,13 @@ describe('findingItem: the evidence', () => {
       expect(captions(html)).toEqual(['Taken at 375 px. Nothing is marked on this picture.']);
     });
 
+    it('a page screenshot path that is not well-formed text does not stop the whole report from rendering', () => {
+      const base = report([finding()]);
+      const broken = 'screenshots/\ud800.png';
+      const html = renderHtml({ ...base, pages: base.pages.map((p) => ({ ...p, screenshot: broken, screenshotFull: broken })) });
+      expect(html).not.toMatch(/(href|src)="[^"]*\ud800/);
+    });
+
     it('a picture path that leaves the run is neither shown nor linked, and the screenshot of the page stands in', () => {
       const html = itemOf(finding({ viewports: [375], evidence: { pictures: [at(375), at(768)].map((p) => ({ ...p, path: `../${p.path}` })) } }));
       expect(html).not.toContain('own@');
