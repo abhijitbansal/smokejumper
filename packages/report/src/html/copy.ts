@@ -353,6 +353,20 @@ export const COPY = {
     kind: { failed: 'Failed call', 'slow-api': 'Slow call', 'slow-request': 'Slow request', 'heavy-page': 'Heavy page' },
     /** A page pass whose failed calls the summary does not list. */
     failedNone: (n: number) => `${plural(n, 'call')} failed`,
+    /** Why a failed request is in no finding (F4). */
+    leftOut: {
+      otherCall: 'Not a finding: it went to another site that is not one of your apiOrigins.',
+      otherSite: 'Not a finding: a request to another site counts only when it is a script or a stylesheet, so an image, a font or an analytics request of another site is not reported.',
+      unlisted: 'No finding lists this request. The usual causes: the page asked for it ahead of time (a prefetch), or it failed after the check of the page had ended.',
+      checkOff: 'No finding lists this request: the failed-requests check did not run.',
+    },
+    /** The same in a few words, for the list of a page's failed requests, which can hold many. */
+    leftOutShort: {
+      otherCall: 'No finding: other site, not in apiOrigins.',
+      otherSite: 'No finding: file of another site.',
+      unlisted: 'No finding: maybe a prefetch.',
+      checkOff: 'No finding: the check was off.',
+    },
     /** The summary of the fold of a failed row, when every failed request of the pass is in it. */
     showFailed: (n: number) => (n === 1 ? 'Show the failed request' : `Show the ${n.toLocaleString('en-US')} failed requests`),
     /** The same, when the list is cut. */

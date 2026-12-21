@@ -16,7 +16,8 @@ import { COPY } from './copy';
 import type { NetworkCall, NetworkPage, NetworkSummary } from './extras';
 import { fmtBytes, panel } from './parts';
 import { runWidths, secs, slowLimits, slowRequestText, whatWasAsked } from './perf-slow';
-import { cancelledFold, failedFold, logLink } from './request-table';
+import { cancelledFold, failedFold, leftOutLine, logLink } from './request-table';
+import { leftOutReason } from './tab-network-left-out';
 
 const BYTES_PER_KB = 1024;
 
@@ -41,17 +42,19 @@ const rowOf = (kind: NetRowKind, where: string, text: string, extra = ''): NetRo
 });
 
 /** `GET /api/x` in a code element, then the raw status or browser error, then why, in words. */
-function callText(call: NetworkCall): string {
+function callText(call: NetworkCall, leftOut: string | null): string {
   const said = requestReason(call);
-  return `<code>${e(call.method)} ${e(call.path)}</code> <span class="muted">${e(requestRaw(call))}</span></p><p data-part="reason"><b>${e(said.title)}.</b> ${e(said.reason)}`;
+  return `<code>${e(call.method)} ${e(call.path)}</code> <span class="muted">${e(requestRaw(call))}</span></p><p data-part="reason"><b>${e(said.title)}.</b> ${e(said.reason)}${leftOutLine(leftOut)}`;
 }
 
 /** A page pass with a failed call: the first one and why it failed, then all of them in a fold, then the link to the whole log. */
 function failedRow(ctx: PageCtx, page: NetworkPage): NetRow {
   const first = page.failed[0];
   const link = logLink(page.requestLog);
-  const text = first === undefined ? e(COPY.network.failedNone(page.failedCount)) : callText(first);
-  return rowOf('failed', whereOf(ctx, page.route, [page.viewport]), text, `${failedFold(page)}${link === '' ? '' : `<p class="muted">${link}</p>`}`);
+  const leftOut = (call: NetworkCall) => leftOutReason(ctx.report, page, call);
+  const why = first === undefined ? null : leftOut(first);
+  const text = first === undefined ? e(COPY.network.failedNone(page.failedCount)) : callText(first, why === null ? null : COPY.network.leftOut[why]);
+  return rowOf('failed', whereOf(ctx, page.route, [page.viewport]), text, `${failedFold(page, leftOut)}${link === '' ? '' : `<p class="muted">${link}</p>`}`);
 }
 
 const detail = (f: Finding, key: string): number | null => {
