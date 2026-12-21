@@ -70,68 +70,68 @@ const baselineVariants = (): Variant[] => [
 ];
 
 const initVariants = (): Variant[] => [
-      v('init: created a config', outcomeOf('init', { configCreated: true, framework: 'vite', startURL: 'http://localhost:5173' }, { hasConfig: null })),
-      v('init: a config was already there', outcomeOf('init', { configExisted: true, framework: 'generic', startURL: 'http://localhost:3000' })),
-      v('init: a config above is used', outcomeOf('init', { configExisted: true, configAbove: true })),
-      v('init: its address cannot go into a command', outcomeOf('init', { configCreated: true, startURL: 'http://a/\nb' })),
-      v('init: printed the template and wrote nothing', outcomeOf('init', {})),
+  v('init: created a config', outcomeOf('init', { configCreated: true, framework: 'vite', startURL: 'http://localhost:5173' }, { hasConfig: null })),
+  v('init: a config was already there', outcomeOf('init', { configExisted: true, framework: 'generic', startURL: 'http://localhost:3000' })),
+  v('init: a config above is used', outcomeOf('init', { configExisted: true, configAbove: true })),
+  v('init: its address cannot go into a command', outcomeOf('init', { configCreated: true, startURL: 'http://a/\nb' })),
+  v('init: printed the template and wrote nothing', outcomeOf('init', {})),
 ];
 
 const authVariants = (): Variant[] => [
-      v('auth: saved a sign-in', outcomeOf('auth', { saved: true, name: 'admin' })),
-      v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: "o'brien" })),
-      v('auth: saved under a name with a control character', outcomeOf('auth', { saved: true, name: 'a\nb' })),
-      v('auth: saved nothing', outcomeOf('auth', { saved: false }, { code: 1 })),
+  v('auth: saved a sign-in', outcomeOf('auth', { saved: true, name: 'admin' })),
+  v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: "o'brien" })),
+  v('auth: saved under a name with a control character', outcomeOf('auth', { saved: true, name: 'a\nb' })),
+  v('auth: saved nothing', outcomeOf('auth', { saved: false }, { code: 1 })),
 ];
 
 const impactVariants = (): Variant[] => [
-      v('impact: specs affected', outcomeOf('impact', { affected: 2, newRoutes: 0 })),
-      v('impact: a new route', outcomeOf('impact', { affected: 0, newRoutes: 1 })),
-      v('impact: nothing affected', outcomeOf('impact', { affected: 0, newRoutes: 0 })),
+  v('impact: specs affected', outcomeOf('impact', { affected: 2, newRoutes: 0 })),
+  v('impact: a new route', outcomeOf('impact', { affected: 0, newRoutes: 1 })),
+  v('impact: nothing affected', outcomeOf('impact', { affected: 0, newRoutes: 0 })),
 ];
 
 const routesVariants = (): Variant[] => [
-      v('routes: some without a spec', outcomeOf('routes', { routes: 5, withoutSpec: 2 })),
-      v('routes: all covered', outcomeOf('routes', { routes: 5, withoutSpec: 0 })),
-      v('routes: none found', outcomeOf('routes', { routes: 0, withoutSpec: 0 })),
+  v('routes: some without a spec', outcomeOf('routes', { routes: 5, withoutSpec: 2 })),
+  v('routes: all covered', outcomeOf('routes', { routes: 5, withoutSpec: 0 })),
+  v('routes: none found', outcomeOf('routes', { routes: 0, withoutSpec: 0 })),
 ];
 
 const reviewVariants = (): Variant[] => [
-      v('review: wrote a pack', outcomeOf('review', { mode: 'pack', runRef: '20261206-090000-abcd' })),
-      v('review: ingested an answer', outcomeOf('review', { mode: 'ingest', runRef: '20261206-090000-abcd' })),
-      v('review: recorded that none ran', outcomeOf('review', { mode: 'not-run', runRef: '20261206-090000-abcd' })),
+  v('review: wrote a pack', outcomeOf('review', { mode: 'pack', runRef: '20261206-090000-abcd' })),
+  v('review: ingested an answer', outcomeOf('review', { mode: 'ingest', runRef: '20261206-090000-abcd' })),
+  v('review: recorded that none ran', outcomeOf('review', { mode: 'not-run', runRef: '20261206-090000-abcd' })),
 ];
 
 const analyzeVariants = (): Variant[] => [
-      v('analyze: wrote a pack', outcomeOf('analyze', { mode: 'pack' })),
-      v('analyze: printed the flagged items', outcomeOf('analyze', { mode: 'print' })),
-      v('analyze: ingested an answer', outcomeOf('analyze', { mode: 'ingest' })),
+  v('analyze: wrote a pack', outcomeOf('analyze', { mode: 'pack' })),
+  v('analyze: printed the flagged items', outcomeOf('analyze', { mode: 'print' })),
+  v('analyze: ingested an answer', outcomeOf('analyze', { mode: 'ingest' })),
 ];
 
 const compareVariants = (): Variant[] => [
-      v('compare: kept the choice', outcomeOf('compare', { runRef: 'b', withRef: 'a', persisted: true })),
-      v('compare: drew a run outside the runs folder', outcomeOf('compare', { runRef: 'b', withRef: 'a', persisted: false })),
+  v('compare: kept the choice', outcomeOf('compare', { runRef: 'b', withRef: 'a', persisted: true })),
+  v('compare: drew a run outside the runs folder', outcomeOf('compare', { runRef: 'b', withRef: 'a', persisted: false })),
 ];
 
 const planVariants = (): Variant[] => [
-      v('plan: drafted specs', outcomeOf('plan', { mode: 'draft', drafted: 2 })),
-      v('plan: ingested specs', outcomeOf('plan', { mode: 'ingest', drafted: 1 })),
-      v('plan: wrote a pack', outcomeOf('plan', { mode: 'pack' })),
-      v('plan: wrote a refresh pack', outcomeOf('plan', { mode: 'refresh' })),
-      v('plan: drafted nothing', outcomeOf('plan', { mode: 'draft', drafted: 0 })),
+  v('plan: drafted specs', outcomeOf('plan', { mode: 'draft', drafted: 2 })),
+  v('plan: ingested specs', outcomeOf('plan', { mode: 'ingest', drafted: 1 })),
+  v('plan: wrote a pack', outcomeOf('plan', { mode: 'pack' })),
+  v('plan: wrote a refresh pack', outcomeOf('plan', { mode: 'refresh' })),
+  v('plan: drafted nothing', outcomeOf('plan', { mode: 'draft', drafted: 0 })),
 ];
 
 const specVariants = (): Variant[] => [
-      v('spec: listed proposals', outcomeOf('spec', { sub: 'proposals', proposals: 2 }, { sub: 'proposals' })),
-      v('spec: listed none', outcomeOf('spec', { sub: 'proposals', proposals: 0 }, { sub: 'proposals' })),
-      v('spec: accepted one', outcomeOf('spec', { sub: 'accept', accepted: true }, { sub: 'accept' })),
+  v('spec: listed proposals', outcomeOf('spec', { sub: 'proposals', proposals: 2 }, { sub: 'proposals' })),
+  v('spec: listed none', outcomeOf('spec', { sub: 'proposals', proposals: 0 }, { sub: 'proposals' })),
+  v('spec: accepted one', outcomeOf('spec', { sub: 'accept', accepted: true }, { sub: 'accept' })),
 ];
 
 const skillsVariants = (): Variant[] => [
-      v('skills install: copied files', outcomeOf('skills', { sub: 'install', changed: 2 }, { sub: 'install' })),
-      v('skills install: nothing to copy', outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install' })),
-      v('skills status: a copy is not current', outcomeOf('skills', { sub: 'status', changed: 1 }, { sub: 'status' })),
-      v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
+  v('skills install: copied files', outcomeOf('skills', { sub: 'install', changed: 2 }, { sub: 'install' })),
+  v('skills install: nothing to copy', outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install' })),
+  v('skills status: a copy is not current', outcomeOf('skills', { sub: 'status', changed: 1 }, { sub: 'status' })),
+  v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
 ];
 
 /** A list of outcomes for every command and every shape of result that has a rule, hostile values included. The one list the tests walk. */
