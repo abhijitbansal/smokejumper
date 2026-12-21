@@ -33,6 +33,7 @@ Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D
 - `npx -y pnpm@12.23.0 build`
 - `npx -y pnpm@12.23.0 eval`
 - `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
+- The showcase site in `site/` is outside the workspace (D375): the commands above never reach it. In `site/`, run `npx -y pnpm@12.23.0 install --ignore-workspace --frozen-lockfile`, then `npm run build`, `npm run check:commands` (every command and prompt on its two pages against `docs/cli.md`, `docs/review.md` and the skill) and `npm run check:build` (after the build). The `site` workflow runs the same on a pull request that touches `site/`; `pages` deploys it from `main`.
 
 ## Commits
 Conventional messages, one logical change each, named files staged (never `git add -A`). No attribution trailer: no `Generated with ...` line and no agent `Co-Authored-By:` line. Never push to `main`.

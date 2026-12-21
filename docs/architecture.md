@@ -169,6 +169,39 @@ sequenceDiagram
 
 [action/action.yml](../action/action.yml) is a composite action: input validation, cache restore and save, Chromium install, a wait for `base-url`, the run step that keeps the exit code, the artifact upload, the comment step (only on `pull_request` events) and a final step that exits with the saved code. `upsertPrComment` finds its earlier comment by `COMMENT_MARKER`, so repeated runs leave one comment. See [action.md](action.md).
 
+## 8. AI review and spec refresh
+
+```mermaid
+flowchart TD
+  R["run or crawl: report.json decides pass or fail"] --> P["review: write the pack, no browser and no model call"]
+  P --> Q{"a person asked and said yes? (the skill's one question)"}
+  Q -- "no, or nobody to ask" --> NR["review --not-run unattended|declined: recorded, no review"]
+  Q -- yes --> A["the agent's own model reads pack.md and writes review/answer.json"]
+  A --> I["review --ingest: validate, redact, attach to report.json and report.html"]
+  I --> S["spec updates in the answer"]
+  S --> D{"a draft, and a field the tool wrote?"}
+  D -- yes --> W["rewrite in place, parse-and-compare guard"]
+  D -- "an approved spec, a field you wrote, flows" --> PR["spec-proposals.json in the run folder"]
+  PR --> L["spec proposals: list, never writes"]
+  L --> AC["spec accept: one proposal, after your yes"]
+```
+
+The review never changes the verdict: the code checks already set the exit code, and the review is stored apart (`review` in `report.json`), advisory, and changes neither the counts nor the exit code. `review` ([packages/cli/src/commands/review.ts](../packages/cli/src/commands/review.ts), pack in [review-pack.ts](../packages/cli/src/commands/review-pack.ts)) lists the routes with problems first and names every route it left out. The model is the coding agent's own; the CLI calls none. `review --ingest` checks the answer against its schema, redacts it and writes it into the report. An answer may carry spec updates: [review-refresh.ts](../packages/cli/src/commands/review-refresh.ts) sorts each into an in-place rewrite of a tool-written field of a draft, or a proposal, and [spec-refresh-write.ts](../packages/cli/src/commands/spec-refresh-write.ts) holds the write (through the file `loadSpecs` returned, a temporary file, and a check that the file still holds what was read). `plan --refresh` runs the same pass for the specs no review covered, and `spec proposals` and `spec accept` ([spec.ts](../packages/cli/src/commands/spec.ts)) read and apply `spec-proposals.json`. See [review.md](review.md) and [specs.md](specs.md#refreshing-specs).
+
+## 9. The run log and the provenance of a run
+
+```mermaid
+flowchart LR
+  C["run, crawl, baseline, plan, review, analyze, auth from-chrome, auth login"] --> O["openRunLog: one JSON line per event"]
+  O --> F["~/.smokejumper/logs/run id.jsonl, newest 200 kept"]
+  F --> LG["logs list, logs show --slowest n"]
+  C --> G["readRunGit and resolveAppVersion: commit, branch, dirty, app version"]
+  G --> RJ["report.json: run.git, run.app"]
+  RJ --> OUT["report.html, summary.md, terminal box, PR comment"]
+```
+
+The eight commands that write a run log open it at the start ([packages/cli/src/log/run-log.ts](../packages/cli/src/log/run-log.ts)); a line holds no header, cookie, body or page text ([secrets.ts](../packages/cli/src/log/secrets.ts)), and a log that cannot be written turns itself off with one warning and never changes an exit code. `logs` ([logs.ts](../packages/cli/src/commands/logs.ts)) only reads. The commit, the branch, whether the working tree was dirty and the version of the app under test ([provenance/](../packages/cli/src/provenance)) go into `report.json` as `run.git` and `run.app`, and the report, `summary.md`, the terminal box and the pull request comment mark a dirty tree and never fail a run for it. A run that carries credentials skips logout and delete paths ([destructive-paths.ts](../packages/core/src/destructive-paths.ts)) and records what it skipped in `run.safety`. See [cli.md](cli.md#the-run-log).
+
 ## Design principles in code
 
 | Principle (PLAN.md) | What enforces it |

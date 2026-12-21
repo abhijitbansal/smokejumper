@@ -33,4 +33,5 @@ a scanner), and anything that needs a person to run a hostile config file, since
 
 - A saved sign-in under `.auth/` is a credential. The CLI writes it with mode 0600 (which restricts nothing on
   Windows), and `init` adds `.auth/` to `.gitignore`. Use a test account.
+- The traces of a signed-in run hold the session cookie, so never attach a run's `traces/` folder to an issue. The run log in `~/.smokejumper/logs` holds no header, cookie, body or page text.
 - Dependency install scripts are off, and dependencies are pinned to exact versions.
