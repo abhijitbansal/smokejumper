@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPlainFile } from '../plain-file';
 
 export const SKILL_MARKER_FILE = '.smokejumper-skill.json';
 
@@ -87,13 +88,20 @@ export function subTree(tree: SkillTree, paths: readonly string[]): SkillTree {
   return new Map([...tree].filter(([path]) => wanted.has(path)));
 }
 
-/** null when the file is missing, is not JSON, or lacks a string `version` and a string `sha256`. `files` is kept only as a list of strings. */
+const MARKER_MAX_BYTES = 64 * 1024;
+
+/**
+ * null when the file is missing, is a link or not a regular file (a named pipe), is over 64 KB, is not JSON, or lacks a string `version`
+ * and a string `sha256` (F14: read as the marker of the commands is, by `readPlainFile`). `files` is kept only as a list of strings.
+ */
 export async function readMarker(dir: string): Promise<SkillMarker | null> {
+  const file = await readPlainFile(join(dir, SKILL_MARKER_FILE), MARKER_MAX_BYTES);
+  if (file.kind !== 'text') return null; // missing or refused: no marker
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(join(dir, SKILL_MARKER_FILE), 'utf8'));
+    parsed = JSON.parse(file.text);
   } catch {
-    return null; // unreadable or not JSON: no marker
+    return null; // not JSON: no marker
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
   const { version, sha256, files } = parsed as Record<string, unknown>;
