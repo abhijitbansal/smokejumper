@@ -36,7 +36,7 @@ To install, take these steps in order:
    - `yarn add -D smokejumper@0.4.0` with Yarn
    - `npm i -D smokejumper@0.4.0` with npm, also when it stands in; add `--no-package-lock` when the user wants no lockfile change
    - when `package.json` already lists `smokejumper`, that program's plain install instead
-5. When npm stands in and fails with `EUNSUPPORTEDPROTOCOL` (`package.json` has `workspace:` ranges, which npm cannot read), do not force it: show the error and offer the project's own package manager through npx, which downloads it. That is the pnpm or Yarn line of step 4 with `npx --yes pnpm@<version>` or `npx --yes yarn@1` in place of the program name (for Yarn 2 or later `npx --yes @yarnpkg/cli-dist@<version>`), with the version of the `packageManager` field; with no such field, ask which. Run it only after a yes to this offer. For any other error, show it and stop.
+5. When npm stands in and fails with `EUNSUPPORTEDPROTOCOL` (`package.json` has `workspace:` ranges, which npm cannot read), do not force it: show the error and offer the project's own package manager through npx, which downloads it. That is the pnpm or Yarn line of step 4 with `npx --yes pnpm@<version>` or `npx --yes yarn@1` in place of the program name (for Yarn 2 or later `npx --yes @yarnpkg/cli-dist@<version>`), with the version of the `packageManager` field; with no such field, ask which. Run it only after a yes to this offer, from the human user as in step 3. For any other error, show it and stop.
 6. Then `npx --yes playwright@1.64.1 install chromium`, then run the version check again. If it still fails, show the error and stop: do not install again.
 
 After an upgrade of the package:
