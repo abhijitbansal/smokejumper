@@ -231,8 +231,12 @@ describe('the Compare tab of report.html in a browser', () => {
           canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
           return range.getBoundingClientRect().bottom - canvas.measureText('x').fontBoundingBoxDescent;
         };
-        return ['.cmp-state', '[data-level]', '.cmp-text'].map((selector) => baselineOf(row.querySelector(selector)!));
+        const parts = ['.cmp-state', '[data-level]', '.cmp-text'].map((selector) => row.querySelector(selector)!);
+        // on a phone the title may wrap to a line of its own: only parts that start on the first line share its baseline
+        const firstLine = parts[0]!.getBoundingClientRect();
+        return parts.filter((part) => part.getBoundingClientRect().top < firstLine.bottom).map(baselineOf);
       });
+      expect(baselines.length).toBeGreaterThanOrEqual(width === 1280 ? 3 : 2);
       for (const b of baselines) expect(Math.abs(b - baselines[0]!), `baselines ${baselines.join(', ')}`).toBeLessThanOrEqual(1);
     } finally {
       await close(page);
@@ -257,7 +261,8 @@ describe('the Compare tab of report.html in a browser', () => {
     try {
       const split = await page.locator('[data-part="cmp-command"] code').evaluateAll((codes) => codes.map((code) => {
         const text = code.firstChild as Text;
-        return (text.data.match(/\S+/g) ?? []).filter((word) => {
+        // a run id may break after one of its hyphens, as any text does: copied, it is still whole
+        return (text.data.match(/[^\s-]+/g) ?? []).filter((word) => {
           const at = text.data.indexOf(word);
           const range = document.createRange();
           range.setStart(text, at);
