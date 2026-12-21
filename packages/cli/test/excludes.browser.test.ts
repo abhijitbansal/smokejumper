@@ -156,7 +156,7 @@ describe('signed-in safety', () => {
           page(`<img src="${elsewhere.url}/pixel.png" alt="px"><script>fetch('/api/auth/signout?_rsc=1'); fetch('/api/ok');</script>`),
         ),
         '/leaves': respond.html(page(`<p>Leaving.</p><script>addEventListener('load', () => { location.href = '/users/sign_out'; });</script>`)),
-        '/delete-items': respond.html(page('<p>Items you removed.</p>')),
+        '/deleted-items': respond.html(page('<p>Items you removed.</p>')),
         '/api/ok': respond.json(200, { ok: true }),
         '/api/auth/signout': respond.json(200, { signedOut: true }),
       },
@@ -261,10 +261,10 @@ describe('signed-in safety', () => {
   });
 
   it('a signed-in spec whose own route looks destructive still loads (the spec author chose that page)', async () => {
-    const cwd = await project({ auth: true, spec: '/delete-items' });
+    const cwd = await project({ auth: true, spec: '/deleted-items' });
     const r = await runCli(['run', '--json', '--no-model'], { cwd });
     const report = JSON.parse(r.stdout);
-    expect(hits('/delete-items').GET).toBe(1);
+    expect(hits('/deleted-items').GET).toBe(1);
     expect(report.findings.filter((f: { source: string }) => f.source === 'page')).toEqual([]);
     expect(r.code).toBe(0);
   });

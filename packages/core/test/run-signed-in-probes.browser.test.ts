@@ -283,7 +283,7 @@ describe('executeRun', () => {
             '/sso2': respond.redirect(`${idp.url}/authorize`),
             '/bye': respond.redirect('/logout'),
             '/logout': page('Logged out'),
-            '/delete-items': page('Deleted items'),
+            '/deleted-items': page('Deleted items'),
             '/ok': page('Ok'),
             ...chain('long', 7, '/logout'),
             ...chain('five', 5, '/ok'),
@@ -386,9 +386,9 @@ describe('executeRun', () => {
       it('a spec whose own route looks like a logout path is still loaded: the author chose that page (control)', async () => {
         const site = await appSite();
         try {
-          const { outcome } = await specRun(site, '/delete-items');
+          const { outcome } = await specRun(site, '/deleted-items');
           expect(outcome.findings).toEqual([]);
-          expect(getsOf(site, '/delete-items')).toBeGreaterThan(0);
+          expect(getsOf(site, '/deleted-items')).toBeGreaterThan(0);
           expect(outcome.pages.map((p) => p.status)).toEqual([200]);
         } finally {
           await site.close();

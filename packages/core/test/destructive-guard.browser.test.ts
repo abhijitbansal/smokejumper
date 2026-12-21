@@ -65,7 +65,7 @@ describe('the destructive-path guard of a pass', () => {
       app = await startServer({
         routes: {
           '/': html(
-            `<link rel="stylesheet" href="/assets/delete-dialog.css"><img src="/img/logout.png" alt=""><img src="/logout" alt=""><img src="/users/delete.php" alt="">` +
+            `<link rel="stylesheet" href="/assets/delete-dialog.css"><img src="/img/logout.png" alt=""><img src="/logout" alt=""><img src="/logout.php" alt=""><img src="/users/delete.php" alt="">` +
               `<script src="/signout"></script><script type="module">await import('/assets/DeleteDialog-B3xK9a.js'); fetch('/assets/delete.js');</script>`,
           ),
           '/assets/DeleteDialog-B3xK9a.js': file('text/javascript', 'export default "dialog";'),
@@ -80,24 +80,24 @@ describe('the destructive-path guard of a pass', () => {
     it('is loaded by what it is, and every other request to such a path is still stopped', async () => {
       const result = await pass(`${app.url}/`, { storageState: stateFile, guardDestructive: true });
       expect([...new Set(paths(app))].sort()).toEqual(['/', '/assets/DeleteDialog-B3xK9a.js', '/assets/delete-dialog.css', '/img/logout.png']);
-      expect(result.page.skippedPaths).toEqual(['/assets/delete.js', '/logout', '/signout', '/users/delete.php']);
+      expect(result.page.skippedPaths).toEqual(['/assets/delete.js', '/logout', '/logout.php', '/signout', '/users/delete.php']);
     });
   });
 
   describe('the pass own navigation', () => {
     let app: TestServer;
     beforeAll(async () => {
-      app = await startServer({ routes: { '/delete-items': html('<p>Items you removed.</p>') } });
+      app = await startServer({ routes: { '/deleted-items': html('<p>Items you removed.</p>') } });
     });
     afterAll(() => app.close());
 
     it('a pass of a spec route that looks destructive loads it: the spec author chose that page', async () => {
       app.requests.length = 0;
-      const result = await pass(`${app.url}/delete-items`, { storageState: stateFile, guardDestructive: true });
+      const result = await pass(`${app.url}/deleted-items`, { storageState: stateFile, guardDestructive: true });
       // asked once by hand first (F4, D352: the probe lets the page the pass was given through), then loaded
       expect(app.requests.map((q) => [q.method, q.url])).toEqual([
-        ['HEAD', '/delete-items'],
-        ['GET', '/delete-items'],
+        ['HEAD', '/deleted-items'],
+        ['GET', '/deleted-items'],
       ]);
       expect(result.page.status).toBe(200);
       expect(result.page.skippedPaths).toBeUndefined();
@@ -105,9 +105,9 @@ describe('the destructive-path guard of a pass', () => {
 
     it('a pass of a crawl does not: nobody chose a crawled URL, so its own navigation is stopped like any other', async () => {
       app.requests.length = 0;
-      const result = await pass(`${app.url}/delete-items`, { storageState: stateFile, guardDestructive: true, crawl: true });
-      expect(paths(app).filter((p) => p === '/delete-items')).toEqual([]);
-      expect(result.page.skippedPaths).toEqual(['/delete-items']);
+      const result = await pass(`${app.url}/deleted-items`, { storageState: stateFile, guardDestructive: true, crawl: true });
+      expect(paths(app).filter((p) => p === '/deleted-items')).toEqual([]);
+      expect(result.page.skippedPaths).toEqual(['/deleted-items']);
     });
   });
 

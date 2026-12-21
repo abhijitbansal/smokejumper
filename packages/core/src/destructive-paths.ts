@@ -21,22 +21,12 @@ function decodeSegment(segment: string): string {
 }
 
 /**
- * A past participle names a state (`/api/deleted-items`, `/unsubscribed`), not an action. It counts as one only where the
- * word ends: the end of the segment, `-`, `_` or `.`, or the next word of camel case (`deletedItems`). `deleteDocument`,
- * `delete-data` and `deletedraft` are still the action.
- */
-const STATE_WORD = /^(?:deleted|destroyed|deactivated|unsubscribed)(?=$|[-_.])/i;
-const CAMEL_STATE_WORD = /^(?:[Dd]elete|[Dd]estroye|[Dd]eactivate|[Uu]nsubscribe)d(?=[A-Z])/;
-
-/**
  * Whether a request pathname names a logout or delete style action. The server decodes percent escapes and an app may
  * write the word with `-` or `_` in it, so each segment is decoded, lower-cased and stripped of both before it is read.
  */
 export function isDestructivePath(pathname: string): boolean {
   return pathname.split('/').some((segment) => {
-    const decoded = decodeSegment(segment);
-    if (STATE_WORD.test(decoded) || CAMEL_STATE_WORD.test(decoded)) return false;
-    const word = decoded.toLowerCase().replace(/[-_]/g, '');
+    const word = decodeSegment(segment).toLowerCase().replace(/[-_]/g, '');
     return DESTRUCTIVE_WORDS.some((destructive) => word.startsWith(destructive));
   });
 }

@@ -135,7 +135,7 @@ describe('verifySignIn', () => {
           '/sso': respond.redirect(`${idp.url}/authorize`),
           '/bye': respond.redirect('/logout'),
           '/logout': respond.html('<h1>signed out</h1>'),
-          '/delete-items': respond.html('<h1>deleted items</h1>'),
+          '/deleted-items': respond.html('<h1>deleted items</h1>'),
           '/ok': respond.html('<h1>ok</h1>'),
           ...chain('long', 7, '/logout'),
           ...chain('five', 5, '/ok'),
@@ -181,8 +181,8 @@ describe('verifySignIn', () => {
     it('a baseURL whose own path looks like a logout path is still checked: the person chose that page (control)', async () => {
       const { app } = await startChains();
 
-      expect((await verify(app, '/delete-items', STATE_OK)).kind).toBe('ok');
-      expect(app.requests.filter((r) => r.url === '/delete-items').map((r) => r.method)).toEqual(['HEAD', 'GET']);
+      expect((await verify(app, '/deleted-items', STATE_OK)).kind).toBe('ok');
+      expect(app.requests.filter((r) => r.url === '/deleted-items').map((r) => r.method)).toEqual(['HEAD', 'GET']);
     });
   });
 

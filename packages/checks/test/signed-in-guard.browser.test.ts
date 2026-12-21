@@ -19,6 +19,7 @@ describe('the warning of a request the signed-in guard stopped', () => {
     app = await startServer({
       routes: {
         '/reads': html("fetch('/api/delete-draft').then((r) => r.json());"),
+        '/list': html("fetch('/api/deleted-items').then((r) => r.json());"),
         '/sends': html("fetch('/api/delete-draft');"),
         '/own-error': html("throw new Error('boom');"),
         '/form': html("document.querySelector('main').insertAdjacentHTML('beforeend', '<button id=save>Save</button>'); document.getElementById('save').onclick = () => fetch('/api/delete-draft').then((r) => r.json());"),
@@ -54,6 +55,13 @@ describe('the warning of a request the signed-in guard stopped', () => {
     const result = await pass('/reads');
     expect(result.findings.map((f) => f.checkId)).toEqual(['console']);
     expect(result.warnings).toEqual([WARNING]);
+  });
+
+  it('keeps a read of a state word stopped: the exception still gates, and the warning says where to look', async () => {
+    const result = await pass('/list');
+    expect(result.findings.map((f) => [f.checkId, f.gating])).toEqual([['console', true]]);
+    expect(result.warnings).toEqual(['signed-in safety did not send a request to /api/deleted-items and answered it empty; an error on this page may come from that']);
+    expect(app.requests.filter((r) => r.url === '/api/deleted-items')).toEqual([]);
   });
 
   it('says nothing when the page has no error', async () => {
