@@ -6,7 +6,7 @@ Read [AGENTS.md](AGENTS.md) and [docs/DECISIONS.md](docs/DECISIONS.md) first. Th
 
 - Node.js 22.18 or later (23.6 or later on the 23 line).
 - git.
-- pnpm 12.23.0, run as `npx -y pnpm@12.23.0 <command>`. Corepack 0.34 cannot start pnpm 12, so `corepack pnpm` fails for now (D43). Root scripts never call `pnpm` by name (D42).
+- npm, which comes with Node.js, is the only package manager to install: every command here runs pnpm 12.23.0 through it, as `npx -y pnpm@12.23.0 <command>` (it is downloaded on first use). Corepack 0.34 cannot start pnpm 12, so `corepack pnpm` fails for now (D43). Root scripts never call `pnpm` by name (D42).
 - Chromium for the browser tests and the eval: `npx playwright install chromium` (Playwright 1.64.1).
 
 ## Setup
@@ -82,7 +82,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 
 The six libraries are private and export their TypeScript source (`"exports": "./src/index.ts"`), with no build of their own; tsup bundles them into the CLI. They depend on each other only along this graph (D14):
 
-- `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `ai` on `spec`); `impact` depends only on `spec`.
+- `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `checks` and `ai` on `spec`); `impact` depends only on `spec`.
 - `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` and `fixtures/held-out-vite` depend on `smokejumper` only.
 - `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks, the flow executor and the judge into the runner.
 

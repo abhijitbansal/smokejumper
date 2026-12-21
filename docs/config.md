@@ -12,7 +12,7 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 - The `init` template imports only a type (`import type { SmokejumperConfig } from 'smokejumper'`) and ends in `satisfies SmokejumperConfig`. Node erases both, so the file loads with the package not installed, as it is after `npx smokejumper init`. `satisfies` needs TypeScript 4.9 or later in your editor. An editor that cannot find the package reports TS2307 on that import until you install it; Node does not care. A config that does import a value from `smokejumper` (`defineConfig`) fails to load without the package, and the error says to install it or to use the type-only import.
 - If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
 
-`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
+`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl`, `report`, `runs`, `compare` and `history` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
 
 ### Finding the config from a subfolder
 
@@ -131,7 +131,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
 | `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
-| `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
+| `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
 | `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry the short name of this computer (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 

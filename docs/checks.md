@@ -157,6 +157,8 @@ Records page metrics and makes no finding itself, so it never gates. A spec's [`
 | `inpMs` | Interaction to Next Paint: the slowest interaction, in ms; `null` without interactions. Page passes never interact, so it is `null` today. |
 | `ttfbMs` | Time to first byte: the navigation's `responseStart`, in ms. |
 
+The `perf` check adds one more to the same `metrics`: `loadMs`, the page load time in ms that [`slow-load`](#slow-loads-and-slow-requests) judges; `null` when the load had not ended or could not be read.
+
 The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). There is no default threshold: only a spec's `budgets` give one.
 
 ## perf

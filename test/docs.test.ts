@@ -5,6 +5,7 @@ import { redactText } from '../packages/core/src/redact';
 import { runCli } from '../packages/cli/src/program';
 import { checkMarkdown, cliSurface, commandHelps, describeProblems, root, silentIo, type DocCheck } from './helpers/cli-docs';
 import { brokenLinks } from './helpers/links';
+import { withoutChanges } from './helpers/readme-changes';
 
 /** The decision logs and the product spec record history and plans, so they may name commands that do not exist yet. */
 const EXCLUDED_DOCS = ['docs/DECISIONS.md', 'docs/decisions-pending.md', 'docs/PLAN.md'];
@@ -377,8 +378,9 @@ describe('the README and the quickstart', () => {
     return found;
   };
 
-  it('README.md is at most 120 lines and has no long paragraph', () => {
-    expect(readmeLines.length).toBeLessThanOrEqual(120);
+  it('README.md is at most 120 lines, its release notes aside, and has no long paragraph', () => {
+    // "What changed" grows by one block per release; test/readme-changes.test.ts bounds each block
+    expect(withoutChanges(readme).length).toBeLessThanOrEqual(120);
     let fenced = false;
     const long: string[] = [];
     for (const line of readmeLines) {
@@ -390,7 +392,7 @@ describe('the README and the quickstart', () => {
 
   it('README.md has its sections in order', () => {
     expect(readmeLines[0]).toBe('# smokejumper');
-    expect(headings(readme, '## ')).toEqual(['What it catches', 'Install', 'Quickstart', 'Commands', 'Specs', 'Output', 'With a coding agent', 'Exit codes', 'Docs', 'License']);
+    expect(headings(readme, '## ')).toEqual(['What it catches', 'Install', 'Quickstart', 'Commands', 'Specs', 'Output', 'With a coding agent', 'Exit codes', 'What changed', 'Docs', 'License']);
   });
 
   it('the README Commands table has one row per command', () => {

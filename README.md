@@ -38,7 +38,7 @@ npx smokejumper skills install
 ```
 
 - Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second command), and git (for `impact` and `run --changed`).
-- pnpm, Yarn, your own Playwright, what is supported: [docs/quickstart.md](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
+- pnpm or Yarn: [quickstart step 1](docs/quickstart.md#1-install). Your own Playwright: [step 2](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
 - To try it on your own app with your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
 
 ## Quickstart
@@ -103,6 +103,44 @@ A run id and its shareable copy hold your computer's name; `runIdHost: false` or
 | 1 | At least one gating finding (it outranks a budget stop: a run with both exits 1). For `auth`: nothing was saved. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument), or a run that stopped early on an error (the browser disconnected): the partial `report.json` then has `exitCode` 2. |
 | 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); or a flow of an approved spec had no model or cached action to run it with. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
+
+## What changed
+
+Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
+
+### 0.4.0
+
+- **New: compare runs.** A Compare tab in the report says what is new, fixed, slower and faster than an earlier run.
+- **New:** `smokejumper compare --with <run>` compares any two runs; `smokejumper history` lists your runs over time.
+- **New:** `init` writes every setting, commented out and explained. The report shows how a run was set up.
+- **New:** a command ends with what you may do next. Claude Code gets six commands, such as `/smokejumper-qa`.
+- **Fixed:** after `npx smokejumper init` with nothing installed, commands failed with `Cannot find package 'smokejumper'`. The config now loads.
+- **Fixed:** after a plain `plan`, `latest` could name a folder with no report. It no longer does.
+- **Fixed:** a page that had not finished loading showed a load time of 0 ms. It now shows none.
+- **Fixed:** spec edits waiting for your yes are no longer lost when the list is full or its file cannot be read.
+- **Changed:** in a subfolder of a project, a command now uses the project's config and runs folder.
+- **Changed:** `init` prints its next steps on stderr, not stdout.
+- **Changed:** the report and `report.json` now name your uncommitted files. Look before you send one.
+
+### 0.3.0
+
+- **New:** a redesigned report, crawls with a saved sign-in (`--auth`), a run log (`logs`), `--tag`, and spec edits you accept.
+- **Fixed:** a page that polls evenly could be reported as a duplicate request because your computer was busy.
+- **Changed:** a page load or a request over 10 s now fails the run (over 5 s warns).
+- **Changed:** a run that signs in or sends your headers never requests a logout or delete path.
+- **Changed:** the verdict line says `fail the run`, not `gating`. Update a script that matched it, or `pages`.
+- **Changed:** run ids now hold your computer's name; `runIdHost: false` leaves it out.
+
+### 0.2.0
+
+- **New:** a tabbed report, `perf` and `security` checks, `analyze`, `auth from-chrome`, `skills install`, specs in one YAML file.
+- **Fixed:** a page that stopped answering could hang a check or read as clean. It is now reported.
+- **Fixed:** `review` could write or read outside a downloaded run folder through a link.
+- **Changed:** every `.yaml` and `.yml` file in your specs folder is read as specs.
+
+### 0.1.0
+
+- First release: crawl or spec-run a web app, code checks that decide pass or fail, a baseline, and an AI review that never does.
 
 ## Docs
 

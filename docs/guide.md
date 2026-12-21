@@ -207,7 +207,7 @@ Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejum
 - **Any past run.** `smokejumper compare --with <run>` compares the latest run with any other, prints the result and draws the report again with it. Two run names compare any two: `smokejumper compare <run> --with <run>`. The older one is always "then".
 - **"Fixed" means looked for and gone.** A run records which checks it ran, on which pages and screen sizes. A problem that is gone is called fixed only when the later run looked for it there, inside a user journey too. Else it is "not checked in this run", so a crawl of one page never "fixes" the other forty. The tab also says what this run left out: pages, screen sizes, checks, rules that are now off, journeys that stopped earlier.
 - **Over time.** `smokejumper history` lists the runs of the group, with problems counted as the page header counts them, and `history --route /checkout` shows LCP, CLS, INP and transfer of one page for each screen size. The Performance tab holds each page's LCP against the median of its own earlier runs, from three earlier runs on.
-- `run`, `crawl` and `baseline` end with one `compare:` line when there is an earlier run.
+- `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run. There is none right after an upgrade to a new minor version, when the earlier run was made by the old one.
 
 One comparison is one sample: a page can be slower once for no reason. AI review results are not compared, a run made before 0.4.0 did not record what it looked at (the page says that the comparison is weaker), and there is no history across computers.
 

@@ -41,8 +41,8 @@ flowchart BT
   cli["smokejumper (packages/cli): the only built package"]
   fixture["fixtures/buggy-shop, fixtures/held-out-vite"]
   core --> spec
-  checks --> core
-  ai --> core
+  checks --> core & spec
+  ai --> core & spec
   report --> core
   impact --> spec
   cli --> spec & core & checks & ai & report & impact
@@ -222,6 +222,84 @@ flowchart LR
 ```
 
 A run records what it looked at (`run.looked`, `pages[].unfinished`, `pages[].capped`), so the rule can tell a fixed problem from one that was not looked for (D394). The rule is a pure module ([rule.ts](../packages/cli/src/compare/rule.ts), [looked.ts](../packages/cli/src/compare/looked.ts)) with property tests. One scan ([scan.ts](../packages/cli/src/compare/scan.ts)) serves the tab, "Since the previous run", the terminal line, `analyze` and `history`. An earlier run is input: it is read by the bounded reader that never follows a link, redacted, and escaped on the page (D270, D395). `report` gets plain data and reads no file.
+
+## 11. How a crawl finds and visits pages
+
+```mermaid
+sequenceDiagram
+  participant C as runCrawl
+  participant Q as Probe (HTTP request, no page)
+  participant B as Page passes (Chromium)
+  participant A as App
+  C->>Q: the start URL, and only it
+  Q->>A: HEAD, then GET when HEAD fails
+  A-->>Q: status, content type, redirects
+  Q-->>C: admitted, or the crawl stops with an error
+  loop a round, until no page is new
+    C->>B: each new page at each screen size, concurrency at a time
+    B->>A: load the page, run the checks
+    B-->>C: the links of the widest screen size pass
+    loop each link, in sorted order
+      C->>Q: probe it when its origin and path are allowed
+      Q->>A: HEAD, then GET when HEAD fails
+      A-->>Q: status, content type, redirects
+      alt HTML under 400, not visited yet, under the page limit
+        C->>C: add it to the next round
+      else over the page limit
+        C->>C: count it for the warning
+      else
+        C->>C: not visited
+      end
+    end
+  end
+```
+
+[packages/core/src/run-crawl.ts](../packages/core/src/run-crawl.ts) is a breadth-first walk from the start URL:
+
+- **Only links lead anywhere.** The links are the `a[href]` elements of the loaded page, read by the pass at the widest screen size ([page-pass-reads.ts](../packages/core/src/page-pass-reads.ts)). Nothing is clicked or submitted. The routes of your specs are not added: a page that no other page links to is visited by `run`, not by a crawl. A crawled page that a spec covers is judged with that spec's suppressions and sign-in.
+- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
+- **The probe** ([link-status.ts](../packages/core/src/link-status.ts)) follows at most 5 redirects by hand and never requests another origin. A link that answers 400 or more, or that is not HTML, is not visited.
+- **Redirects.** The start URL may move to another scheme or `www.` name of the same site, at most 3 times; a move to another site is an error. A link that redirects to another origin is not visited, unless a spec covers it: then the page is kept and the redirect is a finding.
+- **The same page** is the same URL without its `#` part. A query or a trailing slash makes another page.
+- **The limit** is `crawl.maxPages` or `--max-pages` (50 by default). The warning says how many more pages were found.
+
+## 12. What is written on disk
+
+```text
+your project/                                  made by                                  git
+  smokejumper.config.ts                        init                                     commit
+  .gitignore                                   init (adds two lines)                    commit
+  smokejumper/
+    specs/                                     init, plan, spec accept, review --ingest commit
+    auth.setup.ts                              init                                     commit
+    baseline.json                              baseline                                 commit
+  .auth/<name>.json                            auth, or a setup script during a run     ignored by init
+  .claude/skills/  .agents/skills/             skills install                           your choice
+  .claude/commands/smokejumper-*.md            skills install                           your choice
+  .smokejumper/
+    cache/<spec id>.json                       run and baseline: the actions of a flow  commit
+    runs/                                                                               ignored by init
+      latest.txt                               the last run or plan pack
+      <name>/latest.txt, <name>/<run id>/      --run-id <name>: a group of runs
+      <run id>/
+        report.json, report.html               run, crawl, baseline
+        smokejumper-<computer>-<run id>.html   run, crawl, baseline: the copy to send
+        junit.xml, summary.md                  run, crawl, baseline
+        screenshots/ snapshots/ requests/      run, crawl, baseline
+        traces/                                a pass with a finding; holds the session
+        lighthouse/                            --lighthouse
+        llm.jsonl                              a model call
+        drafts/                                run --changed
+        review/                                review
+        analysis/                              analyze
+        plan/                                  plan --pack, plan --refresh (a folder of its own)
+        spec-proposals.json                    review --ingest, plan --refresh
+        compare.json                           compare
+
+~/.smokejumper/logs/<run id>.jsonl             run, crawl, baseline, plan, review, analyze, auth
+```
+
+The folders under your project are the defaults; `specsDir`, `runsDir`, `cache.dir` and `baseline.file` move them ([config.md](config.md)). `init` adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore` and nothing else, so the action cache is committed with the specs. `routes`, `impact`, `report`, `runs`, `logs` and `history` write nothing into the project. A `plan` pack takes `latest.txt` although it holds no report: name the run for `report`, `review`, `analyze` or `compare` after one. The files of a run folder are listed one by one in [cli.md](cli.md#the-run-directory).
 
 ## Design principles in code
 
