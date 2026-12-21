@@ -3,7 +3,7 @@ import { findingId, fingerprint, groupKey } from './findings';
 import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedConfig, boundedGit } from './run-record';
-import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
+import type { Baseline, Evidence, Finding, FindingPicture, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 /** The most URLs `findings[].urls` lists (D311); the schema holds the same bound. */
@@ -165,6 +165,24 @@ function pathsWarning(prefix: string, what: string, paths: readonly string[]): s
   return `${prefix} ${paths.length} path(s) ${what}: ${shown}${rest > 0 ? ` and ${rest} more` : ''}`;
 }
 
+/** The most pictures one finding keeps, one for each screen width. */
+const MAX_FINDING_PICTURES = 8;
+
+/**
+ * The representative's evidence with the pictures of the whole group added (D410): one for each screen width, of the URL
+ * the finding shows. The raws are in width order, so the narrowest comes first.
+ */
+function evidenceOfGroup(first: Raw, group: RunOutcome['findings']): Evidence {
+  const byWidth = new Map<number, FindingPicture>();
+  for (const r of group) {
+    if (r.url !== first.url) continue;
+    for (const picture of r.evidence.pictures ?? []) {
+      if (!byWidth.has(picture.viewport)) byWidth.set(picture.viewport, picture);
+    }
+  }
+  return byWidth.size === 0 ? first.evidence : { ...first.evidence, pictures: [...byWidth.values()].slice(0, MAX_FINDING_PICTURES) };
+}
+
 /** One finding for the raws that share a fingerprint: the status, the representative raw and the best severity. */
 function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map<string, Spec>, known: Set<string>): Finding {
   const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
@@ -196,7 +214,7 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
     url: first.url,
     viewports: [...new Set(group.map((r) => r.viewport))].sort((a, b) => a - b),
     message: first.message,
-    evidence: first.evidence,
+    evidence: evidenceOfGroup(first, group),
   };
   if (first.selector !== undefined) finding.selector = first.selector;
   if (first.request !== undefined) finding.request = first.request;

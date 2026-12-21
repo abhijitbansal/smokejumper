@@ -3,16 +3,15 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
 import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes, SAFETY_STOP_MARK } from './destructive-paths';
-import { findingId, fingerprint } from './findings';
+import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, saveJudgeInput } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { refuseGuardedLoad } from './pre-load-probe';
 import {
-  cropFinding,
   DEFAULT_EXCLUDES,
-  MAX_CROPS,
   NAVIGATION_ATTEMPTS,
+  READ_TIMEOUT_MS,
   duplicateCrossOriginFor,
   suppressionsFor,
 } from './page-pass';
@@ -61,7 +60,8 @@ export interface FlowPassInput {
   judge?: Judge;
   /** Save the judge's input when no model verdict is made (`judgeInputs`, D236). */
   captureJudgeInputs?: boolean;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  /** `readMs` bounds each picture of a finding, as it bounds every read of a page pass. */
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -439,7 +439,7 @@ function flowFindings(st: FlowPassState, raw: RunOutcome['findings']): void {
   }
 }
 
-/** The evidence of each finding: the request log, the screenshot (a crop where the finding names an element) and the trace. */
+/** The evidence of each finding: the request log, the screenshot (its own picture where the finding names an element) and the trace. */
 async function attachEvidence(
   st: FlowPassState,
   raw: RunOutcome['findings'],
@@ -447,23 +447,25 @@ async function attachEvidence(
   hasReal: boolean,
 ): Promise<RunOutcome['findings']> {
   const { input, route, page } = st;
-  let crops = 0;
-  const findings: RunOutcome['findings'] = [];
-  for (const f of raw) {
-    const id = findingId(fingerprint(f.checkId, route, f.target));
+  const findings: RunOutcome['findings'] = raw.map((f) => {
     const evidence: Evidence = { requestLog: rels.requestLog };
     if (rels.screenshot) evidence.screenshot = rels.screenshot;
-    if (st.navigated && f.selector && f.suppressedBy === undefined && crops < MAX_CROPS) {
-      const rel = `screenshots/${id}@${input.width}-flows.png`;
-      if (await cropFinding(page, f.selector, join(input.runDir, rel))) {
-        evidence.screenshot = rel;
-        crops++;
-      }
-    }
     if (hasReal) evidence.trace = rels.trace;
-    findings.push({ ...f, evidence });
-  }
-  return findings;
+    return { ...f, evidence };
+  });
+  if (!st.navigated) return findings;
+  const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  return addFindingPictures(findings, {
+    page,
+    runDir: input.runDir,
+    route,
+    width: input.width,
+    suffix: '-flows',
+    readMs,
+    onStall: () => {
+      st.warnings.push(`a picture of a finding was not taken: the page gave no answer within ${readMs / 1000} s`);
+    },
+  });
 }
 
 /** The page's screenshot, relative to the run folder; none when the page did not load or the shot failed. */
