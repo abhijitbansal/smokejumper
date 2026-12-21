@@ -4,6 +4,32 @@
 
 Run every command as `npx --no-install smokejumper <command>`, from the project (the folder of its config or one below it). A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.
 
+## Contents
+
+- [Global options](#global-options)
+- [init](#init)
+- [auth from-chrome](#auth-from-chrome)
+- [auth login](#auth-login)
+- [crawl](#crawl)
+- [impact](#impact)
+- [routes](#routes)
+- [run](#run)
+- [baseline](#baseline)
+- [report](#report)
+- [runs](#runs)
+- [logs list](#logs-list)
+- [logs show](#logs-show)
+- [review](#review)
+- [analyze](#analyze)
+- [compare](#compare)
+- [history](#history)
+- [plan](#plan)
+- [spec proposals](#spec-proposals)
+- [spec accept](#spec-accept)
+- [comment](#comment)
+- [skills install](#skills-install)
+- [skills status](#skills-status)
+
 ## Global options
 
 ```text

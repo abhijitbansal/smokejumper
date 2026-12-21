@@ -2,6 +2,31 @@
 
 Step 6 reviews the pages like a manual tester (wording, layout, UX) after every QA run, with the flow of [review.md](review.md). To review a site with no QA run, read [review.md](review.md) on its own.
 
+## Contents
+
+- [Checklist](#checklist)
+- [Steps](#steps)
+- [End of the reply](#end-of-the-reply)
+- [Reading a finding](#reading-a-finding)
+- [Exit codes](#exit-codes)
+- [Rules](#rules)
+
+## Checklist
+
+Copy this list into your notes and tick it as you go. Each box names its step below, and the step holds the rules.
+
+- [ ] Step 0: the CLI answers, and there is a config (or this is a crawl)
+- [ ] Steps 1 and 2: the base is picked and `impact` is read
+- [ ] Before step 3: the questions are asked (the review, the first spec), or none is needed
+- [ ] Step 3: no other browser run, and the dev server answers
+- [ ] Steps 4 and 5: the run is made and read, and the run directory of this first full run is kept
+- [ ] Step 6: check, fix, check again, until the run passes or what is left is reported
+- [ ] Step 6: the pages are reviewed or the reason is recorded, and the invariants are judged
+- [ ] Step 6: the fixes are proved with `compare`
+- [ ] Step 7: spec proposals and drafts for new routes are offered
+- [ ] Step 8: the dev server you started is stopped
+- [ ] The reply ends with its status line
+
 ## Steps
 
 **When to ask.** Ask the questions of the next paragraph after step 2, once `impact` shows that something will run, and not before it. A change that runs nothing gets no question. For a crawl the user asked for there is no step 2: ask before the crawl starts. In every case they are asked before step 3 starts a server, so the answer comes before any browser run.

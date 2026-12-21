@@ -24,7 +24,7 @@ describe('renderSkillCommands', () => {
   it('writes the program help, then one section per leaf with its guidance line and help', () => {
     const text = renderSkillCommands(HELPS, { run: 'Run it.', 'skills install': 'Copy it.' });
     expect(text).toBe(
-      `${HEADER}\n## Global options\n\n\`\`\`text\nP\n\`\`\`\n\n## run\n\nRun it.\n\n\`\`\`text\nR\n\`\`\`\n\n## skills install\n\nCopy it.\n\n\`\`\`text\nI\n\`\`\`\n`,
+      `${HEADER}\n## Contents\n\n- [Global options](#global-options)\n- [run](#run)\n- [skills install](#skills-install)\n\n## Global options\n\n\`\`\`text\nP\n\`\`\`\n\n## run\n\nRun it.\n\n\`\`\`text\nR\n\`\`\`\n\n## skills install\n\nCopy it.\n\n\`\`\`text\nI\n\`\`\`\n`,
     );
     expect(text).not.toContain('\nG\n');
     expect(text).not.toContain('## skills\n');

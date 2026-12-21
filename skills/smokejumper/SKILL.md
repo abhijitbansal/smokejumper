@@ -137,6 +137,8 @@ A signed-in crawl is any of: `crawl --auth`, `crawl.auth` in the config, `auth f
 | --- | --- |
 | To test a change or a page, fix what the code checks found, judge invariants, draft a spec for a new route | [references/qa-change.md](references/qa-change.md) |
 | A review like a manual tester: wording, layout, UX | [references/review.md](references/review.md) |
+| While you review a page: what to look for, the categories and the severity (step 6 of the review) | [references/checklist.md](references/checklist.md) |
+| Before you write the answer of a review: its fields, the verdicts and the spec updates | [references/answer.md](references/answer.md) |
 | Specs for every route of the app; routes the CLI cannot list | [references/bootstrap-specs.md](references/bootstrap-specs.md) |
 | To know what changed since the last run, whether a fix worked, what got slower since the last run, or whether it is slower than last week | [references/analyze.md](references/analyze.md), "Compare runs" |
 | To find performance or network anomalies in a run | [references/analyze.md](references/analyze.md) |
