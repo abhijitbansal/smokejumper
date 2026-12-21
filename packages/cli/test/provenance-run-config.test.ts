@@ -336,6 +336,12 @@ describe('runConfigOf: the environment', () => {
       expect(run({ env: { PREVIEW_URL: `${PREVIEW}/` }, config: configOf({ baseURL: PREVIEW }) }).env).toEqual(['PREVIEW_URL']);
     });
 
+    it('lists PREVIEW_URL for an address with a path, with or without the slash at its end', () => {
+      expect(run({ env: { PREVIEW_URL: 'https://x.example.test/app/' }, config: configOf({ baseURL: 'https://x.example.test/app' }) }).env).toEqual(['PREVIEW_URL']);
+      expect(run({ env: { PREVIEW_URL: 'https://x.example.test/app' }, config: configOf({ baseURL: 'https://x.example.test/app/' }) }).env).toEqual(['PREVIEW_URL']);
+      expect(run({ env: { PREVIEW_URL: 'https://x.example.test/other/' }, config: configOf({ baseURL: 'https://x.example.test/app' }) }).env).toEqual([]);
+    });
+
     it('does not list PREVIEW_URL when the config has another address, as with a fixed one or a --base-url', () => {
       expect(run({ env: { PREVIEW_URL: PREVIEW } }).env).toEqual([]);
     });

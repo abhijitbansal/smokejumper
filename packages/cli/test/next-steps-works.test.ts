@@ -114,6 +114,18 @@ describe('the hints of the commands that read runs lead to commands that work', 
     expect(asked.stderr).toContain(': npx smokejumper compare\n');
   });
 
+  it('history of two runs of two sites offers no compare, which would exit 2 there', async () => {
+    const cwd = await ungrouped([
+      { id: '20261203-100000-a1b2', baseURL: 'http://localhost:3000' },
+      { id: '20261204-100000-a1b2', baseURL: 'http://localhost:4000' },
+    ]);
+
+    const asked = await cli(cwd, ['history']);
+    const ran = await runEach(cwd, asked.stderr);
+
+    expect(ran.filter((r) => r.argv[0] === 'compare').map((r) => r.code)).toEqual([]);
+  });
+
   it('history offers compare only with an earlier run of the latest (the one it counts is the one compare picks)', async () => {
     const lone = await writeDays([{ day: 3, findings: [overflow(1)] }]);
 
@@ -194,6 +206,49 @@ describe('every hint of every result has the state its command needs (M11)', () 
 
     expect(afterRuns.length).toBeGreaterThan(0);
     expect(afterRuns.filter((h) => (h.outcome as { comparable: boolean }).comparable !== true).map((h) => h.where)).toEqual([]);
+  });
+
+  /** Why each result that hints `run` may: the fact of that result that says a spec exists. */
+  const SPEC_EXISTS: Record<string, (o: Record<string, unknown>) => boolean> = {
+    auth: (o) => ((o.specs as number | null) ?? 0) > 0,
+    impact: (o) => ((o.affected as number | null) ?? 0) > 0,
+    routes: (o) => ((o.routes as number | null) ?? 0) > 0 && o.withoutSpec === 0,
+    run: (o) => ((o.specs as number | null) ?? 0) > 0,
+    baseline: (o) => o.via !== 'crawl',
+    plan: (o) => (o.drafted as number) > 0,
+    spec: (o) => o.accepted === true,
+  };
+  /** Why each result that hints `compare` may: the fact of that result that says an earlier run exists. */
+  const EARLIER_RUN: Record<string, (o: Record<string, unknown>) => boolean> = {
+    run: (o) => o.earlierRun === true,
+    crawl: (o) => o.earlierRun === true,
+    runs: (o) => o.comparable === true,
+    history: (o) => ((o.runs as number | null) ?? 0) > 1,
+  };
+
+  it('offers run from no result without the fact that a spec exists, whatever the command that ran', () => {
+    const offenders = hinted('run').filter((h) => SPEC_EXISTS[h.outcome.command]?.(h.outcome as unknown as Record<string, unknown>) !== true);
+
+    expect(offenders.map((h) => `${h.outcome.command}: ${h.where}`)).toEqual([]);
+    // the sources the walk saw, so a new source of a run hint fails here until it is given its fact
+    expect([...new Set(hinted('run').map((h) => h.outcome.command))].sort()).toEqual(Object.keys(SPEC_EXISTS).sort());
+  });
+
+  it('offers compare from no result without the fact that an earlier run exists, whatever the command that ran', () => {
+    const offenders = hinted('compare').filter((h) => EARLIER_RUN[h.outcome.command]?.(h.outcome as unknown as Record<string, unknown>) !== true);
+
+    expect(offenders.map((h) => `${h.outcome.command}: ${h.where}`)).toEqual([]);
+    expect([...new Set(hinted('compare').map((h) => h.outcome.command))].sort()).toEqual(Object.keys(EARLIER_RUN).sort());
+  });
+
+  it('offers no baseline after a signed-in crawl, in any variant', () => {
+    const signedIn = ALL_VARIANTS.flatMap(({ name, outcome }) =>
+      nextSteps(outcome, ctxOf({ given: [{ flag: '--auth', value: 'admin' }] }))
+        .filter((hint) => (hint.command ?? '').startsWith('npx smokejumper baseline'))
+        .map((hint) => `${name}: ${hint.command}`),
+    );
+
+    expect(signedIn).toEqual([]);
   });
 
   it('never offers a command that needs a config in a folder with none', () => {

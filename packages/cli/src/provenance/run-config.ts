@@ -73,11 +73,14 @@ const isSet = (env: RunConfigInput['env'], name: string): boolean => (env[name] 
 
 /** The two addresses are the same address: `https://a.test` and `https://a.test/` are, and so is a value that is no address only when it is the same text. */
 function sameAddress(a: string, b: string): boolean {
-  try {
-    return new URL(a.trim()).href === new URL(b.trim()).href;
-  } catch {
-    return a.trim() === b.trim();
-  }
+  const bare = (text: string): string => {
+    try {
+      return new URL(text.trim()).href.replace(/\/+$/, '');
+    } catch {
+      return text.trim().replace(/\/+$/, '');
+    }
+  };
+  return bare(a) === bare(b);
 }
 
 /** The name of the model key variable when the run read it: the config's `model.apiKeyEnv` if it is a variable name, and not with `--no-model` or a command that calls no model. */
