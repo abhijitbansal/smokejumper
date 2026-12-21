@@ -1,5 +1,5 @@
 import type { CommandName, Outcome } from '../outcome';
-import { carriedFlags, pathOfWords } from './carry';
+import { carriedFlags, crawledAddress, lacksNoModel, pathOfWords } from './carry';
 import { takesGlobal } from './globals';
 import { isUsable, litOf, repeatsCommand } from './needs';
 import type { Rule, RuleTable } from './rule';
@@ -61,7 +61,12 @@ function carried(words: readonly Word[], outcome: Outcome, ctx: HintContext): Wo
 function hintOf(rule: Rule<CommandName>, outcome: Outcome, ctx: HintContext): Hint | null {
   const made = rule.command?.(outcome as never, ctx);
   if (made !== undefined && (!isUsable(made, outcome, ctx) || repeatsCommand(made, outcome, ctx))) return null;
-  return { reason: rule.reason(outcome as never, ctx), command: made === undefined ? null : renderCommand(ctx.prefix, carried(made, outcome, ctx), ctx.platform) };
+  const reason = rule.reason(outcome as never, ctx);
+  if (made === undefined) return { reason, command: null };
+  // a command that would make the person's consent or address mean something else is not offered; the reason still is
+  const toward = crawledAddress(made, outcome, ctx);
+  if (toward === null || lacksNoModel(made, ctx)) return { reason, command: null };
+  return { reason, command: renderCommand(ctx.prefix, carried([...made, ...toward], outcome, ctx), ctx.platform) };
 }
 
 /** The rows that fired for this result, in table order, before the cut to `MAX_HINTS` and the removal of a repeated command. */

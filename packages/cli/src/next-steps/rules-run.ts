@@ -1,6 +1,7 @@
 import { isDynamicRoute } from '@smokejumper/spec';
 import { noSpecReason, planWords } from './new-routes';
 import { gave, plural, runWords, words, type OutcomeOf, type Rule } from './rule';
+import { narrowedBy } from './scope';
 import { ext, ph } from './words';
 
 /** From this many gating findings, a first run on an app that already exists is offered a baseline. */
@@ -20,7 +21,8 @@ const plainRoutesOf = (o: Ran): string[] => o.newRoutes.filter((route) => !isDyn
 export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   {
     id: 'run-baseline-first-run',
-    when: (o, c) => o.verdict === 'FAIL' && !o.earlierRun && o.gating >= MANY_FINDINGS && o.baselined === 0 && !o.anonymous && c.hasConfig && !gave(c, '--auth'),
+    // a baseline records what the whole project shows: not after a run that looked at less (a filter, a page cap, a sign-in), and not for another address (H6, H11)
+    when: (o, c) => o.verdict === 'FAIL' && !o.earlierRun && o.gating >= MANY_FINDINGS && o.baselined === 0 && !o.anonymous && o.crawledOrigin === null && c.hasConfig && narrowedBy(c) === undefined,
     reason: (o) => `${o.gating} findings fail a first run; baseline them, so only new ones fail`,
     command: (o) => (o.command === 'crawl' ? words('baseline', '--crawl', crawlUrl(o)) : words('baseline')),
   },
@@ -39,9 +41,11 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
     id: 'run-incomplete-time',
     when: (o) => o.verdict === 'INCOMPLETE' && o.skippedPasses > 0,
     reason: (o) => `${plural(o.skippedPasses, 'page pass was', 'page passes were')} skipped, because budget.maxMinutes ran out; run less each time`,
+    // the person already narrowed the run the way the command would: the reason stays, a command that repeats it does not (H14)
     command: (o, c) => {
-      if (o.command === 'crawl') return words('crawl', crawlUrl(o), '--max-pages', ph('n'));
-      return c.hasGit && !gave(c, '--changed') ? words('run', '--changed', '--base', ph('ref')) : words('run', '--spec', ph('glob'));
+      if (o.command === 'crawl') return gave(c, '--max-pages') ? undefined : words('crawl', crawlUrl(o), '--max-pages', ph('n'));
+      if (c.hasGit && !gave(c, '--changed')) return words('run', '--changed', '--base', ph('ref'));
+      return gave(c, '--spec') ? undefined : words('run', '--spec', ph('glob'));
     },
   },
   {
@@ -64,7 +68,8 @@ export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
   },
   {
     id: 'run-pass-no-specs',
-    when: (o, c) => o.verdict === 'PASS' && !o.anonymous && c.hasConfig && o.specs === 0,
+    // `specs` is how many the project held before the run: a run that wrote drafts for new routes has some now (H8)
+    when: (o, c) => o.verdict === 'PASS' && !o.anonymous && c.hasConfig && o.specs === 0 && o.drafts === 0,
     reason: () => 'no specs yet; draft some for the pages found',
     command: () => words('plan', '--all'),
   },
@@ -111,7 +116,8 @@ export const BASELINE_RULES: readonly Rule<'baseline'>[] = [
     id: 'baseline-check',
     when: (o: Baselined) => o.code === 0 && o.entries !== null,
     reason: () => 'check that only new findings fail now',
-    command: (o: Baselined) => (o.via === 'crawl' ? words('crawl', ext(o.url ?? '', 'url')) : words('run')),
+    // a crawl of another address reads the baseline only with `--project`, which the person gave to `baseline` and so is repeated here
+    command: (o: Baselined) => (o.via === 'crawl' ? words('crawl', ext(o.url ?? '', 'url'), ...(o.crawledOrigin === null ? [] : ['--project'])) : words('run')),
   },
   {
     id: 'baseline-incomplete',

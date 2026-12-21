@@ -158,7 +158,9 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     reachableURL: url,
     specs,
     targets: [],
-    ...(foreign && found ? { anonymous: true, projectOrigin: new URL(found.baseURL).origin, notices: [notice] } : {}),
+    // the config's origin, whenever the crawl is of another one (with `--project` too): `baseline` names it in its refusal, a hint names the crawled one
+    ...(found !== null && new URL(found.baseURL).origin !== start.origin ? { projectOrigin: new URL(found.baseURL).origin } : {}),
+    ...(foreign && found ? { anonymous: true, notices: [notice] } : {}),
     ...(found === null ? { noConfig: true } : {}),
     crawl: {
       startURL: url,

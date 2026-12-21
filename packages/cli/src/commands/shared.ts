@@ -219,7 +219,7 @@ export interface ExecuteArgs {
   anonymous?: boolean;
   /** a crawl with no config file: `config.root` is the working directory, not a project, so its git state is not the run's (D346 (8)) */
   noConfig?: boolean;
-  /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
+  /** a crawl of another origin than the project's baseURL (also with `--project`): that origin, which the crawl is not of (`baseline` names it in its refusal) */
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];

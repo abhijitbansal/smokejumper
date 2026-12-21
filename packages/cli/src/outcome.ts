@@ -56,8 +56,10 @@ export interface RunReportFacts {
 export interface RunHintFacts {
   /** `run` or `crawl`: what the command ran (a `baseline` runs one or the other) */
   via: 'run' | 'crawl';
-  /** the address the run was made against (an origin); null before one was known */
+  /** the address the run was made against: the page a crawl started at (user info and query are dropped when a hint prints it), else the origin; null before one was known */
   url: string | null;
+  /** the origin that a `--project` crawl visited when it is not the origin of the config's `baseURL`, which `run`, `plan` and `baseline` read: a hint for them names it with `--base-url` or offers no command; else null */
+  crawledOrigin: string | null;
   /** an earlier run of the same group, or of the same command and address, is on disk */
   earlierRun: boolean;
   /** problems new or fixed since that run; 0 with no earlier run or when the tool's version differs */
@@ -209,7 +211,7 @@ export type Outcome = {
 
 const emptyRun = (via: RunFacts['via']): RunFacts => ({
   verdict: null, findings: 0, gating: 0, warnings: 0, drafts: 0, newRoutes: [], runRef: null, reportPath: null, specs: null, anonymous: false,
-  via, url: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0, flowsSkipped: 0,
+  via, url: null, crawledOrigin: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0, flowsSkipped: 0,
 });
 
 /** The facts of a command that did nothing yet. Each use takes a copy: `newRoutes` is the only array. */
