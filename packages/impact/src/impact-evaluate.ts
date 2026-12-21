@@ -168,6 +168,17 @@ function evaluateDeleted(ctx: ImpactCtx, results: Map<string, FileResult>, gitPa
 }
 
 /**
+ * A file outside the project root that an ignore glob names. Markdown there is still source when a spec's `sources` or the
+ * import graph names it, by the same rules as inside the project; anything else stays ignored.
+ */
+function evaluateOutsideIgnored(ctx: ImpactCtx, results: Map<string, FileResult>, change: ChangedFile, file: string): FileResult {
+  if (!/\.mdx?$/i.test(file)) return ignored();
+  const verdict = ignoreVerdict(ctx, change, file);
+  if (verdict !== null) return verdict;
+  return change.status !== 'D' ? evaluateLive(ctx, file) : evaluateDeleted(ctx, results, change.path, file);
+}
+
+/**
  * The result for one changed file: ignored, an escalation, or the specs it selects. `yamls` holds the selections of the
  * changed YAML spec files; `results` holds the results so far (a deleted rename source leans on its target's).
  */
@@ -177,7 +188,7 @@ export function evaluate(ctx: ImpactCtx, yamls: Map<string, FileResult>, results
   if (ctx.runsDir !== '' && shown(ctx, gitPath).startsWith(`${ctx.runsDir}/`)) return ignored();
   if (!isInside(ctx, gitPath)) {
     const file = shown(ctx, gitPath);
-    if (ctx.ignoredBy(gitPath) !== null) return ignored();
+    if (ctx.ignoredBy(gitPath) !== null) return evaluateOutsideIgnored(ctx, results, change, file);
     return escalate(file, 'unmapped', 'outside the project root', `unmapped change: ${file} is outside the project root; running all specs`);
   }
   const rel = gitPath.slice(ctx.prefix.length);
