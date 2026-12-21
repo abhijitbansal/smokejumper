@@ -73,6 +73,18 @@ describe('baseline command and baseline-aware runs', () => {
     expect((await latestRun(cwd)).report.summary).toMatchObject({ baseline: 1, gating: 0 });
   });
 
+  // H7: a baseline and a crawl make no model client, so their report does not list the key variable as read, though it is set
+  it('lists no model key variable in the report of a baseline or a crawl, which call no model', async () => {
+    extraBug = false;
+    const cwd = await project();
+    const env = { SMOKEJUMPER_API_KEY: 'a-key-that-is-never-sent' };
+
+    expect((await runCli(['baseline'], { cwd, env })).code).toBe(0);
+    expect((await latestRun(cwd)).report.run.config.env).not.toContain('SMOKEJUMPER_API_KEY');
+    expect((await runCli(['crawl', `${server.url}/page`, '--viewports', '375'], { cwd, env })).code).toBe(0);
+    expect((await latestRun(cwd)).report.run.config.env).not.toContain('SMOKEJUMPER_API_KEY');
+  });
+
   it('--spec records only the findings of the matching specs', async () => {
     const cwd = await project({ 'smokejumper/specs/other.md': spec('/other') });
     const r = await runCli(['baseline', '--spec', 'oth*'], { cwd });

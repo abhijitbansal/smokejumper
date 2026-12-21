@@ -45,7 +45,7 @@ import {
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
-import { runSetupOf } from '../provenance/run-setup';
+import { callsModelOf, runSetupOf } from '../provenance/run-setup';
 import { withoutQuery } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
@@ -581,7 +581,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   });
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
-  const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact });
+  const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
   return buildReport(
     outcome,
     {
