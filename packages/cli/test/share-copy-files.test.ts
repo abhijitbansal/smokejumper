@@ -116,6 +116,14 @@ describe('shareCopyOf', () => {
     expect(copy.html).not.toContain('href="../x.json"');
   });
 
+  it('masks a secret of a draft spec, which is not masked where it is written', async () => {
+    const dir = await runFolder();
+    await put(dir, 'drafts/new.md', 'purpose: the page at /cb?token=sk9x-planted\n');
+    const run = { ...sample(), drafts: [{ route: '/new', file: 'drafts/new.md', drafted: 'model' as const }] };
+    const copy = await copyOf(dir, run);
+    expect(holds(copy.html).get('drafts/new.md')?.toString('utf8')).toBe('purpose: the page at /cb?token=REDACTED\n');
+  });
+
   it('cannot be broken out of by the content of a file: the element holds base64 only', async () => {
     const dir = await runFolder();
     await put(dir, PROBLEM_LOG, '["</script><script>alert(1)</script>"]');

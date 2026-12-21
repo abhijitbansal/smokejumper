@@ -1,12 +1,12 @@
 /**
  * The files of the copy to send (D416): which of the files a page links to go into it, read from the run folder, within the
  * limit. The folder is input: only the kinds of `shareKindOf`, read by `readRunBytes`, and a picture only if it starts like
- * one. A log goes in as the bytes on disk, which were redacted when they were written; `report.json` goes in as the report
- * that the page was drawn from.
+ * one. A request log and a page snapshot go in as the bytes on disk, which were redacted when they were written; a draft spec
+ * is masked here; `report.json` goes in as the report that the page was drawn from.
  */
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { redactDeep, type Report } from '@smokejumper/core';
+import { redactDeep, redactText, type Report } from '@smokejumper/core';
 import {
   linkedFiles,
   listedFiles,
@@ -77,8 +77,10 @@ async function candidatesOf(source: Source, paths: readonly string[], rankOf: (p
 
 /** One file as the copy holds it, or why it does not: a picture as it is when it starts like one, a log gzipped. */
 async function elementOf(source: Source, file: Candidate): Promise<ShareFile | ShareGone> {
-  const content = file.path === 'report.json' ? Buffer.from(source.reportJson) : await readRunBytes(source.runDir, file.path).catch(whyNot);
-  if (typeof content === 'string') return content;
+  const read = file.path === 'report.json' ? Buffer.from(source.reportJson) : await readRunBytes(source.runDir, file.path).catch(whyNot);
+  if (typeof read === 'string') return read;
+  // a draft spec is not masked where it is written (the model's words, the route), so it is masked here
+  const content = file.path.startsWith('drafts/') ? Buffer.from(redactText(read.toString('utf8'))) : read;
   if (file.kind === 'picture') {
     const type = PICTURE_TYPES.find(([, starts]) => starts(content))?.[0];
     return type === undefined ? 'never' : { kind: 'picture', element: shareElement(file.path, type, content.toString('base64')) };
