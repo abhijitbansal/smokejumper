@@ -1,7 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { mkdir, open, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { ConfigError, listSpecIds, loadSpecs } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
@@ -235,6 +238,56 @@ describe('loadSpecs', () => {
       const r = await loadSpecs(dir, root);
       expect(r.specs.map((s) => s.id)).toEqual(['ok']);
       expect(r.errors.map((e) => [e.file, e.line])).toEqual([['specs/specs.yaml', 1]]);
+    });
+  });
+
+  describe('a spec entry that is not an ordinary file', () => {
+    const SPEC = '---\nroute: /a\npurpose: A\nstatus: approved\n---\n';
+    /** `specs/` with one good spec beside whatever `add` puts there. */
+    async function beside(add: (dir: string) => Promise<unknown>) {
+      const root = await makeTempDir('sj-specs-odd-');
+      const dir = join(root, 'specs');
+      await mkdir(dir);
+      await writeFile(join(dir, 'good.md'), SPEC);
+      await add(dir);
+      return { root, dir };
+    }
+
+    it.skipIf(process.platform === 'win32').each(['x.md', 'x.yaml'])('refuses a pipe named %s at once, and loads the others', { timeout: 5000 }, async (name) => {
+      const { root, dir } = await beside((d) => promisify(execFile)('mkfifo', [join(d, name)]));
+      // a read that waits on a pipe holds a thread until someone opens the other end
+      onTestFinished(() => open(join(dir, name), constants.O_WRONLY | constants.O_NONBLOCK).then((h) => h.close(), () => undefined));
+
+      const r = await loadSpecs(dir, root);
+
+      expect(r.errors.map((e) => e.message)).toEqual([`specs/${name}: is not a regular file, so it was not read`]);
+      expect(r.specs.map((s) => s.id)).toEqual(['good']);
+      expect([...(await listSpecIds(dir))].sort()).toEqual(name === 'x.md' ? ['good', 'x'] : ['good']);
+    });
+
+    it('refuses a file over 5 MiB, and reads one of exactly that size', async () => {
+      const limit = 5 * 1024 * 1024;
+      const sized = (bytes: number) => `${SPEC}${'x'.repeat(bytes - SPEC.length)}`;
+      const { root, dir } = await beside(async (d) => {
+        await writeFile(join(d, 'big.md'), sized(limit + 1).replace('route: /a', 'route: /b'));
+        await writeFile(join(d, 'full.md'), sized(limit).replace('route: /a', 'route: /f'));
+      });
+
+      const r = await loadSpecs(dir, root);
+
+      expect(r.errors.map((e) => e.message)).toEqual(['specs/big.md: is larger than 5 MiB, so it was not read']);
+      expect(r.specs.map((s) => s.id)).toEqual(['full', 'good']);
+    });
+
+    it.skipIf(process.platform === 'win32')('reads a link to an ordinary file', async () => {
+      const { root, dir } = await beside(async (d) => {
+        await writeFile(join(d, '..', 'shared.txt'), SPEC.replace('route: /a', 'route: /linked'));
+        await symlink(join(d, '..', 'shared.txt'), join(d, 'linked.md'));
+      });
+
+      const r = await loadSpecs(dir, root);
+
+      expect(r.specs.map((s) => [s.id, s.frontmatter.route])).toEqual([['good', '/a'], ['linked', '/linked']]);
     });
   });
 
