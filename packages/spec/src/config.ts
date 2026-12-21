@@ -508,7 +508,7 @@ function schemaError(error: z.ZodError, data: Record<string, unknown>, where: st
   const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
   const others = inHeaders(issue) ? error.issues.slice(1).filter(inHeaders) : [];
   const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
-  throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
+  return new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
 }
 
 /** Checks that span fields (a threshold order, a glob prefix, a named auth), and warns on a framework without an adapter. */
