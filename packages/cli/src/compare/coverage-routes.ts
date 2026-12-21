@@ -1,5 +1,5 @@
 // The routes, screen sizes, checks and rules that one run looked at and the other did not (D419).
-import type { AskedSpec } from '@smokejumper/core';
+import { UNREAD_LINKS, type AskedSpec } from '@smokejumper/core';
 import { COPY, type CoverageCause, type CoverageChange } from '@smokejumper/report';
 import { byText, changeOf } from './coverage-change';
 import type { PageRec, RunRec } from './record';
@@ -89,6 +89,8 @@ function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): Cover
   // a crawl finds a route by its links, so a deleted spec does not take the route away
   if (!to.crawl && specGone(sides, route)) return 'spec-gone';
   if (specs.length > 0 && specs.every((s) => s.run === 'not-chosen')) return 'not-chosen';
+  // a crawl that could not read its links found no route by them: that says why, whether the run stopped there or not
+  if (to.crawl && to.pages.some((p) => p.unfinished.includes(UNREAD_LINKS))) return 'unread-links';
   if (sides.skipped.has(route) || to.verdict === 'INCOMPLETE') return 'stopped';
   if (to.crawl && to.crawlCut) return 'page-limit';
   if (movedAway(sides, route)) return 'moved';

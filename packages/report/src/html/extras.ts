@@ -204,9 +204,10 @@ export type CoverageKind =
  * Why it changed, as far as the two reports tell. `exclude`: left out by a glob; `spec-gone`: its spec was deleted; `not-chosen`: by
  * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: between two
  * crawls, not known; `not-run`: not known, and no crawl could have found it; `moved`: a spec that names another route now;
- * `renamed`: a spec or a flow under another name; `tool-default`: a setting that is the default in both runs, of two tool versions.
+ * `renamed`: a spec or a flow under another name; `tool-default`: a setting that is the default in both runs, of two tool versions;
+ * `unread-links`: the crawl could not read the links of its start page.
  */
-export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
+export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'unread-links' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
 
 /**
  * One change, structured, so that the page, the terminal and the Markdown say it with the same words. `subject` is what it is
