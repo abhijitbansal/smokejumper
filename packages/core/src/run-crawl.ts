@@ -1,7 +1,7 @@
 import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
-import { classifyLanding, isSameSiteMove } from './landing';
+import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
 import { runJob, type Job } from './run-jobs';
@@ -214,10 +214,31 @@ async function probeAdmission(c: Crawler, a: Admission): Promise<MoveState> {
 }
 
 /**
+ * Whether a crawl that carries a sign-in (`crawl.auth`) was sent from `requested` to the login page: the session is lost or
+ * never worked. A link to a sign-in page itself (`/login`, or `/signin` that leads there) is no such problem.
+ */
+function sentToSignIn(c: Crawler, requested: string, landed: string): boolean {
+  if (c.crawl.auth === undefined) return false;
+  const loginPaths = c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS;
+  return classifyLanding(requested, landed, { loginPaths }) === 'redirected-to-login' && !isLoginPath(new URL(requested).pathname, loginPaths);
+}
+
+/**
+ * A link that refuses the crawl's own sign-in is loaded all the same, so that its page pass gates it: a redirect to the
+ * login page, or a 401 or 403 to the signed-in probe. A start URL that answers 401 or 403 stays an error.
+ */
+function refusesSignIn(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  if (c.crawl.auth === undefined) return false;
+  if (!a.isStart && (res.status === 401 || res.status === 403)) return true;
+  return sentToSignIn(c, a.url, res.finalUrl ?? a.url);
+}
+
+/**
  * True when the probe has no page to admit: a start URL then has nothing to crawl (an `InfraError`), a link is not visited.
  * A probe that stopped at an off-origin redirect has no body to judge; the landing checks decide.
  */
-function probeUnusable(a: Admission, res: LinkStatus): boolean {
+function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  if (refusesSignIn(c, a, res)) return false;
   const html = (res.contentType ?? '').toLowerCase().includes('html');
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
   if (a.isStart) {
@@ -252,16 +273,36 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
     signedIn: a.spec?.frontmatter.auth !== undefined,
   });
   // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
-  // first page would read PASS for an app the crawl never got into (D173).
+  // first page would read PASS for an app the crawl never got into (D173). So is any link of a signed-in crawl.
   const keepRequested =
     ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
-    (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart));
+    (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite' && !keepRequested) {
     // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
     c.s.warnings.push(`cross-origin redirect from ${a.url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
     return null;
   }
   return { problem, keepRequested, admitted: keepRequested ? normalizeUrl(requested) : final };
+}
+
+/**
+ * A probe that stopped before a page that `exclude` names too may have found a lost sign-in, which is asked before the
+ * globs: the login page, or for a spec with `auth` another path (D181). The page is then kept as requested. Null when the
+ * stop is what it says: a logout or delete path, an excluded page, or a page that needs no sign-in.
+ */
+function lostSignIn(c: Crawler, a: Admission, m: MoveState): Landing | null {
+  const stopped = new URL(m.res.finalUrl ?? a.url);
+  if (isDestructivePath(stopped.pathname) || (a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return null;
+  const landing = classifyAdmission(c, a, m);
+  return landing?.keepRequested === true && landing.problem !== 'redirected-offsite' ? landing : null;
+}
+
+/** Where the probe says to take the link: its landing, or null when it is not visited. */
+function landingOfProbe(c: Crawler, a: Admission, m: MoveState): Landing | null {
+  // A probe that stopped before a hop into a logout or delete path (`/bye` to `/logout`) has no body to judge, and
+  // nothing was requested at that hop: a link is not visited, a start URL has nothing to crawl.
+  if (m.res.skipped) return lostSignIn(c, a, m) ?? refuseStoppedHop(c.s, new URL(m.res.finalUrl ?? a.url), a.url, a.isStart);
+  return probeUnusable(c, a, m.res) ? null : classifyAdmission(c, a, m);
 }
 
 /**
@@ -367,12 +408,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
   if (refusedByPath(c, a, pathname, guarded && isDestructivePath(pathname))) return null;
-  const probed = await probeAdmission(c, a);
-  // A probe that stopped before a hop into a logout or delete path (`/bye` to `/logout`) has no body to judge, and
-  // nothing was requested at that hop: a link is not visited, a start URL has nothing to crawl.
-  if (probed.res.skipped) return refuseStoppedHop(s, new URL(probed.res.finalUrl ?? url), url, isStart);
-  if (probeUnusable(a, probed.res)) return null;
-  const landing = classifyAdmission(c, a, probed);
+  const landing = landingOfProbe(c, a, await probeAdmission(c, a));
   if (landing === null) return null;
   if (refusedLanding(c, a, landing.admitted)) return null;
   if (await refusedOnReprobe(c, a, landing.admitted)) return null;
