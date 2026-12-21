@@ -9,7 +9,7 @@ Manual checks for feat/v0.4 that tests and headless browsers could not cover
 
 **Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder.
 
-**Already covered by automation:** typecheck and build, 11,791 unit tests and 1,269 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and three review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, Node 22, a live agent session.
+**Already covered by automation:** typecheck and build, 11,799 unit tests and 1,269 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and three review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
 
 ### Start here: the branch build
 
@@ -22,7 +22,7 @@ Manual checks for feat/v0.4 that tests and headless browsers could not cover
 - [ ] Install it in a real app you own `setup`
   1. In the app folder, run `npm i -D <repo>/packages/cli`
   2. Run `npx smokejumper --version`
-  - You should see: It prints a version. It is 0.3.0 until the release step sets 0.4.0. Not run by the agent in a real app: unverified.
+  - You should see: It prints a version. It is 0.4.0. Not run by the agent in a real app: unverified.
 
 ### From nothing to a comparison
 
@@ -125,7 +125,7 @@ No test can start a real agent session.
   - You should see: The config search, the box and the hints work. No Windows computer was used for this branch: unverified.
 - [ ] On Node 22.18
   1. With Node 22.18, run `npx smokejumper init`, then `npx smokejumper routes`
-  - You should see: The config file loads. The agent used Node 24 only: unverified.
+  - You should see: The config file loads. The tests pass on Node 22.18 in CI; these two commands were not typed there by hand.
 
 ### The site
 

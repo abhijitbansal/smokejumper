@@ -330,7 +330,7 @@ export const cli = {
 /* ---------------------------------------------------------------- compare, history, run setup (0.4.0) */
 
 /**
- * Sources: .changeset/v0-4-setup-compare.md (what is built), docs/cli.md (compare, history), docs/analyze.md
+ * Sources: packages/cli/CHANGELOG.md (what is built), docs/cli.md (compare, history), docs/analyze.md
  * ("Comparing runs": the rule for fixed, the 3 earlier samples of a trend) and the 0.4 design, sections 3 and 4.
  */
 export const compare = {
