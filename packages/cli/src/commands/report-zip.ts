@@ -13,6 +13,7 @@ import { redactDeep, type Report } from '@smokejumper/core';
 import { renderHtml } from '@smokejumper/report';
 import { listenForInterrupt } from '../auth/interrupt';
 import type { Io } from '../io';
+import { screensLine, wasSignedIn } from '../screens-note';
 import { compactJsonText, firstLine, plainLine } from '../text';
 import { writeZip, type ZipEntry } from '../zip';
 import { maskedBytes, MAX_MASKED_BYTES } from './masked-file';
@@ -61,9 +62,6 @@ const RUN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
 
 const TRACE_WARNING =
   'warning: a browser trace holds the sign-in of the test session (cookies and authorization headers). Whoever gets this zip can use that session. Send it only to someone who may use that account.\n';
-const SCREENS_NOTE = 'note: this zip shows the screens of your app. Look at it before you send it.\n';
-const SIGNED_IN_WARNING =
-  'warning: this run was signed in, so the zip shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.\n';
 
 type FoundRun = Extract<RunLookup, { ok: true }>;
 
@@ -149,13 +147,6 @@ function readme(contents: Contents, copy: string | undefined, withTraces: boolea
 
 /** The name of the folder inside the zip and of the default file: the run id, or the name of the run folder. */
 const runName = (report: Report, runDir: string): string => [report.run.id, basename(runDir)].find((name) => RUN_NAME.test(name)) ?? 'run';
-
-/** Whether the report says the run was signed in: headers or basic auth were sent, a crawl signed in, or the config has a sign-in. */
-function wasSignedIn(report: Report): boolean {
-  const { run } = report;
-  const configured = run.config?.settings.some((s) => (s.key === 'auth' || s.key.startsWith('auth.')) && s.state !== 'default') === true;
-  return run.httpAccess === true || run.crawlAuth !== undefined || run.safety !== undefined || configured;
-}
 
 /** One file of the folder as an entry: a picture or a trace streamed as it is, a text read at its turn and masked. */
 function entryOf(runDir: string, folder: string, file: Found): ZipEntry {
@@ -269,6 +260,6 @@ export async function runReportZip(found: FoundRun, options: ZipOptions, io: Io)
     interrupt?.release();
   }
   printResult(io, options, { file, bytes, files: entries.length, leftOut: plan.contents.leftOut });
-  io.err(wasSignedIn(own.report) ? SIGNED_IN_WARNING : SCREENS_NOTE);
+  io.err(`${screensLine('zip', wasSignedIn(own.report))}\n`);
   return 0;
 }

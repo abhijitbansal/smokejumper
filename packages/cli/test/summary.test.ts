@@ -90,28 +90,50 @@ describe('summary: the shareable copy (D339)', () => {
     return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
   };
   const copy = '/r/smokejumper-20261219-221500-a1b2.html';
+  const note = 'note: this copy shows the screens of your app. Look at it before you send it.';
 
-  it('on a dirty tree the last three lines are dirty:, shareable copy: and report:, in that order', () => {
+  it('on a dirty tree the last lines are dirty:, the note on the screens, shareable copy: and report:, in that order', () => {
     const out = lines(summary(dirtyReport(), '/r/report.html', { shareablePath: copy }));
-    expect(out.slice(-4)).toEqual([
+    expect(out.slice(-5)).toEqual([
       '  dirty: 3 files are not committed (commit aaaaaaa on main)',
+      note,
       `shareable copy: ${copy}`,
       'report: /r/report.html',
       '',
     ]);
   });
 
-  it('on a clean run the shareable copy line is the line before report:, and nothing else changes', () => {
+  it('on a clean run the note and the shareable copy line are the two lines before report:, and nothing else changes', () => {
     const without = lines(summary(richReport(), '/r/report.html', {}));
     const out = lines(summary(richReport(), '/r/report.html', { shareablePath: copy }));
-    expect(out).toHaveLength(without.length + 1);
-    expect(out.slice(-3)).toEqual([`shareable copy: ${copy}`, 'report: /r/report.html', '']);
-    expect(out.filter((l) => !l.startsWith('shareable copy: '))).toEqual(without);
+    expect(out).toHaveLength(without.length + 2);
+    expect(out.slice(-4)).toEqual([note, `shareable copy: ${copy}`, 'report: /r/report.html', '']);
+    expect(out.filter((l) => !l.startsWith('shareable copy: ') && l !== note)).toEqual(without);
+  });
+
+  it('says that the copy shows what a signed-in session saw, in place of the plain note, for a run that was signed in', () => {
+    const base = richReport();
+    const signedIn: Report = { ...base, run: { ...base.run, httpAccess: true } };
+
+    const out = lines(summary(signedIn, '/r/report.html', { shareablePath: copy }));
+
+    expect(out.slice(-4)).toEqual([
+      'warning: this run was signed in, so the copy shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.',
+      `shareable copy: ${copy}`,
+      'report: /r/report.html',
+      '',
+    ]);
+    expect(out).not.toContain(note);
+  });
+
+  it('keeps the path at the end of its line, as the line that people copy', () => {
+    expect(lines(summary(richReport(), '/r/report.html', { shareablePath: copy }))).toContain(`shareable copy: ${copy}`);
   });
 
   it('with --quiet the summary names the report and no shareable copy', () => {
     const out = summary(richReport(), '/r/report.html', { quiet: true, shareablePath: copy });
     expect(out).not.toContain('shareable copy:');
+    expect(out).not.toContain('shows the screens');
     expect(out.endsWith('report: /r/report.html\n')).toBe(true);
     // control: the same call without --quiet names it
     expect(summary(richReport(), '/r/report.html', { shareablePath: copy })).toContain(`shareable copy: ${copy}`);
@@ -233,6 +255,7 @@ describe('summary: compare: and next: lines (design section 2)', () => {
       'compare: 2 new, 1 fixed since 20261219-221500-a1b2',
       'next: 2 findings fail the run; open the report: npx smokejumper report',
       'next: fix them, then run again',
+      'note: this copy shows the screens of your app. Look at it before you send it.',
       `shareable copy: ${copy}`,
       'report: /r/report.html',
       '',

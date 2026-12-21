@@ -3,6 +3,7 @@ import { anomalyCount } from '@smokejumper/report';
 import { incompleteLines } from '../incomplete';
 import { nextLines } from '../next-steps/print';
 import type { Hint } from '../next-steps/types';
+import { screensLine, wasSignedIn } from '../screens-note';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
@@ -63,7 +64,9 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
     const anomalies = anomalyLine(report);
     if (anomalies !== undefined) lines.push(anomalies);
     lines.push(...nextLines(opts.next ?? []));
-    if (opts.shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(opts.shareablePath)}`);
+    // the line before the path says what the copy shows; the path stays the end of its line, as the line that people copy
+    // the line before the path says what the copy shows; the path stays the end of its line, as the line that people copy
+    if (opts.shareablePath !== undefined) lines.push(screensLine('copy', wasSignedIn(report)), `shareable copy: ${plainLine(opts.shareablePath)}`);
   }
   lines.push(`report: ${reportPath}`);
   return lines.join('\n') + '\n';

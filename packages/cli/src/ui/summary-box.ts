@@ -2,6 +2,7 @@ import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type Pa
 import { anomalyLine } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
+import { screensLine, wasSignedIn } from '../screens-note';
 import { plainLine } from '../text';
 import { fit, visibleWidth, type Style, type Tone } from './style';
 
@@ -171,7 +172,8 @@ function addNotes(input: SummaryInput, add: Add): void {
  * ones, the slowest pages, the commit and app, the next steps, and where the report is. Every value from the report is one line of
  * plain text and every line is cut to the box. The next steps come last in the body and only while the whole output fits in the
  * terminal's rows, so they never push the verdict or the report path off the screen. After the box, outside it and with no escape,
- * come `shareable copy:` and `report:`, the lines a person copies; `report:` is last and is the line the plain layout prints.
+ * come the note on what the copy shows, `shareable copy:` and `report:`, the lines a person reads and copies; `report:` is last and is
+ * the line the plain layout prints.
  */
 export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   const { report, reportPath, shareablePath } = input;
@@ -186,8 +188,10 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   addSlowest(report, add);
   addNotes(input, add);
 
-  // the rows the box takes without its next steps: both borders, the body, the open line, the copy line, the warnings of --verbose, `shareable copy:`, `report:`
-  const copies = shareablePath === undefined ? 0 : 2;
+  // what the copy shows, said once after the box and before the path, with the words the plain layout uses; it may wrap, so its rows are counted
+  const screens = screensLine('copy', wasSignedIn(report));
+  // the rows the box takes without its next steps: both borders, the body, the open line, the copy line, the warnings of --verbose, the note on the screens, `shareable copy:`, `report:`
+  const copies = shareablePath === undefined ? 0 : 2 + Math.ceil(screens.length / Math.max(1, style.width()));
   const fixed = body.length + 2 + 1 + copies + (input.verbose === true ? report.warnings.length : 0) + 1;
   // one row stays free for the prompt; unknown rows (a terminal that does not say) put no limit on it
   const room = input.rows === undefined ? Number.POSITIVE_INFINITY : input.rows - 1 - fixed;
@@ -203,7 +207,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     `${box.bl}${box.h.repeat(width - 2)}${box.br}`,
   ];
   if (input.verbose === true) for (const w of report.warnings) lines.push(style.tone('dim', `  ${plainLine(w)}`));
-  if (shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
+  if (shareablePath !== undefined) lines.push(screens, `shareable copy: ${plainLine(shareablePath)}`);
   lines.push(`report: ${reportPath}`);
   return lines;
 }
