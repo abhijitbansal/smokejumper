@@ -7,8 +7,10 @@
 /** One network call of a page, reduced to what a reader scans. */
 export interface NetworkCall {
   method: string;
-  /** as `callPath` gives it; at most 120 characters */
+  /** as `callPath` gives it; at most 300 characters */
   path: string;
+  /** of a failed or cancelled call */
+  resourceType?: string;
   status?: number;
   failure?: string;
   ms?: number;
@@ -26,8 +28,11 @@ export interface NetworkPage {
   transferBytes: number | null;
   /** the whole count; `failed` is capped */
   failedCount: number;
-  /** at most 3 */
+  /** at most 25, by address; the whole run lists at most 1,000 failed and cancelled calls, one failed call of a failing pass always */
   failed: NetworkCall[];
+  /** the calls the browser stopped with no status of 400 or more: not failures (D407). The whole count; `cancelled` is capped */
+  cancelledCount?: number;
+  cancelled?: NetworkCall[];
   /** at most 3, slowest first */
   slowest: NetworkCall[];
   thirdParty: {

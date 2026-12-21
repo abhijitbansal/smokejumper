@@ -9,6 +9,7 @@ export {
   PREVIOUS_SCAN_FOLDERS, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
 } from './html/extras';
 export { escapeHtml } from './escape';
+export { requestOutcome, requestRaw, requestReason, type RequestFacts, type RequestOutcome, type RequestReason } from './request-reason';
 export {
   CATEGORIES, LEVELS, analysisState, categoryOf, isSecretLeak, levelOf, reviewState,
   type AnalysisState, type Category, type Level, type ReviewState,

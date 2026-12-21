@@ -65,6 +65,23 @@ describe('scanRun', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('keeps ten failed and ten cancelled requests of a page in stats.json, with the whole counts, though the report page lists more', async () => {
+    const runsDir = await makeTempDir('sj-scan-');
+    const many = (failure: string, name: string) => Array.from({ length: 12 }, (_, i) => entry({ url: `${ORIGIN}/api/${name}-${i}`, status: undefined, failure }));
+    const log = [...many('net::ERR_CONNECTION_REFUSED', 'down'), ...many('net::ERR_ABORTED', 'left')];
+    const dir = await writeRun(runsDir, ID, reportOf(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': log });
+
+    await scan(dir, runsDir, ID);
+
+    const [page] = (await statsOf(dir)).pages;
+    expect({ failed: page?.failed.length, failedCount: page?.failedCount, cancelled: page?.cancelled.length, cancelledCount: page?.cancelledCount }).toEqual({
+      failed: 10,
+      failedCount: 12,
+      cancelled: 10,
+      cancelledCount: 12,
+    });
+  });
+
   it('compares with the previous run of the group and names it', async () => {
     const { runsDir, newer } = await twoRuns();
 

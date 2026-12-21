@@ -168,6 +168,9 @@ export const COPY = {
     intro: (n: number, fixes: number) => `${plural(n, 'finding')}${fixes === n ? '' : `, ${plural(fixes, 'fix', 'fixes')}`}. Each says what it is, where, why it matters and what to do.`,
     where: 'Where',
     why: 'What was seen',
+    request: 'Request',
+    reason: 'Reason',
+    noAddress: 'address not recorded',
     todo: 'What to do',
     copy: 'Copy',
     copied: 'Copied',
@@ -323,8 +326,7 @@ export const COPY = {
   network: {
     title: 'Network problems',
     intro:
-      'Only requests that went wrong are listed: a call that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total.',
-    failed: (status: number) => `returned ${status}`,
+      'Only requests that went wrong are listed: a request that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total. A request that the browser cancelled is not a failure and is listed apart, at the end.',
     suppressed: 'allowed by your config',
     slowApi: (took: string, limit: string) => `took ${took} (the limit for a call is ${limit})`,
     heavy: (transferred: string, limit: string) => `${transferred} transferred (the limit is ${limit})`,
@@ -339,8 +341,19 @@ export const COPY = {
     kind: { failed: 'Failed call', 'slow-api': 'Slow call', 'slow-request': 'Slow request', 'heavy-page': 'Heavy page' },
     /** A page pass whose failed calls the summary does not list. */
     failedNone: (n: number) => `${plural(n, 'call')} failed`,
-    failedMore: (n: number) => `and ${n} more in the request log`,
-    log: 'Request log',
+    /** The summary of the fold of a failed row, when every failed request of the pass is in it. */
+    showFailed: (n: number) => (n === 1 ? 'Show the failed request' : `Show the ${n.toLocaleString('en-US')} failed requests`),
+    /** The same, when the list is cut. */
+    showSomeFailed: (shown: number, total: number) => `Show ${shown.toLocaleString('en-US')} of the ${total.toLocaleString('en-US')} failed requests`,
+    failedLabel: (route: string, viewport: number) => `Failed requests of ${route} at ${viewport} px`,
+    moreInFile: (n: number) => `and ${n.toLocaleString('en-US')} more in the file`,
+    moreInFiles: (n: number) => `and ${n.toLocaleString('en-US')} more in the request files`,
+    cancelledLine: (n: number) =>
+      `${n.toLocaleString('en-US')} ${n === 1 ? 'request was' : 'requests were'} cancelled by the browser. This is not a failure.`,
+    cancelledLabel: 'Cancelled requests',
+    column: { page: 'Page', method: 'Method', address: 'Address', type: 'Type', status: 'Status or browser error', reason: 'Reason', time: 'Time', size: 'Size' },
+    notRecorded: 'not recorded',
+    log: 'All requests of this page (JSON file)',
     noSummary: 'No request-log summary is available for this report.',
     noSummaryWhy: 'The summary is computed from the files in requests/ when the report is written; this report was written without them.',
     notAnalyzedTitle: 'Not analyzed',
@@ -611,7 +624,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
   'failed-requests': {
     title: 'A request failed',
-    todo: 'Open the request log. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.',
+    todo: 'Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.',
   },
   a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },

@@ -8,7 +8,7 @@ import { pageId } from '../analyze/compare';
 import { buildStats } from '../analyze/flags';
 import { readRunPages } from '../analyze/read-run';
 import { passId } from '../analyze/stats';
-import type { AnalysisStats, CompareHow, CompareResult, Flag, PageStats } from '../analyze/types';
+import { ANALYZE, type AnalysisStats, type CompareHow, type CompareResult, type Flag, type PageStats } from '../analyze/types';
 import type { ScanResult } from '../compare/scan';
 import { firstLine, plainLine } from '../text';
 import type { RunReads } from './report-extras';
@@ -118,6 +118,9 @@ async function statsOfRun(report: Report, input: ScanInput, pages: PageStats[], 
   return { ...stats, compare: { ...stats.compare, onlyInCompare: pagesOnlyIn(compared.input.report, current) } };
 }
 
+/** A page as `stats.json` keeps it: the shared read lists more failed and cancelled calls, for the report page. The counts stay whole. */
+const withTopCalls = (page: PageStats): PageStats => ({ ...page, failed: page.failed.slice(0, ANALYZE.topCalls), cancelled: page.cancelled.slice(0, ANALYZE.topCalls) });
+
 const reasonOf = (e: unknown): string => plainLine(firstLine(e instanceof Error ? e.message : String(e)));
 
 /** `analysis/stats.json`, written as `analyze --print` writes it (D270: never through a link); a failure is a warning. */
@@ -138,7 +141,7 @@ export async function scanRun(report: Report, input: ScanInput): Promise<Report>
   try {
     const { read } = input.reads;
     if (read === null || read.pages.length === 0) return report;
-    const stats = await statsOfRun(report, input, read.pages, read.notAnalyzed);
+    const stats = await statsOfRun(report, input, read.pages.map(withTopCalls), read.notAnalyzed);
     await writeStats(input.runDir, stats, input.warn);
     return { ...report, analysisStats: analysisStatsOf(stats, new Date().toISOString()) };
   } catch (e) {

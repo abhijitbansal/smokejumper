@@ -2,7 +2,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { PageResult, Report } from '@smokejumper/core';
 import { checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun } from '../commands/review-paths';
-import { buildPageStats, parseRequestLog, passId } from './stats';
+import { buildPageStats, parseRequestLog, passId, type PageStatsOptions } from './stats';
 import type { AnalysisStats, PageStats } from './types';
 
 /** The largest request log that is read; a larger file is a page that was not analyzed, not a memory problem. */
@@ -88,6 +88,7 @@ interface RunRead {
   takenIds: Set<string>;
   notAnalyzed: NotAnalyzed[];
   warnings: string[];
+  pageStats: PageStatsOptions;
 }
 
 /** The statistics of one page, or `null` when it is left out (and, where it is not silent, why is in `notAnalyzed` and `warnings`). */
@@ -117,7 +118,7 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
   }
   if (parsed === null) return leave(REASON.notAList, page.requestLog);
   if (parsed.dropped > 0) run.warnings.push(`${where}: ${parsed.dropped} entries of ${page.requestLog} were not read`);
-  return buildPageStats(await withSafeScreenshots(run.realRunDir, run.dir, page, run.warnings), parsed.entries, run.report.findings);
+  return buildPageStats(await withSafeScreenshots(run.realRunDir, run.dir, page, run.warnings), parsed.entries, run.report.findings, run.pageStats);
 }
 
 /**
@@ -134,7 +135,7 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
 export async function readRunPages(
   dir: string,
   report: Report,
-  options: { only?: ReadonlySet<string> } = {},
+  options: { only?: ReadonlySet<string> } & PageStatsOptions = {},
 ): Promise<{ pages: PageStats[]; notAnalyzed: AnalysisStats['notAnalyzed']; warnings: string[] }> {
   const pages: PageStats[] = [];
   const run: RunRead = {
@@ -145,6 +146,7 @@ export async function readRunPages(
     takenIds: new Set<string>(),
     notAnalyzed: [],
     warnings: [],
+    pageStats: { problemCalls: options.problemCalls },
   };
   for (const page of report.pages) {
     if (page.kind !== 'page') continue;

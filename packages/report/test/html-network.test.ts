@@ -140,68 +140,126 @@ describe('the Network tab', () => {
     expect(rowsOf(tab(html, 'network'))).toHaveLength(3); // control: two failed calls on one page pass are one row
   });
 
-  it('a failed row shows where, the first failed call and the link to the request log', () => {
+  const LINK = COPY.network.log;
+  /** The body rows of the first table of `html`, each as the texts of its cells. */
+  const tableRows = (html: string): string[][] =>
+    (/<tbody>([\s\S]*?)<\/tbody>/.exec(html)?.[1]?.match(/<tr>[\s\S]*?<\/tr>/g) ?? []).map((tr) => (tr.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/g) ?? []).map(textOf));
+  const headsOf = (html: string): string[] => (/<thead>([\s\S]*?)<\/thead>/.exec(html)?.[1]?.match(/<th[^>]*>[\s\S]*?<\/th>/g) ?? []).map(textOf);
+  const foldOf = (html: string, part: string): string => new RegExp(`<details data-part="${part}">[\\s\\S]*?</details>`).exec(html)?.[0] ?? '';
+  const cancelled = (path: string, over: Partial<NetworkCall> = {}): NetworkCall => call({ path, resourceType: 'fetch', status: 200, failure: 'net::ERR_ABORTED', ms: 40, transferBytes: 0, ...over });
+
+  it('a failed row shows where, the first failed call, why it failed and a link that says what the file is', () => {
     const row = failedRow({ failedCount: 1, failed: [call({ path: '/api/x', status: 500 })] });
     expect(row).toContain('<code>/products</code>');
     expect(row).toContain('at 375 px');
-    expect(row).toContain('<code>GET /api/x</code> returned 500');
-    expect(row).toContain('<a href="requests/products@375.json">');
-    expect(row).not.toContain('more in the request log');
+    expect(textOf(row)).toContain('GET /api/x status 500 Server error (500). The server answered 500: it hit an error while it answered.');
+    expect(row).toContain(`<a href="requests/products@375.json">${LINK}</a>`);
+    expect(LINK).toBe('All requests of this page (JSON file)');
   });
 
-  it('a failed row lists the first failed call and counts the rest', () => {
-    const failed = [call({ path: '/api/x', status: 500 }), call({ method: 'POST', path: '/api/y', status: undefined, failure: 'net::ERR_FAILED' }), call({ path: '/api/z', status: 404 })];
-    const row = failedRow({ failedCount: 5, failed });
-    expect(row).toContain('<code>GET /api/x</code> returned 500');
-    expect(row).not.toContain('/api/y');
-    expect(row).not.toContain('/api/z');
-    expect(textOf(row)).toContain('and 4 more in the request log');
-    // boundary: one more failed call than the row lists
-    expect(textOf(failedRow({ failedCount: 2, failed }))).toContain('and 1 more in the request log');
-    // a call with no status says what the browser reported
-    expect(failedRow({ failedCount: 1, failed: failed.slice(1, 2) })).toContain('<code>POST /api/y</code> net::ERR_FAILED');
+  it('the fold of a failed row holds a table of the failed requests only', () => {
+    const failed = [
+      call({ path: '/api/x', resourceType: 'fetch', status: 404, ms: 12, transferBytes: 2048 }),
+      call({ method: 'POST', path: '/api/y', resourceType: 'xhr', status: undefined, failure: 'net::ERR_CONNECTION_REFUSED', ms: undefined, transferBytes: undefined }),
+    ];
+    const fold = foldOf(failedRow({ failedCount: 2, failed, slowest: [call({ path: '/api/slow-but-fine' })] }), 'net-failed');
+    expect(textOf(fold)).toContain('Show the 2 failed requests');
+    expect(headsOf(fold)).toEqual(['Method', 'Address', 'Type', 'Status or browser error', 'Reason', 'Time', 'Size']);
+    const rows = tableRows(fold);
+    expect(rows.map((r) => [r[0], r[1], r[2], r[3], r[5], r[6]])).toEqual([
+      ['GET', '/api/x', 'fetch', 'status 404', '12 ms', '2 KB'],
+      ['POST', '/api/y', 'xhr', 'net::ERR_CONNECTION_REFUSED', 'not recorded', 'not recorded'],
+    ]);
+    expect(rows[0]?.[4]).toContain('Not found (404). The server answered 404');
+    expect(rows[1]?.[4]).toContain('Connection refused. Nothing accepted the connection');
+    expect(fold).not.toContain('/api/slow-but-fine');
   });
 
-  it('a path over 36 characters is cut to 35 and an ellipsis; 36 is shown whole', () => {
-    const exact = `/api/${'a'.repeat(31)}`;
-    expect(exact).toHaveLength(36);
-    expect(failedRow({ failed: [call({ path: exact, status: 500 })] })).toContain(`<code>GET ${exact}</code>`);
-    expect(failedRow({ failed: [call({ path: `${exact}c`, status: 500 })] })).toContain(`<code>GET ${exact.slice(0, 35)}…</code>`);
-    // a cut never splits a surrogate pair: 37 code points
-    const pair = `${'a'.repeat(34)}\u{1F600}bb`;
-    expect(failedRow({ failed: [call({ path: pair, status: 500 })] })).toContain(`<code>GET ${'a'.repeat(34)}\u{1F600}…</code>`);
+  it('one failed request is "the failed request", and a cut list says how many are shown and how many are in the file', () => {
+    expect(textOf(failedRow({ failedCount: 1, failed: [call({ status: 500 })] }))).toContain('Show the failed request');
+    const failed = [call({ path: '/a', status: 500 }), call({ path: '/b', status: 500 }), call({ path: '/c', status: 500 })];
+    const cut = textOf(failedRow({ failedCount: 5, failed }));
+    expect(cut).toContain('Show 3 of the 5 failed requests');
+    expect(cut).toContain('and 2 more in the file');
+    // control: a whole list says neither
+    const whole = textOf(failedRow({ failedCount: 3, failed }));
+    expect(whole).toContain('Show the 3 failed requests');
+    expect(whole).not.toContain('more in the file');
   });
 
-  it('a failure text over 32 characters is cut to 31 and an ellipsis; 32 is shown whole; a status is never cut', () => {
-    const exact = `net::ERR_${'A'.repeat(23)}`;
-    expect(exact).toHaveLength(32);
-    expect(failedRow({ failed: [call({ path: '/a', status: undefined, failure: exact })] })).toContain(`<code>GET /a</code> ${exact}<`);
-    expect(failedRow({ failed: [call({ path: '/b', status: undefined, failure: `${exact}C` })] })).toContain(`<code>GET /b</code> ${exact.slice(0, 31)}…<`);
-    expect(failedRow({ failed: [call({ path: '/s', status: 503, failure: 'B'.repeat(200) })] })).toContain('<code>GET /s</code> returned 503');
+  it('the row and the table show the whole address and the whole browser error', () => {
+    const path = `/api/${'a'.repeat(200)}`;
+    const failure = 'net::ERR_INCOMPLETE_CHUNKED_ENCODING';
+    const row = failedRow({ failedCount: 1, failed: [call({ path, status: undefined, failure })] });
+    expect(row).toContain(`<code>GET ${path}</code>`);
+    expect(tableRows(row)[0]?.[1]).toBe(path);
+    expect(tableRows(row)[0]?.[3]).toBe(failure);
+  });
+
+  it('a page pass with only cancelled requests is no problem: no row, no count, and one folded line at the end', () => {
+    const run = failedPage({ failedCount: 0, cancelledCount: 2, cancelled: [cancelled('/api/a'), cancelled('/api/b', { status: undefined })] });
+    const whole = renderHtml(run.run, run.extras);
+    const html = tab(whole, 'network');
+    expect(rowsOf(html)).toEqual([]);
+    expect(whole).toContain(`Network <span class="tab-c">${COPY.shell.tab.network(0)}</span>`);
+    expect(dataValues(html, 'part')).toContain('network-clear');
+    const fold = foldOf(html, 'net-cancelled');
+    expect(textOf(/<summary>[\s\S]*?<\/summary>/.exec(fold)?.[0] ?? '')).toBe('2 requests were cancelled by the browser. This is not a failure.');
+    expect(fold).not.toContain('<details data-part="net-cancelled" open');
+    expect(headsOf(fold)).toEqual(['Page', 'Method', 'Address', 'Type', 'Status or browser error', 'Reason', 'Time', 'Size']);
+    const rows = tableRows(fold);
+    expect(rows.map((r) => [r[0]?.startsWith('/products at 375 px'), r[2], r[4]])).toEqual([[true, '/api/a', 'status 200, net::ERR_ABORTED'], [true, '/api/b', 'net::ERR_ABORTED']]);
+    expect(rows[0]?.[5]).toContain('The server answered 200, but the browser stopped the request before the whole answer had arrived (net::ERR_ABORTED).');
+    expect(rows[0]?.[5]).toContain('It is not counted as a failure.');
+    expect(html.indexOf('data-part="net-cancelled"')).toBeGreaterThan(html.indexOf('data-part="network-totals"'));
+  });
+
+  it('the cancelled line counts every pass, speaks of one request as one, and says how many are only in the files', () => {
+    const one = failedPage({ failedCount: 0, cancelledCount: 1, cancelled: [cancelled('/api/a')] });
+    expect(textOf(foldOf(networkTab(one), 'net-cancelled'))).toContain('1 request was cancelled by the browser. This is not a failure.');
+    const pages = [net({ cancelledCount: 30, cancelled: [cancelled('/api/a')] }), net({ viewport: 1440, requestLog: 'requests/products@1440.json', cancelledCount: 2, cancelled: [cancelled('/api/b'), cancelled('/api/c')] })];
+    const fold = foldOf(networkTab({ run: report([]), extras: { network: { pages, notAnalyzed: [] }, perf: PERF } }), 'net-cancelled');
+    expect(textOf(fold)).toContain('32 requests were cancelled by the browser.');
+    expect(textOf(fold)).toContain('and 29 more in the request files');
+    // each page's file is linked once
+    expect(fold.match(/<a href="requests\/[^"]+">/g)).toEqual(['<a href="requests/products@375.json">', '<a href="requests/products@1440.json">']);
+  });
+
+  it('cancelled requests are not in a failed row or its count, and a run with none has no line', () => {
+    const both = failedPage({ failedCount: 1, failed: [call({ path: '/api/bad', status: 500 })], cancelledCount: 1, cancelled: [cancelled('/api/left')] });
+    const html = networkTab(both);
+    expect(rowsOf(html)).toHaveLength(1);
+    expect(rowsOf(html)[0]).not.toContain('/api/left');
+    expect(foldOf(html, 'net-cancelled')).not.toContain('/api/bad');
+    expect(networkTab(failedPage({ failed: [call({ status: 500 })] }))).not.toContain('net-cancelled');
   });
 
   it('text of a request log is escaped', () => {
+    const hostile = { method: '<i>M</i>', path: '/<img src=x onerror=1>', resourceType: '<u>t</u>', status: undefined, failure: '"><zz>' };
     const html = networkTab({
       run: report([]),
       extras: {
         network: {
-          pages: [net({ route: '/<img src=x onerror=1>', failedCount: 1, failed: [call({ path: '/<img src=x onerror=1>', status: undefined, failure: '"><b>' })] })],
-          notAnalyzed: [{ route: '/<img src=x onerror=1>', viewport: 375, reason: '"><b>' }],
+          pages: [net({ route: '/<img src=x onerror=1>', failedCount: 1, failed: [call(hostile)], cancelledCount: 1, cancelled: [call({ ...hostile, failure: 'net::ERR_ABORTED <s>' })] })],
+          notAnalyzed: [{ route: '/<img src=x onerror=1>', viewport: 375, reason: '"><zz>' }],
         },
         perf: PERF,
       },
     });
     expect(html).toContain('&lt;img src=x onerror=1&gt;');
-    expect(html).not.toContain('<img src=x');
-    expect(html).not.toContain('<b>');
-    expect(html).toContain('&quot;&gt;&lt;b&gt;');
+    expect(html).toContain('&lt;i&gt;M&lt;/i&gt;');
+    expect(html).toContain('&lt;u&gt;t&lt;/u&gt;');
+    expect(html).toContain('&quot;&gt;&lt;zz&gt;');
+    expect(html).toContain('net::ERR_ABORTED &lt;s&gt;');
+    // tags the page never writes itself: one of them on the page is a text of the log that was not escaped
+    for (const raw of ['<img src=x', '<zz>', '<i>M', '<u>t', '<s>']) expect(html).not.toContain(raw);
   });
 
   it('a log path that leaves the run is not linked', () => {
-    const outside = failedRow({ requestLog: '../x.json' });
+    const outside = failedRow({ requestLog: '../x.json', failed: [call({ status: 500 })] });
     expect(outside).not.toContain('href=');
     // control: a path inside the run is linked
-    expect(failedRow({ requestLog: 'requests/x.json' })).toContain('<a href="requests/x.json">');
+    expect(failedRow({ requestLog: 'requests/x.json', failed: [call({ status: 500 })] })).toContain('<a href="requests/x.json">');
   });
 
   it('a report without a summary says so and has no row', () => {

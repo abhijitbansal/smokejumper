@@ -71,22 +71,31 @@ export function crawlReport(): Report {
 
 /** The longest call path the summary keeps (`callPath` caps it at 120 characters). */
 const CALL_PATH_CHARS = 120;
-const FAILED_PER_PASS = 3;
 
 const call = (n: number): NetworkCall => ({ method: 'GET', path: `/static/chunks/vendor-${n}.js`.padEnd(CALL_PATH_CHARS, 'x').slice(0, CALL_PATH_CHARS), status: 200, ms: 900 - n * 100, transferBytes: 200_000 - n * 10_000 });
+/** The longest texts of a failed call the CLI keeps: a path of 300 characters, a type of 30 and an error text of 200. */
+const FAILED_PATH_CHARS = 300;
 /**
- * A failed call with no status (a network-level failure), the worst the renderer shows: its failure text is far over the cap the
- * renderer cuts it to, and its path holds `&`, which `escapeHtml` writes as `&amp;` (5 bytes).
+ * A failed call with no status (a network-level failure), the worst the renderer shows: its path holds `&`, which `escapeHtml`
+ * writes as `&amp;` (5 bytes), and its error is one the page does not know, so the reason repeats it.
  */
 const failedCall = (n: number): NetworkCall => ({
-  method: 'GET', path: `/api/catalogue?page=${n}&sort=price&limit=50&filter=in-stock`.padEnd(CALL_PATH_CHARS, 'y').slice(0, CALL_PATH_CHARS),
-  failure: 'net::ERR_CONNECTION_REFUSED'.padEnd(CALL_PATH_CHARS, 'z'), ms: 240,
+  method: 'GET', path: `/api/catalogue?page=${n}&sort=price&limit=50&filter=in-stock`.padEnd(FAILED_PATH_CHARS, 'y').slice(0, FAILED_PATH_CHARS),
+  resourceType: 'x'.repeat(30), failure: 'net::ERR_SOMETHING'.padEnd(200, 'z'), ms: 240, transferBytes: 0,
 });
+
+/** The most failed calls of a pass, the most the whole page lists, and so how many of the 900 passes can list 25: one call each is kept, 100 are left. */
+const FAILED_PER_PASS = 25;
+const LISTED_MAX = 1000;
+const listedFor = (pass: number): number => {
+  const left = LISTED_MAX - CRAWL_ROUTES * CRAWL_WIDTHS.length - pass * (FAILED_PER_PASS - 1);
+  return 1 + Math.max(0, Math.min(FAILED_PER_PASS - 1, left));
+};
 
 /**
  * The extras of `crawlReport()`: one network page per pass, a 100-character purpose for every route and the page weight setting.
- * Worst case of what the CLI can compute: every pass holds the 3 failed and the 3 slowest calls the summary keeps, each with a
- * 120-character path.
+ * Worst case of what the CLI can compute: every pass fails 25 calls and holds the 3 slowest, and lists as many of the failed
+ * ones as the cap of 1,000 over the whole page leaves it, each with the longest texts the CLI keeps.
  */
 export function crawlExtras(): ReportExtras {
   const pages: NetworkPage[] = [];
@@ -94,7 +103,7 @@ export function crawlExtras(): ReportExtras {
     CRAWL_WIDTHS.forEach((width) => {
       pages.push({
         route: routeOf(i), viewport: width, requestLog: `requests/${keyOf(i, width)}.json`, requests: 40, transferBytes: 800_000,
-        failedCount: FAILED_PER_PASS, failed: Array.from({ length: FAILED_PER_PASS }, (_, n) => failedCall(n)),
+        failedCount: FAILED_PER_PASS, failed: Array.from({ length: listedFor(pages.length) }, (_, n) => failedCall(n)),
         slowest: [call(0), call(1), call(2)],
         thirdParty: { requests: 5, transferBytes: 100_000, share: 0.125 },
       });

@@ -30,6 +30,8 @@ export interface StatusMix {
   '4xx': number;
   '5xx': number;
   failed: number;
+  /** stopped by the browser with no status of 400 or more: not a failure (D407) */
+  cancelled: number;
   other: number;
 }
 
@@ -59,6 +61,8 @@ export interface PageStats {
   statusMix: StatusMix;
   failedCount: number;
   failed: CallRef[];
+  cancelledCount: number;
+  cancelled: CallRef[];
   slowest: CallRef[];
   largest: CallRef[];
   duplicates: Array<{ method: string; path: string; count: number }>;

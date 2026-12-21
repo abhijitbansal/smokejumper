@@ -12,6 +12,7 @@ import { seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { dataBlock } from './embed';
+import { requestFields } from './finding-request';
 import { evidenceLinks, isRunPath, levelChip, panel } from './parts';
 import { ruleOf as copyRuleOf } from './overview-fix';
 
@@ -218,6 +219,7 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
     + `<h5 data-field="title">${e(titleOf(f.source, rule))}</h5>`
     + whereOf(ctx, g, urls.length)
     + field('why', COPY.findings.why, e(f.message))
+    + requestFields(f)
     + field('todo', COPY.findings.todo, e(whatToDo(f.source, rule)))
     + a11y
     + evidenceOf(ctx, g)
