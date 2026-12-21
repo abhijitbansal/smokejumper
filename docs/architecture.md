@@ -293,7 +293,7 @@ your project/                                  made by                          
         review/                                review
         analysis/                              analyze
         plan/                                  plan --pack, plan --refresh (a folder of its own)
-        spec-proposals.json                    review --ingest, plan --refresh
+        spec-proposals.json                    review --ingest, plan, run --changed
         compare.json                           compare
 
 ~/.smokejumper/logs/<run id>.jsonl             run, crawl, baseline, plan, review, analyze, auth
