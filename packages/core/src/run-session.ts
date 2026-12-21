@@ -36,6 +36,8 @@ export interface RunSession {
   // Pathnames (masked) a crawl did not visit because an exclude glob matched: a link the page pass dropped (`runJob`) or
   // one admission refused. A path the safety list skipped is left out of the outcome's list.
   excludedByAdmission: Set<string>;
+  // Page passes that ended on a page `exclude` or `--exclude` names, after a script moved the page there (D412).
+  movedToLeftOut: number;
   // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
   // A set, so a URL linked from many pages and rounds counts once (D309).
   refusedByLimit: Set<string>;
@@ -72,6 +74,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     judgeInputs: [],
     skippedByAdmission: new Set(),
     excludedByAdmission: new Set(),
+    movedToLeftOut: 0,
     refusedByLimit: new Set(),
     budgetExhausted: false,
     appVersion: undefined,
@@ -100,10 +103,19 @@ export function isExcludedPath(s: RunSession, pathname: string): boolean {
   return matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...s.plan.excludes, ...(s.plan.crawl?.excludes ?? [])], pathname);
 }
 
+// Whether `exclude` or `--exclude` names the page (D412).
+export function isLeftOut(s: RunSession, pathname: string): boolean {
+  return matchesExcludeGlobs(s.plan.leftOut ?? [], pathname);
+}
+
 // A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
 export function skipHop(s: RunSession, url: URL): boolean {
-  return isDestructivePath(url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname));
+  return isDestructivePath(url.pathname) || isLeftOut(s, url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname));
 }
+
+// What the messages of a crawl call the lists that left a page out.
+export const excludeListsOf = (s: RunSession): string =>
+  (s.plan.leftOut?.length ?? 0) > 0 ? 'a built-in exclude, exclude, --exclude or crawl.exclude' : 'a built-in exclude or crawl.exclude';
 
 // The http options (D154) belong to the app under test: a page of a spec that names another site's URL gets none.
 export function httpFor(s: RunSession, url: string): HttpOptions | undefined {

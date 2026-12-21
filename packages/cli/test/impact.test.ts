@@ -473,6 +473,48 @@ describe('run --changed says what the impact map decided', () => {
   });
 });
 
+describe('exclude with the diff (D412)', () => {
+  const config = (extra: string) => ({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app'${extra} };\n` });
+  const PROMO = { 'app/promo/page.tsx': 'export default function Promo() {\n  return null;\n}\n' };
+
+  it('lists an excluded route neither as affected nor as new, and says why', async () => {
+    const dir = repo(config(", exclude: ['/cart', '/promo']"));
+    writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER, ...PROMO });
+    const r = await impact(dir, { base: 'main', json: true });
+    expect(r.code).toBe(0);
+    const result = JSON.parse(r.stdout);
+    expect([result.affected, Object.keys(result.reason), result.newRoutes]).toEqual([['index'], ['index'], []]);
+    expect(result.warnings).toEqual(['left out by exclude: cart, /promo']);
+  });
+
+  it('lists both without the exclude (positive control)', async () => {
+    const dir = repo(config(''));
+    writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER, ...PROMO });
+    const result = JSON.parse((await impact(dir, { base: 'main', json: true })).stdout);
+    expect([result.affected, result.newRoutes, result.warnings]).toEqual([['cart', 'index'], ['/promo'], []]);
+  });
+
+  it('run --changed does not target an excluded spec, and keeps no excluded new route to draft', async () => {
+    const dir = repo();
+    writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER, ...PROMO });
+    const r = await prepare(dir, { exclude: ['/cart', '/promo'] });
+    expect(targetIds(r.result)).toEqual(['index']);
+    expect((r.result as ExecuteArgs).changed?.impact.newRoutes).toEqual([]);
+    expect(r.stderr).toContain('warning: new route /promo is left out by exclude; no draft\n');
+  });
+
+  it('run --changed exits 2 when every affected spec is left out, and 0 with --allow-empty', async () => {
+    const dir = repo();
+    writeFiles(dir, EDIT_CART);
+    const refused = await prepare(dir, { exclude: ['/cart'] });
+    expect(refused.result).toBe(2);
+    expect(refused.stderr).toContain('error: every selected spec is left out by --exclude: nothing to run\n');
+    const allowed = await prepare(dir, { exclude: ['/cart'], allowEmpty: true });
+    expect(allowed.result).toBe(0);
+    expect(allowed.stderr).toContain('impact: every selected spec is left out by --exclude: nothing to run\n');
+  });
+});
+
 describe('a custom runsDir does not escalate', () => {
   const untrackedRuns = { 'qa-runs/20261205-100000-ab12/report.json': '{}\n', 'qa-runs/latest.txt': '20261205-100000-ab12\n' };
   const config = (extra: string) => ({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app'${extra} };\n` });

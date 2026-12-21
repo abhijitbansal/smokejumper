@@ -1,10 +1,10 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, matchesExcludeGlobs, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
-import { guardDestructiveRequests } from './destructive-paths';
+import { guardDestructiveRequests, maskPath } from './destructive-paths';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
@@ -81,6 +81,11 @@ export interface PagePassInput {
   links: LinkStatusCache;
   excludes: string[];
   /**
+   * The globs of `exclude` and `--exclude` (D412): a page that a redirect or a script moves to one of them is not checked
+   * (`PagePassResult.movedTo`). A landing on the login page stays the finding it is.
+   */
+  leftOut?: string[];
+  /**
    * Read the app's version off this page, after the checks (D347): the `content` of `meta[name="version"]`,
    * `meta[name="app-version"]` and `meta[name="build"]`, the `buildId` of `script#__NEXT_DATA__`, then the `x-app-version`
    * header of the document response. Only when the page loaded on its own origin and did not stall. The read makes no
@@ -114,6 +119,11 @@ export interface PagePassResult {
    * crawl can name what it did not visit (D304). Not part of the report's page entry. Absent when none.
    */
   excludedPaths?: string[];
+  /**
+   * The path (masked) of the excluded page that this page moved to (`PagePassInput.leftOut`). The pass then checked
+   * nothing: its page entry, findings and links are not to be recorded.
+   */
+  movedTo?: string;
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   warnings: string[];
@@ -348,10 +358,27 @@ async function readPage(st: PagePassState) {
   return { ...links, screenshot, ...full, snapshot };
 }
 
+/**
+ * The excluded page that the loaded page moved to, or undefined. The page asked for is never one of them: an excluded
+ * route is left out before its pass. A landing on the login page is a finding of the page asked for, not a page left out.
+ */
+function movedToLeftOut(st: PagePassState): string | undefined {
+  const { input } = st;
+  if (!st.navigated || st.landing === 'redirected-to-login' || !input.leftOut?.length) return undefined;
+  const landed = new URL(st.page.url());
+  if (landed.pathname === new URL(input.url).pathname || !matchesExcludeGlobs(input.leftOut, landed.pathname)) return undefined;
+  return maskPath(landed.pathname);
+}
+
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const { input } = st;
   await navigate(st);
   await settleOnLanding(st);
+  const movedTo = movedToLeftOut(st);
+  if (movedTo !== undefined) {
+    const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {} };
+    return { page, findings: [], links: [], movedTo, warnings: st.warnings };
+  }
   await collectChecks(st);
 
   const raw = pageFindings(st);

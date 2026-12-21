@@ -43,6 +43,8 @@ export {
   matchesPathGlobs,
   pathGlobMatcher,
   matchesExcludeGlobs,
+  matchesRouteGlobs,
+  isExcludeGlob,
   BLANKET_REASON,
   type ParsedRequestPattern,
 } from './patterns';

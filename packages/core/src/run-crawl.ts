@@ -7,7 +7,7 @@ import { runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
-import { isExcludedPath, keyFor, type RunSession } from './run-session';
+import { excludeListsOf, isExcludedPath, keyFor, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -69,7 +69,7 @@ function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boo
     s.skippedByAdmission.add(masked);
     return null;
   }
-  if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+  if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
   // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
   const where = new URL(url);
   warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`);
@@ -122,7 +122,7 @@ function refusedByPath(c: Crawler, a: Admission, pathname: string, destructive: 
   if (isExcludedPath(s, pathname)) {
     if (a.isStart) {
       // a crawl that starts on an excluded path would visit nothing and read as a pass
-      throw new InfraError(`cannot crawl ${a.url}: the start path ${maskPath(pathname)} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+      throw new InfraError(`cannot crawl ${a.url}: the start path ${maskPath(pathname)} is excluded (${excludeListsOf(s)}), so no page would be visited`);
     }
     s.excludedByAdmission.add(maskPath(pathname));
     return true;
@@ -282,7 +282,7 @@ function refusedLanding(c: Crawler, a: Admission, admitted: string): boolean {
   // before the re-probe: an excluded path is on the user's never-visit list, so no request goes there with the session
   if (isExcludedPath(s, landedPath)) {
     if (a.isStart) {
-      throw new InfraError(`cannot crawl ${a.url}: it lands on ${maskPath(landedPath)}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+      throw new InfraError(`cannot crawl ${a.url}: it lands on ${maskPath(landedPath)}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
     }
     // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
     const where = new URL(a.url);
@@ -428,6 +428,10 @@ export async function runCrawl(s: RunSession): Promise<void> {
   while (frontier.length > 0) {
     round++;
     frontier = await crawlRound(c, frontier, round, widest);
+  }
+  // every page that was admitted moved on to an excluded one: a crawl that checked nothing is not a pass
+  if (round > 0 && s.pages.length === 0 && s.movedToLeftOut > 0) {
+    throw new InfraError(`cannot crawl ${startURL}: every page of the crawl moves to an excluded path (${excludeListsOf(s)}), so nothing was checked`);
   }
   if (s.refusedByLimit.size > 0) s.warnings.push(pageLimitSentence(crawl.maxPages, s.refusedByLimit.size));
 }

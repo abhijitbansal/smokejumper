@@ -8,6 +8,7 @@ import type { HintContext } from './types';
 export const NARROWS_THE_RUN: Readonly<Record<string, string>> = {
   '--spec': 'only the specs that match are run',
   '--tag': 'only the specs with the tag are run',
+  '--exclude': 'the pages it names are not visited, and `baseline` without it would visit them',
   '--changed': 'only the specs the diff touches are run',
   '--base': 'the ref of --changed, which narrows the run',
   '--head': 'the ref of --changed, which narrows the run',
@@ -59,6 +60,7 @@ export const CALLS_NO_MODEL: Readonly<Record<string, string>> = {
   impact: 'it reads the git diff and the specs',
   routes: 'it lists routes from files, and from links with --crawl',
   baseline: 'it turns the model off before it runs (recordBaseline)',
+  ignore: 'it reads a report and writes the ignore file',
   report: 'it opens a page that exists',
   runs: 'it lists folders',
   'logs list': 'it reads the tool\'s own log',

@@ -93,7 +93,7 @@ function concreteRoutes(opts: NewRouteDrafts, excludes: string[], warnings: stri
 
 /** The pages of the routes, visited; one that lands elsewhere is left out with a warning. */
 async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], excludes: string[], warnings: string[]): Promise<Array<{ route: string; page: Awaited<ReturnType<typeof visit>> }>> {
-  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes) })));
+  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http, excludes, opts.config.exclude) })));
   // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151); nor is
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   return visited.filter(({ route, page }) => {
@@ -137,7 +137,7 @@ export async function draftNewRoutes(opts: NewRouteDrafts): Promise<{ drafts: Re
   const texts: Record<string, string> = {};
   const warnings: string[] = [];
   const taken = new Set<string>();
-  const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude];
+  const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude, ...opts.config.exclude];
   const concrete = concreteRoutes(opts, excludes, warnings);
   const pages = await visitRoutePages(opts, concrete, excludes, warnings);
   const made = await draftPageSpecs(opts, pages);

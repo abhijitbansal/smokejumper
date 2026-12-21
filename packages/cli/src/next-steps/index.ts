@@ -25,6 +25,7 @@ export const RULES: RuleTable = {
   routes: ROUTES_RULES,
   run: RUN_RULES as readonly Rule<'run'>[],
   baseline: BASELINE_RULES,
+  ignore: [],
   report: [],
   runs: RUNS_RULES,
   logs: [],
@@ -41,6 +42,7 @@ export const RULES: RuleTable = {
 /** The commands that say nothing, each with the reason. A test walks the real program: a command is in `RULES` with a row, or here. */
 export const SILENT: Readonly<Partial<Record<CommandName, string>>> = {
   report: 'it opens the page that holds every next step (the findings, their fixes, the comparison); a line after it would repeat the page',
+  ignore: 'it says itself what it wrote and that the file is to be committed; what changes shows in the next run',
   logs: 'it only reads the tool\'s own log; there is no state to move on from',
   comment: 'it runs in CI, where no hint is printed, and what it does ends at the pull request',
 };

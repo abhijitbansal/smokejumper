@@ -31,6 +31,20 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
+## Ways to silence a finding
+
+| Way | Where | Use it when | In the report |
+| --- | --- | --- | --- |
+| Spec file | `checks.<check>` in the spec ([specs.md](specs.md)) | it belongs to one page you have a spec for | `suppressed`, with the pattern |
+| Config rule | [`ignore`](config.md#ignore) | it is a kind of finding (a text, a rule, a set of routes), findings to come included, also in a crawl with no specs | `suppressed`, by the config |
+| Ignore file | `smokejumper/ignore.json`, written by [`smokejumper ignore`](cli.md#ignore) | it is this one finding you have seen, on its page or everywhere | `suppressed`, by the file |
+| Baseline | [`smokejumper baseline`](cli.md#baseline) | an app with many old findings: record them all, fail on new ones | `baseline`: known, not ignored |
+
+- When several apply, the spec file wins, then the ignore file, then the config rule. An ignored finding that is also in the baseline is ignored, and `baseline` does not record an ignored finding.
+- An ignored finding never gates and counts as suppressed everywhere: the exit code, the counts, `summary.md`, the pull request comment, `junit.xml` and a comparison ("ignored now").
+- Ignore one finding only when you know why it is fine; say so in the reason. To stop looking at a page altogether, use [`exclude`](config.md#exclude) instead: an excluded page is not checked at all.
+- A page that did not load is never ignorable. A secret in a URL or a page, and a page that scrolls sideways as a whole, are ignorable on their own page only.
+
 ## Page findings
 
 Three findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high and gate like any finding (when new, on a spec that is not a draft), and take the route of the page:
@@ -140,7 +154,7 @@ Checks every same-origin `a[href]` on the page (http and https, hash removed, ea
 
 Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 
-Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude` are never requested, in `crawl` and in `run`.
+Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude`, the config's `exclude` or `--exclude` are never requested, in `crawl` and in `run`.
 
 Suppress with path globs in `checks.broken-links.ignore`.
 

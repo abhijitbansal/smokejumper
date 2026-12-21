@@ -8,6 +8,7 @@ import {
   isDestructivePath,
   maskPath,
   redactText,
+  redirectIntoLeftOut,
   refuseBeforeLoad,
   sendAccessTo,
 } from '@smokejumper/core';
@@ -95,12 +96,17 @@ export async function visit(
   withScreenshot: boolean,
   http?: HttpOptions,
   excludes: readonly string[] = [],
+  leftOut: readonly string[] = [],
 ): Promise<Crawled | { status: number | null; error?: string }> {
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
   if (carriesAccess) {
     const refused = await refusalBeforeLoad(url, http, excludes);
     if (refused !== undefined) return { status: null, error: refused };
+  } else if (leftOut.length > 0) {
+    // a page that `exclude` names is not requested through a redirect either (D412)
+    const to = await redirectIntoLeftOut(url, { globs: leftOut, ...(http ? { http } : {}) });
+    if (to !== undefined) return { status: null, error: redirectsIntoExcluded(to) };
   }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });
   try {

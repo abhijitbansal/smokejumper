@@ -27,6 +27,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--global': 'consent',
   '--no-spec-refresh': 'consent',
   '--no-judge': 'consent',
+  '--undo': 'consent',
   // cost
   '--lighthouse': 'cost',
   '--max-pages': 'cost',
@@ -35,6 +36,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   // scope
   '--base-url': 'scope',
   '--spec': 'scope',
+  '--exclude': 'scope',
   '--tag': 'scope',
   '--changed': 'scope',
   '--base': 'scope',
@@ -48,6 +50,8 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--origin': 'scope',
   '--route': 'scope',
   '--routes-file': 'scope',
+  '--everywhere': 'scope',
+  '--run': 'scope',
   '--all': 'scope',
   '--framework': 'scope',
   '--run-id': 'scope',
@@ -79,6 +83,8 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--no-compare': 'other',
   '--cwd': 'other',
   '--config': 'other',
+  '--reason': 'other',
+  '--list': 'other',
 };
 
 /** The commands that only read or write a finished result and look at no address, spec or page: they lose nothing when a run's option is not repeated. */

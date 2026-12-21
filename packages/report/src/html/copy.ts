@@ -235,7 +235,8 @@ export const COPY = {
     routes: 'Routes',
     id: 'Id',
     /** The reason a config rule gave for ignoring a finding. */
-    suppressed: (reason: string) => `suppressed: ${reason}`,
+    suppressed: (reason: string, from?: 'spec' | 'file' | 'config') =>
+      `suppressed: ${reason}${from ? ` (written in ${{ spec: 'a spec file', file: 'smokejumper/ignore.json', config: 'the config' }[from]})` : ''}`,
     ignoredToggle: (n: number) => `Show ${n} ignored`,
     /** The summary of the closed fold that holds the ignored cards. */
     ignoredFold: (n: number) => `${plural(n, 'finding')} ignored by a rule of the config`,

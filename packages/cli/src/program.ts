@@ -5,6 +5,7 @@ import { register as registerBaseline } from './commands/baseline';
 import { register as registerComment } from './commands/comment';
 import { register as registerCompare } from './commands/compare';
 import { register as registerHistory } from './commands/history';
+import { register as registerIgnore } from './commands/ignore';
 import { register as registerCrawl } from './commands/crawl';
 import { register as registerImpact } from './commands/impact';
 import { register as registerInit } from './commands/init';
@@ -42,6 +43,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerRoutes(program, io, setCode);
   registerRun(program, io, setCode);
   registerBaseline(program, io, setCode);
+  registerIgnore(program, io, setCode);
   registerReport(program, io, setCode);
   registerRuns(program, io, setCode);
   registerLogs(program, io, setCode);

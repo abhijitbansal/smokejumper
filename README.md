@@ -52,7 +52,6 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 ```
 
 ## Commands
-
 | Command | What it does |
 | --- | --- |
 | `smokejumper init` | Write the config with every setting at its default, commented out, the specs folder and `.gitignore` lines; never overwrites. |
@@ -62,6 +61,7 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
 | `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
+| `smokejumper ignore` | Record findings to ignore in `smokejumper/ignore.json`, take them back, or list them. |
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
 | `smokejumper compare` | Compare a run with any earlier one: what is new, fixed, slower and faster; the report is drawn again with it. |

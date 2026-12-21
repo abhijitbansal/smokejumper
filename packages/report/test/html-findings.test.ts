@@ -301,6 +301,15 @@ describe('findingItem: what a finding says', () => {
     expect(textOf(itemOf(finding()))).not.toContain('suppressed:');
   });
 
+  it.each([
+    ['a spec file', undefined, 'a spec file'],
+    ['the ignore file', 'file', 'smokejumper/ignore.json'],
+    ['the config', 'config', 'the config'],
+  ] as const)('the note says that the suppression was written in %s', (_name, by, where) => {
+    const ignored = itemOf(finding({ status: 'suppressed', gating: false, suppression: { ...REASON, ...(by ? { by } : {}) } }));
+    expect(textOf(ignored)).toContain(`suppressed: accepted by the design team (written in ${where})`);
+  });
+
   it('a group that is only partly suppressed shows no note, as its status is not suppressed', () => {
     const a = sameDefect({ id: 'sup000000001', route: '/a', status: 'suppressed', gating: false, suppression: REASON });
     const b = sameDefect({ id: 'new000000002', route: '/b', status: 'new', gating: false });

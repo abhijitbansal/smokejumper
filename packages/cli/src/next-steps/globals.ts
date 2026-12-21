@@ -9,7 +9,7 @@ export type GlobalFlag = '--cwd' | '--config';
 
 /** The commands (by path) that find the project's config through `--config` (`loadProjectConfig`, directly or by way of the runs folder). */
 export const READS_CONFIG: ReadonlySet<string> = new Set([
-  'auth from-chrome', 'auth login', 'crawl', 'impact', 'routes', 'run', 'baseline', 'report', 'runs', 'review', 'analyze', 'compare', 'history', 'plan',
+  'auth from-chrome', 'auth login', 'crawl', 'impact', 'routes', 'run', 'baseline', 'ignore', 'report', 'runs', 'review', 'analyze', 'compare', 'history', 'plan',
   'spec proposals', 'spec accept', 'comment',
 ]);
 

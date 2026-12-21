@@ -1,0 +1,58 @@
+// From the ids a person names to the entries of `smokejumper/ignore.json` (D413). All or nothing: one id that cannot be taken stops all.
+import { capText, MAX_IGNORE_MESSAGE, neverIgnored, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
+import { plainLine } from './text';
+
+export interface IgnoreRequest {
+  id: string;
+  everywhere: boolean;
+}
+
+export interface EntrySource {
+  report: Report;
+  /** `<name>/<id>` or the folder of the run, and its report file, for the messages */
+  run: string;
+  reportFile: string;
+  reason: string;
+  now: Date;
+}
+
+/** What stops one request, or null. */
+function problemOf(finding: Finding | undefined, request: IgnoreRequest, source: EntrySource): string | null {
+  const { id, everywhere } = request;
+  if (finding === undefined) {
+    return `no finding ${id} in run ${source.run}. The id of a finding is findings[].id of ${source.reportFile}; --run reads another run`;
+  }
+  const refused = neverIgnored(finding, everywhere);
+  if (refused !== null) return `cannot ignore ${id}${everywhere && finding.source !== 'page' ? ' everywhere' : ''}: ${refused}`;
+  if (everywhere && finding.groupKey === undefined) return `cannot ignore ${id} everywhere: this run was written by an older version; run again`;
+  return null;
+}
+
+function entryOf(finding: Finding, request: IgnoreRequest, source: EntrySource): IgnoreEntry {
+  const rule = finding.details?.ruleId;
+  return {
+    id: request.id,
+    scope: request.everywhere ? 'everywhere' : 'page',
+    key: request.everywhere ? (finding.groupKey as string) : finding.fingerprint,
+    check: finding.source,
+    ...(typeof rule === 'string' && rule !== '' ? { rule: capText(rule, 200) } : {}),
+    route: capText(finding.route, 2000),
+    message: capText(finding.message, MAX_IGNORE_MESSAGE),
+    reason: capText(source.reason, 200),
+    addedAt: source.now.toISOString(),
+  };
+}
+
+/** The entry of each request, or every reason why one of them has none. */
+export function entriesFor(requests: readonly IgnoreRequest[], source: EntrySource): { entries: IgnoreEntry[] } | { problems: string[] } {
+  const byId = new Map(source.report.findings.map((f) => [f.id, f]));
+  const entries: IgnoreEntry[] = [];
+  const problems: string[] = [];
+  for (const request of requests) {
+    const finding = byId.get(request.id);
+    const problem = problemOf(finding, request, source);
+    if (problem !== null) problems.push(plainLine(problem));
+    else entries.push(entryOf(finding as Finding, request, source));
+  }
+  return problems.length > 0 ? { problems } : { entries };
+}

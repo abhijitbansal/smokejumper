@@ -66,14 +66,14 @@ flowchart TD
   E --> G["runFlowPass at the widest viewport: flow executor + judge"]
   F --> H["raw findings"]
   G --> H
-  H --> I["buildReport: merge viewports, suppressions, baseline, draft specs, gating, exit code"]
+  H --> I["buildReport: merge viewports, suppressions, ignores, baseline, draft specs, gating, exit code"]
   I --> J["renderers: json, html, junit, summary.md"]
   C --> K["draftNewRoutes: drafts for new routes"]
   K --> J
   J --> L["comment: upsert one PR comment"]
 ```
 
-`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. A viewport is a width. The run's screens (the config's [`viewports`](config.md#viewports), or `--viewports`) give each width its height ([viewport.ts](../packages/core/src/viewport.ts)), and the report records them in `run.screens`. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
+`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. A viewport is a width. The run's screens (the config's [`viewports`](config.md#viewports), or `--viewports`) give each width its height ([viewport.ts](../packages/core/src/viewport.ts)), and the report records them in `run.screens`. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions, `smokejumper/ignore.json` and the config's `ignore` ([ignore-apply.ts](../packages/core/src/ignore-apply.ts)) and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
 
 ## 4. One page pass
 
@@ -259,7 +259,7 @@ sequenceDiagram
 [packages/core/src/run-crawl.ts](../packages/core/src/run-crawl.ts) is a breadth-first walk from the start URL:
 
 - **Only links lead anywhere.** The links are the `a[href]` elements of the loaded page, read by the pass at the widest screen size ([page-pass-reads.ts](../packages/core/src/page-pass-reads.ts)). Nothing is clicked or submitted. The routes of your specs are not added: a page that no other page links to is visited by `run`, not by a crawl. A crawled page that a spec covers is judged with that spec's suppressions and sign-in.
-- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
+- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, the `exclude` of the config and `--exclude` (specs left out before the run, redirects into them stopped by a probe), and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
 - **The probe** ([link-status.ts](../packages/core/src/link-status.ts)) follows at most 5 redirects by hand and never requests another origin. A link that answers 400 or more, or that is not HTML, is not visited.
 - **Redirects.** The start URL may move to another scheme or `www.` name of the same site, at most 3 times; a move to another site is an error. A link that redirects to another origin is not visited, unless a spec covers it: then the page is kept and the redirect is a finding.
 - **The same page** is the same URL without its `#` part. A query or a trailing slash makes another page.
@@ -275,6 +275,7 @@ your project/                                  made by                          
     specs/                                     init, plan, spec accept, review --ingest commit
     auth.setup.ts                              init                                     commit
     baseline.json                              baseline                                 commit
+    ignore.json                                ignore                                   commit
   .auth/<name>.json                            auth, or a setup script during a run     ignored by init
   .claude/skills/  .agents/skills/             skills install                           your choice
   .claude/commands/smokejumper-*.md            skills install                           your choice

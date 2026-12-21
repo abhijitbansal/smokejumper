@@ -15,6 +15,7 @@ Run every command as `npx --no-install smokejumper <command>`, from the project 
 - [routes](#routes)
 - [run](#run)
 - [baseline](#baseline)
+- [ignore](#ignore)
 - [report](#report)
 - [runs](#runs)
 - [logs list](#logs-list)
@@ -62,6 +63,9 @@ Commands:
                               the specs in the config
   baseline [options]          record the current findings so that later runs
                               fail only on new ones
+  ignore [options] [ids...]   record findings to ignore in
+                              smokejumper/ignore.json, take them back, or list
+                              them; an ignored finding never fails a run
   report [options] [run]      open the HTML report of a run (prints its path
                               with --print, in CI, or when stdout is not a
                               terminal)
@@ -183,6 +187,8 @@ Options:
                      every page
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>   leave out the pages this path glob matches, such as
+                     /admin/** (repeat it for more; adds to the config)
   -h, --help         display help for command
 ```
 
@@ -250,10 +256,12 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
-  --allow-empty     with --changed and --spec or --tag: exit 0, not 2, when they
-                    leave out every affected spec
+  --allow-empty     with --changed and --spec, --tag or an exclude: exit 0, not
+                    2, when they leave out every affected spec
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>  leave out the pages this path glob matches, such as
+                    /admin/** (repeat it for more; adds to the config)
   -h, --help        display help for command
 ```
 
@@ -282,7 +290,35 @@ Options:
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>  leave out the pages this path glob matches, such as
+                    /admin/** (repeat it for more; adds to the config)
   -h, --help        display help for command
+```
+
+## ignore
+
+Only when the user asks: `smokejumper ignore <id> --reason <why>` keeps a finding from failing runs (`--everywhere <id>`: on every page). Ids are `findings[].id`. `--list` shows them, `--undo <id>` takes one back.
+
+```text
+Usage: smokejumper ignore [options] [ids...]
+
+record findings to ignore in smokejumper/ignore.json, take them back, or list
+them; an ignored finding never fails a run
+
+Arguments:
+  ids                    ids of findings to ignore on their own page
+                         (findings[].id of report.json)
+
+Options:
+  --everywhere <ids...>  ids of findings to ignore on every page
+  --reason <text>        why they are ignored: one line of up to 200 characters;
+                         required when adding
+  --run <run>            the run the ids are from: a run id, <name>/<id>, a run
+                         name or a run folder (default: the latest run)
+  --undo <ids...>        take back the entries of these ids
+  --list                 list what smokejumper/ignore.json ignores
+  --json                 print the result as JSON on stdout
+  -h, --help             display help for command
 ```
 
 ## report
@@ -489,6 +525,8 @@ Options:
                         (repeat it for more: any of them)
   --run-id <name>       with --pack or --refresh: file the pack run under
                         <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>      leave out the pages this path glob matches, such as
+                        /admin/** (repeat it for more; adds to the config)
   --format <format>     write every draft as a .md file or as an entry of
                         specs.yaml (default: specs.yaml); a draft has no flow,
                         its flows are a proposal (choices: "md", "yaml")

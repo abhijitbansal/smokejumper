@@ -128,7 +128,7 @@ function htmlRow(f: Finding): string {
   return typeof html === 'string' && html !== '' ? `<dt>${e(COPY.a11y.html)}</dt><dd data-field="html"><pre><code>${e(html)}</code></pre></dd>` : '';
 }
 
-const noteOf = (f: Finding): string => (f.suppression ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern))}</p>` : '');
+const noteOf = (f: Finding): string => (f.suppression ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern, f.suppression.by ?? 'spec'))}</p>` : '');
 
 /** What a reader opens when the card is not enough: the check and rule, how important, the target, the ids, the URLs, the HTML. */
 function moreFold(ctx: PageCtx, g: FindingGroup): string {

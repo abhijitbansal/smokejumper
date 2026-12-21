@@ -189,7 +189,7 @@ describe('the options two commands share are classified (so a new shared flag is
   }
 
   /** the names reviewed as meaning the same on every command that has them, so a hint repeats them */
-  const SAME_MEANING = ['--base', '--base-url', '--dev-server', '--lighthouse', '--no-model', '--origin', '--spec'];
+  const SAME_MEANING = ['--base', '--base-url', '--dev-server', '--exclude', '--lighthouse', '--no-model', '--origin', '--spec'];
 
   it('has every shared name in the list of names that mean something else, or in the list of names that mean the same, and no other', () => {
     const names = [...shared().keys()].sort();

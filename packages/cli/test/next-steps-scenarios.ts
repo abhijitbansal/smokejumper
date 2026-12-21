@@ -204,6 +204,8 @@ export function variantsOf(command: CommandName): Variant[] {
       return specVariants();
     case 'skills':
       return skillsVariants();
+    case 'ignore':
+      return [v('ignore: wrote entries', outcomeOf('ignore', { entries: 2 }))];
     case 'report':
       return [v('report: opened', outcomeOf('report', { opened: true, reportPath: '/r/report.html' }))];
     case 'logs':

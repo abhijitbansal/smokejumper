@@ -126,6 +126,11 @@ export interface AnalyzeFacts {
   runRef: string | null;
 }
 
+export interface IgnoreFacts {
+  /** entries of `smokejumper/ignore.json` after the command; null when it was not read */
+  entries: number | null;
+}
+
 export interface CompareFacts {
   /** the newer run of the two, `<name>/<id>` or `<id>` */
   runRef: string | null;
@@ -187,6 +192,7 @@ export interface FactsByCommand {
   routes: RoutesFacts;
   run: RunFacts;
   baseline: BaselineFacts;
+  ignore: IgnoreFacts;
   report: ReportFacts;
   runs: RunsFacts;
   logs: LogsFacts;
@@ -204,7 +210,7 @@ export type CommandName = keyof FactsByCommand;
 
 /** The commands in the order `buildProgram` registers them. */
 export const COMMAND_NAMES: readonly CommandName[] = [
-  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'baseline', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
+  'init', 'auth', 'crawl', 'impact', 'routes', 'run', 'baseline', 'ignore', 'report', 'runs', 'logs', 'review', 'analyze', 'compare', 'history', 'plan', 'spec', 'comment', 'skills',
 ];
 
 /**
@@ -229,6 +235,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   routes: { routes: null, withoutSpec: null },
   run: emptyRun('run'),
   baseline: { ...emptyRun('run'), entries: null },
+  ignore: { entries: null },
   report: { opened: false, reportPath: null },
   runs: { runs: null, comparable: false, latestReport: null, unreadable: 0 },
   logs: { sub: 'list', logs: null },
