@@ -16,7 +16,7 @@ npm run check:build
 ```
 
 - `npm run dev` starts the Vite dev server.
-- `npm run build` type-checks (`tsc --noEmit`) and writes the static site to `dist/`. It uses relative paths, so `dist/` opens from any folder or host.
+- `npm run build` type-checks (`tsc --noEmit`) and writes the static site to `dist/`. It uses relative paths, so any web server can serve `dist/` from any folder; opened straight from disk, the browser blocks the main page's script.
 - `npm run preview` serves `dist/` locally.
 - `npm run check:commands` checks that every `npx smokejumper ...` line on both pages exists in `docs/cli.md` and `docs/review.md`, that the Try it prompts and the version pin match `skills/smokejumper/SKILL.md`, and that the Playwright version matches `docs/quickstart.md`. It also checks the order of the clean-up (saved sign-ins first, `.gitignore` last, git looked at before anything is removed), refuses `git checkout -- .gitignore` and `rm -rf`, and prints the lines it cannot check (shell, git and npm lines) apart.
 - `npm run check:build` (after a build) checks that `dist/try.html` exists, that the top bar of the main page links to it, that the try page links back and marks itself `aria-current="page"`, that its commands are in the markup (it reads with scripts off), that no link is root-absolute, that the main page has a `<noscript>` link to the Try it page, that no inline script hides the try page's cards (the module adds the `js` class itself), and that both pages have a skip link and the Try it link inside a `<nav>`.

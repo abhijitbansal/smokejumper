@@ -348,12 +348,13 @@ export const remove = {
     {
       label: '4. Remove what smokejumper made',
       lines: [{ text: 'rm -r .smokejumper' }, { text: 'rm smokejumper.config.ts' }, { text: 'rm -r smokejumper' }],
-      note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.ts` is the config (the file may be `smokejumper.config.mts`). `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added. Run each line only for a path that step 3 showed is yours to remove.',
+      body: 'Run each line only for a path that step 3 showed is yours to remove. `smokejumper/` may hold specs you wrote.',
+      note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.ts` is the config (the file may be `smokejumper.config.mts`). `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added.',
     },
     {
       label: '5. Edit .gitignore last, by hand',
       lines: [],
-      note: 'Open `.gitignore` and delete the block `init` added: the lines `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
+      note: 'Keep these lines for as long as `.smokejumper/` or `.auth/` is still there: they keep session cookies out of git. Then open `.gitignore` and delete the block `init` added: the lines `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
     },
   ] satisfies Labelled[],
   after: {

@@ -52,7 +52,7 @@ and the package <https://www.npmjs.com/package/smokejumper>. Picture: `site/publ
 >   approved spec, to a field you wrote or to a flow is a proposal that you accept one at a time.
 > - **A terminal you can watch**, and a private run log in your home folder (`smokejumper logs`).
 >
-> On the repository's planted-bug shop, one crawl visits 40 URLs (36 routes at 3 screen sizes, 120 checks) and finds 8
+> On the repository's planted-bug shop, one crawl visits 40 URLs of 36 routes at 3 screen sizes (120 checks) and finds 8
 > Must fix and 8 Should fix; the repository gates itself on two fixture apps with planted bugs and traps (100 percent
 > recall, 0 false positives, 0 model calls).
 >

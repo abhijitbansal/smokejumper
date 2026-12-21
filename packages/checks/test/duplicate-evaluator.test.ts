@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findDuplicateRequests, type DuplicateLogEntry } from '../src/duplicate-requests';
+import { findDuplicateRequests, sentTimes, type DuplicateLogEntry } from '../src/duplicate-requests';
 
 const entry = (t: number, over: Partial<DuplicateLogEntry> = {}): DuplicateLogEntry => ({
   t,
@@ -11,6 +11,58 @@ const entry = (t: number, over: Partial<DuplicateLogEntry> = {}): DuplicateLogEn
   ...over,
 });
 const opts = { windowMs: 1000, allow: [] };
+
+describe('sentTimes', () => {
+  const heard = (t: number, sentAt?: number) => ({ ...entry(t), ...(sentAt === undefined ? {} : { sentAt }) });
+  const times = (log: DuplicateLogEntry[]) => log.map((e) => e.t);
+
+  it('puts the time the browser sent a request in place of the time it was heard', () => {
+    // sent every 300 ms, heard in bunches
+    const log = [heard(5, 0), heard(610, 300), heard(620, 600), heard(1210, 900)];
+    expect(times(sentTimes(log))).toEqual([0, 300, 600, 900]);
+    expect(findDuplicateRequests(sentTimes(log), opts)).toEqual([]);
+    // control: the times it was heard at are a duplicate
+    expect(findDuplicateRequests(log, opts)).toHaveLength(1);
+  });
+
+  it('still finds two requests that were sent together and heard far apart', () => {
+    const log = [heard(0, 0), heard(1500, 4)];
+    expect(findDuplicateRequests(sentTimes(log), opts)).toMatchObject([{ count: 2, times: [0, 4] }]);
+  });
+
+  it('moves a request with no answer onto the clock of the browser, by the smallest lag seen', () => {
+    // the browser's clock is 10 000 ms behind; the lags are 10 005 and 10 200
+    const [, , unanswered] = sentTimes([heard(10_005, 0), heard(10_500, 300), heard(10_605)]);
+    expect(unanswered).toMatchObject({ t: 600, heardOnly: true });
+  });
+
+  it('takes the time it was heard when that is earlier: a run that holds a request starts it on the network late', () => {
+    // two calls at once in a signed-in run: one released at once, the other 1200 ms later
+    const log = [heard(0, 10), heard(4, 1210)];
+    expect(findDuplicateRequests(sentTimes(log), opts)).toMatchObject([{ count: 2, times: [0, 4] }]);
+  });
+
+  it('two hanging requests keep the times they were heard at and are still a duplicate', () => {
+    const log = [heard(0), heard(3)];
+    expect(times(sentTimes(log))).toEqual([0, 3]);
+    expect(findDuplicateRequests(sentTimes(log), opts)).toHaveLength(1);
+  });
+
+  it('a last poll with no answer that was heard late does not make a poll irregular, and one heard early does', () => {
+    const polled = [heard(0, 0), heard(300, 300), heard(600, 600)];
+    expect(findDuplicateRequests(sentTimes([...polled, heard(1150)]), opts)).toEqual([]);
+    expect(findDuplicateRequests(sentTimes([...polled, heard(650)]), opts)).toHaveLength(1);
+  });
+
+  it('a poll with no answer in the middle, heard late, does not make the poll after it irregular', () => {
+    expect(findDuplicateRequests(sentTimes([heard(0, 0), heard(300, 300), heard(800), heard(900, 900)]), opts)).toEqual([]);
+  });
+
+  it('two close pairs are no poll when the second pair has no answer: 4.4 s is more than a busy computer explains', () => {
+    const pairs = [heard(0, 0), heard(300, 300), heard(5000), heard(5300)];
+    expect(findDuplicateRequests(sentTimes(pairs), opts)).toHaveLength(1);
+  });
+});
 
 describe('findDuplicateRequests', () => {
   it('flags two requests within the window', () => {

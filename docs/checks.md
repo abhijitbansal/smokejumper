@@ -79,7 +79,7 @@ Built-in false-positive rules:
 - Only the app's own requests count: those to the page's origin and to `apiOrigins`. A third party's beacon or analytics call fired twice is not the app's defect (D157). Set `checks.duplicate-requests.crossOrigin: true` in a spec to count every origin ([specs.md](specs.md#duplicate-requestsallow-and-failed-requestsallow-request-patterns)).
 - Prefetches are dropped: requests with `Purpose: prefetch`, `Sec-Purpose: prefetch` or `Next-Router-Prefetch: 1`.
 - Retries are dropped: a request that follows a 5xx answer or a network failure of the same request.
-- Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms.
+- Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms. The times are the browser's own, so a busy computer does not make an even poll look like a duplicate. A run that signs in or sends HTTP access, and a flow, holds each request until it is checked, so there a very busy computer still can.
 - With `--dev-server` the findings are still reported, but never gate (`details.devServer: true`): React StrictMode runs effects twice in development.
 
 Suppress with request patterns in `checks.duplicate-requests.allow`.

@@ -65,7 +65,7 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .verdict-incomplete{border-color:var(--sj-incomplete);color:var(--sj-incomplete)}
 .tabs{position:relative;border-bottom:1px solid var(--hair);margin-top:14px}
 .tabs ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
-.tabs a{display:block;padding:12px 20px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
+.tabs a{display:block;white-space:nowrap;padding:12px 20px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
 .tabs a[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
 .tabs a b{margin-left:6px;font-size:14px;font-weight:600}
 .tabs a .tab-c{margin-left:6px;font-size:13px;font-weight:600;white-space:nowrap}
@@ -272,12 +272,15 @@ h2{margin-top:12px}
 }
 /* The strip of tabs, at every width on screen: a label never breaks, and tabs that do not fit (a phone, a laptop window beside an editor, a wide fallback face) scroll inside the strip. */
 @media screen{
-.tabs{overflow-x:auto}
-.tabs a{white-space:nowrap}
+.tabs{overflow-x:auto;scroll-padding-inline-end:32px}
+/* the strip clips what sticks out of it, so the focus ring is drawn inside the tab */
+.tabs a:focus-visible{outline-offset:-3px}
 /* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
    The arrow takes no room in the strip: its negative margin (its width plus the 4 px gap) cancels its box, so the strip is as wide as its tabs, scrolls only when the tabs do not fit,
    and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent. The box is 28 px wide and always there; it takes no pointer events, so a tap on the last tab reaches the tab */
-.tabs ul{width:max-content;min-width:100%}
+.tabs ul{width:max-content;flex:none}
+/* the search and the width stay where they are while the tabs scroll under the pointer */
+.tools{position:sticky;left:0}
 .tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;pointer-events:none;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
 .tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
 }
@@ -288,6 +291,7 @@ h2{margin-top:12px}
 /* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
 @media screen and (max-width:899px){
 /* the search and the width stay on one line under the tabs: a wider fallback face (a computer with none of the named faces) put the width on a line of its own */
+.tabs ul{min-width:100%}
 .tools{flex-wrap:nowrap}
 .tools input{flex:1 1 0;max-width:none}
 .tools select{flex:none}
@@ -397,6 +401,7 @@ h1{font-size:22px}
 @media print{
 .tab[hidden]{display:block!important}
 .tools{display:none}
+.tabs ul{flex-wrap:wrap}
 .no-print{display:none!important}
 }
 `;
