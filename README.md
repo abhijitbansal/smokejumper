@@ -22,7 +22,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
-| `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
+| `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
@@ -88,7 +88,7 @@ products-id:
 ## Output
 
 Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs. See [docs/cli.md](docs/cli.md#the-run-directory).
-A run id and its shareable copy hold your computer's name; `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out ([config](docs/config.md#runidhost)).
+A run id and its shareable copy hold your user name (what `whoami` prints); `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out ([config](docs/config.md#runidhost)).
 
 ## With a coding agent
 

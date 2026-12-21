@@ -116,7 +116,7 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 | `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
-| `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
+| `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
@@ -138,8 +138,8 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 - **A new page.** The first screen answers four questions: did it pass, what to fix first, is it slow, and did an AI look. Under the title it shows the address that was scanned, large, and one line of numbers: URLs visited, routes, screen sizes, checks, Must fix, Should fix, how long it took and when.
 - **Four levels**, the same words in the report, the terminal box, `summary.md` and the pull request comment: Must fix (gates), Should fix, Worth a look, Ignored. A level is a word, a shape and a colour, never a colour alone. Findings are cards that say what to do for every rule.
 - **Day and Night.** The page is Day by default, whatever the computer prefers. A button switches to Night and remembers the choice in the browser; a printed page is Day.
-- **Routes as rows**, with a mark for each screen size, the criticality, tags and summary of a spec, and the date of its last AI refresh. The Performance tab says what is slow and, in "Since the previous run", which pages got slower or heavier than the run before, with the same limits `analyze` uses. The Network tab lists problems only.
-- **A shareable copy.** A run id carries the short name of the computer, and the page is also written as `smokejumper-<computer>-<run id>.html` for sending. `runIdHost: false` in the config, or `SMOKEJUMPER_RUN_ID_HOST=0` for any one command, leaves the name out. Read a page before you send it: a signed-in run shows what the session saw.
+- **Routes as rows**, with a mark for each screen size, the criticality, tags and summary of a spec, and the date of its last AI refresh. The Performance tab says what is slow and, in "Since the previous run", which pages got slower or heavier than the run before, with the same limits `analyze` uses. The Network tab lists problems only, each failed request with the reason in plain words; requests that the browser cancelled are listed apart. The Anomalies tab lists the numbers that stand out, from a scan without a model that every run makes.
+- **A shareable copy.** A run id carries your user name, and the page is also written as `smokejumper-<user>-<run id>.html` for sending. `runIdHost: false` in the config, or `SMOKEJUMPER_RUN_ID_HOST=0` for any one command, leaves the name out. Read a page before you send it: a signed-in run shows what the session saw.
 - `report.json` has no schema change for the new page.
 
 **New in 0.4.0.**

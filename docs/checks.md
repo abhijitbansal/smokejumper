@@ -23,7 +23,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `duplicate-requests` | medium | yes, except with `--dev-server`; only requests to the page's origin and `apiOrigins` count by default |
 | `console` | high for uncaught exceptions and unhandled rejections, medium for `console.error` and for an exception thrown by another origin's script | yes, except an exception thrown by another origin's script |
 | `failed-requests` | high for document, script, stylesheet, fetch and XHR requests and CORS blocks; medium for other resource types; low for `/favicon.ico` | yes, except `/favicon.ico` |
-| `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
+| `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | none by default; critical and high with `checks.a11y.gate: true` |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
 | `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin, over the fail limit (10 s by default); a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
@@ -128,7 +128,7 @@ Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wc
 
 There is one finding per rule and element, so a suppression or the baseline can target one element. The report lists every `new` element and caps the rest, those in the baseline or suppressed, so that a rule has at most 10 elements per route (`details.omittedNodes` counts the ones left out); a new element is never cut, however many known ones come before it in the page (D174). Message: `<help text> (<rule id>) at <selector>`; `details` holds `ruleId`, `impact`, `helpUrl` and the element's HTML (first 200 characters).
 
-Critical and serious violations gate; moderate and minor ones are reported only.
+No violation fails a run by default (D408): critical, serious and moderate ones are listed as Should fix, minor ones as Worth a look. With [`checks.a11y.gate: true`](config.md#checks) in the config, critical and serious violations gate.
 
 Suppress with `rule-id` or `rule-id <selector>` in `checks.a11y.ignore`.
 

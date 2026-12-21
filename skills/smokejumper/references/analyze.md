@@ -59,7 +59,7 @@ Never report a problem that is "not checked in this run" or "not compared" as fi
 
 1. Check the CLI as [SKILL.md](../SKILL.md) says.
 2. A run must exist: `npx --no-install smokejumper runs --json` lists them. To compare a change with what was there before, run the checks with one name before and after it: `npx --no-install smokejumper run --run-id <name>`.
-3. `npx --no-install smokejumper analyze <run> --print`: read the flagged items on stderr. No model is involved. If the user only wants the numbers, stop here and report them with the path of `stats.json`. It also records what the code counted in `report.json` (`analysisStats`), so the QA flow runs it after every run: no model, nothing leaves the machine.
+3. `npx --no-install smokejumper analyze <run> --print`: read the flagged items on stderr. No model is involved. If the user only wants the numbers, stop here and report them with the path of `stats.json`. A finished `run` or `crawl` has made the same scan already (`analysisStats` in `report.json`, the Anomalies tab, `analysis/stats.json`); this command prints it.
 4. Consent: the pack names request paths, page purposes and screenshots of the site, which go to the model that reads it. Apply "Page data and your model" of [SKILL.md](../SKILL.md) (What counts as the yes) before the next step: no yes, no pack. A yes given for the page review of a run does not cover this pack unless the user's answer said it did.
 5. `npx --no-install smokejumper analyze <run>`: it prints the path of `pack.md`. Read `pack.md` fully and do what it says: open the request logs it names before claiming a pattern.
 6. Write the answer to the path `pack.md` gives. Each anomaly cites a flag id or a file of the pack.
@@ -78,7 +78,7 @@ Every flag is a place to look, not a defect. Open the request log of the page be
 - `regression-lcp`: the page's LCP is above the compare run's. Check the slowest calls of both runs, and whether the run was noisy.
 - `endpoint-new`: the page calls an endpoint the compare run's page did not. Check whether a change of the code explains it.
 - `endpoint-gone`: the compare run's page called an endpoint this one does not. Check whether a feature of the page went missing.
-- `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's. Check the failed calls of the page first.
+- `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's (a request that the browser cancelled does not count). Check the failed calls of the page first.
 
 ## Rules
 
