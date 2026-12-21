@@ -23,6 +23,11 @@ describe('page-controlled text in pack.md is data', () => {
     expect(md.split('\n')).toContain("  - [high] console: `a 'b' ''' c`");
   });
 
+  it('shows a text that a message hides in tag characters as codes', () => {
+    const md = mdWith([consoleFinding('boom\u{e0067}\u{e006f}')]);
+    expect(md.split('\n')).toContain('  - [high] console: `boom\\u{E0067}\\u{E006F}`');
+  });
+
   it('caps a message of 1,000 characters at 300 and an ellipsis, in pack.json and in pack.md', () => {
     const message = `${'a'.repeat(300)}${'b'.repeat(700)}`;
     const pack = buildReviewPack(reportOf([pg('/a', 375)], [consoleFinding(message)]), RUN_DIR, { maxPages: 5 });

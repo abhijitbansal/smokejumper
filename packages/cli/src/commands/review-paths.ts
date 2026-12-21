@@ -1,6 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path';
-import type { Report } from '@smokejumper/core';
+import { showHiddenCharacters, type Report } from '@smokejumper/core';
 import { plainLine } from '../text';
 
 export const UNSAFE_PATH = 'unsafe path in report.json';
@@ -86,11 +86,12 @@ export async function withoutLinkedFiles(report: Report, runDir: string): Promis
 
 /**
  * A value that comes from the site under review (a route, a URL, a message the page made a check print) or from a spec
- * file, as inline code on one line: control characters become spaces (`plainLine`) and a backtick becomes `'`, so the
+ * file, as inline code on one line: control characters become spaces (`plainLine`), hidden characters are shown as codes
+ * (`showHiddenCharacters`) and a backtick becomes `'`, so the
  * value cannot close the code span, open a fence, start a heading or a list item. Quoted as data, it reads as text to
  * look at, not to follow.
  */
 export function siteValue(text: string): string {
-  const one = plainLine(text).replace(/`/g, "'");
+  const one = showHiddenCharacters(plainLine(text)).replace(/`/g, "'");
   return `\`${one.trim() === '' ? '(empty)' : one}\``;
 }

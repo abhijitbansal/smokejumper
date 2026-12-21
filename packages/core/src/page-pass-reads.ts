@@ -2,11 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { matchesExcludeGlobs } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
+import { savedPageText } from './page-text';
 import { cleanAppVersion } from './app-version';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
-import { redactText } from './redact';
 import type { RequestLogEntry } from './request-log';
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
@@ -149,9 +149,7 @@ export async function takeSnapshot(st: PagePassState): Promise<string | undefine
   if (!(st.navigated && st.landing === null && !st.stalled)) return undefined;
   const rel = `snapshots/${st.input.key}.yml`;
   try {
-    // Redact the whole text, then cut: a cut first could split user info before its "@" and leave part of the password (D232).
-    const redacted = redactText(await captureAriaSnapshot(st.page, Infinity, SNAPSHOT_TIMEOUT_MS));
-    const text = redacted.length > SNAPSHOT_MAX_CHARS ? `${redacted.slice(0, SNAPSHOT_MAX_CHARS)}\n[truncated]` : redacted;
+    const text = savedPageText(await captureAriaSnapshot(st.page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS);
     await mkdir(join(st.input.runDir, 'snapshots'), { recursive: true });
     await writeFile(join(st.input.runDir, rel), text);
     return rel;

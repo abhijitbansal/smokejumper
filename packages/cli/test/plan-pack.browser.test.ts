@@ -108,6 +108,17 @@ describe('plan --pack', () => {
     for (const name of ['pack.md', 'pack.json', '1.yml']) expect(await readFile(join(dir, name), 'utf8'), name).not.toContain('abc123secret');
   });
 
+  it('shows text that the page hides in tag characters as codes', async () => {
+    const own = await startServer({ routes: { '/': respond.html(page('<h1>Home&#xE0067;&#xE006F;</h1>')) } });
+    try {
+      const cwd = await tempProject({ 'smokejumper.config.ts': config().replace(site.url, own.url) }, { linkCli: true });
+      expect((await runCli(['plan', '/', '--pack'], { cwd })).code).toBe(0);
+      expect(await readFile(join(await runDirOf(cwd), 'plan', '1.yml'), 'utf8')).toContain('heading "Home\\u{E0067}\\u{E006F}"');
+    } finally {
+      await own.close();
+    }
+  });
+
   // D232: redact the whole text, then cut. A cut first can end inside user info, before its "@", and the redaction no longer sees it.
   it('redacts the page text before it cuts it at 12,000 characters, so user info that the cut would split does not reach the pack', async () => {
     const credential = 'https://ci:hunter2@internal.example/x';

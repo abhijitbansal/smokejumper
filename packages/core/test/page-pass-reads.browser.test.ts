@@ -53,6 +53,11 @@ describe('runPagePass', () => {
       expect(text).not.toContain('abc');
     });
 
+    it('shows text that the page hides in tag characters as codes', async () => {
+      const { r, dir } = await passOver('<main><h1>Hello&#xE0067;&#xE006F;</h1></main>');
+      expect(readFileSync(join(dir, r.page.snapshot as string), 'utf8')).toContain('heading "Hello\\u{E0067}\\u{E006F}"');
+    });
+
     it('cuts a 60,000 character page at 50,000 characters plus a marker and does not mark the page incomplete', async () => {
       const { r, dir } = await passOver(`<main><p>${'word '.repeat(12_000)}</p></main>`);
       const text = readFileSync(join(dir, r.page.snapshot as string), 'utf8');

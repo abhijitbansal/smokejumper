@@ -69,6 +69,7 @@ export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, hostSlug, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
+export { savedPageText, showHiddenCharacters } from './page-text';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
 export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
