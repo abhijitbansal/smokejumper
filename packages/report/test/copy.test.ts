@@ -40,8 +40,6 @@ const STRINGS: Record<string, string> = {
   'shell.command': 'Command',
   'shell.modeToggle': 'Night mode',
   'shell.tab.reviewNotRun': 'not run',
-  'shell.tab.anomaliesNothingOdd': 'nothing odd',
-  'shell.tab.anomaliesNotComputed': 'not computed',
 
   'verdict.word.fail': 'Failed',
   'verdict.word.pass': 'Passed',
@@ -86,17 +84,14 @@ const STRINGS: Record<string, string> = {
   'overview.aiTitle': 'Did an AI look?',
   'overview.aiReview': 'Review of the pages',
   'overview.aiAnalysis': 'Anomalies in the numbers',
-  'overview.aiLabel': 'Page review',
   'overview.detailsTitle': 'Run details',
 
   'findings.title': 'Findings',
-  'findings.emptyMust': 'No must fix findings.',
   'findings.where': 'Where',
   'findings.why': 'What was seen',
   'findings.todo': 'What to do',
   'findings.copy': 'Copy',
   'findings.copied': 'Copied',
-  'findings.jump': 'Jump to',
   'findings.more': 'More',
   'findings.check': 'Check',
   'findings.severity': 'Importance',
@@ -118,7 +113,6 @@ const STRINGS: Record<string, string> = {
   'routes.title': 'Routes',
   'routes.howTo':
     'Each row is a route: an address pattern such as /products/[id]. Boxes show the screen sizes; open a row for the load times. Routes with a problem come first; the rest are folded.',
-  'routes.none': 'none',
   'routes.loadAt': 'Page load at each size',
   'routes.lcpAt': 'Main content shown (LCP) at each size',
   'routes.journeys': 'User journeys',
@@ -141,8 +135,6 @@ const STRINGS: Record<string, string> = {
   'performance.slowWarning': 'warning',
   'performance.slowNeverFinished': 'never finished',
   'performance.slowOtherSite': 'another site, so it does not fail the run', // FIXED
-  'performance.tipsTitle': 'Tips',
-  'performance.tipsIntro': 'Advice from the speed audits. They are suggestions and do not fail the run.',
   'performance.glossaryTitle': 'Glossary',
   'performance.glossaryNoPrint': 'The glossary does not print.',
   // the change since the previous run (D337); the number of runs looked at is PREVIOUS_SCAN_LIMIT, 20
@@ -212,16 +204,12 @@ const STRINGS: Record<string, string> = {
   'review.notRunDeclined': 'A person was asked and said no, or did not answer, so the review did not run.',
   'review.coverageTitle': 'What the AI looked at',
   'review.coverageHint': "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
-  'review.itemsTitle': 'Suggestions',
-  'review.severity': 'Importance',
-  'review.confidence': 'Confidence',
 
   'anomalies.title': 'AI anomalies in the numbers',
   'anomalies.who':
     'Who runs it: smokejumper analyze --print computes the numbers with no model and costs nothing; the skill runs it after every QA run. An AI explains the flags only when you ask.',
   'anomalies.looks': 'What it looks at: numbers only. No screenshot or page text leaves your machine for this step.',
   'anomalies.difference': 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
-  'anomalies.itemsTitle': 'Odd things found',
 
   'ai.badge': 'AI',
   'ai.notRecorded': 'not run (no review was recorded for this run)', // FIXED
@@ -238,19 +226,13 @@ const STRINGS: Record<string, string> = {
   'hint.fixSuggest': 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
   'hint.kind': 'The same findings counted by kind, so you see where trouble clusters. Counts only; each row opens Findings.',
   'hint.route': 'The routes with the most findings. Counts only; the findings are on Findings.',
-  'hint.secret': 'A key or token that a visitor could read. It is advice, not a failure, but it needs action.',
   'hint.limits': 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
   'hint.ai': 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
   'hint.details': 'When and how this run was made.',
-  'hint.a11y': "Accessibility problems sorted by axe-core's own scale of importance. Each links to the full finding with the element and the fix.",
-  'hint.a11yIntro':
-    "Problems that make the page hard or impossible to use with a keyboard, a screen reader, or low vision. Importance is axe-core's own: critical and serious fail the run, moderate and minor do not.",
   'hint.findings': 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
   'hint.journeys': 'Scripted sequences of clicks and whether they worked.',
-  'hint.routes': 'Every route the run visited, with a box for each screen size.',
   'hint.perfVerdict': 'Did anything go over a limit, and how many tips are there. The counts match Findings.',
   'hint.vitals': "How fast the pages feel to a visitor, using Google's limits for a good page.",
-  'hint.tips': 'Suggestions to make pages lighter. They never fail the run.',
   'hint.network': 'Only the requests that went wrong. The total shows how much was fine.',
   'hint.analysisStatus': 'Whether code found odd numbers, and whether an AI was asked about them.',
   'hint.reviewStatus': 'Whether an AI looked at the pages, and why or why not.',
@@ -294,8 +276,6 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['shell.tab.reviewItems', () => COPY.shell.tab.reviewItems(3), '3 suggestions'],
   ['shell.tab.reviewItems', () => COPY.shell.tab.reviewItems(1), '1 suggestion'],
   ['shell.tab.reviewJudged', () => COPY.shell.tab.reviewJudged(4), '4 judged'],
-  ['shell.tab.anomaliesFlagged', () => COPY.shell.tab.anomaliesFlagged(30), '30 flagged'],
-  ['shell.tab.anomaliesOdd', () => COPY.shell.tab.anomaliesOdd(2), '2 odd'],
 
   ['verdict.failAndUnchecked', () => COPY.verdict.failAndUnchecked(7, 2), '7 problems must be fixed; 2 routes could not be checked'],
   ['verdict.failAndUnchecked', () => COPY.verdict.failAndUnchecked(1, 1), '1 problem must be fixed; 1 route could not be checked'],

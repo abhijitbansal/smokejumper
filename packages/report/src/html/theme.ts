@@ -15,9 +15,6 @@ export interface Theme {
   icons: Record<Level | 'pass' | 'fail' | 'incomplete' | 'ai' | 'critHigh' | 'critLow', string>;
   /** the layout picked from the mockups; the builder writes the markup and the CSS of the picked value only */
   layout: {
-    overview: 'stack' | 'split';
-    findings: 'cards' | 'rows';
-    performance: 'table' | 'cards';
     fixesShown: number;
     thumbWidth: number;
     legend: 'all' | 'present';
@@ -60,7 +57,7 @@ export const THEME: Theme = {
     critHigh: 'M8 2l6 6-1.4 1.4L8 4.8 3.4 9.4 2 8zM8 7l6 6-1.4 1.4L8 9.8l-4.6 4.6L2 13z',
     critLow: 'M8 14 2 8l1.4-1.4L8 11.2l4.6-4.6L14 8zM8 9 2 3l1.4-1.4L8 6.2l4.6-4.6L14 3z',
   },
-  layout: { overview: 'stack', findings: 'cards', performance: 'table', fixesShown: 4, thumbWidth: 180, legend: 'all' },
+  layout: { fixesShown: 4, thumbWidth: 180, legend: 'all' },
   favicon: {
     plate: '#1f3350',
     mark: '#ffffff',

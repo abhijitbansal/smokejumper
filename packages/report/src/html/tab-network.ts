@@ -13,7 +13,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import type { NetworkCall, NetworkPage, NetworkSummary } from './extras';
 import { fmtBytes, isRunPath, panel } from './parts';
-import { secs, slowRequestText, whatWasAsked } from './perf-slow';
+import { runWidths, secs, slowRequestText, whatWasAsked } from './perf-slow';
 
 /**
  * What a failed row shows of its calls. The summary keeps 3 failed calls of up to 120 characters each, and a failure text of any
@@ -42,12 +42,9 @@ function cutTo(text: string, max: number): string {
   return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}${ELLIPSIS}`;
 }
 
-/** The screen sizes of the run, for the words that say where a row was seen. */
-const runWidths = (ctx: PageCtx): number[] => [...new Set(ctx.report.pages.filter((p) => p.kind === 'page').map((p) => p.viewport))];
-
 /** The route of a row, and where it was seen: the screen sizes, and how many routes a grouped row stands for. */
 function whereOf(ctx: PageCtx, route: string, viewports: readonly number[], group?: FindingGroup): string {
-  const words = [COPY.widths(viewports, runWidths(ctx)), group === undefined ? null : seenOn(group)].filter((w): w is string => w !== null && w !== '');
+  const words = [COPY.widths(viewports, runWidths(ctx.report)), group === undefined ? null : seenOn(group)].filter((w): w is string => w !== null && w !== '');
   return `<p data-part="where"><code>${e(route)}</code>${words.length === 0 ? '' : ` <span class="muted">${e(words.join(', '))}</span>`}</p>`;
 }
 

@@ -87,7 +87,7 @@ describe('THEME', () => {
       name: 'dispatch-field-report',
       light: { bg: '#f8f3ea', ink: '#1d1914', must: '#ad2809' },
       dark: { bg: '#16130f', ink: '#f0e8da', must: '#ff9a7a' },
-      layout: { overview: 'stack', findings: 'cards', performance: 'table', fixesShown: 4, thumbWidth: 180, legend: 'all' },
+      layout: { fixesShown: 4, thumbWidth: 180, legend: 'all' },
       favicon: { plate: '#1f3350', mark: '#ffffff' },
     });
   });

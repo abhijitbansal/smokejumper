@@ -86,10 +86,6 @@ export const COPY = {
       reviewNotRun: 'not run',
       reviewItems: (n: number) => plural(n, 'suggestion'),
       reviewJudged: (n: number) => `${n} judged`,
-      anomaliesNothingOdd: 'nothing odd',
-      anomaliesFlagged: (n: number) => `${n} flagged`,
-      anomaliesOdd: (n: number) => `${n} odd`,
-      anomaliesNotComputed: 'not computed',
     },
   },
 
@@ -157,20 +153,17 @@ export const COPY = {
     aiTitle: 'Did an AI look?',
     aiReview: 'Review of the pages',
     aiAnalysis: 'Anomalies in the numbers',
-    aiLabel: 'Page review',
     detailsTitle: 'Run details',
   },
 
   findings: {
     title: 'Findings',
     intro: (n: number) => `${plural(n, 'finding')}. Each says what it is, where, why it matters and what to do.`,
-    emptyMust: 'No must fix findings.',
     where: 'Where',
     why: 'What was seen',
     todo: 'What to do',
     copy: 'Copy',
     copied: 'Copied',
-    jump: 'Jump to',
     more: 'More',
     check: 'Check',
     severity: 'Importance',
@@ -214,7 +207,6 @@ export const COPY = {
     checkedAll,
     checkedNot,
     clean: (n: number) => `${plural(n, 'route')} with no Must fix or Should fix items`,
-    none: 'none',
     /** The findings cell of a route row: only the levels that are not zero, or `none`. */
     items: (must: number, should: number, look: number) =>
       [must > 0 ? `${must} must fix` : '', should > 0 ? `${should} should fix` : '', look > 0 ? `${look} worth a look` : '']
@@ -291,8 +283,6 @@ export const COPY = {
     slowWarning: 'warning',
     slowNeverFinished: 'never finished',
     slowOtherSite: 'another site, so it does not fail the run',
-    tipsTitle: 'Tips',
-    tipsIntro: 'Advice from the speed audits. They are suggestions and do not fail the run.',
     glossaryTitle: 'Glossary',
     glossaryNoPrint: 'The glossary does not print.',
     /** The change since the previous run (D337). */
@@ -377,9 +367,6 @@ export const COPY = {
     routes: (routes: number, urls: number) => `${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
     atWidths: (widths: readonly number[]) => `at ${widths.join(', ')} px`,
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
-    itemsTitle: 'Suggestions',
-    severity: 'Importance',
-    confidence: 'Confidence',
   },
 
   /** The AI anomalies tab. */
@@ -389,7 +376,6 @@ export const COPY = {
     looks: 'What it looks at: numbers only. No screenshot or page text leaves your machine for this step.',
     difference: 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
     passes: (n: number) => `Compared ${plural(n, 'group')} of numbers.`,
-    itemsTitle: 'Odd things found',
   },
 
   /** One line per AI state, used on Overview, Routes and both AI tabs. */
@@ -465,20 +451,14 @@ export const COPY = {
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
     kind: 'The same findings counted by kind, so you see where trouble clusters. Counts only; each row opens Findings.',
     route: 'The routes with the most findings. Counts only; the findings are on Findings.',
-    secret: 'A key or token that a visitor could read. It is advice, not a failure, but it needs action.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
     details: 'When and how this run was made.',
-    a11y: "Accessibility problems sorted by axe-core's own scale of importance. Each links to the full finding with the element and the fix.",
-    a11yIntro:
-      "Problems that make the page hard or impossible to use with a keyboard, a screen reader, or low vision. Importance is axe-core's own: critical and serious fail the run, moderate and minor do not.",
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
     journeys: 'Scripted sequences of clicks and whether they worked.',
-    routes: 'Every route the run visited, with a box for each screen size.',
     perfVerdict: 'Did anything go over a limit, and how many tips are there. The counts match Findings.',
     slow: (warn: string | undefined) => `Pages and requests that took longer than ${warn ?? 'the warn limit'}. A slow request sits under the page load it belongs to.`,
     vitals: "How fast the pages feel to a visitor, using Google's limits for a good page.",
-    tips: 'Suggestions to make pages lighter. They never fail the run.',
     network: 'Only the requests that went wrong. The total shows how much was fine.',
     analysisStatus: 'Whether code found odd numbers, and whether an AI was asked about them.',
     reviewStatus: 'Whether an AI looked at the pages, and why or why not.',
