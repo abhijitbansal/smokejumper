@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { PageResult, RequestLogEntry } from '@smokejumper/core';
 import { comparePages } from '../src/analyze/compare';
 import { buildFlags, buildStats, renderFlagTable } from '../src/analyze/flags';
+import { buildPageStats } from '../src/analyze/stats';
 import type { Flag, Outlier, PageDelta, PageStats, StatusMix } from '../src/analyze/types';
 import { richReport } from './report-fixture';
 
-const mix = (over: Partial<StatusMix> = {}): StatusMix => ({ '2xx': 30, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0, ...over });
+const mix = (over: Partial<StatusMix> = {}): StatusMix => ({ '2xx': 30, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, cancelled: 0, other: 0, ...over });
 
 function stat(over: Partial<PageStats> = {}): PageStats {
   return {
@@ -136,6 +138,16 @@ describe('comparePages: requests, endpoints, status mix and matching', () => {
     ['other', mix({ other: 3 })],
   ])('one more %s response is not a status change', (_klass, current) => {
     expect(comparePages([stat({ statusMix: current })], [stat()]).pages[0]!.flags).toEqual([]);
+  });
+
+  it('a request the browser cancelled in one run only is no status change, and one that was refused is (control)', () => {
+    const logged = (over: Partial<RequestLogEntry>): PageStats => {
+      const page: PageResult = { route: '/a', url: 'http://app.test/a', viewport: 1440, kind: 'page', status: 200, durationMs: 1, metrics: {}, requestLog: 'requests/a@1440.json' };
+      return buildPageStats(page, [{ method: 'GET', url: 'http://app.test/api/a', resourceType: 'fetch', phase: 'load', status: 200, ...over }], []);
+    };
+    const [before, aborted, refused] = [logged({}), logged({ failure: 'net::ERR_ABORTED' }), logged({ status: 500 })];
+    expect(comparePages([aborted], [before]).pages[0]!.flags).toEqual([]);
+    expect(comparePages([refused], [before]).pages[0]!.flags).toEqual(['status-mix']);
   });
 
   it('matches pages by route, path and width, whatever the base URL', () => {

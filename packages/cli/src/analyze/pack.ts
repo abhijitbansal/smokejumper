@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { ANOMALY_KINDS } from '@smokejumper/core';
+import { requestOutcome } from '@smokejumper/report';
 import { shellQuote } from '../commands/review-pack';
 import { siteValue } from '../commands/review-paths';
 import { readRunFile } from '../commands/run-files';
@@ -239,7 +240,7 @@ function flagLines(pack: AnalysisPack): string[] {
 function callLine(call: CallRef): string {
   const parts = [
     ...(call.status === undefined ? [] : [`status ${call.status}`]),
-    ...(call.failure === undefined ? [] : [`failed: ${plainLine(call.failure)}`]),
+    ...(call.failure === undefined ? [] : [`${requestOutcome(call) === 'cancelled' ? 'cancelled' : 'failed'}: ${plainLine(call.failure)}`]),
     ...(call.ms === undefined ? [] : [`${call.ms} ms`]),
     ...(call.transferBytes === undefined ? [] : [kb(call.transferBytes)]),
   ];

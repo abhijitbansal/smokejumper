@@ -37,7 +37,7 @@ The Smokejumper skill has a reference for this flow, `skills/smokejumper/referen
 | `compareNote` | Why there is no comparison; absent when there is one. |
 | `flags` | Every outlier and every compare flag, under the ids `F1`, `F2`, ... |
 
-A page entry (`pages[]`) has: `key` (the request log's file name without `.json`), `route`, `url`, `path`, `viewport`, `specId`, the files of the pass (`requestLog`, `screenshot`, `screenshotFull`), `requests`, `transferBytes` (the sum over the calls that have a size; `null` when none has one), `unsizedRequests`, `thirdParty` (`requests`, `transferBytes`, `share` from 0 to 1, and the top 5 hosts; both are `null` when the page total is `null`, and `transferBytes` is 0, not `null`, when the page has sizes and no third-party call has one), `statusMix` (`2xx`, `3xx`, `4xx`, `5xx`, `failed`, `other`), `failedCount` and the `failed`, `slowest` and `largest` calls (at most 10 each), `duplicates` (the same method, path and query more than once), `nearDuplicates` (the same method and path with 2 or more different queries), `endpoints` (the `fetch` and `xhr` calls by method and path without the query, with the number of calls and the slowest one), `vitals` (`lcpMs`, `cls`, `inpMs`, `ttfbMs`), `perfAudits` (the number of perf findings by rule) and, when Lighthouse ran, `lighthouse`.
+A page entry (`pages[]`) has: `key` (the request log's file name without `.json`), `route`, `url`, `path`, `viewport`, `specId`, the files of the pass (`requestLog`, `screenshot`, `screenshotFull`), `requests`, `transferBytes` (the sum over the calls that have a size; `null` when none has one), `unsizedRequests`, `thirdParty` (`requests`, `transferBytes`, `share` from 0 to 1, and the top 5 hosts; both are `null` when the page total is `null`, and `transferBytes` is 0, not `null`, when the page has sizes and no third-party call has one), `statusMix` (`2xx`, `3xx`, `4xx`, `5xx`, `failed`, `cancelled`, `other`), `failedCount` and `cancelledCount` with the `failed` and `cancelled` calls, the `slowest` and `largest` calls (at most 10 in each list), `duplicates` (the same method, path and query more than once), `nearDuplicates` (the same method and path with 2 or more different queries), `endpoints` (the `fetch` and `xhr` calls by method and path without the query, with the number of calls and the slowest one), `vitals` (`lcpMs`, `cls`, `inpMs`, `ttfbMs`), `perfAudits` (the number of perf findings by rule) and, when Lighthouse ran, `lighthouse`.
 
 `compare` holds the compare run (`run`: `id`, `ref`, `command`, `baseURL`, `startedAt`), how it was chosen (`how`: `flag`, `group` or `command-and-base-url`), a delta per page that both runs have (`pages[]`), and the pages only one run has (`onlyInCurrent`, `onlyInCompare`, as `<path>@<width>`). A page is the same page when route, path and width are equal. The Performance tab of `report.html` shows a short form of this comparison, "Since the previous run": it picks the earlier run the same way and uses the same growth limits, and lists only the pages that got slower or heavier; the full comparison, with endpoints and status mixes, is `analyze`'s ([cli.md](cli.md#reporthtml), D337).
 
@@ -73,8 +73,9 @@ Every "more than" is a strict `>`. 1 KB is 1,024 bytes.
 | Transfer growth | More than 25 percent and more than 102,400 bytes (100 KB). |
 | LCP growth | More than 30 percent and more than 300 ms. |
 | Endpoints | An endpoint (`METHOD path`) that is new or gone on a page. |
-| Status mix | A different count of `4xx`, `5xx` or `failed` calls on a page. |
-| Lists | The 10 slowest, largest and failed calls, the 10 duplicates and near-duplicates, the top 10 of `endpointSpread`, the top 5 third-party hosts. |
+| Status mix | A different count of `4xx`, `5xx` or `failed` calls on a page. A cancelled call does not count. |
+| Failed and cancelled | A call is **failed** when its status is 400 or more, or the browser reports an error. It is **cancelled** when the browser stopped it (`net::ERR_ABORTED`) and there is no status of 400 or more: the page moved on, its own code cancelled the call, or a download started. A cancelled call is not a failure. It is counted apart, in the run compared with too, because both are read from their request logs by the same code. |
+| Lists | The 10 slowest, largest, failed and cancelled calls, the 10 duplicates and near-duplicates, the top 10 of `endpointSpread`, the top 5 third-party hosts. |
 
 The same numbers are in `thresholds` of `stats.json`.
 
@@ -90,7 +91,7 @@ The same numbers are in `thresholds` of `stats.json`.
 | `regression-lcp` | The page's LCP is above the compare run's, by the growth rule above. |
 | `endpoint-new` | The page calls an endpoint the compare run's page did not. One flag per endpoint. |
 | `endpoint-gone` | The compare run's page called an endpoint this one does not. One flag per endpoint. |
-| `status-mix` | The count of `4xx`, `5xx` or failed calls differs from the compare run's. |
+| `status-mix` | The count of `4xx`, `5xx` or failed calls differs from the compare run's. Cancelled calls are left out. |
 
 A run with fewer than 5 pages at a width has no outlier for that width, and pages so alike that the MAD is 0 flag a page only when it also differs by more than the floor, so a one-request difference is not flagged.
 

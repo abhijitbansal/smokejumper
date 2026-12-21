@@ -1,4 +1,5 @@
 import { redactText, type Finding, type PageResult, type RequestLogEntry } from '@smokejumper/core';
+import { requestOutcome, type RequestOutcome } from '@smokejumper/report';
 import { ANALYZE, type CallRef, type PageStats, type StatusMix } from './types';
 
 const MAX_THIRD_PARTY_HOSTS = 5;
@@ -103,6 +104,9 @@ function toRef({ entry, path }: Call): CallRef {
 
 const byPathThenMethod = (a: CallRef, b: CallRef): number => cmp(a.path, b.path) || cmp(a.method, b.method);
 
+const withOutcome = (calls: readonly Call[], outcome: RequestOutcome): CallRef[] =>
+  calls.filter((c) => requestOutcome(c.entry) === outcome).map(toRef).sort(byPathThenMethod);
+
 function topBy(calls: readonly Call[], field: 'ms' | 'transferBytes'): CallRef[] {
   return calls
     .filter((c) => c.entry[field] !== undefined)
@@ -112,6 +116,7 @@ function topBy(calls: readonly Call[], field: 'ms' | 'transferBytes'): CallRef[]
 }
 
 function statusClass(e: RequestLogEntry): keyof StatusMix {
+  if (requestOutcome(e) === 'cancelled') return 'cancelled';
   if (e.failure !== undefined) return 'failed';
   const s = e.status;
   if (s === undefined) return 'other';
@@ -216,17 +221,24 @@ function pageOriginOf(url: string): { origin: string; path: string | null } {
 export const passId = (page: Pick<PageResult, 'route' | 'url' | 'viewport'>): string =>
   `${page.route}\n${pageOriginOf(page.url).path ?? page.route}\n${page.viewport}`;
 
+/** `problemCalls`: how many failed and how many cancelled calls are listed; the counts are always whole. */
+export interface PageStatsOptions {
+  problemCalls?: number;
+}
+
 /** The statistics of one page pass from its (already parsed) request log and the run's findings. Pure. */
-export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[]): PageStats {
+export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[], options: PageStatsOptions = {}): PageStats {
+  const problemCalls = options.problemCalls ?? ANALYZE.topCalls;
   const { origin, path } = pageOriginOf(page.url);
   const calls = toCalls(log, origin);
   const sized = calls.filter((c) => c.entry.transferBytes !== undefined);
   const transferBytes = sized.length === 0 ? null : sized.reduce((sum, c) => sum + (c.entry.transferBytes as number), 0);
 
-  const statusMix: StatusMix = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0 };
+  const statusMix: StatusMix = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, cancelled: 0, other: 0 };
   for (const c of calls) statusMix[statusClass(c.entry)]++;
 
-  const failedAll = calls.filter((c) => c.entry.failure !== undefined || (c.entry.status ?? 0) >= 400).map(toRef).sort(byPathThenMethod);
+  const failedAll = withOutcome(calls, 'failed');
+  const cancelledAll = withOutcome(calls, 'cancelled');
 
   const duplicates = [...groupCount(calls.map((c) => ({ method: c.entry.method, path: c.path }))).values()]
     .filter((g) => g.count >= 2)
@@ -251,7 +263,9 @@ export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[]
     thirdParty: thirdParty(calls, transferBytes),
     statusMix,
     failedCount: failedAll.length,
-    failed: failedAll.slice(0, ANALYZE.topCalls),
+    failed: failedAll.slice(0, problemCalls),
+    cancelledCount: cancelledAll.length,
+    cancelled: cancelledAll.slice(0, problemCalls),
     slowest: topBy(calls, 'ms'),
     largest: topBy(calls, 'transferBytes'),
     duplicates,
