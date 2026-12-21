@@ -478,6 +478,12 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
     () => COPY.performance.slowIntro(undefined, undefined),
     "Over the warn limit warns. Over the fail limit on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
   ],
+  ['verdict.incompleteUnchecked', () => COPY.verdict.incompleteUnchecked(0, 1), '0 of 1 route checked; 1 could not be. Fix the cause and run again.'],
+  ['verdict.incompleteUnchecked', () => COPY.verdict.incompleteUnchecked(38, 40), '38 of 40 routes checked; 2 could not be. Fix the cause and run again.'],
+  ['verdict.incompleteThrew', () => COPY.verdict.incompleteThrew(1), 'A check did not complete on 1 page pass. Fix the cause and run again.'],
+  ['verdict.incompleteThrew', () => COPY.verdict.incompleteThrew(3), 'A check did not complete on 3 page passes. Fix the cause and run again.'],
+  ['verdict.incompleteNeedModel', () => COPY.verdict.incompleteNeedModel(1), '1 flow needs a model or a cached action, so the run is incomplete.'],
+  ['verdict.incompleteNeedModel', () => COPY.verdict.incompleteNeedModel(2), '2 flows need a model or a cached action, so the run is incomplete.'],
   ['performance.slowNone', () => COPY.performance.slowNone('5 s'), 'No page or request took over 5 s.'], // FIXED by the spec
   ['performance.slowNone', () => COPY.performance.slowNone('2 s'), 'No page or request took over 2 s.'],
   ['performance.slowNone', () => COPY.performance.slowNone(undefined), 'No page or request went over the warn limit.'],

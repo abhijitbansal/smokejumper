@@ -307,6 +307,53 @@ describe('the verdict', () => {
     expect(text).toContain(COPY.verdict.incompleteBecause('the budget ran out before the run completed'));
   });
 
+  describe('an incomplete run (exit 3) names its own cause, and says "stopped early" only when it did', () => {
+    const incompleteOf = (over: Partial<Report['summary']>, rest: Partial<Report> = {}): string => {
+      const base = report([], rest);
+      return textOf(healthBlock(ctxOf({ ...base, summary: { ...base.summary, exitCode: 3 as const, ...over } })));
+    };
+    const STOPPED = 'The run stopped early';
+
+    it('a flow that needs a model, with every route visited: says so, and not that the run stopped', () => {
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1 } });
+      expect(text).toContain(COPY.verdict.incompleteNeedModel(1));
+      expect(text).not.toContain(STOPPED);
+    });
+
+    it('two flows that need a model are counted in the plural', () => {
+      expect(incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 2 } })).toContain('2 flows need a model or a cached action');
+    });
+
+    it('a check that threw on a page pass: says so, and not that the run stopped', () => {
+      const pages = [pass('/a', 375, vitals(100), { incomplete: ['perf'] }), pass('/b', 375, vitals(100))];
+      const text = incompleteOf({}, { pages });
+      expect(text).toContain(COPY.verdict.incompleteThrew(1));
+      expect(text).not.toContain(STOPPED);
+    });
+
+    it('routes that were not checked: says how many were and were not, and not that the run stopped', () => {
+      const text = incompleteOf({}, { findings: [pageFinding('unreachable', { route: '/products' })] });
+      expect(text).toContain(COPY.verdict.incompleteUnchecked(0, 1));
+      expect(text).not.toContain(STOPPED);
+    });
+
+    it('a budget that ran out is the one that stopped the run early (control)', () => {
+      expect(incompleteOf({ budgetExhausted: true })).toContain(STOPPED);
+    });
+
+    it('with more than one cause the sentence names the first and the line under it lists all of them', () => {
+      const pages = [pass('/a', 375, vitals(100), { incomplete: ['perf'] })];
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1 } }, { pages });
+      expect(text).toContain(COPY.verdict.incompleteThrew(1));
+      expect(text).toContain(COPY.verdict.incompleteBecause('1 page pass had a check that did not complete and 1 flow needs a model or a cached action'));
+    });
+
+    it('with a single cause named in the sentence the line under it is not repeated', () => {
+      const text = incompleteOf({ flows: { passed: 0, healed: 0, failed: 0, skipped: 0, needModel: 1 } });
+      expect(text).not.toContain('The run is incomplete because');
+    });
+  });
+
   it('a crashed run names the crash, as text', () => {
     const r = { ...report([]), summary: { ...summaryOf(), exitCode: 2 as const }, warnings: ['run stopped early: browser <b>closed</b>'] };
     const html = healthBlock(ctxOf(r));

@@ -97,8 +97,12 @@ export const COPY = {
   verdict: {
     word: { fail: 'Failed', pass: 'Passed', incomplete: 'Incomplete' },
     passClean: (routes: number) => `Nothing to fix: every check passed on all ${plural(routes, 'route')}.`,
-    /** An incomplete run: how much was checked. The cause follows in `crashed` or `incompleteBecause`. */
+    /** An incomplete run that ran out of budget: how much was checked. The causes follow in `incompleteBecause`; a crash has `crashed`. */
     incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
+    /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
+    incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
+    incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
+    incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
     failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>

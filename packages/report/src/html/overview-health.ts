@@ -6,7 +6,7 @@ import { countPhrase, countRun, type Finding, type Report } from '@smokejumper/c
 import { levelOf, reviewState } from '../classify';
 import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
-import { incompleteCauses, joinCauses } from '../incomplete';
+import { incompleteCauses, incompleteReasons, joinCauses, reasonCauses } from '../incomplete';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { uncheckedFacts } from './overview-limits';
@@ -37,23 +37,43 @@ function passSentence(ctx: PageCtx, routes: number): string {
   return COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
 }
 
-/** What an incomplete run says after its first sentence: the error that stopped it, or what ran out. */
-function incompleteCause(report: Report): string {
-  if (report.summary.exitCode === 2) return COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings');
-  return COPY.verdict.incompleteBecause(joinCauses(incompleteCauses(report)));
+/** The sentence and the line under it of an incomplete run (exit 3): the crash that stopped it, or the cause the report records. */
+interface IncompleteView {
+  sentence: string;
+  /** what the line under the sentence says; empty when the sentence already names the one cause */
+  cause: string;
+}
+
+/**
+ * An exit 3 run says what happened, from the data the report has: the budget ran out (the run did stop early), routes could not
+ * be checked, a check threw on a page pass, a flow needs a model. The first of them is the sentence; the line under it lists every
+ * cause when there are two or more, and always after a budget (which says what the budget was).
+ */
+function incompleteView(report: Report, counts: ReturnType<typeof countRun>): IncompleteView {
+  if (report.summary.exitCode === 2) return { sentence: COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes), cause: COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings') };
+  const why = incompleteReasons(report);
+  const checked = checkedRoutes(counts.routes, counts.notChecked);
+  // routes skipped for the budget are the budget's cause already, so they are not a second one
+  const causes = [...(counts.notChecked > 0 && !why.budget ? [COPY.verdict.uncheckedOnly(counts.notChecked)] : []), ...reasonCauses(why)];
+  const stoppedEarly = why.budget || causes.length === 0;
+  const sentence = stoppedEarly
+    ? COPY.verdict.incomplete(checked, counts.routes)
+    : counts.notChecked > 0
+      ? COPY.verdict.incompleteUnchecked(checked, counts.routes)
+      : why.pagesThrew > 0
+        ? COPY.verdict.incompleteThrew(why.pagesThrew)
+        : COPY.verdict.incompleteNeedModel(why.needModel);
+  const listed = causes.length === 0 ? incompleteCauses(report) : causes;
+  return { sentence, cause: stoppedEarly || listed.length > 1 ? COPY.verdict.incompleteBecause(joinCauses(listed)) : '' };
 }
 
 function verdictBlock(ctx: PageCtx): string {
   const { report } = ctx;
   const v = verdictOf(report);
   const counts = countRun(report);
-  const sentence =
-    v.cls === 'fail'
-      ? failSentence(ctx)
-      : v.cls === 'pass'
-        ? passSentence(ctx, counts.routes)
-        : COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes);
-  const cause = v.cls === 'incomplete' ? `<p class="cause">${e(incompleteCause(report))}</p>` : '';
+  const incomplete = v.cls === 'incomplete' ? incompleteView(report, counts) : undefined;
+  const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(ctx) : passSentence(ctx, counts.routes));
+  const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
   return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}`;
 }
 
