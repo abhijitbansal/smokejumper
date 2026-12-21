@@ -351,7 +351,7 @@ export const compare = {
       since: '0.4.0',
       title: 'Compare',
       lead: 'The report has a Compare tab. It sets this run against any of up to 10 earlier runs of the same group, or of the same command and address. For any other pair of runs, smokejumper compare takes the two and draws the report again with that comparison first.',
-      outcomesLabel: 'Every problem of the earlier run ends in one of these',
+      outcomesLabel: 'What a comparison calls a problem or a page',
       outcomes: [
         { name: 'New', body: 'The run has it, the earlier run did not.' },
         { name: 'Fixed', body: 'Gone, and this run looked for it.' },
