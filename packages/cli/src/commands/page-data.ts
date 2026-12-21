@@ -150,6 +150,12 @@ export async function visit(
     const type = (response?.headers()['content-type'] ?? '').toLowerCase();
     if (status === null || status >= 400 || !type.includes('html')) return { status };
     await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
+    // what no script may lead a draft or a planner to (D412): the pages `exclude` names, and, in a run that sends http access, every excluded one (D352)
+    const kept = carriesAccess ? [...leftOut, ...excludes] : leftOut;
+    const movedToExcluded = (): { status: null; error: string } | undefined => {
+      const { pathname } = new URL(page.url());
+      return matchesExcludeGlobs(kept, pathname) ? { status: null, error: redirectsIntoExcluded(pathname) } : undefined;
+    };
     try {
       const links = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)));
       // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
@@ -158,7 +164,11 @@ export async function visit(
       const final = new URL(page.url());
       // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
       if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
-      return await readCrawled(page, final, links, withScreenshot, read);
+      const excluded = movedToExcluded();
+      if (excluded !== undefined) return excluded;
+      const crawled = await readCrawled(page, final, links, withScreenshot, read);
+      // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
+      return movedToExcluded() ?? crawled;
     } catch (e) {
       // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
       return { status: null, error: notRead(e) };

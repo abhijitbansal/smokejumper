@@ -22,6 +22,9 @@ beforeAll(async () => {
   site = await startServer({
     routes: {
       '/ok': respond.html(page('<p>fine</p>')),
+      // a script sends the visitor on once the page has loaded: no probe of a redirect sees it
+      '/moves': respond.html(page('<p>moving</p>', '<script>addEventListener("load", () => location.replace("/admin/landing"))</script>')),
+      '/admin/landing': respond.html(page('<h1>Admin</h1><p>not for a draft</p>')),
       '/boom': respond.html(onRead("throw new Error('the page says no');")),
       '/loop': respond.html(onRead('for (;;) {}')),
       '/reloads': respond.html(page('<p>again</p>', '<script>addEventListener("load", () => setTimeout(() => location.reload(), 1))</script>')),
@@ -34,11 +37,33 @@ afterAll(async () => {
   await site.close();
 });
 
-async function draftsOf(routes: string[], readMs: number) {
+async function draftsOf(routes: string[], readMs: number, settings: Record<string, unknown> = {}) {
   const runDir = await makeTempDir('sj-drafts-');
-  const config = resolveConfig({ baseURL: site.url }, runDir, null);
+  const config = resolveConfig({ baseURL: site.url, ...settings }, runDir, null);
   return draftNewRoutes({ routes, baseURL: site.url, config, browser, client: null, runDir, runRef: 'run', deadline: Date.now() + 60_000, readMs });
 }
+
+describe('a new route whose page a script sends on to an excluded path', () => {
+  const REFUSED = 'no draft for /moves: redirected to the excluded path /admin/landing';
+
+  it.each([
+    ['exclude names it', { exclude: ['/admin/**'] }],
+    ['crawl.exclude names it and the run sends http.headers', { crawl: { exclude: ['/admin/**'] }, http: { headers: { 'x-preview': 'on' } } }],
+  ])('is not drafted when %s', async (_why, settings) => {
+    const result = await draftsOf(['/moves', '/ok'], 20_000, settings);
+
+    expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
+    expect(result.warnings).toEqual([REFUSED]);
+  });
+
+  it('is drafted where it lands when nothing excludes it (control)', async () => {
+    const result = await draftsOf(['/moves'], 20_000);
+
+    expect(result.drafts.map((d) => d.route)).toEqual(['/moves']);
+    expect(Object.values(result.texts).join('')).toContain('route: /moves');
+    expect(result.warnings).toEqual([]);
+  });
+});
 
 describe('a fault while a new route is drafted', () => {
   it('is a warning that names the route when a read of the page throws, and the other route is drafted', async () => {
