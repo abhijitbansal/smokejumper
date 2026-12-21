@@ -115,9 +115,10 @@ describe('noConfigMessage', () => {
     expect(noConfigMessage('/work/a b', ending)).toBe(text);
   });
 
-  it('defaults to the init ending and cuts control characters from the folder only for the run-made-for ending', () => {
+  it('defaults to the init ending and cuts control characters from the folder for every ending (S16)', () => {
     expect(noConfigMessage('/work')).toBe(noConfigMessage('/work', 'init'));
     expect(noConfigMessage('/work/a\nb', 'run-made-for')).not.toContain('\n');
-    expect(noConfigMessage('/work/a\nb', 'init')).toContain('a\nb');
+    expect(noConfigMessage('/work/a\nb', 'init')).not.toContain('\n');
+    expect(noConfigMessage('/work/a\nb', 'none')).not.toContain('\n');
   });
 });

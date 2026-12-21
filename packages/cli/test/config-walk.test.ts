@@ -275,11 +275,11 @@ describe('when no config is found', () => {
     );
   });
 
-  it('adds the stop to the other endings as well, and cuts control characters from the folders of the run-made-for ending', () => {
+  it('adds the stop to the other endings as well, and cuts control characters from the folders of every ending (S16)', () => {
     const search = { file: null, found: null, lookedUpTo: '/work/a\nb', stopped: 'the folders above are not searched on Windows' } as const;
 
     expect(noConfigMessage('/work/a b/web', 'none', search)).toBe(
-      'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b/web or in a folder above it up to /work/a\nb, which holds .git (the folders above are not searched on Windows)',
+      'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b/web or in a folder above it up to /work/a b, which holds .git (the folders above are not searched on Windows)',
     );
     expect(noConfigMessage('/work/a b/web', 'run-made-for', search)).toBe(
       'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b/web or in a folder above it up to /work/a b, which holds .git (the folders above are not searched on Windows): run this command in the project the run was made for',

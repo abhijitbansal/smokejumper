@@ -74,7 +74,8 @@ export function reportFromValue(raw: unknown, file: string): { report: Report; r
   if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
   const issues = parsed.error.issues.slice(0, SCHEMA_ISSUES_SHOWN).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
   const more = parsed.error.issues.length - issues.length;
-  return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
+  // a key of the report is in the path and the file is a downloaded one: both reach a terminal, so the line is plain (S4)
+  return { error: plainLine(`${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}`) };
 }
 
 /**
