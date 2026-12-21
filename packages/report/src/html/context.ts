@@ -3,12 +3,13 @@ import { groupFindings, type FindingGroup } from '../groups';
 import type { ReportExtras } from './extras';
 
 /** The tabs in the order of the index; each id is also the id of its section. */
-export const TAB_IDS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+export const TAB_IDS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 export type TabId = (typeof TAB_IDS)[number];
 
 export const TAB_LABELS: Record<TabId, string> = {
   overview: 'Overview',
   findings: 'Findings',
+  compare: 'Compare',
   routes: 'Routes',
   performance: 'Performance',
   network: 'Network',

@@ -1,3 +1,4 @@
+import { COMPARE_CSS } from './css-compare';
 import { THEME, themeCss } from './theme';
 
 /**
@@ -432,6 +433,7 @@ h1{font-size:22px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
 }
+${COMPARE_CSS}
 @media print{
 /* a closed fold does not print: the setup prints from its second copy, open */
 .run-setup{display:none}

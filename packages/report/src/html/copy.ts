@@ -1,5 +1,6 @@
 import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
+import { COMPARE_COPY } from './copy-compare';
 import { PREVIOUS_SCAN_LIMIT } from './extras';
 
 /**
@@ -486,6 +487,9 @@ export const COPY = {
     /** The link in Run details, which keeps one commit line and sends the rest of the git state here. */
     link: 'Uncommitted files, settings and flags: see Run setup',
   },
+
+  /** The Compare tab, the trends on Performance and the tab count (v0.4), in `copy-compare.ts`. */
+  compare: COMPARE_COPY,
 
   /** The "i" hint under the heading of each panel. */
   hint: {

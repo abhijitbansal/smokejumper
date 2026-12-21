@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_VERSION_SOURCES, GIT_REASONS } from '@smokejumper/core';
 import { CATEGORIES, LEVELS } from '../src/classify';
 import { COPY, titleOf, whatToDo } from '../src/html/copy';
+import { COMPARE_CALLS, COMPARE_STRINGS } from './copy-compare-rows';
 
 /**
  * The oracle is `.scratch/mocks/copy.md` (Task 5), copied here as literals: that file is not tracked, and a test that parsed
@@ -281,6 +282,7 @@ const STRINGS: Record<string, string> = {
   'setup.flagsNone': 'No flags were given.',
   'setup.envNone': 'No environment variable changed the run.',
   'setup.link': 'Uncommitted files, settings and flags: see Run setup',
+  ...COMPARE_STRINGS,
 };
 
 /** Every function of COPY: its path, a call with the samples of copy.md, and the sentence it must give. */
@@ -672,6 +674,7 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['setup.differHeading', () => COPY.setup.differHeading(3), 'Settings set in the config or not at the default (3)'],
   ['setup.differHeading', () => COPY.setup.differHeading(0), 'Settings set in the config or not at the default (0)'],
   ['setup.defaultsFold', () => COPY.setup.defaultsFold(153), 'Every other setting (153), all at the default'],
+  ...COMPARE_CALLS,
 ];
 
 /** Every path of COPY that holds a string or a function. */

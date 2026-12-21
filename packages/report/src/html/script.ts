@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { CATEGORIES, LEVELS } from '../classify';
 import { COPY } from './copy';
+import { COMPARE_PART } from './script-compare';
 import { FINDINGS_PART } from './script-findings';
 import { ROUTES_PART } from './script-routes';
 
@@ -23,6 +24,8 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  *                         it is compared with the tags of the page's controls, and a tag the page does not have is no filter.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
  *   #run-setup            the Run setup fold under the masthead (it holds no tab) is opened; the tab is the first one
+ *   #compare              the Compare tab. Its picker (the run to compare with) is not in the address and is no state: choosing one
+ *                         shows that comparison only and leaves the filters of every other tab as they are.
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
  *
@@ -294,6 +297,8 @@ ${FINDINGS_PART}
 
 ${ROUTES_PART}
 
+${COMPARE_PART}
+
   function render() {
     applyTabs();
     reveal();
@@ -301,6 +306,7 @@ ${ROUTES_PART}
     applyWidth();
     applyFindings();
     applyRoutes();
+    applyCompare();
     strip();
   }
 
