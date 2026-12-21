@@ -2,6 +2,7 @@ export { renderJson } from './json';
 export { renderHtml } from './html';
 export { linkedFiles, listedFiles, renderShareCopy, shareElement, shareKindOf, shareRankOf, sizeText, withSendNote, SHARE_COPY_LIMIT_BYTES, type ListedFiles, type ShareFile, type ShareGone, type ShareKind, type ShareParts } from './html/share-copy';
 export { renderLiveHtml } from './html/live';
+export { chosenRun } from './html/tab-compare';
 export { isRunPath } from './html/parts';
 export type {
   NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,

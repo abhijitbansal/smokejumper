@@ -1,10 +1,12 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
+import type { ComparedRun, CoverageDiff, ReportExtras } from '@smokejumper/report';
 import { parseSpec } from '@smokejumper/spec';
 import { register, runComment, type CommentOptions } from '../src/commands/comment';
+import { overflow, writeDays } from './compare-world';
 import { fakeIo, programWith } from './fake-io';
 
 const TOKEN = 'ghs_commentTestToken0123456789';
@@ -618,5 +620,96 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toBe('');
     expect(gh.comments[0]?.body ?? '').toContain('<summary>/promo: draft spec (model)</summary>');
+  });
+});
+
+/** The extras of a redraw whose comparison left one route out by `exclude` (D419); the data is the CLI's, so a fixture stands in. */
+function extrasWithCoverage(name = '/blog'): ReportExtras {
+  const none = { rows: [], total: 0 };
+  const coverage: CoverageDiff = {
+    changes: [{ effect: 'less', kind: 'route', subject: '', count: 1, names: [name], cause: 'exclude' }],
+    totals: { less: 1, softer: 0, narrowed: 0, more: 0, stricter: 0 }, comparable: true, specsRecorded: { then: true, now: true },
+    specs: [], specsTotal: 0, softened: none, ignoredNow: none,
+  };
+  const run = { ref: 'then', verdict: 'FAIL', coverage } as ComparedRun;
+  return { compare: { runs: [run], selected: null, history: [], historyCut: false, trends: [], trendsTotal: 0 } };
+}
+
+describe('smokejumper comment: what a run of the runs folder checked less', () => {
+  const HEADLINE = '**This run checked less than the run before.** 1 route was left out by exclude.';
+
+  /** A project whose newest run is day 9 of the group, and a stand-in for the redraw of its page. */
+  async function project(extras: () => Promise<ReportExtras> = async () => extrasWithCoverage()) {
+    // no drafts: the comment would read their files and the config of the project
+    const over = { drafts: [], newRoutes: [] };
+    const world = await writeDays([{ day: 3, over }, { day: 9, findings: [overflow(1)], over }]);
+    const asked: string[] = [];
+    const redraw: CommentOptions['redraw'] = async (_io, _options, found) => {
+      asked.push(found.dir);
+      return extras();
+    };
+    return { ...world, redraw, asked, run: world.dirs.get(9) as string, env: { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop' } };
+  }
+
+  async function posted(cwd: string, report: string, env: Record<string, string>, redraw: CommentOptions['redraw']) {
+    const gh = fakeGitHub();
+    const r = await comment(cwd, { report, pr: '7', fetch: gh.fetch, ...(redraw === undefined ? {} : { redraw }) }, env);
+    return { ...r, body: gh.comments[0]?.body ?? '' };
+  }
+
+  it('writes the headline when the report is the report.json of a run in the runs folder', async () => {
+    const p = await project();
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.redraw);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(p.asked).toEqual([p.run]);
+    expect(r.body).toContain(HEADLINE);
+    expect(r.body).toContain('- checked less: 1 route was left out by exclude: /blog');
+  });
+
+  it('redacts what the comparison says, since a comment may be public', async () => {
+    const p = await project(async () => extrasWithCoverage('http://admin:hunter2@host.test/x'));
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.redraw);
+    expect(r.body).toContain(HEADLINE);
+    expect(r.body).not.toContain('hunter2');
+  });
+
+  it.each<[string, string]>([
+    ['a copy outside the runs folder', 'copy/report.json'],
+    ['a file of another name in the run folder', 'other.json'],
+  ])('says nothing of an earlier run for %s', async (_name, where) => {
+    const p = await project();
+    const file = where === 'other.json' ? join(p.run, where) : join(p.cwd, where);
+    await mkdir(join(p.cwd, 'copy'), { recursive: true });
+    await copyFile(join(p.run, 'report.json'), file);
+    const r = await posted(p.cwd, file, p.env, p.redraw);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(p.asked).toEqual([]);
+    expect(r.body).toContain('## smokejumper: FAIL');
+    expect(r.body).not.toContain('than the run before');
+  });
+
+  it('posts the comment as before when the comparison cannot be built', async () => {
+    const p = await project(async () => {
+      throw new Error('the runs folder went away');
+    });
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.redraw);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(p.asked).toEqual([p.run]);
+    expect(r.body).toContain('## smokejumper: FAIL');
+    expect(r.body).not.toContain('than the run before');
+  });
+
+  it('builds the comparison of a real runs folder and posts, with nothing printed to stderr', async () => {
+    const p = await project();
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, undefined);
+    expect({ code: r.code, stdout: r.stdout, stderr: r.stderr }).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+  });
+
+  it('does not fail for a config that cannot be loaded', async () => {
+    const p = await project();
+    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), 'export default { nonsense: true };\n');
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.redraw);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(r.body).toContain('## smokejumper: FAIL');
   });
 });
