@@ -138,13 +138,14 @@ const STRINGS: Record<string, string> = {
   'performance.slowOtherSite': 'another site, so it does not fail the run', // FIXED
   'performance.glossaryTitle': 'Glossary',
   'performance.glossaryNoPrint': 'The glossary does not print.',
-  // the change since the previous run (D337); the number of runs looked at is PREVIOUS_SCAN_LIMIT, 20
+  // the change since the previous run (D337); the scan opens up to PREVIOUS_SCAN_FOLDERS (60) run folders and keeps up to 20 runs
   'performance.previousTitle': 'Since the previous run',
-  'performance.previousNone.no-earlier-run': 'No earlier run of this group or site is among the 20 newest runs.',
+  'performance.previousNone.no-earlier-run': 'No earlier run of this group or site was found in the 60 newest run folders.',
   'performance.previousNone.outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
   'performance.previousNone.unreadable': 'The earlier run could not be read.',
   'performance.previousNone.no-pages': 'No page of this run was measured, so there is nothing to compare.',
   'hint.previous': 'Pages that got slower or heavier than the limits since the previous run. A small change is not listed.',
+  'hint.previousFaster': 'Pages that got slower or heavier than the limits since the previous run, then the pages that got faster. A small change is not listed.',
   // the plain names of the vitals, what they mean and Google's limits (Fable F26); TBT is Lighthouse's own limit pair
   'performance.word.good': 'Good',
   'performance.word.needs-work': 'Needs work',

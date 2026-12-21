@@ -71,11 +71,11 @@ export interface PerfConfigFacts {
 }
 
 /**
- * How many of the newest runs of the runs directory are looked at for the run to compare with (D337). It is here and not in
- * the CLI because the sentence "No earlier run ... is among the 20 newest runs" says it; the CLI takes it from here, so the
- * number is written once.
+ * How many of the newest run folders the scan opens for the run to compare with (D337, and design section 4: the scan opens up to
+ * 60 folders and keeps up to 20 matching runs). The sentence "No earlier run ... was found in the 60 newest run folders" says it.
+ * The CLI scan has its own `SCAN_FOLDERS`; `packages/cli/test/report-scan-folders.test.ts` holds the two equal.
  */
-export const PREVIOUS_SCAN_LIMIT = 20;
+export const PREVIOUS_SCAN_FOLDERS = 60;
 
 /** A measure of a page in this run and in the earlier one. The shape of `NumberDelta` of the CLI, which `report` cannot import. */
 export interface PreviousDelta {

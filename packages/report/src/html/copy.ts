@@ -1,7 +1,7 @@
 import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 import { COMPARE_COPY } from './copy-compare';
-import { PREVIOUS_SCAN_LIMIT } from './extras';
+import { PREVIOUS_SCAN_FOLDERS } from './extras';
 
 /**
  * Every sentence the page says, in one place, from `.scratch/mocks/copy.md` (Task 5): one group per tab, then the groups the
@@ -305,7 +305,7 @@ export const COPY = {
     previousLcp: (now: string, up: string) => `LCP ${now}, up ${up}`,
     previousTransfer: (now: string, up: string) => `transfer ${now}, up ${up}`,
     previousNone: {
-      'no-earlier-run': `No earlier run of this group or site is among the ${PREVIOUS_SCAN_LIMIT} newest runs.`,
+      'no-earlier-run': `No earlier run of this group or site was found in the ${PREVIOUS_SCAN_FOLDERS} newest run folders.`,
       'outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
       unreadable: 'The earlier run could not be read.',
       'no-pages': 'No page of this run was measured, so there is nothing to compare.',
@@ -522,6 +522,8 @@ export const COPY = {
     budgets: 'The limits your specs set for a route, against what was measured.',
     lighthouse: 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
     previous: 'Pages that got slower or heavier than the limits since the previous run. A small change is not listed.',
+    /** The same panel when the page also lists the pages that got faster (a comparison against the same run is in the page). */
+    previousFaster: 'Pages that got slower or heavier than the limits since the previous run, then the pages that got faster. A small change is not listed.',
   },
 } as const;
 

@@ -32,7 +32,9 @@ function comparison(previous: Extract<PreviousRun, { ref: string }>, ctx: PageCt
   const summary = COPY.performance.previousSummary({ compared: previous.compared, worse: previous.worseTotal, newPages: previous.newPages, gonePages: previous.gonePages });
   const rows = previous.worse.length === 0 ? '' : `<ul class="slowlist">${previous.worse.map((page) => rowOf(page, widths)).join('')}</ul>`;
   const more = previous.worseTotal > previous.worse.length ? `<p>${e(COPY.performance.previousMore(previous.worseTotal - previous.worse.length))}</p>` : '';
-  return `<div data-part="perf-previous">${panel(COPY.performance.previousTitle, `<p>${e(lead)}</p><p>${e(summary)}</p>${rows}${more}${fasterRows(previous.ref, ctx)}`, { hint: COPY.hint.previous })}</div>`;
+  const faster = fasterRows(previous.ref, ctx);
+  const hint = faster === '' ? COPY.hint.previous : COPY.hint.previousFaster;
+  return `<div data-part="perf-previous">${panel(COPY.performance.previousTitle, `<p>${e(lead)}</p><p>${e(summary)}</p>${rows}${more}${faster}`, { hint })}</div>`;
 }
 
 /**
