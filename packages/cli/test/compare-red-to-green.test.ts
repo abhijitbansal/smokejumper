@@ -59,7 +59,11 @@ function flowFailed(at: 'step' | 'expect'): Report {
 const flowGreen = (flow: AskedSpec['flows'][number] | null): Report =>
   green(shop(), { ...asked({ flows: flow === null ? [] : [flow] }), flows: flow === null ? [] : [ran(flow, 'passed')] });
 
-const list = (key: string, ...items: string[]) => setting(key, items, { items });
+/** A later run whose spec `cart`, or whose flow `pay`, has another name and ran it. */
+const basket = (): Told => ({ asked: [spec('basket', '/cart', { flows: [PAY] }), home], flows: [{ ...ran(PAY, 'passed'), specId: 'basket' }] });
+const checkout = (): Told => ({ ...asked({ flows: [{ ...PAY, id: 'checkout' }] }), flows: [ran({ ...PAY, id: 'checkout' }, 'passed')] });
+
+const list = (key: string, ...items: string[]) =>setting(key, items, { items });
 const crawl = (more: Partial<Report['run']> = {}): Told => ({ run: { mode: 'crawl', command: 'crawl', ...more } });
 const excluded: Partial<Report['run']> = { excluded: { patterns: ['/cart'], paths: ['/cart'], more: 0 } };
 const reduced = (id: string, told: Told = {}): Report => passed(at('/'), { run: excluded, ...told }, id);
@@ -112,6 +116,17 @@ const RED_TO_GREEN: Record<string, () => Row> = {
   'the sign-in of the spec removed': () =>
     row(green(shop(), asked()), failed(shop({ checkId: 'page', target: 'x', message: 'Page was x', details: { kind: 'redirected-elsewhere' } }), asked({ auth: 'admin' })),
       [PASSES_LESS, `The spec cart of /cart no longer signs in. ${NOT_LOOKED}`], `; checked less: 1 sign-in${LOST}`),
+  // the row above holds a `page` problem only; what another check found on the signed-in page is no more looked for (L2, L17)
+  'the sign-in of the spec removed, with a console error of the signed-in page': () =>
+    row(green(shop(), asked()), failed(shop(boom), asked({ auth: 'admin' })), [PASSES_LESS, `The spec cart of /cart no longer signs in. ${NOT_LOOKED}`], `; checked less: 1 sign-in${LOST}`),
+  'the sign-in of the spec changed to another state': () =>
+    row(green(shop(), asked({ auth: 'clerk' })), failed(shop(boom), asked({ auth: 'admin' })), [`Passes now, but ${NOT_LOOKED}`, ''], LOST, { said: { terminal: '+ sign-in: clerk' } }),
+  'a sign-in added, with a console error of the signed-out page': () =>
+    row(green(shop(), asked({ auth: 'admin' })), failed(shop(boom), asked()), [`Passes now, but ${NOT_LOOKED}`, ''], LOST),
+  'a redirect to sign in against a run of 0.3, which recorded neither settings nor specs': () => {
+    const login: Raw = { checkId: 'page', target: 'x', message: 'Page was x', details: { kind: 'redirected-to-login' } };
+    return row(green(shop(), { ...asked(), settings: [] }), older(failed(shop(login))), [`Passes now, but ${NOT_FAILING}`, ''], null);
+  },
   'crossOrigin of the spec removed': () => {
     const twice: Raw = { checkId: 'duplicate-requests', target: 'GET http://cdn.test/a', message: 'GET http://cdn.test/a was requested 2 times', details: { url: 'http://cdn.test/a' } };
     return row(green(shop(), asked()), failed(shop(twice), asked({ crossOrigin: true })),
@@ -202,14 +217,28 @@ const RED_TO_GREEN: Record<string, () => Row> = {
 const NOTHING_TAKEN: Record<string, () => Row> = {
   'the links of a crawl changed': () =>
     row(green(at('/', '/new'), crawl()), passed(at('/', '/old'), crawl()), null, '', { said: { page: 'no longer found by the crawl: /old', terminal: 'no longer found by the crawl: /old' } }),
+  // the renames ran their flow in both runs: without the flow results the look-up under the new names is never reached (L7, L17)
   'a spec file renamed': () =>
-    row(green(shop(), { asked: [spec('basket', '/cart', { flows: [PAY] }), home] }), passed(shop(), asked({ flows: [PAY] })), null, '', {
+    row(green(shop(), basket()), passed(shop(), { ...asked({ flows: [PAY] }), flows: [ran(PAY, 'passed')] }), null, '', {
       said: { page: 'the spec cart is named basket now', terminal: 'the spec cart is named basket now' },
     }),
   'a flow renamed': () =>
-    row(green(shop(), asked({ flows: [{ ...PAY, id: 'checkout' }] })), passed(shop(), asked({ flows: [PAY] })), null, '', {
+    row(green(shop(), checkout()), passed(shop(), { ...asked({ flows: [PAY] }), flows: [ran(PAY, 'passed')] }), null, '', {
       said: { page: 'the flow pay of /cart is named checkout now', terminal: 'the flow pay of /cart is named checkout now' },
     }),
+  'a spec file renamed in the same step as the fix': () =>
+    row(green(shop(), basket()), failed(shop(boom), { ...asked({ flows: [PAY] }), flows: [ran(PAY, 'passed')] }), null, '', { fixed: 1 }),
+  'a flow renamed in the same step as the fix': () =>
+    row(green(shop(), checkout()), failed(shop(boom), { ...asked({ flows: [PAY] }), flows: [ran(PAY, 'passed')] }), null, '', { fixed: 1 }),
+  'a sign-in added to repair a redirect to sign in': () => {
+    const login: Raw = { checkId: 'page', target: 'x', message: 'Page was x', details: { kind: 'redirected-to-login' } };
+    return row(green(shop(), asked({ auth: 'admin' })), failed(shop(login), asked()), null, '', { fixed: 1, said: { terminal: '+ sign-in: admin' } });
+  },
+  'a login path added in the same step as the repair': () => {
+    const paths = (...items: string[]): Told => ({ settings: [list('loginPaths', ...items)] });
+    const login: Raw = { checkId: 'page', target: 'x', message: 'Page was x', details: { kind: 'redirected-to-login' } };
+    return row(green(shop(), paths('/login', '/sso')), failed(shop(login), paths('/login')), null, '', { fixed: 1, said: { terminal: 'added to loginPaths' } });
+  },
   'a spec that moved with its route': () =>
     row(green(at('/', '/basket'), { asked: [spec('cart', '/basket'), home] }), passed(shop(), asked()), null, '', {
       said: { page: 'the spec cart moved from /cart to /basket', terminal: 'the spec cart moved from /cart to /basket' },
