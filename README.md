@@ -110,16 +110,17 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.4.0
 
-- **New: compare runs.** A Compare tab in the report says what is new, fixed, slower and faster than an earlier run.
-- **New:** `smokejumper compare --with <run>` compares any two runs; `smokejumper history` lists your runs over time.
+- **New: compare runs.** What is new, fixed, slower and faster: a Compare tab, `smokejumper compare` and `smokejumper history`.
 - **New:** `init` writes every setting, commented out and explained. The report shows how a run was set up.
 - **New:** a command ends with what you may do next. Claude Code gets six commands, such as `/smokejumper-qa`.
 - **Fixed:** after `npx smokejumper init` with nothing installed, commands failed with `Cannot find package 'smokejumper'`. The config now loads.
-- **Fixed:** after a plain `plan`, `latest` could name a folder with no report. It no longer does.
-- **Fixed:** a page that had not finished loading showed a load time of 0 ms. It now shows none.
+- **New:** the skill installs with npm when your project uses pnpm or Yarn and that program is missing. It asks first.
+- **Fixed:** a strict install (pnpm `strictPeerDependencies`, npm `--strict-peer-deps`) failed next to an older `ws` or Lighthouse.
+- **Fixed:** `skills install` skipped an unedited skill that `npx skills add` had copied. It now updates it.
+- **Fixed:** a page could hide text from you that your agent reads. The saved page text now shows such characters as codes.
+- **Fixed:** `latest` could name a folder with no report, and an unfinished page showed a load time of 0 ms.
 - **Fixed:** spec edits waiting for your yes are no longer lost when the list is full or its file cannot be read.
-- **Changed:** in a subfolder of a project, a command now uses the project's config and runs folder.
-- **Changed:** `init` prints its next steps on stderr, not stdout.
+- **Changed:** in a subfolder, a command uses the project's config and runs folder. `init` prints next steps on stderr.
 - **Changed:** the report and `report.json` now name your uncommitted files. Look before you send one.
 
 ### 0.3.0
