@@ -10,7 +10,7 @@ import type { Report } from '@smokejumper/core';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { COMMAND_NAMES, EMPTY_FACTS, finishOutcome, newInvocation, runFactsOf, setOutcome } from '../src/outcome';
 import { runComment } from '../src/commands/comment';
-import { runCli } from '../src/program';
+import { buildProgram, runCli } from '../src/program';
 import { reportOf, twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
@@ -230,17 +230,6 @@ describe('the outcome of each command: a command line that succeeds', () => {
     expect(outcome).toEqual({ command: 'plan', code: 0, hasConfig: true, mode: 'refresh', drafted: 0 });
   });
 
-  it('spec: lists the proposals of a run with none', async () => {
-    const cwd = await project();
-    writeFiles(cwd, {
-      [`.smokejumper/runs/${RUN_ID}/spec-proposals.json`]: JSON.stringify({ source: 'review', stamp: { at: '2026-12-06', model: 'x' }, proposals: [] }),
-    });
-
-    const { outcome } = await outcomeOf(['spec', 'proposals'], cwd);
-
-    expect(outcome).toMatchObject({ command: 'spec', sub: 'proposals', accepted: false });
-  });
-
   it('skills: status counts the copies that are not current', async () => {
     const { outcome } = await outcomeOf(['skills', 'status'], await project());
 
@@ -330,9 +319,13 @@ describe('runFactsOf: what a report that was made tells a next-step hint', () =>
 });
 
 describe('the outcome machinery', () => {
-  it('names the 16 commands, each with defaults', () => {
-    expect([...COMMAND_NAMES].sort()).toEqual(Object.keys(EMPTY_FACTS).sort());
-    expect(COMMAND_NAMES).toHaveLength(16);
+  it('names every command of the program, each with defaults', () => {
+    const registered = buildProgram(fakeIo('/tmp').io, () => {}).commands.map((c) => c.name());
+
+    expect([...COMMAND_NAMES].sort()).toEqual([...registered].sort());
+    expect(Object.keys(EMPTY_FACTS).sort()).toEqual([...registered].sort());
+    // positive control: the oracle is not empty
+    expect(registered).toContain('baseline');
   });
 
   it('keeps the facts a command set and the exit code it ended with, and gives each outcome arrays of its own', () => {

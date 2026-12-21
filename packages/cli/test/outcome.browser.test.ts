@@ -46,7 +46,7 @@ describe('the outcome of a command that makes a report', () => {
   });
 
   it('crawl: reads no spec and is not anonymous when the address is the project own', async () => {
-    const { outcome } = await outcomeOf(['crawl', server.url], await project('/page'));
+    const { outcome } = await outcomeOf(['crawl', `${server.url}/page`], await project('/page'));
 
     expect(outcome).toMatchObject({ command: 'crawl', verdict: 'PASS', specs: null, anonymous: false });
   });

@@ -708,3 +708,15 @@ describe('plan --ingest', () => {
     });
   });
 });
+
+describe('plan --ingest outcome', () => {
+  it('counts the spec files the ingest wrote, and says the mode', async () => {
+    const p = await packed();
+    await writeFile(p.answerPath, JSON.stringify(answerOf([draft('/contact'), draft('/pricing')])));
+    const f = fakeIo(p.cwd);
+
+    const code = await runCli(['plan', '--ingest', p.answerPath], f.io);
+
+    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2 } });
+  });
+});

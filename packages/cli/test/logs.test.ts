@@ -861,3 +861,27 @@ describe('smokejumper logs through the program', () => {
     expect(readdirSync(dir)).toEqual([`${SHOW_ID}.jsonl`]);
   });
 });
+
+describe('logs outcome', () => {
+  async function outcomeOf(args: string[], dir: string) {
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const code = await runCli(['logs', ...args], f.io);
+    return { code, outcome: f.invocation.outcome };
+  }
+
+  it('list: counts the logs it listed', async () => {
+    const { dir } = await logFolder(LIST_FILES());
+
+    const { code, outcome } = await outcomeOf(['list'], dir);
+
+    expect({ code, outcome }).toEqual({ code: 0, outcome: { command: 'logs', code: 0, hasConfig: null, sub: 'list', logs: Object.keys(LIST_FILES()).length } });
+  });
+
+  it('show: names that one log was read', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+
+    const { code, outcome } = await outcomeOf(['show', SHOW_ID], dir);
+
+    expect({ code, outcome }).toEqual({ code: 0, outcome: { command: 'logs', code: 0, hasConfig: null, sub: 'show', logs: 1 } });
+  });
+});
