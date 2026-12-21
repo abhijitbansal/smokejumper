@@ -32,7 +32,7 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
 
 /** The route of a row, and where it was seen: the screen sizes, and how many routes a grouped row stands for. */
 function whereOf(ctx: PageCtx, route: string, viewports: readonly number[], group?: FindingGroup): string {
-  const words = [COPY.widths(viewports, runWidths(ctx.report)), group === undefined ? null : seenOn(group)].filter((w): w is string => w !== null && w !== '');
+  const words = [COPY.widths(viewports, runWidths(ctx.report), ctx.report.run.screens), group === undefined ? null : seenOn(group)].filter((w): w is string => w !== null && w !== '');
   return `<p data-part="where"><code>${e(route)}</code>${words.length === 0 ? '' : ` <span class="muted">${e(words.join(', '))}</span>`}</p>`;
 }
 

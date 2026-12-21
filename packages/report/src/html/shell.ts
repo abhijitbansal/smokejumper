@@ -77,7 +77,10 @@ function widthsOf(ctx: PageCtx): number[] {
 
 /** Search and width: `hidden` in the markup (they do nothing without the script), shown by the script. */
 function tools(ctx: PageCtx): string {
-  const options = widthsOf(ctx).map((w) => `<option value="${e(w)}">${e(w)} px</option>`);
+  const options = widthsOf(ctx).map((w) => {
+    const name = COPY.sizes.name(w, ctx.report.run.screens ?? []);
+    return `<option value="${e(w)}">${e(name === null ? `${w} px` : `${name} (${w} px)`)}</option>`;
+  });
   return `<div class="tools" hidden><label class="vh" for="q">Search findings</label><input id="q" type="search" placeholder="Search route, check, URL" autocomplete="off"><label class="vh" for="w">Width</label><select id="w"><option value="">All widths</option>${options.join('')}</select></div>`;
 }
 

@@ -121,7 +121,7 @@ function urlsOf(g: FindingGroup): string[] {
 }
 
 function whereOf(ctx: PageCtx, g: FindingGroup, urlCount: number): string {
-  const words = COPY.widths(g.viewports, factsOf(ctx.report).widths);
+  const words = COPY.widths(g.viewports, factsOf(ctx.report).widths, ctx.report.run.screens);
   const parts = [words, urlCount > g.routes.length ? COPY.findings.onUrls(urlCount) : '', seenOn(g) ?? ''].filter((part) => part !== '');
   const said = parts.length === 0 ? '' : ` <span class="muted">${e(parts.join(' · '))}</span>`;
   return `<p data-field="where"><b>${e(COPY.findings.where)}</b> <code>${e(g.first.route)}</code>${said}</p>`;

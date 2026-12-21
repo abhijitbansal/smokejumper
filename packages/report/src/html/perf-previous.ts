@@ -20,8 +20,8 @@ function changesOf(page: PreviousPage): string {
   return parts.join('; ');
 }
 
-function rowOf(page: PreviousPage, widths: readonly number[]): string {
-  const where = COPY.widths([page.viewport], widths);
+function rowOf(page: PreviousPage, widths: readonly number[], screens: PageCtx['report']['run']['screens']): string {
+  const where = COPY.widths([page.viewport], widths, screens);
   return `<li data-previous-page="${e(`${page.path}@${page.viewport}`)}" data-worse><code>${e(page.path)}</code>${where === '' ? '' : ` <span class="muted">${e(where)}</span>`} ${e(changesOf(page))}</li>`;
 }
 
@@ -30,7 +30,7 @@ function comparison(previous: Extract<PreviousRun, { ref: string }>, ctx: PageCt
   const widths = runWidths(ctx.report);
   const lead = COPY.performance.previousRun(previous.ref, previous.how, run.command ?? run.mode);
   const summary = COPY.performance.previousSummary({ compared: previous.compared, worse: previous.worseTotal, newPages: previous.newPages, gonePages: previous.gonePages });
-  const rows = previous.worse.length === 0 ? '' : `<ul class="slowlist">${previous.worse.map((page) => rowOf(page, widths)).join('')}</ul>`;
+  const rows = previous.worse.length === 0 ? '' : `<ul class="slowlist">${previous.worse.map((page) => rowOf(page, widths, run.screens)).join('')}</ul>`;
   const more = previous.worseTotal > previous.worse.length ? `<p>${e(COPY.performance.previousMore(previous.worseTotal - previous.worse.length))}</p>` : '';
   const faster = fasterRows(previous.ref, ctx);
   const hint = faster === '' ? COPY.hint.previous : COPY.hint.previousFaster;
@@ -49,7 +49,8 @@ function fasterRows(ref: string, ctx: PageCtx): string {
   const title = `<h3 class="sub">${e(COPY.compare.trends.faster(total))}</h3>`;
   if (total === 0) return `<div data-part="perf-faster">${title}<p data-cmp-empty="faster">${e(COPY.compare.trends.fasterNone)}</p></div>`;
   const widths = runWidths(ctx.report);
-  const items = rows.map((p) => `<li data-faster-page="${e(`${p.path}@${p.viewport}`)}"><code>${e(p.path)}</code>${COPY.widths([p.viewport], widths) === '' ? '' : ` <span class="muted">${e(COPY.widths([p.viewport], widths))}</span>`} ${e(metricWords(p, secs))}</li>`);
+  const whereOf = (width: number): string => COPY.widths([width], widths, ctx.report.run.screens);
+  const items = rows.map((p) => `<li data-faster-page="${e(`${p.path}@${p.viewport}`)}"><code>${e(p.path)}</code>${whereOf(p.viewport) === '' ? '' : ` <span class="muted">${e(whereOf(p.viewport))}</span>`} ${e(metricWords(p, secs))}</li>`);
   const left = total - rows.length;
   const more = left > 0 ? `<p class="muted">${e(COPY.compare.lists.more(left))}</p>` : '';
   return `<div data-part="perf-faster">${title}<ul class="slowlist">${items.join('')}</ul>${more}</div>`;
