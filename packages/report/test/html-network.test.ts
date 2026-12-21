@@ -92,6 +92,16 @@ describe('the Network tab', () => {
     expect(textOf(networkTab(run))).toContain(COPY.network.limits('1 s', '3 s', '8 s'));
   });
 
+  it('the warn and fail limits are the ones the Performance tab names: the findings first, then the config (R12)', () => {
+    // judged at 2 s and 4 s, drawn again under a config that says 7 s and 9 s
+    const judged = [perfFinding(0, 'slow-load', {}, { band: 'warn', threshold: 2000, actual: 3000 }), perfFinding(1, 'slow-request', {}, { band: 'fail', threshold: 4000, actual: 4500 })];
+    const run = networkWith({}, { ...PERF, slowWarnMs: 7000, slowFailMs: 9000 }, judged);
+    expect(textOf(networkTab(run))).toContain(COPY.network.limits('1 s', '2 s', '4 s'));
+    expect(textOf(tab(renderHtml(run.run, run.extras), 'performance'))).toContain('Over 2 s warns. Over 4 s on your own site fails the run.');
+    // control: with no finding that holds a limit, the config is the source on both tabs
+    expect(textOf(networkTab(networkWith({}, { ...PERF, slowWarnMs: 7000, slowFailMs: 9000 })))).toContain(COPY.network.limits('1 s', '7 s', '9 s'));
+  });
+
   it('a run with no recorded limits names none', () => {
     const html = networkTab(networkWith({ slowApi: 1 }, null));
     expect(textOf(html)).not.toContain('Limits used');
