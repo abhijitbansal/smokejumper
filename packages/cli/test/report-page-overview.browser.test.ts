@@ -173,8 +173,11 @@ describe('the Overview of report.html after the finish review', () => {
       expect(lines.filter((tab) => tab.label === '' || tab.lines !== 1)).toEqual([]);
       // the page itself never scrolls sideways: a strip that does not fit scrolls inside its own box
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-      await scrollStrip(page, 'end');
-      expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
+      // the page measures the strip again a moment after a resize, which can make it longer: scroll until the end stays the end
+      await expect.poll(async () => {
+        await scrollStrip(page, 'end');
+        return (await stripState(page)).lastTabBeyondEdge;
+      }).toBe(false);
     } finally {
       await close();
     }
