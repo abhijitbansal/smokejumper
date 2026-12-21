@@ -289,6 +289,27 @@ describe('a rule of the config with a regular expression that runs over the time
     expect(report.warnings).toEqual(['ignore: config ignore[0] (check=console match=/(q|q)+r$/) took more than 250 ms on a text, so it is switched off']);
   });
 
+  it('ignores nothing once it is switched off, whatever was matched before the slow text, in either order', () => {
+    const quick = console_({ message: 'xxxr', target: 'console:a' });
+    const slowText = console_({ message: `${'x'.repeat(45)}!`, target: 'console:b' });
+    for (const [match, findings] of [['/(x|x)+r$/', [quick, slowText]], ['/(x|x)+r$/i', [slowText, quick]]] as const) {
+      const { report } = reportOf([...findings], { rules: [rule({ match })] });
+      expect(report.findings.map((f) => f.status)).toEqual(['new', 'new']);
+      expect(report.warnings).toEqual([expect.stringContaining('so it is switched off')]);
+      expect(report.summary.gating).toBe(2);
+    }
+  });
+
+  it('takes the matches of an earlier rule with the same expression with it', () => {
+    const match = '/(z|z)+r$|^early/';
+    const findings = [console_({ message: 'early warning', target: 'console:a' }), console_({ message: `${'z'.repeat(45)}!`, target: 'console:b', route: '/b', url: 'http://127.0.0.1:1/b' })];
+    const { report, unused } = reportOf(findings, { rules: [rule({ match, route: '/a' }), rule({ match, route: '/b' })] });
+    expect(report.findings.map((f) => f.status)).toEqual(['new', 'new']);
+    expect(report.warnings).toHaveLength(2);
+    // a rule that is off is not out of date
+    expect(unused).toEqual([]);
+  });
+
   it('stays off for the next report of the process, and says so again', () => {
     const { report } = reportOf([console_({ message: 'qqr' })], { rules: [rule({ match: slow })] });
     expect(report.findings[0]?.status).toBe('new');

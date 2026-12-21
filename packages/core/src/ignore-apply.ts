@@ -93,8 +93,13 @@ function ruleAppliesTo(rule: IgnoreRule, f: Finding): boolean {
   return rule.route === undefined || matchesRouteGlobs([rule.route], f.route, pathnameOf(f.url));
 }
 
+interface TextHits {
+  hit: Set<Finding>;
+  slow?: string;
+}
+
 /** The findings of `pool` that a text of the pattern matches, and what the expression took too long on, if it did. */
-function findingsWithText(match: string, pool: readonly Finding[], texts: Map<Finding, string[]>): { hit: Set<Finding>; slow?: string } {
+function findingsWithText(match: string, pool: readonly Finding[], texts: Map<Finding, string[]>): TextHits {
   const flat = pool.flatMap((f) => (texts.get(f) ?? texts.set(f, textsOf(f)).get(f) ?? []).map((text) => ({ f, text })));
   const { hits, timedOut, spent } = matchTexts(match, flat.map((item) => item.text));
   const slow = spent ? `${REGEX_BUDGET_MS} ms on all its texts together` : `${REGEX_LIMIT_MS} ms on a text`;
@@ -114,15 +119,38 @@ function partsOf(f: Finding, parts: Parts): readonly Finding[] {
   return open.length > 0 ? open : all;
 }
 
+/** A rule with the parts of findings it applies to by check, rule and route, and what its `match` says of their texts. */
+interface AskedRule {
+  rule: IgnoreRule;
+  applies: ReadonlySet<Finding>;
+  text?: TextHits;
+}
+
+/**
+ * Asks every rule's `match` about its texts, and only then what was switched off: an expression that two rules share may
+ * run over its time for the second one, and then the matches of the first one go too.
+ */
+function askedRules(rules: readonly IgnoreRule[], findings: readonly Finding[], parts: Parts): AskedRule[] {
+  const texts = new Map<Finding, string[]>();
+  const all = findings.flatMap((f) => partsOf(f, parts));
+  const asked = rules.map((rule): AskedRule => {
+    const applies = new Set(all.filter((part) => ruleAppliesTo(rule, part)));
+    return { rule, applies, ...(rule.match === undefined ? {} : { text: findingsWithText(rule.match, [...applies], texts) }) };
+  });
+  return asked.map((one) => {
+    if (one.rule.match === undefined) return one;
+    const { slow } = findingsWithText(one.rule.match, [], texts);
+    return slow === undefined ? one : { ...one, text: { hit: new Set<Finding>(), slow } };
+  });
+}
+
 /** A rule covers a finding only when it covers every part of it: what it does not name would otherwise go unseen. */
-function ruleCandidate(rule: IgnoreRule, index: number, findings: readonly Finding[], parts: Parts, texts: Map<Finding, string[]>): Candidate {
+function ruleCandidate({ rule, applies, text }: AskedRule, index: number, parts: Parts): Candidate {
   const pattern = (['check', 'rule', 'route', 'match'] as const)
     .filter((key) => rule[key] !== undefined)
     .map((key) => `${key}=${rule[key]}`)
     .join(' ');
   const everywhere = rule.route === undefined;
-  const applies = new Set(findings.flatMap((f) => partsOf(f, parts)).filter((part) => ruleAppliesTo(rule, part)));
-  const text = rule.match === undefined ? undefined : findingsWithText(rule.match, [...applies], texts);
   const covers = (part: Finding) => applies.has(part) && (text === undefined || text.hit.has(part));
   return {
     name: `config ignore[${index}] (${pattern})`,
@@ -171,8 +199,7 @@ function showingUncovered(finding: Finding, candidates: readonly Candidate[], pa
  */
 export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | undefined, parts: Parts = new Map()): { findings: Finding[]; warnings: string[] } {
   if (ignoring === undefined) return { findings: [...findings], warnings: [] };
-  const texts = new Map<Finding, string[]>();
-  const found = [...ignoring.entries.map(entryCandidate), ...ignoring.rules.map((rule, index) => ruleCandidate(rule, index, findings, parts, texts))];
+  const found = [...ignoring.entries.map(entryCandidate), ...askedRules(ignoring.rules, findings, parts).map((asked, index) => ruleCandidate(asked, index, parts))];
   const { scrub } = ignoring;
   const candidates = scrub ? found.map((c) => scrubbed(c, scrub)) : found;
   const used = new Set<Candidate>();
@@ -194,6 +221,7 @@ export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | 
     if (suppression === undefined) return showingUncovered(finding, candidates, parts);
     return { ...finding, status: 'suppressed' as const, gating: false, suppression };
   });
-  ignoring.onUnused?.(candidates.filter((c) => !used.has(c)).map((c) => c.name));
+  // a rule that is switched off matched nothing for that reason, and its warning says so: it is not out of date
+  ignoring.onUnused?.(candidates.filter((c) => !used.has(c) && c.slow === undefined).map((c) => c.name));
   return { findings: applied, warnings: capped([...warnings]) };
 }

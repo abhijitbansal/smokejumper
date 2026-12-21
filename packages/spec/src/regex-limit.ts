@@ -67,10 +67,10 @@ function runBatch(c: Compiled, texts: readonly string[]): boolean[] | null {
   }
 }
 
-/** Switches the pattern off and counts every text not yet answered as not matched. */
-function switchOff(pattern: string, why: Omit<TextMatches, 'hits'>, hits: readonly boolean[], count: number): TextMatches {
+/** Switches the pattern off: it matches nothing, so that what it ignores does not depend on the order of the texts. */
+function switchOff(pattern: string, why: Omit<TextMatches, 'hits'>, count: number): TextMatches {
   switchedOff.set(pattern, why);
-  return { hits: [...hits, ...new Array<boolean>(count - hits.length).fill(false)], ...why };
+  return { hits: new Array<boolean>(count).fill(false), ...why };
 }
 
 /** The texts in calls of `CHUNK`. A call that is slow as a whole is run again text by text, to find whether one is the cause. */
@@ -79,14 +79,14 @@ function runAll(pattern: string, c: Compiled, texts: readonly string[], now: () 
   let oneByOneUntil = 0;
   while (hits.length < texts.length) {
     const used = usedMs.get(pattern) ?? 0;
-    if (used >= REGEX_BUDGET_MS) return switchOff(pattern, { timedOut: true, spent: true }, hits, texts.length);
+    if (used >= REGEX_BUDGET_MS) return switchOff(pattern, { timedOut: true, spent: true }, texts.length);
     const start = hits.length;
     const batch = texts.slice(start, start + (start < oneByOneUntil ? 1 : CHUNK));
     const began = now();
     const answers = runBatch(c, batch);
     usedMs.set(pattern, used + now() - began);
     if (answers !== null) hits.push(...answers);
-    else if (batch.length === 1) return switchOff(pattern, { timedOut: true }, hits, texts.length);
+    else if (batch.length === 1) return switchOff(pattern, { timedOut: true }, texts.length);
     else oneByOneUntil = start + batch.length;
   }
   return { hits, timedOut: false };
@@ -95,8 +95,8 @@ function runAll(pattern: string, c: Compiled, texts: readonly string[], now: () 
 /**
  * Whether each text matches `pattern`: `/a regular expression/flags`, or a plain text that the text contains. An expression that
  * does not compile matches nothing. One that runs over `REGEX_LIMIT_MS` on a text, or over `REGEX_BUDGET_MS` on all its texts
- * together, counts every text it has not answered as not matched and is switched off for the rest of the process; `timedOut`
- * says so, and `spent` that it was the time over all texts.
+ * together, is switched off for the rest of the process and matches no text, also none it matched before in the same call;
+ * `timedOut` says so, and `spent` that it was the time over all texts.
  */
 export function matchTexts(pattern: string, texts: readonly string[], now: () => number = () => performance.now()): TextMatches {
   const m = REGEX_PATTERN.exec(pattern);

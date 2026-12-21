@@ -21,11 +21,12 @@ describe('matchTexts', () => {
     expect(matchTexts('/needle$/', [`${'x'.repeat(5000)}needle`]).hits).toEqual([true]);
   });
 
-  it('stops an expression that runs over the limit, counts that text as not matched, and switches the pattern off', () => {
+  it('stops an expression that runs over the limit and switches the pattern off, so that it matches nothing', () => {
     const slow = 'x'.repeat(45);
     const started = Date.now();
     const first = matchTexts('/(x|x)+y$/', ['xxy', `${slow}!`, 'xy']);
-    expect(first).toEqual({ hits: [true, false, false], timedOut: true });
+    // not even the text before the slow one, which the expression did match
+    expect(first).toEqual({ hits: [false, false, false], timedOut: true });
     // 2^45 steps would take days: only a real limit ends it, so it ends in a small multiple of the limit
     expect(Date.now() - started).toBeLessThan(REGEX_LIMIT_MS * 20);
 
@@ -40,11 +41,11 @@ describe('matchTexts', () => {
   };
   const many = (count: number) => Array.from({ length: count }, (_, i) => `text ${i} w`);
 
-  it('switches a pattern off when its time over all texts is spent, and leaves the rest unmatched', () => {
+  it('switches a pattern off when its time over all texts is spent, and then matches nothing', () => {
     // three calls of 750 ms are over the budget, so the fourth is not made
     const result = matchTexts('/w$/', many(1600), clock(750));
     expect([result.timedOut, result.spent]).toEqual([true, true]);
-    expect([result.hits.length, result.hits.filter(Boolean).length, result.hits.lastIndexOf(true)]).toEqual([1600, 1500, 1499]);
+    expect([result.hits.length, result.hits.filter(Boolean).length]).toEqual([1600, 0]);
     expect(matchTexts('/w$/', ['a w'])).toEqual({ hits: [false], timedOut: true, spent: true });
   });
 
