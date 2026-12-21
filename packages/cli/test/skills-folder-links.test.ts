@@ -110,7 +110,7 @@ describe('skills install, a skills folder that is a link to the skills folder of
 
     expect(r.code).toBe(0);
     expect(r.lines[0]).toMatch(/^skipped \.agents\/skills\/smokejumper \(modified; --force to replace\)/);
-    expect(r.lines[1]).toBe('skipped .claude/skills/smokejumper (.claude/skills is a link; nothing read or written): it leads to .agents/skills/smokejumper, which is skipped above');
+    expect(r.lines[1]).toBe('skipped .claude/skills/smokejumper (.claude/skills is a link; nothing read or written): it leads to .agents/skills/smokejumper, which is skipped too');
     expect(await skillOf(s, '.agents/skills')).toBe('# mine\n');
   });
 

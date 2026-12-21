@@ -89,7 +89,7 @@ describe('a hint repeats the flags of the run that the hinted command also has (
 
   it('run after auth login keeps its --base-url', () => {
     expect(lines(outcomeOf('auth', { saved: true, name: 'admin', specs: 2 }, { sub: 'login' }), [{ flag: '--base-url', value: 'http://localhost:4000' }])[0]).toBe(
-      'the sign-in is saved; run the specs that use it: npx smokejumper run --base-url http://localhost:4000',
+      'the sign-in is saved; run your specs (2 of them use it): npx smokejumper run --base-url http://localhost:4000',
     );
   });
 

@@ -58,7 +58,7 @@ async function verdictOf(result: InstallResult, s: Settle): Promise<'there' | st
   const shown = slashed(relative(s.realRoot, location));
   const agent = agentOf(shown);
   if (agent === null) return `it leads to ${shown}; remove the link, or point it at .agents/skills or .claude/skills`;
-  if (s.agents.includes(agent)) return `it leads to ${shown}, which is skipped above`;
+  if (s.agents.includes(agent)) return `it leads to ${shown}, which is skipped too`;
   const [there] = await skillStatus(s.bundle, { root: s.root, agents: [agent], ...(s.linked === undefined ? {} : { linked: s.linked }) }).then((rows) =>
     rows.filter((row) => row.skill === result.skill),
   );
