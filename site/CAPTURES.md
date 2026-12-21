@@ -1,6 +1,6 @@
 # The captures on the site
 
-There are eleven ids below. Eight are a real screenshot or recording of the rebuilt report or the CLI, in `site/public/captures/`, each with a `src` in `site/src/content.ts`. The three of 0.4.0 (`report-compare`, `report-setup`, `cli-compare`) have no file yet: the owner makes them, and until then the frame is a card (see Until a src is set). Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
+There are eleven ids below. Each is a real screenshot or recording of the rebuilt report or the CLI, in `site/public/captures/`, with a `src` in `site/src/content.ts`. Each frame carries `data-capture="<id>"`. The terminal recording `cli-run` is an MP4 whose `poster` is `cli-run.png`.
 
 They are made against the fixture shop only (synthetic data, no real site, no real names, no home folder in the frame).
 
@@ -24,9 +24,9 @@ They are made against the fixture shop only (synthetic data, no real site, no re
 | `cli-summary` | 1.45 | The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, the slowest pages, the report link. |
 | `spec-legend` | 1.3 | A spec file in an editor: the legend block at the top and at least one each of `# from: you`, `# from: plan skeleton` and `# from: ai`. |
 | `ai-review` | 1.6 | The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings. |
-| `report-compare` | 1.6 | The Compare tab of a run that has earlier runs, on the fixture shop: the picker with one earlier run chosen; then new, fixed, "fails the run now", still there, slower and faster; at least one row of "not checked in this run"; the table of earlier runs with its trend line. |
-| `report-setup` | 1.6 | The "Run setup" fold open under the header: the config file, the settings that differ from the default first, the flags, the names of the environment variables, the commit, the branch and the uncommitted files with their status. Fixture shop only: no real path, no key. |
-| `cli-compare` | 1.45 | A dark terminal, 100 columns: the `compare:` line that a run prints when there is an earlier run, then the output of `npx smokejumper compare` (new, fixed, slower, not checked in this run), and the closing `report:` line. |
+| `report-compare` | 1.6 | The Compare tab of a run that has earlier runs, on the fixture shop, from the picker down: one earlier run chosen, the line that sums up the change, then the lists "Fail the run now, and did not then", new, fixed and slower. |
+| `report-setup` | 1.6 | The "Run setup" fold open under the header: the commit, the branch and the uncommitted files with their status, the config file, the settings that differ from the default first, and the flags. Fixture shop only: no real path, no key. |
+| `cli-compare` | 1.45 | A dark terminal with the whole output of `npx smokejumper compare`: new, fixed, failing only now, still there, not checked in this run, slower, faster, the settings that differ and the `report:` line. |
 
 ## Until a src is set
 

@@ -355,9 +355,9 @@ export const compare = {
       outcomes: [
         { name: 'New', body: 'The run has it, the earlier run did not.' },
         { name: 'Fixed', body: 'Gone, and this run looked for it.' },
-        { name: 'Fails the run now', body: 'Still there. It did not fail the earlier run, and it fails this one.' },
+        { name: 'Fails the run now', body: 'It did not fail the earlier run, and it fails this one.' },
         { name: 'Slower, faster', body: 'Pages whose load or weight moved by more than the limits analyze uses, in either direction.' },
-        { name: 'Not checked', body: 'Gone, but this run did not look: a page, a screen size, a flow or a check it left out.' },
+        { name: 'Not checked', body: 'Gone, but this run did not look: a page, a screen size, a flow, a check or a rule it left out.' },
       ],
       fixed: 'A problem is called fixed only when the later run looked for it: the check ran, on the same screen sizes, on a page that loaded, and the run was not cut short. A run --changed that left pages out says so, and calls none of their problems fixed.',
       sample: 'One comparison is one sample of a page\u2019s speed, so a small change is no news. Results of the AI review are not compared.',
@@ -613,14 +613,14 @@ export const captures: Record<CaptureId, Capture> = {
     shows: 'The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings.',
     src: './captures/ai-review.png',
   },
-  // The three below wait for a real capture of the fixture shop (site/CAPTURES.md). Add `src` when the file is in
-  // site/public/captures/; the `card` is then no longer shown.
+  // The `card` of the three below is drawn only while `src` is missing.
   'report-compare': {
     id: 'report-compare',
     ratio: 1.6,
-    alt: 'The Compare tab of the report: the picker with the earlier run chosen, the problems that are new, fixed, failing only now and still there, the pages that got slower and faster, a problem listed as not checked in this run, and the table of earlier runs with its trend line.',
+    alt: 'The Compare tab of the report: the picker with an earlier run chosen, one line that sums up what changed since then, and the lists below it: two problems that fail the run now and did not then, two new ones, one fixed, and the pages that got slower.',
     shows:
-      'The Compare tab of a run that has earlier runs: the picker with one earlier run chosen, then new, fixed, "fails the run now", still there, slower and faster, at least one row of "not checked in this run", and the table of earlier runs with its trend line.',
+      'The Compare tab of a run that has earlier runs, from the picker down: one earlier run chosen, the line that sums up the change, then the lists "Fail the run now, and did not then", new, fixed and slower.',
+    src: './captures/report-compare.png',
     card: {
       title: 'The Compare tab',
       caption: 'New, fixed, slower and faster against any of up to 10 earlier runs, and the runs over time.',
@@ -629,9 +629,10 @@ export const captures: Record<CaptureId, Capture> = {
   'report-setup': {
     id: 'report-setup',
     ratio: 1.6,
-    alt: 'The Run setup fold of the report, open under the header: the config file, the settings that differ from the default first, the flags of the command, the names of the environment variables, the commit, the branch and the uncommitted files with their status.',
+    alt: 'The Run setup fold of the report, open under the header: the commit, the branch and three modified files, then the config file, the settings that are not at the default, a closed list of the other 47, and the flags of the command.',
     shows:
-      'The "Run setup" fold open under the header of the report: the config file, the settings that differ from the default first, the flags, the names of the environment variables, the commit, the branch and the uncommitted files with their status. Fixture shop only: no real path, no key.',
+      'The "Run setup" fold open under the header of the report: the commit, the branch and the uncommitted files with their status, the config file, the settings that differ from the default first, and the flags. Fixture shop only: no real path, no key.',
+    src: './captures/report-setup.png',
     card: {
       title: 'Run setup',
       caption: 'The config, the flags, the commit and the uncommitted files that made this run, in one fold under the header.',
@@ -640,9 +641,10 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-compare': {
     id: 'cli-compare',
     ratio: 1.45,
-    alt: 'A dark terminal after two runs of the fixture shop: the compare: line that a run prints, then the output of npx smokejumper compare with the new, fixed and slower lists, a not checked list, and the report: path on the last line.',
+    alt: 'The output of npx smokejumper compare in a dark terminal: which two runs are compared, two new problems, one fixed, two that fail the run only now, 21 still there, four not checked in this run, the pages that got slower and faster, one setting that differs, and the path of the report.',
     shows:
-      'A dark 100-column terminal: the `compare:` line a run prints when there is an earlier run, then the output of `npx smokejumper compare` (new, fixed, slower, not checked in this run) and the closing `report:` line.',
+      'A dark terminal with the whole output of `npx smokejumper compare`: new, fixed, failing only now, still there, not checked in this run, slower, faster, the settings that differ and the `report:` line.',
+    src: './captures/cli-compare.png',
     card: {
       title: 'compare in the terminal',
       caption: 'What is new, fixed and slower since the earlier run, and the path of the report drawn again.',

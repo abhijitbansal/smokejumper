@@ -33,7 +33,7 @@ The first line installs from the committed `pnpm-lock.yaml` and also refreshes i
 - `src/components/SectionsMenu.tsx` and `src/lib/menu.ts`: the section menu under 62 rem on both pages. `src/components/Capture.tsx` and `src/lib/motion.ts`: the screenshot, video and text-card frames.
 - `src/lib/`: the single frame loop (Lenis), reveals and math helpers. `menu.ts` and `motion.ts` have no import, so `check-build.mjs` runs them under Node.
 - `src/styles/`: tokens, base, stages and sections.
-- `CAPTURES.md`: the screenshots the page waits for and how to switch each on. Three captures of 0.4.0 have no file yet; their frames are text cards.
+- `CAPTURES.md`: the screenshots on the page, what each must show and how to replace one.
 
 ## Behaviour to keep
 
