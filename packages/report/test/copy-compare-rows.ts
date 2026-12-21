@@ -7,6 +7,7 @@ import { COPY } from '../src/html/copy';
 export const COMPARE_STRINGS: Record<string, string> = {
   'compare.hint': 'Problems that are new, fixed or still there since an earlier run, and pages that got slower or faster.',
   'compare.command': 'smokejumper compare',
+  'compare.commandOther': 'smokejumper compare --with <run>',
   'compare.otherRun': 'To compare with any other run, use',
   'compare.repeatRun': 'To repeat this comparison, use',
   'compare.oneSample': 'One comparison is one sample: a problem or a page can come and go from run to run, so check the history before you act on one change.',

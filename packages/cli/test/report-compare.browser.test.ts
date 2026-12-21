@@ -266,7 +266,7 @@ describe('the Compare tab of report.html in a browser', () => {
     const page = await open('none', 390);
     try {
       expect(await page.locator('[data-part="cmp-none"]').isVisible()).toBe(true);
-      expect(await page.locator('[data-part="cmp-command"] code').first().innerText()).toBe('smokejumper compare');
+      expect(await page.locator('[data-part="cmp-command"] code').first().innerText()).toBe('smokejumper compare --with <run>');
       expect(await page.locator(SELECT).count()).toBe(0);
       expect(await sideways(page)).toBeLessThanOrEqual(0);
     } finally {

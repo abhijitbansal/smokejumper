@@ -17,6 +17,8 @@ export const COMPARE_COPY = {
   hint: 'Problems that are new, fixed or still there since an earlier run, and pages that got slower or faster.',
   /** The command that compares any two runs; the page names it where it explains why a comparison is missing and under the picker. */
   command: 'smokejumper compare',
+  /** The command that names the other run: `--with` takes any run of the runs folder. */
+  commandOther: 'smokejumper compare --with <run>',
   otherRun: 'To compare with any other run, use',
   repeatRun: 'To repeat this comparison, use',
   commandWith: (run: string, other: string) => `smokejumper compare ${run} --with ${other}`,

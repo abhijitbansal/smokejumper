@@ -59,7 +59,7 @@ describe('the Compare tab without a comparison', () => {
     const html = compareTab(undefined);
     expect(dataValues(html, 'part')).toEqual(expect.arrayContaining(['hint', 'cmp-none', 'cmp-command']));
     expect(textOf(html)).toContain(COPY.compare.none.absent);
-    expect(textOf(html)).toContain('To compare with any other run, use smokejumper compare.');
+    expect(textOf(html)).toContain('To compare with any other run, use smokejumper compare --with <run>.'); // names the flag: the bare command does not say how
     expect(html).not.toContain('cmp-pick');
     expect(html).not.toContain('data-compare-run');
   });
@@ -67,7 +67,7 @@ describe('the Compare tab without a comparison', () => {
   it.each<[PreviousNone | undefined]>([['no-earlier-run'], ['outside-runs-dir'], ['unreadable'], ['no-pages'], [undefined]])('says its own sentence for a comparison with no run and the reason %s', (none) => {
     const html = compareTab(compareOf([], none === undefined ? {} : { none }));
     expect(textOf(html)).toContain(COPY.compare.none[none ?? 'no-earlier-run']);
-    expect(textOf(html)).toContain('smokejumper compare');
+    expect(textOf(html)).toContain('smokejumper compare --with <run>');
   });
 
   it('gives each reason words of its own', () => {
@@ -278,24 +278,26 @@ describe('the notes of a comparison', () => {
 });
 
 describe('the commands the tab prints', () => {
+  /** The line under the picker, as the markup holds it (the angle brackets of the placeholder are escaped). */
+  const OTHER_RUN = 'smokejumper compare --with &lt;run&gt;';
   const commands = (html: string): string[] => [...html.matchAll(/<p class="muted" data-part="cmp-command">[\s\S]*?<code>([^<]*)<\/code>/g)].map((m) => m[1]!);
 
   it('holds the id of a run only when it matches the pattern of one', () => {
     const named = { ...pageReport(), run: { ...pageReport().run, id: runId(9), runName: 'pr-42' } };
     const html = tab(renderHtml(named, { compare: compareOf([calmRun(4)]) }), 'compare');
-    expect(commands(html)).toEqual(['smokejumper compare', `smokejumper compare pr-42/${runId(9)} --with ${runId(4)}`]);
+    expect(commands(html)).toEqual([OTHER_RUN, `smokejumper compare pr-42/${runId(9)} --with ${runId(4)}`]);
   });
 
   it('prints the plain command for a reference that does not match, and never a reference with markup in it', () => {
     const html = compareTab(compareOf([calmRun(4, { ref: HOSTILE }), calmRun(5, { ref: 'x y' }), calmRun(6, { ref: '../../etc' })]));
-    expect(commands(html)).toEqual(['smokejumper compare', 'smokejumper compare', 'smokejumper compare', 'smokejumper compare']);
+    expect(commands(html)).toEqual([OTHER_RUN, 'smokejumper compare', 'smokejumper compare', 'smokejumper compare']);
     expect(html).not.toContain('--with <img');
   });
 
   it('prints the plain command when this run has no id of the right shape', () => {
     const odd = { ...pageReport(), run: { ...pageReport().run, id: 'shop-42' } };
     const html = tab(renderHtml(odd, { compare: compareOf([calmRun(4)]) }), 'compare');
-    expect(commands(html)).toEqual(['smokejumper compare', 'smokejumper compare']);
+    expect(commands(html)).toEqual([OTHER_RUN, 'smokejumper compare']);
   });
 });
 
