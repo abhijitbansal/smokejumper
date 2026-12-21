@@ -6,7 +6,7 @@ import { entriesFor, type IgnoreRequest } from '../ignore-add';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
-import { plainLine } from '../text';
+import { jsonText, plainLine } from '../text';
 import { readReport } from './run-files';
 import { resolveRunArg } from './run-ref';
 import { guarded, type GlobalOptions } from './shared';
@@ -66,7 +66,7 @@ function printList(io: Io, options: IgnoreOptions, config: ResolvedConfig, path:
   const entries = redactDeep(file?.entries ?? []);
   setOutcome(io, 'ignore', { entries: entries.length });
   if (options.json) {
-    io.out(`${JSON.stringify({ file: path, entries }, null, 2)}\n`);
+    io.out(`${jsonText({ file: path, entries })}\n`);
     return 0;
   }
   if (entries.length === 0) io.out(`nothing is ignored: ${path} holds no entry\n`);
@@ -86,7 +86,7 @@ async function undoEntries(io: Io, options: IgnoreOptions, config: ResolvedConfi
   const path = await writeIgnoreFile(config.root, removed.file);
   const gone = redactDeep((file?.entries ?? []).filter((e) => ids.includes(e.id)));
   setOutcome(io, 'ignore', { entries: removed.file.entries.length });
-  if (options.json) io.out(`${JSON.stringify({ file: path, removed: gone }, null, 2)}\n`);
+  if (options.json) io.out(`${jsonText({ file: path, removed: gone })}\n`);
   else io.out(`${[`no longer ignoring ${findings(gone.length)}:`, ...gone.map(lineOf), `wrote ${path}`, COMMIT_IT].join('\n')}\n`);
   return 0;
 }
@@ -98,7 +98,7 @@ function requestsOf(ids: readonly string[], everywhere: readonly string[]): Igno
 
 function printAdded(io: Io, options: IgnoreOptions, path: string, added: IgnoreEntry[], updated: string[]): void {
   if (options.json) {
-    io.out(`${JSON.stringify({ file: path, added, updated }, null, 2)}\n`);
+    io.out(`${jsonText({ file: path, added, updated })}\n`);
     return;
   }
   const again = updated.length === 0 ? [] : [`${updated.length === 1 ? '1 of them was' : `${updated.length} of them were`} ignored already: the reason is updated`];

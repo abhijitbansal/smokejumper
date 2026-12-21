@@ -208,6 +208,93 @@ describe('adding', () => {
   });
 });
 
+/** A text of exactly `n` characters that holds no shape of a secret. */
+const prose = (n: number): string => 'abcd '.repeat(Math.ceil(n / 5)).slice(0, n);
+
+describe('a finding with long texts', () => {
+  const one = (over: Partial<Raw>) => project([raw(over)]);
+  const only = async (cwd: string): Promise<string> => {
+    const report = JSON.parse(await readFile(join(cwd, '.smokejumper', 'runs', NEW, 'report.json'), 'utf8')) as Report;
+    return (report.findings[0] as Report['findings'][number]).id;
+  };
+
+  it('keeps a message of 500 characters as it is', async () => {
+    const { cwd } = await one({ message: prose(500) });
+    expect((await ignore(cwd, await only(cwd), '--reason', 'x')).code).toBe(0);
+    expect(await fieldsOf(cwd, 'message')).toEqual([[prose(500)]]);
+  });
+
+  it.each([
+    ['a message of 501 characters', { message: prose(501) }, 'message', 500],
+    ['a message of 20,000 characters', { message: prose(20_000) }, 'message', 500],
+    ['a route of 2,100 characters', { route: `/${'r'.repeat(2100)}` }, 'route', 2000],
+    ['a rule of 300 characters', { details: { ruleId: prose(300) } }, 'rule', 200],
+  ])('takes %s and cuts it, the note included, to what the file holds', async (_name, over, field, limit) => {
+    const { cwd } = await one(over);
+    const r = await ignore(cwd, await only(cwd), '--reason', 'x');
+    expect([r.stderr, r.code]).toEqual(['', 0]);
+    const kept = (await entriesOf(cwd))[0]?.[field] as string;
+    expect(kept.length).toBeLessThanOrEqual(limit);
+    expect(kept).toMatch(/…\[\+\d+ characters #[0-9a-f]{8}\]$/);
+  });
+
+  it('takes a typed reason that redaction makes longer than 200 characters, and cuts it', async () => {
+    const { cwd, ids } = await project();
+    const typed = `${prose(189)} ?token=a`;
+    expect(typed).toHaveLength(198);
+    const r = await ignore(cwd, ids.boom, '--reason', typed);
+    expect([r.stderr, r.code]).toEqual(['', 0]);
+    const reason = (await entriesOf(cwd))[0]?.reason as string;
+    expect(reason.length).toBeLessThanOrEqual(200);
+    expect(reason).toMatch(/^abcd abcd .*…\[\+\d+ characters #[0-9a-f]{8}\]$/);
+    expect(reason).not.toContain('token=a');
+  });
+});
+
+describe('a report that was changed by hand', () => {
+  it('is refused when the id of a finding is not the start of its fingerprint, and nothing is written', async () => {
+    const { cwd, ids } = await project();
+    const file = join(cwd, '.smokejumper', 'runs', NEW, 'report.json');
+    const report = JSON.parse(await readFile(file, 'utf8')) as Report;
+    const findings = report.findings.map((f) => (f.id === ids.boom ? { ...f, fingerprint: 'f'.repeat(64) } : f));
+    await writeFile(file, JSON.stringify({ ...report, findings }));
+    const r = await ignore(cwd, ids.boom, '--reason', 'x');
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`cannot ignore ${ids.boom}: its id does not belong to its fingerprint in ${file}`);
+    expect(await textOf(cwd)).toBeNull();
+  });
+});
+
+describe('control characters of a report', () => {
+  // an 8-bit CSI, a bidi override and DEL: what JSON.stringify leaves raw
+  const RAW_CONTROLS = /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+  const nasty = 'bad\u009b31m \u202eevil\u007f\u001b[2J end';
+
+  it('are not stored, and no output prints one raw', async () => {
+    const { cwd } = await project([raw({ message: nasty, details: { ruleId: 'r\u009bule' } })]);
+    const report = JSON.parse(await readFile(join(cwd, '.smokejumper', 'runs', NEW, 'report.json'), 'utf8')) as Report;
+    const id = (report.findings[0] as Report['findings'][number]).id;
+    const add = await ignore(cwd, id, '--reason', 'why\u009bnot', '--json');
+    const list = await ignore(cwd, '--list', '--json');
+    const plain = await ignore(cwd, '--list');
+    const undo = await ignore(cwd, '--undo', id, '--json');
+    expect([add.code, list.code, plain.code, undo.code]).toEqual([0, 0, 0, 0]);
+    for (const out of [add.stdout, list.stdout, plain.stdout, undo.stdout]) expect(out).not.toMatch(RAW_CONTROLS);
+    expect(JSON.parse(add.stdout).added[0]).toMatchObject({ message: 'bad 31m evil [2J end', rule: 'r ule', reason: 'why not' });
+  });
+
+  it('that a person wrote into the file by hand are escaped in --json', async () => {
+    const { cwd, ids } = await project();
+    await ignore(cwd, ids.boom, '--reason', 'known');
+    await writeFile(pathOf(cwd), ((await textOf(cwd)) as string).replace('known', 'kn\u009bown\u202e'));
+    const list = await ignore(cwd, '--list', '--json');
+    expect(list.stdout).not.toMatch(RAW_CONTROLS);
+    expect(JSON.parse(list.stdout).entries[0].reason).toBe('kn\u009bown\u202e');
+    const undo = await ignore(cwd, '--undo', ids.boom, '--json');
+    expect(undo.stdout).not.toMatch(RAW_CONTROLS);
+  });
+});
+
 describe('undoing and listing', () => {
   async function added() {
     const made = await project();
