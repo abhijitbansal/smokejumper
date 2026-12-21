@@ -106,10 +106,11 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .verdict-incomplete{border-color:var(--sj-incomplete);color:var(--sj-incomplete)}
 .tabs{position:relative;border-bottom:1px solid var(--hair);margin-top:14px}
 .tabs ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
-.tabs a{display:block;white-space:nowrap;padding:12px 20px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
+/* 12 px at the sides of a tab and 4 px before its count: with the Compare tab the eight tabs and their counts have to fit at 1280 px at this size of letter (20 px and 6 px did not) */
+.tabs a{display:block;white-space:nowrap;padding:12px 12px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
 .tabs a[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
-.tabs a b{margin-left:6px;font-size:14px;font-weight:600}
-.tabs a .tab-c{margin-left:6px;font-size:13px;font-weight:600;white-space:nowrap}
+.tabs a b{margin-left:4px;font-size:14px;font-weight:600}
+.tabs a .tab-c{margin-left:4px;font-size:13px;font-weight:600;white-space:nowrap}
 /* the key to the marks: one line of chips, each a level's shape, word and colour; under 720 px the short line replaces the long one */
 [data-part="legend"] ul{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:0;padding:10px 0 4px;font-size:13px;color:var(--muted)}
 [data-part="legend"] li{display:flex;align-items:center;gap:8px}

@@ -5,6 +5,7 @@ import { startServer, type TestServer } from '../../../test/helpers/static-serve
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { ReportExtras } from '@smokejumper/report';
 import { writeReportFixture } from './report-fixture';
+import { referenceReport } from './reference-fixture';
 import { busyRun, calmRun, compareOf, historyOf, pageReport, problem, runId, trend } from '../../report/test/compare-fixture';
 
 /**
@@ -56,7 +57,11 @@ describe('the Compare tab of report.html in a browser', () => {
   /** The references of the comparisons that are on screen now. */
   const shown = (page: Page): Promise<string[]> => page.locator(RUNS).evaluateAll((runs) => runs.filter((r) => (r as HTMLElement).offsetHeight > 0).map((r) => r.getAttribute('data-compare-run') ?? ''));
   const sideways = (page: Page): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const compareTabText = (page: Page): Promise<string> => page.getByRole('tab', { name: /^Compare/ }).innerText();
+  /** What the tab says: its two words, and its name for a screen reader after them. */
+  const compareTabText = async (page: Page): Promise<string> => {
+    const tab = page.getByRole('tab', { name: /^Compare/ });
+    return `${await tab.innerText()} | ${await tab.getAttribute('aria-label')}`;
+  };
 
   it('shows the first comparison and the picker when the script runs, and the count of its new problems on the tab', async () => {
     const page = await open('three', 1280);
@@ -275,6 +280,45 @@ describe('the trends and the faster pages on the Performance tab in a browser', 
       expect(await page.locator('[data-part="perf-faster"] [data-cmp-row="faster"]').count()).toBe(1);
     } finally {
       await page.context().close();
+    }
+  });
+});
+
+/** The strip of the eight tabs at 1280 px, with the counts of the reference reports and a Compare tab on each. */
+describe('the strip of the tabs at 1280 px in a browser', () => {
+  const NAMES = ['buggy-shop', 'buggy-shop-pass', 'catch-all'] as const;
+  let browser: Browser;
+  const servers = new Map<string, TestServer>();
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    for (const name of NAMES) {
+      const { report, extras } = referenceReport(name);
+      const withCompare: ReportExtras = { ...extras, compare: compareOf([busyRun(3), calmRun(1)], { history: historyOf(5) }) };
+      servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-strip-${name}-`), report, withCompare) }));
+    }
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  it.each(NAMES)('holds all eight tabs without a scroll, the last one fully in view (%s)', async (name) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    try {
+      await page.goto(`${servers.get(name)!.url}/report.html`);
+      const strip = await page.locator('nav.tabs ul').evaluate((ul) => {
+        const last = ul.querySelector('li:last-child a')!.getBoundingClientRect();
+        const box = (ul.closest('.tabs-strip') ?? ul.closest('nav'))!.getBoundingClientRect();
+        return { tabs: ul.querySelectorAll('a').length, lastRight: last.right, boxRight: box.right, scrollable: ul.scrollWidth > ul.clientWidth };
+      });
+      expect(strip.tabs).toBe(8);
+      expect(strip.lastRight).toBeLessThanOrEqual(strip.boxRight);
+      expect(await page.locator('nav.tabs a[href="#review"]').evaluate((a) => a.getBoundingClientRect().width)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => document.querySelector('nav.tabs')!.classList.contains('more'))).toBe(false);
+    } finally {
+      await context.close();
     }
   });
 });

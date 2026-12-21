@@ -192,6 +192,12 @@ describe('the script of the picker', () => {
     expect(COMPARE_PART).not.toMatch(/innerHTML|insertAdjacentHTML|eval\(|Function\(/);
   });
 
+  it('puts the two words and the full name of the count on the tab when the choice changes', () => {
+    expect(COMPARE_PART).toContain("getAttribute('data-count-label')");
+    expect(COMPARE_PART).toContain("getAttribute('data-count-name')");
+    expect(COMPARE_PART).toContain("setAttribute('aria-label', cmpLabel + ' ' + name)");
+  });
+
   it('keeps the choice out of the state and the address, so no filter of another tab is touched', () => {
     expect(COMPARE_PART).not.toMatch(/\bstate\b|\bwrite\(|\brender\(|replaceState|location/);
     expect(SCRIPT).toContain('applyCompare();'); // shown once when the page loads, and again when the tab changes

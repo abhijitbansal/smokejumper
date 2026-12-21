@@ -23,16 +23,27 @@ describe('the Compare tab in the strip', () => {
   it('stands right after Findings, with the id compare', () => {
     expect(TAB_IDS).toEqual(['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review']);
     const html = renderHtml(pageReport(), { compare: compareOf([busyRun(1)]) });
-    const links = [...html.matchAll(/<li><a href="#([a-z]+)">/g)].map((m) => m[1]);
+    const links = [...html.matchAll(/<li><a href="#([a-z]+)"/g)].map((m) => m[1]);
     expect(links.slice(0, 3)).toEqual(['overview', 'findings', 'compare']);
     expect(html).toContain('<section id="compare" class="tab" aria-labelledby="t-compare"><p class="tab-title" id="t-compare">Compare</p>');
   });
 
-  it('counts the new problems against the run it shows, and says so in words', () => {
+  it('counts the new problems against the run it shows: two words on the tab, and the full words as the name of the tab', () => {
     const html = renderHtml(pageReport(), { compare: compareOf([busyRun(2), busyRun(1, { fresh: { rows: [problem(9)], total: 1 } })]) });
-    expect(html).toContain('<a href="#compare">Compare <span class="tab-c">2 new problems</span></a>');
+    expect(html).toContain('<a href="#compare" aria-label="Compare 2 new problems">Compare <span class="tab-c">2 new</span></a>');
     const picked = renderHtml(pageReport(), { compare: compareOf([busyRun(2), busyRun(1, { fresh: { rows: [problem(9)], total: 1 } })], { selected: runId(1) }) });
-    expect(picked).toContain('<a href="#compare">Compare <span class="tab-c">1 new problem</span></a>');
+    expect(picked).toContain('<a href="#compare" aria-label="Compare 1 new problem">Compare <span class="tab-c">1 new</span></a>');
+  });
+
+  it('says the same two words and the same name in the data that the script puts on the tab when the choice changes', () => {
+    const html = compareTab(compareOf([busyRun(2), calmRun(1)]));
+    expect(dataValues(html, 'count-label')).toEqual(['2 new', '0 new']);
+    expect(dataValues(html, 'count-name')).toEqual(['2 new problems', '0 new problems']);
+  });
+
+  it('gives no other tab a name of its own: their counts are short enough to be read as they stand', () => {
+    const html = renderHtml(pageReport(), { compare: compareOf([busyRun(2)]) });
+    expect(html.match(/<a href="#[a-z]+" aria-label=/g)).toHaveLength(1);
   });
 
   it('shows no number when there is no comparison to count', () => {

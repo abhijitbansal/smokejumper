@@ -36,5 +36,7 @@ export interface Tab {
   count: number | null;
   /** the phrase the tab shows for its count, number included, from `COPY.shell.tab` (such as "9 must fix"); with none, the tab shows `count` alone */
   countLabel?: string;
+  /** the count in full words for a screen reader, when `countLabel` is a short form of it; it starts with the tab's label, so the name holds the visible words */
+  countName?: string;
   body: string;
 }

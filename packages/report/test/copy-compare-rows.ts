@@ -89,8 +89,10 @@ export const COMPARE_STRINGS: Record<string, string> = {
 
 /** Every function of `COPY.compare`: its path, a call and the sentence it must give. */
 export const COMPARE_CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expected: string]> = [
-  ['compare.tabCount', () => COPY.compare.tabCount(1), '1 new problem'],
-  ['compare.tabCount', () => COPY.compare.tabCount(0), '0 new problems'],
+  ['compare.tabCount', () => COPY.compare.tabCount(1), '1 new'],
+  ['compare.tabCount', () => COPY.compare.tabCount(0), '0 new'],
+  ['compare.tabName', () => COPY.compare.tabName(1), '1 new problem'],
+  ['compare.tabName', () => COPY.compare.tabName(0), '0 new problems'],
   ['compare.commandWith', () => COPY.compare.commandWith('20261203-120000-abcd', 'pr-42/20261202-100000-a1b2'), 'smokejumper compare 20261203-120000-abcd --with pr-42/20261202-100000-a1b2'],
   ['compare.option', () => COPY.compare.option('2026-12-03 12:00 UTC', 'Failed', 'pr-42/20261203-120000-abcd'), '2026-12-03 12:00 UTC · Failed · pr-42/20261203-120000-abcd'],
   ['compare.runTitle', () => COPY.compare.runTitle('pr-42/20261203-120000-abcd'), 'Compared with pr-42/20261203-120000-abcd'],

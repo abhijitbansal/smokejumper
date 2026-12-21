@@ -10,8 +10,10 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 type Note = 'tool-version' | 'base-url' | 'command' | 'incomplete' | 'auth' | 'http-access' | 'dev-server' | 'viewports' | 'no-record';
 
 export const COMPARE_COPY = {
-  /** The number in the tab strip: what it counts is new problems, against the run the picker shows. */
-  tabCount: (n: number) => plural(n, 'new problem'),
+  /** The number in the tab strip, short so that all eight tabs fit at 1280 px: what it counts is new problems, against the run the picker shows. */
+  tabCount: (n: number) => `${n} new`,
+  /** The same count in full, for a screen reader (the name of the tab after its label). */
+  tabName: (n: number) => plural(n, 'new problem'),
   hint: 'Problems that are new, fixed or still there since an earlier run, and pages that got slower or faster.',
   /** The command that compares any two runs; the page names it where it explains why a comparison is missing and under the picker. */
   command: 'smokejumper compare',

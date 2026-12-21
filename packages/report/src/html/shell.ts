@@ -12,7 +12,7 @@ import { compareCount } from './tab-compare';
 import { networkRowCount } from './tab-network';
 import { THEME } from './theme';
 
-type TabCount = { count: number | null; countLabel?: string };
+type TabCount = { count: number | null; countLabel?: string; countName?: string };
 
 /** The Review tab: suggestions when a review ran, the agent's verdicts when it only judged, the CLI's own verdicts when no review ran, else "not run". */
 function reviewCount(ctx: PageCtx): TabCount {
@@ -84,7 +84,9 @@ function tabIndex(ctx: PageCtx, tabs: readonly Tab[]): string {
   const items = tabs.map((t) => {
     // a count with a label says what it counts in one phrase; the phrase holds the number, so it is written once
     const count = t.countLabel !== undefined ? ` <span class="tab-c">${e(t.countLabel)}</span>` : t.count === null ? '' : ` <b>${e(t.count)}</b>`;
-    return `<li><a href="#${t.id}">${e(t.label)}${count}</a></li>`;
+    // a short count has its full words as the name of the tab; the name starts with the visible words (the label and the count)
+    const name = t.countName !== undefined ? ` aria-label="${e(`${t.label} ${t.countName}`)}"` : '';
+    return `<li><a href="#${t.id}"${name}>${e(t.label)}${count}</a></li>`;
   });
   return `<nav class="tabs" aria-label="Report sections"><ul>${items.join('')}</ul>${tools(ctx)}</nav>`;
 }
