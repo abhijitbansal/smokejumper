@@ -47,12 +47,15 @@ interface Variant {
 
 const v = (name: string, outcome: Outcome): Variant => ({ name, outcome });
 
+/** The run the facts of a variant are of: a hint for the report or the proposals names it, so it never means the latest run instead (H1). */
+export const RUN_REF = '20261206-090000-abcd';
+
 const FAILING = { verdict: 'FAIL' as const, findings: 8, gating: 6, url: 'http://localhost:3000' };
 const PASSING = { verdict: 'PASS' as const, url: 'http://localhost:3000' };
 
 function runVariants(command: 'run' | 'crawl'): Variant[] {
   const run = (name: string, facts: Partial<FactsByCommand['run']>, over: { code?: number; hasConfig?: boolean } = {}): Variant =>
-    v(`${command}: ${name}`, outcomeOf(command, { via: command, ...facts }, { code: facts.verdict === 'FAIL' ? 1 : facts.verdict === 'INCOMPLETE' ? 3 : 0, ...over }));
+    v(`${command}: ${name}`, outcomeOf(command, { via: command, runRef: facts.verdict === null ? null : RUN_REF, ...facts }, { code: facts.verdict === 'FAIL' ? 1 : facts.verdict === 'INCOMPLETE' ? 3 : 0, ...over }));
   return [
     run('a first run with many findings', { ...FAILING, specs: 3 }),
     run('a failing run with an earlier run that changed', { ...FAILING, gating: 2, earlierRun: true, changedSince: 4, specs: 3 }),
@@ -73,15 +76,16 @@ function runVariants(command: 'run' | 'crawl'): Variant[] {
     run('a passing run with one new route and no draft', { ...PASSING, specs: 3, newRoutes: ['/new page'] }),
     run('a passing run with two new routes and no draft', { ...PASSING, specs: 3, newRoutes: ['/a', '/b'] }),
     run('a passing run with an address that cannot go into a command', { ...PASSING, specs: 3, url: 'http://a/\nb' }),
+    run('a failing run whose folder has no reference to name it by', { ...FAILING, specs: 3, runRef: null }),
     run('a run that stopped before a report', { verdict: null }, { code: 2 }),
   ];
 }
 
 const baselineVariants = (): Variant[] => [
-  v('baseline: wrote entries from the specs', outcomeOf('baseline', { verdict: 'FAIL', entries: 3, via: 'run', url: 'http://localhost:3000' })),
-  v('baseline: wrote entries from a crawl', outcomeOf('baseline', { verdict: 'FAIL', entries: 3, via: 'crawl', url: 'http://localhost:3000' })),
-  v('baseline: wrote none', outcomeOf('baseline', { verdict: 'PASS', entries: 0 })),
-  v('baseline: the run was incomplete', outcomeOf('baseline', { verdict: 'INCOMPLETE', entries: null }, { code: 3 })),
+  v('baseline: wrote entries from the specs', outcomeOf('baseline', { verdict: 'FAIL', entries: 3, via: 'run', url: 'http://localhost:3000', runRef: RUN_REF })),
+  v('baseline: wrote entries from a crawl', outcomeOf('baseline', { verdict: 'FAIL', entries: 3, via: 'crawl', url: 'http://localhost:3000', runRef: RUN_REF })),
+  v('baseline: wrote none', outcomeOf('baseline', { verdict: 'PASS', entries: 0, runRef: RUN_REF })),
+  v('baseline: the run was incomplete', outcomeOf('baseline', { verdict: 'INCOMPLETE', entries: null, runRef: RUN_REF }, { code: 3 })),
 ];
 
 const initVariants = (): Variant[] => [
@@ -116,15 +120,17 @@ const routesVariants = (): Variant[] => [
 ];
 
 const reviewVariants = (): Variant[] => [
-  v('review: wrote a pack', outcomeOf('review', { mode: 'pack', runRef: '20261206-090000-abcd' })),
-  v('review: ingested an answer', outcomeOf('review', { mode: 'ingest', runRef: '20261206-090000-abcd' })),
-  v('review: recorded that none ran', outcomeOf('review', { mode: 'not-run', runRef: '20261206-090000-abcd' })),
+  v('review: wrote a pack', outcomeOf('review', { mode: 'pack', runRef: RUN_REF })),
+  v('review: ingested an answer', outcomeOf('review', { mode: 'ingest', runRef: RUN_REF })),
+  v('review: recorded that none ran', outcomeOf('review', { mode: 'not-run', runRef: RUN_REF })),
+  v('review: ingested an answer for a folder outside the runs folder', outcomeOf('review', { mode: 'ingest', runRef: null })),
 ];
 
 const analyzeVariants = (): Variant[] => [
-  v('analyze: wrote a pack', outcomeOf('analyze', { mode: 'pack' })),
-  v('analyze: printed the flagged items', outcomeOf('analyze', { mode: 'print' })),
-  v('analyze: ingested an answer', outcomeOf('analyze', { mode: 'ingest' })),
+  v('analyze: wrote a pack', outcomeOf('analyze', { mode: 'pack', runRef: RUN_REF })),
+  v('analyze: printed the flagged items', outcomeOf('analyze', { mode: 'print', runRef: RUN_REF })),
+  v('analyze: ingested an answer', outcomeOf('analyze', { mode: 'ingest', runRef: RUN_REF })),
+  v('analyze: printed for a folder outside the runs folder', outcomeOf('analyze', { mode: 'print', runRef: null })),
 ];
 
 const compareVariants = (): Variant[] => [
@@ -150,7 +156,8 @@ const skillsVariants = (): Variant[] => [
   v('skills install: copied files', outcomeOf('skills', { sub: 'install', changed: 2 }, { sub: 'install' })),
   v('skills install: nothing to copy', outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install' })),
   v('skills status: nothing is installed', outcomeOf('skills', { sub: 'status', changed: 8, missing: 8 }, { sub: 'status' })),
-  v('skills status: a copy is old', outcomeOf('skills', { sub: 'status', changed: 1, outdated: 1 }, { sub: 'status' })),
+  v('skills status: some copies are installed and some are not', outcomeOf('skills', { sub: 'status', changed: 3, missing: 3, installed: 5 }, { sub: 'status' })),
+  v('skills status: a copy is old', outcomeOf('skills', { sub: 'status', changed: 1, outdated: 1, installed: 1 }, { sub: 'status' })),
   v('skills status: a copy was edited', outcomeOf('skills', { sub: 'status', changed: 1, edited: 1 }, { sub: 'status' })),
   v('skills status: a copy in the home folder is old', outcomeOf('skills', { sub: 'status', changed: 1, outdatedHome: 1 }, { sub: 'status' })),
   v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
@@ -173,7 +180,14 @@ export function variantsOf(command: CommandName): Variant[] {
     case 'routes':
       return routesVariants();
     case 'runs':
-      return [v('runs: none', outcomeOf('runs', { runs: 0 })), v('runs: one', outcomeOf('runs', { runs: 1 })), v('runs: several, the latest has an earlier run', outcomeOf('runs', { runs: 4, comparable: true })), v('runs: several, the latest has none', outcomeOf('runs', { runs: 4 }))];
+      return [
+        v('runs: none', outcomeOf('runs', { runs: 0 })),
+        v('runs: none that could be read', outcomeOf('runs', { runs: 0, unreadable: 2 })),
+        v('runs: one', outcomeOf('runs', { runs: 1, latestReport: RUN_REF })),
+        v('runs: only a plan pack, no report to open', outcomeOf('runs', { runs: 1, latestReport: null })),
+        v('runs: several, the latest has an earlier run', outcomeOf('runs', { runs: 4, comparable: true, latestReport: RUN_REF })),
+        v('runs: several, the latest has none', outcomeOf('runs', { runs: 4, latestReport: RUN_REF })),
+      ];
     case 'review':
       return reviewVariants();
     case 'analyze':

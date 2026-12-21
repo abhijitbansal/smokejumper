@@ -1,9 +1,11 @@
 // M9: a hinted command repeats the flags of this run that it also has, so that it means the same. The lists come from the real
 // program's options (`optionTableOf`), and a command line that the real program parses is checked for each hint.
 import { describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { NOT_CARRIED_ACROSS } from '../src/next-steps/carry';
+import { IGNORES_CONFIG, IGNORES_CWD, READS_CONFIG, takesGlobal } from '../src/next-steps/globals';
 import { hintText, nextSteps } from '../src/next-steps';
-import { buildProgram } from '../src/program';
+import { buildProgram, runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { parseHint } from './next-steps-parse';
 import { ctxOf, OPTIONS, outcomeOf } from './next-steps-scenarios';
@@ -11,7 +13,8 @@ import type { GivenFlag } from '../src/given-flags';
 
 const lines = (outcome: Parameters<typeof nextSteps>[0], given: readonly GivenFlag[], over: Parameters<typeof ctxOf>[0] = {}): string[] =>
   nextSteps(outcome, ctxOf({ given, ...over })).map(hintText);
-const FAIL = { verdict: 'FAIL' as const, findings: 8, gating: 6, specs: 3 };
+const RUN = '20261206-090000-abcd';
+const FAIL = { verdict: 'FAIL' as const, findings: 8, gating: 6, specs: 3, runRef: RUN };
 const BASELINE = 'npx smokejumper baseline';
 
 describe('a hint repeats the flags of the run that the hinted command also has (M9)', () => {
@@ -23,24 +26,24 @@ describe('a hint repeats the flags of the run that the hinted command also has (
     );
   });
 
-  it('baseline --crawl after crawl --dev-server --project keeps both, so it applies the same checks', () => {
+  it('baseline --crawl after crawl --dev-server --project keeps --dev-server, so it applies the same checks, and not --project, which is its own consent (H4)', () => {
     const given = [{ flag: '--dev-server', value: true as const }, { flag: '--project', value: true as const }];
 
     expect(lines(outcomeOf('crawl', { ...FAIL, via: 'crawl', url: 'http://localhost:3000' }, { code: 1 }), given)[0]).toBe(
-      `6 findings fail a first run; baseline them, so only new ones fail: ${BASELINE} --crawl http://localhost:3000 --dev-server --project`,
+      `6 findings fail a first run; baseline them, so only new ones fail: ${BASELINE} --crawl http://localhost:3000 --dev-server`,
     );
   });
 
-  it('baseline after run --spec keeps the spec filter', () => {
-    expect(lines(outcomeOf('run', { ...FAIL, via: 'run' }, { code: 1 }), [{ flag: '--spec', value: 'checkout*' }])[0]).toBe(
-      `6 findings fail a first run; baseline them, so only new ones fail: ${BASELINE} --spec 'checkout*'`,
-    );
+  it('offers no baseline after run --spec, which looked at less than the project (H6; it was the filter carried onto baseline before)', () => {
+    expect(lines(outcomeOf('run', { ...FAIL, via: 'run' }, { code: 1 }), [{ flag: '--spec', value: 'checkout*' }])).toEqual([
+      `6 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN}`,
+    ]);
   });
 
   it('offers no baseline after a signed-in crawl, which baseline cannot repeat, and still offers the report', () => {
     const hints = lines(outcomeOf('crawl', { ...FAIL, via: 'crawl', url: 'http://localhost:3000' }, { code: 1 }), [{ flag: '--auth', value: 'admin' }]);
 
-    expect(hints).toEqual(['6 findings fail the run; the report has the fix for each: npx smokejumper report']);
+    expect(hints).toEqual([`6 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN}`]);
   });
 
   it('the crawl that cuts its pages keeps --auth, --viewports and --dev-server (the same command)', () => {
@@ -64,7 +67,7 @@ describe('a hint repeats the flags of the run that the hinted command also has (
     ]);
   });
 
-  it('plan after a run keeps the base address and drops what means something else there: --no-model, --spec, --run-id, --tag', () => {
+  it('plan after a run keeps the base address and --no-model (both commands never call the model then), and drops what means something else there: --spec, --run-id, --tag (H4)', () => {
     const given = [
       { flag: '--base-url', value: 'http://localhost:4000' },
       { flag: '--no-model', value: true as const },
@@ -74,8 +77,14 @@ describe('a hint repeats the flags of the run that the hinted command also has (
     ];
 
     expect(lines(outcomeOf('run', { verdict: 'PASS', specs: 0 }), given)).toEqual([
-      'no specs yet; draft some for the pages found: npx smokejumper plan --all --base-url http://localhost:4000',
+      'no specs yet; draft some for the pages found: npx smokejumper plan --all --base-url http://localhost:4000 --no-model',
     ]);
+  });
+
+  it('run after plan --no-model is run --no-model: the consent goes both ways between the two commands that have it (H4)', () => {
+    const [hint] = lines(outcomeOf('plan', { mode: 'draft', drafted: 2 }), [{ flag: '--no-model', value: true }]).slice(1);
+
+    expect(hint).toBe('check them against the app: npx smokejumper run --no-model');
   });
 
   it('run after auth login keeps its --base-url', () => {
@@ -91,13 +100,13 @@ describe('a hint repeats the flags of the run that the hinted command also has (
     expect(lines(run, [{ flag: '--base-url', value: 'https://preview.test/?token=abc' }])[0]).toContain('baseline --base-url <url>');
   });
 
-  it('carries nothing a flag lacks on the hinted command: --viewports does not reach baseline, --auth does not reach plan', () => {
-    const given = [{ flag: '--viewports', value: '375' }, { flag: '--auth', value: 'admin' }, { flag: '--max-pages', value: '5' }];
+  it('carries nothing a flag lacks on the hinted command: --viewports does not reach plan (a flag whose loss would widen the command leaves no command: H18)', () => {
+    const given = [{ flag: '--viewports', value: '375' }, { flag: '--dev-server', value: true as const }];
 
     const all = lines(outcomeOf('crawl', { verdict: 'PASS', specs: 0, url: 'http://localhost:3000' }), given).join('\n');
 
     expect(all).toContain('npx smokejumper plan --all');
-    expect(all).not.toMatch(/plan --all .*--(viewports|auth|max-pages)/);
+    expect(all).not.toMatch(/plan --all .*--(viewports|auth|max-pages|dev-server)/);
   });
 
   it('carries nothing when the context has no table of options (a command that skips runCli): the hint is as it was', () => {
@@ -111,11 +120,60 @@ describe('a hint repeats the flags of the run that the hinted command also has (
 
   it('every hint with a carried flag is a command line that the real program parses, with the carried values', async () => {
     const given = [{ flag: '--base-url', value: 'http://localhost:4000' }, { flag: '--spec', value: 'a' }, { flag: '--dev-server', value: true as const }];
-    const [first] = nextSteps(outcomeOf('run', { ...FAIL, via: 'run' }, { code: 1 }), ctxOf({ given }));
+    const [first] = nextSteps(outcomeOf('run', { verdict: 'PASS', specs: 3, runRef: RUN }), ctxOf({ given }));
     const parsed = await parseHint(first?.command ?? '');
 
+    expect(first?.command).toContain('run --changed --base <ref>');
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.opts).toMatchObject({ baseUrl: 'http://localhost:4000', spec: 'a', devServer: true });
+  });
+});
+
+describe('--cwd and --config go only onto a command that takes them (H3)', () => {
+  const installed = outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install', hasConfig: false });
+  const noConfig = { hasConfig: false, cwd: 'app', config: 'mine.config.mjs' };
+
+  it('init takes --cwd and no --config (it refuses one with exit 2): the hint from skills install repeats the folder only', () => {
+    expect(lines(installed, [], noConfig)).toEqual(['this folder has no smokejumper config yet: npx smokejumper init --cwd app']);
+  });
+
+  it('every command that reads the config gets both, as before (control: the same carry on run)', () => {
+    const run = outcomeOf('run', { verdict: 'PASS', specs: 3, runRef: RUN });
+
+    expect(lines(run, [], { cwd: 'app', config: 'mine.config.mjs' })).toEqual([
+      'on a pull request, run only the specs its diff touches: npx smokejumper run --changed --base <ref> --cwd app --config mine.config.mjs',
+    ]);
+  });
+
+  /** the commands that nothing is below: a leaf path is a command a person types, `skills` alone is not */
+  function leaves(): string[] {
+    const paths = [...OPTIONS.keys()].filter((path) => path !== '');
+    return paths.filter((path) => !paths.some((other) => other.startsWith(`${path} `))).sort();
+  }
+
+  it('lists every command of the real program as one that reads the config or one that ignores it, with a reason, and none twice', () => {
+    const listed = [...READS_CONFIG, ...Object.keys(IGNORES_CONFIG)].sort();
+
+    // exact, both ways: a new command fails here until it is decided, and a command that is gone is taken out
+    expect(listed).toEqual(leaves());
+    expect(Object.keys(IGNORES_CONFIG).filter((path) => READS_CONFIG.has(path))).toEqual([]);
+    expect([...Object.values(IGNORES_CONFIG), ...Object.values(IGNORES_CWD)].every((reason) => reason.length > 20)).toBe(true);
+    expect(Object.keys(IGNORES_CWD).filter((path) => !leaves().includes(path))).toEqual([]);
+  });
+
+  it('takes the global options of the program as it says: init refuses --config, the logs read neither', () => {
+    expect(takesGlobal('init', '--config')).toBe(false);
+    expect(takesGlobal('init', '--cwd')).toBe(true);
+    expect(takesGlobal('logs show', '--cwd')).toBe(false);
+    expect(takesGlobal('run', '--config')).toBe(true);
+  });
+
+  it('is what the program does: init exits 2 with --config, and skills install exits 0 and does nothing with it', async () => {
+    const dir = await makeTempDir('sj-carry-config-');
+    const run = async (argv: string[]): Promise<number> => runCli(argv, fakeIo(dir, { CI: 'true' }).io);
+
+    expect(await run(['init', '--config', 'nope.ts', '--cwd', dir])).toBe(2);
+    expect(await run(['skills', 'status', '--config', 'nope.ts', '--cwd', dir])).toBe(0);
   });
 });
 
@@ -131,7 +189,7 @@ describe('the options two commands share are classified (so a new shared flag is
   }
 
   /** the names reviewed as meaning the same on every command that has them, so a hint repeats them */
-  const SAME_MEANING = ['--base', '--base-url', '--dev-server', '--lighthouse', '--origin', '--project', '--spec'];
+  const SAME_MEANING = ['--base', '--base-url', '--dev-server', '--lighthouse', '--no-model', '--origin', '--spec'];
 
   it('has every shared name in the list of names that mean something else, or in the list of names that mean the same, and no other', () => {
     const names = [...shared().keys()].sort();

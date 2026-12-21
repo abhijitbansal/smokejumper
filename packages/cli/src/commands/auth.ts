@@ -176,7 +176,7 @@ async function save(
   const saved = checked.kind === 'ok' ? cutState(checked.state, origins) : state;
   if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
   await writeStorageState(target.statePath, saved);
-  setOutcome(io, 'auth', { saved: true, specs: await specCountOf(config) });
+  setOutcome(io, 'auth', { saved: true, specs: await specCountOf(config, name) });
   io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
   return warnAfterSave(checked, target, origin, io);
 }

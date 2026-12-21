@@ -18,6 +18,16 @@ export interface RunSetupInput {
   gitRead: GitRead | null;
   /** the diff of `--changed`: it names the changed files, which a known secret may be in */
   impact?: ImpactSummary | undefined;
+  /** false when the command makes no model client whatever the flags say (`callsModelOf`); absent: `--no-model` among the flags decides */
+  callsModel?: boolean | undefined;
+}
+
+/**
+ * Whether the run makes a model client, and so reads the key: only a run does (a crawl builds none, and `baseline`, over the specs or
+ * with `--crawl`, turns the model off before it runs), and not with `--no-model`.
+ */
+export function callsModelOf(run: { mode: 'run' | 'crawl'; opts: { model?: boolean | undefined } }): boolean {
+  return run.mode === 'run' && run.opts.model !== false;
 }
 
 /** What the run records of its own setup, for `buildReport` to redact and cut (v0.4 design, section 3). */
@@ -51,7 +61,15 @@ export function runSetupOf(input: RunSetupInput): RunSetup {
   const secrets = knownSecrets(input.config, input.env);
   const homes = homesOf(input.env);
   const scrub = scrubberFor(secrets, homes);
-  const config = runConfigOf({ config: input.config, scope: scopeOf(input), flags: input.flags ?? [], env: input.env, secrets, homes });
+  const config = runConfigOf({
+    config: input.config,
+    scope: scopeOf(input),
+    flags: input.flags ?? [],
+    env: input.env,
+    secrets,
+    homes,
+    ...(input.callsModel === undefined ? {} : { callsModel: input.callsModel }),
+  });
   return {
     config,
     ...(input.gitRead === null ? {} : { git: input.gitRead.git === null ? null : scrubbedGit(input.gitRead.git, scrub) }),

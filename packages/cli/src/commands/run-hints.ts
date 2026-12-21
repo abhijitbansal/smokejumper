@@ -10,7 +10,9 @@ import type { ExecuteArgs } from './shared';
 export function runHintFacts(args: ExecuteArgs, report: Report, extras: ReportExtras): RunHintFacts {
   return {
     via: args.mode,
-    url: args.baseURL,
+    // the page a crawl started at, not its origin: a hint that crawls or baselines again starts where the person did (H5)
+    url: args.crawl?.startURL ?? args.baseURL,
+    crawledOrigin: args.projectOrigin !== undefined && args.anonymous !== true ? args.baseURL : null,
     ...compareFacts(extras.compare),
     skippedPasses: report.pages.filter((p) => p.skipped !== undefined).length,
     budgetExhausted: report.summary.budgetExhausted,

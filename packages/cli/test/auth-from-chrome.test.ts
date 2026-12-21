@@ -491,15 +491,28 @@ describe('auth from-chrome outcome facts', () => {
     expect(f.invocation.facts).toEqual({ name: 'user', saved: true, specs: 0 });
   });
 
-  it('a saved sign-in counts the specs of the project, which the hint to run them needs (M10 b)', async () => {
+  it('a saved sign-in counts the specs that use it, which the hint to run them needs (M10 b, H10): a spec with no auth, or with another, is not one', async () => {
     const cwd = await project();
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await writeFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), 'about:\n  route: /about\n  purpose: Who we are\n  status: draft\n');
+    await writeFile(join(cwd, 'smokejumper', 'specs', 'staff.yaml'), 'staff:\n  route: /staff\n  purpose: Staff only\n  status: draft\n  auth: staff\n');
+    await writeFile(join(cwd, 'smokejumper', 'specs', 'dash.yaml'), 'dash:\n  route: /dash\n  purpose: The dashboard\n  status: draft\n  auth: user\n');
     const f = fakeIo(cwd);
 
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
 
     expect(f.invocation.facts).toEqual({ name: 'user', saved: true, specs: 1 });
+  });
+
+  it('a saved sign-in has no count when a spec cannot be read, so the hint to run is not offered (H10)', async () => {
+    const cwd = await project();
+    await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
+    await writeFile(join(cwd, 'smokejumper', 'specs', 'broken.yaml'), 'bad:\n  route: no slash\n  status: nonsense\n');
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+
+    expect(f.invocation.facts).toEqual({ name: 'user', saved: true, specs: null });
   });
 
   it('a Chrome with nothing of the kept origins saves nothing: the name is set and saved is not', async () => {

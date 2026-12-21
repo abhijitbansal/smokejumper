@@ -26,8 +26,9 @@ function passingReport(): Report {
   return { ...base, warnings: [], findings: [], run: { ...base.run, git: undefined }, summary: { ...base.summary, exitCode: 0, findings: 0, gating: 0, new: 0, baseline: 0, suppressed: 0 } };
 }
 
-const failingCrawl = outcomeOf('crawl', { via: 'crawl', verdict: 'FAIL', findings: 6, gating: 6, url: URL, specs: 2, reportPath: REPORT_PATH }, { code: 1 });
-const passingCrawl = outcomeOf('crawl', { via: 'crawl', verdict: 'PASS', url: URL, specs: 0, reportPath: REPORT_PATH }, { code: 0 });
+const RUN = '20261221-100000-a1b2';
+const failingCrawl = outcomeOf('crawl', { via: 'crawl', verdict: 'FAIL', findings: 6, gating: 6, url: URL, specs: 2, reportPath: REPORT_PATH, runRef: RUN }, { code: 1 });
+const passingCrawl = outcomeOf('crawl', { via: 'crawl', verdict: 'PASS', url: URL, specs: 0, reportPath: REPORT_PATH, runRef: RUN }, { code: 0 });
 
 const lines = (text: string): string[] => text.split('\n');
 
@@ -92,7 +93,7 @@ describe('the whole output (goldens, pasted in the report of task E)', () => {
       '│   6 findings fail a first run; baseline them, so only new ones fail          │',
       '│     npx smokejumper baseline --crawl http://localhost:3000                   │',
       '│   6 findings fail the run; the report has the fix for each                   │',
-      '│     npx smokejumper report                                                   │',
+      '│     npx smokejumper report 20261221-100000-a1b2                              │',
       `│ open ${REPORT_PATH}                 │`,
       '╰──────────────────────────────────────────────────────────────────────────────╯',
       `report: ${REPORT_PATH}`,
@@ -143,7 +144,7 @@ describe('a failing crawl of the project, boxed (stderr is a terminal)', () => {
       '  6 findings fail a first run; baseline them, so only new ones fail',
       `    npx smokejumper baseline --crawl ${URL}`,
       '  6 findings fail the run; the report has the fix for each',
-      '    npx smokejumper report',
+      '    npx smokejumper report 20261221-100000-a1b2',
     ]);
     // the Next section is the last of the body: the open line follows it, inside the box
     expect(inner[at + 5]).toBe(`open ${REPORT_PATH}`);

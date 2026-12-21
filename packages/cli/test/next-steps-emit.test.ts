@@ -64,6 +64,18 @@ describe('contextOf: whether a config is there', () => {
   });
 });
 
+describe('contextOf: a --config that is a file is a config (H3)', () => {
+  it('counts a given --config that exists, against --cwd as the commands read it, and not one that is missing or a folder', async () => {
+    const dir = await folder({ 'app/mine.mjs': CONFIG }, ['app/a-folder.mjs']);
+    const asked = async (given: Partial<Given>) => (await contextOf(fakeIo(dir).io, outcomeOf('skills', { sub: 'install' }, { hasConfig: null, sub: 'install' }), { ...GIVEN, ...given })).hasConfig;
+
+    expect(await asked({ config: 'app/mine.mjs' })).toBe(true);
+    expect(await asked({ config: 'mine.mjs', cwd: 'app' })).toBe(true);
+    expect(await asked({ config: 'nope.mjs' })).toBe(false);
+    expect(await asked({ config: 'app/a-folder.mjs' })).toBe(false);
+  });
+});
+
 describe('contextOf: git, the terminal, CI and the launcher', () => {
   it('sees a repository in the folder or above it (control: none for a folder outside any)', async () => {
     const repo = await folder({}, ['.git', 'packages/app']);

@@ -62,7 +62,8 @@ export const SKILLS_RULES: readonly Rule<'skills'>[] = [
   },
   {
     id: 'skills-update',
-    when: (o) => o.sub === 'status' && o.missing + o.outdated > 0,
+    // not for a person who keeps the copies in the home folder only: the install would put all of them into the project (H13)
+    when: (o) => o.sub === 'status' && (o.installed > 0 || o.installedHome === 0) && o.missing + o.outdated > 0,
     reason: (o) => installReason(o.missing, o.outdated),
     command: () => words('skills', 'install'),
   },

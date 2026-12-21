@@ -1,5 +1,6 @@
+import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { findConfig, findGitRoot } from '@smokejumper/spec';
+import { explicitConfigFile, findConfig, findGitRoot } from '@smokejumper/spec';
 import { ciIsSet } from '../env';
 import type { Io } from '../io';
 import type { Outcome } from '../outcome';
@@ -7,13 +8,23 @@ import { nextSteps } from './index';
 import { launcherPrefix } from './launcher';
 import type { Given, Hint, HintContext } from './types';
 
+/** Whether the file `--config` names is there (it is never searched for), else whether the walk the commands make finds one. */
+async function configIsThere(cwd: string, named: string | undefined, io: Io): Promise<boolean> {
+  if (named === undefined) return (await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) })).file !== null;
+  try {
+    return (await stat(explicitConfigFile(cwd, named))).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What a hint reads of the machine, once: whether a config and a git repository are there for the working directory (the same walks
  * the commands make, which read no file's content and run no config), whether stderr is a terminal, and how the tool was started.
  */
 export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise<HintContext> {
   const cwd = resolve(io.cwd, given.cwd ?? '.');
-  const found = outcome.hasConfig === true || (given.config === undefined && (await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) })).file !== null);
+  const found = outcome.hasConfig === true || (await configIsThere(cwd, given.config, io));
   const [git, prefix] = await Promise.all([
     findGitRoot(cwd),
     launcherPrefix({ env: io.env, platform: io.platform, ...(io.entryFile === undefined ? {} : { entryFile: io.entryFile }) }),

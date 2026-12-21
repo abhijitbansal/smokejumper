@@ -1,13 +1,18 @@
-import { noSpecReason, planWords } from './new-routes';
-import { gave, givenValue, plural, words, type Rule } from './rule';
+import { noSpecReason, planIsAll, planWords } from './new-routes';
+import { gave, givenValue, plural, runWords, words, type Rule } from './rule';
 import { ext, ph } from './words';
 
 export const IMPACT_RULES: readonly Rule<'impact'>[] = [
   {
     id: 'impact-run-changed',
     when: (o) => (o.affected ?? 0) > 0,
-    reason: (o) => `${plural(o.affected ?? 0, 'spec is', 'specs are')} affected by this diff; run only those`,
+    // `run --changed` has no `--no-working-tree` and counts uncommitted changes, so after the person left them out it would run other specs: the reason stays, the command does not (H9)
+    reason: (o, c) =>
+      gave(c, '--no-working-tree')
+        ? `${plural(o.affected ?? 0, 'spec is', 'specs are')} affected by this diff; run --changed would also count uncommitted changes`
+        : `${plural(o.affected ?? 0, 'spec is', 'specs are')} affected by this diff; run only those`,
     command: (_o, c) => {
+      if (gave(c, '--no-working-tree')) return undefined;
       const head = givenValue(c, '--head');
       return words('run', '--changed', '--base', ext(givenValue(c, '--base') ?? '', 'ref'), ...(head === undefined ? [] : ['--head', ext(head, 'ref')]));
     },
@@ -15,7 +20,7 @@ export const IMPACT_RULES: readonly Rule<'impact'>[] = [
   {
     id: 'impact-new-routes',
     when: (o) => o.newRoutes > 0,
-    reason: (o) => noSpecReason(o.newRoutes - o.newDynamic, o.newDynamic),
+    reason: (o) => noSpecReason(o.newRoutes - o.newDynamic, o.newDynamic, planIsAll(o.newRoutes - o.newDynamic, undefined)),
     command: (o) => planWords(o.newRoutes - o.newDynamic, undefined),
   },
 ];
@@ -44,15 +49,15 @@ export const ROUTES_RULES: readonly Rule<'routes'>[] = [
 export const RUNS_RULES: readonly Rule<'runs'>[] = [
   {
     id: 'runs-none',
-    when: (o) => o.runs === 0,
+    when: (o) => o.runs === 0 && o.unreadable === 0,
     reason: () => 'no runs yet; crawl your app',
     command: () => words('crawl', ph('url')),
   },
   {
     id: 'runs-report',
-    when: (o, c) => (o.runs ?? 0) > 0 && c.terminal,
+    when: (o, c) => o.latestReport !== null && c.terminal,
     reason: () => 'open the latest report',
-    command: () => words('report'),
+    command: (o) => runWords(o.latestReport, 'report'),
   },
   {
     id: 'runs-compare',
@@ -74,13 +79,13 @@ export const REVIEW_RULES: readonly Rule<'review'>[] = [
     id: 'review-report',
     when: (o, c) => (o.mode === 'ingest' || o.mode === 'not-run') && c.terminal,
     reason: () => 'the review is in the report',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
   {
     id: 'review-proposals',
     when: (o) => o.mode === 'ingest',
     reason: () => 'the review may propose spec edits',
-    command: () => words('spec', 'proposals'),
+    command: (o) => runWords(o.runRef, 'spec', 'proposals'),
   },
 ];
 
@@ -94,7 +99,7 @@ export const ANALYZE_RULES: readonly Rule<'analyze'>[] = [
     id: 'analyze-report',
     when: (o, c) => (o.mode === 'print' || o.mode === 'ingest') && c.terminal,
     reason: () => 'the findings are in the report',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
 ];
 
@@ -103,7 +108,7 @@ export const COMPARE_RULES: readonly Rule<'compare'>[] = [
     id: 'compare-report',
     when: (o, c) => o.persisted && c.terminal,
     reason: () => 'the report now opens on this comparison',
-    command: () => words('report'),
+    command: (o) => runWords(o.runRef, 'report'),
   },
   {
     id: 'compare-history',

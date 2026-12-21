@@ -7,9 +7,11 @@ import { ALL_VARIANTS, CONTEXTS, ctxOf, outcomeOf, variantsOf } from './next-ste
 
 const lines = (outcome: Parameters<typeof nextSteps>[0], ctx = ctxOf()): string[] => nextSteps(outcome, ctx).map(hintText);
 
-const FAIL = { verdict: 'FAIL' as const, findings: 8, gating: 6, specs: 3, url: 'http://localhost:3000' };
-const PASS = { verdict: 'PASS' as const, specs: 3, url: 'http://localhost:3000' };
-const REPORT_HINT = '6 findings fail the run; the report has the fix for each: npx smokejumper report';
+/** the run the facts are of: a hint for the report names it (H1), so `report` never opens another run */
+const RUN = '20261206-090000-abcd';
+const FAIL = { verdict: 'FAIL' as const, findings: 8, gating: 6, specs: 3, url: 'http://localhost:3000', runRef: RUN };
+const PASS = { verdict: 'PASS' as const, specs: 3, url: 'http://localhost:3000', runRef: RUN };
+const REPORT_HINT = `6 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN}`;
 
 describe('nextSteps: the first hint is the most useful one for the result (design 2)', () => {
   it('a failing first run with many findings offers a baseline first, then the report', () => {
@@ -27,7 +29,7 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
 
   it('a failing run with an earlier one says how to fix, then offers compare because something changed', () => {
     expect(lines(outcomeOf('run', { ...FAIL, gating: 2, earlierRun: true, changedSince: 4 }, { code: 1 }))).toEqual([
-      '2 findings fail the run; the report has the fix for each: npx smokejumper report',
+      `2 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN}`,
       '4 problems are new or fixed since the last run: npx smokejumper compare',
     ]);
   });
@@ -39,7 +41,7 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
 
   it('a failing run with a baseline in use, or with few findings, offers no baseline', () => {
     expect(lines(outcomeOf('run', { ...FAIL, baselined: 2 }, { code: 1 }))).toEqual([REPORT_HINT]);
-    expect(lines(outcomeOf('run', { ...FAIL, gating: 4 }, { code: 1 }))).toEqual(['4 findings fail the run; the report has the fix for each: npx smokejumper report']);
+    expect(lines(outcomeOf('run', { ...FAIL, gating: 4 }, { code: 1 }))).toEqual([`4 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN}`]);
   });
 
   it('a failing run that is not a first run offers no baseline, however many findings', () => {
@@ -55,10 +57,10 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
   });
 
   it('a run that skipped passes for the time budget names budget.maxMinutes and a flag that cuts the work', () => {
-    const skipped = { verdict: 'INCOMPLETE' as const, specs: 3, skippedPasses: 4, budgetExhausted: true, url: 'http://localhost:3000' };
+    const skipped = { verdict: 'INCOMPLETE' as const, specs: 3, skippedPasses: 4, budgetExhausted: true, url: 'http://localhost:3000', runRef: RUN };
     expect(lines(outcomeOf('run', skipped, { code: 3 }))).toEqual([
       '4 page passes were skipped, because budget.maxMinutes ran out; run less each time: npx smokejumper run --changed --base <ref>',
-      'the report says what the run could not check: npx smokejumper report',
+      `the report says what the run could not check: npx smokejumper report ${RUN}`,
     ]);
     expect(lines(outcomeOf('crawl', { ...skipped, specs: null }, { code: 3 }))[0]).toBe(
       '4 page passes were skipped, because budget.maxMinutes ran out; run less each time: npx smokejumper crawl http://localhost:3000 --max-pages <n>',
@@ -81,7 +83,7 @@ describe('nextSteps: the first hint is the most useful one for the result (desig
 
   it('a new route with no draft offers a spec for that route, quoted', () => {
     expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/new page'] }))[0]).toBe("1 new route has no spec: npx smokejumper plan '/new page'");
-    expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b'] }))[0]).toBe('2 new routes have no spec: npx smokejumper plan --all');
+    expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b'] }))[0]).toBe('2 new routes have no spec; plan --all drafts every route with no spec: npx smokejumper plan --all');
   });
 
   it('a draft for a new route is read, not drafted again: the hint has no command', () => {
@@ -150,7 +152,7 @@ describe('nextSteps: the other commands', () => {
 
   it('carries --cwd and --config onto every command, so the hint runs against the same folder', () => {
     const carried = ctxOf({ cwd: '../my app', config: 'c.mts' });
-    expect(lines(outcomeOf('run', FAIL, { code: 1 }), carried)[1]).toBe("6 findings fail the run; the report has the fix for each: npx smokejumper report --cwd '../my app' --config c.mts");
+    expect(lines(outcomeOf('run', FAIL, { code: 1 }), carried)[1]).toBe(`6 findings fail the run; the report has the fix for each: npx smokejumper report ${RUN} --cwd '../my app' --config c.mts`);
   });
 });
 

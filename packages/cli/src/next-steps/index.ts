@@ -1,5 +1,6 @@
 import type { CommandName, Outcome } from '../outcome';
-import { carriedFlags } from './carry';
+import { carriedFlags, crawledAddress, lacksNoModel, pathOfWords, widensWithout } from './carry';
+import { takesGlobal } from './globals';
 import { isUsable, litOf, repeatsCommand } from './needs';
 import type { Rule, RuleTable } from './rule';
 import { ANALYZE_RULES, COMPARE_RULES, HISTORY_RULES, IMPACT_RULES, REVIEW_RULES, ROUTES_RULES, RUNS_RULES } from './rules-read';
@@ -51,15 +52,21 @@ export const SILENT: Readonly<Partial<Record<CommandName, string>>> = {
 function carried(words: readonly Word[], outcome: Outcome, ctx: HintContext): Word[] {
   const extra: Word[] = carriedFlags(words, outcome, ctx);
   const has = (flag: string): boolean => words.some((w) => litOf(w) === flag);
-  if (ctx.cwd !== undefined && !has('--cwd')) extra.push({ lit: '--cwd' }, ext(ctx.cwd, 'dir'));
-  if (ctx.config !== undefined && !has('--config')) extra.push({ lit: '--config' }, ext(ctx.config, 'file'));
+  const path = pathOfWords(words, ctx);
+  if (ctx.cwd !== undefined && !has('--cwd') && takesGlobal(path, '--cwd')) extra.push({ lit: '--cwd' }, ext(ctx.cwd, 'dir'));
+  if (ctx.config !== undefined && !has('--config') && takesGlobal(path, '--config')) extra.push({ lit: '--config' }, ext(ctx.config, 'file'));
   return [...words, ...extra];
 }
 
 function hintOf(rule: Rule<CommandName>, outcome: Outcome, ctx: HintContext): Hint | null {
   const made = rule.command?.(outcome as never, ctx);
   if (made !== undefined && (!isUsable(made, outcome, ctx) || repeatsCommand(made, outcome, ctx))) return null;
-  return { reason: rule.reason(outcome as never, ctx), command: made === undefined ? null : renderCommand(ctx.prefix, carried(made, outcome, ctx), ctx.platform) };
+  const reason = rule.reason(outcome as never, ctx);
+  if (made === undefined) return { reason, command: null };
+  // a command that would make the person's consent or address mean something else is not offered; the reason still is
+  const toward = crawledAddress(made, outcome, ctx);
+  if (toward === null || lacksNoModel(made, ctx) || widensWithout(made, ctx)) return { reason, command: null };
+  return { reason, command: renderCommand(ctx.prefix, carried([...made, ...toward], outcome, ctx), ctx.platform) };
 }
 
 /** The rows that fired for this result, in table order, before the cut to `MAX_HINTS` and the removal of a repeated command. */

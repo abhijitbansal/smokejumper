@@ -28,7 +28,7 @@ export interface AuthFacts {
   name: string | null;
   /** a storage state file was written */
   saved: boolean;
-  /** how many specs the project holds; null when they were not read. `run` is offered after a sign-in only when there is one */
+  /** how many specs of the project use this sign-in (`auth: <name>`); null when a spec could not be read. `run` is offered after a sign-in only when there is one */
   specs: number | null;
 }
 
@@ -56,8 +56,10 @@ export interface RunReportFacts {
 export interface RunHintFacts {
   /** `run` or `crawl`: what the command ran (a `baseline` runs one or the other) */
   via: 'run' | 'crawl';
-  /** the address the run was made against (an origin); null before one was known */
+  /** the address the run was made against: the page a crawl started at (user info and query are dropped when a hint prints it), else the origin; null before one was known */
   url: string | null;
+  /** the origin that a `--project` crawl visited when it is not the origin of the config's `baseURL`, which `run`, `plan` and `baseline` read: a hint for them names it with `--base-url` or offers no command; else null */
+  crawledOrigin: string | null;
   /** an earlier run of the same group, or of the same command and address, is on disk */
   earlierRun: boolean;
   /** problems new or fixed since that run; 0 with no earlier run or when the tool's version differs */
@@ -102,6 +104,10 @@ export interface RunsFacts {
   runs: number | null;
   /** the latest run has an earlier run to compare with (`compare` with no argument would work) */
   comparable: boolean;
+  /** `<name>/<id>` or `<id>` of the run `report` with no argument opens (the latest one that has a report.html); null: `report` would find none */
+  latestReport: string | null;
+  /** run folders that were listed with a warning because their report.json or plan pack could not be read */
+  unreadable: number;
 }
 
 export interface LogsFacts {
@@ -165,6 +171,10 @@ export interface SkillsFacts {
   edited: number;
   /** status: copies in the home folder that are older and not edited (`skills install --global` updates them) */
   outdatedHome: number;
+  /** status: copies of the project that are there (current, older or edited) */
+  installed: number;
+  /** status: the same for the home folder. `skills install` is not offered to a project that holds none while the home folder does: that is a choice, not a gap */
+  installedHome: number;
 }
 
 export interface FactsByCommand {
@@ -205,7 +215,7 @@ export type Outcome = {
 
 const emptyRun = (via: RunFacts['via']): RunFacts => ({
   verdict: null, findings: 0, gating: 0, warnings: 0, drafts: 0, newRoutes: [], runRef: null, reportPath: null, specs: null, anonymous: false,
-  via, url: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0, flowsSkipped: 0,
+  via, url: null, crawledOrigin: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0, flowsSkipped: 0,
 });
 
 /** The facts of a command that did nothing yet. Each use takes a copy: `newRoutes` is the only array. */
@@ -218,7 +228,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   run: emptyRun('run'),
   baseline: { ...emptyRun('run'), entries: null },
   report: { opened: false, reportPath: null },
-  runs: { runs: null, comparable: false },
+  runs: { runs: null, comparable: false, latestReport: null, unreadable: 0 },
   logs: { sub: 'list', logs: null },
   review: { mode: 'pack', runRef: null },
   analyze: { mode: 'pack', runRef: null },
@@ -227,7 +237,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   plan: { mode: 'draft', drafted: 0 },
   spec: { sub: 'proposals', proposals: null, accepted: false },
   comment: { action: null },
-  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0 },
+  skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0, installed: 0, installedHome: 0 },
 };
 
 /**

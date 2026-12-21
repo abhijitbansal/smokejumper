@@ -45,7 +45,7 @@ import {
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
-import { runSetupOf } from '../provenance/run-setup';
+import { callsModelOf, runSetupOf } from '../provenance/run-setup';
 import { withoutQuery } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
@@ -220,7 +220,7 @@ export interface ExecuteArgs {
   anonymous?: boolean;
   /** a crawl with no config file: `config.root` is the working directory, not a project, so its git state is not the run's (D346 (8)) */
   noConfig?: boolean;
-  /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
+  /** a crawl of another origin than the project's baseURL (also with `--project`): that origin, which the crawl is not of (`baseline` names it in its refusal) */
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];
@@ -582,7 +582,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   });
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
-  const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact });
+  const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
   return buildReport(
     outcome,
     {

@@ -3,7 +3,7 @@
 // `next-steps-works.test.ts`.
 import { describe, expect, it } from 'vitest';
 import { hintText, nextSteps } from '../src/next-steps';
-import { ctxOf, outcomeOf } from './next-steps-scenarios';
+import { ctxOf, OPTIONS, outcomeOf } from './next-steps-scenarios';
 
 const lines = (outcome: Parameters<typeof nextSteps>[0], ctx = ctxOf()): string[] => nextSteps(outcome, ctx).map(hintText);
 const PASS = { verdict: 'PASS' as const, specs: 3, url: 'http://localhost:3000' };
@@ -21,25 +21,102 @@ describe('a new route with a parameter is no page to draft from (M8)', () => {
     );
   });
 
-  it('offers plan --all only for plain routes, and says that the one with a parameter is left', () => {
+  it('offers plan --all only for plain routes, says what it drafts, and says that the one with a parameter is left (H12)', () => {
     expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b', '/shop/[...slug]'] }))[0]).toBe(
-      '2 new routes have no spec; 1 more has a parameter in the path, so plan needs a real path for each: npx smokejumper plan --all',
+      '2 new routes have no spec; plan --all drafts every route with no spec; 1 with a parameter needs a real path: npx smokejumper plan --all',
     );
   });
 
-  it('is as before when no new route has a parameter (control)', () => {
+  it('names the one route in the command, and says in the reason what plan --all drafts when that is the command (H12)', () => {
     expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a'] }))[0]).toBe('1 new route has no spec: npx smokejumper plan /a');
-    expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b'] }))[0]).toBe('2 new routes have no spec: npx smokejumper plan --all');
+    expect(lines(outcomeOf('run', { ...PASS, newRoutes: ['/a', '/b'] }))[0]).toBe(
+      '2 new routes have no spec; plan --all drafts every route with no spec: npx smokejumper plan --all',
+    );
   });
 
-  it('applies to impact too: plan --all only when a plain route is new, a placeholder path when every new route has a parameter', () => {
+  it('applies to impact too: plan --all (which drafts every route with no spec, not only the new one) when a plain route is new, a placeholder path when every new route has a parameter (H12)', () => {
     expect(lines(outcomeOf('impact', { affected: 0, newRoutes: 1, newDynamic: 1 }))).toEqual([
       '1 new route has a parameter in the path and no spec; plan needs a real path for each: npx smokejumper plan <path>',
     ]);
     expect(lines(outcomeOf('impact', { affected: 0, newRoutes: 3, newDynamic: 1 }))).toEqual([
-      '2 new routes have no spec; 1 more has a parameter in the path, so plan needs a real path for each: npx smokejumper plan --all',
+      '2 new routes have no spec; plan --all drafts every route with no spec; 1 with a parameter needs a real path: npx smokejumper plan --all',
     ]);
-    expect(lines(outcomeOf('impact', { affected: 0, newRoutes: 2, newDynamic: 0 }))).toEqual(['2 new routes have no spec: npx smokejumper plan --all']);
+    expect(lines(outcomeOf('impact', { affected: 0, newRoutes: 2, newDynamic: 0 }))).toEqual([
+      '2 new routes have no spec; plan --all drafts every route with no spec: npx smokejumper plan --all',
+    ]);
+    // impact knows the count and not the route, so one new plain route is still plan --all and says so
+    expect(lines(outcomeOf('impact', { affected: 0, newRoutes: 1, newDynamic: 0 }))).toEqual([
+      '1 new route has no spec; plan --all drafts every route with no spec: npx smokejumper plan --all',
+    ]);
+  });
+});
+
+describe('impact after --no-working-tree offers no run --changed, which counts uncommitted changes (H9)', () => {
+  const impact = outcomeOf('impact', { affected: 2, newRoutes: 0, newDynamic: 0 });
+  const noTree = [{ flag: '--no-working-tree', value: true as const }];
+
+  it('says what it affects and why there is no command, instead of one that would run other specs', () => {
+    expect(nextSteps(impact, ctxOf({ given: [{ flag: '--base', value: 'origin/main' }, ...noTree] }))).toEqual([
+      { reason: '2 specs are affected by this diff; run --changed would also count uncommitted changes', command: null },
+    ]);
+  });
+
+  it('is run --changed as before without the flag (control), and the flag is one that impact has', () => {
+    expect(lines(impact, ctxOf({ given: [{ flag: '--base', value: 'origin/main' }] }))[0]).toBe(
+      '2 specs are affected by this diff; run only those: npx smokejumper run --changed --base origin/main',
+    );
+    expect(OPTIONS.get('impact')?.has('--no-working-tree')).toBe(true);
+  });
+});
+
+describe('a hint for the report or the proposals names the run that was worked on (H1)', () => {
+  const OLDER = 'pr-42/20261213-100000-a1b1';
+
+  it('review names the run it reviewed, for the report and for the proposals', () => {
+    expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER }))).toEqual([
+      `the review is in the report: npx smokejumper report ${OLDER}`,
+      `the review may propose spec edits: npx smokejumper spec proposals ${OLDER}`,
+    ]);
+    expect(lines(outcomeOf('review', { mode: 'not-run', runRef: OLDER }))).toEqual([`the review is in the report: npx smokejumper report ${OLDER}`]);
+  });
+
+  it('analyze and compare name their run too', () => {
+    expect(lines(outcomeOf('analyze', { mode: 'print', runRef: OLDER }))).toEqual([`the findings are in the report: npx smokejumper report ${OLDER}`]);
+    expect(lines(outcomeOf('compare', { runRef: OLDER, withRef: 'pr-42/20261212-100000-a1b0', persisted: true }))[0]).toBe(
+      `the report now opens on this comparison: npx smokejumper report ${OLDER}`,
+    );
+  });
+
+  it('a run, a crawl and a baseline name the run they made', () => {
+    const [fail] = nextSteps(outcomeOf('run', { verdict: 'FAIL', findings: 2, gating: 1, specs: 3, runRef: OLDER, earlierRun: true }, { code: 1 }), ctxOf());
+    const [incomplete] = nextSteps(outcomeOf('baseline', { verdict: 'INCOMPLETE', runRef: OLDER }, { code: 3 }), ctxOf());
+
+    expect(fail?.command).toBe(`npx smokejumper report ${OLDER}`);
+    expect(incomplete?.command).toBe(`npx smokejumper report ${OLDER}`);
+  });
+
+  it('gives the reason and no command when the run has no reference the commands find it by', () => {
+    expect(nextSteps(outcomeOf('review', { mode: 'ingest', runRef: null }), ctxOf())).toEqual([
+      { reason: 'the review is in the report', command: null },
+      { reason: 'the review may propose spec edits', command: null },
+    ]);
+    expect(nextSteps(outcomeOf('analyze', { mode: 'print', runRef: null }), ctxOf())).toEqual([{ reason: 'the findings are in the report', command: null }]);
+    expect(nextSteps(outcomeOf('run', { verdict: 'FAIL', findings: 2, gating: 1, specs: 3, runRef: null, earlierRun: true }, { code: 1 }), ctxOf())[0]?.command).toBeNull();
+  });
+});
+
+describe('runs offers the report only when report finds one, and a first crawl only when no run was left unread (H2, H15)', () => {
+  it('offers report naming the run it would open, in a terminal', () => {
+    expect(lines(outcomeOf('runs', { runs: 3, latestReport: '20261206-090000-abcd' }))).toEqual(['open the latest report: npx smokejumper report 20261206-090000-abcd']);
+  });
+
+  it('offers no report when the folder holds runs and none has a page, as with only a plan pack', () => {
+    expect(lines(outcomeOf('runs', { runs: 1, latestReport: null }))).toEqual([]);
+  });
+
+  it('says "no runs yet" only when no run folder was left unread', () => {
+    expect(lines(outcomeOf('runs', { runs: 0, unreadable: 0 }))).toEqual(['no runs yet; crawl your app: npx smokejumper crawl <url>']);
+    expect(lines(outcomeOf('runs', { runs: 0, unreadable: 2 }))).toEqual([]);
   });
 });
 
@@ -90,12 +167,20 @@ describe('after a spent budget, --no-model only when no flow would be left witho
 describe('skills status counts what install can do and names what it cannot (L2, L3)', () => {
   const status = (facts: Partial<Parameters<typeof outcomeOf<'skills'>>[1]>) => outcomeOf('skills', { sub: 'status', ...facts }, { sub: 'status' });
 
-  it('says the copies are not installed, apart from old ones, when none is installed', () => {
-    expect(lines(status({ changed: 8, missing: 8 }))).toEqual(['8 copies are not installed here: npx smokejumper skills install']);
+  it('offers no install to a project that holds no copy when the home folder has them (H13)', () => {
+    expect(lines(status({ changed: 8, missing: 8, installed: 0, installedHome: 8 }))).toEqual([]);
+  });
+
+  it('offers the install when no copy is installed anywhere', () => {
+    expect(lines(status({ changed: 8, missing: 8, installed: 0, installedHome: 0 }))).toEqual(['8 copies are not installed here: npx smokejumper skills install']);
+  });
+
+  it('says the copies are not installed here, and offers the install, when the project holds others (H13)', () => {
+    expect(lines(status({ changed: 3, missing: 3, installed: 5 }))).toEqual(['3 copies are not installed here: npx smokejumper skills install']);
   });
 
   it('says the copies are older than this version when they are installed and old', () => {
-    expect(lines(status({ changed: 2, outdated: 2 }))).toEqual(['2 installed copies are older than this version: npx smokejumper skills install']);
+    expect(lines(status({ changed: 2, outdated: 2, installed: 2 }))).toEqual(['2 installed copies are older than this version: npx smokejumper skills install']);
   });
 
   it('names --force and the loss of the edits for an edited copy, and offers no command that would do nothing', () => {
@@ -105,7 +190,7 @@ describe('skills status counts what install can do and names what it cannot (L2,
   });
 
   it('offers the install for the old copies and names --force for the edited ones, in a mixed state', () => {
-    expect(lines(status({ changed: 3, outdated: 1, edited: 2 }))).toEqual([
+    expect(lines(status({ changed: 3, outdated: 1, edited: 2, installed: 3 }))).toEqual([
       '1 installed copy is older than this version: npx smokejumper skills install',
       '2 installed copies were edited; skills install leaves them, and --force replaces your edits',
     ]);
