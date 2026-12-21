@@ -1,4 +1,5 @@
 import { countPhrase, countRun, type Report } from '@smokejumper/core';
+import { anomalyCount } from '@smokejumper/report';
 import { incompleteLines } from '../incomplete';
 import { nextLines } from '../next-steps/print';
 import type { Hint } from '../next-steps/types';
@@ -14,10 +15,12 @@ function dirtyLineOf(git: Report['run']['git']): string | null {
   return `  dirty: ${files} (${where})`;
 }
 
-/** `anomalies: 3 flagged, ...` when the anomaly scan flagged something (D406). */
+/** `anomalies: 3 flagged, ...` when the anomaly scan flagged something (D406). It counts the rows of the Anomalies table. */
 export function anomalyLine(report: Report): string | undefined {
-  const flags = report.analysisStats?.flags ?? 0;
-  return flags > 0 ? `anomalies: ${flags} flagged, see the Anomalies tab of the report` : undefined;
+  const stats = report.analysisStats;
+  if (stats === undefined || stats.flags === 0) return undefined;
+  const { count, atLeast } = anomalyCount(stats);
+  return `anomalies: ${atLeast ? 'at least ' : ''}${count} flagged, see the Anomalies tab of the report`;
 }
 
 /** What `summary` adds to the flags of the command: the lines a run may print between its findings and its report path. */

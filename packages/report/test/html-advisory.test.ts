@@ -46,9 +46,9 @@ describe('the Anomalies tab', () => {
     expect(dataValues(html, 'part').filter((p) => p === 'analysis')).toHaveLength(1);
   });
 
-  it('says how many groups of numbers the code compared, when it computed them', () => {
+  it('says of how many page visits the code read the numbers, when it computed them', () => {
     expect(textOf(tab(renderHtml(report([], { analysisStats: stats(2) })), 'anomalies'))).toContain(COPY.anomalies.passes(6));
-    expect(textOf(tab(renderHtml(report([])), 'anomalies'))).not.toContain('Compared');
+    expect(textOf(tab(renderHtml(report([])), 'anomalies'))).not.toContain('Read the numbers of');
   });
 
   it('says who runs it and what it looks at, for a run made without the skill too', () => {
@@ -84,8 +84,10 @@ const rowsOf = (html: string): string[][] =>
 
 describe('the Anomalies tab lists what the scan flagged (D406)', () => {
   it.each([
-    ['outlier-transfer', 'Much heavier or lighter than your other pages', 'the other pages of this run at the same width'],
-    ['outlier-requests', 'Many more or fewer requests than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-transfer', 'Much heavier than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-transfer-low', 'Much lighter than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-requests', 'Many more requests than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-requests-low', 'Far fewer requests than your other pages', 'the other pages of this run at the same width'],
     ['outlier-lcp', 'Main content shows later than on your other pages', 'the other pages of this run at the same width'],
     ['outlier-latency', 'A request is slower than it usually is', 'the same request on the other page visits of this run'],
     ['regression-transfer', 'Heavier than in the earlier run', 'the earlier run pr-42/r1'],
@@ -123,14 +125,14 @@ describe('the Anomalies tab lists what the scan flagged (D406)', () => {
   });
 
   it('lists at most 100 rows and says how many there are', () => {
-    const items = Array.from({ length: 101 }, (_, i) => item({ id: `F${i + 1}` }));
+    const items = Array.from({ length: 101 }, (_, i) => item({ id: `F${i + 1}`, route: `/p${i}` }));
     const html = scanned({ flags: 250, items });
     expect(rowsOf(html)).toHaveLength(100);
-    expect(textOf(html)).toContain('The first 100 of 250 are shown.');
+    expect(textOf(html)).toContain('The table covers the first 100 of 250 flagged numbers.');
   });
 
   it('says nothing is left out when every item is listed (control)', () => {
-    expect(textOf(scanned())).not.toContain('are shown');
+    expect(textOf(scanned())).not.toContain('The table covers');
   });
 
   it('a report with the count and no items says how to get the list', () => {

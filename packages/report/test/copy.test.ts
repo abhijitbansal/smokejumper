@@ -241,15 +241,17 @@ const STRINGS: Record<string, string> = {
   'anomalies.difference': 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
   'anomalies.itemsTitle': 'What the scan flagged',
   'anomalies.hints': 'These are hints to look at. They never fail the run.',
-  'anomalies.words': 'LCP is the time until the largest part of a page shows. The median is the middle value.',
+  'anomalies.tooFew': 'Pages were not compared with each other: that needs 5 pages at one screen width.',
   'anomalies.countOnly': 'This report holds the count only. To add the list, run smokejumper analyze --print on this run.',
   'anomalies.column.what': 'What stands out',
   'anomalies.column.page': 'Page',
   'anomalies.column.width': 'Screen width',
   'anomalies.column.measured': 'What was measured',
   'anomalies.column.against': 'Compared with',
-  'anomalies.kind.outlier-transfer': 'Much heavier or lighter than your other pages',
-  'anomalies.kind.outlier-requests': 'Many more or fewer requests than your other pages',
+  'anomalies.kind.outlier-transfer': 'Much heavier than your other pages',
+  'anomalies.kind.outlier-transfer-low': 'Much lighter than your other pages',
+  'anomalies.kind.outlier-requests': 'Many more requests than your other pages',
+  'anomalies.kind.outlier-requests-low': 'Far fewer requests than your other pages',
   'anomalies.kind.outlier-lcp': 'Main content shows later than on your other pages',
   'anomalies.kind.outlier-latency': 'A request is slower than it usually is',
   'anomalies.kind.regression-transfer': 'Heavier than in the earlier run',
@@ -295,7 +297,7 @@ const STRINGS: Record<string, string> = {
   'hint.reviewItems': 'What the AI suggested. These have their own scale and never fail the run.',
   'hint.analysisItems': 'Numbers an AI judged odd, with the reason.',
   'hint.scanItems': 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
-  'hint.notAnalyzed': 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
+  'hint.notAnalyzed': 'Page visits whose request log could not be read, so the Network tab cannot say anything about them.',
   'hint.judgments': 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
   'hint.drafts':
     'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
@@ -559,8 +561,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ],
   ['verdict.incompleteUnchecked', () => COPY.verdict.incompleteUnchecked(0, 1), '0 of 1 route checked; 1 could not be. Fix the cause and run again.'],
   ['verdict.incompleteUnchecked', () => COPY.verdict.incompleteUnchecked(38, 40), '38 of 40 routes checked; 2 could not be. Fix the cause and run again.'],
-  ['verdict.incompleteThrew', () => COPY.verdict.incompleteThrew(1), 'A check did not complete on 1 page pass. Fix the cause and run again.'],
-  ['verdict.incompleteThrew', () => COPY.verdict.incompleteThrew(3), 'A check did not complete on 3 page passes. Fix the cause and run again.'],
+  ['verdict.incompleteThrew', () => COPY.verdict.incompleteThrew(1), 'A check did not complete on 1 page visit. Fix the cause and run again.'],
+  ['verdict.incompleteThrew', () => COPY.verdict.incompleteThrew(3), 'A check did not complete on 3 page visits. Fix the cause and run again.'],
   ['verdict.incompleteNeedModel', () => COPY.verdict.incompleteNeedModel(1), '1 flow needs a model or a cached action, so the run is incomplete.'],
   ['verdict.incompleteNeedModel', () => COPY.verdict.incompleteNeedModel(2), '2 flows need a model or a cached action, so the run is incomplete.'],
   ['performance.slowNone', () => COPY.performance.slowNone('5 s'), 'No page or request took over 5 s.'], // FIXED by the spec
@@ -658,12 +660,15 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['review.notReviewable', () => COPY.review.notReviewable(['/members', '/slow']), 'Could not be reviewed: 2 routes (/members, /slow)'],
   ['review.notReviewable', () => COPY.review.notReviewable(['/members']), 'Could not be reviewed: 1 route (/members)'],
 
-  ['anomalies.passes', () => COPY.anomalies.passes(6), 'Compared 6 groups of numbers.'],
-  ['anomalies.passes', () => COPY.anomalies.passes(1), 'Compared 1 group of numbers.'],
+  ['anomalies.passes', () => COPY.anomalies.passes(6), 'Read the numbers of 6 page visits.'],
+  ['anomalies.passes', () => COPY.anomalies.passes(1), 'Read the numbers of 1 page visit.'],
+  ['anomalies.widths', () => COPY.anomalies.widths([375]), '375 px'],
+  ['anomalies.widths', () => COPY.anomalies.widths([375, 768, 1440]), '375, 768 and 1440 px'],
+  ['anomalies.atWidths', () => COPY.anomalies.atWidths([375, 768]), 'At 375 and 768 px: '],
   ['anomalies.compared', () => COPY.anomalies.compared('pr-42/r1'), 'Compared with the earlier run pr-42/r1.'],
   ['anomalies.notCompared', () => COPY.anomalies.notCompared('there is none'), 'Not compared with an earlier run: there is none.'],
   ['anomalies.earlierRun', () => COPY.anomalies.earlierRun('pr-42/r1'), 'the earlier run pr-42/r1'],
-  ['anomalies.firstOf', () => COPY.anomalies.firstOf(100, 250), 'The first 100 of 250 are shown. analysis/stats.json in the run folder has them all.'],
+  ['anomalies.firstOf', () => COPY.anomalies.firstOf(100, 250), 'The table covers the first 100 of 250 flagged numbers. To see them all, run smokejumper analyze --print on this run.'],
 
   ['ai.notRun', () => COPY.ai.notRun('unattended'), 'not run (no one to approve sending pages)'], // FIXED
   ['ai.notRun', () => COPY.ai.notRun('declined'), 'not run (declined)'], // FIXED
@@ -676,9 +681,10 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['ai.lineNoCoverage', () => COPY.ai.lineNoCoverage(3), '3 suggestions; routes covered: not recorded'],
   ['ai.lineNoCoverage', () => COPY.ai.lineNoCoverage(0), 'nothing to suggest; routes covered: not recorded'],
 
-  ['analysis.flagged', () => COPY.analysis.flagged(30), 'code flagged 30 numbers; the AI was not asked'], // FIXED
-  ['analysis.flagged', () => COPY.analysis.flagged(1), 'code flagged 1 number; the AI was not asked'],
-  ['analysis.flagged', () => COPY.analysis.flagged(0), 'code flagged 0 numbers; the AI was not asked'],
+  ['analysis.flagged', () => COPY.analysis.flagged(30), 'code flagged 30 things to look at; the AI was not asked'], // FIXED
+  ['analysis.flagged', () => COPY.analysis.flagged(100, true), 'code flagged at least 100 things to look at; the AI was not asked'],
+  ['analysis.flagged', () => COPY.analysis.flagged(1), 'code flagged 1 thing to look at; the AI was not asked'],
+  ['analysis.flagged', () => COPY.analysis.flagged(0), 'code flagged 0 things to look at; the AI was not asked'],
   ['analysis.analysed', () => COPY.analysis.analysed(0), 'an AI looked at the flagged numbers and found 0 odd things'],
   ['analysis.analysed', () => COPY.analysis.analysed(2), 'an AI looked at the flagged numbers and found 2 odd things'],
   ['analysis.analysed', () => COPY.analysis.analysed(1), 'an AI looked at the flagged numbers and found 1 odd thing'],

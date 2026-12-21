@@ -10,6 +10,7 @@ import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { reviewSentence } from './overview-health';
 import { fmtCollected, fmtDuration, panel } from './parts';
+import { flaggedSentence } from './tab-anomalies';
 
 /** The callout for a key or token a visitor could read: one entry per fix, and a link to the first. Empty without one. */
 export function secretCallout(ctx: PageCtx): string {
@@ -44,7 +45,7 @@ function analysisSentence(report: Report): string {
     case 'analysed':
       return COPY.analysis.analysed(report.analysis?.anomalies.length ?? 0);
     case 'flagged-not-asked':
-      return COPY.analysis.flagged(report.analysisStats?.flags ?? 0);
+      return flaggedSentence(report.analysisStats);
     case 'nothing-odd':
       return COPY.analysis.nothingOdd;
     case 'not-computed':

@@ -18,6 +18,8 @@ const KEPT_URLS = 20;
 const widthsAll = 'at every screen size';
 const widthsNamed = (names: readonly string[]): string => `on ${names.join(', ')}`;
 const widthsPx = (width: number): string => `at ${width} px`;
+/** `375`, `375 and 768`, `375, 768 and 1440`. */
+const listed = (list: readonly number[]): string => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 
 /** The names of the three screen sizes a run has by default; no other size has a name. */
 const WIDTH_NAMES: Readonly<Record<number, string>> = { 375: 'phone', 768: 'tablet', 1440: 'desktop' };
@@ -101,7 +103,7 @@ export const COPY = {
     incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
     incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
-    incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
+    incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page visit')}. Fix the cause and run again.`,
     incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
@@ -427,18 +429,23 @@ export const COPY = {
     looks: 'What the scan reads: the request logs and timings of this run, on your computer. It sends nothing anywhere.',
     ai: 'What does not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
     difference: 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
-    passes: (n: number) => `Compared ${plural(n, 'group')} of numbers.`,
+    passes: (n: number) => `Read the numbers of ${plural(n, 'page visit')}.`,
+    tooFew: 'Pages were not compared with each other: that needs 5 pages at one screen width.',
     compared: (ref: string) => `Compared with the earlier run ${ref}.`,
     notCompared: (why: string) => `Not compared with an earlier run: ${why}.`,
     itemsTitle: 'What the scan flagged',
     hints: 'These are hints to look at. They never fail the run.',
-    words: 'LCP is the time until the largest part of a page shows. The median is the middle value.',
+    /** The screen sizes of a row, and the start of a sentence that only some of them say. */
+    widths: (list: readonly number[]) => `${listed(list)} px`,
+    atWidths: (list: readonly number[]) => `At ${listed(list)} px: `,
     countOnly: 'This report holds the count only. To add the list, run smokejumper analyze --print on this run.',
-    firstOf: (shown: number, all: number) => `The first ${shown} of ${all} are shown. analysis/stats.json in the run folder has them all.`,
+    firstOf: (shown: number, all: number) => `The table covers the first ${shown} of ${all} flagged numbers. To see them all, run smokejumper analyze --print on this run.`,
     column: { what: 'What stands out', page: 'Page', width: 'Screen width', measured: 'What was measured', against: 'Compared with' },
     kind: {
-      'outlier-transfer': 'Much heavier or lighter than your other pages',
-      'outlier-requests': 'Many more or fewer requests than your other pages',
+      'outlier-transfer': 'Much heavier than your other pages',
+      'outlier-transfer-low': 'Much lighter than your other pages',
+      'outlier-requests': 'Many more requests than your other pages',
+      'outlier-requests-low': 'Far fewer requests than your other pages',
       'outlier-lcp': 'Main content shows later than on your other pages',
       'outlier-latency': 'A request is slower than it usually is',
       'regression-transfer': 'Heavier than in the earlier run',
@@ -481,7 +488,8 @@ export const COPY = {
 
   analysis: {
     nothingOdd: 'code found nothing odd',
-    flagged: (n: number) => `code flagged ${plural(n, 'number')}; the AI was not asked`,
+    /** `atLeast`: the report lists a part of the flags, so there may be more rows than it can count. */
+    flagged: (n: number, atLeast = false) => `code flagged ${atLeast ? 'at least ' : ''}${plural(n, 'thing')} to look at; the AI was not asked`,
     analysed: (odd: number) => `an AI looked at the flagged numbers and found ${plural(odd, 'odd thing')}`,
     notComputed: 'not computed for this run',
   },
@@ -595,7 +603,7 @@ export const COPY = {
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
     scanItems: 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
-    notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
+    notAnalyzed: 'Page visits whose request log could not be read, so the Network tab cannot say anything about them.',
     judgments: 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
     drafts: 'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
     impact: 'Which specs this change touches, and why they were picked.',
