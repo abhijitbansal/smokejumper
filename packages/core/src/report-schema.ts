@@ -249,5 +249,14 @@ export const ReportSchema = z.object({
       anomalies: z.array(storedAnomalySchema),
     })
     .optional(),
-  analysisStats: z.object({ computedAt: z.string(), passes: z.number().int().nonnegative(), flags: z.number().int().nonnegative() }).optional(),
+  analysisStats: z
+    .object({
+      computedAt: z.string(),
+      passes: z.number().int().nonnegative(),
+      flags: z.number().int().nonnegative(),
+      items: z.array(z.object({ id: z.string(), kind: z.string(), route: z.string(), viewport: z.number(), endpoint: z.string().optional(), message: z.string() })).optional(),
+      comparedWith: z.string().optional(),
+      compareNote: z.string().optional(),
+    })
+    .optional(),
 }) satisfies z.ZodType<Report>;
