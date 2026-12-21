@@ -93,10 +93,29 @@ export interface CheckSession {
   evaluate(): Promise<RawFinding[]>;
   metrics?(): Record<string, number | null>;
   warnings?(): string[];
+  /**
+   * The rule ids, or the check's own id where the cut is not by rule, whose findings on this page are not all there: a list was cut
+   * (security: 20 a rule, 60 a page; overflow: 5000 elements, 10 page-scroll findings), or the check answered from part of its
+   * data (the page HTML past 2 MB, response headers it could not read). Read after `evaluate`; it becomes `pages[].capped`.
+   */
+  capped?(): string[];
+}
+/** What a check is told about the run when it is asked which of its rules the run leaves out (`CheckPlugin.rulesOff`). */
+export interface RunScope {
+  readonly devServer: boolean;
+  /** The rule switches of the config, as `CheckContext.security` has them. */
+  readonly security?: SecurityContext;
 }
 export interface CheckPlugin {
   readonly id: CheckId;
   readonly listener: boolean;
+  /**
+   * The rules of this check that the run leaves out, by the config or by `--dev-server` (v0.4 design, section 4): a finding of such
+   * a rule is never made, so its absence says nothing. An entry is a rule id (`unused-js`), or `<rule id>:<subject>` for one part of
+   * a rule that has parts (`missing-headers:content-security-policy`, the `details.ruleId` and `details.subject` of its findings).
+   * The check answers from the lists and conditions it applies itself, never from a copy. Absent: it leaves none out.
+   */
+  rulesOff?(run: RunScope): string[];
   /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
@@ -312,6 +331,18 @@ export interface PageResult {
   skippedPaths?: string[];
   /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
   incomplete?: string[];
+  /**
+   * The checks that did not finish on this pass: the same as `incomplete`, but kept on the pages of a draft spec too, where
+   * `buildReport` drops `incomplete` (their findings never gate). `incomplete` and the exit code are unchanged. Absent when every
+   * check finished. `buildReport` writes it from `incomplete` when the pass wrote none.
+   */
+  unfinished?: string[];
+  /**
+   * The rule ids, or check ids where the cut is not by rule, whose findings on this page are not all there: a list was cut here,
+   * or a check answered from part of its data (see `CheckSession.capped`; also a check that needs no page and ran after a stall).
+   * Sorted, distinct. `buildReport` adds the a11y rules it cut for the route. Absent when nothing was.
+   */
+  capped?: string[];
 }
 export interface ReportDraft {
   route: string;
@@ -359,6 +390,8 @@ export interface RunOutcome {
    * `cleanAppVersion` (D347). Absent when none was asked or none was found.
    */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
+  /** What the run looked at, written by the run itself from what it did (`lookedOf`); `buildReport` writes it as `run.looked`. */
+  looked?: RunLooked;
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -390,11 +423,19 @@ export interface ImpactSummary {
   warnings: string[];
 }
 
+/** One uncommitted file: `status` is the two characters of `git status --porcelain` (`^[ MADRCUT?!]{2}$`), `path` as git gives it. */
+export interface RunGitFile {
+  status: string;
+  path: string;
+}
+
 /**
- * The git state of the working tree a run read (D346). `changedFiles` is a count, never a list of names. `dirty: null` with
+ * The git state of the working tree a run read (D346). `changedFiles` is a count. `dirty: null` with
  * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed). `notCompared`: how many
  * git-lfs files (`filter=lfs`) read modified in the work tree and were not compared, so are not in `changedFiles` (D346 (6));
  * absent when there are none, and set only with `dirty` true or with `dirty` null and the reason `filters`.
+ * `files` (v0.4) names the first 30 uncommitted files, `moreFiles` how many more there were (at least 1, absent when none): a path
+ * is redacted and cut at 200 characters, and a folder may stand for the files in it. Both are absent in a report of 0.3.
  */
 export interface RunGit {
   commit: string;
@@ -402,6 +443,27 @@ export interface RunGit {
   dirty: boolean | null;
   changedFiles: number | null;
   notCompared?: number;
+  files?: RunGitFile[];
+  moreFiles?: number;
+}
+
+/** What a run looked at (v0.4 design, section 4). `checks`: the ids of the checks that ran. `rulesOff`: see `CheckPlugin.rulesOff`. */
+export interface RunLooked {
+  checks: string[];
+  rulesOff: string[];
+}
+
+/**
+ * The config and the command line of a run as a report stores them (v0.4 design, section 3). The setting values are text, made
+ * by the allowlist of `CONFIG_REFERENCE` (`report`) and `FLAG_REFERENCE`, then redacted and cut to 200 characters by `buildReport`.
+ * `file` is the name of the config file, never its path; `null`: there was none. `env` holds the names of the environment
+ * variables that changed the run, never their values.
+ */
+export interface RunConfig {
+  file: string | null;
+  settings: Array<{ key: string; value: string; state: 'default' | 'changed' | 'set' }>;
+  flags: Array<{ name: string; value: string }>;
+  env: string[];
 }
 /**
  * Why something about the git state is not known (`ReportMeta.gitReason`). `index-flags`: an entry of the index is marked
@@ -432,6 +494,8 @@ export interface ReportMeta {
   gitReason?: GitReason;
   /** The version of the app under test and where it came from; absent when nothing gave one (D347). */
   app?: RunApp;
+  /** The config and flags snapshot; `buildReport` writes it as `run.config`. Absent when the caller made none. */
+  config?: RunConfig;
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
@@ -471,6 +535,10 @@ export interface Report {
     gitReason?: GitReason;
     /** The version of the app under test and where it came from (D347). Absent when nothing gave one, and in a report written before 0.3.0. */
     app?: RunApp;
+    /** The config and the flags of the run, as it ran (v0.4). Absent in a report written before 0.4.0 and where the caller stored none. */
+    config?: RunConfig;
+    /** What the run looked at, so a later comparison can tell "fixed" from "not looked for" (v0.4). Absent in a report written before 0.4.0. */
+    looked?: RunLooked;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;
