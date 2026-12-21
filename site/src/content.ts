@@ -460,7 +460,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-perf': {
     id: 'report-perf',
     ratio: 1.6,
-    alt: 'The Performance tab: "Since the previous run" lists nine pages that got heavier, each with its transfer and the rise, and "Slow pages and requests" starts with a page that took 12 s and fails the run.',
+    alt: 'The Performance tab: "Since the previous run" lists six page and screen-size results that got heavier, each with its transfer and the rise, and "Slow pages and requests" shows a page that took 12 s and fails the run, then one that took 7 s and only warns.',
     shows: 'The Performance tab of a run that has a previous run: slow loads over 5 s and 10 s and the change since the previous run.',
     src: './captures/report-perf.png',
   },
@@ -496,7 +496,7 @@ export const captures: Record<CaptureId, Capture> = {
   'ai-review': {
     id: 'ai-review',
     ratio: 1.6,
-    alt: 'The AI review (advisory) section of the report: what the AI looked at (25 routes in the pack, 11 reported as reviewed, 11 left out) and the first findings with route, kind, title, detail and evidence.',
+    alt: 'The AI review (advisory) section of the report: what the AI looked at (25 routes in the pack, 25 reported as reviewed, 11 left out of the pack) and the first findings with route, kind, title, detail and evidence.',
     shows: 'The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings.',
     src: './captures/ai-review.png',
   },
