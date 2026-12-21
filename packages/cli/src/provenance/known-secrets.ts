@@ -20,7 +20,7 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
   if (known.length === 0 && home === null) return (text) => text;
   return (text) => {
     const clean = known.reduce((out, secret) => out.split(secret).join(REDACTED), text);
-    return home === null ? clean : clean.replace(home, '~');
+    return home === null ? clean : clean.replace(home, (match, ...rest: unknown[]) => (standsAlone(clean, rest[0] as number) ? '~' : match));
   };
 }
 
@@ -28,14 +28,32 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
 const MIN_HOME_LENGTH = 3;
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// What may stand just before a home path, or just after it, when it is a name: a path, name or host character. A home such as `/app`
-// or `/root` is also the end of `https://example.com/app`, of `apps/root/page.tsx` and of a branch `feat/root/menu` (F11).
-const NAME_CHAR = '-A-Za-z0-9._~%@+';
+// What may stand just before a home path, or just after it, when it is a name: a path, name or host character, or a letter or a digit
+// of any script. A home such as `/app` or `/root` is also the end of `https://example.com/app`, of `apps/root/page.tsx` and of a
+// branch `feat/root/menu` (F11).
+const NAME_CHAR = '-A-Za-z0-9._~%@+\\p{L}\\p{N}';
+const SEPARATORS = '/\\\\';
+const NAME_OR_SEPARATOR = new RegExp(`[${NAME_CHAR}${SEPARATORS}]`, 'u');
+// the forms in which an absolute path still stands as a path of its own when a separator or a name character comes before it (R11):
+// after `file://`, after `..` parts (`../../Users/me`), after `//` at the start of a text, and after a flag (`-c`) or an `@`
+const AFTER_FILE_SCHEME = /(?:^|[^-A-Za-z0-9._~%@+:])file:\/\/$/iu;
+const AFTER_PARENT_PARTS = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:\\.\\.[${SEPARATORS}])*\\.\\.$`, 'u');
+const AFTER_DOUBLE_SEPARATOR = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}:])[${SEPARATORS}]$`, 'u');
+const AFTER_FLAG_OR_AT = new RegExp(`(?:^|[^${NAME_CHAR}${SEPARATORS}])(?:-[A-Za-z]|@)$`, 'u');
+
+/** Whether the home path that starts at `offset` of `text` stands as a path of its own, by what comes before it. */
+function standsAlone(text: string, offset: number): boolean {
+  const before = text.slice(0, offset);
+  const last = before.at(-1);
+  if (last === undefined) return true;
+  if (!NAME_OR_SEPARATOR.test(last)) return true;
+  return [AFTER_FILE_SCHEME, AFTER_PARENT_PARTS, AFTER_DOUBLE_SEPARATOR, AFTER_FLAG_OR_AT].some((form) => form.test(before));
+}
 
 /**
  * The home directories as one pattern, the longest first, each with its trailing separator dropped, written with `/` or `\`. A home
- * path is one only where it stands as a path of its own: not after a path, name or host character (or a separator), and followed by a
- * separator or the end of the name (`/Users/alice2` is not `/Users/alice`). Null when there is none.
+ * path is one only where it stands as a path of its own (`standsAlone`) and is followed by a separator or the end of the name
+ * (`/Users/alice2` is not `/Users/alice`). Null when there is none.
  */
 function homePattern(homes: readonly string[]): RegExp | null {
   const forms = new Set<string>();
@@ -47,5 +65,5 @@ function homePattern(homes: readonly string[]): RegExp | null {
   }
   if (forms.size === 0) return null;
   const alternatives = [...forms].sort((a, b) => b.length - a.length).map(escapeRegExp);
-  return new RegExp(`(?<![${NAME_CHAR}/\\\\])(?:${alternatives.join('|')})(?![${NAME_CHAR}])`, 'g');
+  return new RegExp(`(?:${alternatives.join('|')})(?![${NAME_CHAR}])`, 'gu');
 }
