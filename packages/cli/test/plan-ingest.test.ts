@@ -1,6 +1,9 @@
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { chmod, mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
@@ -706,6 +709,25 @@ describe('plan --ingest', () => {
       const spec = (await loadSpecs(p.specsDir, p.cwd)).specs[0];
       expect([spec?.frontmatter.status, spec?.frontmatter.reviewed?.harness]).toEqual(['draft', 'h\nstatus: approved # (x)']);
     });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('plan --ingest beside a specs.yaml that cannot be read safely (D424)', () => {
+  it.each([
+    ['a pipe', (file: string) => promisify(execFile)('mkfifo', [file]), 'is not a regular file, so it was not read'],
+    ['over 5 MiB', (file: string) => writeFile(file, `# ${'x'.repeat(5 * 1024 * 1024)}\n`), 'is larger than 5 MiB, so it was not read'],
+  ])('exits 2 on %s without waiting, and writes nothing, also for .md drafts', { timeout: 10_000 }, async (_what, make, why) => {
+    const p = await packed();
+    const file = join(p.specsDir, 'specs.yaml');
+    await mkdir(p.specsDir, { recursive: true });
+    await make(file);
+    onTestFinished(() => open(file, constants.O_WRONLY | constants.O_NONBLOCK).then((h) => h.close(), () => undefined));
+
+    const result = await ingest(p, answerOf([draft('/about')]), ['--format', 'md']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(`error: smokejumper/specs/specs.yaml ${why}`);
+    expect(await specFiles(p.specsDir)).toEqual(['specs.yaml']);
   });
 });
 

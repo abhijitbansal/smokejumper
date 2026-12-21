@@ -433,16 +433,18 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(['report.html', 'summary.md'].map((name) => existsSync(join(runDir, name)))).toEqual([true, true]);
   });
 
-  it('a browser that does not start for the drafts is a warning that names the routes, and the run is still reported', async () => {
+  it('a browser that does not start for the drafts, with no page to check, is INCOMPLETE and a warning that names the routes and the cause', async () => {
     const dir = await make();
     for (const p of ['brand-new', 'boom']) await write(dir, `app/${p}/page.tsx`, page0);
     // the diff affects no spec, so the only browser of this run is the one of the drafts; port 1 refuses the connection
     const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir, env: { SMOKEJUMPER_BROWSER_WS: 'ws://127.0.0.1:1' } });
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(3);
     const { report } = await latestRun(dir);
     expect(report.pages).toEqual([]);
-    const WHY = 'the browser could not be started; is it installed (npx playwright install chromium)?';
-    expect(report.warnings).toEqual(expect.arrayContaining([`no draft for /boom: ${WHY}`, `no draft for /brand-new: ${WHY}`]));
+    expect(report.summary.exitCode).toBe(3);
+    const WHY = 'the browser could not be started; is it installed (npx playwright install chromium)? (could not connect to SMOKEJUMPER_BROWSER_WS (';
+    expect(report.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`no draft for /boom: ${WHY}`), expect.stringContaining(`no draft for /brand-new: ${WHY}`)]));
+    expect(r.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: the browser could not be started;');
   });
 
   // D304: the visit of a new route sends http.headers like a run does, so it never asks for a logout or delete path with them

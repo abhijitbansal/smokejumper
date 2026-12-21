@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { changedYamlSpecIds } from '@smokejumper/spec';
+import { changedYamlSpecIds, readSpecFile } from '@smokejumper/spec';
 import { GitError, runGit } from './git';
 import { headSha, ignored, isInside, mergeBaseSha, sorted, type FileResult, type ImpactCtx } from './impact-context';
 import type { ChangedFile } from './types';
@@ -38,11 +37,11 @@ async function selectYamlSpecs(ctx: ImpactCtx, change: ChangedFile, rel: string)
     return failOpen(error.message);
   }
   if (headText === undefined) {
-    try {
-      headText = readFileSync(join(gitRoot, change.path), 'utf8');
-    } catch {
-      return failOpen('the file cannot be read');
-    }
+    // the bounded reader, as for every spec file (D424)
+    const read = await readSpecFile(join(gitRoot, change.path)).catch(() => undefined);
+    if (read === undefined) return failOpen('the file cannot be read');
+    if ('refused' in read) return failOpen(`it ${read.refused}`);
+    headText = read.text;
   }
   const changed = changedYamlSpecIds(baseText, headText);
   if (changed === null) return failOpen('it is not a valid specs file');

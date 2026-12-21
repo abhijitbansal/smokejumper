@@ -49,11 +49,11 @@ import { chosenRun, renderHtml, renderJson, renderJunit, renderMarkdown, withSen
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
-import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run-setup';
+import { callsModelOf, runSetupOf, savedTextScrubberOf, faultScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftInOwnBrowser } from './drafts';
 import { scrubFound } from '../report-scrub';
-import { ranSignedIn } from '../screens-note';
+import { signedInKey, watchSignIn } from '../screens-note';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
@@ -84,7 +84,7 @@ import { incompleteReasons } from '../incomplete';
 import { compareText } from '../compare/line';
 import { nextLines } from '../next-steps/print';
 import { runHintFacts, runNextSteps } from './run-hints';
-import { errorText } from '../error-text';
+import { errorText, warnLine } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { anomalyLine, summary } from './summary';
@@ -196,10 +196,10 @@ export async function launchBrowser(io: Io): Promise<Browser> {
  */
 export function logger(io: Io, opts: GlobalOptions, rich = false): Logger {
   return {
-    debug: (m) => opts.verbose && io.err(`debug: ${redactText(m)}\n`),
-    info: (m) => !opts.quiet && !rich && io.err(`${redactText(m)}\n`),
-    warn: (m) => io.err(`warning: ${redactText(m)}\n`),
-    error: (m) => io.err(`error: ${redactText(m)}\n`),
+    debug: (m) => opts.verbose && io.err(`debug: ${errorText(m)}\n`),
+    info: (m) => !opts.quiet && !rich && io.err(`${errorText(m)}\n`),
+    warn: (m) => warnLine(io, m),
+    error: (m) => io.err(`error: ${errorText(m)}\n`),
   };
 }
 
@@ -214,7 +214,7 @@ export function runLogger(io: Io, opts: GlobalOptions, session?: Pick<Session, '
  */
 export function lighthouseProgress(session: Pick<Session, 'mode' | 'style' | 'io'> | undefined, log: Logger, route: string): void {
   if (session !== undefined && session.mode.layout === 'rich') {
-    session.io.err(`${session.style.tone('dim', `lighthouse: ${redactText(route)}`)}\n`);
+    session.io.err(`${session.style.tone('dim', `lighthouse: ${errorText(route)}`)}\n`);
     return;
   }
   log.info(`lighthouse: ${route}`);
@@ -293,7 +293,8 @@ export function clientFromConfig(
   const client = createModelClient({
     provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
     budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
-    logger: createLlmLogger(llmLog()),
+    // the log holds the page text that went to the model: the known secrets are taken out of the file, not out of the call
+    logger: createLlmLogger(llmLog(), savedTextScrubberOf(config, io.env)),
     baseURL: config.model.baseURL,
     pricing: config.model.pricing,
   });
@@ -430,6 +431,8 @@ interface Passes {
   outcome: RunOutcome;
   crash: { reason: unknown; message: string } | undefined;
   ai: Ai | null;
+  /** whether a pass was handed a saved sign-in (`watchSignIn`) */
+  openedSignIn: () => boolean;
 }
 
 /** The specs a run drafted for the new routes of its diff, with the texts the markdown report shows, and the model client that wrote them. */
@@ -437,6 +440,8 @@ interface Drafted {
   drafts: ReportDraft[];
   draftTexts: Record<string, string>;
   draftClient: ModelClient | null;
+  /** the browser for the drafts did not start */
+  noBrowser?: boolean;
 }
 
 /**
@@ -451,7 +456,7 @@ async function checkRunSetup(args: ExecuteArgs, useBaseline: boolean): Promise<R
   const user = runUser(config, io.env);
   session?.setRunUser(user);
   const log = runLogger(io, cli, session);
-  if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  if (!cli.quiet) for (const w of config.warnings) warnLine(io, w);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   // a version the owner gave that cannot be stored is an exit 2 before any browser starts (D347)
   appVersionFromEnv(io.env);
@@ -536,7 +541,8 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
   const { io, config, session } = args;
   const launched = setup.nothingToRun ? null : await launchRunBrowser(io, setup.lighthouse !== null && !setup.blockedByHttp);
   const browser = launched?.browser ?? null;
-  const auth = browser ? createAuthStates(config, { browser, baseURL: args.baseURL }) : undefined;
+  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL })) : undefined;
+  const auth = signIn?.states;
   const ai = args.mode === 'run' && !setup.nothingToRun ? buildAi(args, folder.runDir, setup.log) : null;
   let outcome: RunOutcome;
   let crash: Passes['crash'];
@@ -570,7 +576,13 @@ async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder):
     session?.stopLive();
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
-  return { outcome, crash, ai };
+  return { outcome, crash, ai, openedSignIn: signIn?.opened ?? (() => false) };
+}
+
+/** Whether the run was asked to sign in somewhere: what a crashed run that recorded no pass cannot deny. */
+function hasSignInToUse(args: ExecuteArgs): boolean {
+  const specs = args.mode === 'run' ? args.targets.map((t) => t.spec) : args.specs;
+  return args.crawl?.auth !== undefined || specs.some((spec) => spec.frontmatter.auth !== undefined);
 }
 
 /** Drafts a spec for each new route of the diff that is not a dynamic one, in a browser of its own; a crash of the passes drafts none. */
@@ -582,13 +594,15 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
   const draftClient = passes.ai ? passes.ai.client : made.client;
   const result = await draftInOwnBrowser(() => launchBrowser(io), {
     routes: args.changed.impact.newRoutes, baseURL: args.baseURL, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+    scrub: savedTextScrubberOf(config, io.env),
+    scrubFault: faultScrubberOf(config, io.env),
     // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
     deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
     // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
     config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
   });
   passes.outcome.warnings.push(...result.warnings);
-  return { drafts: result.drafts, draftTexts: result.texts, draftClient };
+  return { drafts: result.drafts, draftTexts: result.texts, draftClient, noBrowser: result.browserFault !== undefined };
 }
 
 /** The specs that judge this run's pages: those it runs, or in a crawl those that cover a page it visited. */
@@ -632,7 +646,8 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig },
     (text) => setup.log.warn(text),
   );
-  const built = buildReport(
+  const secrets = savedTextScrubberOf(config, io.env);
+  const report = buildReport(
     outcome,
     {
       ...(asked === undefined ? {} : { asked }),
@@ -661,11 +676,18 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
     },
-    { baseline: setup.baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
+    {
+      baseline: setup.baseline,
+      specs: args.specs,
+      ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}),
+      mask: (built) => scrubFound(built, secrets),
+    },
   );
-  const report = scrubFound(built, savedTextScrubberOf(config, io.env));
   // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
-  return { ...report, run: { ...report.run, signedIn: ranSignedIn(report, args.specs) } };
+  const signedIn = signedInKey(report, args.specs, { opened: passes.openedSignIn(), lostWithSignIn: crash !== undefined && hasSignInToUse(args) });
+  // no page was checked and the browser for the new routes did not start either: nothing passed (D424)
+  const summary = setup.nothingToRun && drafted.noBrowser ? { ...report.summary, exitCode: 3 as const } : report.summary;
+  return { ...report, summary, run: { ...report.run, ...signedIn } };
 }
 
 /** The result of `buildRunReport`: the report, its folder, the shareable copy, the run's reference and the extras the page was drawn with. */
@@ -680,6 +702,18 @@ export interface RunReportResult {
   metLeftOut: readonly string[];
   /** the paths of `metLeftOut` that a redirect or a script took to a left-out page */
   metByRedirect: readonly string[];
+}
+
+/**
+ * The error that stopped a run, with the known secrets out of what is printed of it (D424): its message, and its stack for
+ * `--verbose`. The object stays the same, so `guarded` still knows its kind.
+ */
+function withoutSecrets(reason: unknown, scrub: (text: string) => string): unknown {
+  if (!(reason instanceof Error)) return reason;
+  const { stack } = reason;
+  reason.message = scrub(reason.message);
+  if (stack !== undefined) reason.stack = scrub(stack);
+  return reason;
 }
 
 /**
@@ -706,7 +740,10 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
   const extras = await buildReportExtras(runDir, scanned, { specs: args.specs, perf: config.perf, place, reads });
   // the caller reports the original error and exits 2
-  if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.user);
+  if (passes.crash) {
+    const reason = withoutSecrets(passes.crash.reason, savedTextScrubberOf(config, io.env));
+    return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, reason, extras, setup.user);
+  }
   const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
   if (warning !== undefined) setup.log.warn(warning);
   const metLeftOut = passes.outcome.excludedPaths ?? [];
@@ -769,7 +806,7 @@ export async function failWithPartialReport(
     if (warning !== undefined) io.err(`warning: ${warning}\n`);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
-    io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
+    warnLine(io, `could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}`);
   }
   throw reason;
 }
@@ -789,8 +826,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   // the next steps come before `report:`, which stays the last line (the installed skill reads it)
   const next = await runNextSteps(args, report.summary.exitCode);
   if (args.changed && args.targets.length === 0) {
-    const head = args.changed.head ?? 'HEAD';
-    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\n${nextLines(next).map((l) => `${l}\n`).join('')}report: ${join(runDir, 'report.html')}\n`);
+    args.io.err(`${unaffectedVerdict(args.changed, report)}${nextLines(next).map((l) => `${l}\n`).join('')}report: ${join(runDir, 'report.html')}\n`);
   } else if (args.session?.mode.layout === 'rich') {
     // the box prints the plain `shareable copy:` line itself after the box (and not with --quiet, where the box does not run)
     const rows = args.io.stderrRows?.();
@@ -807,6 +843,18 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
+}
+
+/**
+ * The verdict of a `--changed` run that affected no spec: PASS, or INCOMPLETE when a browser for its new routes did not start,
+ * with the warnings that say why (D424).
+ */
+function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report: Report): string {
+  const blind = report.summary.exitCode === 3;
+  const word = blind ? 'INCOMPLETE (exit 3): no page was checked: the browser could not be started;' : 'PASS (exit 0):';
+  const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
+  const why = blind ? report.warnings.filter((w) => w.startsWith('no draft for ')).map((w) => `warning: ${plainLine(w)}\n`) : [];
+  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);

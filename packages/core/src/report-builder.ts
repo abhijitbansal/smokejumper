@@ -341,11 +341,19 @@ function summaryOf(outcome: RunOutcome, meta: ReportMeta, findings: Finding[], s
   };
 }
 
-export function buildReport(
-  outcome: RunOutcome,
-  meta: ReportMeta,
-  opts: { baseline: Baseline | null; specs: Spec[]; ignore?: Ignoring },
-): Report {
+/** What `buildReport` reads beside the outcome and the meta of a run. */
+export interface BuildReportOptions {
+  baseline: Baseline | null;
+  specs: Spec[];
+  ignore?: Ignoring;
+  /**
+   * The caller's known secrets out of the built report (D424). It runs once the fingerprints, the group keys, the ignores and the
+   * exit code are made, and before any string is cut, so that no cut leaves a first part of a value.
+   */
+  mask?: (report: Report) => Report;
+}
+
+export function buildReport(outcome: RunOutcome, meta: ReportMeta, opts: BuildReportOptions): Report {
   const specById = new Map(opts.specs.map((s) => [s.id, s]));
   const { findings, cutRules, warnings: ignoreWarnings } = findingsOf(outcome, specById, opts.baseline, opts.ignore);
   const skippedPaths = sortedDistinct(outcome.skippedPaths);
@@ -384,5 +392,6 @@ export function buildReport(
   // the one choke point (D178): fingerprints and statuses above came from the raw targets, and nothing a reader sees
   // in a report, or in an output rendered from it, still carries a credential from a URL. Then every string is bounded:
   // a page decides how long a URL or a message is, and one of them repeated must not make a report too long to write
-  return ReportSchema.parse(capDeep(redactDeep(report), MAX_REPORT_STRING_CHARS)) as Report;
+  const masked = opts.mask ? opts.mask(report) : report;
+  return ReportSchema.parse(capDeep(redactDeep(masked), MAX_REPORT_STRING_CHARS)) as Report;
 }

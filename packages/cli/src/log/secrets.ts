@@ -125,35 +125,62 @@ export function headerSecrets(headers: Iterable<readonly [string, string]>): str
 /** Headers whose value is a secret by name, whatever else the name holds. The id of a Cloudflare Access token has no such word. */
 const SECRET_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'cf-access-client-id']);
 /**
- * The words of a header name (split at `-` and `_`) that say its value is a secret: a part of the name counts only as a whole
- * word, so `x-author` and `x-monkey` say nothing. The last line holds those parts written as one word.
+ * The words of a header name that say its value is a secret. These count only as a whole word, so `x-author` and `x-monkey`
+ * say nothing.
  */
 const SECRET_NAME_WORDS = new Set([
   ...['token', 'secret', 'key', 'auth', 'session', 'password', 'signature', 'api', 'bypass', 'authorization'],
-  ...['apikey', 'apitoken', 'apisecret', 'secretkey', 'accesstoken', 'authtoken', 'sessionid'],
+  ...['authentication', 'authenticate', 'oauth', 'jwt', 'credential', 'passwd', 'assertion'],
 ]);
+/** These count also at the start or the end of a longer word: `apitoken`, `csrftoken`, `sessionid`, `secretkey`. */
+const SECRET_STEMS = ['token', 'secret', 'apikey', 'accesskey', 'authkey', 'password', 'session'];
+/** A tokenizer (of a model or a parser) is no token. */
+const TOKENIZER = /^tokeni[sz]/;
+const NO_LETTER = /[^A-Za-z]+/;
+/** The same, and where camel case starts a word: `xApiKey`, `clientJWTValue`. */
+const CAMEL_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 /** Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. */
 const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?|x-forwarded-.*)$/;
 /** A value that is plainly a version (`2`, `v1.4.0`, `2024-01-01`, with `-beta` and the like): short runs of digits, so a long key is not one. */
 const VERSION_VALUE = /^(?:v?\d{1,4}(?:\.\d{1,4}){0,3}|\d{4}-\d{2}-\d{2})(?:-(?:alpha|beta|preview|rc)(?:\.?\d{1,3})?)?$/i;
 
+const isSecretWord = (word: string): boolean =>
+  SECRET_NAME_WORDS.has(word) || (!TOKENIZER.test(word) && SECRET_STEMS.some((stem) => word.startsWith(stem) || word.endsWith(stem)));
+
 /**
- * Whether the value of the header `name` is a secret by what its name says (`authorization`, `cookie`, or a name with the word
- * `token`, `secret`, `key`, `auth`, `session`, `password`, `signature`, `api` or `bypass`). An empty name (a line of
- * `SMOKEJUMPER_HEADERS` that has no colon) is a value that is badly written, and a secret all the same.
+ * The words of the header `name`, as it was written, that say its value is a secret. The name is split at every character that
+ * is no letter, with and without the breaks of camel case (`APIkey` reads only one way, `xApiKey` the other), and a final `s`
+ * says nothing (`tokens`; `bypass` is also read whole).
+ */
+function secretWords(name: string): string[] {
+  const words = [...name.split(NO_LETTER), ...name.split(CAMEL_BREAK)].map((word) => word.toLowerCase());
+  return words.flatMap((word) => [word, word.replace(/s$/, '')].find(isSecretWord) ?? []);
+}
+
+/**
+ * Whether the value of the header `name` is a secret by what its name says (`authorization`, `cookie`, or a name with a secret
+ * word, `secretWords`). An empty name (a line of `SMOKEJUMPER_HEADERS` that has no colon) is a value that is badly written,
+ * and a secret all the same.
  */
 export function isSecretHeader(name: string): boolean {
   const lower = name.trim().toLowerCase();
   if (lower === '') return true;
   if (SECRET_HEADERS.has(lower)) return true;
-  return !ORDINARY_HEADER.test(lower) && lower.split(/[-_]+/).some((word) => SECRET_NAME_WORDS.has(word));
+  return !ORDINARY_HEADER.test(lower) && secretWords(name.trim()).length > 0;
 }
 
-/** Whether `value`, taken from a header whose name says it is a secret, plainly is none: the address of the app itself, or a version. */
-function plainlyNoSecret(baseURL: string): (value: string) => boolean {
+/**
+ * Whether a value of the header `name`, which its name says is a secret, plainly is none: the address of the app itself; or a
+ * version, when the only secret word of the name is `api`. A date can be a session value or a password, so never otherwise.
+ */
+function plainlyNoSecret(baseURL: string): (name: string, value: string) => boolean {
   const { host, hostname, origin } = new URL(baseURL);
   const own = new Set([host, hostname, origin, `${origin}/`, baseURL]);
-  return (value) => own.has(value.trim()) || VERSION_VALUE.test(value.trim());
+  return (name, value) => {
+    if (own.has(value.trim())) return true;
+    const words = secretWords(name);
+    return words.length > 0 && words.every((word) => word === 'api') && VERSION_VALUE.test(value.trim());
+  };
 }
 
 /**
@@ -165,7 +192,7 @@ function plainlyNoSecret(baseURL: string): (value: string) => boolean {
 export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
   const isPlain = plainlyNoSecret(config.baseURL);
   const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
-    headerSecrets([...headers].filter(([name]) => isSecretHeader(name))).filter((value) => !isPlain(value));
+    [...headers].filter(([name]) => isSecretHeader(name)).flatMap(([name, value]) => headerSecrets([[name, value]]).filter((form) => !isPlain(name, form)));
   const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, env[config.model.apiKeyEnv]];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {

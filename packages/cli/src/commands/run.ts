@@ -15,7 +15,7 @@ import { collectExclude, everySpecLeftOut, EXCLUDE_OPTION, excludeProblem, exclu
 import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
-import { errorText, specWarningText } from '../error-text';
+import { errorText, specWarningText, warnLine } from '../error-text';
 import { plainLine, redactTyped } from '../text';
 import { useConfig, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
@@ -240,8 +240,8 @@ async function narrowToChange(
   // Exit 0 stays (D159), but nothing was tested and the run says so, for a misnamed specsDir as for a fresh project (D180).
   if (all.length === 0 && impact.newRoutes.length === 0) {
     const why = (await isDirectory(resolve(config.root, config.specsDir))) ? 'the folder has no spec file' : 'the folder does not exist';
-    io.err(`warning: no specs found in ${config.specsDir} (${why}): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n`);
-    io.err(`smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in ${config.specsDir}\n`);
+    warnLine(io, `no specs found in ${config.specsDir} (${why}): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>`);
+    io.err(`smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in ${errorText(config.specsDir)}\n`);
     return 0;
   }
   const affected = new Set(impact.affected);

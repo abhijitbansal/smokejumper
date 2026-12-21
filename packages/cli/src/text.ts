@@ -4,8 +4,11 @@ import { redactText } from '@smokejumper/core';
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 // C0 controls (newline, tab and ESC included), DEL and the C1 controls (U+009B is an 8-bit CSI)
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]+/g;
-// The bidi embeddings and overrides (U+202A to U+202E) and isolates (U+2066 to U+2069): they reorder what a terminal shows
-const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
+// The bidi marks (U+200E, U+200F, U+061C), embeddings and overrides (U+202A to U+202E) and isolates (U+2066 to U+2069): they
+// reorder what a terminal shows
+const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+// U+2028 and U+2029 start a new line in some viewers of a log
+const LINE_SEPARATORS = /[\u2028\u2029]/g;
 
 // `user:password@` with no `scheme://` before it, up to the last `@` of the word (a password may hold `@`):
 // - at the start of a word, a URL typed without its scheme (`new URL` reads `ci:` as the scheme). The password may hold a
@@ -55,18 +58,18 @@ export { firstLine } from './first-line';
 /**
  * One line of text that a terminal or a CI log reads as plain text. A value from a report or a diff may hold a
  * newline followed by `::error::...` (a GitHub Actions workflow command) or an ANSI escape (a spoofed line), so each
- * run of control characters (C0, DEL and C1) becomes one space, a lone surrogate and a bidi control are dropped. Use it on every untrusted value that
- * is written to stderr.
+ * run of control characters (C0, DEL and C1) becomes one space, a lone surrogate, a bidi control and a line or paragraph
+ * separator are dropped. Use it on every untrusted value that is written to stderr.
  */
 export function plainLine(text: string): string {
-  return text.replace(LONE_SURROGATE, '').replace(BIDI_CONTROLS, '').replace(CONTROLS, ' ');
+  return text.replace(LONE_SURROGATE, '').replace(BIDI_CONTROLS, '').replace(LINE_SEPARATORS, '').replace(CONTROLS, ' ');
 }
 
 // DEL and the C1 controls: the part of CONTROLS that JSON.stringify does not escape (it escapes U+0000 to U+001F)
 const UNESCAPED_CONTROLS = /[\u007f-\u009f]+/g;
 
 // What a terminal acts on and JSON.stringify leaves raw: DEL, the C1 controls and the bidi controls
-const RAW_IN_JSON = /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+const RAW_IN_JSON = /[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 const escapedInJson = (text: string): string => text.replace(RAW_IN_JSON, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 

@@ -4,6 +4,7 @@ import { ciIsSet } from '../env';
 import { openerFor, type Io } from '../io';
 import { runLiveReport } from '../live/command';
 import { setOutcome } from '../outcome';
+import { warnLine } from '../error-text';
 import { plainLine } from '../text';
 import { runReportZip } from './report-zip';
 import { resolveRunArg } from './run-ref';
@@ -57,7 +58,7 @@ export async function runReport(runArg: string | undefined, options: ReportOptio
       await io.open(file);
       setOutcome(io, 'report', { opened: true });
     } catch (e) {
-      io.err(`warning: could not open the report (${(e as Error).message})\n`);
+      warnLine(io, `could not open the report (${(e as Error).message})`);
       io.out(`${file}\n`);
     }
     return 0;

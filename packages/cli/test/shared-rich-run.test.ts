@@ -4,19 +4,21 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { executeRun, type RunEvent, type RunOutcome } from '@smokejumper/core';
-import { resolveConfig } from '@smokejumper/spec';
+import { executeRun, type Report, type RunEvent, type RunOutcome } from '@smokejumper/core';
+import { loadSpecs, resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { buildRunReport, executeAndReport } from '../src/commands/shared';
 import { withSession } from '../src/session';
 import { fakeIo } from './fake-io';
 
+const launch = vi.hoisted(() => vi.fn(async () => ({ close: async () => undefined })));
+
 vi.mock('playwright', async (importOriginal) => {
   const actual = await importOriginal<typeof import('playwright')>();
-  return { ...actual, chromium: { ...actual.chromium, launch: async () => ({ close: async () => undefined }) } };
+  return { ...actual, chromium: { ...actual.chromium, launch } };
 });
 
 vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
@@ -45,7 +47,8 @@ function runnerThat(failure?: Error): void {
     deps.onEvent?.(passStart);
     deps.onEvent?.(passEnd);
     if (failure) throw failure;
-    return outcome;
+    // a copy: the run adds to the warnings of the outcome it is given
+    return { ...outcome, warnings: [] };
   });
 }
 
@@ -102,20 +105,80 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
   return { code, stderr: fake.stderr(), hintsShown: fake.invocation.hintsShown };
 }
 
-/** `executeAndReport` of `run --changed` with no affected spec, in a project that holds a config file: the whole stderr */
-async function executeChanged(env: Record<string, string> = {}) {
+/** `executeAndReport` of `run --changed` in a project that holds a config file, with no affected spec unless `affected` adds one */
+async function executeChanged(env: Record<string, string> = {}, newRoutes: string[] = [], base = 'main', affected = false) {
   const project = await makeTempDir('sj-shared-changed-');
   await writeFile(join(project, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}' };\n`);
+  await mkdir(join(project, 'smokejumper', 'specs'), { recursive: true });
+  if (affected) await writeFile(join(project, 'smokejumper', 'specs', 'home.md'), '---\nroute: /\npurpose: The home page.\nstatus: approved\n---\n');
   const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-shared-log-'), 'logs'), NO_COLOR: '1', ...env });
   const config = resolveConfig({ baseURL }, project, null);
-  const impact = { affected: [], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] };
+  const specs = (await loadSpecs(join(project, 'smokejumper', 'specs'), project)).specs;
+  const targets = specs.map((spec) => ({ spec, url: '/', viewports: [375], flowViewport: null }));
+  const impact = { affected: specs.map((s) => s.id), reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes, warnings: [] };
   const code = await withSession(fake.io, {}, 'run', (session) =>
     executeAndReport({
-      io: session.io, opts: {}, config, mode: 'run', baseURL, reachableURL: baseURL, specs: [], targets: [],
-      changed: { base: 'main', impact }, session,
+      io: session.io, opts: {}, config, mode: 'run', baseURL, reachableURL: baseURL, specs, targets,
+      changed: { base, impact }, session,
     }), { ticker: { start: () => () => undefined } });
-  return { code, stderr: fake.stderr() };
+  const report = async (): Promise<Report> => {
+    const runs = join(project, '.smokejumper', 'runs');
+    const [id] = (await readdir(runs)).filter((name) => /^\d{8}-/.test(name));
+    return JSON.parse(await readFile(join(runs, id!, 'report.json'), 'utf8')) as Report;
+  };
+  return { code, stderr: fake.stderr(), report };
 }
+
+describe('executeAndReport: no page was checked because the browser did not start (D424)', () => {
+  it('is INCOMPLETE, exit 3, says why with the first line of the error, and writes the home folder as ~', async () => {
+    launch.mockRejectedValueOnce(new Error("Executable doesn't exist at /home/tester/.cache/chrome\nsecond line of the error"));
+
+    const run = await executeChanged({ HOME: '/home/tester' }, ['/x']);
+
+    const why = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+    const warning = `no draft for /x: ${why} (Executable doesn't exist at ~/.cache/chrome)`;
+    expect(run.code).toBe(3);
+    expect(run.stderr.replace(/^report: .*$/m, 'report: <file>')).toBe(
+      [
+        'smokejumper INCOMPLETE (exit 3): no page was checked: the browser could not be started; no specs affected by main...HEAD; 1 new route(s) without a spec: /x',
+        `warning: ${warning}`,
+        'next: 1 new route has no spec: npx smokejumper plan /x',
+        'report: <file>',
+        '',
+      ].join('\n'),
+    );
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(3);
+    expect(report.warnings).toContain(warning);
+  });
+
+  it('keeps the verdict of a run that did check pages when the browser of the drafts does not start', async () => {
+    runnerThat();
+    launch.mockResolvedValueOnce({ close: async () => undefined }).mockRejectedValueOnce(new Error('no second browser'));
+
+    const run = await executeChanged({}, ['/x'], 'main', true);
+
+    expect(run.code).toBe(0);
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(0);
+    expect(report.warnings).toContain('no draft for /x: the browser could not be started; is it installed (npx playwright install chromium)? (no second browser)');
+  });
+
+  it('writes no direction character of the base ref in the verdict line', async () => {
+    const run = await executeChanged({}, [], 'ma\u202ein');
+
+    expect(run.stderr).toContain('no specs affected by main...HEAD\n');
+  });
+
+  it('is still PASS, exit 0, with no new route: no browser was needed (control)', async () => {
+    launch.mockClear();
+
+    const run = await executeChanged();
+
+    expect(run.code).toBe(0);
+    expect(launch).not.toHaveBeenCalled();
+  });
+});
 
 describe('executeAndReport: a --changed run with no affected spec', () => {
   afterEach(() => vi.restoreAllMocks());

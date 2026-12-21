@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import type { DraftSpecResult } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
@@ -8,6 +8,7 @@ import {
   cleanMarkDetail,
   ConfigError,
   listSpecIds,
+  readSpecFileBytes,
   serializeSpec,
   specEntry,
   specIdForRoute,
@@ -68,9 +69,27 @@ export interface SpecsYamlSnapshot {
 
 const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
+/** The bytes of a spec file through the bounded reader (D424), `null` when there is none; one it refuses is a config error. */
 async function readBytes(file: string): Promise<Buffer | null> {
   try {
-    return await readFile(file);
+    const read = await readSpecFileBytes(file);
+    if ('refused' in read) throw new ConfigError(`${file} ${read.refused}`);
+    return read.bytes;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Why the `specs.yaml` of the folder cannot be read safely (a pipe, too large), or null. The commands that write specs ask
+ * this first, before they visit a page or ask a model (D424).
+ */
+export async function specsYamlProblem(specsDir: string, root: string): Promise<string | null> {
+  const file = join(specsDir, SPECS_YAML_FILE);
+  try {
+    const read = await readSpecFileBytes(file);
+    return 'refused' in read ? `${relative(root, file).replaceAll('\\', '/')} ${read.refused}` : null;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw e;

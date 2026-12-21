@@ -105,6 +105,67 @@ describe('the scrubber of the saved request logs and page text', () => {
     expect(savedTextScrubberOf(config({ headers: { [name]: 'abcdefgh-12345678' } }), {})('see abcdefgh-12345678')).toBe('see REDACTED');
   });
 
+  // more spellings (D424): a split at every character that is no letter, a final `s`, camel case as written, more words
+  it.each([
+    'x-api-keys',
+    'x-tokens',
+    'x-key2',
+    'x2token',
+    'x-user-credentials',
+    'x-credential',
+    'x-authentication',
+    'www-authenticate',
+    'x-oauth2',
+    'x-jwt',
+    'cf-access-jwt-assertion',
+    'x-db-passwd',
+    'x-csrftoken',
+    'tokenid',
+    'x-clientsecret',
+    'secretvalue',
+    'xapikey2',
+    'x-accesskey',
+    'x-authkey',
+    'x-userpassword',
+    'x-sessionids',
+    'xApiKey',
+    'APIkey',
+    'myAuthValue',
+    'clientJWTValue',
+  ])('replaces the value of the header %s', (name) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: 'abcdefgh-12345678' } }), {})('see abcdefgh-12345678')).toBe('see REDACTED');
+  });
+
+  it.each([
+    ['x-author', 'Ada Lovelace'],
+    ['x-authority', 'example-authority'],
+    ['x-monkey', 'capuchin-monkey'],
+    ['x-keyboard', 'qwerty-layout'],
+    ['x-tokenizer-version', 'cl100k_base'],
+  ])('does not replace the value of %s, which only looks like a secret name (%s)', (name, value) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: value } }), {})(value)).toBe(value);
+  });
+
+  // only a name about an API and nothing more secret may hold a version (D424): a date can be a session value or a password
+  it.each([
+    ['x-api-key', '2024-01-01'],
+    ['x-auth-token', '2024-01-01'],
+    ['x-password', 'v2.14.0-preview'],
+    ['authorization', 'v2.14.0-preview'],
+  ])('replaces a value of %s that looks like a version (%s)', (name, value) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: value } }), {})(`at ${value} now`)).toBe('at REDACTED now');
+  });
+
+  it('replaces a cookie that looks like a version: a cookie header the config refuses is still read for its secrets', () => {
+    const scrub = savedTextScrubberOf(config({}), { SMOKEJUMPER_HEADERS: 'Cookie: sid=2024-01-01' });
+
+    expect(scrub('at 2024-01-01 now')).toBe('at REDACTED now');
+  });
+
+  it.each(['x-api-version', 'xApiVersion', 'x-apis'])('leaves a version in %s', (name) => {
+    expect(savedTextScrubberOf(config({ headers: { [name]: '2024-01-01' } }), {})('at 2024-01-01 now')).toBe('at 2024-01-01 now');
+  });
+
   // a listed part inside a longer word says nothing, and a value that is the app's own address or a version is no secret
   it.each([
     ['x-author', 'Ada Lovelace'],
