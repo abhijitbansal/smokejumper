@@ -101,6 +101,31 @@ describe('smokejumper compare [run] --with <run>', () => {
     expect(await readdir(dirs.get(9) as string)).not.toContain(CHOICE_FILE);
     expect(r.stderr).toMatch(/^warning: .*downloaded.* is outside the runs directory/);
   });
+
+  it('the newer run is a folder outside the runs directory: drawn there, compared with a run of the directory, and the choice is not kept', async () => {
+    const { cwd, dirs } = await writeDays(DAYS);
+    const outside = join(cwd, 'downloaded', id(9));
+    await mkdir(join(cwd, 'downloaded'), { recursive: true });
+    const { cp } = await import('node:fs/promises');
+    await cp(dirs.get(9) as string, outside, { recursive: true });
+    const r = await compare(cwd, [outside, '--with', refOf(3)]);
+    expect(r.code).toBe(0);
+    expect(r.stdout.split('\n')[0]).toContain(`(then), the run you chose`);
+    expect(await readdir(outside)).not.toContain(CHOICE_FILE);
+    expect(r.stderr).toMatch(/^warning: .* is outside the runs directory/);
+  });
+
+  it('the newer run is a folder outside the runs directory and no run is named: no earlier run, exit 2', async () => {
+    const { cwd, dirs } = await writeDays(DAYS);
+    const outside = join(cwd, 'downloaded', id(9));
+    await mkdir(join(cwd, 'downloaded'), { recursive: true });
+    const { cp } = await import('node:fs/promises');
+    await cp(dirs.get(9) as string, outside, { recursive: true });
+    const r = await compare(cwd, [outside]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe('error: no earlier run to compare with; name one with --with <run>\n');
+    expect(await readdir(outside)).not.toContain(CHOICE_FILE);
+  });
 });
 
 describe('smokejumper compare: what is an error (exit 2)', () => {

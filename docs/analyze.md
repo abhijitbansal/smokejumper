@@ -47,10 +47,10 @@ The report, the `compare:` line after a `run`, `crawl` or `baseline`, `analyze` 
 
 A comparison is by problem, not by finding: findings with the same `groupKey` are one problem. A problem is:
 
-- **new** when every finding of it is new and this run looked at where it is;
+- **new** when every finding of it is new and the earlier run looked where it is (otherwise it is "not seen before", or "not compared" when a check was cut by its own limit);
 - **fixed** only when this run looked for every earlier finding of it and found none: the check ran (a check that did not run, an unfinished run and a check cut by its own limit never fix anything), on the same screen sizes, on a page that loaded, with the same sign-in and the same flows;
 - **still there** when a finding of it is in both runs, **ignored** when the earlier finding is suppressed in this run;
-- **not compared** or **not checked** when this run did not look for it (a page, a screen size, a flow or a check that the earlier run had and this one did not). These are listed apart and are never called fixed.
+- **not checked** when this run did not look for an earlier finding (a page, a screen size, a flow or a check that the earlier run had and this one did not), and **not compared** when a check was cut by its own limit in one of the runs. These are listed apart and are never called fixed.
 
 A trend needs 3 earlier samples of the page: it compares with their median, with the same growth limits as the flags below, in both directions (slower and faster).
 

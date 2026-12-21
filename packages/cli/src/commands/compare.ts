@@ -89,13 +89,15 @@ export async function runCompare(runArg: string | undefined, options: CompareOpt
     if (comparison === undefined) return usageError(io, `could not compare ${plainLine(refOfSide(now))} with ${plainLine(older.rec.ref)}`);
 
     // only a place in the runs directory is kept: a later `review` or `analyze` finds the run again by `resolveRunRef`
-    const persisted = then === null || then.found.ref !== null;
+    // a later redraw of a folder outside the runs directory has no place to look for the choice, and a choice that names a run outside is not found again
+    const outside = now.found.id === null ? now : then !== null && then.found.ref === null ? then : null;
+    const persisted = outside === null;
     const files: Array<readonly [string, string]> = [['report.html', renderHtml(shown, extras)]];
     if (persisted) files.push([CHOICE_FILE, choiceText(older.rec.ref)]);
     const written = await writeRunFiles(now.found.dir, '', await withShareCopies(now.found.dir, shown.run.id, files));
     if (!written.ok) return usageError(io, written.message);
     setOutcome(io, 'compare', { persisted });
-    if (!persisted) io.err(`warning: ${plainLine(older.dir)} is outside the runs directory, so the choice was not kept in ${CHOICE_FILE}; a later review or analyze draws the page with the run it would pick\n`);
+    if (outside !== null) io.err(`warning: ${plainLine(outside.found.dir)} is outside the runs directory, so the choice was not kept in ${CHOICE_FILE}; a later review or analyze draws the page with the run it would pick\n`);
 
     const reportLine = `report: ${join(now.found.dir, 'report.html')}\n`;
     if (options.json) {
