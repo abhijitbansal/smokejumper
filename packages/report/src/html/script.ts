@@ -214,6 +214,7 @@ export const SCRIPT = `(function () {
   }
 
   var state = parse(location.hash);
+  var revealed = ''; // the tab the strip was last scrolled to
   var appliedWidth = null;
 
   function write() {
@@ -294,6 +295,7 @@ ${ROUTES_PART}
 
   function render() {
     applyTabs();
+    reveal();
     applyControls();
     applyWidth();
     applyFindings();
@@ -416,6 +418,16 @@ ${ROUTES_PART}
   }
   nav.addEventListener('scroll', strip);
   window.addEventListener('resize', strip);
+
+  // Scrolls the strip to the open tab when another one opens (an address or a link can open a tab that is out of view), clear of the 28 px arrow.
+  function reveal() {
+    if (state.tab === revealed) return;
+    revealed = state.tab;
+    var tab = tabs[tabIndexOf(state.tab)].link.getBoundingClientRect();
+    var box = nav.getBoundingClientRect();
+    if (tab.left < box.left) nav.scrollLeft -= box.left - tab.left;
+    else if (tab.right > box.right - 32) nav.scrollLeft += tab.right - box.right + 32;
+  }
 
   window.addEventListener('hashchange', fromAddress);
   render();

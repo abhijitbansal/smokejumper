@@ -737,6 +737,56 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
+  // The face is made small, so that the tabs and the controls fit side by side whatever face the computer has.
+  it.each([900, 1440])('at %i px the search and the width stand on the row of the tabs when they fit', async (width) => {
+    const { page, close } = await open(failServer, width, { bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '.tabs a,.tabs a *{font-size:8px!important}.tools,.tools *{font-size:8px!important}.tools input{width:6rem!important}' });
+      const strip = await box(page, '.tabs ul');
+      const last = await box(page, '.tabs li:last-of-type');
+      const search = await box(page, '#q');
+      expect(search.y).toBeLessThan(strip.y + strip.height);
+      expect(search.x).toBeGreaterThanOrEqual(last.x + last.width);
+    } finally {
+      await close();
+    }
+  });
+
+  it('an address that opens the last tab scrolls the strip to it, clear of the arrow, and the search stays in view', async () => {
+    const { page, close } = await open(failServer, 900, { bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '.tabs a{padding:12px 60px!important}' }); // the tabs never fit
+      const id = (await page.locator('.tabs a').last().getAttribute('href')) as string;
+      const right = async (): Promise<number> => { const b = await box(page, '.tabs li:last-of-type'); return b.x + b.width; };
+      const nav = await box(page, '.tabs');
+      expect(await right()).toBeGreaterThan(nav.x + nav.width); // control: it starts out of view
+      await page.evaluate((hash) => { location.hash = hash; }, id);
+      await expect.poll(right).toBeLessThanOrEqual(nav.x + nav.width + 1);
+      const search = await box(page, '#q');
+      expect(search.x).toBeGreaterThanOrEqual(nav.x - 1);
+      expect(search.x + search.width).toBeLessThanOrEqual(nav.x + nav.width + 1);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a printed page keeps every tab label whole and all tabs on the sheet', async () => {
+    const { page, close } = await open(failServer, 700, { bypassCSP: true });
+    try {
+      await useWideFace(page);
+      await page.emulateMedia({ media: 'print' });
+      const nav = await box(page, '.tabs');
+      const tabs = await page.locator('.tabs a').evaluateAll((links) => links.map((a) => ({ space: getComputedStyle(a).whiteSpace, right: a.getBoundingClientRect().right })));
+      expect(tabs.length).toBeGreaterThan(3);
+      for (const tab of tabs) {
+        expect(tab.space).toBe('nowrap');
+        expect(tab.right).toBeLessThanOrEqual(nav.x + nav.width + 1);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   it('the secret callout counts the secrets in its heading, lists every one on a wide screen and one at 720 px and below', async () => {
     const base = passReport();
     const secret = (id: string, route: string, ruleId: string): Finding => ({
