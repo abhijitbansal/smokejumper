@@ -210,7 +210,7 @@ function resolveLiteral(spec: string, importer: string, options: ts.CompilerOpti
       // TS sets pathsBasePath (the directory of the config that declares `paths`) when baseUrl is absent.
       const base = options.baseUrl ?? (options as { pathsBasePath?: string }).pathsBasePath ?? root;
       const match = matchPaths(spec, options.paths);
-      if (match) for (const target of match.targets) candidates.push(resolve(base, target.replace('*', match.star)));
+      if (match) for (const target of match.targets) candidates.push(resolve(base, target.replace('*', () => match.star)));
     }
     if (options.baseUrl) candidates.push(resolve(options.baseUrl, spec));
   }
