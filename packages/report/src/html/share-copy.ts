@@ -155,10 +155,15 @@ function anchor(files: ShareParts['files']): (whole: string, attributes: string,
     const path = fileOf(attribute(attributes, 'href'));
     if (path === null) return whole;
     if (!files.has(path)) return gone(attributes, inner);
-    const content = inner.replace(/\ssrc="[^"]*"/, ` data-sc-img="${e(path)}"`);
-    return `<a${attributes.replace(/\shref="[^"]*"/, '')} data-sc="${e(path)}">${content}</a>`;
+    return `<a${attributes.replace(/\shref="[^"]*"/, '')} data-sc="${e(path)}">${withImageData(inner, path)}</a>`;
   };
 }
+
+/**
+ * `markup` with its `src` replaced by `data-sc-img` of `path`. The replacement is a function: a path comes from a downloaded
+ * report, and as a string `$&`, a backtick and `$'` in it would be patterns that copy the matched text into the attribute.
+ */
+const withImageData = (markup: string, path: string): string => markup.replace(/\ssrc="[^"]*"/, () => ` data-sc-img="${e(path)}"`);
 
 /** A picture that no link holds: it keeps no address either. */
 const loneImage =
@@ -166,7 +171,7 @@ const loneImage =
   (whole: string, attributes: string): string => {
     const path = fileOf(attribute(attributes, 'src'));
     if (path === null) return whole;
-    return files.has(path) ? whole.replace(/\ssrc="[^"]*"/, ` data-sc-img="${e(path)}"`) : gone('', whole);
+    return files.has(path) ? withImageData(whole, path) : gone('', whole);
   };
 
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;

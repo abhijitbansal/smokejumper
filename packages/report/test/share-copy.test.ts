@@ -228,6 +228,33 @@ describe('renderShareCopy', () => {
     const page = renderHtml(run());
     expect(renderShareCopy(page, parts())).toBe(renderShareCopy(page, parts()));
   });
+
+  // a name from a downloaded report is data: `$&`, a backtick and `$'` are patterns of a replacement string, and made the name break out of its attribute
+  it.each([
+    ['screenshots/a$&b.png', 'screenshots/a$&amp;b.png'],
+    ['screenshots/a$`b.png', 'screenshots/a$`b.png'],
+    ["screenshots/a$'b.png", 'screenshots/a$&#39;b.png'],
+    ['screenshots/a$$b.png', 'screenshots/a$$b.png'],
+  ])('keeps the name %s whole, in one attribute, in a held picture', (path, escaped) => {
+    const page = renderHtml(report([finding({ evidence: { screenshot: path } })], { pages: [] }));
+    expect(page).toContain(`<img`); // control: the page has the picture
+
+    const copy = renderShareCopy(page, parts({ files: new Map([held(path)]) }));
+
+    const pictures = [...copy.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
+    expect(pictures.filter((tag) => tag.includes('data-sc-img='))).toEqual([`<img loading="lazy" alt="Screenshot of /products at 375 px" data-sc-img="${escaped}">`]);
+    expect(pictures.filter((tag) => /\ssrc=/.test(tag))).toEqual([]);
+    expect(copy).toContain(`data-sc="${escaped}"><img`);
+  });
+
+  it('keeps such a name whole in a picture that no link holds', () => {
+    const path = 'screenshots/a$&b.png';
+    const page = '<main><img loading="lazy" alt="x" src="screenshots/a$&amp;b.png"></main>';
+
+    const copy = renderShareCopy(page, parts({ files: new Map([held(path)]) }));
+
+    expect(copy).toContain('<img loading="lazy" alt="x" data-sc-img="screenshots/a$&amp;b.png">');
+  });
 });
 
 describe('renderShareCopy and the command that opens a trace', () => {
