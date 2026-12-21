@@ -209,7 +209,7 @@ export const files = {
       { depth: 0, name: '.smokejumper/cache/', by: 'run', keep: 'commit', what: 'The action cache: flow steps a model resolved once, replayed with no model.' },
       { depth: 0, name: '.smokejumper/runs/', by: 'run, crawl, baseline', keep: 'ignore', what: 'One folder per run. It can hold page content and session cookies.' },
       { depth: 1, name: 'latest.txt', by: 'each run', keep: 'ignore', what: 'The id of the newest run. `plan --pack` and `plan --refresh` move it too.' },
-      { depth: 1, name: '20261221-155215-0543/', by: 'crawl', keep: 'ignore', what: 'The run id: day, time and four random characters, with the computer name unless you turn it off.' },
+      { depth: 1, name: '20261221-155215-0543/', by: 'crawl', keep: 'ignore', what: 'The run id: day, time and four random characters, with your user name unless you turn it off.' },
       { depth: 2, name: 'report.json', what: 'The data: findings, pages, settings. Agents read this.' },
       { depth: 2, name: 'report.html', what: 'The same for people, in one offline file.' },
       { depth: 2, name: 'smokejumper-\u2026.html', what: 'A copy of the page with the run id in its name, to send.' },
@@ -326,7 +326,7 @@ export const verdict = {
       [{ title: 'Does it fail the run?', via: 'only new findings', body: 'Yes, when its check gates and its spec is not a draft.' }],
     ],
   } satisfies FlowData,
-  gates: 'Which findings gate: a page that does not load, or that is sent to another site or (when it is the start page or has a spec) to the login page; a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility when axe says critical or serious; duplicate requests, a load or request over 10 seconds and a budget you opted into, unless `--dev-server`; security never.',
+  gates: 'Which findings gate: a page that does not load, or that is sent to another site or (when it is the start page or has a spec) to the login page; a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility only when you set `checks.a11y.gate` and axe says critical or serious; duplicate requests, a load or request over 10 seconds and a budget you opted into, unless `--dev-server`; security never.',
   exitsLabel: 'Exit codes',
   exits: [
     { code: '0', body: 'Pass.' },

@@ -98,7 +98,7 @@ export const gate = {
     { id: 'console', finds: 'Uncaught exceptions, unhandled rejections, console.error', gates: 'yes', kind: 'gate' },
     { id: 'failed-requests', finds: 'Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS', gates: 'yes', kind: 'gate' },
     { id: 'broken-links', finds: 'Links of your own site that answer 400 or more, except 401', gates: 'yes', kind: 'gate' },
-    { id: 'a11y', finds: 'axe-core violations (WCAG 2.2 AA)', gates: 'critical and serious', kind: 'gate' },
+    { id: 'a11y', finds: 'axe-core violations (WCAG 2.2 AA)', gates: 'only if you turn it on (`checks.a11y.gate`)', kind: 'advisory' },
     { id: 'duplicate-requests', finds: 'The same API call sent twice within a second', gates: 'yes, except with --dev-server', kind: 'gate' },
     { id: 'perf', finds: 'Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load or a request over 10 s; budgets, if you opt in', kind: 'gate' },
     { id: 'security', finds: 'Secrets in URLs and pages, weak cookies, missing headers, open CORS', gates: 'never (advisory)', kind: 'advisory' },

@@ -81,8 +81,8 @@ export const laptop = {
       body: 'A dev dependency in `package.json` and a Chromium download of about 300 MB, which a company network may block. The skill asks once before it does either. The installer in step 2, `npx skills`, is a separate tool, not smokejumper: version 1.10.1 of it sends usage data unless `DISABLE_TELEMETRY=1` (or `DO_NOT_TRACK=1`) is set in front of the command.',
     },
     {
-      title: 'The report names your computer, your files and your earlier runs',
-      body: 'Run ids, the page title and the file name of the shareable report copy carry the short name of this computer, and with a config the report names the commit and the branch. The \u201cRun setup\u201d fold names the config file, each setting, the flags, the names of the environment variables that changed the run, and up to 30 uncommitted files with their status. Values of headers, credentials and keys are never stored, but the file names are in `report.json`, `--json` and the shareable copy, not in `summary.md` or the pull request comment. The Compare tab names problems of your earlier runs of the same site, and the shareable copy carries it. Read the shareable copy before you send it. Leave the computer out of the names with `SMOKEJUMPER_RUN_ID_HOST=0` in front of the command, or `runIdHost: false` in the config.',
+      title: 'The report names you, your files and your earlier runs',
+      body: 'Run ids, the page title and the file name of the shareable report copy carry your user name, and with a config the report names the commit and the branch. The \u201cRun setup\u201d fold names the config file, each setting, the flags, the names of the environment variables that changed the run, and up to 30 uncommitted files with their status. Values of headers, credentials and keys are never stored, but the file names are in `report.json`, `--json` and the shareable copy, not in `summary.md` or the pull request comment. The Compare tab names problems of your earlier runs of the same site, and the shareable copy carries it. Read the shareable copy before you send it. Leave your name out with `SMOKEJUMPER_RUN_ID_HOST=0` in front of the command, or `runIdHost: false` in the config.',
     },
   ],
 } as const;
@@ -424,7 +424,7 @@ export const remove = {
   ] satisfies Labelled[],
   after: {
     title: 'What stays',
-    body: 'Chromium stays in Playwright\u2019s shared cache, and other projects may use it: leave it unless you know none does. Run logs sit in `~/.smokejumper/logs`. They hold no cookies or headers, and their names carry the short name of your computer. Delete that folder too if you like.',
+    body: 'Chromium stays in Playwright\u2019s shared cache, and other projects may use it: leave it unless you know none does. Run logs sit in `~/.smokejumper/logs`. They hold no cookies or headers, and their names carry your user name. Delete that folder too if you like.',
   },
 } as const;
 
@@ -436,7 +436,7 @@ export const feedback = {
   title: { a: 'Tell us what ', em: 'broke', b: '.' } satisfies Head,
   body: 'Note anything that broke, any false positive, and any place where the agent asked something unclear. Open an issue.',
   link: { label: 'Open an issue on GitHub', href: `${REPO}/issues` },
-  privacy: 'Leave out page content, screenshots and URLs from a private app when you file a public issue. Never attach `traces/`: a trace holds the session cookie. Run ids and the shareable report name carry the short name of your computer.',
+  privacy: 'Leave out page content, screenshots and URLs from a private app when you file a public issue. Never attach `traces/`: a trace holds the session cookie. Run ids and the shareable report name carry your user name.',
 } as const;
 
 export const tryFooter = `smokejumper ${PIN} \u00b7 Apache-2.0 \u00b7 This page loads nothing from outside its own files.`;
