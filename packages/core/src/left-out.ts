@@ -29,14 +29,20 @@ export async function redirectIntoLeftOut(
   return leftOut(stopped) ? stopped.pathname : undefined;
 }
 
+type Told = { patterns: readonly string[]; paths: readonly string[]; patternCount?: number };
+
 /**
- * `run.excluded`: the globs, and the paths left out before the run (`told.paths`) and during it (`met`, what a crawl did not
- * visit), sorted and distinct and cut to the limits of the schema. A path that only the built-in logout globs name is not
- * one the run was told of.
+ * Every path that was left out, before the run (`told.paths`) and during it (`met`, what a crawl did not visit), sorted and
+ * distinct. A path that only the built-in logout globs name is not one the run was told of.
  */
-export function runExcludedOf(told: { patterns: readonly string[]; paths: readonly string[]; patternCount?: number }, met: readonly string[] = []): RunExcluded {
+export function leftOutPaths(told: Told, met: readonly string[] = []): string[] {
   const named = met.filter((path) => !matchesExcludeGlobs(DEFAULT_EXCLUDES, path) || matchesExcludeGlobs(told.patterns, path));
-  const paths = [...new Set([...told.paths, ...named])].sort();
+  return [...new Set([...told.paths, ...named])].sort();
+}
+
+/** `run.excluded`: the globs, and the left-out paths cut to the limits of the schema. */
+export function runExcludedOf(told: Told, met: readonly string[] = []): RunExcluded {
+  const paths = leftOutPaths(told, met);
   return {
     patterns: told.patterns.slice(0, MAX_EXCLUDED_PATTERNS),
     paths: paths.slice(0, MAX_EXCLUDED_PATHS),

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -190,6 +190,26 @@ describe('after a route is left out', () => {
     const r = await runCli(['baseline', '--prune', '--exclude', '/admin'], { cwd });
     expect(r.code).toBe(0);
     expect(await routesOf()).toEqual(['/about', '/admin']);
+  });
+
+  it('baseline --prune keeps the entries of a left-out route that the cut list of the report does not name', async () => {
+    const cwd = await project('', { about: spec('/about') });
+    await runCli(['baseline'], { cwd });
+    const file = join(cwd, 'smokejumper', 'baseline.json');
+    const stored = JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string; fingerprint: string }> };
+    expect(stored.entries.length).toBeGreaterThan(0);
+    const ofOld = { ...stored.entries[0], route: '/old', fingerprint: 'f'.repeat(64) };
+    await writeFile(file, JSON.stringify({ ...stored, entries: [...stored.entries, ofOld] }));
+    // 50 specs left out before the run sort before /old, which is left out during it
+    const many = Array.from({ length: 50 }, (_, i) => `b${String(i).padStart(2, '0')}`);
+    for (const id of [...many, 'old']) await writeFile(join(cwd, 'smokejumper', 'specs', `${id}.md`), spec(`/${id}`));
+    const r = await runCli(['baseline', '--prune', '--exclude', '/b??', '--exclude', '/admin/**'], { cwd });
+    expect(r.code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.run.excluded).toMatchObject({ more: 1 });
+    expect(report.run.excluded.paths).not.toContain('/old');
+    const routes = (JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string }> }).entries.map((e) => e.route);
+    expect(routes).toContain('/old');
   });
 
   it('a comparison counts its problems as not checked, never as fixed', async () => {

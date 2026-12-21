@@ -42,7 +42,7 @@ export {
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
-export { redirectIntoLeftOut } from './left-out';
+export { leftOutPaths, redirectIntoLeftOut } from './left-out';
 export {
   refuseBeforeLoad,
   refuseGuardedLoad,

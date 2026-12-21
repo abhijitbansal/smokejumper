@@ -31,6 +31,7 @@ import {
   writeBaseline,
   silentLogger,
   pageLimitSentence,
+  leftOutPaths,
   type AuthStates,
   type FlowExecutor,
   type ImpactSummary,
@@ -650,6 +651,8 @@ export interface RunReportResult {
   /** `<name>/<id>` for a run filed under `--run-id`, else `<id>`: what `report` and `review` take */
   runRef: string;
   extras: ReportExtras;
+  /** the paths the run itself left out (a redirect into an excluded page, a crawl's links), all of them: `report.run.excluded.paths` is cut */
+  metLeftOut: readonly string[];
 }
 
 /**
@@ -679,7 +682,8 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.user);
   const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
   if (warning !== undefined) setup.log.warn(warning);
-  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras };
+  const metLeftOut = passes.outcome.excludedPaths ?? [];
+  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras, metLeftOut };
 }
 
 export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
@@ -790,7 +794,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
-  const { report, runDir, runRef, extras } = await buildRunReport(args, { useBaseline: false });
+  const { report, runDir, runRef, extras, metLeftOut } = await buildRunReport(args, { useBaseline: false });
   setOutcome(args.io, 'baseline', { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
@@ -799,7 +803,8 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   }
   const visited = new Set(report.pages.map((p) => p.route));
   // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
-  const isLeftOut = leftOutRoute(args.exclusion, args.targets, report.run.excluded?.paths ?? [], args.baseURL);
+  const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut);
+  const isLeftOut = leftOutRoute(args.exclusion, args.targets, allLeftOut, args.baseURL);
   const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
