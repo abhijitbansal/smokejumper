@@ -4,7 +4,7 @@ import type { Browser, BrowserContext } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
-import { guardDestructiveRequests } from './destructive-paths';
+import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
@@ -384,6 +384,8 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
 
   const raw = pageFindings(st);
   const metrics = await evaluateChecks(st, raw);
+  const stopped = stoppedRequestWarning(st.stoppedRequests, raw.map((r) => r.finding));
+  if (stopped !== undefined) st.warnings.push(stopped);
   const read = await readPage(st);
 
   const rels = { screenshot: read.screenshot, requestLog: `requests/${input.key}.json`, trace: `traces/${input.key}.zip` };
@@ -430,7 +432,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, env.origin);
     // only a spec author chooses a page whose path looks destructive: nobody chose a URL that a crawl found
-    if (env.guard) await guardDestructiveRequests(context, env.origin, env.skippedPaths, input.crawl === true ? {} : { allowNavigationTo: input.url });
+    if (env.guard) {
+      const own = input.crawl === true ? {} : { allowNavigationTo: input.url };
+      await guardDestructiveRequests(context, env.origin, env.skippedPaths, { ...own, stoppedRequests: env.stoppedRequests });
+    }
     await input.onContext?.(context);
     const st: PagePassState = {
       ...env,

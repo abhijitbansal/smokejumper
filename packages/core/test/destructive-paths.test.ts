@@ -14,6 +14,18 @@ it.each([
   '/sign-in', '/logs', '/catalog', '/soft_delete', '/docs/log', '/sign', '/a%ZZb', '/100%', '',
 ])('isDestructivePath is false for %s', (p) => expect(isDestructivePath(p)).toBe(false));
 
+// a past participle at the end of a word names a state (items that were deleted), not an action
+it.each([
+  '/api/deleted-items', '/deleted', '/Deleted_Items', '/api/deletedItems', '/DeletedItems', '/deleted.json', '/deactivated-accounts',
+  '/unsubscribed', '/destroyed/42', '/dele%74ed-items', '/api/removed-items', '/orders/cancelled',
+])('isDestructivePath is false for the state %s', (p) => expect(isDestructivePath(p)).toBe(false));
+
+// the same letters where no word ends there are still the action
+it.each([
+  '/deleteDocument', '/DeleteData', '/DELETEDATA', '/delete-data', '/delete_draft', '/deletedraft', '/deleteditems', '/deactivateDevice',
+  '/deleted-items/delete', '/unsubscribe-d',
+])('isDestructivePath stays true for %s', (p) => expect(isDestructivePath(p)).toBe(true));
+
 prop.prop([fc.constantFrom(...DESTRUCTIVE_WORDS), fc.array(fc.constantFrom('-', '_', ''), { minLength: 12, maxLength: 12 })])(
   'isDestructivePath ignores letter case and - or _ inside a list word',
   (word, seps) => {
