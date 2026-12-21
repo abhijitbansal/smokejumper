@@ -1,6 +1,59 @@
-# Find anomalies in a run
+# Compare runs and find anomalies
 
-The numbers come from code: the request logs, sizes, timings and vitals that a run recorded. Your model only reads them and explains likely problems, and nothing here fails a run.
+The numbers come from code: the findings, request logs, sizes, timings and vitals that a run recorded. Nothing here fails a run.
+
+## Contents
+
+- [Compare runs](#compare-runs): what changed, whether a fix worked, whether a page is slower. No model.
+- [Steps](#steps): find performance or network anomalies in a run. Your model reads the numbers, after a yes.
+- [Reading the flags](#reading-the-flags)
+- [Rules](#rules)
+
+## Compare runs
+
+Use this for "what changed since the last run", "did my fix work" and "is it slower than last week". Two commands read the runs on disk. They make no model call, so there is no consent step and nothing leaves the machine; they open no browser and never fail a change.
+
+### Which run is compared with which
+
+- Without `--with`, a run is compared with the newest earlier run of the same group (a `--run-id` name), else of the same command and base URL. The report picks it the same way.
+- A one-spec re-check (`run --spec`) or a `run --changed` counts as a run of that command, so it can be the default. When the latest runs did not cover the same pages, name both runs.
+- With `--with <run>`, any run in the runs directory is allowed. The older of the two is always "then", whichever one `--with` names.
+- A run is named by its run id, its `--run-id` name, `<name>/<id>` or its run directory.
+
+### Steps to compare
+
+1. Check the CLI as [SKILL.md](../SKILL.md) says.
+2. List the runs: `npx --no-install smokejumper runs --json` (newest first; `--limit <n>` for more than 20). With no earlier run there is nothing to compare with: say so.
+3. Compare: `npx --no-install smokejumper compare [run] --with <run>`. The first run is the latest by default. It prints the result, keeps the choice and draws `report.html` again with that comparison first. Exit 2 with `no earlier run to compare with` means just that.
+4. Report what the command says, in its words, with the path on its `report:` line.
+
+For "did my fix work", compare a run made after the fix with one made before it, by the same command with the same flags. With no run from before the fix there is nothing to prove it against: say so, and report only whether the finding is in the run you have.
+
+For "is it slower than last week":
+
+- `npx --no-install smokejumper history` lists the runs of the group or site over time, with the median LCP of each. Take the run of last week from its `REF` column, then compare with it (step 3). With no run from then in the list, say so; do not guess.
+- `npx --no-install smokejumper history --route <route>` shows the LCP, CLS, INP and transfer of one page per screen size, run by run.
+- One comparison is one sample of a page's speed, so a small change is no news; say so. The Performance tab of `report.html` compares each page with the median of its own earlier runs.
+
+### What the words mean
+
+Problems are compared, not single findings: one defect on many routes is one problem.
+
+| The command says | It means |
+| --- | --- |
+| `fixed` | this run looked for it again (same check, screen sizes, pages and sign-in, and the flows got as far) and did not find it |
+| `new` | this run found it, and the earlier run looked there and did not |
+| `fails the run now, and did not then` | it gates now and did not before. A changed limit in the config can do this with no change to the app: read `settings that differ` |
+| `still there` | both runs have it |
+| `ignored now` | both runs have it, and the config suppresses it in this one |
+| `not checked in this run` | the earlier run had it and this run did not look: a page, a screen size, a check or a flow that did not run |
+| `not compared` | a list was cut, or a setting that can hide it differs, so the runs cannot be told apart |
+| `not seen before` | only this run has it, and the earlier run did not look, so it may be old |
+| `slower`, `faster` | the LCP or the transfer of a page moved by more than the limits |
+
+Never report a problem that is "not checked in this run" or "not compared" as fixed. A flow that was shortened between the two runs can leave the problem of a removed step under `fixed`, so say so when the flows changed. AI review results, judgments and anomalies are not compared.
+
+`--json` prints `now`, `then`, `persisted` and `comparison`. `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run.
 
 ## Steps
 
@@ -27,18 +80,9 @@ Every flag is a place to look, not a defect. Open the request log of the page be
 - `endpoint-gone`: the compare run's page called an endpoint this one does not. Check whether a feature of the page went missing.
 - `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's. Check the failed calls of the page first.
 
-## Compare runs
-
-Two commands read the runs on disk. They make no model call, so there is no consent step and nothing leaves the machine; they open no browser and never fail a change.
-
-- `npx --no-install smokejumper compare [run] --with <run>` compares a run (the latest by default) with another (by default the one the report would pick as the previous run). It prints what is new, fixed, still there, slower and faster, and draws `report.html` again with that comparison first. The older of the two runs is always "then".
-- `npx --no-install smokejumper history` lists the runs of the group or site over time (`--route <route>` adds the vitals of that route).
-
-Report what the command says, in its words. A problem that is gone is "fixed" only when the later run looked for it: "not checked in this run" and "not compared" are never "fixed". One comparison is one sample of a page's speed, so a small change is no news; say so. AI review results are not compared.
-
 ## Rules
 
 - No anomaly without a cite: a flag id or a file of the pack, nothing else.
 - Set `confidence: "low"` when unsure. An empty answer (`"anomalies": []`) is fine.
 - Do not change code because of an anomaly unless the user asks.
-- `--compare <run>` picks the run to compare with, and `--no-compare` leaves the comparison out.
+- `--compare <run>` picks the run `analyze` compares with, and `--no-compare` leaves the comparison out.

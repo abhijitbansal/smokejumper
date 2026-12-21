@@ -196,8 +196,8 @@ describe('SKILL.md: the jobs by first word', () => {
     expect(sentence).toMatch(/never (take|treat)[^.]*(a )?yes/i);
   });
 
-  it('is under 120 lines, with the section', () => {
-    expect(skill.trimEnd().split('\n').length).toBeLessThan(120);
+  it('is under 500 lines, with the section', () => {
+    expect(skill.trimEnd().split('\n').length).toBeLessThan(500);
   });
 });
 

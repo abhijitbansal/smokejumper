@@ -49,6 +49,9 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
 
 const FENCE = '```';
 
+/** The anchor Markdown viewers give a heading: lowercase, spaces to hyphens, other signs dropped. */
+const anchor = (heading: string): string => heading.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+
 /**
  * The text of references/commands.md. `helps` holds the program (path '') and every command; a group (a path that
  * prefixes another) gets no section. Throws an Error that names every leaf with no guidance line and every guidance
@@ -70,10 +73,13 @@ export function renderSkillCommands(helps: readonly CommandHelp[], guidance: Rea
 
   const block = (help: string): string => `${FENCE}text\n${help.trimEnd()}\n${FENCE}`;
   const sections = leaves.map((h) => `## ${h.path}\n\n${guidance[h.path]}\n\n${block(h.help)}`);
+  // the file is long, so it opens with its sections: a reader of the first lines sees every command there is
+  const contents = ['Global options', ...leaves.map((h) => h.path)].map((heading) => `- [${heading}](#${anchor(heading)})`).join('\n');
   return [
     '# Smokejumper commands',
     "<!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->",
     'Run every command as `npx --no-install smokejumper <command>`, from the project (the folder of its config or one below it). A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
+    `## Contents\n\n${contents}`,
     `## Global options\n\n${block(program.help)}`,
     ...sections,
   ].join('\n\n') + '\n';

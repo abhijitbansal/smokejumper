@@ -254,9 +254,9 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(section).toContain('screen size');
   });
 
-  it('stays under 120 lines', () => {
+  it('stays under 500 lines, the limit of an Agent Skill', () => {
     const { raw } = loadSkill();
-    expect(raw.trimEnd().split('\n').length).toBeLessThan(120);
+    expect(raw.trimEnd().split('\n').length).toBeLessThan(500);
   });
 });
 
