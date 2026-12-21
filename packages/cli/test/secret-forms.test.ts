@@ -43,19 +43,37 @@ describe('the value of each cookie of a Cookie header', () => {
   });
 });
 
-describe('the user and the password of a Basic header', () => {
-  it('are secrets of their own, in a branch name and a path', () => {
+describe('the password of a Basic header (R4: the user name is not a secret of its own)', () => {
+  it('is a secret of its own, in a branch name and a path', () => {
     const headers = { authorization: basic('deploy-user-01:s3cret-passw0rd') };
 
-    expect(scrubbed(headers, 'feat/deploy-user-01 and /files/s3cret-passw0rd/x')).toBe('feat/REDACTED and /files/REDACTED/x');
+    expect(scrubbed(headers, 'feat/s3cret-passw0rd and /files/s3cret-passw0rd/x')).toBe('feat/REDACTED and /files/REDACTED/x');
   });
 
-  it('keep the 8 character minimum: a short user stays', () => {
-    expect(scrubbed({ authorization: basic('bob:s3cret-passw0rd') }, 'bob and s3cret-passw0rd')).toBe('bob and REDACTED');
+  it('leaves the user name alone: it is an ordinary word that a branch, a file name or a host may hold', () => {
+    const headers = { authorization: basic('frontend-user:s3cret-passw0rd') };
+
+    expect(scrubbed(headers, 'apps/frontend-user/page.tsx')).toBe('apps/frontend-user/page.tsx');
+    expect(secretForms([headers.authorization])).not.toContain('frontend-user');
   });
 
-  it('add no user for base64 of a text that holds no colon', () => {
+  it('keeps the 8 character minimum: a short password stays', () => {
+    expect(scrubbed({ authorization: basic('deploy-user-01:pw-shrt') }, 'pw-shrt and deploy-user-01')).toBe('pw-shrt and deploy-user-01');
+  });
+
+  it('adds no text for base64 of a text that holds no colon', () => {
     expect(secretForms([basic('nocolonhere-just-a-word')])).not.toContain('nocolonhere-just-a-word');
+  });
+
+  it('is read from a value in the URL-safe alphabet as well', () => {
+    // standard base64 of this text has a + and a /, which the URL-safe alphabet writes as - and _
+    const text = 'user-name-01:s3cret>>>passw0rd???x';
+    const standard = Buffer.from(text, 'utf8').toString('base64');
+    const urlSafe = standard.replaceAll('+', '-').replaceAll('/', '_');
+    expect(urlSafe).not.toBe(standard);
+
+    expect(scrubbed({ authorization: `Basic ${urlSafe}` }, 'feat/s3cret>>>passw0rd???x')).toBe('feat/REDACTED');
+    expect(scrubbed({ authorization: `Basic ${urlSafe}` }, `feat/${urlSafe}`)).toBe('feat/REDACTED');
   });
 
   it('add no text for a value that is not base64 of text', () => {
@@ -79,5 +97,35 @@ describe('the second word of a header value', () => {
     const headers = { 'x-preview': 'preview staging-main' };
 
     expect(scrubbed(headers, 'branch staging-main and preview staging-main')).toBe('branch staging-main and REDACTED');
+  });
+});
+
+// R10: for a header named Authorization or Proxy-Authorization the first of two words is always a scheme, whatever it is.
+describe('the value of an Authorization or Proxy-Authorization header', () => {
+  it.each([
+    ['Authorization', 'authorization'],
+    ['Proxy-Authorization, in capitals', 'PROXY-AUTHORIZATION'],
+  ])('is the part after any scheme word, in %s', (_name, header) => {
+    expect(scrubbed({ [header]: 'SSWS tokenvalue-abc123' }, 'fix/tokenvalue-abc123')).toBe('fix/REDACTED');
+    expect(scrubbed({ [header]: 'GenieKey keyvalue-xyz98765' }, 'fix/keyvalue-xyz98765')).toBe('fix/REDACTED');
+  });
+
+  it('gives the secret of `Token token=<secret>` alone', () => {
+    expect(scrubbed({ authorization: 'Token token=tokenvalue-abc123' }, 'fix/tokenvalue-abc123')).toBe('fix/REDACTED');
+  });
+
+  it('gives the value of each comma-separated parameter alone, with and without quotes', () => {
+    const headers = { authorization: 'Digest username="mufasa-user", nonce="dcd98b7102dd2f0e", response=6629fae49393a056' };
+
+    expect(scrubbed(headers, 'a/mufasa-user b/dcd98b7102dd2f0e c/6629fae49393a056')).toBe('a/REDACTED b/REDACTED c/REDACTED');
+  });
+
+  it('does not take a word that is no scheme from another header (control: the list of scheme words stays)', () => {
+    expect(scrubbed({ 'x-api': 'SSWS tokenvalue-abc123' }, 'fix/tokenvalue-abc123')).toBe('fix/tokenvalue-abc123');
+    expect(scrubbed({ 'x-api': 'Bearer tokenvalue-abc123' }, 'fix/tokenvalue-abc123')).toBe('fix/REDACTED');
+  });
+
+  it('is the whole value when it is one word', () => {
+    expect(scrubbed({ authorization: 'rawtokenvalue-abc123' }, 'fix/rawtokenvalue-abc123')).toBe('fix/REDACTED');
   });
 });

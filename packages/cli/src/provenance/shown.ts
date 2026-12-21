@@ -47,6 +47,17 @@ export function withoutQuery(text: string): string {
 }
 
 /**
+ * The address of the run as the report stores it: `withoutQuery`, with `scrub` (the known secrets) applied to the path only. The
+ * origin of an http(s) address is never changed: a host that held a secret would point nowhere (R4). Text that is not an http(s)
+ * address is scrubbed whole.
+ */
+export function storedAddress(text: string, scrub: (text: string) => string): string {
+  const clean = withoutQuery(text);
+  const origin = /^https?:\/\/[^/]*/i.exec(clean)?.[0];
+  return origin === undefined ? scrub(clean) : `${origin}${scrub(clean.slice(origin.length))}`;
+}
+
+/**
  * The one normal form in which two addresses of a site are compared (F17): scheme and host in lower case, the default port dropped,
  * no user info, query or fragment, and no final slash. A run that kept its query and one that dropped it, `HTTPS://X.test` and
  * `https://x.test:443/`, `/app` and `/app/` are one site. The path keeps its case. Text that is not an http(s) address is compared as
