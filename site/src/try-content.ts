@@ -344,18 +344,18 @@ export const remove = {
         { text: 'ls smokejumper' },
         { text: 'ls .smokejumper' },
       ],
-      note: 'If the first command prints anything, your team committed those files: leave them in place and skip their lines in step 4. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. Git cannot bring back a file that was never committed or is ignored.',
+      note: 'If the first command prints anything, your team committed those files: leave them in place, and step 4 says what to do instead. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. Git cannot bring back a file that was never committed or is ignored.',
     },
     {
       label: '4. Remove what smokejumper made',
       lines: [{ text: 'rm -r .smokejumper' }, { text: 'rm smokejumper.config.ts' }, { text: 'rm -r smokejumper' }],
-      body: 'Skip a line when git printed that path, or anything under it, in step 3, or when it was there before smokejumper. If git printed only files under `.smokejumper/cache/`, run `rm -r .smokejumper/runs` in place of the first line: the runs hold your session cookie. `smokejumper/` may hold specs you wrote.',
+      body: 'Skip a line when git printed that path, or anything under it, in step 3, or when it was there before smokejumper. If git printed anything under `.smokejumper/`, run `rm -r .smokejumper/runs` in place of the first line: the runs hold your session cookie. If you set `runsDir` in the config, they are in that folder. `smokejumper/` may hold specs you wrote.',
       note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.ts` is the config (the file may be `smokejumper.config.mts`). `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added.',
     },
     {
       label: '5. Edit .gitignore last, by hand',
       lines: [],
-      note: 'Do this only when `.smokejumper/` is gone and `.auth/` holds no saved sign-in: the lines below keep session cookies out of git. Open `.gitignore` and delete the block `init` added, or the line you added yourself: `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
+      note: 'Do this only when `.smokejumper/runs/` is gone and `.auth/` holds no saved sign-in: the lines below keep session cookies out of git. Open `.gitignore` and delete the block `init` added, or the line you added yourself: `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. Keep a line that was there before smokejumper. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
     },
   ] satisfies Labelled[],
   after: {
