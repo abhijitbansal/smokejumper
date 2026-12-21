@@ -369,7 +369,7 @@ describe('the spec refresh row (D336)', () => {
     expect(text).toContain('last changed by an AI refresh');
   });
 
-  // the colour is read from the page in report-page.browser.test.ts ("the stale spec-refresh row is in the muted ink"); this reads the words
+  // the colour is read from the page in report-page-shell.browser.test.ts ("the stale spec-refresh row is in the muted ink"); this reads the words
   it('the stale sentence names no warning', () => {
     expect(COPY.specs.refresh({ total: 1, fresh: 0, stale: 1, never: 0 })).not.toMatch(/warn|fail|must/i);
   });
