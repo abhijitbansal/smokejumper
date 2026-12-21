@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { addIgnoreEntries, IGNORE_FILE, readIgnoreFile, redactDeep, redactText, removeIgnoreEntries, writeIgnoreFile, type IgnoreEntry, type IgnoreFile } from '@smokejumper/core';
 import { MAX_IGNORE_REASON, type ResolvedConfig } from '@smokejumper/spec';
 import type { Command } from 'commander';
-import { entriesFor, type IgnoreRequest } from '../ignore-add';
+import { entriesFor, reasonFits, type IgnoreRequest } from '../ignore-add';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -48,8 +48,7 @@ function usageProblem(ids: readonly string[], options: IgnoreOptions): string | 
 
 function reasonProblem(reason: string | undefined): string | null {
   if (reason === undefined) return `--reason is required: say why, in one line of up to ${MAX_IGNORE_REASON} characters`;
-  const fits = reason.trim() !== '' && reason.length <= MAX_IGNORE_REASON && !/[\r\n]/.test(reason);
-  return fits ? null : `--reason must be one line of 1 to ${MAX_IGNORE_REASON} characters`;
+  return reasonFits(reason) ? null : `--reason must be one line of 1 to ${MAX_IGNORE_REASON} characters`;
 }
 
 function lineOf(entry: IgnoreEntry): string {

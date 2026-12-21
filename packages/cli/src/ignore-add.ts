@@ -1,5 +1,6 @@
 // From the ids a person names to the entries of `smokejumper/ignore.json` (D413). All or nothing: one id that cannot be taken stops all.
 import { capText, MAX_IGNORE_MESSAGE, neverIgnored, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
+import { MAX_IGNORE_REASON } from '@smokejumper/spec';
 import { plainLine } from './text';
 
 export interface IgnoreRequest {
@@ -15,6 +16,9 @@ export interface EntrySource {
   reason: string;
   now: Date;
 }
+
+/** A reason is one line that says something, no longer than the file takes. */
+export const reasonFits = (reason: string): boolean => reason.trim() !== '' && reason.length <= MAX_IGNORE_REASON && !/[\r\n]/.test(reason);
 
 /** What stops one request, or null. */
 function problemOf(finding: Finding | undefined, request: IgnoreRequest, source: EntrySource): string | null {
