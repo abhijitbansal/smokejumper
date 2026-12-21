@@ -205,6 +205,16 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
     expect(reasonLine(summary(incomplete({ incomplete: ['console'] }), '/r/report.html', {}))).toBe('INCOMPLETE: a check did not finish on 1 page pass');
   });
 
+  it('names the unread links of a crawl start page as that, not as a check', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['links'] }), '/r/report.html', {}))).toBe('INCOMPLETE: the links of the start page of a crawl could not be read');
+  });
+
+  it('names both when a check did not finish on that start page too', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['console', 'links'] }), '/r/report.html', {}))).toBe(
+      'INCOMPLETE: a check did not finish on 1 page pass; the links of the start page of a crawl could not be read',
+    );
+  });
+
   it('names an exhausted budget when no page pass shows why', () => {
     expect(reasonLine(summary(incomplete({ budgetExhausted: true }), '/r/report.html', {}))).toBe('INCOMPLETE: the budget ran out');
   });

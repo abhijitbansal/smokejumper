@@ -1,12 +1,13 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, matchesExcludeGlobs, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions, type Screen } from '@smokejumper/spec';
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
-import { guardDestructiveRequests, maskPath } from './destructive-paths';
+import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { movedToExcluded } from './left-out';
 import { readAppVersion, readLinks, takeFullPageScreenshot, takePageScreenshot, takeSnapshot } from './page-pass-reads';
 import {
   bounded,
@@ -126,6 +127,8 @@ export interface PagePassResult {
    * nothing: its page entry, findings and links are not to be recorded.
    */
   movedTo?: string;
+  /** Set when `links` are not the page's links: it did not load, landed elsewhere, stalled, or the read failed. */
+  linksUnread?: true;
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   warnings: string[];
@@ -177,8 +180,11 @@ async function navigate(st: PagePassState): Promise<void> {
 const classify = (st: PagePassState): LandingProblem | null =>
   classifyLanding(st.input.url, st.page.url(), {
     loginPaths: st.input.loginPaths ?? DEFAULT_LOGIN_PATHS,
-    signedIn: st.input.signedInBySpec ?? st.input.storageState !== undefined,
+    signedIn: signedInOf(st.input),
   });
+
+/** Whether a landing on another path is the sign-in problem of a spec with `auth` (`PagePassInput.signedInBySpec`). */
+const signedInOf = (input: PagePassInput): boolean => input.signedInBySpec ?? input.storageState !== undefined;
 
 /** Waits for the page to go idle and settle, looks at where it is again, and notes a canonical redirect. */
 async function settleOnLanding(st: PagePassState): Promise<void> {
@@ -360,16 +366,11 @@ async function readPage(st: PagePassState) {
   return { ...links, screenshot, ...full, snapshot };
 }
 
-/**
- * The excluded page that the loaded page moved to, or undefined. The page asked for is never one of them: an excluded
- * route is left out before its pass. A landing on the login page is a finding of the page asked for, not a page left out.
- */
+/** The excluded page that the loaded page moved to, or undefined (`movedToExcluded`). */
 function movedToLeftOut(st: PagePassState): string | undefined {
   const { input } = st;
-  if (!st.navigated || st.landing === 'redirected-to-login' || !input.leftOut?.length) return undefined;
-  const landed = new URL(st.page.url());
-  if (landed.pathname === new URL(input.url).pathname || !matchesExcludeGlobs(input.leftOut, landed.pathname)) return undefined;
-  return maskPath(landed.pathname);
+  if (!st.navigated || !input.leftOut?.length) return undefined;
+  return movedToExcluded(input.url, st.page.url(), { globs: input.leftOut, ...(input.loginPaths ? { loginPaths: input.loginPaths } : {}), signedIn: signedInOf(input) });
 }
 
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
@@ -385,6 +386,8 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
 
   const raw = pageFindings(st);
   const metrics = await evaluateChecks(st, raw);
+  const stopped = stoppedRequestWarning(st.stoppedRequests, raw.map((r) => r.finding));
+  if (stopped !== undefined) st.warnings.push(stopped);
   const read = await readPage(st);
 
   const rels = { screenshot: read.screenshot, requestLog: `requests/${input.key}.json`, trace: `traces/${input.key}.zip` };
@@ -417,6 +420,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     page: result,
     findings,
     links: read.pageLinks,
+    ...(read.unread ? { linksUnread: true as const } : {}),
     ...(read.excludedLinks.size > 0 ? { excludedPaths: [...read.excludedLinks].sort() } : {}),
     ...(appVersion ? { appVersion } : {}),
     warnings: st.warnings,
@@ -431,7 +435,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, env.origin);
     // only a spec author chooses a page whose path looks destructive: nobody chose a URL that a crawl found
-    if (env.guard) await guardDestructiveRequests(context, env.origin, env.skippedPaths, input.crawl === true ? {} : { allowNavigationTo: input.url });
+    if (env.guard) {
+      const own = input.crawl === true ? {} : { allowNavigationTo: input.url };
+      await guardDestructiveRequests(context, env.origin, env.skippedPaths, { ...own, stoppedRequests: env.stoppedRequests });
+    }
     await input.onContext?.(context);
     const st: PagePassState = {
       ...env,

@@ -191,7 +191,7 @@ Classifies nothing, so only steps 1 to 4 and 7 apply: a changed source file that
 
 ## Monorepos
 
-The project root may be a subdirectory of the repository. A committed or tracked change to a file outside it, a workspace package the app imports through `node_modules` included, escalates as `unmapped` (`outside the project root`) unless an ignore glob matches its repository-relative path. An untracked file outside the project root is not listed at all (D150), so a new file in a sibling package does not run every spec until it is committed or staged.
+The project root may be a subdirectory of the repository. A committed or tracked change to a file outside it, a workspace package the app imports through `node_modules` included, escalates as `unmapped` (`outside the project root`) unless an ignore glob matches its repository-relative path. An ignore glob is the weakest rule here too, for Markdown: a `.md` or `.mdx` file outside the project root that a spec's `sources` names (`sources: ['../../packages/content/**']`, relative to the project root) selects that spec, and one that the import graph reaches from a page is judged as in [step 2](#2-ignored-files). Any other file that an ignore glob matches stays ignored there. An untracked file outside the project root is not listed at all (D150), so a new file in a sibling package does not run every spec until it is committed or staged.
 
 ## What the map cannot see
 

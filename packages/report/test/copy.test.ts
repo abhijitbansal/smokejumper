@@ -43,6 +43,7 @@ const STRINGS: Record<string, string> = {
   'shell.tabsNext': 'Show more tabs',
   'shell.tab.reviewNotRun': 'not run',
 
+  'verdict.incompleteLinks': 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
   'verdict.word.fail': 'Failed',
   'verdict.word.pass': 'Passed',
   'verdict.word.incomplete': 'Incomplete',
@@ -571,6 +572,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['routes.checked', () => COPY.routes.checked({ routes: 1, notChecked: 0 }), '1 route checked'],
   ['routes.checked', () => COPY.routes.checked({ routes: 2, notChecked: 5 }), '0 of 2 routes checked; 2 could not be'], // a count that does not fit the routes never goes below 0 checked
   ['routes.incomplete', () => COPY.routes.incomplete(['console', 'a11y']), 'incomplete: console, a11y'],
+  // `links` is no check: a reader must not take it for broken-links
+  ['routes.incomplete', () => COPY.routes.incomplete(['console', 'links']), 'incomplete: console, start page links not read'],
   ['routes.tagCount', () => COPY.routes.tagCount(1), '1 route'],
   ['routes.tagCount', () => COPY.routes.tagCount(12), '12 routes'],
   ['routes.urlsShown', () => COPY.routes.urlsShown(20, 212), 'Showing the first 20 of 212 URLs.'],

@@ -49,7 +49,7 @@ export {
   BLANKET_REASON,
   type ParsedRequestPattern,
 } from './patterns';
-export { matchTexts, REGEX_LIMIT_MS } from './regex-limit';
+export { matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS } from './regex-limit';
 export * from './perf';
 export * from './security';
 export * from './screens';

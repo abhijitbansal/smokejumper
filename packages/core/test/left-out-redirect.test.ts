@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { request } from 'playwright';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { redirectIntoLeftOut } from '../src/left-out';
-import { PROBE_LIMIT_MS } from '../src/redirect-follow';
+import { firstStoppedHop, PROBE_LIMIT_MS } from '../src/redirect-follow';
 
 /** The probe of a page before it is loaded, with `exclude` set (D412): which excluded page a redirect leads to, never requesting it. */
 let site: TestServer;
@@ -36,6 +37,10 @@ const holdsItsBodyUnlessAskedForOneByte: RouteHandler = (req, res) => {
   setTimeout(() => res.end(), 15_000).unref();
 };
 
+// `www.localhost` loops back too: the same site on another origin. There, a visitor with no sign-in is sent to /admin
+const toWww = (path: string): RouteHandler => (req, res) => respond.redirect(`http://www.localhost:${site.port}${path}`)(req, res);
+const adminUnlessSignedIn: RouteHandler = (req, res) => (req.headers['x-bypass'] === undefined ? respond.redirect('/admin/anonymous') : page)(req, res);
+
 beforeAll(async () => {
   const routes: Record<string, RouteHandler> = {};
   site = await startServer({ routes });
@@ -58,6 +63,9 @@ beforeAll(async () => {
     '/plain': page,
     '/via-logout': respond.redirect(`${elsewhere.url}/logout`),
     '/to-encoded': respond.redirect('/%61dmin/x'),
+    '/to-www': toWww('/landing'),
+    '/landing': adminUnlessSignedIn,
+    '/straight-to-www-admin': toWww('/admin/www'),
     ...chainOfSlowHops(),
     '/a1': respond.redirect('/a2'),
     'HEAD /a2': respond.status(405),
@@ -145,6 +153,44 @@ describe('redirectIntoLeftOut', () => {
     expect(await probe('/stream')).toBeUndefined();
     expect(Date.now() - started).toBeLessThan(4000);
     expect(site.requests.find((q) => q.method === 'GET')?.headers.range).toBe('bytes=0-0');
+  });
+
+  // `www.` of the site is asked without the sign-in: what it answers is not what the signed-in browser would get
+  const fromLocalhost = (path: string, http?: { headers: Record<string, string> }) =>
+    redirectIntoLeftOut(`http://localhost:${site.port}${path}`, { globs, ...(http ? { http } : {}) });
+
+  it('leaves no page out on the word of a hop it asked without the sign-in', async () => {
+    expect(await fromLocalhost('/to-www', { headers: { 'x-bypass': 'h' } })).toBeUndefined();
+    expect(asked(site)).toContain('/landing'); // positive control: the www. hop was asked
+    expect(asked(site)).not.toContain('/admin/anonymous');
+  });
+
+  it('still leaves it out for a probe that carries no sign-in, and when the signed-in hop itself points there (controls)', async () => {
+    expect(await fromLocalhost('/to-www')).toBe('/admin/anonymous');
+    expect(await fromLocalhost('/straight-to-www-admin', { headers: { 'x-bypass': 'h' } })).toBe('/admin/www');
+  });
+
+  it('disposes the context that carries the sign-in when the second context cannot be made', async () => {
+    const real = request.newContext.bind(request);
+    let disposed = 0;
+    const spy = vi
+      .spyOn(request, 'newContext')
+      .mockImplementationOnce(async (options) => {
+        const context = await real(options);
+        const dispose = context.dispose.bind(context);
+        context.dispose = async () => {
+          disposed++;
+          await dispose();
+        };
+        return context;
+      })
+      .mockRejectedValueOnce(new Error('no second context'));
+    try {
+      await expect(firstStoppedHop(`${site.url}/plain`, { stops: () => false })).rejects.toThrow('no second context');
+      expect(disposed).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('has a limit of its own when it is given no deadline: 20 seconds', () => {

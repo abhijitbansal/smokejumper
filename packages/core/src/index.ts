@@ -82,6 +82,7 @@ export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-st
 export { classifyLanding, isSameSiteMove, type LandingProblem, type PageFindingKind } from './landing';
 export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
+export { UNREAD_LINKS } from './pass-warnings';
 export { cappedMarks, lookedOf, needsPage } from './coverage';
 export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS, MAX_SETTING_ITEMS } from './run-record';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';

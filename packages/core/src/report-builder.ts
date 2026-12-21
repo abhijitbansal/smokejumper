@@ -2,6 +2,7 @@ import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
+import { UNREAD_LINKS } from './pass-warnings';
 import { capDeep, capText, MAX_REPORT_STRING_CHARS, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import { boundedAsked, boundedConfig, boundedGit } from './run-record';
@@ -50,8 +51,9 @@ function withoutDraftIncomplete(specById: Map<string, Spec>): (page: PageResult)
     if (page.incomplete === undefined) return page;
     const kept: PageResult = page.unfinished === undefined ? { ...page, unfinished: page.incomplete } : page;
     if (page.specId === undefined || specById.get(page.specId)?.frontmatter.status !== 'draft') return kept;
-    const { incomplete: _dropped, ...rest } = kept;
-    return rest;
+    const { incomplete, ...rest } = kept;
+    // a crawl that looked for no other page is incomplete whatever the status of the start page's spec
+    return incomplete?.includes(UNREAD_LINKS) ? { ...rest, incomplete: [UNREAD_LINKS] } : rest;
   };
 }
 
@@ -249,9 +251,15 @@ function findingsOf(
   }
 
   const built: Finding[] = [];
-  for (const [fp, group] of groups) built.push(findingOfGroup(fp, group, specById, known));
+  const parts = new Map<Finding, Finding[]>();
+  for (const [fp, group] of groups) {
+    const finding = findingOfGroup(fp, group, specById, known);
+    built.push(finding);
+    // a rule of the config must cover each raw finding folded into it, so each is built as a finding of its own too
+    if (group.length > 1 && ignoring?.rules.length) parts.set(finding, group.map((raw) => findingOfGroup(fp, [raw], specById, known)));
+  }
 
-  const ignored = applyIgnores(built, ignoring);
+  const ignored = applyIgnores(built, ignoring, parts);
   const { findings, cutRules } = capA11yNodes(ignored.findings);
   findings.sort(
     (a, b) =>

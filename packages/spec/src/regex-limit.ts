@@ -6,6 +6,8 @@ export const REGEX_PATTERN = /^\/(.+)\/([a-z]*)$/s;
 
 /** The longest one text may take, in milliseconds. */
 export const REGEX_LIMIT_MS = 250;
+/** The longest one pattern may take over all the texts it is asked about in a process, in milliseconds. */
+export const REGEX_BUDGET_MS = 2_000;
 /** Texts in one `vm` call: a call costs about 40 microseconds for its time limit, so a list goes in a few calls and not in one per text. */
 const CHUNK = 500;
 
@@ -16,9 +18,18 @@ interface Compiled {
   single: vm.Script;
 }
 
+/** Whether a pattern was switched off, and `spent` when the time over all texts ran out rather than one text's. */
+export interface TextMatches {
+  hits: boolean[];
+  timedOut: boolean;
+  spent?: true;
+}
+
 const compiled = new Map<string, Compiled | null>();
-/** Patterns that ran over the limit; they match nothing for the rest of the process. */
-const switchedOff = new Set<string>();
+/** Patterns that ran over a limit; they match nothing for the rest of the process. */
+const switchedOff = new Map<string, Omit<TextMatches, 'hits'>>();
+/** The milliseconds each pattern has taken so far. */
+const usedMs = new Map<string, number>();
 
 function compile(pattern: string, source: string, flags: string): Compiled | null {
   if (compiled.has(pattern)) return compiled.get(pattern) ?? null;
@@ -44,48 +55,55 @@ function isTimeout(error: unknown): boolean {
   return (error as { code?: string }).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT';
 }
 
-/** The answer for each text of one chunk, or the index of the text that ran over the limit. */
-function runChunk(c: Compiled, texts: readonly string[]): { hits: boolean[] } | { slowAt: number; hits: boolean[] } {
+/** The answer for each text of one batch, or null when the call ran over the limit. A batch of one has the limit to itself. */
+function runBatch(c: Compiled, texts: readonly string[]): boolean[] | null {
   c.sandbox.texts = texts;
+  c.sandbox.text = texts[0] as string;
   try {
-    return { hits: (c.chunk.runInContext(c.context, { timeout: REGEX_LIMIT_MS }) as unknown[]).map(Boolean) };
+    if (texts.length === 1) return [Boolean(c.single.runInContext(c.context, { timeout: REGEX_LIMIT_MS }))];
+    return (c.chunk.runInContext(c.context, { timeout: REGEX_LIMIT_MS }) as unknown[]).map(Boolean);
   } catch (error) {
-    if (!isTimeout(error)) return { hits: texts.map(() => false) };
+    return isTimeout(error) ? null : texts.map(() => false);
   }
-  // the chunk as a whole was slow: find out whether one text is the cause, each with the limit of its own
+}
+
+/** Switches the pattern off: it matches nothing, so that what it ignores does not depend on the order of the texts. */
+function switchOff(pattern: string, why: Omit<TextMatches, 'hits'>, count: number): TextMatches {
+  switchedOff.set(pattern, why);
+  return { hits: new Array<boolean>(count).fill(false), ...why };
+}
+
+/** The texts in calls of `CHUNK`. A call that is slow as a whole is run again text by text, to find whether one is the cause. */
+function runAll(pattern: string, c: Compiled, texts: readonly string[], now: () => number): TextMatches {
   const hits: boolean[] = [];
-  for (const [index, text] of texts.entries()) {
-    c.sandbox.text = text;
-    try {
-      hits.push(Boolean(c.single.runInContext(c.context, { timeout: REGEX_LIMIT_MS })));
-    } catch (error) {
-      if (isTimeout(error)) return { slowAt: index, hits };
-      hits.push(false);
-    }
+  let oneByOneUntil = 0;
+  while (hits.length < texts.length) {
+    const used = usedMs.get(pattern) ?? 0;
+    if (used >= REGEX_BUDGET_MS) return switchOff(pattern, { timedOut: true, spent: true }, texts.length);
+    const start = hits.length;
+    const batch = texts.slice(start, start + (start < oneByOneUntil ? 1 : CHUNK));
+    const began = now();
+    const answers = runBatch(c, batch);
+    usedMs.set(pattern, used + now() - began);
+    if (answers !== null) hits.push(...answers);
+    else if (batch.length === 1) return switchOff(pattern, { timedOut: true }, texts.length);
+    else oneByOneUntil = start + batch.length;
   }
-  return { hits };
+  return { hits, timedOut: false };
 }
 
 /**
  * Whether each text matches `pattern`: `/a regular expression/flags`, or a plain text that the text contains. An expression that
- * does not compile matches nothing. One that runs over `REGEX_LIMIT_MS` on a text counts that text and every later one as not
- * matched, and is switched off for the rest of the process; `timedOut` says so.
+ * does not compile matches nothing. One that runs over `REGEX_LIMIT_MS` on a text, or over `REGEX_BUDGET_MS` on all its texts
+ * together, is switched off for the rest of the process and matches no text, also none it matched before in the same call;
+ * `timedOut` says so, and `spent` that it was the time over all texts.
  */
-export function matchTexts(pattern: string, texts: readonly string[]): { hits: boolean[]; timedOut: boolean } {
+export function matchTexts(pattern: string, texts: readonly string[], now: () => number = () => performance.now()): TextMatches {
   const m = REGEX_PATTERN.exec(pattern);
   if (!m) return { hits: texts.map((text) => pattern !== '' && text.includes(pattern)), timedOut: false };
-  if (switchedOff.has(pattern)) return { hits: texts.map(() => false), timedOut: true };
+  const off = switchedOff.get(pattern);
+  if (off) return { hits: texts.map(() => false), ...off };
   const c = compile(pattern, m[1] as string, m[2] as string);
   if (c === null) return { hits: texts.map(() => false), timedOut: false };
-  const hits: boolean[] = [];
-  for (let start = 0; start < texts.length; start += CHUNK) {
-    const result = runChunk(c, texts.slice(start, start + CHUNK));
-    hits.push(...result.hits);
-    if ('slowAt' in result) {
-      switchedOff.add(pattern);
-      hits.push(...texts.slice(hits.length).map(() => false));
-      return { hits, timedOut: true };
-    }
-  }
-  return { hits, timedOut: false };
+  return runAll(pattern, c, texts, now);
 }

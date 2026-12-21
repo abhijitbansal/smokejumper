@@ -395,9 +395,28 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
         expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([]);
       });
 
-      it('a crawl does not carry it (its pages are not run from a spec list)', async () => {
+      it('a crawl whose page is covered by a draft spec says it too, and counts only the specs that cover a page', async () => {
         const cwd = await tempProject(
-          { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean').replace('approved', 'draft') },
+          {
+            'smokejumper.config.ts': configTs(server.url),
+            'smokejumper/specs/clean.md': spec('/clean').replace('approved', 'draft'),
+            'smokejumper/specs/elsewhere.md': spec('/no-link-leads-here').replace('approved', 'draft'),
+          },
+          { linkCli: true },
+        );
+        await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+        expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([
+          '1 of 1 spec is status: draft, so its findings do not gate; set status: approved if it should',
+        ]);
+      });
+
+      it('a crawl says nothing when no page it visited has a draft spec (control)', async () => {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': configTs(server.url),
+            'smokejumper/specs/clean.md': spec('/clean'),
+            'smokejumper/specs/elsewhere.md': spec('/no-link-leads-here').replace('approved', 'draft'),
+          },
           { linkCli: true },
         );
         await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });

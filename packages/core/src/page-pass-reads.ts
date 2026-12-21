@@ -74,10 +74,14 @@ function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<stri
   return [...seen];
 }
 
-/** The page's links, and the paths of the links an exclude glob dropped. Nothing from a page that did not load, landed elsewhere or stalled. */
-export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[]; excludedLinks: Set<string> }> {
+/**
+ * The page's links, and the paths of the links an exclude glob dropped. Nothing from a page that did not load, landed
+ * elsewhere or stalled, or whose read failed: `unread` says so.
+ */
+export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[]; excludedLinks: Set<string>; unread: boolean }> {
   let pageLinks: string[] = [];
   const excludedLinks = new Set<string>();
+  let unread = true;
   if (st.navigated && st.landing === null && !st.stalled) {
     try {
       const hrefs = await bounded(
@@ -85,12 +89,13 @@ export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[
         st.readMs,
       );
       pageLinks = pageLinksOf(st, hrefs, excludedLinks);
+      unread = false;
     } catch (e) {
       if (e instanceof ReadTimeout) await stall(st, 'the links');
       else if (!st.stalled) st.warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  return { pageLinks, excludedLinks };
+  return { pageLinks, excludedLinks, unread };
 }
 
 /** The screenshot of the page, relative to the run folder. */

@@ -1,4 +1,4 @@
-import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
+import { appSourceLabel, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 import { COMPARE_COPY } from './copy-compare';
 import { PREVIOUS_SCAN_FOLDERS } from './extras';
@@ -156,6 +156,7 @@ export const COPY = {
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
     incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
     incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
+    incompleteLinks: 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
     incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
@@ -342,8 +343,8 @@ export const COPY = {
     checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
       notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
     more: 'Details',
-    /** The checks of a route that did not complete (D140), by id. */
-    incomplete: (ids: readonly string[]) => `incomplete: ${ids.join(', ')}`,
+    /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
+    incomplete: (ids: readonly string[]) => `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id)).join(', ')}`,
     tags: 'Tags',
     tagFilter: 'Show only routes with a tag',
     /** The number after a tag in the filter: the routes of the run that hold it. */

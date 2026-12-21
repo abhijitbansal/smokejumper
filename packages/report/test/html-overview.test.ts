@@ -285,6 +285,14 @@ describe('the verdict', () => {
       expect(text).not.toContain(STOPPED);
     });
 
+    it('unread links of a crawl start page: says that, and names no flow or check that did not happen', () => {
+      const text = incompleteOf({}, { pages: [pass('/a', 375, vitals(100), { incomplete: ['links'] })] });
+      expect(text).toContain('The links of the start page could not be read, so no other page was looked for.');
+      expect(text).not.toContain('a model');
+      expect(text).not.toContain('did not complete');
+      expect(text).not.toContain(STOPPED);
+    });
+
     it('routes that were not checked: says how many were and were not, and not that the run stopped', () => {
       const text = incompleteOf({}, { findings: [pageFinding('unreachable', { route: '/products' })] });
       expect(text).toContain(COPY.verdict.incompleteUnchecked(0, 1));
