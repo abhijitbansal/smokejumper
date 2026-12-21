@@ -4,6 +4,7 @@
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 cli="${SMOKEJUMPER_CLI:-$here/../../packages/cli}"
+[ -z "$(ls -A)" ] || { echo "place.sh: $PWD is not empty; run it in a new folder" >&2; exit 1; }
 cp -R "$here/$1/." .
 git init -q -b main
 git config user.name Demo
