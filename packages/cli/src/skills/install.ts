@@ -250,7 +250,16 @@ async function installTarget(
     return result(target, 'skipped', { reason: 'linked' });
   }
   if (kind === 'other') return result(target, 'skipped', { reason: 'modified' });
+  return updateInstalled(target, bundled, options, apply);
+}
 
+/** A skill folder that exists as a folder: left as it is, brought up to date or, for an edited one, left alone unless `force`. */
+async function updateInstalled(
+  target: Target,
+  bundled: SkillTree,
+  options: InstallOptions,
+  apply: (paths: Iterable<string>, obsolete?: Iterable<string>) => Promise<void>,
+): Promise<InstallResult> {
   const installed = (await readSkillTree(target.dir))!;
   // A file an install would write that is a link is never pristine and never written through: it counts as an edit (D272 part 4).
   const linked = await linkedPaths(target.dir, [...bundled.keys(), SKILL_MARKER_FILE]);
