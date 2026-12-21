@@ -87,8 +87,8 @@ products-id:
 
 ## Output
 
-Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs. See [docs/cli.md](docs/cli.md#the-run-directory).
-A run id and its shareable copy hold your user name (what `whoami` prints); `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out ([config](docs/config.md#runidhost)).
+Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs ([docs/cli.md](docs/cli.md#the-run-directory)).
+To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs and your user name ([`runIdHost: false`](docs/config.md#runidhost) or `SMOKEJUMPER_RUN_ID_HOST=0` drops the name).
 
 ## With a coding agent
 
@@ -110,18 +110,18 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.4.0
 
-- **New: compare runs.** What is new, fixed, slower and faster: a Compare tab, `smokejumper compare` and `smokejumper history`.
-- **New:** every run checks its own numbers for anything odd, with no AI. The Anomalies tab lists what stands out.
-- **New:** the report says why each request failed. One that the browser cancelled after a 200 no longer counts as failed, unless it was the page itself.
-- **New:** a layout problem shows a picture with a box round the element that does not fit.
-- **New:** `init` writes every setting, commented out and explained. The report shows how a run was set up.
+- **New: compare runs.** What is new, fixed, slower and faster, with charts: a Compare tab, `smokejumper compare` and `smokejumper history`.
+- **New: one file to send.** The shareable copy of a report holds its screenshots and logs. `smokejumper report --zip` packs a whole run.
+- **New: ignore and exclude.** An Ignore button on each finding writes the command that hides it, with your reason. `exclude` in the config leaves pages out.
+- **New:** the report shows how a run was set up, every setting with its default, and `init` writes them all, commented out and explained.
+- **New:** a layout problem shows a picture with a box round the element, a failed request says why, and every run checks its own numbers for anything odd, with no AI.
 - **New:** commands end with what to do next, and Claude Code gets six commands, such as `/smokejumper-qa`.
-- **Changed:** accessibility problems are "Should fix" and no longer fail a run. `checks: { a11y: { gate: true } }` brings that back.
+- **Changed: screen sizes.** Pages are checked as phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro. 1440 px is no longer a default; set your own list with `viewports`.
+- **Changed:** accessibility problems are "Should fix" and no longer fail a run. `checks: { a11y: { gate: true } }` brings that back. A request that the browser cancelled no longer counts as failed.
 - **Changed:** run ids hold your user name, not your computer's, and the report names your uncommitted files. Look before you send one.
 - **Changed:** in a subfolder, a command uses the project's config and runs folder. `init` prints next steps on stderr.
-- **Fixed:** installs. Commands work after `npx smokejumper init` with nothing installed, strict peer checks pass, and the skill can use npm when pnpm or Yarn is missing.
-- **Fixed:** `skills install` updates an unedited skill that `npx skills add` had copied. Saved page text shows hidden characters as codes.
-- **Fixed:** after a plain `plan`, `latest` named a folder with no report. Spec edits waiting for your yes are no longer lost.
+- **Fixed:** filter the findings by a page and each card shows that page, not the first one it was seen on. After a plain `plan`, `latest` no longer names a folder with no report.
+- **Fixed:** installs. `npx smokejumper init` works with nothing installed, strict peer checks pass, and `skills install` updates an unedited skill that `npx skills add` had copied.
 
 ### 0.3.0
 

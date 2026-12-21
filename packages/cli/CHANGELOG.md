@@ -30,6 +30,8 @@
   - Ignore a finding you accept with `smokejumper ignore <id> --reason "..."` (written to `smokejumper/ignore.json`, one page or everywhere, `--undo` takes it back) or with `ignore` rules in the config. It stays in the report with the reason and never fails a run. Each card of the report has an Ignore button that writes the command for you to paste.
   - Fixed: a card of the Findings tab that covers several pages showed the first page whatever you filtered to. It shows the page you filtered to, with its own message, pictures and files, and lists the others.
   - The Compare tab draws charts (Chart.js, inside the file, no network): problems and median load time for each run, before and now for the pages that changed, and one page over the runs. The tables stay.
+  - **Changed:** the shareable copy (`smokejumper-<run id>.html`) now holds the screenshots and logs inside it, up to 25 MB, so it can be sent alone. It shows the screens of your app to whoever gets it, and it never holds a browser trace, which can carry a sign-in. Its name says your user name once. The run folder grows by the size of the copy.
+  - `smokejumper report --zip [file]` writes one zip of a whole run, without browser traces; `--with-traces` adds them after a warning.
 
 ## 0.3.0
 
