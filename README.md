@@ -38,7 +38,7 @@ npx smokejumper skills install
 ```
 
 - Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second command), and git (for `impact` and `run --changed`).
-- pnpm, Yarn, your own Playwright, what is supported: [docs/quickstart.md](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
+- pnpm or Yarn: [quickstart step 1](docs/quickstart.md#1-install). Your own Playwright: [step 2](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
 - To try it on your own app with your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
 
 ## Quickstart
