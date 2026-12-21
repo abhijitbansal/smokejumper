@@ -176,6 +176,75 @@ async function configAbove(cwd: string, io: Io, say: (line: string) => void): Pr
   return true;
 }
 
+type Fail = (message: string) => number;
+
+/** The framework `--framework` names, or none when it is not given; an exit code for a name that is not one. */
+function chosenFramework(options: InitOptions, fail: Fail): { chosen: InitFramework | undefined } | number {
+  if (options.framework === undefined) return { chosen: undefined };
+  if (!(INIT_FRAMEWORKS as readonly string[]).includes(options.framework)) {
+    return fail(`--framework must be one of ${INIT_FRAMEWORKS.join(', ')} (got "${options.framework}")`);
+  }
+  return { chosen: options.framework as InitFramework };
+}
+
+/** The directory init writes into; an exit code when it is not there or not a directory. */
+async function workingDirectory(options: InitOptions, io: Io, fail: Fail): Promise<string | number> {
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  let isDir: boolean;
+  try {
+    isDir = (await stat(cwd)).isDirectory();
+  } catch {
+    return fail(`directory not found: ${cwd}`);
+  }
+  return isDir ? cwd : fail(`not a directory: ${cwd}`);
+}
+
+/** The name of the first config file of any name that is in `cwd`, or null. */
+async function existingConfigName(cwd: string): Promise<string | null> {
+  for (const name of CONFIG_NAMES) {
+    if (await exists(join(cwd, name))) return name;
+  }
+  return null;
+}
+
+/** Says that the config exists and is not rewritten, and which adapter `run --changed` will use. Never fails init. */
+async function sayExistingConfig(options: InitOptions, io: Io, say: (line: string) => void, existing: string, configFile: string): Promise<void> {
+  say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
+  // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
+  try {
+    const { config } = await loadProjectConfig(io, { cwd: options.cwd, config: existing });
+    if (config !== null) {
+      say(`framework ${config.framework} (from ${existing})`);
+      setOutcome(io, 'init', { framework: config.framework, startURL: config.baseURL });
+    }
+  } catch (e) {
+    io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
+  }
+}
+
+/** Writes the starter config for the chosen or the detected framework, and says so. */
+async function createConfig(cwd: string, io: Io, say: (line: string) => void, pkg: PackageJson, chosen: InitFramework | undefined, configFile: string, authSetupFile: string): Promise<void> {
+  const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
+  if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
+  const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
+  setOutcome(io, 'init', { configCreated, framework: detection.framework, startURL: configCreated ? defaultBaseUrl(detection.framework) : null });
+  say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
+}
+
+/** Writes the specs folder, the legend and the auth setup stub that init always offers, and the `.gitignore` lines. */
+async function createScaffold(cwd: string, say: (line: string) => void, authSetupFile: string): Promise<void> {
+  for (const [rel, content] of [
+    [GITKEEP_FILE, ''],
+    // the legend and no entry: the first `plan` appends its draft under it, and a file with only comments loads as no spec (D351)
+    [SPECS_YAML_FILE, withLegend('', 'yaml', SPECS_YAML_FILE)],
+    [authSetupFile, AUTH_SETUP_TEMPLATE],
+  ] as const) {
+    say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
+  }
+
+  say(await updateGitignore(cwd));
+}
+
 /**
  * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
  * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the
@@ -185,28 +254,18 @@ async function configAbove(cwd: string, io: Io, say: (line: string) => void): Pr
  * skipped. Exit 0, or 2 on bad input or a file error.
  */
 export async function runInit(options: InitOptions, io: Io): Promise<number> {
-  const fail = (message: string): number => {
+  const fail: Fail = (message) => {
     io.err(`error: ${message}\n`);
     return 2;
   };
   if (options.config !== undefined) {
     return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
   }
-  let chosen: InitFramework | undefined;
-  if (options.framework !== undefined) {
-    if (!(INIT_FRAMEWORKS as readonly string[]).includes(options.framework)) {
-      return fail(`--framework must be one of ${INIT_FRAMEWORKS.join(', ')} (got "${options.framework}")`);
-    }
-    chosen = options.framework as InitFramework;
-  }
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
-  let isDir: boolean;
-  try {
-    isDir = (await stat(cwd)).isDirectory();
-  } catch {
-    return fail(`directory not found: ${cwd}`);
-  }
-  if (!isDir) return fail(`not a directory: ${cwd}`);
+  const framework = chosenFramework(options, fail);
+  if (typeof framework === 'number') return framework;
+  const { chosen } = framework;
+  const cwd = await workingDirectory(options, io, fail);
+  if (typeof cwd === 'number') return cwd;
 
   const say = (line: string) => io.out(`${line}\n`);
   try {
@@ -220,48 +279,15 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       io.out(configTemplate(detection.framework, authSetupFile));
       return 0;
     }
-    let existing: string | null = null;
-    for (const name of CONFIG_NAMES) {
-      if (await exists(join(cwd, name))) {
-        existing = name;
-        break;
-      }
-    }
+    const existing = await existingConfigName(cwd);
     if (existing === null && options.cwd === undefined && (await configAbove(cwd, io, say))) {
       setOutcome(io, 'init', { configExisted: true, configAbove: true });
       return 0;
     }
     setOutcome(io, 'init', { configExisted: existing !== null });
-    if (existing !== null) {
-      say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
-      // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
-      try {
-        const { config } = await loadProjectConfig(io, { cwd: options.cwd, config: existing });
-        if (config !== null) {
-          say(`framework ${config.framework} (from ${existing})`);
-          setOutcome(io, 'init', { framework: config.framework, startURL: config.baseURL });
-        }
-      } catch (e) {
-        io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
-      }
-    } else {
-      const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
-      if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-      const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
-      setOutcome(io, 'init', { configCreated, framework: detection.framework, startURL: configCreated ? defaultBaseUrl(detection.framework) : null });
-      say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
-    }
-
-    for (const [rel, content] of [
-      [GITKEEP_FILE, ''],
-      // the legend and no entry: the first `plan` appends its draft under it, and a file with only comments loads as no spec (D351)
-      [SPECS_YAML_FILE, withLegend('', 'yaml', SPECS_YAML_FILE)],
-      [authSetupFile, AUTH_SETUP_TEMPLATE],
-    ] as const) {
-      say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
-    }
-
-    say(await updateGitignore(cwd));
+    if (existing !== null) await sayExistingConfig(options, io, say, existing, configFile);
+    else await createConfig(cwd, io, say, pkg, chosen, configFile, authSetupFile);
+    await createScaffold(cwd, say, authSetupFile);
     return 0;
   } catch (e) {
     return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);
