@@ -16,7 +16,7 @@ const HEADER = [
   '',
   "<!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->",
   '',
-  'Run every command as `npx --no-install smokejumper <command>`, from the folder that holds the config. A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
+  'Run every command as `npx --no-install smokejumper <command>`, from the project (the folder of its config or one below it). A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
   '',
 ].join('\n');
 
