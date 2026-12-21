@@ -176,6 +176,17 @@ function scan(
 /** What `scan` calls, in the page, by name. */
 const SCAN_HELPERS = [styleOf, isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, overflowingElements, pageScrollCandidates, textIsClipped, clipCandidates];
 
+/**
+ * The page scrolled sideways in both scans and no element did it in both (they move, or are drawn anew): the page itself is
+ * then the finding. It is suppressed only when an entry matched every element of both scans.
+ */
+function wholePageScroll(first: ScanResult, second: ScanResult): Candidate[] {
+  const [before, now] = [first, second].map((r) => r.candidates.filter((c) => c.kind === 'page-scroll')) as [Candidate[], Candidate[]];
+  if (before.length === 0 || now.length === 0) return [];
+  const ignored = [...before, ...now].every((c) => c.ignoreIdx >= 0);
+  return [{ kind: 'page-scroll', selector: 'html', ignoreIdx: ignored ? (now[0] as Candidate).ignoreIdx : -1, right: Math.max(...now.map((c) => c.right ?? 0)) }];
+}
+
 class OverflowSession implements CheckSession {
   private result: ScanResult | null = null;
   constructor(private readonly ctx: CheckContext) {}
@@ -200,7 +211,9 @@ class OverflowSession implements CheckSession {
     await page.waitForTimeout(RECHECK_MS);
     const second = await this.measure(page);
     const stable = new Set(first.candidates.map((c) => `${c.kind}:${c.selector}`));
-    this.result = { ...second, candidates: second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`)) };
+    const kept = second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`));
+    const whole = kept.some((c) => c.kind === 'page-scroll') ? [] : wholePageScroll(first, second);
+    this.result = { ...second, candidates: [...whole, ...kept] };
   }
 
   warnings(): string[] {

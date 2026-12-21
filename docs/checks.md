@@ -78,11 +78,11 @@ Built-in false-positive rules:
 
 - Horizontal only: text clipped vertically (a "read more" box, a collapsed accordion) is never flagged.
 - Skipped: anything inside a carousel (`[aria-roledescription*="carousel"]`), `pre` or `code`; form controls (`input`, `select`, `textarea`, `button`); screen-reader-only elements (boxes of 1 px or less, or absolutely positioned and clipped with `clip: rect(0 0 0 0)` or `clip-path: inset(50%)`); anything inside a horizontal scroll container (`overflow-x: auto` or `scroll`); text truncated on purpose (`text-overflow: ellipsis`, `-webkit-line-clamp`). For page scroll, elements that are hidden, `position: fixed`, or inside a clipping ancestor are skipped too.
-- The re-check after 1 s drops anything that was not there both times.
+- The re-check after 1 s drops anything that was not there both times. A page that scrolls sideways both times, but by no element that is in both (a ticker that is drawn anew, say), is reported as one finding on `html`; that one is suppressed only when `ignore` entries cover every element of both scans.
 
 Suppress with CSS selectors in `checks.overflow.ignore` ([specs.md](specs.md#overflowignore-css-selectors)). `details` holds `kind` (`page-scroll` or `clip`), `viewportWidth` and the measured widths.
 
-Limits: at most 5000 elements are examined per page; on a larger page the rest are skipped, the pass warns `overflow examined 5000 of N elements`, and findings carry `details.capped`. The page-level finding on `html` cannot be suppressed.
+Limits: at most 5000 elements are examined per page; on a larger page the rest are skipped, the pass warns `overflow examined 5000 of N elements`, and findings carry `details.capped`. The page-level finding on `html` cannot be suppressed by naming `html`, except in the case above.
 
 ## duplicate-requests
 

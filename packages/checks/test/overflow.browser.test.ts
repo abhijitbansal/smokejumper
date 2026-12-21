@@ -33,6 +33,11 @@ describe('overflow check', () => {
     expect(summarize(await run('trigger-clipped-name.html', 1440))).toEqual([]);
   });
 
+  it('reports the page itself when the element that makes it scroll sideways is drawn anew between the two scans', async () => {
+    const r = await run('trigger-redrawn.html', 375);
+    expect(summarize(r)).toEqual([{ check: 'overflow', severity: 'high', gating: true, target: 'page-scroll:html', selector: 'html', suppressed: false }]);
+  });
+
   it('flags a table that makes the page scroll sideways at 375 and 768, not at 1440', async () => {
     for (const width of [375, 768]) {
       const r = await run('trigger-sideways-table.html', width);

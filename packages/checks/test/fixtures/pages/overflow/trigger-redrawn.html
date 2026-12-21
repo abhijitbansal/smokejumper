@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A wide element that is drawn anew</title>
+    <style>
+      body { margin: 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Ticker</h1>
+      <div id="ticker"></div>
+    </main>
+    <script>
+      // a new element, with a new id, every 100 ms: the page always scrolls sideways, and never by the same element
+      let frame = 0;
+      const draw = () => {
+        document.getElementById('ticker').innerHTML = `<div id="frame-${frame++}" style="width: 900px; height: 10px; background: #ccc">ticker</div>`;
+      };
+      draw();
+      setInterval(draw, 100);
+    </script>
+  </body>
+</html>
