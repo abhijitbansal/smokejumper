@@ -43,6 +43,9 @@
   - Fixed: an `ignore` rule and `checks.console.ignore` hide only what they match, not everything that is folded into the same finding, and a regular expression that is switched off because it is slow hides nothing.
   - Signed-in runs load scripts, styles, fonts and images whose file name says delete or logout. When a page has an error after a request was held back, the report names that request.
   - A crawl says when only draft specs cover its pages, and `run --changed` picks up a Markdown file outside the project that a spec names or a page imports.
+  - Known secrets are masked in every text of a run, the crash message, the drafts and `llm.jsonl` included, also where a text was cut. More header names are read as secrets (`x-jwt`, `x-authentication`, `x-credential`, `xApiKey`). Routes, screenshots and browser traces are not masked.
+  - **Changed:** `run --changed` ends INCOMPLETE (exit 3), not PASS, when it had only new routes and the browser to draft them did not start, so no page was checked. `plan` and draft visits load no page of an excluded path.
+  - A spec file that is a pipe or over 5 MiB is refused before a browser or a model starts, and text that comes from a page is printed as one plain line, without control or direction characters.
 
 ## 0.3.0
 
