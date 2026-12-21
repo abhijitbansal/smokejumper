@@ -30,8 +30,15 @@ function canEverywhere(g: FindingGroup): boolean {
 
 const button = (what: string, label: string, attrs = ''): string => `<button type="button" data-ig="${what}"${attrs}>${e(label)}</button>`;
 
-/** A crawl of another site and a crawl with no config read no ignore file, so their report offers none (D413). */
-const readsIgnores = (ctx: PageCtx): boolean => ctx.report.run.anonymous !== true && ctx.report.run.config?.file !== null;
+/**
+ * A crawl of another site and a crawl with no config read no ignore file, so their report offers none (D413). There was no
+ * config when the report stores `baseURL` among its settings and names no file (as `configFileText` of run-setup.ts reads it).
+ */
+function readsIgnores(ctx: PageCtx): boolean {
+  const { anonymous, config } = ctx.report.run;
+  const noConfig = config?.file === null && config.settings.some((s) => s.key === 'baseURL');
+  return anonymous !== true && !noConfig;
+}
 
 /** The button and its small choice; a page that did not load says what to do instead. */
 export function ignoreControl(ctx: PageCtx, g: FindingGroup): string {

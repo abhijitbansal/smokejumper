@@ -21,6 +21,12 @@ describe('viewports of the config', () => {
     ]);
   });
 
+  it('drops an exact repeat of a width or a name, as 0.3 took one', () => {
+    const config = resolveConfig({ baseURL: 'http://x', viewports: [375, 'tablet', 375, 'tablet', 1440, 1440] }, '/r', 'c.ts');
+    expect(config.screens.map((s) => s.width)).toEqual([375, 768, 1440]);
+    expect(config.viewports).toEqual([375, 'tablet', 1440]);
+  });
+
   it.each([
     ['an unknown name', ['laptop'], /viewports\.0": unknown screen "laptop"; must be a width in pixels \(200 to 4000\), a name \(phone, tablet, windows-16, macbook-16\)/],
     ['a width out of range', [100], /viewports\.0": must be a width in pixels \(200 to 4000\)/],

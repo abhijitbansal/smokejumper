@@ -63,12 +63,14 @@ export function matchesRequestPattern(
 }
 
 const REGEX_PATTERN = /^\/(.+)\/([a-z]*)$/s;
+/** What a regular expression of a user reads of a text: a page decides how long a text is, and a slow expression takes longer the longer it is. */
+const MAX_REGEX_TEXT = 2000;
 
 export function matchesTextPattern(pattern: string, text: string): boolean {
   const m = REGEX_PATTERN.exec(pattern);
   if (m) {
     try {
-      return new RegExp(m[1] as string, m[2]).test(text);
+      return new RegExp(m[1] as string, m[2]).test(text.slice(0, MAX_REGEX_TEXT));
     } catch {
       return false;
     }
@@ -82,6 +84,36 @@ export function isBlanketSelector(selector: string): boolean {
 
 export function isBlanketGlob(glob: string): boolean {
   return BLANKET_GLOBS.has(glob.trim());
+}
+
+// Routes with nothing in common, in sets by shape (one segment, deeper, with a trailing slash): a glob that matches all of a set
+// names no route in particular, however it is written
+const PROBE_ROUTES = [
+  ['/a', '/Zq9-kw_7.x', '/0'],
+  ['/a/b/c', '/Zq9/kw_7.x/0/m-n/pq'],
+  ['/a/', '/Zq9/kw_7.x/'],
+];
+// Texts as varied as what `match` reads (a message, a request, a selector, an odd one): a pattern that matches all of them matches anything
+const PROBE_TEXTS = ['TypeError: x is undefined', 'GET https://cdn.test/a.js?v=2', 'div.card > img', 'Zq7Wk9vBnM4x'];
+// a quantifier with no upper limit: `+`, `*`, `{2,}`, `{2,9}`
+const REPEAT = String.raw`(?:[+*]|\{\d+,\d*\})`;
+const NESTED_REPEAT = new RegExp(String.raw`\([^()]*${REPEAT}[^()]*\)${REPEAT}`);
+
+/** Whether a route glob of an `ignore` rule of the config is every route (D413). */
+export function isEveryRoute(glob: string): boolean {
+  return isBlanketGlob(glob) || PROBE_ROUTES.some((routes) => routes.every((route) => matchesRouteGlobs([glob], route)));
+}
+
+/** Whether a `match` of an `ignore` rule of the config matches anything (D413). */
+export function matchesAnyText(pattern: string): boolean {
+  return PROBE_TEXTS.every((text) => matchesTextPattern(pattern, text));
+}
+
+/** Whether a `/regular expression/` repeats a group that itself repeats, as `(a+)+` does: on a long text it can take minutes. */
+export function repeatsARepeat(pattern: string): boolean {
+  const source = REGEX_PATTERN.exec(pattern)?.[1];
+  // an escaped character and a character class are one character each
+  return source !== undefined && NESTED_REPEAT.test(source.replace(/\\./g, '_').replace(/\[[^\]]*\]/g, '_'));
 }
 
 export function textPatternProblem(pattern: string): string | null {

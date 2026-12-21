@@ -53,6 +53,40 @@ describe('the file', () => {
     expect(await readdir(join(root, 'smokejumper'))).toEqual(['ignore.json']);
   });
 
+  it('keeps the entry another command wrote since this one read the file', async () => {
+    const root = await makeTempDir('sj-ignore-');
+    const mine = addIgnoreEntries(await readIgnoreFile(root), [entry(B)]);
+    await writeIgnoreFile(root, addIgnoreEntries(null, [entry(A)]));
+    await writeIgnoreFile(root, mine);
+    expect((await readIgnoreFile(root))?.entries).toEqual([entry(A), entry(B)]);
+  });
+
+  it('takes back its own ids only, and keeps what was added since the read', async () => {
+    const root = await makeTempDir('sj-ignore-');
+    await writeIgnoreFile(root, addIgnoreEntries(null, [entry(A), entry(B)]));
+    const mine = removeIgnoreEntries(await readIgnoreFile(root), [A]).file;
+    await writeIgnoreFile(root, addIgnoreEntries(await readIgnoreFile(root), [entry('cccccccccccc')]));
+    await writeIgnoreFile(root, mine);
+    expect((await readIgnoreFile(root))?.entries).toEqual([entry(B), entry('cccccccccccc')]);
+  });
+
+  it('loses no entry when two writes of one process run at once', async () => {
+    const root = await makeTempDir('sj-ignore-');
+    await Promise.all([A, B, 'cccccccccccc'].map((id) => writeIgnoreFile(root, addIgnoreEntries(null, [entry(id)]))));
+    expect((await readIgnoreFile(root))?.entries.map((e) => e.id)).toEqual([A, B, 'cccccccccccc']);
+  });
+
+  it.each([
+    ['a file', (at: string) => writeFile(at, 'not a folder')],
+    ['a link to nothing', (at: string) => symlink(join(at, 'nowhere'), at, 'dir')],
+  ])('says it cannot write when smokejumper is %s', async (_name, make) => {
+    const root = await makeTempDir('sj-ignore-');
+    await make(join(root, 'smokejumper'));
+    const done = writeIgnoreFile(root, addIgnoreEntries(null, [entry(A)]));
+    await expect(done).rejects.toThrow(`cannot write ${join(root, 'smokejumper', 'ignore.json')}: `);
+    await expect(done).rejects.toMatchObject({ name: 'ConfigError' });
+  });
+
   it.each([
     ['text that is not JSON', '{nope', 'is not JSON'],
     ['another version', '{"version":2,"entries":[]}', 'version'],

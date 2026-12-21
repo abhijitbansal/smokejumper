@@ -49,6 +49,12 @@ describe('matchesTextPattern', () => {
     expect(matchesTextPattern('Loop', 'a loop b')).toBe(false);
     expect(matchesTextPattern('', 'anything')).toBe(false);
   });
+  it('runs a regex on the first 2,000 characters of a text only, and a plain text on all of it', () => {
+    const long = `${'x'.repeat(2000)}needle`;
+    expect(matchesTextPattern('/needle/', long)).toBe(false);
+    expect(matchesTextPattern('/needle/', `${'x'.repeat(1994)}needle`)).toBe(true);
+    expect(matchesTextPattern('needle', long)).toBe(true);
+  });
 });
 
 describe('matchesPathGlobs', () => {

@@ -1,5 +1,6 @@
-import { matchesExcludeGlobs, PERF_BUDGET_RULES } from '@smokejumper/spec';
+import { PERF_BUDGET_RULES } from '@smokejumper/spec';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
+import { storedGlobsMatcher } from './stored-globs';
 
 /**
  * Why a run did not look for a finding (v0.4 design, section 4). `check`: the check was not on. `rule`: the rule was switched off
@@ -28,7 +29,13 @@ interface RunIndex {
   pageFindings: Set<string>;
   /** the rules and checks marked `capped` on any page of the route */
   capped: Map<string, Set<string>>;
+  /** the paths (no query) of the pages the run has an entry for and did not skip */
+  visited: Set<string>;
+  /** whether a glob of `run.excluded` names a path; undefined when that cannot be told */
+  leftOutByGlob: (pathname: string) => boolean | undefined;
 }
+
+const withoutSearch = (path: string): string => path.split('?')[0] as string;
 
 const indexes = new WeakMap<RunRec, RunIndex>();
 
@@ -45,7 +52,11 @@ function addFlowPass(index: RunIndex, page: PageRec): void {
 }
 
 function buildIndex(run: RunRec): RunIndex {
-  const index: RunIndex = { passes: new Map(), routes: new Set(), flows: new Map(), flowUnfinished: new Map(), pageFindings: new Set(), capped: new Map() };
+  const index: RunIndex = {
+    passes: new Map(), routes: new Set(), flows: new Map(), flowUnfinished: new Map(), pageFindings: new Set(), capped: new Map(),
+    visited: new Set(run.pages.filter((page) => !page.skipped).map((page) => withoutSearch(page.path))),
+    leftOutByGlob: storedGlobsMatcher(run.excluded?.globs ?? []),
+  };
   for (const page of run.pages) {
     if (page.kind === 'page') {
       addTo(index.passes, key(page.route, page.viewport), page);
@@ -147,16 +158,19 @@ function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: 
 }
 
 /**
- * Whether the run left out a page the finding was seen at, or the page its broken link points to (D412): that page was not
- * asked for, so the finding's absence says nothing, even when another page of the route was loaded.
+ * Whether the run left out, or may have left out, a page the finding was seen at or the page its broken link points to (D412):
+ * that page was not asked for, so the finding's absence says nothing, even when another page of the route was loaded. When the
+ * report does not say all that was left out, a page the run has no entry for may be one of them.
  */
 function wasLeftOut(run: RunRec, f: FindingRec): boolean {
   const { excluded } = run;
   if (excluded === null) return false;
+  const index = indexOf(run);
   const seen = f.linkPath === null ? f.paths : [...f.paths, f.linkPath];
   return seen.some((path) => {
-    const pathname = path.split('?')[0] as string;
-    return excluded.paths.has(pathname) || matchesExcludeGlobs(excluded.globs, pathname);
+    const pathname = withoutSearch(path);
+    const named = excluded.paths.has(pathname) ? true : index.leftOutByGlob(pathname);
+    return named === true || ((named === undefined || excluded.partial) && !index.visited.has(pathname));
   });
 }
 

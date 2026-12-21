@@ -182,7 +182,7 @@ These are the sizes of the whole screen, not of a browser window with its toolba
 - A width of a built-in screen gets that screen's height (`768` is 768 x 1024). Any other width is 812 px high below 768 and 900 px high from 768 up.
 - A screen narrower than 768 px is emulated as a phone (mobile viewport, touch); from 768 up it is a desktop window.
 - Your own screen has a `name` (1 to 32 lower-case letters, digits or hyphens, not a built-in name) and a `width`, and a `height` or a `ratio` or neither. The report shows the name as you wrote it.
-- **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two entries of one width are refused. A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
+- **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two different entries of one width are refused (the same width or name written twice counts once). A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
 - Every page is loaded and checked once at each size, so each size adds one page pass for every page and makes the run longer; by how much depends on the app. List fewer for a quicker run.
 
 ### `exclude`
@@ -195,7 +195,9 @@ exclude: ['/admin/**', '/reports/live', '/products/[id]'],
 
 - A glob matches the path of the page as [`crawl.exclude`](#crawl) does (with or without a trailing slash, any letter case, the base path included). It also matches the route of a spec as written, so `/products/[id]` names that spec, and `/products/*` names it by the page it loads.
 - `--exclude <glob>` on `run`, `crawl`, `baseline` and `plan` adds to it for one command. `crawl.exclude` adds to it in a crawl.
-- A matching spec does not run, and a matching page is not crawled, probed by the link check, visited by `plan` or drafted. A redirect into a matching page is not followed: the check stops before requesting it. A page that its own script moves there has no page entry and no finding.
+- A matching spec does not run, and a matching page is not crawled, probed by the link check, visited by `plan` or drafted.
+- A redirect into a matching page that a `HEAD` request shows is not followed. With `exclude` set, a page is asked by hand before it is loaded, through up to 20 redirects, also ones that pass through another site or go from http to https; the `http` options and the saved sign-in go to the page's own origin only. A server that redirects only a `GET`, a chain that could not be seen to its end (longer, a timeout, an error), and a script of the page can still request the matching page once: it gets no page entry and no finding.
+- Before a run starts, one request checks that the site answers. It asks no excluded page: the base URL, else the root, else a page of the run. When all of those are excluded it asks the root (`/`).
 - The report has `run.excluded` (the globs and the paths) and the terminal says how many routes were left out. A crawl of another site keeps the paths only.
 - `baseline --prune` keeps the entries of a page that was left out, and a comparison counts its problems as "not checked", never as fixed.
 - Not covered: a step of a flow that itself goes to an excluded page, and a request that a page's own script or markup makes to such a path (an image, a fetch).
@@ -222,6 +224,9 @@ ignore: [
 | `reason` | required: why, in one line of up to 200 characters |
 
 - Every field that is given must match. At least one of `rule`, `route` and `match` is needed, and none may mean "everything", so a rule never switches a whole check off: for that, see [`checks`](#checks).
+- "Everything" is judged by what a pattern matches, not by how it is written. A `route` that matches any route (`/**`, `/**/*`, `/*/**`, `/{,**}`) and a `match` that matches any text (`/./`, `/.+/`, `/\w/`) are refused. So is a `match` that repeats a group that itself repeats (`/(a+)+/`), because it can take minutes on a long text.
+- A `/regular expression/` reads the first 2,000 characters of a selector, message or request; plain text is looked for in all of it.
+- A secret the run knows (a header value, the password, the model key) is shown as `REDACTED` in the reason and the pattern of the report. The rule still matches as you wrote it.
 - **Refused:** `check: 'page'` (a page that did not load was not checked: leave it out with [`exclude`](#exclude)). A rule without `route` holds for every page, so it is not applied to a secret in a URL or a page, nor to a page that scrolls sideways as a whole: name the page with `route`. The report then has a warning.
 - A rule that matched nothing in a run that covered everything is named in one line of the terminal: it may be out of date.
 - A crawl of another site reads no rules.

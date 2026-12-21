@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -14,6 +14,10 @@ beforeAll(async () => {
       '/about': respond.html(page('<p>about</p> <a href="/admin/missing">admin page</a>')),
       '/admin': respond.html(page('<p>admin</p> <img src="/admin/gone.png" alt="">')),
       '/reports': respond.html(page('<p>reports</p>')),
+      '/versioned': (_req, res) => {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-app-version': '9.8.7' });
+        res.end(page('<p>versioned</p>'));
+      },
       '/products/1': respond.html(page('<p>one</p>')),
       '/old': respond.redirect('/admin/landing'),
       '/admin/landing': respond.html(page('<p>landing</p>')),
@@ -110,6 +114,29 @@ describe('run with exclude', () => {
     expect(report.warnings).toContain('route /old redirects to the excluded path /admin/landing; not checked');
   });
 
+  it('asks for no page once the time budget is used up', async () => {
+    const cwd = await project("exclude: ['/admin/**'], budget: { maxMinutes: 1e-300 }", { old: spec('/old') });
+    await runCli(['run', '--no-model'], { cwd });
+    expect(requested()).not.toContain('/old');
+  });
+
+  it.each([
+    ['without exclude', ''],
+    ['with exclude', "exclude: ['/nothing'], "],
+  ])('writes the partial report when a saved sign-in cannot be read, %s', async (_name, more) => {
+    const cwd = await project(`${more}auth: { user: { storageState: 'auth/none.json' } }`, { about: spec('/about'), reports: spec('/reports', 'auth: user\n') });
+    const r = await runCli(['run', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('auth/none.json does not exist');
+    expect(r.stderr).toContain('partial report (');
+  });
+
+  it('reads the app version from the first page it does load', async () => {
+    const cwd = await project("exclude: ['/admin/**']", { 'a-old': spec('/old'), 'b-versioned': spec('/versioned') });
+    await runCli(['run', '--no-model'], { cwd });
+    expect((await latestRun(cwd)).report.run.app).toMatchObject({ version: '9.8.7' });
+  });
+
   it('leaves no page entry for a page whose script moves it to an excluded path', async () => {
     const cwd = await project("exclude: ['/admin/**']", { about: spec('/about'), moves: spec('/moves') });
     const r = await runCli(['run', '--no-model'], { cwd });
@@ -147,6 +174,34 @@ describe('crawl with exclude', () => {
     expect(requested()).not.toContain('/admin');
     expect(report.run.excluded).toEqual({ patterns: [], paths: ['/admin'], more: 0, patternCount: 2 });
     expect(JSON.stringify(report)).not.toContain('secret-area');
+  });
+});
+
+describe('crawl with exclude, a redirect through another site', () => {
+  it('does not request the excluded page that the redirect of a page with a spec leads back to', async () => {
+    let back = '';
+    const elsewhere = await startServer({ routes: { '/back': (_req, res) => { res.writeHead(302, { location: back }); res.end(); } } });
+    const app = await startServer({
+      routes: {
+        '/': respond.html(page('<a href="/via">via</a>')),
+        '/via': respond.redirect(`${elsewhere.url}/back`),
+        '/admin/landing': respond.html(page('<p>landing</p>')),
+      },
+    });
+    back = `${app.url}/admin/landing`;
+    try {
+      const cwd = await tempProject({
+        'smokejumper.config.mjs': `export default { baseURL: '${app.url}', viewports: [1440], exclude: ['/admin/**'] };\n`,
+        'smokejumper/specs/via.md': spec('/via'),
+      });
+      await runCli(['crawl', app.url], { cwd });
+      expect(app.requests.map((q) => q.url)).toContain('/via');
+      expect(app.requests.map((q) => q.url)).not.toContain('/admin/landing');
+      expect((await latestRun(cwd)).report.run.excluded.paths).toContain('/admin/landing');
+    } finally {
+      await app.close();
+      await elsewhere.close();
+    }
   });
 });
 
@@ -190,6 +245,26 @@ describe('after a route is left out', () => {
     const r = await runCli(['baseline', '--prune', '--exclude', '/admin'], { cwd });
     expect(r.code).toBe(0);
     expect(await routesOf()).toEqual(['/about', '/admin']);
+  });
+
+  it('baseline --prune keeps the entries of a left-out route that the cut list of the report does not name', async () => {
+    const cwd = await project('', { about: spec('/about') });
+    await runCli(['baseline'], { cwd });
+    const file = join(cwd, 'smokejumper', 'baseline.json');
+    const stored = JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string; fingerprint: string }> };
+    expect(stored.entries.length).toBeGreaterThan(0);
+    const ofOld = { ...stored.entries[0], route: '/old', fingerprint: 'f'.repeat(64) };
+    await writeFile(file, JSON.stringify({ ...stored, entries: [...stored.entries, ofOld] }));
+    // 50 specs left out before the run sort before /old, which is left out during it
+    const many = Array.from({ length: 50 }, (_, i) => `b${String(i).padStart(2, '0')}`);
+    for (const id of [...many, 'old']) await writeFile(join(cwd, 'smokejumper', 'specs', `${id}.md`), spec(`/${id}`));
+    const r = await runCli(['baseline', '--prune', '--exclude', '/b??', '--exclude', '/admin/**'], { cwd });
+    expect(r.code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.run.excluded).toMatchObject({ more: 1 });
+    expect(report.run.excluded.paths).not.toContain('/old');
+    const routes = (JSON.parse(await readFile(file, 'utf8')) as { entries: Array<{ route: string }> }).entries.map((e) => e.route);
+    expect(routes).toContain('/old');
   });
 
   it('a comparison counts its problems as not checked, never as fixed', async () => {

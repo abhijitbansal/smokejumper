@@ -2,12 +2,13 @@ import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec'
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
 import { classifyLanding, isSameSiteMove } from './landing';
+import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
 import { runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
-import { excludeListsOf, isExcludedPath, keyFor, type RunSession } from './run-session';
+import { excludeListsOf, httpFor, isExcludedPath, keyFor, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -322,6 +323,20 @@ async function refusedOnReprobe(c: Crawler, a: Admission, admitted: string): Pro
   return true;
 }
 
+/**
+ * A page a spec asked for is kept although the probe saw it leave the origin, and its pass would follow the whole chain. With
+ * `exclude` set, the rest of the chain is asked by hand first: true when it leads to an excluded page of the site (D412).
+ */
+async function refusedThroughAnotherOrigin(c: Crawler, a: Admission, admitted: string): Promise<boolean> {
+  const { leftOut, deadline } = c.s.plan;
+  if (!leftOut?.length) return false;
+  const http = httpFor(c.s, admitted);
+  const auth = a.spec?.frontmatter.auth ?? c.crawl.auth;
+  const storageState = auth !== undefined && c.s.deps.auth ? await c.s.deps.auth.storageStatePath(auth) : undefined;
+  const to = await redirectIntoLeftOut(admitted, { globs: leftOut, deadline, ...(http ? { http } : {}), ...(storageState !== undefined ? { storageState } : {}) });
+  return to !== undefined && refuseStoppedHop(c.s, new URL(to, admitted), a.url, a.isStart) === null;
+}
+
 /** The page URL to visit, or null when it was visited already or the page limit is reached. */
 function admitVisit(c: Crawler, admitted: string): string | null {
   if (c.visited.has(admitted)) return null;
@@ -357,6 +372,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   if (landing === null) return null;
   if (refusedLanding(c, a, landing.admitted)) return null;
   if (await refusedOnReprobe(c, a, landing.admitted)) return null;
+  if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return null;
   if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
     warnOnce(s, `${new URL(url).pathname} was redirected to the login page (${new URL(landing.admitted).pathname}); the crawl checked the login page, not the page behind it`);

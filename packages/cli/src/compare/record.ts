@@ -2,6 +2,7 @@ import { defaultChecks } from '@smokejumper/checks';
 import { lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
+import { isStoredGlob } from './stored-globs';
 
 /** The verdict a run prints: exit 0 PASS, exit 1 FAIL, any other INCOMPLETE. */
 export type Verdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
@@ -137,12 +138,12 @@ export interface RunRec {
   settings: ReadonlyMap<string, string> | null;
   /** `run.screens`: the name and height of each width; empty for a run made before 0.4 */
   screens: ReadonlyArray<Readonly<{ name: string; width: number; height: number }>>;
-  /** what the run left out (`run.excluded`, D412); null when it was told to leave nothing out */
-  excluded: { paths: ReadonlySet<string>; globs: readonly string[] } | null;
+  /**
+   * what the run left out (`run.excluded`, D412); null when it was told to leave nothing out. `partial`: the report does not say
+   * all of it (the list of paths is cut, a glob is not one that is matched, or the globs are not stored)
+   */
+  excluded: { paths: ReadonlySet<string>; globs: readonly string[]; partial: boolean } | null;
 }
-
-/** A glob of a report is matched against its paths only when it is short and has few `*`: a report is input, and a long glob can stall a match. */
-const isSafeGlob = (glob: string): boolean => glob.length <= 200 && glob.split('*').length <= 11;
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 const safe = (text: string, max = DIGEST_TEXT_MAX): string => cut(redactText(text), max);
@@ -228,7 +229,9 @@ function linkPathOf(f: Finding): string | null {
 function excludedOf(report: Report): RunRec['excluded'] {
   const excluded = report.run.excluded;
   if (excluded === undefined) return null;
-  return { paths: new Set(excluded.paths.map((p) => safe(p))), globs: excluded.patterns.filter(isSafeGlob) };
+  const globs = excluded.patterns.filter(isStoredGlob);
+  const partial = excluded.more > 0 || (excluded.patternCount ?? 0) > 0 || globs.length < excluded.patterns.length;
+  return { paths: new Set(excluded.paths.map((p) => safe(p))), globs, partial };
 }
 
 function findingRec(f: Finding, runOrigin: string | null): FindingRec {

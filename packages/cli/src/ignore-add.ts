@@ -1,5 +1,5 @@
 // From the ids a person names to the entries of `smokejumper/ignore.json` (D413). All or nothing: one id that cannot be taken stops all.
-import { capText, MAX_IGNORE_MESSAGE, neverIgnored, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
+import { entryText, findingId, MAX_IGNORE_MESSAGE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, neverIgnored, type Finding, type IgnoreEntry, type Report } from '@smokejumper/core';
 import { MAX_IGNORE_REASON } from '@smokejumper/spec';
 import { plainLine } from './text';
 
@@ -26,6 +26,10 @@ function problemOf(finding: Finding | undefined, request: IgnoreRequest, source:
   if (finding === undefined) {
     return `no finding ${id} in run ${source.run}. The id of a finding is findings[].id of ${source.reportFile}; --run reads another run`;
   }
+  // the entry is matched by the fingerprint and read by its message: a report that does not hold the two together was changed
+  if (findingId(finding.fingerprint) !== id) {
+    return `cannot ignore ${id}: its id does not belong to its fingerprint in ${source.reportFile}, so the report was changed; run again`;
+  }
   const refused = neverIgnored(finding, everywhere);
   if (refused !== null) return `cannot ignore ${id}${everywhere && finding.source !== 'page' ? ' everywhere' : ''}: ${refused}`;
   if (everywhere && finding.groupKey === undefined) return `cannot ignore ${id} everywhere: this run was written by an older version; run again`;
@@ -33,16 +37,17 @@ function problemOf(finding: Finding | undefined, request: IgnoreRequest, source:
 }
 
 function entryOf(finding: Finding, request: IgnoreRequest, source: EntrySource): IgnoreEntry {
-  const rule = finding.details?.ruleId;
+  const ruleId = finding.details?.ruleId;
+  const rule = typeof ruleId === 'string' ? entryText(ruleId, MAX_IGNORE_RULE) : '';
   return {
     id: request.id,
     scope: request.everywhere ? 'everywhere' : 'page',
     key: request.everywhere ? (finding.groupKey as string) : finding.fingerprint,
     check: finding.source,
-    ...(typeof rule === 'string' && rule !== '' ? { rule: capText(rule, 200) } : {}),
-    route: capText(finding.route, 2000),
-    message: capText(finding.message, MAX_IGNORE_MESSAGE),
-    reason: capText(source.reason, 200),
+    ...(rule === '' ? {} : { rule }),
+    route: entryText(finding.route, MAX_IGNORE_ROUTE),
+    message: entryText(finding.message, MAX_IGNORE_MESSAGE),
+    reason: entryText(source.reason, MAX_IGNORE_REASON),
     addedAt: source.now.toISOString(),
   };
 }

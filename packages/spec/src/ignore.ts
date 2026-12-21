@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isBlanketGlob, isBlanketSelector, textPatternProblem } from './patterns';
+import { BLANKET_REASON, isBlanketSelector, isEveryRoute, matchesAnyText, repeatsARepeat, textPatternProblem } from './patterns';
 
 /**
  * The checks whose findings a project may ignore (D413). `page` is not one of them: it says that a page did not load, so nothing
@@ -25,13 +25,22 @@ const MAX_IGNORE_RULES = 200;
 
 const NARROW = 'needs at least one of rule, route and match, so that it does not switch the whole check off';
 
+const SLOW = 'repeats a group that itself repeats, which can take very long on the text of a page; write it without the outer repetition';
+
+function matchProblem(match: string): string | null {
+  if (isBlanketSelector(match)) return NARROW;
+  // asked before the expression is run on anything
+  if (repeatsARepeat(match)) return SLOW;
+  return textPatternProblem(match) ?? (matchesAnyText(match) ? BLANKET_REASON : null);
+}
+
 function narrowProblem(entry: { rule?: string; route?: string; match?: string }): { key?: string; message: string } | null {
   const { rule, route, match } = entry;
   if (rule === '*') return { key: 'rule', message: NARROW };
-  if (route !== undefined && isBlanketGlob(route)) return { key: 'route', message: `"${route}" is every route; ${NARROW}` };
+  if (route !== undefined && isEveryRoute(route)) return { key: 'route', message: `"${route}" is every route; ${NARROW}` };
   if (route !== undefined && !route.startsWith('/')) return { key: 'route', message: 'must be a path glob that starts with /' };
   if (match !== undefined) {
-    const problem = isBlanketSelector(match) ? NARROW : textPatternProblem(match);
+    const problem = matchProblem(match);
     if (problem !== null) return { key: 'match', message: problem };
   }
   return rule === undefined && route === undefined && match === undefined ? { message: NARROW } : null;

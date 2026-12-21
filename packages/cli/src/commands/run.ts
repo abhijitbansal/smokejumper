@@ -231,7 +231,7 @@ async function narrowToChange(
   }
   // --allow-empty excuses a --spec, --tag or exclude that leaves out every affected spec; without any it would do nothing, quietly
   if (options.allowEmpty && options.spec === undefined && tags.length === 0 && exclude.length === 0) {
-    io.err('error: --allow-empty only applies together with --spec or --tag\n');
+    io.err('error: --allow-empty only applies together with --spec, --tag or an exclude\n');
     return 2;
   }
   const impact = withoutExcludedRoutes(await impactOf(options, options.base, config, all), exclude);

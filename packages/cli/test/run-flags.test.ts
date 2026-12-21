@@ -44,7 +44,7 @@ describe('run --allow-empty only means something together with --spec', () => {
   it('--changed --allow-empty without --spec exits 2 before the diff is read', async () => {
     const f = fakeIo(await project());
     expect(await prepareRun({ changed: true, base: 'main', allowEmpty: true }, f.io)).toBe(2);
-    expect(f.stderr()).toBe('error: --allow-empty only applies together with --spec or --tag\n');
+    expect(f.stderr()).toBe('error: --allow-empty only applies together with --spec, --tag or an exclude\n');
   });
 
   it('without --changed it still exits 2 with the older message', async () => {
@@ -97,7 +97,7 @@ describe('run --tag selects specs', () => {
     ['--tag checkout --changed (cut to the affected specs)', { tag: ['checkout'], ...CHANGED }, ['b', 'c'], ['b']],
     ['--tag admin --changed (affected specs, none selected)', { tag: ['admin'], ...CHANGED }, ['b'], 2, 'impact: 1 spec affected, none selected by --tag admin\n'],
     ['--tag admin --changed --allow-empty', { tag: ['admin'], ...CHANGED, allowEmpty: true }, ['b'], 0, 'impact: 1 spec affected, none selected by --tag admin\n'],
-    ['--allow-empty --changed (still needs --spec or --tag)', { allowEmpty: true, ...CHANGED }, ['b'], 2, 'error: --allow-empty only applies together with --spec or --tag\n'],
+    ['--allow-empty --changed (still needs --spec or --tag)', { allowEmpty: true, ...CHANGED }, ['b'], 2, 'error: --allow-empty only applies together with --spec, --tag or an exclude\n'],
   ];
 
   it.each(rows)('run %s', async (_name, options, affected, selected, stderr) => {

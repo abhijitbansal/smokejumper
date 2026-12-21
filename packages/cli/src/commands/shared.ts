@@ -31,6 +31,7 @@ import {
   writeBaseline,
   silentLogger,
   pageLimitSentence,
+  leftOutPaths,
   type AuthStates,
   type FlowExecutor,
   type ImpactSummary,
@@ -56,7 +57,7 @@ import { runUser } from './run-name';
 import { scanRun } from './run-scan';
 import { shareName } from './run-files';
 import { shareCopyOf } from './share-copy';
-import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError,type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
@@ -113,15 +114,20 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
 /**
  * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials` never requests a logout or
  * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
- * the origin's root answers instead, and admission then refuses the start with its own message.
+ * the origin's root answers instead, and admission then refuses the start with its own message. A page that `exclude` names
+ * is not asked for either, with or without access (D412): the root, or else a page of the run (`pages`), answers for it.
+ * When all of them are left out, the root is asked.
  */
-export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = []): string {
-  const { origin, pathname } = new URL(url);
-  // a page that `exclude` names is not asked for by the reachability check either (D412), with or without access
-  if (matchesExcludeGlobs(leftOut, pathname)) return `${origin}/`;
-  if (!hasHttpAccess(config.http)) return url;
-  const skipped = isDestructivePath(pathname) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], pathname);
-  return skipped ? `${origin}/` : url;
+export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = [], pages: readonly string[] = []): string {
+  const { origin } = new URL(url);
+  const sends = hasHttpAccess(config.http);
+  const skipped = (path: string): boolean => sends && (isDestructivePath(path) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], path));
+  const mayAsk = (candidate: string): boolean => {
+    const at = new URL(candidate);
+    return at.origin === origin && !matchesExcludeGlobs(leftOut, at.pathname) && !skipped(at.pathname);
+  };
+  if (mayAsk(url)) return url;
+  return [`${origin}/`, ...pages].find(mayAsk) ?? `${origin}/`;
 }
 
 /** A free loopback port: bind port 0, read it, close. Another process could take it before Chromium does; the launch then fails and says so. */
@@ -451,7 +457,8 @@ async function checkRunSetup(args: ExecuteArgs): Promise<RunSetup> {
   const blockedByHttp = hasHttpAccess(config.http);
   // an ignore file that cannot be used stops the command before a browser starts (D413)
   const ignores = await runIgnores(args);
-  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs), config.http);
+  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
+  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs, pages), config.http);
   return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores };
 }
 
@@ -638,7 +645,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
       ...(args.anonymous === true ? { anonymous: true as const } : {}),
     },
-    { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: setup.ignores.ignoring } : {}) },
+    { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
   );
 }
 
@@ -650,6 +657,8 @@ export interface RunReportResult {
   /** `<name>/<id>` for a run filed under `--run-id`, else `<id>`: what `report` and `review` take */
   runRef: string;
   extras: ReportExtras;
+  /** the paths the run itself left out (a redirect into an excluded page, a crawl's links), all of them: `report.run.excluded.paths` is cut */
+  metLeftOut: readonly string[];
 }
 
 /**
@@ -679,7 +688,8 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   if (passes.crash) return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, passes.crash.reason, extras, setup.user);
   const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
   if (warning !== undefined) setup.log.warn(warning);
-  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras };
+  const metLeftOut = passes.outcome.excludedPaths ?? [];
+  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras, metLeftOut };
 }
 
 export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
@@ -790,7 +800,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
-  const { report, runDir, runRef, extras } = await buildRunReport(args, { useBaseline: false });
+  const { report, runDir, runRef, extras, metLeftOut } = await buildRunReport(args, { useBaseline: false });
   setOutcome(args.io, 'baseline', { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
@@ -799,7 +809,8 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   }
   const visited = new Set(report.pages.map((p) => p.route));
   // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
-  const isLeftOut = leftOutRoute(args.exclusion, args.targets, report.run.excluded?.paths ?? [], args.baseURL);
+  const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut);
+  const isLeftOut = leftOutRoute(args.exclusion, args.targets, allLeftOut, args.baseURL);
   const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
