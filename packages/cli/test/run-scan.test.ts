@@ -56,7 +56,7 @@ describe('scanRun', () => {
       computedAt: NOW.toISOString(),
       passes: 5,
       flags: 1,
-      items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 1440, message: 'transfers 488.3 KB; the median of 5 pages at 1440 px is 1.0 KB' }],
+      items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 1440, message: 'It transfers 488.3 KB. A typical page of this run transfers 1.0 KB.' }],
       compareNote: NO_EARLIER,
     });
     const { analysisStats: _added, ...rest } = scanned;
@@ -91,7 +91,7 @@ describe('scanRun', () => {
       passes: 2,
       flags: 1,
       comparedWith: OLDER_REF,
-      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is new (the compare run did not call it)' }],
+      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is requested now. The earlier run did not request it.' }],
     });
     expect(scanned.analysisStats).not.toHaveProperty('compareNote');
   });
@@ -135,6 +135,7 @@ describe('scanRun', () => {
     // built by hand: in a real run the request log is masked before it is read, which would hide a missing mask here
     const stats = {
       pages: [],
+      outliers: [],
       flags: [{ id: 'F1', kind: 'endpoint-new', route: `/r/${planted}`, viewport: 375, page: 'a@375', endpoint: `GET /e/${planted}`, message: `GET /m/${planted} is new` }],
       compare: { run: { id: 'x', ref: `group/${planted}` } },
     } as unknown as AnalysisStats;

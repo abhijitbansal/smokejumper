@@ -338,7 +338,7 @@ describe('analyze --print records what the code counted (D318)', () => {
       computedAt: NOW.toISOString(),
       passes: 2,
       flags: stats.flags.length,
-      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is new (the compare run did not call it)' }],
+      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is requested now. The earlier run did not request it.' }],
       comparedWith: OLDER_REF,
     });
     expect(rest).toEqual(before);

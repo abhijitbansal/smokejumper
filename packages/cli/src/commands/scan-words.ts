@@ -1,0 +1,76 @@
+/**
+ * The items of `analysisStats` in `report.json`: each flagged number as a sentence a person can read (F6). A sentence names no
+ * screen size, so the report can say the same thing of several sizes once. A size or a request count far below the usual one
+ * has a kind of its own (`-low`), so the report never calls a lighter page heavier (G2). `stats.json`, the AI pack and
+ * `analyze --print` keep the words of `flags.ts`.
+ */
+import { capText, type AnalysisItem } from '@smokejumper/core';
+import { buildFlags, kb, percent, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
+import type { AnalysisStats, Flag, Outlier, PageDelta } from '../analyze/types';
+
+const ENDPOINT_MAX = 300;
+const MESSAGE_MAX = 500;
+
+const STATUS_CLASS: Record<(typeof WATCHED_STATUS)[number], string> = {
+  '4xx': 'Requests the server refused (400 to 499)',
+  '5xx': 'Server errors (500 to 599)',
+  failed: 'Requests the browser could not finish',
+};
+
+function outlierSentence({ metric, value, median, samples, endpoint = '' }: Outlier): string {
+  switch (metric) {
+    case 'transfer':
+      return `It transfers ${kb(value)} KB. A typical page of this run transfers ${kb(median)} KB.`;
+    case 'requests':
+      return `It makes ${value} requests. A typical page of this run makes ${median}.`;
+    case 'lcp':
+      return `Its main content shows after ${value} ms. On a typical page of this run it shows after ${median} ms.`;
+    case 'latency':
+      return `${endpoint} took ${value} ms here. On the ${samples} page visits that made this request it usually takes ${median} ms.`;
+  }
+}
+
+function statusSentence({ statusMix: { current, previous } }: PageDelta): string {
+  return WATCHED_STATUS.filter((klass) => current[klass] !== previous[klass])
+    .map((klass) => `${STATUS_CLASS[klass]}: ${previous[klass]} in the earlier run, ${current[klass]} now.`)
+    .join(' ');
+}
+
+const PLAIN_WORDS: FlagWords = {
+  outlier: outlierSentence,
+  transferGrew: (change) => `It transferred ${kb(change.previous)} KB in the earlier run and transfers ${kb(change.current)} KB now${percent(change)}.`,
+  lcpGrew: (change) => `Its main content showed after ${change.previous} ms in the earlier run and shows after ${change.current} ms now${percent(change)}.`,
+  endpointNew: (endpoint) => `${endpoint} is requested now. The earlier run did not request it.`,
+  endpointGone: (endpoint) => `${endpoint} is not requested now. The earlier run requested it.`,
+  statusMix: statusSentence,
+};
+
+/** The addresses of the routes that have more than one, by page key: a sentence of such a route says which address it means. */
+function addressesToName(pages: AnalysisStats['pages']): ReadonlyMap<string, string> {
+  const paths = new Map<string, Set<string>>();
+  for (const page of pages) paths.set(page.route, (paths.get(page.route) ?? new Set()).add(page.path));
+  return new Map(pages.filter((page) => (paths.get(page.route)?.size ?? 0) > 1).map((page) => [page.key, page.path]));
+}
+
+const isLow = (flag: Flag, outliers: readonly Outlier[]): boolean =>
+  outliers.some((o) => o.direction === 'low' && flag.kind === `outlier-${o.metric}` && flag.page === o.page && flag.endpoint === o.endpoint);
+
+/** The first `max` flags of `stats` as the report holds them. */
+export function reportItems(stats: AnalysisStats, max: number): AnalysisItem[] {
+  const outliers = stats.outliers;
+  const plain = new Map(buildFlags(outliers, stats.compare?.pages ?? [], PLAIN_WORDS).map((flag) => [flag.id, flag.message]));
+  const addresses = addressesToName(stats.pages);
+  return stats.flags.slice(0, max).map((flag) => {
+    const { id, route, viewport, endpoint, page } = flag;
+    const address = addresses.get(page);
+    const sentence = plain.get(id) ?? flag.message;
+    return {
+      id,
+      kind: isLow(flag, outliers) ? `${flag.kind}-low` : flag.kind,
+      route,
+      viewport,
+      ...(endpoint === undefined ? {} : { endpoint: capText(endpoint, ENDPOINT_MAX) }),
+      message: capText(address === undefined ? sentence : `${address}: ${sentence}`, MESSAGE_MAX),
+    };
+  });
+}
