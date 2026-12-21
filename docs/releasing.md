@@ -50,6 +50,7 @@ The version, the changelog and the pins of 0.4.0 are set in pull request #6 on `
 3. Publish from `main` at `v0.4.0` with a clean tree, logged in to npm: `npx -y pnpm@12.23.0 changeset publish`, with `--otp <code>` when npm asks for a code (step 7). It creates the git tag `smokejumper@0.4.0`.
 4. Push that tag: `git push origin smokejumper@0.4.0` (step 8).
 5. Verify (step 9, with 0.4.0 for 0.2.0): `npm view smokejumper@0.4.0 version` prints `0.4.0`, `npm view smokejumper@0.4.0 maintainers` names only the owner, `npm view smokejumper@0.4.0 gitHead`, when it prints a commit, prints the one `v0.4.0` names, and in an empty directory `npx -y smokejumper@0.4.0 --version` prints `0.4.0`. A publish that says it skipped `smokejumper` is a failure, not a release (step 9). Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page, `try.html`: the pin on them is `0.4.0`.
+6. Create the GitHub release for the tag `v0.4.0` ("After the release" below).
 
 Merge and publish in one sitting (the section above): until the publish, the skill and the Try it page on `main` name a version that npm does not have.
 
@@ -144,5 +145,6 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
 ## After the release
 
+- Create the GitHub release, with the owner's yes, once the version is on npm. Write the notes for a user, from the README block and the changelog entry of the version: new, fixed, changed, how to upgrade (the CLI, and the skill for both ways to install it), known issues. Then `gh release create v0.4.0 --verify-tag --title "smokejumper 0.4.0" --notes-file <file>` and `gh release view v0.4.0`. `--verify-tag` stops when the tag is not on GitHub, so the command never makes one. No workflow runs on a release event; look again before you create one (`grep -n 'release:' .github/workflows/*.yml`). No attribution line.
 - CI support (the Action and the workflow `init` writes) comes in a later release. D196 lists what that branch must verify on a real runner first.
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.
