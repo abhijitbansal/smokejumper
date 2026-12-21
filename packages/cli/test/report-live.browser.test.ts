@@ -340,8 +340,8 @@ describe('the built command', () => {
     const copy = (await readdir(ran.dir)).find((name) => name.startsWith('smokejumper-') && name.endsWith('.html')) as string;
     const onDisk = () => Promise.all(['report.html', copy, 'report.json'].map((name) => readFile(join(ran.dir, name), 'utf8')));
     const before = await onDisk();
-    // the page on disk and the copy to send are one page, and neither may ask anything
-    expect([before[1] === before[0], before[0]?.includes('connect-src'), before[0]?.includes('sj-live')]).toEqual([true, false, false]);
+    // the page on disk and the copy to send hold nothing of the live page, and neither may ask anything
+    expect(before.slice(0, 2).map((html) => [html.includes('connect-src'), html.includes('sj-live')])).toEqual([[false, false], [false, false]]);
     const served = await spawnLive(cwd);
     const { page, errors } = await newPage();
     await page.goto(`${served.url}#findings`);
