@@ -337,6 +337,14 @@ describe('withSendNote', () => {
     expect(page.indexOf('data-part="send"')).toBeLessThan(page.indexOf('<nav class="tabs"'));
   });
 
+  it('says the copy holds no pictures or logs when it holds none, and does not say it shows the screens', () => {
+    const text = textOf(markup(withSendNote(renderHtml(run()), NAME, 33_300_000, false)));
+    expect(text).toContain(`To send this report, send the file ${NAME} from the same folder. It is one file of 33.3 MB and it holds no pictures or logs: the note at the top of that file says why.`);
+    expect(text).toContain('smokejumper report --zip');
+    expect(text).not.toContain('holds the pictures and logs');
+    expect(text).not.toContain('shows the screens of your app');
+  });
+
   it('does not say up to 25 MB, which a file over the limit is not', () => {
     expect(textOf(markup(withSendNote(renderHtml(run()), NAME, 41_400_001)))).not.toContain('25 MB');
   });

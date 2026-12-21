@@ -721,7 +721,7 @@ export async function writeReportFiles(
   const page = renderHtml(report, extras);
   const name = shareName(report.run.id, user);
   const copy = await shareCopyOf(runDir, page, report, json);
-  await writeFile(join(runDir, 'report.html'), withSendNote(page, name, Buffer.byteLength(copy.html)));
+  await writeFile(join(runDir, 'report.html'), withSendNote(page, name, Buffer.byteLength(copy.html), copy.held > 0));
   await writeFile(join(runDir, name), copy.html);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));

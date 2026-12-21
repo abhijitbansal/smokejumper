@@ -16,9 +16,10 @@ export const SHARE_COPY_LIMIT_BYTES = 25_000_000;
 export type ShareKind = 'picture' | 'log';
 /**
  * Why a file is not in a copy: left out for the limit, not in the run folder, of a kind a copy never holds, too large to be
- * checked for secrets (`unchecked`), or past the most that a copy reads from a run folder (`unread`).
+ * checked for secrets (`unchecked`), past the most that a copy reads from a run folder (`unread`), or there but not readable as a
+ * plain file of the run (`unreadable`: a link, a file that changed while it was read, a refused read).
  */
-export type ShareGone = 'size' | 'absent' | 'never' | 'unchecked' | 'unread';
+export type ShareGone = 'size' | 'absent' | 'never' | 'unchecked' | 'unread' | 'unreadable';
 
 export interface ShareFile {
   kind: ShareKind;
@@ -220,8 +221,9 @@ function neverSentence(paths: readonly string[]): string {
 }
 
 /** The files left out because they are too large to check for secrets, and the ones past what a copy reads, in counts. */
-function fileSentences(unchecked: number, unread: number): string[] {
+function fileSentences(unchecked: number, unread: number, unreadable: number): string[] {
   return [
+    unreadable > 0 ? `${counted(unreadable, 'file')} ${were(unreadable)} left out because ${unreadable === 1 ? 'it' : 'they'} could not be read.` : '',
     unchecked > 0 ? `${counted(unchecked, 'file')} ${were(unchecked)} left out because ${unchecked === 1 ? 'it is' : 'they are'} too large to check for secrets.` : '',
     unread > 0 ? `${counted(unread, 'file')} ${were(unread)} left out: the run holds more files than this copy reads.` : '',
   ];
@@ -243,7 +245,7 @@ function sentences(parts: ShareParts): string[] {
         ? `${files(pictures, large.length - pictures)} ${were(large.length)} left out to keep the file under ${sizeText(limit, 'down')}.`
         : '',
     absent > 0 ? `${counted(absent, 'file')} ${were(absent)} not in the run folder.` : '',
-    ...fileSentences(pathsGone(parts, 'unchecked').length, pathsGone(parts, 'unread').length),
+    ...fileSentences(pathsGone(parts, 'unchecked').length, pathsGone(parts, 'unread').length, pathsGone(parts, 'unreadable').length),
     neverSentence(pathsGone(parts, 'never')),
   ].filter((sentence) => sentence !== '');
   const first = `This one file holds ${holds === '' ? 'no pictures or logs' : `${holds} of the run`}.${holds === '' ? '' : ' Whoever gets it can see the screens of the app.'}`;
@@ -284,9 +286,15 @@ export function renderShareCopy(page: string, parts: ShareParts): string {
   return `${noted.slice(0, end)}${SHARE_DIALOG}\n${elements}\n<script>${SHARE_SCRIPT}</script>\n${noted.slice(end)}`;
 }
 
-/** `report.html` with one line that says which file to send, how large it is (`copyBytes`) and that it shows the screens of the app. */
-export const withSendNote = (page: string, name: string, copyBytes: number): string =>
-  beforeTabs(
-    page,
-    `<p data-part="send">To send this report, send the file <code>${e(name)}</code> from the same folder. It is one file of ${sizeText(copyBytes, 'up')} that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.</p>\n`,
-  );
+/**
+ * `report.html` with one line that says which file to send, how large it is (`copyBytes`) and that it shows the screens of the app.
+ * A copy that holds no pictures or logs (`holdsFiles` false: over the limit, or the files could not be added) says so, and how to
+ * send them.
+ */
+export const withSendNote = (page: string, name: string, copyBytes: number, holdsFiles = true): string => {
+  const lead = `To send this report, send the file <code>${e(name)}</code> from the same folder. It is one file of ${sizeText(copyBytes, 'up')}`;
+  const text = holdsFiles
+    ? `${lead} that holds the pictures and logs, and it shows the screens of your app: look at it before you send it.`
+    : `${lead} and it holds no pictures or logs: the note at the top of that file says why. To send them, send the whole run folder, or run <code>smokejumper report --zip</code>.`;
+  return beforeTabs(page, `<p data-part="send">${text}</p>\n`);
+};

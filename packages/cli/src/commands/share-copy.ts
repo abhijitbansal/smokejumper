@@ -46,6 +46,8 @@ const LOG_TYPES: Readonly<Record<string, string>> = { json: 'application/json', 
 export interface ShareCopy {
   html: string;
   warning?: string;
+  /** how many files of the run the copy holds, `report.json` (the result, drawn from memory) not counted: 0 for a copy over the limit or one that failed */
+  held: number;
 }
 
 interface Candidate {
@@ -67,8 +69,13 @@ const bytes = (text: string): number => Buffer.byteLength(text);
 const isMaskedText = (file: { kind: ShareKind; path: string }): boolean => file.kind === 'log' && file.path !== 'report.json';
 /** The most bytes that are read of a file of this kind. */
 const readLimitOf = (kind: ShareKind): number | undefined => (kind === 'log' ? MAX_MASKED_BYTES : undefined);
-/** Why a file that cannot be read is left out: too large for the mask or for a copy, or not there. */
-const whyNot = (kind: ShareKind) => (e: unknown): ShareGone => (e instanceof RunFileTooLarge ? (kind === 'log' ? 'unchecked' : 'size') : 'absent');
+/** Why a file that cannot be read is left out: too large for the mask or for a copy, not there, or there and refused (a link, a change while read). */
+const whyNot =
+  (kind: ShareKind) =>
+  (e: unknown): ShareGone => {
+    if (e instanceof RunFileTooLarge) return kind === 'log' ? 'unchecked' : 'size';
+    return isMissing(e) ? 'absent' : 'unreadable';
+  };
 
 /** The files the copy may hold, in the order they are kept: by rank, then the smallest first, so that the limit leaves out few. */
 async function candidatesOf(source: Source, paths: readonly string[], rankOf: (path: string) => number, gone: Map<string, ShareGone>): Promise<Candidate[]> {
@@ -84,7 +91,7 @@ async function candidatesOf(source: Source, paths: readonly string[], rankOf: (p
       if (isMaskedText({ kind, path }) && size > MAX_MASKED_BYTES) throw new RunFileTooLarge(MAX_MASKED_BYTES);
       found.push({ path, kind, rank: rankOf(path), size });
     } catch (e) {
-      gone.set(path, isMissing(e) ? 'absent' : whyNot(kind)(e));
+      gone.set(path, whyNot(kind)(e));
     }
   }
   return found.sort((a, b) => a.rank - b.rank || a.size - b.size || (a.path < b.path ? -1 : 1));
@@ -177,8 +184,9 @@ async function build(source: Source, page: string, report: Report, limit: number
   const room = limit - bytes(renderShareCopy(page, { files: empty, gone, listed, limit }));
   const files = await take(source, candidates, room, readLimit, gone);
   const { html, over } = fitted(page, { files, gone, listed, limit }, limit);
-  if (over === undefined) return { html };
-  return { html, warning: `the shareable copy is ${sizeText(over, 'up')}, over the limit of ${sizeText(limit, 'down')}: the report page alone is that large, so it holds no pictures or logs` };
+  const held = [...files.keys()].filter((path) => path !== 'report.json').length;
+  if (over === undefined) return { html, held };
+  return { html, held, warning: `the shareable copy is ${sizeText(over, 'up')}, over the limit of ${sizeText(limit, 'down')}: the report page alone is that large, so it holds no pictures or logs` };
 }
 
 /**
@@ -199,9 +207,9 @@ export async function shareCopyOf(
   } catch (e) {
     const warning = `the pictures and logs could not be added to the shareable copy: ${plainLine(firstLine((e as Error).message))}`;
     try {
-      return { html: renderShareCopy(page, { files: new Map(), gone: new Map(), listed: [], failed: true }), warning };
+      return { html: renderShareCopy(page, { files: new Map(), gone: new Map(), listed: [], failed: true }), held: 0, warning };
     } catch {
-      return { html: page, warning };
+      return { html: page, held: 0, warning };
     }
   }
 }
@@ -220,7 +228,7 @@ async function redrawnCopy(runDir: string, page: string, json: string | undefine
     return await shareCopyOf(runDir, page, report, redacted);
   } catch (e) {
     const warning = `the pictures and logs could not be added to the shareable copy: ${plainLine(firstLine((e as Error).message))}`;
-    return { html: renderShareCopy(page, { files: new Map(), gone: new Map(), listed: [], failed: true }), warning };
+    return { html: renderShareCopy(page, { files: new Map(), gone: new Map(), listed: [], failed: true }), held: 0, warning };
   }
 }
 
@@ -241,6 +249,6 @@ export async function withShareCopies(
   if (page === undefined || first === undefined) return [...files];
   const copy = await redrawnCopy(runDir, page[1], files.find(([name]) => name === 'report.json')?.[1]);
   if (copy.warning !== undefined) warn?.(copy.warning);
-  const drawn = [['report.html', withSendNote(page[1], first, bytes(copy.html))] as const, ...names.map((name) => [name, copy.html] as const)];
+  const drawn = [['report.html', withSendNote(page[1], first, bytes(copy.html), copy.held > 0)] as const, ...names.map((name) => [name, copy.html] as const)];
   return files.flatMap((file) => (file[0] === 'report.html' ? drawn : [file]));
 }
