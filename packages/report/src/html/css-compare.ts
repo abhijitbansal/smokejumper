@@ -47,6 +47,22 @@ export const COMPARE_CSS = `
 .spark .ln{fill:none;stroke:var(--ink);stroke-width:1.5}
 .spark circle{fill:var(--ink)}
 .spark .cur{fill:var(--ground);stroke:var(--ink);stroke-width:2}
+/* what was checked (D419): the block is told by its words and its border, a sign by its character and its border */
+.cmp-warn{margin:12px 0 0;padding:10px 14px;border:2px solid var(--ink);overflow-wrap:anywhere}
+.cmp-warn p{margin:4px 0}
+.cmp-warn-lead{font-size:17px;font-weight:700}
+.cov-line{margin:6px 0 0;font-weight:700;overflow-wrap:anywhere}
+.cmp-cov-list{margin:0;padding-left:20px}
+.cmp-cov-list li{margin:4px 0;overflow-wrap:anywhere}
+.cmp-spec{margin:8px 0;border:1px solid var(--hair);background:var(--track)}
+.cmp-spec>summary{padding:8px 12px;font-weight:600;cursor:pointer;overflow-wrap:anywhere}
+.cmp-spec>p{margin:6px 12px}
+.cmp-lines{list-style:none;margin:0;padding:0 12px 8px}
+.cmp-lines li{display:flex;gap:8px;margin-top:4px;padding:2px 8px;background:var(--ground);border-left:3px solid var(--ink)}
+.cmp-lines li[data-sign="-"]{border-left-style:dashed}
+.cmp-sign{flex:none;width:1ch;font-weight:700}
+.cmp-line-text{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.cmp-entries{margin:4px 0 0;overflow-wrap:anywhere}
 /* Performance: pages against their own history, and the faster pages beside the slower ones */
 #performance .trends{list-style:none;margin:10px 0 0;padding:0}
 #performance .trends>li{margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}

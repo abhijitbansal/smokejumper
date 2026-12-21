@@ -3,6 +3,7 @@
  * of the median LCP with a text equivalent. This run is marked with a word, a bold row and a diamond. A run with no median LCP is a
  * blank in the table and a gap in the line, never a zero. Every text is a report's text and is escaped.
  */
+import { checkedWords } from '../coverage-words';
 import { escapeHtml as e } from '../escape';
 import { oldestFirst, type ChartData } from './chart-data';
 import { medianBlock, pageBlock, problemsBlock } from './chart-panel';
@@ -14,11 +15,13 @@ import { sparkline } from './spark';
 const FIGURE_WIDTH = 240;
 const FIGURE_HEIGHT = 56;
 
-function row(p: HistoryPoint): string {
+/** `withChecked`: the table has the column of what each run was asked to check. */
+function row(p: HistoryPoint, withChecked: boolean): string {
   const h = COPY.compare.history;
   const lcp = p.medianLcpMs === null ? `<span class="muted">${e(h.notMeasured)}</span>` : e(fmtMs(p.medianLcpMs));
   const mark = p.current ? ` <b class="cmp-this" data-part="cmp-this">${e(h.thisRun)}</b>` : '';
-  return `<tr${p.current ? ' data-current="1"' : ''}><th scope="row">${e(fmtCollected(p.startedAt))} <code>${e(p.ref)}</code>${mark}</th><td>${e(COPY.compare.verdict[p.verdict])}</td><td class="n">${e(p.must)}</td><td class="n">${e(p.should)}</td><td class="n">${lcp}</td></tr>`;
+  const checked = !withChecked ? '' : `<td>${p.checked === undefined ? `<span class="muted">${e(h.notRecorded)}</span>` : e(checkedWords(p.checked))}</td>`;
+  return `<tr${p.current ? ' data-current="1"' : ''}><th scope="row">${e(fmtCollected(p.startedAt))} <code>${e(p.ref)}</code>${mark}</th><td>${e(COPY.compare.verdict[p.verdict])}</td><td class="n">${e(p.must)}</td><td class="n">${e(p.should)}</td><td class="n">${lcp}</td>${checked}</tr>`;
 }
 
 /** The line of the median LCP: the figure with its words, or the one line that says there is none. */
@@ -41,8 +44,10 @@ export function historyPanel(history: readonly HistoryPoint[], cut: boolean, cha
   const h = COPY.compare.history;
   if (history.length < 2) return '';
   const points = oldestFirst(history);
-  const head = `<tr><th scope="col">${e(h.cols.run)}</th><th scope="col">${e(h.cols.verdict)}</th><th scope="col" class="n">${e(h.cols.must)}</th><th scope="col" class="n">${e(h.cols.should)}</th><th scope="col" class="n">${e(h.cols.lcp)}</th></tr>`;
-  const table = `<table class="m cmp-history"><caption>${e(h.caption(points.length))}</caption><thead>${head}</thead><tbody>${[...points].reverse().map(row).join('')}</tbody></table>`;
+  const withChecked = points.some((p) => p.checked !== undefined);
+  const checkedHead = withChecked ? `<th scope="col">${e(h.cols.checked)}</th>` : '';
+  const head = `<tr><th scope="col">${e(h.cols.run)}</th><th scope="col">${e(h.cols.verdict)}</th><th scope="col" class="n">${e(h.cols.must)}</th><th scope="col" class="n">${e(h.cols.should)}</th><th scope="col" class="n">${e(h.cols.lcp)}</th>${checkedHead}</tr>`;
+  const table = `<table class="m cmp-history"><caption>${e(h.caption(points.length))}</caption><thead>${head}</thead><tbody>${[...points].reverse().map((p) => row(p, withChecked)).join('')}</tbody></table>`;
   const note = cut ? `<p class="muted" data-part="cmp-history-cut">${e(h.cut(HISTORY_MAX))}</p>` : '';
   const above = `${problemsBlock(charts)}${figure(points)}${medianBlock(charts)}`;
   return `<section data-part="cmp-history" aria-labelledby="h-cmp-history"><h2 id="h-cmp-history">${e(h.title)}</h2><p data-part="hint">${e(h.hint)}</p>${above}${scrollTable(h.title, table)}${note}</section>${pageBlock(charts)}`;

@@ -1,4 +1,7 @@
-import { COPY, type CompareNote, type ComparePage, type ComparedRun, type CompareProblem, type HistoryPoint, type PageList, type ProblemList, type SizesChanged } from '@smokejumper/report';
+import {
+  changeGroups, checkedWords, COPY, coverageHeadline, specLineWords, specsNote, specTitle,
+  type ChangeGroup, type CompareNote, type ComparePage, type ComparedRun, type CompareProblem, type CoverageEffect, type CoverageVerdict, type HistoryPoint, type PageList, type ProblemList, type SizesChanged, type SpecDiff,
+} from '@smokejumper/report';
 import { plainLine } from '../text';
 
 /** How many rows of a list the terminal shows; the page and the JSON have at most 20 (`COMPARE_LIST_MAX`), and `total` counts them all. */
@@ -77,21 +80,71 @@ function notCheckedLines(run: ComparedRun): string[] {
   return [`not checked in this run: ${problems(n.problems)}${clauses.length === 0 ? '' : ` (${clauses.join('; ')})`}`];
 }
 
+type ConfigRow = NonNullable<ComparedRun['config']>['rows'][number];
+
+/** The entries of a setting that is a list, 5 of them, under its row. */
+function entryLine(label: string, entries: readonly string[] | undefined): string[] {
+  if (entries === undefined || entries.length === 0) return [];
+  const more = entries.length - ROWS_SHOWN;
+  return [plainLine(`    ${label}: ${entries.slice(0, ROWS_SHOWN).join(', ')}${more > 0 ? ` and ${more} more` : ''}`)];
+}
+
+const configRow = (r: ConfigRow): string[] => [plainLine(`  ${r.key}: ${r.then} then, ${r.now} now`), ...entryLine('put in', r.added), ...entryLine('taken out', r.removed)];
+
 function configLines(config: ComparedRun['config']): string[] {
   if (config === null) return ['settings: not compared, a run did not store its settings'];
   if (config.total === 0) return [];
-  const lines = [`settings that differ: ${config.total}`, ...config.rows.slice(0, ROWS_SHOWN).map((r) => plainLine(`  ${r.key}: ${r.then} then, ${r.now} now`))];
+  const lines = [`settings that differ: ${config.total}`, ...config.rows.slice(0, ROWS_SHOWN).flatMap(configRow)];
   const more = config.total - Math.min(config.rows.length, ROWS_SHOWN);
   return more > 0 ? [...lines, `  and ${more} more`] : lines;
+}
+
+/** A title and up to 5 changes, with how many more there are, the ones the data does not list too; nothing for no change. */
+function changeLines(title: string, groups: readonly ChangeGroup[]): string[] {
+  const all = groups.flatMap((g) => g.lines);
+  const total = groups.reduce((sum, g) => sum + g.lines.length + g.more, 0);
+  if (total === 0) return [];
+  const shown = all.slice(0, ROWS_SHOWN).map((line) => plainLine(`  ${line}`));
+  const more = total - shown.length;
+  return [`${title}:`, ...shown, ...(more > 0 ? [`  and ${more} more`] : [])];
+}
+
+function specLines(spec: SpecDiff): string[] {
+  const shown = spec.lines.slice(0, ROWS_SHOWN).map((line) => plainLine(`  ${line.sign} ${specLineWords(line)}`));
+  const more = spec.lines.length + spec.more - shown.length;
+  return [plainLine(specTitle(spec)), ...shown, ...(more > 0 ? [`  and ${more} more lines`] : [])];
+}
+
+/** What was checked (D419): the headline, then less, softer and the other changes, then the lines of the specs that differ. */
+function coverageLines(run: ComparedRun, nowVerdict: CoverageVerdict | undefined): string[] {
+  const { coverage } = run;
+  if (coverage === undefined) return [];
+  const headline = coverageHeadline(coverage, run.verdict, nowVerdict);
+  const groups = changeGroups(coverage);
+  const of = (...effects: CoverageEffect[]): ChangeGroup[] => groups.filter((g) => effects.includes(g.effect));
+  const specs = coverage.specs.slice(0, ROWS_SHOWN);
+  const moreSpecs = Math.max(coverage.specsTotal, coverage.specs.length) - specs.length;
+  const note = specsNote(coverage);
+  return [
+    ...(headline === null ? [] : [plainLine(headline.text)]),
+    ...changeLines('checked less', of('less')),
+    ...changeLines('judged more softly', of('softer')),
+    ...changeLines('also changed', of('narrowed', 'more', 'stricter')),
+    ...specs.flatMap(specLines),
+    ...(moreSpecs > 0 ? [`and ${moreSpecs} more specs differ`] : []),
+    ...(note === null ? [] : [`note: ${note}`]),
+  ];
 }
 
 /**
  * The short result of one comparison, for the terminal: what is new, fixed, fails the run now, still there, not checked (and why), not
  * compared, slower, faster, the settings that differ, and how the two runs differ. Counts are of problems (a defect on 20 routes is one).
+ * What was checked less or judged more softly comes first (`coverageLines`); `nowVerdict` words its headline.
  * Every value that came from a report goes through `plainLine`. `nowRef` is the newer run; the older one is always "then".
  */
-export function compareLines(run: ComparedRun, nowRef: string): string[] {
+export function compareLines(run: ComparedRun, nowRef: string, nowVerdict?: CoverageVerdict): string[] {
   const lines = [`compare: ${plainLine(nowRef)} (now) with ${plainLine(run.ref)} (then), ${HOW[run.how]}`];
+  lines.push(...coverageLines(run, nowVerdict));
   lines.push(...problemList('new', run.fresh, true));
   lines.push(...problemList('fixed', run.fixed, true));
   lines.push(...problemList('fails the run now, and did not then', run.nowGating, false));
@@ -123,10 +176,17 @@ function table(rows: string[][]): string[] {
   return rows.map((row) => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  '));
 }
 
-/** The runs over time, oldest first, one row each; the newest, which the history is of, is marked `(latest)`. */
+/**
+ * The runs over time, oldest first, one row each; the newest, which the history is of, is marked `(latest)`. CHECKED, what a run
+ * was asked to check, is there when a run holds the counts, and is `-` for a run that does not.
+ */
 export function historyLines(points: readonly HistoryPoint[]): string[] {
-  const rows = points.map((p) => [`${plainLine(p.ref)}${p.current ? ' (latest)' : ''}`, plainLine(p.startedAt), p.verdict, String(p.must), String(p.should), String(p.pages), p.medianLcpMs === null ? '-' : ms(p.medianLcpMs)]);
-  return table([['REF', 'STARTED', 'VERDICT', 'MUST', 'SHOULD', 'PAGES', 'MEDIAN LCP'], ...rows]);
+  const checked = points.some((p) => p.checked !== undefined);
+  const rows = points.map((p) => [
+    `${plainLine(p.ref)}${p.current ? ' (latest)' : ''}`, plainLine(p.startedAt), p.verdict, String(p.must), String(p.should), String(p.pages), p.medianLcpMs === null ? '-' : ms(p.medianLcpMs),
+    ...(checked ? [p.checked === undefined ? '-' : checkedWords(p.checked)] : []),
+  ]);
+  return table([['REF', 'STARTED', 'VERDICT', 'MUST', 'SHOULD', 'PAGES', 'MEDIAN LCP', ...(checked ? ['CHECKED'] : [])], ...rows]);
 }
 
 /** One page pass of one run of a route: the values `history --route` shows. */

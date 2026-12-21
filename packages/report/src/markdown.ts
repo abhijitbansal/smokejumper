@@ -1,10 +1,12 @@
 import { appSourceLabel, countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { levelOf } from './classify';
+import { changeGroups, coverageHeadline } from './coverage-words';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
+import type { ComparedRun } from './html/extras';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
@@ -17,9 +19,13 @@ export interface MarkdownOptions {
   specsDir?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
+  /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
+  comparison?: Pick<ComparedRun, 'verdict' | 'coverage'>;
 }
 
 const DEFAULT_MAX_ROWS = 20;
+/** The most changes of the comparison that are listed under the headline. */
+const COVERAGE_ROWS = 5;
 const CELL_CHARS = 140;
 const MAX_BODY_CHARS = 60_000;
 /** Characters of one draft shown in the comment (escaped, so as written in the <pre> block). */
@@ -64,7 +70,12 @@ function clip(value: unknown): string {
  * escaped so it renders as the literal text and never as markup.
  */
 function cell(value: unknown): string {
-  return clip(value)
+  return escapeMarkdown(clip(value));
+}
+
+/** One line of text that renders as itself: `cell` without the cut, for a text that is already bounded. */
+function escapeMarkdown(text: string): string {
+  return oneLine(text)
     .replace(MARKDOWN_PUNCTUATION, '\\$&')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -340,8 +351,22 @@ function leadSentence(report: Report, verdict: Verdict): string {
   return '**No gating findings.**';
 }
 
-/** The marker, the headline, the summary sentence, then the review line, the provenance line and the run link. */
-function addHeadBlocks(sections: Sections, report: Report, runHref: string | null): void {
+/** The headline of the comparison and up to 5 of its changes; nothing when nothing is less or softer. */
+function addCoverageBlocks({ blocks }: Sections, comparison: MarkdownOptions['comparison'], verdict: Verdict): void {
+  const coverage = comparison?.coverage;
+  if (comparison === undefined || coverage === undefined) return;
+  const headline = coverageHeadline(coverage, comparison.verdict, verdict);
+  if (headline === null) return;
+  blocks.push([`**${headline.lead}** ${escapeMarkdown(headline.detail)}`]);
+  const warned = changeGroups(coverage).filter((g) => g.effect === 'less' || g.effect === 'softer');
+  const rows = warned.flatMap((g) => g.lines.map((line) => `- ${g.title.toLowerCase()}: ${cell(line)}`)).slice(0, COVERAGE_ROWS);
+  const more = coverage.totals.less + coverage.totals.softer - rows.length;
+  if (more > 0) rows.push(`- …and ${more} more.`);
+  if (rows.length > 0) blocks.push(rows);
+}
+
+/** The marker, the headline, the summary sentence, then the review line, what was checked less, the provenance line and the run link. */
+function addHeadBlocks(sections: Sections, report: Report, runHref: string | null, comparison: MarkdownOptions['comparison']): void {
   const { blocks, whole } = sections;
   const s = report.summary;
   const verdict = verdictOf(s);
@@ -358,6 +383,7 @@ function addHeadBlocks(sections: Sections, report: Report, runHref: string | nul
     whole.add(block);
   }
   // after the review block: `spliceReview` puts that block right after the summary sentence, and a render must agree with it
+  addCoverageBlocks(sections, comparison, verdict);
   const provenance = provenanceLine(report.run);
   if (provenance !== null) blocks.push([provenance]);
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
@@ -511,7 +537,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const runHref = opts.runUrl === undefined ? null : httpHref(opts.runUrl);
   const sections: Sections = { blocks: [], whole: new Set<string[]>(), maxRows };
 
-  addHeadBlocks(sections, report, runHref);
+  addHeadBlocks(sections, report, runHref, opts.comparison);
   addFindingBlocks(sections, report);
   addIncompleteBlocks(sections, report);
   addFlowBlocks(sections, report);

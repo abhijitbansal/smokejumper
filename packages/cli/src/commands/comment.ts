@@ -1,13 +1,15 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, ReportSchema, type Report } from '@smokejumper/core';
-import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
+import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
+import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type ComparedRun } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, type ProjectConfig } from '../project-config';
 import { plainLine } from '../text';
+import { redrawExtras } from './report-extras';
+import { resolveRunArg } from './run-ref';
 import type { GlobalOptions } from './shared';
 
 export interface CommentOptions extends GlobalOptions {
@@ -16,6 +18,8 @@ export interface CommentOptions extends GlobalOptions {
   pr?: string;
   /** Test seam: the fetch the GitHub API calls use (default: the global fetch). */
   fetch?: typeof fetch;
+  /** Test seam: what draws the page of a run again, to get its comparison (default: `redrawExtras`). */
+  redraw?: typeof redrawExtras;
 }
 
 // The same rule upsertPrComment applies; checked here first so the error names the input.
@@ -123,6 +127,25 @@ async function readReportFile(file: string, fail: Fail): Promise<Report | number
   return redactDeep(parsed.data as Report);
 }
 
+/**
+ * The comparison the page of this report opens on, redacted, for the summary to say what the run checked less (D419). Only for the
+ * `report.json` of a run in the runs folder of the project, whose earlier runs lie beside it; undefined for any other file and for
+ * whatever cannot be read, so that the comment is posted either way and nothing is printed about it.
+ * Finding the runs folder loads the config, which runs it, so a file whose folder is not named like a run is left before that.
+ */
+async function comparisonOf(report: Report, file: string, options: CommentOptions, io: Io): Promise<ComparedRun | undefined> {
+  if (basename(file) !== 'report.json' || !RUN_ID_PATTERN.test(basename(dirname(file)))) return undefined;
+  try {
+    const found = await resolveRunArg(io, options, dirname(file), 'report.json');
+    if (!found.ok || found.id === null) return undefined;
+    const extras = await (options.redraw ?? redrawExtras)(io, options, found, report, () => undefined);
+    const chosen = chosenRun(extras.compare);
+    return chosen === undefined ? undefined : redactDeep(chosen);
+  } catch {
+    return undefined;
+  }
+}
+
 type DraftOptions = { draftTexts: Record<string, string>; specsDir?: string };
 
 /** The draft texts of the report and the specs folder, which the adopt line names; none when the report lists no draft. An exit code for a config that cannot be read. */
@@ -187,7 +210,8 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   const runUrl = runUrlFrom(io.env);
   const draftOptions = await draftOptionsFor(report, file, options, io, fail);
   if (typeof draftOptions === 'number') return draftOptions;
-  const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions });
+  const comparison = await comparisonOf(report, file, options, io);
+  const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) });
 
   const target = targetOf(options, io, fail);
   if (typeof target === 'number') return target;

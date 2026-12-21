@@ -10,6 +10,7 @@ import { escapeHtml as e } from '../escape';
 import { chartsOf, pairsBlock } from './chart-panel';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
+import { lineShares } from './compare-coverage';
 import { comparedRun, newCount } from './compare-run';
 import { listEnv } from './compare-lists';
 import { historyPanel } from './compare-history';
@@ -58,6 +59,7 @@ export function renderCompare(ctx: PageCtx): string {
   if (chosen === undefined) return `${hint}${missing(compare)}${history}`;
   const env = listEnv(ctx);
   const caveats = `<p class="muted" data-part="cmp-caveats">${e(COPY.compare.oneSample)} ${e(COPY.compare.aiNotCompared)}</p>`;
-  const sections = runs.map((run, at) => comparedRun(run, at, ctx, env, pairsBlock(charts?.pairs[at], at)));
+  const lines = lineShares(runs, chosen);
+  const sections = runs.map((run, at) => comparedRun(run, at, ctx, env, pairsBlock(charts?.pairs[at], at), lines[at]));
   return `${hint}${picker(runs, chosen)}${caveats}${otherRunLine()}<div data-part="cmp-runs">${sections.join('')}</div>${history}`;
 }

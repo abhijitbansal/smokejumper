@@ -44,7 +44,7 @@ import {
   type SpecTarget,
   type ReportMeta,
 } from '@smokejumper/core';
-import { renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
+import { chosenRun, renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
@@ -736,7 +736,8 @@ export async function writeReportFiles(
   await writeFile(join(runDir, 'report.html'), withSendNote(page, name, Buffer.byteLength(copy.html), copy.held > 0));
   await writeFile(join(runDir, name), copy.html);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
-  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
+  const comparison = chosenRun(extras?.compare);
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir, ...(comparison === undefined ? {} : { comparison }) }));
   return copy.warning;
 }
 

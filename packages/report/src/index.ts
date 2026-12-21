@@ -2,6 +2,7 @@ export { renderJson } from './json';
 export { renderHtml } from './html';
 export { linkedFiles, listedFiles, renderShareCopy, shareElement, shareKindOf, shareRankOf, sizeText, withSendNote, SHARE_COPY_LIMIT_BYTES, type ListedFiles, type ShareFile, type ShareGone, type ShareKind, type ShareParts } from './html/share-copy';
 export { renderLiveHtml } from './html/live';
+export { chosenRun } from './html/tab-compare';
 export { isRunPath } from './html/parts';
 export type {
   NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
@@ -12,6 +13,10 @@ export {
   PREVIOUS_SCAN_FOLDERS, COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, COMPARE_CONFIG_MAX, COMPARE_RUNS_MAX, HISTORY_MAX, TRENDS_MAX,
   COVERAGE_NAMES_MAX, COVERAGE_CHANGES_MAX, COVERAGE_SPECS_MAX, COVERAGE_LINES_MAX,
 } from './html/extras';
+export {
+  changeGroups, changeLine, changeWords, checkedWords, coverageHeadline, shortCounts, specLineWords, specsNote, specTitle, softenedWords,
+  COVERAGE_EFFECTS, HEADLINE_CHANGES_MAX, SIGN_WORDS, type ChangeGroup, type CoverageHeadline, type CoverageVerdict,
+} from './coverage-words';
 export { escapeHtml } from './escape';
 export { requestOutcome, requestRaw, requestReason, type RequestFacts, type RequestOutcome, type RequestReason } from './request-reason';
 export {

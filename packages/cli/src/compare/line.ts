@@ -1,4 +1,4 @@
-import type { CompareExtras } from '@smokejumper/report';
+import { shortCounts, type CompareExtras, type ComparedRun } from '@smokejumper/report';
 import { plainLine } from '../text';
 
 /**
@@ -26,5 +26,12 @@ export function compareText(compare: CompareExtras | undefined): string | undefi
   if (run === undefined || run.notes.includes('tool-version')) return undefined;
   const failing = run.nowGating.total;
   const nowFails = failing > 0 ? `, ${failing} now ${failing === 1 ? 'fails' : 'fail'} the run` : '';
-  return `${run.fresh.total} new, ${run.fixed.total} fixed, ${run.still} still there${nowFails} since ${plainLine(run.ref)}`;
+  return `${run.fresh.total} new, ${run.fixed.total} fixed, ${run.still} still there${nowFails} since ${plainLine(run.ref)}${checkedEnd(run)}`;
+}
+
+/** `; checked less: 3 routes, 2 steps` and `; judged more softly: ...` (D419); nothing when the runs cannot be compared. */
+function checkedEnd({ coverage }: ComparedRun): string {
+  if (coverage === undefined || !coverage.comparable) return '';
+  const end = (label: string, counts: string): string => (counts === '' ? '' : `; ${label}: ${counts}`);
+  return `${end('checked less', shortCounts(coverage, 'less'))}${end('judged more softly', shortCounts(coverage, 'softer'))}`;
 }
