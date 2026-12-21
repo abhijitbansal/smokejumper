@@ -13,7 +13,10 @@ import { runCli } from '../src/program';
 import { reportOf, pageOf, writeRun } from './analyze-fixture';
 import { overflow, writeDays } from './compare-world';
 import { fakeIo } from './fake-io';
+import { nextSteps } from '../src/next-steps';
+import { COMMAND_NEEDS } from '../src/next-steps/needs';
 import { shellSplit } from './next-steps-shell';
+import { ALL_VARIANTS, ctxOf } from './next-steps-scenarios';
 import { richReport } from './report-fixture';
 
 const CONFIG = "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n";
@@ -163,6 +166,44 @@ describe('skills status names what skills install does', () => {
     // the premise of the reason: install leaves the edit as it is
     expect(again.code).toBe(0);
     expect(await readFile(edited, 'utf8')).toContain('my own line');
+  });
+});
+
+describe('every hint of every result has the state its command needs (M11)', () => {
+  /** each hinted command of each result, with the facts of the result, in the contexts that have a config and git */
+  function hinted(first: string): Array<{ where: string; outcome: (typeof ALL_VARIANTS)[number]['outcome']; words: string[] }> {
+    const found = [];
+    for (const { name, outcome } of ALL_VARIANTS) {
+      for (const hint of nextSteps(outcome, ctxOf())) {
+        const words = (hint.command ?? '').replace('npx smokejumper ', '').split(' ');
+        if (words[0] === first) found.push({ where: name, outcome, words });
+      }
+    }
+    return found;
+  }
+
+  it('offers run after a sign-in only when the project has a spec', () => {
+    const afterAuth = hinted('run').filter((h) => h.outcome.command === 'auth');
+
+    expect(afterAuth.length).toBeGreaterThan(0);
+    expect(afterAuth.filter((h) => ((h.outcome as { specs: number | null }).specs ?? 0) <= 0).map((h) => h.where)).toEqual([]);
+  });
+
+  it('offers compare after runs only for a result that says the latest run has an earlier one', () => {
+    const afterRuns = hinted('compare').filter((h) => h.outcome.command === 'runs');
+
+    expect(afterRuns.length).toBeGreaterThan(0);
+    expect(afterRuns.filter((h) => (h.outcome as { comparable: boolean }).comparable !== true).map((h) => h.where)).toEqual([]);
+  });
+
+  it('never offers a command that needs a config in a folder with none', () => {
+    const noConfig = ALL_VARIANTS.flatMap(({ name, outcome }) =>
+      nextSteps(outcome, ctxOf({ hasConfig: false }))
+        .filter((hint) => Object.keys(COMMAND_NEEDS).filter((c) => COMMAND_NEEDS[c]?.config === true).includes((hint.command ?? '').split(' ')[1] ?? ''))
+        .map((hint) => `${name}: ${hint.command}`),
+    );
+
+    expect(noConfig).toEqual([]);
   });
 });
 
