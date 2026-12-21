@@ -7,7 +7,7 @@ const ORDER: readonly Bump[] = ['patch', 'minor', 'major'];
 
 /** The bump a changeset file asks for `smokejumper`, or null: `'smokejumper': minor` in its frontmatter. */
 export function bumpOf(changeset: string): Bump | null {
-  const front = /^---\n([\s\S]*?)\n---/.exec(changeset)?.[1] ?? '';
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(changeset)?.[1] ?? '';
   const level = /^['"]?smokejumper['"]?:\s*(major|minor|patch)\s*$/m.exec(front)?.[1];
   return level === undefined ? null : (level as Bump);
 }

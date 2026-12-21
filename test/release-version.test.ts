@@ -11,6 +11,9 @@ describe('the version the next release gives the package', () => {
     ['---\nsmokejumper: major\n---\nx', 'major'],
     ["---\n'other': minor\n---\nx", null],
     ['no frontmatter at all', null],
+    // a changeset saved with Windows line endings is still a changeset (final review skill-site F32)
+    ["---\r\n'smokejumper': minor\r\n---\r\n\r\n- a note\r\n", 'minor'],
+    ['---\r\nsmokejumper: patch\r\n---\r\nx', 'patch'],
   ])('reads the bump of %j', (text, expected) => {
     expect(bumpOf(text)).toBe(expected);
   });
