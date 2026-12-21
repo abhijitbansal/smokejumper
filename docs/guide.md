@@ -170,7 +170,7 @@ Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md]
 
 `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` (`from-chrome` and `login`) write a private log of what they did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
 
-**New in 0.4.0.** On a terminal, a command ends with up to three suggestions for what to do next, each with a command to paste. They go to stderr, never appear with `--json`, `--quiet` or in CI, and are for a person: an agent follows the steps of the skill.
+**New in 0.4.0.** A command ends with up to three suggestions for what to do next, most with a command to paste: inside the closing box on a terminal, as `next:` lines otherwise. They go to stderr, never appear with `--json`, `--quiet` or in CI, and are for a person: an agent follows the steps of the skill.
 
 Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs).
 

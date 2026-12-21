@@ -93,7 +93,7 @@ A run id and its shareable copy hold your computer's name; `runIdHost: false` or
 ## With a coding agent
 
 - Ask your agent "QA my change" or "review the site like a manual tester". Before the first run it asks if it may draft specs for routes with none; approved specs change only on your yes.
-- `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost, judging with no API key: [docs/review.md](docs/review.md).
+- `skills install` adds `/smokejumper-qa` and five more to Claude Code (`/smokejumper:qa` as a plugin); it keeps a file you edited. More: [docs/review.md](docs/review.md).
 
 ## Exit codes
 
