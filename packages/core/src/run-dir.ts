@@ -98,11 +98,13 @@ async function replaceFile(file: string, text: string): Promise<void> {
  * `<runsDir>/latest.txt` holds the `runRef`; `<runsDir>/<name>/latest.txt` holds the bare run id.
  * A bad name is refused before anything is created. So is a runs folder (or a folder between `opts.root` and it, or the group
  * folder) that is a symbolic link; the two `latest.txt` files are replaced, never written through a link.
+ * With `pointer: false` neither `latest.txt` is touched: the folder is for a command that writes no report, so `latest`
+ * keeps naming a run that has one.
  */
 export async function createRunDir(
   runsDir: string,
   name?: string,
-  opts: { host?: string | null | undefined; now?: Date | undefined; root?: string | undefined } = {},
+  opts: { host?: string | null | undefined; now?: Date | undefined; root?: string | undefined; pointer?: boolean | undefined } = {},
 ): Promise<CreatedRun> {
   if (name !== undefined) {
     const problem = runNameProblem(name);
@@ -115,6 +117,7 @@ export async function createRunDir(
   const runDir = join(groupDir, runId);
   await refuseLinkedFolders(runsDir, groupDir, opts.root);
   await mkdir(runDir, { recursive: true });
+  if (opts.pointer === false) return { runId, runName, runRef, runDir };
   if (runName !== null) await replaceFile(join(groupDir, 'latest.txt'), `${runId}\n`);
   await replaceFile(join(runsDir, 'latest.txt'), `${runRef}\n`);
   return { runId, runName, runRef, runDir };

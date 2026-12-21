@@ -172,7 +172,10 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
 
     await checkReachable(baseURL, config.http);
     if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
-    const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root })).runDir : '';
+    // this folder holds llm.jsonl and maybe spec-proposals.json, never a report: latest.txt keeps naming the last run that has one (F16)
+    const llmLogDir = modelAvailable(io, config, options)
+      ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root, pointer: false })).runDir
+      : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
 

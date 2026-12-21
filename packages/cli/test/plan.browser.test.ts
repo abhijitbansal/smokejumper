@@ -118,6 +118,20 @@ describe('plan command', () => {
     expect(planPrompt).toContain('heading');
   });
 
+  // F16: the folder of llm.jsonl holds no report, so `latest` keeps naming the run before it
+  it('with a model it leaves latest.txt on the last run that has a report, so report with no run still finds it', async () => {
+    const seeded = '20261201-100000-abcd';
+    const cwd = await project({ [`.smokejumper/runs/${seeded}/report.html`]: '<!doctype html>', '.smokejumper/runs/latest.txt': `${seeded}\n` }, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const planned = await runCli(['plan', '/contact'], { cwd });
+    expect(planned.code).toBe(0);
+    const runsDir = join(cwd, '.smokejumper', 'runs');
+    expect((await readdir(runsDir)).sort()).toHaveLength(3); // the seeded run, the folder of llm.jsonl and latest.txt
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${seeded}\n`);
+    const reported = await runCli(['report', '--print'], { cwd });
+    expect(reported.code).toBe(0);
+    expect(reported.stdout).toBe(`${join(runsDir, seeded, 'report.html')}\n`);
+  });
+
   // Owner ruling of 2026-12-20: every flow change is a proposal, with no exception for the tool's own planner model (D372). A draft spec runs like
   // any other, and the model reads the same page text that may steer a flow to `Click Cancel subscription`.
   describe('the flows a model drafts are a proposal, never written into the draft (B1, D372)', () => {
