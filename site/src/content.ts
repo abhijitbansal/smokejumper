@@ -1,17 +1,22 @@
 /**
  * Every word on the site lives in this file. Facts come from README.md, PRODUCT.md,
- * docs/cli.md, docs/review.md and the 0.3 specs; nothing here is invented. Where a
- * line is an illustration (a sample finding, a sample spec), the page labels it so.
+ * docs/cli.md, docs/analyze.md, docs/review.md, the 0.4.0 changeset and the 0.3 and 0.4 specs;
+ * nothing here is invented. Where a line is an illustration (a sample finding, a sample spec, a
+ * chart), the page labels it so. Node loads this file as it is (scripts/check-commands.mjs and
+ * check-build.mjs import it), so it has no value import of another file of src/.
  */
 
 export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.3.0',
+  version: '0.4.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   license: 'Apache-2.0',
-  badge: 'New in 0.3.0',
+  /** On what came with this release. docs/releasing.md moves it at each release. */
+  badge: 'New in 0.4.0',
+  /** On what came with the release before, and is still true of it. It stays "0.3.0" at a later release. */
+  badgeBefore: 'New in 0.3.0',
 } as const;
 
 export const nav = {
@@ -22,16 +27,19 @@ export const nav = {
     { label: 'Specs', href: '#specs' },
     { label: 'Safety', href: '#safety' },
     { label: 'CLI', href: '#cli' },
+    { label: 'Compare', href: '#compare' },
   ],
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
   skip: 'Skip to content',
+  /** The button that opens the section links under 62 rem, where the bar has no room for them. */
+  menu: 'Sections',
 } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.3.0',
+  kicker: 'smokejumper 0.4.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and desktop widths, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -299,6 +307,10 @@ export const cli = {
     { capture: 'cli-summary', title: 'The summary box', body: 'The verdict in colour, the Must fix and Should fix counts, the first three fixes, the slowest pages, and a clickable link to the report.' },
   ],
   agents: 'Not a terminal, CI=true, --json or --quiet: you get today\u2019s plain lines, so agents and CI read the same text.',
+  hints: {
+    since: '0.4.0',
+    body: 'Every command that ends on a terminal now says what you may want to do next: at most three next: lines on stderr, none with --json, --quiet or in CI, and the report: line stays the last.',
+  },
   log: {
     title: 'A run log in your home folder',
     body: 'Eight commands (run, crawl, baseline, plan, review, analyze and the two auth commands) write one JSON line per event to ~/.smokejumper/logs/<run id>.jsonl: time, route, redacted URL, screen size, duration, versions and git commit. Never cookies, headers or state files. The logs command lists the runs, and logs show sorts the passes of one run by time, duration or route. The newest 200 are kept.',
@@ -315,22 +327,82 @@ export const cli = {
   },
 } as const;
 
-/* ---------------------------------------------------------------- 0.4 teaser */
+/* ---------------------------------------------------------------- compare, history, run setup (0.4.0) */
 
-export const next = {
-  id: 'next',
-  kicker: 'Coming in 0.4.0',
-  title: { a: 'Every run you have ever ', em: 'made', b: '.' } satisfies Head,
-  body: 'Every run is already kept under .smokejumper/runs/. Today, analyze compares one run with the one before it. Next: keep the performance of every past run and compare across all of them.',
-  items: [
-    'Per route and screen size: LCP, CLS, INP, transfer and slow requests, over time',
-    'Compare any two runs by id',
-    'A trend chart in the report',
-  ],
+/**
+ * Sources: .changeset/v0-4-setup-compare.md (what is built), docs/cli.md (compare, history), docs/analyze.md
+ * ("Comparing runs": the rule for fixed, the 3 earlier samples of a trend) and the 0.4 design, sections 3 and 4.
+ */
+export const compare = {
+  id: 'compare',
+  kicker: 'Compare and history',
+  title: { a: 'Did you break it, or was it ', em: 'like that', b: '?' } satisfies Head,
+  chart: {
+    key: ['one line for each page', 'dashed: the median of its earlier runs', 'shaded: this run'],
+    note: 'Illustration, not data.',
+    now: 'this run',
+  },
   hook: { a: 'Slower since Tuesday, or just ', em: 'noisy', b: '?' } satisfies Head,
-  hookBody: 'A trend needs several runs of a route before it calls a change.',
-  sealed: 'Planned. Not built yet.',
-  chartNote: 'Illustration, not data.',
+  hookBody: 'A page is set against the median of its own earlier runs, and only once it has 3 of them.',
+  body: 'Every run is kept under .smokejumper/runs/. 0.4.0 reads them back. Comparing and the history read files only: no browser, no model, and they never fail a build.',
+  parts: {
+    label: 'Three things 0.4.0 adds to a run',
+    compare: {
+      since: '0.4.0',
+      title: 'Compare',
+      lead: 'The report has a Compare tab. It sets this run against any of up to 10 earlier runs of the same group, or of the same command and address. For any other pair of runs, smokejumper compare takes the two and draws the report again with that comparison first.',
+      outcomesLabel: 'What a comparison calls a problem or a page',
+      outcomes: [
+        { name: 'New', body: 'The run has it, the earlier run did not.' },
+        { name: 'Fixed', body: 'Gone, and this run looked for it.' },
+        { name: 'Fails the run now', body: 'Still there. It did not fail the earlier run, and it fails this one.' },
+        { name: 'Slower, faster', body: 'Pages whose load or weight moved by more than the limits analyze uses, in either direction.' },
+        { name: 'Not checked', body: 'Gone, but this run did not look: a page, a screen size, a flow or a check it left out.' },
+      ],
+      fixed: 'A problem is called fixed only when the later run looked for it: the check ran, on the same screen sizes, on a page that loaded, and the run was not cut short. A run --changed that left pages out says so, and calls none of their problems fixed.',
+      sample: 'One comparison is one sample of a page\u2019s speed, so a small change is no news. Results of the AI review are not compared.',
+      commandsLabel: 'From the terminal',
+      lines: ['npx smokejumper compare'],
+      terminal: 'run, crawl and baseline print one compare: line when there is an earlier run.',
+    },
+    history: {
+      since: '0.4.0',
+      title: 'History',
+      lead: 'smokejumper history lists the runs of the group over time, oldest first, the latest marked: the verdict, Must fix and Should fix counts, the pages and the median LCP. With --route it shows LCP, CLS, INP and transfer of one route, for each screen size, run by run.',
+      trend: 'The Compare tab keeps the same list as a table of up to 20 earlier runs, with a small trend line. The Performance tab sets each page against the median of its own earlier runs once it has 3, and its Since the previous run now lists the pages that got faster too.',
+      commandsLabel: 'List the runs',
+      lines: ['npx smokejumper history', 'npx smokejumper history --route /checkout'],
+    },
+    setup: {
+      since: '0.4.0',
+      title: 'Run setup',
+      lead: 'Right under the header of report.html sits a closed fold. Open it for the config file and each setting, the ones that differ from the default first, then the flags of the command and the names of the environment variables that changed the run. It also has the commit, the branch and up to 30 uncommitted files with their status.',
+      stored: 'It is written when the run happens, so a report drawn again later shows the setup of that day.',
+      secrets: 'The values of headers, credentials and keys are never stored. File names are in report.json, --json and the shareable page, and not in summary.md or the pull request comment.',
+    },
+  },
+} as const;
+
+/** The six slash commands of Claude Code and the names each way of installing gives them (docs/cli.md, "skills"). */
+export const slash = {
+  names: ['setup', 'qa', 'crawl', 'ai-review', 'compare', 'specs'],
+  /** The one line each command file of commands/ has as its description. check-commands compares them with the files. */
+  jobs: {
+    setup: 'Set the project up for QA (CLI, config, specs folder)',
+    qa: 'QA the current change and fix what the code checks find',
+    crawl: 'Crawl a running app and report what the code checks find',
+    'ai-review': 'Review the pages like a manual tester (wording, layout, UX)',
+    compare: 'Compare a run with an earlier one, or list the runs over time',
+    specs: 'Write specs for routes that have none, or refresh the ones that are old',
+  },
+  tableLabel: 'Which install gives which names',
+  columns: ['Installed with', 'The skill', 'The commands'],
+  rows: [
+    ['The Claude Code plugin', '/smokejumper:smokejumper', '/smokejumper:qa, /smokejumper:crawl and the other four'],
+    ['npx smokejumper skills install', '/smokejumper', '/smokejumper-qa, /smokejumper-crawl and the other four'],
+    ['npx skills add', '/smokejumper', 'None. Type the job after the skill: /smokejumper qa, or /smokejumper crawl <url> ($smokejumper qa in Codex).'],
+  ],
+  note: 'Typing a command is a yes to that job and to nothing else: every question the skill asks, it still asks. skills install writes them to .claude/commands, for the Claude agent only, and never overwrites one you edited.',
 } as const;
 
 /* ---------------------------------------------------------------- install */
@@ -384,7 +456,8 @@ export const install = {
       { label: '1. Install the package', lines: ['npm i -D smokejumper'] },
       {
         label: '2. Download the browser',
-        lines: ['npx playwright install chromium'],
+        lines: ['npx playwright@1.64.1 install chromium'],
+        note: 'The line names the Playwright version the CLI depends on. With pnpm or Yarn, a bare npx playwright can find another version and download the wrong browser.',
       },
       {
         label: '3. First run',
@@ -394,11 +467,47 @@ export const install = {
       {
         label: 'Later: give your agent the skill',
         lines: ['npx smokejumper skills install'],
-        note: 'Copies the skill into .claude/skills and .agents/skills. It never overwrites a file you edited.',
+        note: 'Copies the skill into .claude/skills and .agents/skills, and the six slash commands into .claude/commands. It never overwrites a file you edited.',
       },
     ] satisfies InstallStep[],
   },
   needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium, and git, for impact and run --changed.',
+  /**
+   * The config that `npx smokejumper init` writes. `excerpt` is lines 9 to 24 of the output of the built CLI,
+   * `node packages/cli/dist/cli.js init --print-config`, word for word. check-commands.mjs reads each line back
+   * against packages/cli/src/init/config-template.ts and packages/spec/src/config-reference.ts.
+   */
+  config: {
+    since: '0.4.0',
+    title: 'A config with every setting, commented',
+    body: 'npx smokejumper init writes smokejumper.config.ts with three settings on and every other setting at its default, commented out, each with a line that says what it does. To change a commented one, remove the // in front of its line. The file imports only a type, so it loads with nothing installed. A command run in a subfolder finds the config of the project.',
+    excerptLabel: 'The start of the file, as the built CLI prints it',
+    excerpt: [
+      "import type { SmokejumperConfig } from 'smokejumper';",
+      '',
+      'export default {',
+      '  // The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
+      "  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',",
+      '  // Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
+      "  framework: 'generic',",
+      '  // Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
+      '  // or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
+      "  auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },",
+      '',
+      '  // The folder that holds the spec files.',
+      "  // specsDir: 'smokejumper/specs',",
+      '',
+      '  // The widths in pixels that every page is checked at.',
+      '  // viewports: [375, 768, 1440],',
+    ],
+    printLabel: 'See the current list, for a project that already has a config',
+    printLine: 'npx smokejumper init --print-config',
+  },
+  commands: {
+    since: '0.4.0',
+    title: 'Six slash commands',
+    body: 'For Claude Code: /smokejumper-setup, -qa, -crawl, -ai-review, -compare and -specs. Each is a short file that loads the skill and does one job.',
+  },
   copy: 'Copy',
   copied: 'Copied',
   repoLabel: 'smokejumper on GitHub',
@@ -416,20 +525,30 @@ export type CaptureId =
   | 'cli-run'
   | 'cli-summary'
   | 'spec-legend'
-  | 'ai-review';
+  | 'ai-review'
+  | 'report-compare'
+  | 'report-setup'
+  | 'cli-compare';
+
+/** What the frame says in words while it has no `src`: a title and one true line about the picture to come. */
+export type CaptureCard = { title: string; caption: string };
 
 export type Capture = {
   id: CaptureId;
   /** Width over height of the frame; the frame holds this ratio before any image loads. */
   ratio: number;
+  /** For the picture. While `src` is missing the frame is a text card and `alt` is not used. */
   alt: string;
   /** What the real capture must show. Mirrored in site/CAPTURES.md. */
   shows: string;
   /**
    * A file in site/public/captures/. Write it relative, for example './captures/report-overview.webp':
    * the site is served under a sub-path, so a root-absolute path would 404. An .mp4 sets kind to 'video'.
+   * Leave it out until the file exists: the frame then shows `card` (site/CAPTURES.md, "Until a src is set").
    */
-  src: string;
+  src?: string;
+  /** Required while `src` is missing (scripts/check-build.mjs fails the build without it). */
+  card?: CaptureCard;
   kind?: 'image' | 'video';
   /** The still a video shows until it plays. */
   poster?: string;
@@ -494,6 +613,41 @@ export const captures: Record<CaptureId, Capture> = {
     shows: 'The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings.',
     src: './captures/ai-review.png',
   },
+  // The three below wait for a real capture of the fixture shop (site/CAPTURES.md). Add `src` when the file is in
+  // site/public/captures/; the `card` is then no longer shown.
+  'report-compare': {
+    id: 'report-compare',
+    ratio: 1.6,
+    alt: 'The Compare tab of the report: the picker with the earlier run chosen, the problems that are new, fixed, failing only now and still there, the pages that got slower and faster, a problem listed as not checked in this run, and the table of earlier runs with its trend line.',
+    shows:
+      'The Compare tab of a run that has earlier runs: the picker with one earlier run chosen, then new, fixed, "fails the run now", still there, slower and faster, at least one row of "not checked in this run", and the table of earlier runs with its trend line.',
+    card: {
+      title: 'The Compare tab',
+      caption: 'New, fixed, slower and faster against any of up to 10 earlier runs, and the runs over time.',
+    },
+  },
+  'report-setup': {
+    id: 'report-setup',
+    ratio: 1.6,
+    alt: 'The Run setup fold of the report, open under the header: the config file, the settings that differ from the default first, the flags of the command, the names of the environment variables, the commit, the branch and the uncommitted files with their status.',
+    shows:
+      'The "Run setup" fold open under the header of the report: the config file, the settings that differ from the default first, the flags, the names of the environment variables, the commit, the branch and the uncommitted files with their status. Fixture shop only: no real path, no key.',
+    card: {
+      title: 'Run setup',
+      caption: 'The config, the flags, the commit and the uncommitted files that made this run, in one fold under the header.',
+    },
+  },
+  'cli-compare': {
+    id: 'cli-compare',
+    ratio: 1.45,
+    alt: 'A dark terminal after two runs of the fixture shop: the compare: line that a run prints, then the output of npx smokejumper compare with the new, fixed and slower lists, a not checked list, and the report: path on the last line.',
+    shows:
+      'A dark 100-column terminal: the `compare:` line a run prints when there is an earlier run, then the output of `npx smokejumper compare` (new, fixed, slower, not checked in this run) and the closing `report:` line.',
+    card: {
+      title: 'compare in the terminal',
+      caption: 'What is new, fixed and slower since the earlier run, and the path of the report drawn again.',
+    },
+  },
 };
 
 export const footer = {
@@ -508,8 +662,17 @@ export const commandLines: string[] = [
   review.command,
   ...specs.refresh.commands.map((c) => c.command),
   safety.command,
+  ...compare.parts.compare.lines,
+  ...compare.parts.history.lines,
+  install.config.printLine,
   ...installSteps.flatMap((s) => s.lines ?? []),
 ];
+
+/**
+ * Every slash command the site names, one for each way of installing. scripts/check-commands.mjs checks that each
+ * has a file in commands/ and, for a job typed after the skill, a row in the "Jobs by first word" table of SKILL.md.
+ */
+export const slashLines: string[] = slash.names.flatMap((n) => [`/smokejumper-${n}`, `/smokejumper:${n}`, `/smokejumper ${n}`]);
 
 /** Every sentence the site tells a user to say to their agent. scripts/check-commands.mjs checks each against the skill. */
 export const promptLines: string[] = installSteps.flatMap((s) => s.prompts ?? []);

@@ -1,14 +1,14 @@
 {
   "name": "smokejumper-site",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
-  "description": "Showcase site for smokejumper 0.3.0. Not part of the workspace and not published to npm.",
+  "description": "Showcase site for smokejumper 0.4.0. Not part of the workspace and not published to npm.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/prerender-try.mjs",
     "preview": "vite preview",
-    "check:commands": "node scripts/check-commands.mjs",
+    "check:commands": "node --test scripts/check-commands.selftest.mjs scripts/check-cleanup.selftest.mjs && node scripts/check-commands.mjs",
     "check:build": "node scripts/check-build.mjs"
   },
   "dependencies": {

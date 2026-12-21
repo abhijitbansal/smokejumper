@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
-import { footer, install, site, type InstallStep } from '../content';
+import { SlashTable } from '../components/SlashTable';
+import { footer, install, site, slash, type InstallStep } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 
@@ -85,6 +86,36 @@ export function Install() {
         <div className="paths">
           <InstallPath path={install.skill} titleId="install-skill" delay={1} />
           <InstallPath path={install.cli} titleId="install-cli" delay={2} />
+        </div>
+        <div className="extras">
+          <section className="path" aria-labelledby="install-config" data-reveal>
+            <p className="path__tag">
+              <span>{install.config.since}</span>
+            </p>
+            <h3 id="install-config" className="path__title">
+              {install.config.title}
+            </h3>
+            <p className="path__body">{install.config.body}</p>
+            <p className="label step__label">{install.config.excerptLabel}</p>
+            <pre className="excerpt" tabIndex={0}>
+              <code>{install.config.excerpt.join('\n')}</code>
+            </pre>
+            <p className="label step__label">{install.config.printLabel}</p>
+            <div className="install__lines">
+              <Cmd line={install.config.printLine} copy />
+            </div>
+          </section>
+          <section className="path" aria-labelledby="install-commands" data-reveal style={stagger(1)}>
+            <p className="path__tag">
+              <span>{install.commands.since}</span>
+            </p>
+            <h3 id="install-commands" className="path__title">
+              {install.commands.title}
+            </h3>
+            <p className="path__body">{install.commands.body}</p>
+            <SlashTable />
+            <p className="note">{slash.note}</p>
+          </section>
         </div>
         <p className="note" data-reveal>
           {install.needs}

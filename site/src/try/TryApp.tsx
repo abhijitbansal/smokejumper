@@ -1,12 +1,15 @@
 import { Fragment, type ReactNode } from 'react';
 import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
+import { SlashTable } from '../components/SlashTable';
 import { TryNav } from '../components/TryNav';
+import { slash, type Head } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 import { Still } from '../scene/Still';
 import {
   cliOnly,
+  commands,
   fallback,
   feedback,
   hero,
@@ -19,7 +22,6 @@ import {
   tryFooter,
   type Line,
 } from '../try-content';
-import type { Head } from '../content';
 
 /** Text with `code` spans: a backtick pair marks a file, a flag or a command inside a sentence. */
 function Rich({ text }: { text: string }) {
@@ -203,6 +205,12 @@ function Prompts() {
                 <span>{`Prompt ${i + 1}`}</span> {p.part}
               </p>
               <Lines lines={[{ text: p.say }]} say />
+              {'command' in p && p.command ? (
+                <>
+                  <p className="label">{prompts.commandLabel}</p>
+                  <Lines lines={[{ text: p.command }]} say />
+                </>
+              ) : null}
               <p className="try-p">
                 <Rich text={p.what} />
               </p>
@@ -220,6 +228,45 @@ function Prompts() {
           </li>
         ))}
       </ol>
+    </Section>
+  );
+}
+
+/** The six commands: each with the job line of its file in commands/ and the prompt it stands for. */
+function SlashCommands() {
+  return (
+    <Section id={commands.id} kicker={commands.kicker} title={commands.title} body={commands.body}>
+      <ol className="try-labelled try-card" data-reveal>
+        {commands.steps.map((s) => (
+          <li key={s.label} className="step">
+            <p className="label step__label">{s.label}</p>
+            <Lines lines={s.lines} />
+            <p className="note">
+              <Rich text={s.note} />
+            </p>
+          </li>
+        ))}
+      </ol>
+      <div className="try-card" data-reveal>
+        <h3 className="try-card__title">{commands.listLabel}</h3>
+        <ul className="try-slash">
+          {slash.names.map((name) => {
+            const at = prompts.items.findIndex((p) => 'command' in p && p.command?.startsWith(`/smokejumper-${name}`));
+            return (
+              <li key={name}>
+                <Lines lines={[{ text: `/smokejumper-${name}` }]} say />
+                <p className="try-p">{slash.jobs[name as keyof typeof slash.jobs]}</p>
+                <p className="note">{at >= 0 ? commands.forPrompt(at + 1) : commands.noPrompt}</p>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="try-card" data-reveal>
+        <h3 className="try-card__title">{commands.tableLabel}</h3>
+        <SlashTable />
+        <p className="note">{slash.note}</p>
+      </div>
     </Section>
   );
 }
@@ -346,6 +393,7 @@ export function TryApp() {
         <Laptop />
         <Steps />
         <Prompts />
+        <SlashCommands />
         <CliOnly />
         <Fallback />
         <Snags />

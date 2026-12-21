@@ -42,7 +42,7 @@ export function Specs() {
           <div className="specs__copy">
             <div className="row" data-reveal>
               <Eyebrow>{specs.kicker}</Eyebrow>
-              <Badge>{site.badge}</Badge>
+              <Badge>{site.badgeBefore}</Badge>
             </div>
             <div data-reveal style={stagger(1)}>
               <Headline head={specs.title} id="specs-title" className="display display--sec" />

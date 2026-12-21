@@ -39,7 +39,7 @@
 .perf {
   height: 300svh;
 }
-.next {
+.compare {
   height: 370svh;
 }
 
@@ -985,15 +985,15 @@
   }
 }
 
-/* ------------------------------------------------------------ coming in 0.4.0 */
+/* ------------------------------------------------------------ compare and history (0.4.0) */
 
-.next__pin {
+.compare__pin {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: clamp(1rem, 3svh, 2rem);
   padding: 5rem var(--gutter) 3rem;
 }
-.next__head {
+.compare__head {
   display: grid;
   gap: 0.9rem;
 }
@@ -1043,24 +1043,62 @@
   letter-spacing: 0.06em;
   color: var(--muted);
 }
-.seal {
+/* each page's own median of its earlier runs: a dashed line in the colour of the page's line */
+.chart__median {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 6;
+  opacity: 0.75;
+}
+.chart__median--0 {
+  stroke: #8f86d4;
+}
+.chart__median--1 {
+  stroke: #d04c93;
+}
+.chart__median--2 {
+  stroke: var(--accent);
+}
+.chart__median--3 {
+  stroke: var(--warn);
+}
+.chart__median--4 {
+  stroke: #fff3e0;
+}
+.chart__key {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.8rem;
+  z-index: 2;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  background: rgb(11 7 21 / 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+/* this run: a shaded band over the right third, the lines run through it */
+.now {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 34%;
-  display: grid;
-  place-items: center;
-  background: repeating-linear-gradient(-45deg, #ff7f61 0 13px, #1a0d0a 13px 26px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  background: linear-gradient(90deg, rgb(255 127 97 / 0.22), rgb(255 127 97 / 0.08));
+  border-left: 1px dashed var(--accent);
   will-change: transform;
 }
-.seal span {
-  padding: 0.4rem 1.2rem 0.5rem;
-  background: var(--ground);
-  font-weight: 900;
-  font-stretch: 74%;
-  font-size: clamp(2.2rem, 6vw, 5.5rem);
-  line-height: 1;
-  letter-spacing: -0.02em;
+.now span {
+  padding: 0.35rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--text);
 }
 .hook {

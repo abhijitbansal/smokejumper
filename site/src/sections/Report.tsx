@@ -51,7 +51,7 @@ export function Report() {
         <div className="wrap">
           <div className="row" data-reveal>
             <Eyebrow>{report.kicker}</Eyebrow>
-            <Badge>{site.badge}</Badge>
+            <Badge>{site.badgeBefore}</Badge>
           </div>
           <div data-reveal style={stagger(1)}>
             <Headline head={report.title} id="report-title" className="display display--sec" />
