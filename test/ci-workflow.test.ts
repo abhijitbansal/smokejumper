@@ -54,7 +54,10 @@ describe('site workflow', () => {
 
   it('runs on pull requests that touch the site, the docs its commands are checked against and itself, and on nothing else', () => {
     expect(Object.keys(site.on)).toEqual(['pull_request']);
-    expect(site.on.pull_request?.paths).toEqual(expect.arrayContaining(['site/**', 'docs/cli.md', 'docs/review.md', 'README.md', '.github/workflows/site.yml']));
+    // the exact list: a file `check-commands.mjs` reads that is left out would let a pull request that breaks the check merge green
+    expect([...(site.on.pull_request?.paths ?? [])].sort()).toEqual(
+      ['site/**', 'docs/cli.md', 'docs/review.md', 'docs/quickstart.md', 'README.md', 'skills/smokejumper/SKILL.md', '.github/workflows/site.yml'].sort(),
+    );
   });
 
   it('installs the site on its own (--ignore-workspace), builds it and runs check:commands, all inside site/', () => {
