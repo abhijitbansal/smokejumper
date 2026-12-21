@@ -75,7 +75,13 @@ export function drivePass(el: Element, render: (p: number, rect: DOMRect, vh: nu
  * script, so the browser's own jump to the hash ran before they existed. Go to the section once they do.
  */
 export function jumpToHash(): void {
-  const id = decodeURIComponent(window.location.hash.slice(1));
+  let id: string;
+  try {
+    id = decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    // a hash such as #100% is not valid percent-encoding: there is no section to jump to, and the page must still draw
+    return;
+  }
   const target = id ? document.getElementById(id) : null;
   if (!target) return;
   requestAnimationFrame(() => {

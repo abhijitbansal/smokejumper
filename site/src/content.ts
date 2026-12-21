@@ -25,6 +25,7 @@ export const nav = {
   ],
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
+  skip: 'Skip to content',
 } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */
