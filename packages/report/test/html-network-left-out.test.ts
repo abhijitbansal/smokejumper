@@ -1,4 +1,4 @@
-/** A failed request that is in no finding says why, in the row and in the list of the failed requests of the Network tab (F4). */
+/** A failed request that the failed-requests check does not list says why, in the row and in the list of the failed requests of the Network tab (F4). */
 import type { Finding, Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import type { NetworkCall, NetworkPage } from '../src/html/extras';
@@ -25,16 +25,16 @@ const ranOnly = (...checks: string[]): Partial<Report> => ({ run: { ...report([]
 /** The words that say why: the sentence of the row, then the short one of the list; none when the request is in a finding. */
 const why = (html: string): string[] => [...html.matchAll(/data-part="left-out">([^<]*)</g)].map((m) => (m[1] as string).replaceAll('&#39;', "'"));
 
-const OTHER_CALL = ['Not a finding: it went to another site that is not one of your apiOrigins.', 'No finding: other site, not in apiOrigins.'];
+const OTHER_CALL = ['The failed-requests check does not count it: it went to another site that is not one of your apiOrigins.', 'Not counted: not one of your apiOrigins.'];
 const OTHER_SITE = [
-  'Not a finding: a request to another site counts only when it is a script or a stylesheet, so an image, a font or an analytics request of another site is not reported.',
-  'No finding: file of another site.',
+  'The failed-requests check does not count it: of another site it counts only scripts and stylesheets, so an image, a font or an analytics request is not reported.',
+  "Not counted: another site's file.",
 ];
 const UNLISTED = [
-  'No finding lists this request. The usual causes: the page asked for it ahead of time (a prefetch), or it failed after the check of the page had ended.',
-  'No finding: maybe a prefetch.',
+  'The failed-requests check did not list it. Usual causes: the page asked for it ahead of time (a prefetch), or it failed after the page was checked.',
+  'Not listed: maybe a prefetch.',
 ];
-const CHECK_OFF = ['No finding lists this request: the failed-requests check did not run.', 'No finding: the check was off.'];
+const CHECK_OFF = ['The failed-requests check did not run, so it lists no failed request.', 'Not listed: the check was off.'];
 
 describe('a failed request that is in no finding', () => {
   it.each([

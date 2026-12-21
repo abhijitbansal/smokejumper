@@ -1,8 +1,9 @@
 /**
- * Why a failed request of the Network tab is in no finding (F4). The failed-requests check leaves some out on purpose: a
+ * Why the failed-requests check does not list a failed request of the Network tab (F4). It leaves some out on purpose: a
  * request made ahead of time, and most requests to another site. A finding lists a request when it has the same page, screen
  * size, method, address and outcome, read as the finding's identity reads them (`normalizeTarget`), so a value the log
- * redacted or a build hash does not hide the match.
+ * redacted or a build hash does not hide the match. Only that check is asked: another may name the same address, as
+ * broken-links does for a link.
  */
 import { normalizeTarget, type Finding, type Report } from '@smokejumper/core';
 import { COPY } from './copy';

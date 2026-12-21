@@ -103,7 +103,7 @@ export const COPY = {
     incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
     incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
-    incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page visit')}. Fix the cause and run again.`,
+    incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
     incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
@@ -355,19 +355,19 @@ export const COPY = {
     kind: { failed: 'Failed call', 'slow-api': 'Slow call', 'slow-request': 'Slow request', 'heavy-page': 'Heavy page' },
     /** A page pass whose failed calls the summary does not list. */
     failedNone: (n: number) => `${plural(n, 'call')} failed`,
-    /** Why a failed request is in no finding (F4). */
+    /** Why the failed-requests check does not list a failed request (F4). Another check may list its address. */
     leftOut: {
-      otherCall: 'Not a finding: it went to another site that is not one of your apiOrigins.',
-      otherSite: 'Not a finding: a request to another site counts only when it is a script or a stylesheet, so an image, a font or an analytics request of another site is not reported.',
-      unlisted: 'No finding lists this request. The usual causes: the page asked for it ahead of time (a prefetch), or it failed after the check of the page had ended.',
-      checkOff: 'No finding lists this request: the failed-requests check did not run.',
+      otherCall: 'The failed-requests check does not count it: it went to another site that is not one of your apiOrigins.',
+      otherSite: 'The failed-requests check does not count it: of another site it counts only scripts and stylesheets, so an image, a font or an analytics request is not reported.',
+      unlisted: 'The failed-requests check did not list it. Usual causes: the page asked for it ahead of time (a prefetch), or it failed after the page was checked.',
+      checkOff: 'The failed-requests check did not run, so it lists no failed request.',
     },
     /** The same in a few words, for the list of a page's failed requests, which can hold many. */
     leftOutShort: {
-      otherCall: 'No finding: other site, not in apiOrigins.',
-      otherSite: 'No finding: file of another site.',
-      unlisted: 'No finding: maybe a prefetch.',
-      checkOff: 'No finding: the check was off.',
+      otherCall: 'Not counted: not one of your apiOrigins.',
+      otherSite: "Not counted: another site's file.",
+      unlisted: 'Not listed: maybe a prefetch.',
+      checkOff: 'Not listed: the check was off.',
     },
     /** The summary of the fold of a failed row, when every failed request of the pass is in it. */
     showFailed: (n: number) => (n === 1 ? 'Show the failed request' : `Show the ${n.toLocaleString('en-US')} failed requests`),
@@ -603,7 +603,7 @@ export const COPY = {
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
     scanItems: 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
-    notAnalyzed: 'Page visits whose request log could not be read, so the Network tab cannot say anything about them.',
+    notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
     judgments: 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
     drafts: 'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
     impact: 'Which specs this change touches, and why they were picked.',
