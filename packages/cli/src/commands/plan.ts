@@ -42,6 +42,12 @@ export interface PlanOptions extends PlanFlags {
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
+ * Where the flows of a draft without a proposal are, as `plan` tells the user when `spec-proposals.json` is full: nowhere, and how to get them
+ * again. A model answer is not written to a file, and `plan` skips a route that a draft covers, so the way back is another draft or a refresh (R13).
+ */
+export const FLOWS_NOT_KEPT = 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)';
+
+/**
  * The routes `plan` is asked for. Without --pack there is at most one, as typed. With --pack they are the arguments, then the
  * lines of --routes-file, each route once (D251); --all crawls for the routes, so it takes none. `errors` are lines for exit 2.
  */
@@ -240,7 +246,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       written,
       stamp: { at: todayUtc(), model: config.model.planner },
       target: { ok: true, runDir: llmLogDir, earlier: null },
-      left: 'not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)',
+      left: FLOWS_NOT_KEPT,
       io,
     });
   }, flags === undefined ? {} : { given: flags });

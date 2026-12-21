@@ -207,6 +207,31 @@ describe('plan command', () => {
       expect(r.stderr).not.toContain('proposal (flows)');
     });
 
+    // R13: the advice `plan` itself gives (the unit test plan-left-out-advice.test.ts pins the text; this one pins that `plan` passes it)
+    it('names the flows it cannot keep when more than 200 drafts have one, and how to get them back', async () => {
+      const pages = Array.from({ length: 201 }, (_, i) => `/p${String(i).padStart(3, '0')}`);
+      const routes: Record<string, ReturnType<typeof respond.html>> = {
+        '/': respond.html(`<!doctype html><html lang="en"><head><title>Home</title></head><body><main><h1>Home</h1>${pages.map((p) => `<a href="${p}">${p}</a>`).join(' ')}</main></body></html>`),
+      };
+      for (const p of pages) routes[p] = respond.html(page('<p>A page</p>'));
+      const big = await startServer({ routes });
+      try {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${big.url}', viewports: [1440], crawl: { maxPages: 300 }, model: { baseURL: '${flowFake.baseURL}', name: 'claude-haiku-4-5' } });\n`,
+          },
+          { linkCli: true },
+        );
+        const r = await runCli(['plan', '--all'], { cwd });
+        expect(r.code).toBe(0);
+        // 202 pages are drafted (the home page and 201 more), so the 2 whose ids sort last do not fit in the 200 places
+        expect(r.stderr).toContain('the flows of 2 drafts were left out (spec p199, p200): they are not kept (plan skips a route that a draft covers: delete that draft and plan its route again, or run plan --refresh <route> for it)');
+        expect(JSON.parse(await readFile(join(await runDirOf(cwd), 'spec-proposals.json'), 'utf8')).proposals).toHaveLength(200);
+      } finally {
+        await big.close();
+      }
+    });
+
     it('--no-model drafts a skeleton and makes no run folder (control)', async () => {
       flowFake.requests.length = 0;
       const cwd = await withFlows();
