@@ -40,13 +40,39 @@ function slowRows(report: Report): SlowRow[] {
   return rows;
 }
 
+/** The limits of the run as the Performance tab says them, in seconds (`5 s`); a limit that nothing stores is undefined and the sentence names none. */
+export interface SlowLimits {
+  warn: string | undefined;
+  fail: string | undefined;
+}
+
+/** The smallest threshold of the rows that carry one, in ms, or undefined. */
+function lowestThreshold(rows: readonly SlowRow[]): number | undefined {
+  const values = rows.map((r) => r.finding.details?.threshold).filter((t): t is number => isNumber(t) && t > 0);
+  return values.length === 0 ? undefined : Math.min(...values);
+}
+
+/**
+ * The warn and fail limits in force. The finding's own `details.threshold` is the limit the check judged by, so it is read first
+ * (D363: a report drawn again with another config still names what the finding was judged by); `extras.perf` is the fallback when
+ * no finding holds the limit. A request still open is a `warn` row whose threshold is the fail limit, so it is not read as the warn limit.
+ */
+export function slowLimits(ctx: PageCtx): SlowLimits {
+  const rows = slowRows(ctx.report);
+  const finished = rows.filter((r) => r.band === 'warn' && r.finding.details?.pending !== true);
+  const failing = rows.filter((r) => r.band === 'fail' || r.finding.details?.pending === true);
+  const warn = lowestThreshold(finished) ?? ctx.extras.perf?.slowWarnMs;
+  const fail = lowestThreshold(failing) ?? ctx.extras.perf?.slowFailMs;
+  return { warn: warn === undefined ? undefined : secs(warn), fail: fail === undefined ? undefined : secs(fail) };
+}
+
 /**
  * The line under the verdict: the run fails (a gating page or request), or nothing went over the fail limit. It is said only when
  * it is true: a fail-band row that does not gate (a dev server) and a budget that gates each leave it out.
  */
-function longSentence(rows: readonly SlowRow[], exceeded: number): string {
+function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLimits): string {
   if (rows.some((r) => r.finding.gating)) return COPY.performance.verdictBad;
-  if (exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk;
+  if (exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk(limits.fail);
   return '';
 }
 
@@ -55,7 +81,7 @@ export function perfVerdict(ctx: PageCtx): string {
   const live = speedFindings(ctx.report);
   const exceeded = live.filter((f) => levelOf(f) === 'must').length;
   const sentence = COPY.performance.verdict({ exceeded, tips: live.length - exceeded, routes: new Set(live.map((f) => f.route)).size });
-  const long = longSentence(slowRows(ctx.report), exceeded);
+  const long = longSentence(slowRows(ctx.report), exceeded, slowLimits(ctx));
   return `<div data-part="perf-verdict" data-state="${exceeded > 0 ? 'bad' : 'ok'}"><p><strong>${e(sentence)}</strong></p>${long === '' ? '' : `<p>${e(long)}</p>`}<p data-part="hint">${e(COPY.hint.perfVerdict)}</p></div>`;
 }
 
@@ -105,7 +131,7 @@ function rowText(row: SlowRow): string {
   if (!isNumber(actual) || !isNumber(threshold)) return finding.message;
   if (rule === 'slow-load') return COPY.performance.slowLoad(secs(actual), secs(threshold));
   const where = whatWasAsked(finding);
-  return finding.details?.pending === true ? COPY.performance.slowPending(where) : COPY.performance.slowRequest(where, secs(actual), secs(threshold));
+  return finding.details?.pending === true ? COPY.performance.slowPending(where, secs(threshold)) : COPY.performance.slowRequest(where, secs(actual), secs(threshold));
 }
 
 /** The words of one `slow-request` finding, as the Performance tab says them; the Network tab shows the same sentence. */
@@ -150,6 +176,10 @@ export function slowPanel(ctx: PageCtx): string {
   const holder = (request: SlowRow): SlowRow | undefined => loads.find((l) => isSamePage(l.finding, request.finding) && sharesWidth(l.finding.viewports, request.finding.viewports));
   const underLoad = (load: SlowRow): SlowRow[] => requests.filter((r) => holder(r) === load);
   const items = [...loads.map((l) => loadItem(l, underLoad(l), ctx)), ...requests.filter((r) => holder(r) === undefined).map((r) => aloneItem(r, ctx))];
-  const body = rows.length === 0 ? `<p>${e(COPY.performance.slowNone)}</p>` : `<p class="intro">${e(COPY.performance.slowIntro)}</p><ul class="slowlist">${items.join('')}</ul>`;
-  return `<div data-part="slow">${panel(COPY.performance.slowTitle, body, { hint: COPY.hint.slow })}</div>`;
+  const limits = slowLimits(ctx);
+  const body =
+    rows.length === 0
+      ? `<p>${e(COPY.performance.slowNone(limits.warn))}</p>`
+      : `<p class="intro">${e(COPY.performance.slowIntro(limits.warn, limits.fail))}</p><ul class="slowlist">${items.join('')}</ul>`;
+  return `<div data-part="slow">${panel(COPY.performance.slowTitle, body, { hint: COPY.hint.slow(limits.warn) })}</div>`;
 }

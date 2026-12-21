@@ -241,7 +241,8 @@ export const COPY = {
     /** `exceeded` and `tips` count the findings of the speed checks that are not ignored (a slow warning is a tip), so the three numbers can be checked against Findings (Fable F28). */
     verdict: ({ exceeded, tips, routes }: { exceeded: number; tips: number; routes: number }) =>
       `${plural(exceeded, 'limit')} exceeded, ${plural(tips, 'tip')}, on ${plural(routes, 'route')}`,
-    verdictOk: 'No page or request went over the fail limit of 10 s. Tips never fail the run.',
+    /** `fail` is the fail limit the run was judged by (`10 s`); with none stored the sentence names no number. */
+    verdictOk: (fail: string | undefined) => `No page or request went over the fail limit${fail === undefined ? '' : ` of ${fail}`}. Tips never fail the run.`,
     verdictBad: 'A page or request went over the fail limit, so the run fails.',
     vitalsTitle: 'How fast pages feel',
     vitalsIntro: 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
@@ -273,13 +274,15 @@ export const COPY = {
       },
     },
     slowTitle: 'Slow pages and requests',
-    slowIntro:
-      "Over 5 s warns. Over 10 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
-    slowNone: 'No page or request took over 5 s.',
+    /** `warn` and `fail` are the limits of the run (`perf.slowWarnMs`, `perf.slowFailMs`); a limit that is not stored is named in words. */
+    slowIntro: (warn: string | undefined, fail: string | undefined) =>
+      `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns.`,
+    slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */
     slowRequest: (where: string, took: string, limit: string) => `${where} took ${took} (over ${limit})`,
-    slowPending: (request: string) => `${request} did not finish within 10 s`,
+    /** `limit` is the fail limit the check wrote on the finding (`details.threshold`). */
+    slowPending: (request: string, limit: string) => `${request} did not finish within ${limit}`,
     slowFails: 'fails the run',
     slowWarning: 'warning',
     slowNeverFinished: 'never finished',
@@ -469,7 +472,7 @@ export const COPY = {
     journeys: 'Scripted sequences of clicks and whether they worked.',
     routes: 'Every route the run visited, with a box for each screen size.',
     perfVerdict: 'Did anything go over a limit, and how many tips are there. The counts match Findings.',
-    slow: 'Pages and requests that took longer than 5 s. A slow request sits under the page load it belongs to.',
+    slow: (warn: string | undefined) => `Pages and requests that took longer than ${warn ?? 'the warn limit'}. A slow request sits under the page load it belongs to.`,
     vitals: "How fast the pages feel to a visitor, using Google's limits for a good page.",
     tips: 'Suggestions to make pages lighter. They never fail the run.',
     network: 'Only the requests that went wrong. The total shows how much was fine.',
@@ -535,7 +538,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
   a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },
-  perf: { title: 'Speed tip', todo: 'Read the tip and decide whether the page needs the change. Only a page or a request over 10 s fails the run.' },
+  perf: { title: 'Speed tip', todo: 'Read the tip and decide whether the page needs the change. A tip does not fail the run.' },
   vitals: {
     title: 'A speed measure is over its limit',
     todo: 'Open the Performance tab for the value and its limit, then fix the largest cause on that route.',

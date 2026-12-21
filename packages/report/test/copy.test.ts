@@ -131,16 +131,12 @@ const STRINGS: Record<string, string> = {
   'routes.mark.skipped': 'skipped, the time ran out',
 
   'performance.notMeasured': 'not measured',
-  'performance.verdictOk': 'No page or request went over the fail limit of 10 s. Tips never fail the run.',
   'performance.verdictBad': 'A page or request went over the fail limit, so the run fails.',
   'performance.vitalsTitle': 'How fast pages feel',
   'performance.vitalsIntro': 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
   'performance.inpNote':
     'INP was not measured. It needs a click or a key press on the page, and a plain page load has none. A user journey that clicks gives a value.',
   'performance.slowTitle': 'Slow pages and requests',
-  'performance.slowIntro':
-    "Over 5 s warns. Over 10 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
-  'performance.slowNone': 'No page or request took over 5 s.', // FIXED by the spec
   'performance.slowFails': 'fails the run',
   'performance.slowWarning': 'warning',
   'performance.slowNeverFinished': 'never finished',
@@ -253,7 +249,6 @@ const STRINGS: Record<string, string> = {
   'hint.journeys': 'Scripted sequences of clicks and whether they worked.',
   'hint.routes': 'Every route the run visited, with a box for each screen size.',
   'hint.perfVerdict': 'Did anything go over a limit, and how many tips are there. The counts match Findings.',
-  'hint.slow': 'Pages and requests that took longer than 5 s. A slow request sits under the page load it belongs to.', // FIXED
   'hint.vitals': "How fast the pages feel to a visitor, using Google's limits for a good page.",
   'hint.tips': 'Suggestions to make pages lighter. They never fail the run.',
   'hint.network': 'Only the requests that went wrong. The total shows how much was fine.',
@@ -439,6 +434,16 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['performance.problemCaption', () => COPY.performance.problemCaption(3), '3 routes with a measure that is not good'],
   ['performance.problemCaption', () => COPY.performance.problemCaption(1, 'URL'), '1 URL with a measure that is not good'],
   ['performance.slowRequest', () => COPY.performance.slowRequest('GET /api/feed', '7 s', '5 s'), 'GET /api/feed took 7 s (over 5 s)'],
+  [
+    'hint.slow',
+    () => COPY.hint.slow('5 s'),
+    'Pages and requests that took longer than 5 s. A slow request sits under the page load it belongs to.',
+  ], // FIXED
+  [
+    'hint.slow',
+    () => COPY.hint.slow(undefined),
+    'Pages and requests that took longer than the warn limit. A slow request sits under the page load it belongs to.',
+  ],
   ['performance.limitLine', () => COPY.performance.limitLine('2.5 s', '4 s'), 'Good: 2.5 s or less. Poor: over 4 s.'],
   ['performance.limitLine', () => COPY.performance.limitLine('200 ms', '500 ms'), 'Good: 200 ms or less. Poor: over 500 ms.'],
   ['performance.cleanFold', () => COPY.performance.cleanFold(33), '33 routes with every measure good'],
@@ -447,9 +452,35 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['performance.slowLoad', () => COPY.performance.slowLoad('6.2 s', '5 s'), 'Page took 6.2 s to load (over 5 s)'], // FIXED
   [
     'performance.slowPending',
-    () => COPY.performance.slowPending('GET /api/feed/stream-poll'),
+    () => COPY.performance.slowPending('GET /api/feed/stream-poll', '10 s'),
     'GET /api/feed/stream-poll did not finish within 10 s',
   ], // FIXED
+  ['performance.slowPending', () => COPY.performance.slowPending('GET /api/feed', '4 s'), 'GET /api/feed did not finish within 4 s'],
+  [
+    'performance.verdictOk',
+    () => COPY.performance.verdictOk('10 s'),
+    'No page or request went over the fail limit of 10 s. Tips never fail the run.',
+  ],
+  ['performance.verdictOk', () => COPY.performance.verdictOk('4 s'), 'No page or request went over the fail limit of 4 s. Tips never fail the run.'],
+  ['performance.verdictOk', () => COPY.performance.verdictOk(undefined), 'No page or request went over the fail limit. Tips never fail the run.'],
+  [
+    'performance.slowIntro',
+    () => COPY.performance.slowIntro('5 s', '10 s'),
+    "Over 5 s warns. Over 10 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
+  ],
+  [
+    'performance.slowIntro',
+    () => COPY.performance.slowIntro('2 s', '4 s'),
+    "Over 2 s warns. Over 4 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
+  ],
+  [
+    'performance.slowIntro',
+    () => COPY.performance.slowIntro(undefined, undefined),
+    "Over the warn limit warns. Over the fail limit on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
+  ],
+  ['performance.slowNone', () => COPY.performance.slowNone('5 s'), 'No page or request took over 5 s.'], // FIXED by the spec
+  ['performance.slowNone', () => COPY.performance.slowNone('2 s'), 'No page or request took over 2 s.'],
+  ['performance.slowNone', () => COPY.performance.slowNone(undefined), 'No page or request went over the warn limit.'],
 
   [
     'performance.previousRun',
@@ -661,7 +692,7 @@ const RULE_ROWS: ReadonlyArray<readonly [source: Parameters<typeof titleOf>[0], 
   ['failed-requests', undefined, 'A request failed', 'Open the request log. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.'],
   ['a11y', undefined, 'Accessibility problem', 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.'],
   ['broken-links', undefined, 'A link leads nowhere', 'Fix the link address or add the missing page.'],
-  ['perf', undefined, 'Speed tip', 'Read the tip and decide whether the page needs the change. Only a page or a request over 10 s fails the run.'],
+  ['perf', undefined, 'Speed tip', 'Read the tip and decide whether the page needs the change. A tip does not fail the run.'],
   ['vitals', undefined, 'A speed measure is over its limit', 'Open the Performance tab for the value and its limit, then fix the largest cause on that route.'],
   ['security', undefined, 'Security tip', 'Read the finding, then fix it on the server or in the page. A leaked secret also needs a new key.'],
   ['flow', undefined, 'A user journey broke', 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.'],

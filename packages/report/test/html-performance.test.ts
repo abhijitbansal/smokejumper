@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
-import { COPY } from '../src/html/copy';
+import { COPY, whatToDo } from '../src/html/copy';
 import type { NetworkPage, ReportExtras } from '../src/html/extras';
 import { flagBox } from '../src/html/parts';
 import { dataValues, finding, panelHints, PERF, report, tab, textOf } from './helpers';
@@ -356,6 +356,9 @@ function verdictBlock(html: string): string {
 }
 const performanceTab = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'performance');
 
+/** The start of the sentence that says nothing went over the fail limit, whatever limit it names. */
+const NOTHING_OVER = 'No page or request went over the fail limit';
+
 describe('the Performance tab, the verdict', () => {
   it('the verdict counts findings and adds up', () => {
     const findings = [slow('slow-load', 'fail', { route: '/a', gating: true }), ...times(9, (i) => perfTip({ route: `/r${i % 8}` }, i))];
@@ -378,7 +381,7 @@ describe('the Performance tab, the verdict', () => {
 
   it('a run with nothing over a limit says no page or request went over the fail limit, and the block is ok', () => {
     const block = verdictBlock(performanceTab(report([perfTip()])));
-    expect(textOf(block)).toContain(COPY.performance.verdictOk);
+    expect(textOf(block)).toContain(COPY.performance.verdictOk(undefined));
     expect(textOf(block)).not.toContain(COPY.performance.verdictBad);
     expect(block).toContain('data-state="ok"');
   });
@@ -386,13 +389,13 @@ describe('the Performance tab, the verdict', () => {
   it('a slow page that fails the run says the run fails, and the block is bad', () => {
     const block = verdictBlock(performanceTab(report([slow('slow-load', 'fail', { gating: true })])));
     expect(textOf(block)).toContain(COPY.performance.verdictBad);
-    expect(textOf(block)).not.toContain(COPY.performance.verdictOk);
+    expect(textOf(block)).not.toContain(NOTHING_OVER);
     expect(block).toContain('data-state="bad"');
   });
 
   it('a fail-band slow page that does not gate (a dev server) claims neither that nothing went over the limit nor that the run fails', () => {
     const block = textOf(verdictBlock(performanceTab(report([slow('slow-load', 'fail', { gating: false })]))));
-    expect(block).not.toContain(COPY.performance.verdictOk);
+    expect(block).not.toContain(NOTHING_OVER);
     expect(block).not.toContain(COPY.performance.verdictBad);
     expect(block).toContain(COPY.performance.verdict({ exceeded: 0, tips: 1, routes: 1 }));
   });
@@ -401,7 +404,7 @@ describe('the Performance tab, the verdict', () => {
     const block = textOf(verdictBlock(performanceTab(report([perfFinding('budget-lcp', 2600, 2000, 'ms', { gating: true, severity: 'medium' })]))));
     expect(block).toContain('1 limit exceeded');
     expect(block).not.toContain(COPY.performance.verdictBad);
-    expect(block).not.toContain(COPY.performance.verdictOk);
+    expect(block).not.toContain(NOTHING_OVER);
   });
 
   it('the tab no longer says that no performance finding fails a run, and says what does', () => {
@@ -479,7 +482,7 @@ describe('the Performance tab, slow pages and requests', () => {
     expect(done).toContain(COPY.performance.slowRequest('GET /api/feed', '7 s', '5 s'));
     expect(done).toContain('GET /api/feed took 7 s (over 5 s)');
     const open = textOf(slowOf([slow('slow-request', 'warn', { pending: true, actual: 11_000 })]));
-    expect(open).toContain(COPY.performance.slowPending('GET /api/feed'));
+    expect(open).toContain(COPY.performance.slowPending('GET /api/feed', '10 s'));
     expect(open).toContain(COPY.performance.slowNeverFinished);
   });
 
@@ -527,7 +530,7 @@ describe('the Performance tab, slow pages and requests', () => {
 
   it('a run with no slow finding says no page or request took over 5 s, and has no row', () => {
     const html = slowOf([advice('large-js')]);
-    expect(textOf(html)).toContain(COPY.performance.slowNone);
+    expect(textOf(html)).toContain(COPY.performance.slowNone(undefined));
     expect(dataValues(html, 'slow')).toEqual([]);
     // an ignored slow finding is no row
     expect(dataValues(slowOf([{ ...slow('slow-load', 'fail'), status: 'suppressed' }]), 'slow')).toEqual([]);
@@ -538,6 +541,69 @@ describe('the Performance tab, slow pages and requests', () => {
     const html = slowOf([hostile]);
     expect(html).not.toContain('<img');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+});
+
+describe('the Performance tab says the limits of the run, never fixed ones', () => {
+  /** A slow finding judged by other limits than the defaults: the check writes the limit it used in `details.threshold`. */
+  const judgedBy = (f: Finding, threshold: number): Finding => ({ ...f, details: { ...f.details, threshold } });
+  /** The default limits written as a whole number of seconds (`2.5 s` and `4.5 s` are not them). */
+  const FIXED = /(?<![\d.])(5|10) s\b/;
+  /** The text of the whole tab. */
+  const sentencesOf = (r: Report, extras?: ReportExtras): string => textOf(performanceTab(r, extras));
+
+  it('names the limits the slow findings were judged by: a warn at 2 s and a fail at 4 s', () => {
+    const run = report([
+      judgedBy(slow('slow-load', 'warn', { route: '/a', actual: 3000 }), 2000),
+      judgedBy(slow('slow-request', 'fail', { route: '/b', gating: true, actual: 4500 }), 4000),
+    ]);
+    const text = sentencesOf(run);
+    expect(text).toContain('Over 2 s warns. Over 4 s on your own site fails the run.');
+    expect(text).toContain('Pages and requests that took longer than 2 s.');
+    expect(text).not.toMatch(FIXED);
+  });
+
+  it('a request still open past the fail limit says that limit, not 10 s', () => {
+    const open = judgedBy(slow('slow-request', 'warn', { pending: true, actual: 5000 }), 4000);
+    const text = sentencesOf(report([open]));
+    expect(text).toContain('GET /api/feed did not finish within 4 s');
+    expect(text).not.toContain('within 10 s');
+  });
+
+  it('a pending request is not the warn limit: the warn limit comes from the rows that finished', () => {
+    const open = judgedBy(slow('slow-request', 'warn', { pending: true, actual: 5000, route: '/p' }), 4000);
+    const done = judgedBy(slow('slow-request', 'warn', { actual: 2500, route: '/q' }), 2000);
+    expect(sentencesOf(report([open, done]))).toContain('Over 2 s warns. Over 4 s on your own site fails the run.');
+  });
+
+  it('a run with no slow finding takes the limits from the config of the run', () => {
+    const text = sentencesOf(report([advice('large-js')]), { perf: { ...PERF, slowWarnMs: 2000, slowFailMs: 4000 } });
+    expect(text).toContain('No page or request took over 2 s.');
+    expect(text).toContain('No page or request went over the fail limit of 4 s. Tips never fail the run.');
+    expect(text).not.toMatch(FIXED);
+  });
+
+  it('a limit raised above the defaults is said as it is (a 15 s page with a fail limit of 20 s)', () => {
+    const run = report([judgedBy(slow('slow-load', 'warn', { actual: 15_000 }), 5000)]);
+    const text = sentencesOf(run, { perf: { ...PERF, slowFailMs: 20_000 } });
+    expect(text).toContain('Over 5 s warns. Over 20 s on your own site fails the run.');
+    expect(text).not.toContain('fail limit of 10 s');
+  });
+
+  it('the finding wins over the config of the render: a report drawn again with other limits still says what it was judged by', () => {
+    const run = report([judgedBy(slow('slow-load', 'warn', { actual: 3000 }), 2000)]);
+    expect(sentencesOf(run, { perf: { ...PERF, slowWarnMs: 7000 } })).toContain('Over 2 s warns.');
+  });
+
+  it('with no finding and no config of the run the sentences name no number of seconds', () => {
+    const text = sentencesOf(report([advice('large-js')]));
+    expect(text).toContain('No page or request went over the warn limit.');
+    expect(text).toContain('No page or request went over the fail limit. Tips never fail the run.');
+    expect(text).not.toMatch(FIXED);
+  });
+
+  it('the tip on the finding cards says no limit either (a budget that gates also fails a run)', () => {
+    expect(whatToDo('perf', undefined)).not.toMatch(FIXED);
   });
 });
 
