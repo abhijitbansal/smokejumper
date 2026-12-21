@@ -152,6 +152,26 @@ for (const p of tryPrompts) {
   }
 }
 
+// The How it works page (src/how-content.ts): its commands exist, its version and Playwright pins are the try page's.
+const { howCommandLines, HOW_PIN, ...howContent } = await import('../src/how-content.ts');
+if (HOW_PIN !== PIN) problems.push(`how page describes ${HOW_PIN}, but the try page pins ${PIN}`);
+const howText = JSON.stringify([howContent, howCommandLines]);
+for (const [name, pinned] of [['smokejumper', PIN], ['playwright', PLAYWRIGHT]]) {
+  for (const m of howText.matchAll(new RegExp(`\\b${name}@([0-9][0-9.]*[0-9])`, 'g'))) {
+    if (m[1] !== pinned) problems.push(`how page: ${name}@${m[1]} is not the pinned ${pinned}`);
+  }
+}
+let checkedHow = 0;
+for (const line of howCommandLines) {
+  const m = /^npx smokejumper\s+(.*)$/.exec(line);
+  if (m) {
+    checkedHow += 1;
+    checkCli(line, m[1]);
+  } else if (/^npx playwright(?!@)/.test(line)) {
+    problems.push(`${line}: not pinned; write npx playwright@${PLAYWRIGHT}`);
+  }
+}
+
 // The clean-up (T1, T2, T9, and the slash commands): order and exact paths, in scripts/check-cleanup.mjs.
 problems.push(...checkCleanup(remove, slash.names, JSON.stringify(tryContent)));
 console.log(`checked ${checked} smokejumper command lines against docs/cli.md and docs/review.md`);
@@ -160,6 +180,7 @@ console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the T
 for (const line of uncheckedTry) console.log(`  ${line}`);
 console.log(`${tryPrompts.length - weakPrompts.length} of ${tryPrompts.length} prompts hold a phrase of the skill in the words the user says`);
 console.log(`checked ${checkedSlash} slash command names and lines, and ${checkedConfig} lines of the config excerpt, against commands/, SKILL.md and the config sources`);
+console.log(`checked ${checkedHow} smokejumper command lines and the version pins of the How it works page`);
 console.log(`checked ${checkedOther} skill install lines and agent prompts against quickstart.md, SKILL.md and README.md`);
 if (problems.length) {
   console.error(problems.join('\n'));

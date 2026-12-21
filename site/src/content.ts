@@ -32,9 +32,12 @@ export const nav = {
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
   skip: 'Skip to content',
-  /** The button that opens the section links under 62 rem, where the bar has no room for them. */
+  /** The button that opens the section links under 72 rem, where the bar has no room for them. */
   menu: 'Sections',
 } as const;
+
+/** The link to the How it works page, in the top bar of all three pages (its words: how-content.ts). */
+export const howNav = { label: 'How it works', href: './how.html' } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */
 
@@ -132,7 +135,7 @@ export const review = {
   kicker: 'AI review',
   badge: 'Partly new in 0.3.0',
   title: { a: 'A manual tester\u2019s ', em: 'eye', b: ' after every run.' } satisfies Head,
-  body: 'Code checks catch what a rule can describe. For wording, a layout that looks wrong or a confusing page, your coding agent\u2019s own model reviews the screenshots. In 0.3 the skill does it after every QA run, and it asks first for a site that is not public or a run that signs in.',
+  body: 'Code checks catch what a rule can describe. For wording, a layout that looks wrong or a confusing page, your coding agent\u2019s own model reviews the screenshots. Since 0.3 the skill does it after every QA run, and it asks first for a site that is not public or a run that signs in.',
   steps: [
     {
       title: 'The run ends',
@@ -359,16 +362,16 @@ export const compare = {
         { name: 'Slower, faster', body: 'Pages whose load or weight moved by more than the limits analyze uses, in either direction.' },
         { name: 'Not checked', body: 'Gone, but this run did not look: a page, a screen size, a flow, a check or a rule it left out.' },
       ],
-      fixed: 'A problem is called fixed only when the later run looked for it: the check ran, on the same screen sizes, on a page that loaded, and the run was not cut short. A run --changed that left pages out says so, and calls none of their problems fixed.',
+      fixed: 'A problem is called fixed only when the later run looked for it: the check ran, with the same sign-in, on the same screen sizes, on a page that loaded, and the run was not cut short. A run --changed that left pages out says so, and calls none of their problems fixed.',
       sample: 'One comparison is one sample of a page\u2019s speed, so a small change is no news. Results of the AI review are not compared.',
       commandsLabel: 'From the terminal',
-      lines: ['npx smokejumper compare'],
-      terminal: 'run, crawl and baseline print one compare: line when there is an earlier run.',
+      lines: ['npx smokejumper compare', 'npx smokejumper compare --with <run>'],
+      terminal: 'run, crawl and baseline print one compare: line when there is an earlier run of the same kind, made by the same minor version of smokejumper. In Claude Code, /smokejumper-compare does this job.',
     },
     history: {
       since: '0.4.0',
       title: 'History',
-      lead: 'smokejumper history lists the runs of the group over time, oldest first, the latest marked: the verdict, Must fix and Should fix counts, the pages and the median LCP. With --route it shows LCP, CLS, INP and transfer of one route, for each screen size, run by run.',
+      lead: 'smokejumper history lists the runs of the same kind (one group, or one command and address) over time, oldest first, the latest marked: the verdict, Must fix and Should fix counts, the pages and the median LCP. With --route it shows LCP, CLS, INP and transfer of one route, for each screen size, run by run.',
       trend: 'The Compare tab keeps the same list as a table of up to 20 earlier runs, with a small trend line. The Performance tab sets each page against the median of its own earlier runs once it has 3, and its Since the previous run now lists the pages that got faster too.',
       commandsLabel: 'List the runs',
       lines: ['npx smokejumper history', 'npx smokejumper history --route /checkout'],
@@ -444,7 +447,7 @@ export const install = {
       },
       {
         label: '3. It installs what it needs, after asking',
-        note: 'The skill carries no CLI and never fetches one from npm by itself. On first use it checks for the CLI. If it is missing, it asks you once, then adds smokejumper as a dev dependency and downloads Chromium, roughly 200 MB. Only in a folder with a package.json, and never without your yes.',
+        note: 'The skill carries no CLI and never fetches one from npm by itself. On first use it checks for the CLI. If it is missing, it asks you once, then adds smokejumper as a dev dependency and downloads Chromium, about 300 MB. Only in a folder with a package.json, and never without your yes.',
       },
     ] satisfies InstallStep[],
   },

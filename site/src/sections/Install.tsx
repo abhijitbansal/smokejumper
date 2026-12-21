@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
 import { SlashTable } from '../components/SlashTable';
-import { footer, install, site, slash, type InstallStep } from '../content';
+import { footer, howNav, install, site, slash, type InstallStep } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 
@@ -120,9 +120,12 @@ export function Install() {
         <p className="note" data-reveal>
           {install.needs}
         </p>
-        <p data-reveal>
+        <p className="row" data-reveal>
           <a className="btn btn--solid" href={site.repo} rel="noopener">
             {install.repoLabel}
+          </a>
+          <a className="btn btn--ghost" href={howNav.href}>
+            {howNav.label}
           </a>
         </p>
       </div>

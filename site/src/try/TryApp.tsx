@@ -1,9 +1,8 @@
-import { Fragment, type ReactNode } from 'react';
-import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
+import { PageNav } from '../components/PageNav';
+import { Lines, Rich, Section } from '../components/Prose';
 import { SlashTable } from '../components/SlashTable';
-import { TryNav } from '../components/TryNav';
-import { slash, type Head } from '../content';
+import { slash } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 import { Still } from '../scene/Still';
@@ -20,71 +19,7 @@ import {
   steps,
   toc,
   tryFooter,
-  type Line,
 } from '../try-content';
-
-/** Text with `code` spans: a backtick pair marks a file, a flag or a command inside a sentence. */
-function Rich({ text }: { text: string }) {
-  return (
-    <>
-      {text.split('`').map((part, i) =>
-        i % 2 === 1 ? (
-          <code key={i} className="try-code">
-            {part}
-          </code>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        ),
-      )}
-    </>
-  );
-}
-
-function Lines({ lines, say = false }: { lines: readonly Line[]; say?: boolean }) {
-  return (
-    <div className="install__lines">
-      {lines.map((l) => (
-        <Cmd key={l.text} line={l.text} copy say={say} />
-      ))}
-    </div>
-  );
-}
-
-/** A section: the eyebrow and headline on the left, the working part on the right (stacked on a phone). */
-function Section({
-  id,
-  kicker,
-  title,
-  body,
-  children,
-}: {
-  id: string;
-  kicker: string;
-  title: Head;
-  body?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section id={id} className="block try-sec" aria-labelledby={`${id}-title`}>
-      <div className="wrap try-sec__grid">
-        <div className="try-sec__head">
-          <div data-reveal>
-            <Eyebrow>{kicker}</Eyebrow>
-          </div>
-          <div data-reveal style={stagger(1)}>
-            <Headline head={title} id={`${id}-title`} className="display display--try" />
-          </div>
-          {body ? (
-            <p className="try-p" data-reveal style={stagger(2)}>
-              <Rich text={body} />
-            </p>
-          ) : null}
-        </div>
-        <div className="try-sec__body">{children}</div>
-      </div>
-    </section>
-  );
-}
 
 function Hero() {
   return (
@@ -386,7 +321,7 @@ export function TryApp() {
   const root = useReveals<HTMLElement>();
   return (
     <>
-      <TryNav />
+      <PageNav current="try" />
       <main id="top" ref={root} className="try">
         <Hero />
         <Toc />

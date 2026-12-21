@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { nav, site } from '../content';
+import { howNav, nav, site } from '../content';
 import { scrollToTarget } from '../lib/engine';
 import { tryNav } from '../try-content';
 import { SectionsMenu } from './SectionsMenu';
@@ -26,7 +26,7 @@ export function Nav() {
           </a>
         ))}
       </nav>
-      <SectionsMenu label={nav.menu} landmark="Sections" links={nav.links} onGo={go} />
+      <SectionsMenu label={nav.menu} landmark="Sections" links={nav.links} pages={[howNav]} onGo={go} />
       <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}
@@ -34,6 +34,9 @@ export function Nav() {
         {/* a page of its own, not a section: a plain link, no scroll handler */}
         <a className="nav__try" href={tryNav.href}>
           {tryNav.label}
+        </a>
+        <a className="nav__try nav__how" href={howNav.href}>
+          {howNav.label}
         </a>
         <a className="btn btn--solid btn--sm" href={nav.cta.href} onClick={(e) => go(e, nav.cta.href)}>
           {nav.cta.label}

@@ -411,6 +411,25 @@ code {
   background: var(--accent-soft);
   border-color: rgb(255 127 97 / 0.5);
 }
+/* the second page link needs room: under 48 rem it lives in the Sections menu */
+.nav__how {
+  display: none;
+}
+@media (min-width: 48rem) {
+  .nav__how {
+    display: inline-flex;
+  }
+}
+/* a line between the sections of the main page and the other pages */
+.nav__menu-list li:not(.nav__menu-page) + .nav__menu-page {
+  margin-top: 0.3rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid var(--line-soft);
+}
+.nav__menu-list a[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
 @media (max-width: 26rem) {
   .nav {
     gap: 0.6rem;
@@ -427,7 +446,7 @@ code {
     transition: none;
   }
 }
-@media (min-width: 62rem) {
+@media (min-width: 72rem) {
   .nav__links {
     display: flex;
   }
@@ -439,8 +458,9 @@ code {
 }
 
 /*
- * The section menu under 62 rem (T24): a <details> that opens a list under the bar. It needs no script to open, so
- * every section is reachable with scripts off. From 62 rem the bar's own list shows and the menu is hidden.
+ * The section menu under 72 rem (T24): a <details> that opens a list under the bar. It needs no script to open, so
+ * every section is reachable with scripts off. From 72 rem the bar's own list shows and the menu is hidden: below
+ * that the seven links and the two page links do not fit on one line.
  */
 .nav__menu {
   margin-right: auto;
@@ -507,7 +527,7 @@ code {
   background: var(--surface-2);
   color: var(--text);
 }
-@media (min-width: 62rem) {
+@media (min-width: 72rem) {
   .nav__menu {
     display: none;
   }
