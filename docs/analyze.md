@@ -68,6 +68,8 @@ What a count does not say. A problem that fails the run now where the earlier ru
 
 The part "Not checked in this run" names what the earlier run had that this one did not: pages, screen sizes (a size that this run did not use on some page that it did load), checks, user journeys that did not run as far, the rules that are off in this run and were on in the earlier one, and the routes on which a list was cut by its own limit in either run. It says that this run looked at everything the earlier one did only when none of these is so and no note says that the two runs differ. Known limit: a user journey that was shortened between two runs (from 3 steps to 1) and passed in both leaves the problem of the removed step "fixed", because a report records whether a journey ran to its end and not how many steps its spec had.
 
+When the two runs used other [screen sizes](config.md#viewports), a note names the sizes that are new and the sizes that are gone. A width is the identity of a size, so a problem at a width that this run did not load is "not checked", never "fixed". When both runs recorded their screens (0.4) and a width has another height now, the note says that too: such a problem can come or go with no change to the app.
+
 A trend needs 3 earlier samples of the page: it compares with their median, with the same growth limits as the flags below, in both directions (slower and faster).
 
 ## Thresholds

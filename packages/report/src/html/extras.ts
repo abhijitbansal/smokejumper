@@ -175,6 +175,19 @@ export type CompareNote =
   | 'viewports'
   | 'no-record';
 
+/** A screen size of a comparison: its width, and its name in words where the run that had it recorded one. */
+export interface SizeSaid {
+  width: number;
+  name: string | null;
+}
+
+/** The screen sizes two runs did not share (D411): new in the later one, gone from it, and the widths whose height changed. */
+export interface SizesChanged {
+  added: SizeSaid[];
+  removed: SizeSaid[];
+  resized: Array<SizeSaid & { then: number; now: number }>;
+}
+
 /** One earlier run, and what changed from it to this one. */
 export interface ComparedRun {
   ref: string;
@@ -205,6 +218,8 @@ export interface ComparedRun {
   /** the settings that differ, at most `COMPARE_CONFIG_MAX` rows; null when one of the runs did not record its config */
   config: { rows: Array<{ key: string; now: string; then: string }>; total: number } | null;
   notes: CompareNote[];
+  /** what the `viewports` note says; absent when the two runs used the same sizes */
+  sizes?: SizesChanged;
 }
 
 /** One run of the history strip; `current` is the run the page is of. */

@@ -1,4 +1,4 @@
-import type { CompareNote, ComparePage, ComparedRun, CompareProblem, HistoryPoint, PageList, ProblemList } from '@smokejumper/report';
+import { COPY, type CompareNote, type ComparePage, type ComparedRun, type CompareProblem, type HistoryPoint, type PageList, type ProblemList, type SizesChanged } from '@smokejumper/report';
 import { plainLine } from '../text';
 
 /** How many rows of a list the terminal shows; the page and the JSON have at most 20 (`COMPARE_LIST_MAX`), and `total` counts them all. */
@@ -103,8 +103,19 @@ export function compareLines(run: ComparedRun, nowRef: string): string[] {
   if (run.unseen > 0) lines.push(`not seen before: ${problems(run.unseen)} (the earlier run did not look for them)`);
   lines.push(...pageList('slower', run.slower), ...pageList('faster', run.faster));
   lines.push(...configLines(run.config));
-  for (const note of run.notes) lines.push(`note: ${NOTE[note]}`);
+  for (const note of run.notes) lines.push(plainLine(`note: ${note === 'viewports' && run.sizes !== undefined ? sizesLine(run.sizes) : NOTE[note]}`));
   return lines;
+}
+
+/** The `viewports` note with the sizes in words; a height alone does not mean that the sizes differ. */
+function sizesLine({ added, removed, resized }: SizesChanged): string {
+  const { list, heights } = COPY.compare.sizes;
+  return [
+    added.length + removed.length === 0 ? '' : NOTE.viewports,
+    added.length === 0 ? '' : `new in this run: ${list(added)}`,
+    removed.length === 0 ? '' : `not used in this run: ${list(removed)}`,
+    resized.length === 0 ? '' : heights(resized),
+  ].filter((part) => part !== '').join('; ');
 }
 
 function table(rows: string[][]): string[] {

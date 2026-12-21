@@ -133,6 +133,8 @@ export interface RunRec {
   should: number;
   /** the settings of `run.config` by key, as text; null when the run stored none */
   settings: ReadonlyMap<string, string> | null;
+  /** `run.screens`: the name and height of each width; empty for a run made before 0.4 */
+  screens: ReadonlyArray<Readonly<{ name: string; width: number; height: number }>>;
 }
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
@@ -328,6 +330,7 @@ export function recordOf(report: Report): RunRec {
     must: counts.must,
     should: counts.should,
     settings: settingsOf(report),
+    screens: (run.screens ?? []).map(({ name, width, height }) => ({ name: safe(name), width, height })),
   };
 }
 
