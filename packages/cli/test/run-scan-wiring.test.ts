@@ -22,7 +22,7 @@ vi.mock('playwright', async (importOriginal) => {
 vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
 
 const LINE = 'anomalies: 1 flagged, see the Anomalies tab of the report';
-const MESSAGE = 'transfers 488.3 KB; the median of 5 pages at 375 px is 1.0 KB';
+const MESSAGE = 'It transfers 488 KB. A typical page of this run transfers 1.0 KB.';
 
 let server: Server;
 let baseURL: string;
@@ -39,12 +39,12 @@ const outcomeOf = (pages: PageResult[]): RunOutcome => ({ pages, findings: [], f
  * A runner that visits `routes` at 375 px, writes their request logs into the run folder and returns their page passes; `/e`
  * transfers 500,000 bytes and each of the others 1,024. With `crash` it throws after the logs, as a lost browser does.
  */
-function runnerThat(routes: readonly string[], crash?: Error): void {
+function runnerThat(routes: readonly string[], crash?: Error, broken?: string): void {
   vi.mocked(executeRun).mockImplementation(async (plan) => {
     await mkdir(join(plan.runDir, 'requests'), { recursive: true });
     for (const route of routes) {
       const call = entry({ url: `${baseURL}${route}`, transferBytes: route === '/e' ? 500_000 : 1024 });
-      await writeFile(join(plan.runDir, `requests${route}@375.json`), JSON.stringify([call]));
+      await writeFile(join(plan.runDir, `requests${route}@375.json`), JSON.stringify(route === broken ? [call, 'not an entry'] : [call]));
     }
     const outcome = outcomeOf(routes.map((route) => pageOf(route, 375, { url: `${baseURL}${route}` })));
     if (crash) throw new RunInterruptedError(crash, outcome);
@@ -116,6 +116,18 @@ describe('a finished run scans its own request logs', () => {
     const lines = fake.stderr().trimEnd().split('\n');
     expect(lines.filter((line) => line.startsWith('anomalies:'))).toEqual([LINE]);
     expect(lines.at(-1)).toMatch(/^report: .+report\.html$/);
+  });
+
+  it.each([
+    ['prints it once', {}, 1],
+    ['prints nothing with --quiet', { quiet: true }, 0],
+  ] as const)('warns about an entry of its own log that it could not read: %s (F17)', async (_name, opts, printed) => {
+    runnerThat(FIVE, undefined, '/a');
+
+    const { fake } = await execute(opts);
+
+    const lines = fake.stderr().split('\n').filter((line) => line.startsWith('warning: /a at 375'));
+    expect(lines).toEqual(Array.from({ length: printed }, () => 'warning: /a at 375: 1 entries of requests/a@375.json were not read'));
   });
 
   it('says it in the box of a terminal too', async () => {

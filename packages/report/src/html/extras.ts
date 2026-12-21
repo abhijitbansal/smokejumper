@@ -15,6 +15,8 @@ export interface NetworkCall {
   failure?: string;
   ms?: number;
   transferBytes?: number;
+  /** of a failed call: the request for a page that did not load, which the browser stopped */
+  pageDidNotLoad?: boolean;
 }
 
 /** The request log of one page pass, summarised. */

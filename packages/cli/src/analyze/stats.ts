@@ -69,15 +69,31 @@ export function callPath(url: string, pageOrigin: string, opts?: { query?: boole
   return u.origin === pageOrigin ? tail : u.host + tail;
 }
 
+/** A log entry, and whether it is the request of a page that did not load (`markUnloaded`). */
+type Entry = RequestLogEntry & { pageDidNotLoad?: true };
+
 interface Call {
-  entry: RequestLogEntry;
+  entry: Entry;
   path: string;
   pathNoQuery: string;
   host: string;
   thirdParty: boolean;
 }
 
-function toCalls(log: readonly RequestLogEntry[], pageOrigin: string): Call[] {
+/**
+ * The browser stops the request for a page that answers with a download: the log has an abort, and the run has a `page` finding
+ * that the page did not load. Such a document request is a failure, not a cancelled request. A page that did not load has no
+ * frames, so every aborted document request of its pass is the page's own, through redirects too.
+ */
+function markUnloaded(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[]): readonly Entry[] {
+  const unloaded = findings.some(
+    (f) => f.source === 'page' && f.details?.kind === 'unreachable' && f.route === page.route && f.viewports.includes(page.viewport) && (f.url === page.url || (f.urls ?? []).includes(page.url)),
+  );
+  if (!unloaded) return log;
+  return log.map((e): Entry => (e.resourceType === 'document' && e.failure?.includes('ERR_ABORTED') === true ? { ...e, pageDidNotLoad: true } : e));
+}
+
+function toCalls(log: readonly Entry[], pageOrigin: string): Call[] {
   const calls: Call[] = [];
   for (const entry of log) {
     const path = callPath(entry.url, pageOrigin);
@@ -99,6 +115,7 @@ function toRef({ entry, path }: Call): CallRef {
   if (entry.contentEncoding !== undefined) ref.contentEncoding = entry.contentEncoding;
   if (entry.cacheControl !== undefined) ref.cacheControl = entry.cacheControl;
   if (entry.fromCache !== undefined) ref.fromCache = entry.fromCache;
+  if (entry.pageDidNotLoad === true) ref.pageDidNotLoad = true;
   return ref;
 }
 
@@ -115,7 +132,7 @@ function topBy(calls: readonly Call[], field: 'ms' | 'transferBytes'): CallRef[]
     .slice(0, ANALYZE.topCalls);
 }
 
-function statusClass(e: RequestLogEntry): keyof StatusMix {
+function statusClass(e: Entry): keyof StatusMix {
   if (requestOutcome(e) === 'cancelled') return 'cancelled';
   if (e.failure !== undefined) return 'failed';
   const s = e.status;
@@ -230,7 +247,7 @@ export interface PageStatsOptions {
 export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[], options: PageStatsOptions = {}): PageStats {
   const problemCalls = options.problemCalls ?? ANALYZE.topCalls;
   const { origin, path } = pageOriginOf(page.url);
-  const calls = toCalls(log, origin);
+  const calls = toCalls(markUnloaded(page, log, findings), origin);
   const sized = calls.filter((c) => c.entry.transferBytes !== undefined);
   const transferBytes = sized.length === 0 ? null : sized.reduce((sum, c) => sum + (c.entry.transferBytes as number), 0);
 

@@ -15,6 +15,7 @@ export {
   type AnalysisState, type Category, type Level, type ReviewState,
 } from './classify';
 export { COPY, titleOf, whatToDo } from './html/copy';
+export { anomalyCount, PAGES_TO_COMPARE } from './html/tab-anomalies';
 export { TAG_CONTROL_PATTERN } from './html/tab-routes';
 export { FAVICON_HREF, FAVICON_SVG } from './html/favicon';
 export { THEME, TOKEN_NAMES, themeCss, type Theme, type TokenName } from './html/theme';

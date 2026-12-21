@@ -56,7 +56,7 @@ describe('scanRun', () => {
       computedAt: NOW.toISOString(),
       passes: 5,
       flags: 1,
-      items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 1440, message: 'transfers 488.3 KB; the median of 5 pages at 1440 px is 1.0 KB' }],
+      items: [{ id: 'F1', kind: 'outlier-transfer', route: '/e', viewport: 1440, message: 'It transfers 488 KB. A typical page of this run transfers 1.0 KB.' }],
       compareNote: NO_EARLIER,
     });
     const { analysisStats: _added, ...rest } = scanned;
@@ -91,7 +91,7 @@ describe('scanRun', () => {
       passes: 2,
       flags: 1,
       comparedWith: OLDER_REF,
-      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is new (the compare run did not call it)' }],
+      items: [{ id: 'F1', kind: 'endpoint-new', route: '/a', viewport: 1440, endpoint: 'GET /api/extra', message: 'GET /api/extra is requested now. The earlier run did not request it.' }],
     });
     expect(scanned.analysisStats).not.toHaveProperty('compareNote');
   });
@@ -135,6 +135,7 @@ describe('scanRun', () => {
     // built by hand: in a real run the request log is masked before it is read, which would hide a missing mask here
     const stats = {
       pages: [],
+      outliers: [],
       flags: [{ id: 'F1', kind: 'endpoint-new', route: `/r/${planted}`, viewport: 375, page: 'a@375', endpoint: `GET /e/${planted}`, message: `GET /m/${planted} is new` }],
       compare: { run: { id: 'x', ref: `group/${planted}` } },
     } as unknown as AnalysisStats;
@@ -171,6 +172,29 @@ describe('scanRun', () => {
     expect(scanned).not.toHaveProperty('analysisStats');
     await expect(stat(join(dir, 'analysis'))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(warnings).toEqual([]);
+  });
+
+  it('warns about entries of a log of this run that it could not read (F17)', async () => {
+    const runsDir = await makeTempDir('sj-scan-');
+    const dir = await writeRun(runsDir, ID, reportOf(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry({ url: `${ORIGIN}/a` }), 'not an entry'] });
+
+    const { warnings } = await scan(dir, runsDir, ID);
+
+    expect(warnings).toEqual(['/a at 1440: 1 entries of requests/a@1440.json were not read']);
+  });
+
+  it('warns when no log of the run could be read, one line for each page, and ten at most (F17)', async () => {
+    const runsDir = await makeTempDir('sj-scan-');
+    const routes = Array.from({ length: 12 }, (_, i) => `/p${i}`);
+    const logs = Object.fromEntries(routes.map((route) => [`requests${route}@1440.json`, 'not json']));
+    const dir = await writeRun(runsDir, ID, reportOf(ID, routes.map((route) => pageOf(route, 1440))), logs);
+
+    const { scanned, warnings } = await scan(dir, runsDir, ID);
+
+    expect(scanned).not.toHaveProperty('analysisStats');
+    expect(warnings).toHaveLength(11);
+    expect(warnings[0]).toContain('/p0 at 1440');
+    expect(warnings[10]).toBe('2 more warnings about the request logs of this run are not shown');
   });
 
   it('keeps the items in the report and warns when stats.json cannot be written', async () => {

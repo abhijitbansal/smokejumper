@@ -3,22 +3,24 @@
  * request logs it wrote and the earlier run of the one bounded scan; `analyze` shares the pick of that run and the shape that is
  * stored in `report.json` (`analysisStats`), so both say the same.
  */
-import { capText, redactDeep, type AnalysisItem, type Report } from '@smokejumper/core';
+import { capText, redactDeep, type Report } from '@smokejumper/core';
 import { pageId } from '../analyze/compare';
 import { buildStats } from '../analyze/flags';
 import { readRunPages } from '../analyze/read-run';
 import { passId } from '../analyze/stats';
-import { ANALYZE, type AnalysisStats, type CompareHow, type CompareResult, type Flag, type PageStats } from '../analyze/types';
+import { ANALYZE, type AnalysisStats, type CompareHow, type CompareResult, type PageStats } from '../analyze/types';
 import type { ScanResult } from '../compare/scan';
 import { firstLine, plainLine } from '../text';
 import type { RunReads } from './report-extras';
 import type { RunPlace } from './report-previous';
 import { readReport, writeRunFiles } from './run-files';
+import { reportItems } from './scan-words';
 
 /** How many flagged items `report.json` holds; `flags` stays the whole count, and `analysis/stats.json` has every one. */
 export const SCAN_ITEMS_MAX = 100;
-const ENDPOINT_MAX = 300;
-const MESSAGE_MAX = 500;
+/** How many warnings about this run's logs reach the terminal, and how long one may be. */
+const LOG_WARNINGS_MAX = 10;
+const LOG_WARNING_CHARS = 500;
 
 const NAME_ONE_HINT = '; name one with --compare';
 const NO_EARLIER_NOTE = `no earlier run to compare with${NAME_ONE_HINT}`;
@@ -64,10 +66,6 @@ export async function defaultCompare(
   return { input: { run: comparedRunOf(report, ref), how: scan.how, pages, report }, note: '' };
 }
 
-function itemOf({ id, kind, route, viewport, endpoint, message }: Flag): AnalysisItem {
-  return { id, kind, route, viewport, ...(endpoint === undefined ? {} : { endpoint: capText(endpoint, ENDPOINT_MAX) }), message: capText(message, MESSAGE_MAX) };
-}
-
 /** `analysisStats` of `report.json`, from the statistics. Redacted like `stats.json`. */
 export function analysisStatsOf(stats: AnalysisStats, computedAt: string): NonNullable<Report['analysisStats']> {
   const comparedWith = stats.compare?.run.ref ?? stats.compare?.run.id;
@@ -75,7 +73,7 @@ export function analysisStatsOf(stats: AnalysisStats, computedAt: string): NonNu
     computedAt,
     passes: stats.pages.length,
     flags: stats.flags.length,
-    items: stats.flags.slice(0, SCAN_ITEMS_MAX).map(itemOf),
+    items: reportItems(stats, SCAN_ITEMS_MAX),
     ...(comparedWith === undefined ? {} : { comparedWith }),
     // the page says why, not which flag of `analyze` would change it
     ...(stats.compare === null && stats.compareNote !== undefined ? { compareNote: stats.compareNote.replace(NAME_ONE_HINT, '') } : {}),
@@ -133,6 +131,13 @@ async function writeStats(runDir: string, stats: AnalysisStats, warn: (text: str
   }
 }
 
+/** What the read of this run's own logs could not use, once each. The text quotes the run folder, so it is one plain line. */
+function warnAboutLogs(warnings: readonly string[], warn: (text: string) => void): void {
+  const lines = [...new Set(warnings.map((text) => capText(plainLine(text), LOG_WARNING_CHARS)))];
+  for (const line of lines.slice(0, LOG_WARNINGS_MAX)) warn(line);
+  if (lines.length > LOG_WARNINGS_MAX) warn(`${lines.length - LOG_WARNINGS_MAX} more warnings about the request logs of this run are not shown`);
+}
+
 /**
  * `report` with `analysisStats`, and `analysis/stats.json` in the run folder. It never throws and never changes anything else: a
  * run with no page pass that has a request log, or a scan that fails, gives `report` back as it is.
@@ -140,6 +145,7 @@ async function writeStats(runDir: string, stats: AnalysisStats, warn: (text: str
 export async function scanRun(report: Report, input: ScanInput): Promise<Report> {
   try {
     const { read } = input.reads;
+    if (read !== null) warnAboutLogs(read.warnings, input.warn);
     if (read === null || read.pages.length === 0) return report;
     const stats = await statsOfRun(report, input, read.pages.map(withTopCalls), read.notAnalyzed);
     await writeStats(input.runDir, stats, input.warn);

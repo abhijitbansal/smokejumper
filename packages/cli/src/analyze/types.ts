@@ -22,6 +22,8 @@ export interface CallRef {
   contentEncoding?: string;
   cacheControl?: string;
   fromCache?: boolean;
+  /** the request for a page that did not load, stopped by the browser: it counts as failed (D407) */
+  pageDidNotLoad?: true;
 }
 
 export interface StatusMix {
