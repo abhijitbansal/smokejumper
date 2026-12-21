@@ -280,6 +280,11 @@ export interface SpecProposal {
   yours?: RefreshField[];
   base: string;
   changes: RefreshChange[];
+  /**
+   * Who proposed it and when, only when that is not the stamp of the file: a review that is ingested into a run keeps the flow
+   * proposals another command wrote (`run --changed`, `plan`), and they stay attributed to their own writer. Absent: the file's stamp.
+   */
+  stamp?: RefreshStamp;
 }
 export interface SpecProposalsFile {
   schemaVersion: 1;
@@ -351,6 +356,7 @@ const ProposalSchema = z.strictObject({
   yours: z.array(z.enum(UPDATE_FIELDS)).max(UPDATE_FIELDS.length).optional(),
   base: z.string().regex(/^[0-9a-f]{64}$/, 'a base is 64 lowercase hex characters'),
   changes: z.array(ChangeSchema).min(1).max(UPDATE_FIELDS.length),
+  stamp: ReviewedSchema.strict().optional(),
 });
 
 const ProposalsFileSchema = z.strictObject({
@@ -412,13 +418,16 @@ const canonical = (value: unknown): unknown => {
   );
 };
 
+/** The stamp of a proposal: its own when another command wrote it into a file of another stamp, else the file's. */
+export const stampOf = (file: SpecProposalsFile, proposal: SpecProposal): RefreshStamp => proposal.stamp ?? file.stamp;
+
 /** sha256 (hex) of a canonical JSON of `{ specId, base, changes, stamp }`. Always computed, never stored. */
 export function proposalDigest(file: SpecProposalsFile, proposal: SpecProposal): string {
   const { specId, base, changes } = proposal;
-  return createHash('sha256').update(JSON.stringify(canonical({ specId, base, changes, stamp: file.stamp }))).digest('hex');
+  return createHash('sha256').update(JSON.stringify(canonical({ specId, base, changes, stamp: stampOf(file, proposal) }))).digest('hex');
 }
 
 /** The `after` of each change, plus the stamp as `reviewed`. */
 export function patchOf(file: SpecProposalsFile, proposal: SpecProposal): SpecRefreshPatch {
-  return { ...Object.fromEntries(proposal.changes.map((c) => [c.field, c.after])), reviewed: cleanStamp(file.stamp) };
+  return { ...Object.fromEntries(proposal.changes.map((c) => [c.field, c.after])), reviewed: cleanStamp(stampOf(file, proposal)) };
 }

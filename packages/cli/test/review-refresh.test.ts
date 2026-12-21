@@ -6,6 +6,7 @@ import { legendText, loadSpecs } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { shellQuote } from '../src/commands/review-pack';
 import { readPackedRefresh, refreshSpecs } from '../src/commands/review-refresh';
+import { patchOf, proposalDigest, readProposals } from '../src/commands/spec-refresh-write';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
@@ -1228,5 +1229,118 @@ describe('refreshSpecs when the spec file changed between the plan and the write
     expect(JSON.parse(out.proposals as string).proposals).toEqual([]);
     expect(stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
     expect(await read(fx.yamlPath)).toContain('summary: Shows the orders of the test account.');
+  });
+});
+
+// Final review of v0.3 (skill-site F1, amends D372 (4)): `run --changed` puts the flows of its drafts into `spec-proposals.json` of
+// the run, and a review of that run used to write the file whole, so the drafted flows were gone while the report and the PR comment
+// still pointed at them. The ingest now keeps the proposals another command wrote, each with the stamp of its own writer.
+describe('review --ingest keeps the proposals that another command wrote into the run (final review F1)', () => {
+  const PLAN_STAMP = { at: '2026-12-05', model: 'claude-sonnet-5-5' };
+  const flowsProposal = (specId: string) => ({
+    specId,
+    relFile: `drafts/${specId}.md`,
+    status: 'draft',
+    why: 'flows',
+    base: 'a'.repeat(64),
+    changes: [{ field: 'flows', before: [], after: [{ id: 'buy', steps: ['Click "Buy"'] }] }],
+  });
+  const plant = (fx: Fixture, proposals: unknown[], source = 'plan', stamp: unknown = PLAN_STAMP): Promise<void> =>
+    writeFile(join(fx.dir, 'spec-proposals.json'), `${JSON.stringify({ schemaVersion: 1, source, stamp, proposals }, null, 2)}\n`);
+  const idsOf = async (fx: Fixture): Promise<string[]> => (await proposalsOf(fx)).proposals.map((p) => p.specId as string);
+
+  it('an ingest with no update leaves the flow proposals of the run in the file', async () => {
+    const fx = await withPack();
+    await plant(fx, [flowsProposal('new-page')]);
+
+    const r = await ingest(fx, answerOf([]));
+
+    expect(r.code).toBe(0);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'new-page', why: 'flows', stamp: PLAN_STAMP })]);
+  });
+
+  it('an ingest that proposes another spec adds its proposal beside the kept one, and only the added one has no stamp of its own', async () => {
+    const fx = await withPack();
+    await plant(fx, [flowsProposal('new-page')]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+
+    expect(r.code).toBe(0);
+    const { proposals, stamp } = await proposalsOf(fx);
+    expect(proposals.map((p) => p.specId)).toEqual(['contact', 'new-page']);
+    expect(proposals[0]).not.toHaveProperty('stamp');
+    expect(proposals[1]).toEqual(expect.objectContaining({ stamp: PLAN_STAMP }));
+    expect(stamp).toEqual({ at: STARTED_DAY, model: 'claude-haiku-5-5', harness: 'claude-code' });
+  });
+
+  it('the kept proposal keeps its digest and is accepted under its own writer, not the reviewer', async () => {
+    const fx = await withPack();
+    await plant(fx, [flowsProposal('new-page')]);
+    const before = await readProposals(fx.dir);
+    if ('error' in before) throw new Error(before.error);
+    const digestBefore = proposalDigest(before, before.proposals[0] as never);
+
+    await ingest(fx, answerOf([]));
+
+    const after = await readProposals(fx.dir);
+    if ('error' in after) throw new Error(after.error);
+    const kept = after.proposals[0] as never;
+    expect(proposalDigest(after, kept)).toBe(digestBefore);
+    expect(patchOf(after, kept).reviewed).toEqual(PLAN_STAMP);
+  });
+
+  it('a second ingest keeps the same proposal once, and replaces the proposals of the first review (control)', async () => {
+    const fx = await withPack();
+    await plant(fx, [flowsProposal('new-page')]);
+    expect((await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]))).code).toBe(0);
+
+    expect((await ingest(fx, answerOf([]))).code).toBe(0);
+
+    // the review's own proposal of the first ingest is gone with the second review; the other command's stays, once
+    expect(await idsOf(fx)).toEqual(['new-page']);
+  });
+
+  it('an earlier file that a review wrote is replaced whole, as before (control)', async () => {
+    const fx = await withPack();
+    await plant(fx, [{ ...flowsProposal('contact'), why: 'approved', changes: [{ field: 'purpose', before: 'x', after: 'y' }] }], 'review', { at: '2026-12-01', model: 'm' });
+
+    expect((await ingest(fx, answerOf([]))).code).toBe(0);
+
+    expect(await idsOf(fx)).toEqual([]);
+  });
+
+  it('a new proposal for the same spec replaces the kept one, and a line says so', async () => {
+    const fx = await withPack();
+    await plant(fx, [flowsProposal('contact')]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+
+    expect(r.code).toBe(0);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'contact', why: 'approved' })]);
+    expect(r.stderr).toContain('warning: spec-proposals.json already had a proposal of another command for the same spec; this review replaced it (spec contact)');
+  });
+
+  it('at most 200 proposals stay in the file: the kept ones fill it, and the review proposals that do not fit are named', async () => {
+    const fx = await withPack();
+    await plant(fx, Array.from({ length: 200 }, (_, i) => flowsProposal(`page-${String(i).padStart(3, '0')}`)));
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+
+    expect(r.code).toBe(0);
+    expect((await idsOf(fx))).toHaveLength(200);
+    expect(await idsOf(fx)).not.toContain('contact');
+    expect(r.stderr).toContain('warning: spec-proposals.json holds at most 200 proposals; 1 proposal of this review was left out (spec contact)');
+    // the file still passes its own schema
+    expect('error' in (await readProposals(fx.dir))).toBe(false);
+  });
+
+  it('a file that cannot be read is replaced, as before: there is nothing in it to keep (control)', async () => {
+    const fx = await withPack();
+    await writeFile(join(fx.dir, 'spec-proposals.json'), '{ not json');
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+
+    expect(r.code).toBe(0);
+    expect(await idsOf(fx)).toEqual(['contact']);
   });
 });

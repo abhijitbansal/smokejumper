@@ -11,7 +11,7 @@ import { resolveRunArg } from './run-ref';
 import { runDirProblem, usageError } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
 import { valueOf as specFieldValue, type RefreshChange } from './spec-refresh-plan';
-import { patchOf, proposalDigest, PROPOSALS_FILE, readProposals, writeSpecRefresh, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
+import { patchOf, proposalDigest, PROPOSALS_FILE, readProposals, stampOf, writeSpecRefresh, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
 
 /**
  * `spec proposals` and `spec accept` (v0.3, D332): the user's yes to a spec edit that a review proposed. They read a run
@@ -190,6 +190,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
         status: proposal.status,
         why: proposal.why,
         ...(proposal.yours === undefined ? {} : { yours: proposal.yours }),
+        ...(proposal.stamp === undefined ? {} : { stamp: proposal.stamp }),
         state,
         digest,
         changes,
@@ -235,7 +236,7 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
       return 0;
     }
     if (specFingerprint(spec) !== proposal.base) return usageError(io, `spec ${name} changed since the proposal was made; nothing was written. Review again.`);
-    const [result] = await writeSpecRefresh([{ spec, patch: patchOf(file, proposal), base: proposal.base }], { mode: 'accept', stamp: file.stamp });
+    const [result] = await writeSpecRefresh([{ spec, patch: patchOf(file, proposal), base: proposal.base }], { mode: 'accept', stamp: stampOf(file, proposal) });
     if (result === undefined || !result.written) return usageError(io, `spec ${name}: not written: ${result === undefined ? 'no result' : plainLine(result.detail)}`);
     io.out(`spec ${name}: accepted (${plainLine(spec.relFile)})\n`);
     return 0;

@@ -7,9 +7,10 @@ import { firstLine, plainLine } from '../text';
 import { anySpecSignsIn, shellQuote } from './review-pack';
 import { readRunFile } from './run-files';
 import type { GlobalOptions } from './shared';
-import { OfferedSpecSchema, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
+import { MAX_SPEC_UPDATES, OfferedSpecSchema, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
 import { planRefresh, reviewDay, type RefreshItem, type RefreshStamp } from './spec-refresh-plan';
-import { proposalsFileOf, proposalsText, readSpecMarks, writeSpecRefresh, type WriteFailure } from './spec-refresh-write';
+import { fitProposals } from './plan-ingest-flows';
+import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, readSpecMarks, writeSpecRefresh, type SpecProposal, type WriteFailure } from './spec-refresh-write';
 
 /**
  * The spec refresh of `review --ingest` (v0.3, D332). The answer's `specUpdates` were validated against the specs the pack
@@ -161,6 +162,49 @@ export interface RefreshOutcome {
   changed: string[];
 }
 
+const MAX_NAMED_SPECS = 5;
+
+/** `spec a, b, c, d, e, and 3 more` for a line of a warning. */
+function namedSpecs(ids: readonly string[]): string {
+  const named = ids.slice(0, MAX_NAMED_SPECS).map(plainLine).join(', ');
+  const more = ids.length - MAX_NAMED_SPECS;
+  return `spec ${named}${more > 0 ? `, and ${more} more` : ''}`;
+}
+
+/** What was in `spec-proposals.json` before a review ingest that another command wrote, each with the stamp of its own writer. */
+async function proposalsOfOtherCommands(dir: string): Promise<SpecProposal[]> {
+  const earlier = await readProposals(dir);
+  // a file that is missing or cannot be read has nothing to keep, and the ingest writes it as before
+  if ('error' in earlier) return [];
+  return earlier.proposals.filter((p) => p.stamp !== undefined || earlier.source !== 'review').map((p) => ({ ...p, stamp: p.stamp ?? earlier.stamp }));
+}
+
+/**
+ * The text of `spec-proposals.json` after an ingest. A review keeps the proposals that another command wrote into the run (the
+ * flows of the drafts of `run --changed`, D372), each with the stamp of its writer, and replaces the ones an earlier review
+ * wrote; a proposal of this review for a spec that already has one of another command replaces it, and the file never holds more
+ * than `MAX_SPEC_UPDATES`, so the proposals of this review that do not fit are left out. Both are named on stderr. A `plan --ingest`
+ * of a refresh pack writes its own run folder whole.
+ */
+async function proposalsAfter(input: RefreshInput, stamp: RefreshStamp, items: readonly RefreshItem[]): Promise<string> {
+  const fresh = proposalsFileOf(input.source, stamp, items);
+  if (input.source !== 'review') return proposalsText(fresh);
+  const kept = await proposalsOfOtherCommands(input.dir);
+  if (kept.length === 0) return proposalsText(fresh);
+  const own = new Set(fresh.proposals.map((p) => p.specId));
+  const replaced = kept.filter((p) => own.has(p.specId)).map((p) => p.specId);
+  const { all, leftOut } = fitProposals(kept, fresh.proposals);
+  if (replaced.length > 0) {
+    const one = replaced.length === 1;
+    input.io.err(`warning: ${PROPOSALS_FILE} already had ${one ? 'a proposal' : 'proposals'} of another command for the same ${one ? 'spec' : 'specs'}; this review replaced ${one ? 'it' : 'them'} (${namedSpecs(replaced)})\n`);
+  }
+  if (leftOut.length > 0) {
+    const one = leftOut.length === 1;
+    input.io.err(`warning: ${PROPOSALS_FILE} holds at most ${MAX_SPEC_UPDATES} proposals; ${one ? '1 proposal' : `${leftOut.length} proposals`} of this review ${one ? 'was' : 'were'} left out (${namedSpecs(leftOut)})\n`);
+  }
+  return proposalsText({ ...fresh, proposals: all });
+}
+
 /**
  * Applies the validated `specUpdates` of an answer: writes the drafts whose changed fields are the tool's, proposes the rest,
  * prints one line per update on stderr, then the line of the files that changed, and returns the text of `spec-proposals.json`
@@ -170,7 +214,7 @@ export interface RefreshOutcome {
  */
 export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome> {
   const { dir, source, packed, updates, reviewer, io, options } = input;
-  const proposalsOnly = (stamp: RefreshStamp, items: readonly RefreshItem[]): string => proposalsText(proposalsFileOf(source, stamp, items));
+  const proposalsOnly = (stamp: RefreshStamp, items: readonly RefreshItem[]): Promise<string> => proposalsAfter(input, stamp, items);
   if (packed.refreshable.length === 0) return { proposals: null, changed: [] };
   const day = reviewDay(input.evidenceAt);
   if (day === null && updates.length > 0) io.err(NOT_DATE_WARNING);
@@ -179,14 +223,14 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
     ...(reviewer.model === undefined ? {} : { model: reviewer.model }),
     ...(reviewer.harness === undefined ? {} : { harness: reviewer.harness }),
   };
-  if (updates.length === 0) return { proposals: proposalsOnly(stamp, []), changed: [] };
+  if (updates.length === 0) return { proposals: await proposalsOnly(stamp, []), changed: [] };
 
   const ctx: Context = { rerun: rerunOf(source, dir), show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
   const say = (id: string, text: string): void => void io.err(`spec ${plainLine(id)}: ${text}\n`);
   const project = input.specs === undefined ? await currentProject(packed, io, options) : { specs: [...input.specs], access: false };
   if ('problem' in project) {
     for (const update of updates) say(update.specId, `not refreshed: ${project.problem}`);
-    return { proposals: proposalsOnly(stamp, []), changed: [] };
+    return { proposals: await proposalsOnly(stamp, []), changed: [] };
   }
 
   const specs = new Map(project.specs.map((s) => [s.id, s]));
@@ -230,5 +274,5 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
   }
   for (const item of items) say(item.specId, lines.get(item) as string);
   if (changed.length > 0) io.err(`${changed.length} spec ${changed.length === 1 ? 'file' : 'files'} changed in your repository: ${changed.map(plainLine).join(', ')}\n`);
-  return { proposals: proposalsOnly(stamp, finals), changed };
+  return { proposals: await proposalsOnly(stamp, finals), changed };
 }
