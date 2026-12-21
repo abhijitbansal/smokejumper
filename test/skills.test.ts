@@ -6,6 +6,7 @@ import { parse } from '../packages/spec/node_modules/yaml';
 import { REVIEW_CATEGORIES, REVIEW_VERDICTS, reviewAnswerSchema } from '../packages/core/src/review-schema';
 import { root } from './helpers/cli-docs';
 import { brokenLinks } from './helpers/links';
+import { releaseVersion } from './helpers/release-version';
 
 /**
  * Every folder of `skills/` is an Agent Skill that Claude Code, Codex, GitHub Copilot and others load
@@ -412,7 +413,8 @@ describe('the plain lines in the skill references (D340)', () => {
 describe('the install offer of the skill (D235)', () => {
   const skills = loadSkills();
   const cli = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string; dependencies: Record<string, string> };
-  const version = cli.version;
+  // the install the skill and the docs pin is the version the release will give the package: the changesets are still pending, so it is the next one (D381)
+  const version = releaseVersion(root);
   const playwright = cli.dependencies.playwright as string;
   const UNPINNED_INSTALL = /\b(?:npm (?:i|install|add)|pnpm (?:add|dlx)|yarn (?:add|dlx)|bun (?:add|x))\b[^`\n]*?\bsmokejumper\b(?!@)/;
   const UNPINNED_BROWSER = /\b(?:npx|bunx|pnpm (?:exec|dlx)|yarn dlx)\b(?:[ \t]+-[\w-]+)*[ \t]+playwright[ \t]+install\b/;
