@@ -106,5 +106,11 @@ describe('a crawl', () => {
     const r = await runCli(['crawl', site.url], { cwd });
     expect(r.code).toBe(1);
     expect(await consoleFinding(cwd)).toMatchObject({ status: 'new', gating: true });
+    // the report says whose site it was, so the page offers no Ignore and the command takes no id from it
+    const { id } = (await consoleFinding(cwd))!;
+    await writeFile(join(cwd, 'smokejumper', 'ignore.json'), JSON.stringify({ version: 1, entries: [] }));
+    const refused = await runCli(['ignore', id, '--reason', 'known'], { cwd });
+    expect(refused.stderr).toContain('is a crawl of another site');
+    expect(refused.code).toBe(2);
   });
 });

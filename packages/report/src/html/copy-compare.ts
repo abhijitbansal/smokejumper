@@ -131,7 +131,7 @@ export const COMPARE_COPY = {
   counts: {
     heading: 'Counts',
     still: { term: 'Still there', means: 'in both runs' },
-    nowIgnored: { term: 'Ignored now', means: 'in both runs, and hidden by your config in this one' },
+    nowIgnored: { term: 'Ignored now', means: 'in both runs, and ignored on purpose in this one' },
     unseen: { term: 'Not seen before', means: 'in this run only, and the earlier run did not look for them' },
     notCompared: { term: 'Not compared', means: 'a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart' },
   },

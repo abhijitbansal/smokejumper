@@ -45,7 +45,7 @@ Problems are compared, not single findings: one defect on many routes is one pro
 | `new` | this run found it, and the earlier run looked there and did not |
 | `fails the run now, and did not then` | it gates now and did not before. A changed limit in the config can do this with no change to the app: read `settings that differ` |
 | `still there` | both runs have it |
-| `ignored now` | both runs have it, and the config suppresses it in this one |
+| `ignored now` | both runs have it, and it is ignored in this one (a spec file, `ignore.json` or the config) |
 | `not checked in this run` | the earlier run had it and this run did not look: a page, a screen size, a check or a flow that did not run |
 | `not compared` | a list was cut, or a setting that can hide it differs, so the runs cannot be told apart |
 | `not seen before` | only this run has it, and the earlier run did not look, so it may be old |

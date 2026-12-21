@@ -209,6 +209,7 @@ export const ReportSchema = z.object({
     looked: runLooked.optional(),
     screens: z.array(runScreen).max(MAX_RUN_SCREENS).optional(),
     excluded: runExcluded.optional(),
+    anonymous: z.literal(true).optional(),
   }),
   summary: z.object({
     exitCode,

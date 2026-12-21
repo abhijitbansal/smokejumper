@@ -554,6 +554,8 @@ export interface ReportMeta {
   drafts?: ReportDraft[];
   /** What the run was told to leave out (D412): the globs to store and the paths left out before it started; `buildReport` writes `run.excluded`. */
   excluded?: { patterns: string[]; paths: string[]; patternCount?: number };
+  /** A crawl of a site that is not the project's own; `buildReport` writes `run.anonymous`. */
+  anonymous?: true;
   modelCalls: number;
   costUsd: number;
   /** the message of the error that stopped the run early; the report then has exit code 2 */
@@ -598,6 +600,8 @@ export interface Report {
     screens?: RunScreen[];
     /** The routes the run was told to leave out (D412). Absent when it was told of none, and in a report written before 0.4.0. */
     excluded?: RunExcluded;
+    /** A crawl of a site that is not the project's own (D152): it read no specs, baseline or ignore file (D413). Absent otherwise, and in a report written before 0.4.0. */
+    anonymous?: true;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

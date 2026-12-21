@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { buildReport, findingId, type Report, type RunOutcome } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { IGNORE_PURE_PART } from '../../report/src/html/script-ignore';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 
@@ -20,6 +21,8 @@ const RAWS = {
   down: raw({ checkId: 'page', target: 'status', route: '/down', url: 'http://localhost:3100/down', message: 'status 500' }),
 };
 
+type Ids = Record<'boom' | 'wide' | 'secret' | 'down' | 'old', string>;
+
 const reportOf = (runId: string, findings: Raw[]): Report =>
   buildReport(
     { pages: [], findings, flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-21T08:00:00.000Z', durationMs: 5, budgetExhausted: false },
@@ -31,7 +34,7 @@ const OLD = '20261220-100000-a1b1';
 const NEW = '20261221-100000-a1b2';
 
 /** A project with a config and two runs: the newest holds `findings`, the older one only the finding of /old. */
-async function project(findings: Raw[] = Object.values(RAWS)): Promise<{ cwd: string; ids: Record<'boom' | 'wide' | 'secret' | 'down' | 'old', string> }> {
+async function project(findings: Raw[] = Object.values(RAWS)): Promise<{ cwd: string; ids: Ids }> {
   const cwd = await makeTempDir('sj-ignore-cli-');
   await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3100' };\n");
   const runs = join(cwd, '.smokejumper', 'runs');
@@ -65,6 +68,41 @@ const pathOf = (cwd: string): string => join(cwd, 'smokejumper', 'ignore.json');
 const textOf = (cwd: string): Promise<string | null> => readFile(pathOf(cwd), 'utf8').catch(() => null);
 const entriesOf = async (cwd: string): Promise<Array<Record<string, string>>> => (JSON.parse((await textOf(cwd)) ?? '{"entries":[]}') as { entries: Array<Record<string, string>> }).entries;
 const fieldsOf = async (cwd: string, ...fields: string[]) => (await entriesOf(cwd)).map((e) => fields.map((k) => e[k]));
+
+describe('the command the report page writes', () => {
+  const command = new Function(`${IGNORE_PURE_PART}\n return igCommandOf;`)() as (page: string[], every: string[], run: string, reason: string) => string;
+  /** The words of the line as a shell passes them: the reason is the one quoted part, and the page keeps no quote or `$` in it. */
+  const words = (line: string): string[] => [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? (m[2] as string));
+
+  it.each([
+    ['one page', (ids: Ids) => [[ids.boom], []], [['page']]],
+    ['everywhere alone', (ids: Ids) => [[], [ids.boom]], [['everywhere']]],
+    ['one page and everywhere', (ids: Ids) => [[ids.wide], [ids.boom]], [['page'], ['everywhere']]],
+  ])('is taken as it is: %s', async (_name, pick, scopes) => {
+    const { cwd, ids } = await project();
+    const [page, every] = pick(ids) as [string[], string[]];
+    const line = words(command(page, every, NEW, '- known; "fix" in $(sprint) 12'));
+    expect(line.slice(0, 3)).toEqual(['npx', 'smokejumper', 'ignore']);
+    const r = await ignore(cwd, ...line.slice(3));
+    expect(r.stderr).toBe('');
+    expect(r.code).toBe(0);
+    expect((await fieldsOf(cwd, 'scope')).sort()).toEqual([...scopes].sort());
+    expect(await fieldsOf(cwd, 'reason')).toEqual(scopes.map(() => ['- known; fix in (sprint) 12']));
+  });
+});
+
+describe('a run of another site', () => {
+  it('is refused: the project\'s ignore file does not apply to it, and nothing is written', async () => {
+    const { cwd, ids } = await project();
+    const file = join(cwd, '.smokejumper', 'runs', NEW, 'report.json');
+    const report = JSON.parse(await readFile(file, 'utf8')) as Report;
+    await writeFile(file, JSON.stringify({ ...report, run: { ...report.run, anonymous: true } }));
+    const r = await ignore(cwd, ids.boom, '--reason', 'known');
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('is a crawl of another site');
+    expect(await textOf(cwd)).toBeNull();
+  });
+});
 
 describe('adding', () => {
   it('writes one entry of a page and one of everywhere, says what it did and where', async () => {

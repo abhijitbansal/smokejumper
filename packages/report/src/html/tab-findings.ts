@@ -167,7 +167,7 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
     + perField(ctx, g, (m) => proofBlock(ctx, m), ' data-slot="proof"')
     + alsoOn(g)
     + moreFold(ctx, g)
-    + ignoreControl(g)
+    + ignoreControl(ctx, g)
     + '</article>';
 }
 

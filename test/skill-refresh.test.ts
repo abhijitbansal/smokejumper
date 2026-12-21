@@ -33,7 +33,7 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     expect(step).toMatch(/which spec files changed/);
     expect(review).toContain('never accept a proposal on your own');
     expect(review).toContain('never change or remove a `# from:` comment');
-    expect(review).toContain('Never edit a spec, add a suppression or record a baseline because of a review finding.');
+    expect(review).toContain('Never edit a spec, add a suppression or an ignore entry, or record a baseline because of a review finding.');
   });
 
   it('step 10 tells the user of the changed spec files whether or not a consent question was asked, and that each is an uncommitted change', () => {

@@ -29,7 +29,7 @@ const STRINGS: Record<string, string> = {
   'shell.legendLong.must': 'Fails the run. Fix these first.',
   'shell.legendLong.should': 'Does not fail the run. Fix these soon.',
   'shell.legendLong.look': 'Low importance. Look when you have time.',
-  'shell.legendLong.ignored': 'Hidden on purpose by your config.',
+  'shell.legendLong.ignored': 'Hidden on purpose: a spec, the config or ignore.json says so.',
   'shell.legendShort.must': 'Fails the run',
   'shell.legendShort.should': 'Fix soon',
   'shell.legendShort.look': 'Low importance',
@@ -207,7 +207,7 @@ const STRINGS: Record<string, string> = {
   'network.title': 'Network problems',
   'network.intro':
     'Only requests that went wrong are listed: a request that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total. A request that the browser cancelled is not a failure and is listed apart, at the end.',
-  'network.suppressed': 'allowed by your config',
+  'network.suppressed': 'allowed on purpose',
   'network.clear': 'No request went wrong.',
   'network.kind.failed': 'Failed call',
   'network.kind.slow-api': 'Slow call',

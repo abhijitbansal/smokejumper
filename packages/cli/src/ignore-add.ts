@@ -45,6 +45,9 @@ function entryOf(finding: Finding, request: IgnoreRequest, source: EntrySource):
 
 /** The entry of each request, or every reason why one of them has none. */
 export function entriesFor(requests: readonly IgnoreRequest[], source: EntrySource): { entries: IgnoreEntry[] } | { problems: string[] } {
+  if (source.report.run.anonymous === true) {
+    return { problems: [`run ${plainLine(source.run)} is a crawl of another site, which reads no ignore file: name a run of this project with --run`] };
+  }
   const byId = new Map(source.report.findings.map((f) => [f.id, f]));
   const entries: IgnoreEntry[] = [];
   const problems: string[] = [];

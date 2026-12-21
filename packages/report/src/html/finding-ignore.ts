@@ -30,9 +30,13 @@ function canEverywhere(g: FindingGroup): boolean {
 
 const button = (what: string, label: string, attrs = ''): string => `<button type="button" data-ig="${what}"${attrs}>${e(label)}</button>`;
 
+/** A crawl of another site and a crawl with no config read no ignore file, so their report offers none (D413). */
+const readsIgnores = (ctx: PageCtx): boolean => ctx.report.run.anonymous !== true && ctx.report.run.config?.file !== null;
+
 /** The button and its small choice; a page that did not load says what to do instead. */
-export function ignoreControl(g: FindingGroup): string {
+export function ignoreControl(ctx: PageCtx, g: FindingGroup): string {
   const words = COPY.ignore;
+  if (!readsIgnores(ctx)) return '';
   if (g.first.source === 'page') return `<p class="muted" data-field="ignore-note">${e(words.pageNote)}</p>`;
   if (!g.members.some(canIgnore)) return '';
   const everywhere = canEverywhere(g) ? ` ${button('all', words.everywhere)}` : '';
@@ -42,7 +46,7 @@ export function ignoreControl(g: FindingGroup): string {
 
 /** The one bar of the chosen findings; absent when no card can be ignored, hidden until something is chosen, and not printed. */
 export function ignoreBar(ctx: PageCtx): string {
-  if (!ctx.groups.some((g) => g.members.some(canIgnore))) return '';
+  if (!readsIgnores(ctx) || !ctx.groups.some((g) => g.members.some(canIgnore))) return '';
   const words = COPY.ignore;
   const id = ctx.report.run.id;
   const run = RUN_ID_PATTERN.test(id) ? ` data-run="${e(id)}"` : '';

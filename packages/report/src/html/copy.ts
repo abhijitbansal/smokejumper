@@ -113,7 +113,7 @@ export const COPY = {
       must: 'Fails the run. Fix these first.',
       should: 'Does not fail the run. Fix these soon.',
       look: 'Low importance. Look when you have time.',
-      ignored: 'Hidden on purpose by your config.',
+      ignored: 'Hidden on purpose: a spec, the config or ignore.json says so.',
     } satisfies Record<Level, string>,
     legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden by config' } satisfies Record<Level, string>,
     legendAi: 'AI: written by a model, advisory, never fails the run.',
@@ -418,7 +418,7 @@ export const COPY = {
     title: 'Network problems',
     intro:
       'Only requests that went wrong are listed: a request that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total. A request that the browser cancelled is not a failure and is listed apart, at the end.',
-    suppressed: 'allowed by your config',
+    suppressed: 'allowed on purpose',
     slowApi: (took: string, limit: string) => `took ${took} (the limit for a call is ${limit})`,
     heavy: (transferred: string, limit: string) => `${transferred} transferred (the limit is ${limit})`,
     /** `requests` is the count already written with its thousands separators (`3,707`). */

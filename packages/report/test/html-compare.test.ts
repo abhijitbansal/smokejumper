@@ -182,13 +182,13 @@ describe('what a comparison says, in order', () => {
 
   it('leaves out a count of zero, and the whole block when all four are zero', () => {
     const html = sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0 })])))[0]!;
-    expect(textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(html)![1]!)).toBe('Ignored now 1 in both runs, and hidden by your config in this one Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
+    expect(textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(html)![1]!)).toBe('Ignored now 1 in both runs, and ignored on purpose in this one Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
     expect(sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0, nowIgnored: 0, notCompared: 0 })])))[0]).not.toContain('cmp-counts');
   });
 
   it('counts the problems that are still there, ignored now, not seen before and not compared, each with what it means', () => {
     const counts = textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(run)![1]!);
-    expect(counts).toBe('Still there 12 in both runs Ignored now 1 in both runs, and hidden by your config in this one Not seen before 2 in this run only, and the earlier run did not look for them Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
+    expect(counts).toBe('Still there 12 in both runs Ignored now 1 in both runs, and ignored on purpose in this one Not seen before 2 in this run only, and the earlier run did not look for them Not compared 3 a list was cut in one of the runs, or a limit that can hide them differs, so they cannot be told apart');
   });
 
   it('says what was not checked in this run: pages, screen sizes, checks, user journeys, rules, cut lists and problems', () => {

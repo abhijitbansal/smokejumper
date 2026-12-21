@@ -47,7 +47,7 @@ export const COMPARE_STRINGS: Record<string, string> = {
   'compare.counts.still.term': 'Still there',
   'compare.counts.still.means': 'in both runs',
   'compare.counts.nowIgnored.term': 'Ignored now',
-  'compare.counts.nowIgnored.means': 'in both runs, and hidden by your config in this one',
+  'compare.counts.nowIgnored.means': 'in both runs, and ignored on purpose in this one',
   'compare.counts.unseen.term': 'Not seen before',
   'compare.counts.unseen.means': 'in this run only, and the earlier run did not look for them',
   'compare.counts.notCompared.term': 'Not compared',
