@@ -5,7 +5,7 @@
  * (`capText` does both, in that order), and cuts each list to the bound the schema holds, so the parse cannot fail on these keys.
  */
 import { capText } from './redact';
-import type { RunConfig, RunGit, RunGitFile } from './types';
+import type { AskedSpec, RunAsked, RunConfig, RunGit, RunGitFile, RunSetting } from './types';
 
 /** The limits of `run.screens` and `run.excluded`: the writer cuts to them before the report is parsed. */
 export const MAX_RUN_SCREENS = 50;
@@ -34,13 +34,82 @@ export const MAX_SETTING_ITEMS = 200;
 
 const cut = (text: string): string => capText(text, MAX_RUN_TEXT_CHARS);
 
+/** The entries of a list setting, each with its own cut (D419); what is past the limit is counted. */
+function boundedItems(setting: RunSetting): Pick<RunSetting, 'items' | 'moreItems'> {
+  if (setting.items === undefined) return {};
+  const items = setting.items.slice(0, MAX_SETTING_ITEMS).map((item) => capText(item, MAX_ASKED_TEXT_CHARS));
+  const more = (setting.moreItems ?? 0) + setting.items.length - items.length;
+  return { items, ...(more > 0 ? { moreItems: more } : {}) };
+}
+
+const boundedSetting = (s: RunSetting): RunSetting => ({
+  key: cut(s.key),
+  value: cut(s.value),
+  state: s.state,
+  ...(s.default === undefined ? {} : { default: cut(s.default) }),
+  ...boundedItems(s),
+});
+
 export function boundedConfig(config: RunConfig): RunConfig {
   return {
     file: config.file === null ? null : cut(config.file),
-    settings: config.settings.slice(0, MAX_CONFIG_SETTINGS).map((s) => ({ key: cut(s.key), value: cut(s.value), state: s.state, ...(s.default === undefined ? {} : { default: cut(s.default) }) })),
+    settings: config.settings.slice(0, MAX_CONFIG_SETTINGS).map(boundedSetting),
     flags: config.flags.slice(0, MAX_CONFIG_FLAGS).map((f) => ({ name: cut(f.name), value: cut(f.value) })),
     env: config.env.slice(0, MAX_CONFIG_ENV).map(cut),
   };
+}
+
+type AskedTexts = Pick<AskedSpec, 'flows' | 'invariants' | 'ignores'>;
+
+const fits = (spec: AskedSpec): boolean =>
+  spec.cut !== true &&
+  spec.flows.length <= MAX_ASKED_FLOWS &&
+  spec.flows.every((flow) => flow.steps.length <= MAX_ASKED_STEPS) &&
+  spec.invariants.length <= MAX_ASKED_INVARIANTS &&
+  spec.ignores.length <= MAX_ASKED_IGNORES;
+
+/** The texts of a spec, redacted and cut; null when a list of it is longer than a report holds: a short list would read as a change. */
+function askedTexts(spec: AskedSpec, text: (value: string) => string): AskedTexts | null {
+  if (!fits(spec)) return null;
+  return {
+    flows: spec.flows.map((f) => ({ id: text(f.id), steps: f.steps.map(text), ...(f.expect === undefined ? {} : { expect: text(f.expect) }) })),
+    invariants: spec.invariants.map(text),
+    ignores: spec.ignores.map((i) => ({ check: text(i.check), pattern: text(i.pattern), ...(i.reason === undefined ? {} : { reason: text(i.reason) }) })),
+  };
+}
+
+const charsOf = (texts: AskedTexts): number =>
+  [
+    ...texts.flows.flatMap((f) => [f.id, ...f.steps, f.expect ?? '']),
+    ...texts.invariants,
+    ...texts.ignores.flatMap((i) => [i.check, i.pattern, i.reason ?? '']),
+  ].reduce((sum, value) => sum + value.length, 0);
+
+/**
+ * `run.asked` cut to the limits the schema holds (D419): each text redacted and then cut. A spec whose lists are too long, or whose
+ * texts would pass the total of the report, keeps no text and says `cut`; its digest still tells a change, and its numbers (screen
+ * sizes, budgets) stay. Also how a comparison bounds the `run.asked` of an earlier report, with room for the note of a cut.
+ */
+export function boundedAsked(asked: RunAsked, textMax = MAX_ASKED_TEXT_CHARS, totalMax = MAX_ASKED_TOTAL_CHARS): RunAsked {
+  const text = (value: string): string => capText(value, textMax);
+  let used = 0;
+  const specs = asked.specs.slice(0, MAX_ASKED_SPECS).map((spec): AskedSpec => {
+    const head = {
+      id: text(spec.id),
+      route: text(spec.route),
+      run: spec.run,
+      status: spec.status,
+      ...(spec.viewports === undefined ? {} : { viewports: spec.viewports.slice(0, MAX_RUN_SCREENS) }),
+      ...(spec.budgets === undefined ? {} : { budgets: spec.budgets }),
+      digest: text(spec.digest),
+    };
+    const texts = askedTexts(spec, text);
+    const size = texts === null ? 0 : charsOf(texts);
+    if (texts === null || used + size > totalMax) return { ...head, flows: [], invariants: [], ignores: [], cut: true };
+    used += size;
+    return { ...head, ...texts };
+  });
+  return { specs, more: asked.more + asked.specs.length - specs.length };
 }
 
 /**

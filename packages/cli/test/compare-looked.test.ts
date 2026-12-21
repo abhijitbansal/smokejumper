@@ -133,6 +133,8 @@ describe('finding H3: a problem that can have been seen inside a flow is fixed o
 describe('finding M5: a limit that differs between the runs hides a perf finding that is gone, so it is not fixed', () => {
   const perf = (rule: string, over: Parameters<typeof finding>[0] = {}) => F({ source: 'perf', rule, ...over });
   const settings = (entries: Array<[string, string]>) => ({ settings: new Map(entries) });
+  /** a run whose spec of `/a` sets an LCP budget */
+  const budgeted: Partial<RunRec> = { asked: { more: 0, specs: [{ id: 'home', route: '/a', run: 'yes', status: 'approved', flows: [], invariants: [], ignores: [], budgets: { lcpMs: 1000 }, digest: 'd' }] } };
 
   it.each<[string, () => [RunRec, RunRec], string]>([
     ['large-js with a raised perf.largeJsKb', () => [run({ ...same, findings: [perf('large-js')], ...settings([['perf.largeJsKb', '300']]) }), run({ ...same, ...settings([['perf.largeJsKb', '900']]) })], 'not-compared'],
@@ -159,14 +161,15 @@ describe('finding M5: a limit that differs between the runs hides a perf finding
     ['a slow request of the own origin, with another list of apiOrigins: fixed (R2)', () => [run({ ...same, findings: [perf('slow-request', { measured: 'GET /x', otherOrigin: false })], ...settings([['apiOrigins', '[]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://cdn.test"]']]) })], 'fixed'],
     ['the same apiOrigins in both runs: fixed (control)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([['apiOrigins', '["https://api.test"]']]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
     ['apiOrigins that only one run recorded does not count: fixed (control)', () => [run({ ...same, findings: [F({ source: 'failed-requests' })], ...settings([]) }), run({ ...same, ...settings([['apiOrigins', '["https://api.test"]']]) })], 'fixed'],
-    ['a budget rule when one run is a crawl and the other is not', () => [run({ ...same, findings: [perf('budget-lcp')] }), run({ ...same, crawl: true })], 'not-compared'],
-    ['a budget rule when both runs are crawls: fixed (control)', () => [run({ ...same, crawl: true, findings: [perf('budget-lcp')] }), run({ ...same, crawl: true })], 'fixed'],
-    ['a budget rule when neither is a crawl: fixed (control)', () => [run({ ...same, findings: [perf('budget-lcp')] }), run({ ...same })], 'fixed'],
+    ['a budget rule when neither run recorded its specs: whether the budget is still there is not known', () => [run({ ...same, findings: [perf('budget-lcp')] }), run({ ...same })], 'not-compared'],
+    // a crawl applies the budgets of a spec to the page the spec covers, so what the two runs recorded decides, not their kind
+    ['a budget rule when one run is a crawl and both have the budget: fixed (control)', () => [run({ ...same, ...budgeted, findings: [perf('budget-lcp')] }), run({ ...same, ...budgeted, crawl: true })], 'fixed'],
+    ['a budget rule when both runs have the budget: fixed (control)', () => [run({ ...same, ...budgeted, findings: [perf('budget-lcp')] }), run({ ...same, ...budgeted })], 'fixed'],
     ['the same limits in both runs: fixed (control)', () => [run({ ...same, findings: [perf('large-js')], ...settings([['perf.largeJsKb', '300']]) }), run({ ...same, ...settings([['perf.largeJsKb', '300']]) })], 'fixed'],
     ['a limit of another rule that differs: fixed (control)', () => [run({ ...same, findings: [perf('large-js')], ...settings([['perf.heavyPageKb', '3072']]) }), run({ ...same, ...settings([['perf.heavyPageKb', '1']]) })], 'fixed'],
     ['a limit that only one run recorded does not count: fixed (control)', () => [run({ ...same, findings: [perf('large-js')], ...settings([]) }), run({ ...same, ...settings([['perf.largeJsKb', '900']]) })], 'fixed'],
     ['a run that stored no settings does not count: fixed (control)', () => [run({ ...same, findings: [perf('large-js')] }), run({ ...same, ...settings([['perf.largeJsKb', '900']]) })], 'fixed'],
-    ['perf.gateBudgets changes whether a finding fails the run, not whether it is there: fixed (control)', () => [run({ ...same, findings: [perf('budget-lcp')], ...settings([['perf.gateBudgets', 'false']]) }), run({ ...same, ...settings([['perf.gateBudgets', 'true']]) })], 'fixed'],
+    ['perf.gateBudgets changes whether a finding fails the run, not whether it is there: fixed (control)', () => [run({ ...same, ...budgeted, findings: [perf('budget-lcp')], ...settings([['perf.gateBudgets', 'false']]) }), run({ ...same, ...budgeted, ...settings([['perf.gateBudgets', 'true']]) })], 'fixed'],
     ['a finding of another check is not read for perf limits: fixed (control)', () => [run({ ...same, findings: [F({ source: 'console' })], ...settings([['perf.largeJsKb', '300']]) }), run({ ...same, ...settings([['perf.largeJsKb', '900']]) })], 'fixed'],
   ])('%s', (_name, build, result) => {
     const [then, now] = build();

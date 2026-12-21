@@ -126,9 +126,20 @@ function settingsOf(config: ResolvedConfig, scope: RunScope, ctx: Ctx): Setting[
     const state = stateOf(row, raw, ctx);
     // the default is stored with a changed setting, so a page drawn later shows the default of the tool that made the run
     const beside = state === 'changed' ? { default: settingText(row, row.default, mode, ctx) } : {};
-    out.push({ key: row.path, value: settingText(row, raw, mode, ctx), state, ...beside });
+    const items = itemsOf(raw, mode, ctx);
+    out.push({ key: row.path, value: settingText(row, raw, mode, ctx), state, ...beside, ...(items === null ? {} : { items }) });
   }
   return out;
+}
+
+/**
+ * The entries of a setting that is a list and is stored as its values or names, each with the secrets out (D419); null for every
+ * other setting. A comparison reads them: the one-line value is cut, and an entry past the cut would be lost.
+ */
+function itemsOf(raw: unknown, mode: Mode, ctx: Ctx): string[] | null {
+  if (mode === 'names') return typeof raw === 'string' ? null : namesOf(raw).map(ctx.scrub);
+  if (mode !== 'value' || !Array.isArray(raw)) return null;
+  return raw.map((item) => (typeof item === 'string' ? ctx.scrub(item) : JSON.stringify(scrubLeaves(item, ctx.scrub))));
 }
 
 /** `set` for a setting with no fixed default, else whether it equals its default (a path by where it points, the rest as it is written). */

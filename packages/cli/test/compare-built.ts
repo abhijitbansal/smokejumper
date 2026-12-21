@@ -1,6 +1,6 @@
 import { buildReport, type FlowResult, type PageResult, type RawFinding, type Report, type RequestLogEntry, type RunConfig, type RunOutcome } from '@smokejumper/core';
-import { DEFAULT_PERF, type PerfThresholds } from '@smokejumper/spec';
-import { auditRequests, slowLoadIssue, type PerfIssue } from '../../checks/src/perf-audits';
+import { DEFAULT_PERF, type PerfBudgets, type PerfThresholds } from '@smokejumper/spec';
+import { auditBudgets, auditRequests, slowLoadIssue, type PerfIssue } from '../../checks/src/perf-audits';
 import { recordOf } from '../src/compare/record';
 import { compareRuns, type Comparison } from '../src/compare/rule';
 import { ALL_CHECKS } from './compare-fixture';
@@ -36,6 +36,9 @@ export interface BuiltPage {
   skipped?: boolean;
   /** the rules or checks whose findings of this pass are not all there */
   capped?: string[];
+  /** the budgets the pass was judged by; with `lcpMs` over them the real audit makes the finding */
+  budgets?: PerfBudgets;
+  lcpMs?: number;
 }
 
 export interface BuiltOptions {
@@ -86,7 +89,8 @@ function rawsOf(p: BuiltPage, base: string, o: BuiltOptions): Raw[] {
   const log = (p.reqs ?? []).map((r) => entryOf(r, base));
   const issues = auditRequests(log, { origin: base, apiOrigins: o.apiOrigins ?? [], devServer: false, thresholds, longRequests: [] });
   const load = p.loadMs === undefined ? null : slowLoadIssue(p.loadMs, thresholds);
-  const perf = [...issues, ...(load === null ? [] : [load])].map((issue) => ({ ...rawOf(issue), ...where }));
+  const over = p.budgets === undefined ? [] : auditBudgets(p.budgets, { lcpMs: p.lcpMs ?? null, cls: 0, transferBytes: 0, requests: 0 });
+  const perf = [...issues, ...(load === null ? [] : [load]), ...over].map((issue) => ({ ...rawOf(issue), ...where }));
   const others = (p.raws ?? []).map((r) => ({ checkId: 'console' as const, severity: 'high' as const, gating: true, message: r.target, ...where, ...r }));
   return [...perf, ...others];
 }

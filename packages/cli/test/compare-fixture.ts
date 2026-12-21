@@ -37,6 +37,7 @@ export function finding(over: FindingOver = {}): FindingRec {
     otherOrigin: true,
     linkPath: null,
     fullPaths: new Map(),
+    failedAt: [],
     ...over,
   };
 }
@@ -51,7 +52,7 @@ export const FLOW_STEPS = 3;
 /** A flow of the spec `checkout` that ran to its end; `finished: false` alone is a flow that never started, `{ finished: false, reached: 1 }` one that stopped after one step. */
 export function flow(route: string, viewport: number, over: Partial<FlowRec> = {}): FlowRec {
   const finished = over.finished ?? true;
-  return { route, specId: 'checkout', flowId: 'checkout', viewport, finished, reached: finished ? FLOW_STEPS : null, ...over };
+  return { route, specId: 'checkout', flowId: 'checkout', viewport, finished, reached: finished ? FLOW_STEPS : null, steps: new Map(), expect: null, ...over };
 }
 
 export interface RunOver extends Partial<Omit<RunRec, 'looked' | 'pages'>> {
@@ -91,8 +92,12 @@ export function run(over: RunOver = {}): RunRec {
     must: 0,
     should: 0,
     settings: null,
+    settingItems: new Map(),
+    noJudge: null,
+    crawlCut: false,
     screens: [],
     excluded: null,
+    asked: null,
     ...rest,
   };
 }

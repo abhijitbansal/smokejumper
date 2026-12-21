@@ -1,4 +1,5 @@
-import { PERF_BUDGET_RULES } from '@smokejumper/spec';
+import { budgetsAsked, BUDGET_KEYS, failedPartGone } from './asked-rule';
+import { entriesDiffer } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 import { storedGlobsMatcher } from './stored-globs';
 
@@ -7,9 +8,10 @@ import { storedGlobsMatcher } from './stored-globs';
  * (by the config or by `--dev-server`). `page`: the route was not loaded at a path the finding was seen at, or the page was skipped,
  * did not answer 2xx or 3xx, had a `page` finding, or did not finish the check. `width`: the route was loaded, but not at every width
  * of the finding. `flow`: a flow of that route and width did not get as far, or its pass did not finish the check. `auth` and
- * `http-access`: the two runs did not sign in the same way.
+ * `http-access`: the two runs did not sign in the same way. `spec`: the run was not asked for it (D419): the budget is gone from
+ * the spec of the route, or the step or expectation a flow failed at is gone from that flow.
  */
-export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'auth' | 'http-access';
+export type NotLooked = 'check' | 'rule' | 'page' | 'width' | 'flow' | 'spec' | 'auth' | 'http-access';
 export type Looked = { looked: true } | { looked: false; why: NotLooked };
 
 const YES: Looked = { looked: true };
@@ -112,17 +114,23 @@ function widthProblem(index: RunIndex, f: FindingRec, viewport: number, seenAt: 
 }
 
 /**
- * Whether `now` got at least as far in a flow as `then`: it started, and it ran to its end or past the step where `then` stopped (a
- * step loop stops at the first step that fails, so the steps after it were never run). Both are the same flow of one route and width.
+ * Whether `now` got at least as far in a flow as `then`: it started, it got through as many steps as `then` did, and it ran to its
+ * end unless `then` stopped too (a step loop stops at the first step that fails, so the steps after it were never run). A flow that
+ * ran to its end with fewer steps than `then` got through had steps taken away (D419). Both are the same flow of one route and width.
  */
 export function gotAsFar(now: FlowRec | undefined, then: FlowRec): boolean {
-  if (now === undefined || now.reached === null) return false;
-  if (now.finished) return true;
-  return !then.finished && now.reached >= (then.reached ?? 0);
+  if (now === undefined || now.reached === null || now.reached < (then.reached ?? 0)) return false;
+  return now.finished || !then.finished;
 }
 
-/** `none`: the origin run started no flow of the route and width. `as-far`: the observer got as far in every one of them. `short`: it did not. */
-type FlowsAsked = 'none' | 'as-far' | 'short';
+/**
+ * `none`: the origin run started no flow of the route and width. `as-far`: the observer got as far in every one of them. `shorter`:
+ * it ran to the end of each it fell short of, which now has fewer steps. `short`: it did not.
+ */
+type FlowsAsked = 'none' | 'as-far' | 'shorter' | 'short';
+
+/** What can be found on the way of a flow: the listener checks of a flow pass, and the flow itself. The rest is found by the page pass alone. */
+const FOUND_ON_THE_WAY: ReadonlySet<string> = new Set(['console', 'duplicate-requests', 'failed-requests', 'flow']);
 
 const flowAsks = new WeakMap<RunRec, WeakMap<RunRec, Map<string, FlowsAsked>>>();
 
@@ -140,22 +148,44 @@ function flowsAsked(observer: RunRec, origin: RunRec, route: string, viewport: n
   if (known !== undefined) return known;
   const asked = (indexOf(origin).flows.get(at) ?? []).filter((fl) => fl.reached !== null);
   const have = new Map((indexOf(observer).flows.get(at) ?? []).map((fl) => [flowOfSpec(fl), fl] as const));
-  const result: FlowsAsked = asked.length === 0 ? 'none' : asked.every((fl) => gotAsFar(have.get(flowOfSpec(fl)), fl)) ? 'as-far' : 'short';
+  const result = asked.length === 0 ? 'none' : howFar(asked, have);
   cache.set(at, result);
   return result;
+}
+
+function howFar(asked: readonly FlowRec[], have: ReadonlyMap<string, FlowRec>): FlowsAsked {
+  const fellShort = asked.filter((fl) => !gotAsFar(have.get(flowOfSpec(fl)), fl));
+  if (fellShort.length === 0) return 'as-far';
+  return fellShort.every((fl) => have.get(flowOfSpec(fl))?.finished === true) ? 'shorter' : 'short';
 }
 
 /** Whether a flow of the finding's route and width stands in the way: one that `origin` started and `observer` did not get as far in, or a flows pass that did not finish the check. */
 function flowProblem(observer: RunRec, origin: RunRec, f: FindingRec, viewport: number): boolean {
   const asked = flowsAsked(observer, origin, f.route, viewport);
-  if (asked === 'short') return true;
+  if (asked === 'short' || (asked === 'shorter' && FOUND_ON_THE_WAY.has(f.source))) return true;
   const index = indexOf(observer);
   // a finding names the file of its spec, not the id, so every flow of that id on the route and width must have finished: another spec's flow of the same id may be the one that failed
   const sameId = (index.flows.get(key(f.route, viewport)) ?? []).filter((fl) => fl.flowId === f.flowId);
   const own = f.source === 'flow' && (sameId.length === 0 || !sameId.every((fl) => fl.finished));
   const needsCheck = f.source !== 'flow' && f.source !== 'page';
-  return own || (asked === 'as-far' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
+  return own || (asked !== 'none' && needsCheck && index.flowUnfinished.get(key(f.route, viewport))?.has(f.source) === true);
 }
+
+/** Whether the step or expectation a flow finding failed at is gone from the observer's flow (D419); read from the flows of the reports. */
+function stepGone(observer: RunRec, f: FindingRec): boolean {
+  if (f.failedAt.length === 0 || f.flowId === null) return false;
+  const index = indexOf(observer);
+  const flows = f.viewports.flatMap((w) => index.flows.get(key(f.route, w)) ?? []);
+  return failedPartGone(flows, f.flowId, f.failedAt);
+}
+
+/** Whether the specs of the route that ran in the observer set no budget for a budget finding; false when the run does not say. */
+function budgetGone(observer: RunRec, f: FindingRec): boolean {
+  const budget = budgetKeyOf(f);
+  return budget !== null && budgetsAsked(observer, f.route, budget)?.size === 0;
+}
+
+const budgetKeyOf = (f: FindingRec) => (f.source === 'perf' && f.rule !== null ? (BUDGET_KEYS[f.rule] ?? null) : null);
 
 /**
  * Whether the run left out, or may have left out, one path the finding was seen at or the page its broken link points to. A page
@@ -189,7 +219,8 @@ function wasLeftOut(run: RunRec, f: FindingRec): boolean {
  * 2. the check of the finding is in `looked.checks` and its rule is not in `rulesOff`;
  * 3. for every width of the finding, a page pass of the same route, at a path the finding was seen at, loaded as it should;
  * 4. for every flow of that route and width that `origin` started, `observer` ran the same flow at least as far (to its end, or
- *    to the same step or a later one), and its flows pass finished the check; a `flow` finding needs its own flow to have passed.
+ *    to the same step or a later one), and its flows pass finished the check; a `flow` finding needs its own flow to have passed;
+ * 5. `observer` was still asked for it (D419): the step or expectation a flow failed at is in its flow, and a budget is on the spec.
  */
 export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Looked {
   if (observer.crawlAuth !== origin.crawlAuth) return no('auth');
@@ -197,6 +228,8 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
   const problem = checkProblem(observer, f);
   if (problem !== null) return no(problem);
   if (wasLeftOut(observer, f)) return no('page');
+  // before the flows: a flow that ran to its end without the step says why better than "it did not get as far"
+  if (stepGone(observer, f)) return no('spec');
   const index = indexOf(observer);
   const seenAt = new Set(f.paths);
   for (const w of f.viewports) {
@@ -204,7 +237,8 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
     if (why !== null) return no(why);
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }
-  return YES;
+  // last: a route that was not loaded says so first
+  return budgetGone(observer, f) ? no('spec') : YES;
 }
 
 /**
@@ -256,18 +290,28 @@ function decidingSettings(f: FindingRec): readonly string[] {
 }
 
 /**
+ * Whether the budget of a budget finding cannot be held against the other run: one of the two recorded no specs for the route, or
+ * both set it and to another value. A budget that one run does not set at all is not this case: `lookedFor` says `spec` for it.
+ */
+function budgetsDiffer(a: RunRec, b: RunRec, f: FindingRec, budget: NonNullable<ReturnType<typeof budgetKeyOf>>): boolean {
+  const [x, y] = [budgetsAsked(a, f.route, budget), budgetsAsked(b, f.route, budget)];
+  if (x === null || y === null) return true;
+  return x.size > 0 && y.size > 0 && (x.size !== y.size || [...x].some((value) => !y.has(value)));
+}
+
+/**
  * Whether a setting that can hide or show a finding differs between the runs: the limits of a perf rule, and `apiOrigins` for a
  * finding about a request. Only a setting that both runs recorded counts. A budget rule has no setting: a spec carries the budget,
- * which a report does not record, and a crawl applies none. So one run being a crawl and the other not is what is known; a budget
- * taken out of a spec between two runs of one kind leaves no trace.
+ * which `run.asked` records (`budgetsDiffer`).
  */
 function limitsDiffer(a: RunRec, b: RunRec, f: FindingRec): boolean {
-  if (f.source === 'perf' && f.rule !== null && (PERF_BUDGET_RULES as readonly string[]).includes(f.rule)) return a.crawl !== b.crawl;
+  const budget = budgetKeyOf(f);
+  if (budget !== null) return budgetsDiffer(a, b, f, budget);
   const [x, y] = [a.settings, b.settings];
   if (x === null || y === null) return false;
   return decidingSettings(f).some((setting) => {
     const [then, now] = [x.get(setting), y.get(setting)];
-    return then !== undefined && now !== undefined && then !== now;
+    return then !== undefined && now !== undefined && (then !== now || entriesDiffer(a, b, setting));
   });
 }
 

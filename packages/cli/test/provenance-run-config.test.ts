@@ -12,6 +12,8 @@ const ROOT = '/work/project';
 const FILE = `${ROOT}/smokejumper.config.mts`;
 /** a secret that has no shape any detector knows, long enough to be matched exactly (8 characters or more) */
 const PLAIN = 'hunter2-like-secret';
+/** the screens of a config that names none, as entries of the list */
+const DEFAULT_SCREENS = ['phone', 'tablet', 'windows-16', 'macbook-16'];
 
 const configOf = (input: object = {}, file: string | null = FILE): ResolvedConfig => resolveConfig({ baseURL: 'http://localhost:3000', ...input }, ROOT, file);
 
@@ -29,7 +31,7 @@ describe('runConfigOf: the settings of a project run', () => {
     const out = run();
 
     expect(out.file).toBe('smokejumper.config.mts');
-    expect(setting('viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default' });
+    expect(setting('viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default', items: DEFAULT_SCREENS });
     expect(setting('crawl.maxPages')).toEqual({ key: 'crawl.maxPages', value: '50', state: 'default' });
     expect(setting('checks.security.rules.open-cors')).toEqual({ key: 'checks.security.rules.open-cors', value: 'true', state: 'default' });
     expect(out.settings.filter((s) => s.state === 'changed')).toEqual([]);
@@ -51,7 +53,7 @@ describe('runConfigOf: the settings of a project run', () => {
     const config = configOf({ crawl: { maxPages: 20 }, viewports: [375] });
 
     expect(setting('crawl.maxPages', { config })).toEqual({ key: 'crawl.maxPages', value: '20', state: 'changed', default: '50' });
-    expect(setting('viewports', { config })).toEqual({ key: 'viewports', value: '[375]', state: 'changed', default: tableDefault('viewports') });
+    expect(setting('viewports', { config })).toEqual({ key: 'viewports', value: '[375]', state: 'changed', default: tableDefault('viewports'), items: ['375'] });
     // the same list as the default, written out by hand, and one that differs by an entry
     const written = configOf({ loginPaths: [...configOf().loginPaths] });
     expect(setting('loginPaths', { config: written })?.state).toBe('default');
@@ -273,8 +275,43 @@ describe('runConfigOf: a crawl of another site and a crawl with no config', () =
 
     expect(out.file).toBeNull();
     expect(out.settings.find((s) => s.key === 'baseURL')).toEqual({ key: 'baseURL', value: 'https://other.example.test', state: 'set' });
-    expect(out.settings.find((s) => s.key === 'viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default' });
+    expect(out.settings.find((s) => s.key === 'viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default', items: DEFAULT_SCREENS });
     expect(out.settings.filter((s) => s.state === 'changed')).toEqual([]);
+  });
+});
+
+describe('runConfigOf: the entries of a setting that is a list (D419)', () => {
+  const itemsOf = (key: string, over: Parameters<typeof run>[0] = {}) => setting(key, over)?.items;
+
+  it('stores each entry of a list stored as a value: a string as it is, anything else as JSON', () => {
+    const config = configOf({ exclude: ['/a', '/b/**'], ignore: [{ check: 'console', match: 'x', reason: 'why' }], viewports: [375] });
+
+    expect(itemsOf('exclude', { config })).toEqual(['/a', '/b/**']);
+    expect(itemsOf('ignore', { config })).toEqual(['{"check":"console","match":"x","reason":"why"}']);
+    expect(itemsOf('viewports', { config })).toEqual(['375']);
+    expect(itemsOf('apiOrigins', { config })).toEqual([]);
+  });
+
+  it('stores the names of a setting stored as names', () => {
+    const config = configOf({ auth: { admin: { storageState: 'a.json' }, buyer: { storageState: 'b.json' } }, crawl: { auth: 'admin' } });
+
+    expect(itemsOf('auth', { config })).toEqual(['admin', 'buyer']);
+    // one name, not a list
+    expect(itemsOf('crawl.auth', { config })).toBeUndefined();
+  });
+
+  it('takes a known secret out of an entry', () => {
+    const config = configOf({ exclude: [`/key/${PLAIN}`] });
+
+    expect(itemsOf('exclude', { config, secrets: [PLAIN] })).toEqual(['/key/REDACTED']);
+  });
+
+  it('stores none for a setting that is no list, stored as only set, or stored as a count', () => {
+    const config = configOf({ exclude: ['/internal/*'], crawl: { exclude: ['/internal/*'] } });
+
+    expect(itemsOf('crawl.maxPages', { config })).toBeUndefined();
+    expect(itemsOf('exclude', { config, scope: 'elsewhere' })).toBeUndefined();
+    expect(itemsOf('crawl.exclude', { config, scope: 'elsewhere' })).toBeUndefined();
   });
 });
 
