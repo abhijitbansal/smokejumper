@@ -60,6 +60,7 @@ export {
   PENDING_MARGIN_MS,
   recordRequests,
   REQUEST_LOG_KEYS,
+  requestLogText,
   type RequestLogEntry,
   type RequestRecorder,
   type RequestTiming,

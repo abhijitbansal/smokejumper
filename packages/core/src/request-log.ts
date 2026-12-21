@@ -1,11 +1,15 @@
 import type { Page, Request as PwRequest } from 'playwright';
 import { matchesPathGlobs } from '@smokejumper/spec';
-import { capText, scrubDeep } from './redact';
+import { capText } from './redact';
 
 /** The most characters of a URL or a header value that the log keeps: a page chooses both, and the log is one string. */
 const MAX_LOGGED_CHARS = 10_000;
-/** Redacted, then cut: `capText` does both, in that order. */
-const logged = (text: string): string => capText(text, MAX_LOGGED_CHARS);
+/**
+ * Redacted, then cut: `capText` does both, in that order. A text that the cut will shorten goes through `scrub` (the run's known
+ * secrets) first, so the cut cannot split a known value and leave its start; a shorter one is left whole for the scrub at write time.
+ */
+const logged = (text: string, scrub?: (text: string) => string): string =>
+  capText(scrub !== undefined && text.length > MAX_LOGGED_CHARS ? scrub(text) : text, MAX_LOGGED_CHARS);
 
 export interface RequestTiming {
   dnsMs: number | null;
@@ -62,11 +66,18 @@ export function isLongRequest(url: string, longRequests: readonly string[]): boo
 }
 
 /**
- * The text of a request log file: two spaces, a newline at the end. With `scrub` (`RunDeps.scrubSaved`) each string of an entry is
- * scrubbed first and the whole is written after, so a value is replaced before JSON escapes it. The entries in memory are not changed.
+ * The text of a request log file: two spaces, a newline at the end. With `scrub` (`RunDeps.scrubSaved`) the address and the failure of
+ * each entry (the two free-text fields) are scrubbed first and the whole is written after, so a value is replaced before JSON escapes
+ * it. No other field goes through it: `resourceType`, `contentType` and the rest are words that code reads. The entries in memory
+ * are not changed.
  */
 export function requestLogText(entries: readonly RequestLogEntry[], scrub?: (text: string) => string): string {
-  return `${JSON.stringify(scrub ? scrubDeep(entries, scrub) : entries, null, 2)}\n`;
+  const saved = scrub ? entries.map((entry) => scrubFreeText(entry, scrub)) : entries;
+  return `${JSON.stringify(saved, null, 2)}\n`;
+}
+
+function scrubFreeText(entry: RequestLogEntry, scrub: (text: string) => string): RequestLogEntry {
+  return { ...entry, url: scrub(entry.url), ...(entry.failure === undefined ? {} : { failure: scrub(entry.failure) }) };
 }
 
 /** Every key a request log entry may hold, in the order the docs list them. */
@@ -267,12 +278,12 @@ function notify(st: RecorderState): void {
 const isOpen = (entry: RequestLogEntry): boolean => entry.ms === undefined && entry.failure === undefined;
 
 /** The page's request events, in the order the recorder listens to them. */
-function listen(page: Page, st: RecorderState, phase: () => string): void {
+function listen(page: Page, st: RecorderState, phase: () => string, scrub?: (text: string) => string): void {
   page.on('request', (req) => {
     const entry: RequestLogEntry = {
       method: req.method(),
       // the request log is a run artifact people upload: a credential in a URL must not reach it (D178)
-      url: logged(req.url()),
+      url: logged(req.url(), scrub),
       resourceType: req.resourceType(),
       phase: phase(),
     };
@@ -304,7 +315,7 @@ function listen(page: Page, st: RecorderState, phase: () => string): void {
   page.on('requestfailed', (req) => {
     const e = st.entries.get(req);
     if (e) {
-      e.entry.failure = logged(req.failure()?.errorText ?? 'failed');
+      e.entry.failure = logged(req.failure()?.errorText ?? 'failed', scrub);
       e.entry.ms = Date.now() - e.t0;
       delete e.entry.pendingMs;
       notify(st);
@@ -379,9 +390,13 @@ async function attachResourceTiming(st: RecorderState, target: Page): Promise<vo
   }
 }
 
-export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestRecorder {
+/**
+ * Records the requests of `page`. `scrub` (`RunDeps.scrubSaved`) takes the run's known secrets out of an address or a failure that the
+ * cut would shorten, before the cut; the rest of the entries are scrubbed when the log is written (`requestLogText`).
+ */
+export function recordRequests(page: Page, phase: () => string = () => 'load', scrub?: (text: string) => string): RequestRecorder {
   const st: RecorderState = { log: [], rawUrls: [], entries: new Map(), waitedFor: undefined, pending: new Set(), watchers: new Set() };
-  listen(page, st, phase);
+  listen(page, st, phase, scrub);
   return {
     entries: st.log,
     settlePending: (limitMs, ignore) => settlePending(st, page, limitMs, ignore),

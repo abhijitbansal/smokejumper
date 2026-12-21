@@ -101,8 +101,9 @@ describe('credentials in URLs never reach a run output', () => {
   });
 });
 
-// Review 2, S4: a request log and the text of a page are cut and masked by shape as they are recorded. The values that the run's setup
-// knows (a header value, the home folder) are not shapes, and used to reach those files, which the copy to send and the zip hold.
+// Review 2, S4: a request log and the text of a page are cut and masked by shape as they are recorded. The secret values that the run's
+// setup knows (the value of a header such as `x-api-key`) are not shapes, and used to reach those files, which the copy to send and the
+// zip hold. Review 4, U1 and U3: an ordinary header (`origin`) is not replaced, and the home folder is not written as `~` in these files.
 describe('the values a run knows, in the files it saves from a page', () => {
   const HEADER_VALUE = 'hdr-VALUE-91c2d7e5';
   const HOME = '/Users/alice';
@@ -118,10 +119,10 @@ describe('the values a run knows, in the files it saves from a page', () => {
   const filesOf = async (dir: string, folder: string): Promise<Array<{ name: string; text: string }>> =>
     Promise.all((await readdir(join(dir, folder))).map(async (name) => ({ name, text: await readFile(join(dir, folder, name), 'utf8') })));
 
-  it('takes a header value and the home folder out of the request log and the page text, and not out of what the page was told', async () => {
+  it('takes a secret header value out of the request log and the page text, and leaves an ordinary header value and the home folder', async () => {
     const cwd = await tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375], http: { headers: { 'x-api-key': '${HEADER_VALUE}' } } });\n`,
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375], http: { headers: { 'x-api-key': '${HEADER_VALUE}', origin: '${server.url}' } } });\n`,
         'smokejumper/specs/page.md': '---\nroute: /page\npurpose: test\nstatus: approved\n---\n',
       },
       { linkCli: true },
@@ -136,11 +137,9 @@ describe('the values a run knows, in the files it saves from a page', () => {
     expect(texts.length, 'control: the text of the page was saved').toBeGreaterThan(0);
     const joined = [...logs, ...texts].map((file) => file.text).join('\n');
     expect(joined).toContain('/api/REDACTED/items');
-    expect(joined).toContain('/@fs~/project/b.ts');
-    expect(joined).toContain('/@fs~/project/a.ts');
-    for (const file of [...logs, ...texts]) {
-      expect(file.text, file.name).not.toContain(HEADER_VALUE);
-      expect(file.text, file.name).not.toContain(HOME);
-    }
+    expect(joined).toContain(`${server.url}/page`); // the origin header holds the address of the app: the log keeps every address
+    expect(joined).toContain(`/@fs${HOME}/project/b.ts`);
+    expect(joined).toContain(`${HOME}/project/a.ts`);
+    for (const file of [...logs, ...texts]) expect(file.text, file.name).not.toContain(HEADER_VALUE);
   });
 });

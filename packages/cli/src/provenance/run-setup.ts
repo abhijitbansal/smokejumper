@@ -1,7 +1,7 @@
 import type { ImpactSummary, RunConfig, RunGit } from '@smokejumper/core';
 import type { ResolvedConfig } from '@smokejumper/spec';
 import type { GivenFlag } from '../given-flags';
-import { knownSecrets } from '../log/secrets';
+import { credentialSecrets, knownSecrets } from '../log/secrets';
 import type { GitRead } from './git';
 import { scrubberFor, type Scrub } from './known-secrets';
 import { runConfigOf, type RunScope } from './run-config';
@@ -47,11 +47,13 @@ export interface RunSetup {
 const homesOf = (env: Readonly<Record<string, string | undefined>>): string[] => [env.HOME, env.USERPROFILE].filter((home): home is string => home !== undefined && home !== '');
 
 /**
- * The scrubber for the texts a run saves from its pages (the strings of a request log, the page text): the known secrets of the
- * config it ran with and the home folder, as for the setup of the report. A request log is cut and masked by shape where it is
- * recorded; this takes out what no shape knows, such as a header value that a page puts in an address, and a `/@fs/<home>` path.
+ * The scrubber for the texts a run saves from its pages (the address and failure of a request log entry, the page text): the values
+ * that are secrets (`credentialSecrets`: the headers whose name says so, the password, the model key), replaced one by one as plain
+ * text. Not the home folder: the run id already holds the user name on purpose (D409), and a page names `/app` or `/root` in its own
+ * paths. A request log is cut and masked by shape where it is recorded; this takes out what no shape knows, such as a header value
+ * that a page puts in an address.
  */
-export const savedTextScrubberOf = (config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Scrub => scrubberFor(knownSecrets(config, env), homesOf(env));
+export const savedTextScrubberOf = (config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): Scrub => scrubberFor(credentialSecrets(config, env));
 
 export function scopeOf(input: Pick<RunSetupInput, 'anonymous' | 'noConfig'>): RunScope {
   if (input.anonymous === true) return 'elsewhere';

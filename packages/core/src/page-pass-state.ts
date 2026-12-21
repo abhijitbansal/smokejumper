@@ -179,7 +179,7 @@ export async function startAttempt(env: PagePassEnv): Promise<{ page: Page; reco
   const { input } = env;
   const attemptPage = await env.context.newPage();
   // the recorder comes first: a check reads this attempt's log through `requests` once collect() runs
-  const attemptRecorder = recordRequests(attemptPage);
+  const attemptRecorder = recordRequests(attemptPage, undefined, input.scrub);
   const attemptSessions: Sessions = input.checks.map((plugin) => ({
     plugin,
     session: plugin.create({
