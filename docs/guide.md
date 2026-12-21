@@ -144,7 +144,7 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 
 **New in 0.4.0.**
 
-- **Run setup.** One line under the header says how many settings differ from the default and what git says. Open, it lists the config file, every setting with its value or how many entries it has, the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files (up to 30, with their status). The values of headers, credentials and keys are never stored. File names are in the report and its shareable copy, and not in `summary.md` or the pull request comment. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
+- **Run setup.** One line under the header says how many settings differ from the default and what git says. Open, it lists the config file, every setting with its value or how many entries it has, the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
 - **The Compare tab** ([part 13](#13-compare-runs-compare-and-history)), and pages that got faster beside the ones that got slower.
 
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
@@ -205,7 +205,7 @@ Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejum
 
 - **The Compare tab** of `report.html` says what is new, what is fixed, what fails the run now and did not then, which pages got slower or faster, and which settings differ. A list picks the earlier run: up to 10 of the group, else of the same command and address. The file still opens with no network, because every comparison is written into it.
 - **Any past run.** `smokejumper compare --with <run>` compares the latest run with any other, prints the result and draws the report again with it. Two run names compare any two: `smokejumper compare <run> --with <run>`. The older one is always "then".
-- **"Fixed" means looked for and gone.** A run records which checks it ran, on which pages and screen sizes. A problem that is gone is called fixed only when the later run looked for it there. Else it is "not checked in this run", so a crawl of one page never "fixes" the other forty.
+- **"Fixed" means looked for and gone.** A run records which checks it ran, on which pages and screen sizes. A problem that is gone is called fixed only when the later run looked for it there, inside a user journey too. Else it is "not checked in this run", so a crawl of one page never "fixes" the other forty.
 - **Over time.** `smokejumper history` lists the runs of the group, and `history --route /checkout` shows LCP, CLS, INP and transfer of one page for each screen size. The Performance tab holds each page's LCP against the median of its own earlier runs, from three earlier runs on.
 - `run`, `crawl` and `baseline` end with one `compare:` line when there is an earlier run.
 
