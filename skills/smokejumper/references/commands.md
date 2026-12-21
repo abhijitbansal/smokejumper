@@ -527,13 +527,13 @@ Options:
 
 ## skills install
 
-Copies this skill into the project for Claude Code and for agents that read `.agents/skills`. A file the user edited is skipped and listed; use `--force` only after the user agrees.
+Copies this skill for Claude Code and for agents that read `.agents/skills`, and the `/smokejumper-<job>` commands into `.claude/commands`. A file the user edited is skipped and listed; use `--force` only after the user agrees.
 
 ```text
 Usage: smokejumper skills install [options]
 
-copy the bundled skills into .claude/skills and .agents/skills (never overwrites
-a file you edited)
+copy the bundled skills into .claude/skills and .agents/skills, and the Claude
+Code commands into .claude/commands (never overwrites a file you edited)
 
 Options:
   --agent <name>  the agents to install for: claude, agents or all (default:
@@ -547,13 +547,13 @@ Options:
 
 ## skills status
 
-Says whether the installed copy of this skill is current, outdated, modified or missing. Run it after the package is upgraded.
+Says whether the installed copy of this skill and its commands is current, outdated, modified or missing. Run it after the package is upgraded.
 
 ```text
 Usage: smokejumper skills status [options]
 
-compare each installed skill with the bundled one: current, outdated, modified
-or missing
+compare each installed skill and command with the bundled one: current,
+outdated, modified or missing
 
 Options:
   --json      print the result as JSON on stdout
