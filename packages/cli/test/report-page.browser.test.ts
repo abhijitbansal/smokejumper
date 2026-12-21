@@ -741,7 +741,7 @@ describe('the shell of report.html in a browser', () => {
   it.each([900, 1440])('at %i px the search and the width stand on the row of the tabs when they fit', async (width) => {
     const { page, close } = await open(failServer, width, { bypassCSP: true });
     try {
-      await page.addStyleTag({ content: '.tabs a,.tabs a *{font-size:8px!important}.tools,.tools *{font-size:8px!important}.tools input{width:6rem!important}' });
+      await page.addStyleTag({ content: '.tabs a,.tabs a *{font-size:6px!important}.tabs a{padding:4px!important}.tools,.tools *{font-size:6px!important}.tools input{width:4rem!important}' });
       const strip = await box(page, '.tabs ul');
       const last = await box(page, '.tabs li:last-of-type');
       const search = await box(page, '#q');
@@ -770,8 +770,23 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
+  it('an address that opens a tab in the middle scrolls it clear of the arrow', async () => {
+    const { page, close } = await open(failServer, 900, { bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '.tabs a{padding:12px 60px!important}' });
+      const nav = await box(page, '.tabs');
+      const right = (): Promise<number> => page.locator('.tabs a').nth(4).evaluate((a) => a.getBoundingClientRect().right);
+      expect(await right()).toBeGreaterThan(nav.x + nav.width); // control: it starts out of view
+      const id = (await page.locator('.tabs a').nth(4).getAttribute('href')) as string;
+      await page.evaluate((hash) => { location.hash = hash; }, id);
+      await expect.poll(right).toBeLessThanOrEqual(nav.x + nav.width - 28); // the arrow is 28 px wide
+    } finally {
+      await close();
+    }
+  });
+
   it('a printed page keeps every tab label whole and all tabs on the sheet', async () => {
-    const { page, close } = await open(failServer, 700, { bypassCSP: true });
+    const { page, close } = await open(failServer, 400, { bypassCSP: true });
     try {
       await useWideFace(page);
       await page.emulateMedia({ media: 'print' });

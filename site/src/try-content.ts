@@ -121,7 +121,7 @@ export const steps = {
     },
     {
       title: 'Ask Claude Code',
-      body: 'Start Claude Code in the same repository and say the first prompt of the next section. The first time, the skill asks once whether to install smokejumper as a dev dependency, pinned to the version above, and says that it also downloads Chromium. Say yes only if you want that. A fresh repository has no config: the skill then offers `init`, which writes files into the repository, and runs it only after your yes. A crawl needs none.',
+      body: 'Start Claude Code in the same repository and say the first prompt of the next section. The first time, the skill asks once whether to install smokejumper as a dev dependency, pinned to the version above, and says that it also downloads Chromium. Say yes only if you want that. A fresh repository has no config. A crawl needs none. For anything else the skill offers `init`, which writes files into the repository, and runs it only after your yes.',
       link: { label: 'Go to the prompts', href: '#prompts' },
     },
   ] satisfies Step[],
@@ -151,7 +151,7 @@ export const prompts = {
       what: 'Use the address your dev server printed. The skill checks the CLI, asks before it installs anything, crawls from that address and reads `report.json`. A crawl needs no config and no spec.',
       ground: { file: 'SKILL.md', phrase: 'test this page' },
       check: [
-        'On the first run it asked before it installed the package and Chromium. If there was no config it offered `init`, and ran it only after your yes.',
+        'On the first run it asked before it installed the package and Chromium. It needed no config: for a crawl it does not offer `init`.',
         'For a site that is not public, it asked before it sent page text or screenshots to the model. A public https site gets no question.',
         'The run ended with a verdict and the path of `report.html`. Open it with `npx smokejumper report`.',
         'The Must fix findings are real bugs, not noise.',
@@ -164,6 +164,7 @@ export const prompts = {
       what: 'Change a page first: a heading or a style, in the working tree or on a branch. The skill picks the base, selects the specs your change touches, runs them on your dev server, reads `report.json` and fixes the findings that gate. With no spec yet, or no page changed, it says so and offers a crawl as in prompt 1.',
       ground: { file: 'SKILL.md', phrase: 'QA my change' },
       check: [
+        'With no config yet, it offered `init` first and ran it only after your yes.',
         'It named the specs it ran and the changed files that selected them, or said there was nothing to test and offered a crawl.',
         'It asked before it started the crawl. It did not start one on its own.',
         'The run ended with a verdict and the path of `report.html`.',
@@ -343,18 +344,18 @@ export const remove = {
         { text: 'ls smokejumper' },
         { text: 'ls .smokejumper' },
       ],
-      note: 'If the first command prints anything, your team committed those files: leave them in place and skip their lines in step 4. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. Git cannot bring back a file that was never committed or is ignored.',
+      note: 'If the first command prints anything, your team committed those files: leave them in place, and step 4 says what to do instead. `ls smokejumper` shows the specs folder: copy any spec you want to keep first. Git cannot bring back a file that was never committed or is ignored.',
     },
     {
       label: '4. Remove what smokejumper made',
       lines: [{ text: 'rm -r .smokejumper' }, { text: 'rm smokejumper.config.ts' }, { text: 'rm -r smokejumper' }],
-      body: 'Run each line only for a path that step 3 showed is yours to remove. `smokejumper/` may hold specs you wrote.',
+      body: 'Skip a line when git printed that path, or anything under it, in step 3, or when it was there before smokejumper. If git printed anything under `.smokejumper/`, run `rm -r .smokejumper/runs` in place of the first line: the runs hold your session cookie. If you set `runsDir` in the config, they are in that folder. `smokejumper/` may hold specs you wrote.',
       note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.ts` is the config (the file may be `smokejumper.config.mts`). `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added.',
     },
     {
       label: '5. Edit .gitignore last, by hand',
       lines: [],
-      note: 'Keep these lines for as long as `.smokejumper/` or `.auth/` is still there: they keep session cookies out of git. Then open `.gitignore` and delete the block `init` added: the lines `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
+      note: 'Do this only when `.smokejumper/runs/` is gone and `.auth/` holds no saved sign-in: the lines below keep session cookies out of git. Open `.gitignore` and delete the block `init` added, or the line you added yourself: `# smokejumper`, `**/.smokejumper/runs/` and `.auth/`. Keep a line that was there before smokejumper. If `init` created the file and it holds nothing else, delete the file. Edit it by hand: restoring it with git also drops your other unsaved edits, fails when `init` created the file, and does nothing once the change is committed.',
     },
   ] satisfies Labelled[],
   after: {

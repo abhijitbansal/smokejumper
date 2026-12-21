@@ -120,7 +120,13 @@ describe('skills/smokejumper/SKILL.md', () => {
     const body = qa();
     const step0 = body.split('\n').find((l) => l.startsWith('0. ')) as string;
     expect(step0).toContain('A crawl needs no config');
-    expect(step0).toContain('When the user asked for a crawl or for one page, skip `init` and crawl');
+    expect(step0).toContain('**When the user asked for a crawl, or for one page that has no spec**, with or without a config, skip `init` and steps 1 and 2, do step 3, run the crawl command below step 8 in place of step 4'); // a page with a spec keeps its flows
+    expect(step0).toContain('For one page that has a spec, do step 3 and run `npx --no-install smokejumper run --spec <spec id>` in place of step 4');
+    expect(body).toMatch(/when nobody asked for a crawl, say there is nothing to test and stop/);
+    expect(body).toContain('`npx --no-install smokejumper init` writes one, only after the user\'s yes, as step 0 says');
+    expect(step0).toContain('A crawl that signs in keeps its own question');
+    expect(step0).toMatch(/with no person to ask[^;]*do not run `init` and do not start a crawl nobody asked for/);
+    expect(body).toContain('With no config, use the address the user gave');
     expect(step0).toMatch(/On a no, offer a crawl/);
     expect(body).toContain('or offers a crawl, as step 2 says, when there is none');
     expect(body).not.toContain('(or crawls, when there is none)');
@@ -889,7 +895,7 @@ describe('the skill asks before the first run whether to draft specs for routes 
   // B4: a project with no spec whose adapter lists no route, and a routes --json that exits 2
   it('asks for a project with no spec and no listed route, and skips the question when routes exits 2', () => {
     expect(before).toContain('`adapterCoverage` is `none`');
-    expect(before).toContain('No spec exists yet, and the CLI cannot list your routes. Read your router source and draft specs for the routes I find? I show you the list of routes first, and no page is read or sent until you say yes to that list. After that yes it is one more browser run, and the page text and screenshots of those routes go to your coding agent\'s model. Every draft is `status: draft` until you approve it. Or I only crawl.');
+    expect(before).toContain('No spec exists yet, and the CLI cannot list your routes. Read your router source and draft specs for the routes I find? I show you the list of routes first, and no page is read or sent until you say yes to that list. After that yes it is one more browser run, and the page text and screenshots of those routes go to your coding agent\'s model. Every draft is `status: draft` until you approve it. Or I can only crawl the app: say so if you want that.');
     expect(before).toMatch(/exits 2[^\n]*do not ask/);
   });
 
@@ -1205,7 +1211,7 @@ describe('a fresh project: no config, then no spec and no change', () => {
     expect(text).toContain('no smokejumper.config');
     expect(text).toContain('npx --no-install smokejumper init');
     expect(text).toContain('only after the user\'s yes');
-    expect(text).toMatch(/no person to ask[^\n]*(do not run it|does not run it|never runs it)/i);
+    expect(text).toMatch(/no person to ask[^\n]*do not run `init`/i);
   });
 
   it('step 0 says init writes files and never overwrites, and to set baseURL to the dev server\'s address', () => {
