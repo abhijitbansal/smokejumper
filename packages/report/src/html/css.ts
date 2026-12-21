@@ -101,6 +101,7 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .rs-settings>li{display:grid;grid-template-columns:minmax(0,2fr) 5.5rem minmax(0,3fr)}
 .rs-flags li{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 .rs-files li{display:grid;grid-template-columns:10rem minmax(0,1fr)}
+.rs-files li[data-part="run-setup-more"]{display:block}
 .rs-tag{justify-self:start}
 }
 @media (max-width:720px){

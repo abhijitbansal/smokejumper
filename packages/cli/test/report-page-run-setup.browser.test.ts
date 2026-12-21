@@ -7,7 +7,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { THEME } from '@smokejumper/report';
 import { writeReportFixture } from './report-fixture';
 import { finding } from '../../report/test/helpers';
-import { exampleReport, fullReport, hostileReport, v03Report, withFindings } from '../../report/test/run-setup-fixture';
+import { exampleReport, fullReport, gitOf, hostileReport, setupReport, v03Report, withFindings } from '../../report/test/run-setup-fixture';
 import { rgbOf } from './report-page-shared';
 
 /** "How this run was set up", the block of the Overview under the fix list (v0.4): in a browser. */
@@ -21,6 +21,7 @@ describe('How this run was set up, in a browser', () => {
     full: fullReport(),
     hostile: hostileReport(),
     v03: v03Report(),
+    noneListed: setupReport({ git: gitOf({ files: [], moreFiles: 25, changedFiles: 25 }) }),
   };
   beforeAll(async () => {
     browser = await connectBrowser();
@@ -86,6 +87,25 @@ describe('How this run was set up, in a browser', () => {
         expect(await sideways(page), `${width} px`).toBeLessThanOrEqual(0);
       }
       expect(new Set(lines)).toEqual(new Set([1]));
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // the line has one child, so it must not be held in the column of the status words
+  it.each(WIDTHS)('writes the line of files that are counted and not named across the whole list, on one line, at %i px', async (width) => {
+    const page = await open('noneListed', width);
+    try {
+      await page.locator(SUMMARY).click();
+      const widthOf = (selector: string): Promise<number> => page.locator(`${FOLD} ${selector}`).evaluate((el) => Math.round(el.getBoundingClientRect().width));
+      const list = await widthOf('.rs-files');
+      expect(list).toBeGreaterThan(200); // control: the list is laid out
+      const more = await page.locator(`${FOLD} [data-part="run-setup-more"]`).evaluate((li) => {
+        const range = document.createRange();
+        range.selectNodeContents(li);
+        return { box: Math.round(li.getBoundingClientRect().width), lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size };
+      });
+      expect(more).toEqual({ box: list, lines: 1 });
     } finally {
       await page.context().close();
     }
