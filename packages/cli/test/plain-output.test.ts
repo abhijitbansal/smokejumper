@@ -16,7 +16,7 @@ let fake: FakeIo;
 
 /** fakeIo(cwd, env) whose io also has stderrIsTTY: tty !== undefined, stderrColumns: () => tty?.columns and stderrRows: () => tty?.rows */
 function ttyIo(env: Record<string, string | undefined>, tty?: { columns?: number; rows?: number }): Io {
-  fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: logDir, ...env });
+  fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: logDir, ...env });
   fake.io.stderrIsTTY = tty !== undefined;
   fake.io.stderrColumns = () => tty?.columns;
   fake.io.stderrRows = () => tty?.rows;

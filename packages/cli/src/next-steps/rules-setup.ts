@@ -1,0 +1,104 @@
+import { gave, plural, words, type OutcomeOf, type Rule } from './rule';
+import { ext, ph } from './words';
+
+type Initialised = OutcomeOf<'init'>;
+
+/** The config is in this folder, written now or already there: the next step is to try the app. */
+const hasOwnConfig = (o: Initialised): boolean => o.configCreated || (o.configExisted && !o.configAbove);
+
+export const INIT_RULES: readonly Rule<'init'>[] = [
+  {
+    id: 'init-crawl',
+    when: (o) => hasOwnConfig(o) && o.startURL !== null,
+    reason: () => 'start your app, then crawl it',
+    command: (o) => words('crawl', ext(o.startURL ?? '', 'url')),
+  },
+  {
+    id: 'init-plan',
+    when: (o) => hasOwnConfig(o) && o.startURL !== null,
+    reason: () => 'or draft a spec for a page',
+    command: (o) => words('plan', ext(o.startURL ?? '', 'url')),
+  },
+  {
+    id: 'init-skills',
+    when: hasOwnConfig,
+    reason: () => 'install the agent skills',
+    command: () => words('skills', 'install'),
+  },
+  {
+    id: 'init-own-config',
+    when: (o) => o.configAbove,
+    reason: () => 'to give this folder its own config',
+    command: () => words('init', '--cwd', '.'),
+  },
+];
+
+export const AUTH_RULES: readonly Rule<'auth'>[] = [
+  {
+    id: 'auth-run',
+    when: (o) => o.saved,
+    reason: () => 'the sign-in is saved; run the specs that use it',
+    command: () => words('run'),
+  },
+  {
+    id: 'auth-crawl',
+    when: (o) => o.saved && o.name !== null,
+    reason: () => 'or crawl the app signed in with it',
+    command: (o) => words('crawl', ph('url'), '--auth', ext(o.name ?? '', 'name')),
+  },
+];
+
+export const SKILLS_RULES: readonly Rule<'skills'>[] = [
+  {
+    id: 'skills-restart',
+    when: (o, c) => o.sub === 'install' && o.changed > 0 && !gave(c, '--dry-run'),
+    reason: () => 'start your agent again so that it loads the skills',
+  },
+  {
+    id: 'skills-make-config',
+    when: (o, c) => o.sub === 'install' && !c.hasConfig,
+    reason: () => 'this folder has no smokejumper config yet',
+    command: () => words('init'),
+  },
+  {
+    id: 'skills-update',
+    when: (o) => o.sub === 'status' && o.changed > 0,
+    reason: (o) => `${plural(o.changed, 'installed copy is', 'installed copies are')} not current`,
+    command: () => words('skills', 'install'),
+  },
+];
+
+const writesSpecs = (o: OutcomeOf<'plan'>): boolean => (o.mode === 'draft' || o.mode === 'ingest') && o.drafted > 0;
+
+export const PLAN_RULES: readonly Rule<'plan'>[] = [
+  {
+    id: 'plan-review-drafts',
+    when: writesSpecs,
+    reason: (o) => `${plural(o.drafted, 'spec was', 'specs were')} written; read them, then set status to approved`,
+  },
+  {
+    id: 'plan-run',
+    when: writesSpecs,
+    reason: () => 'check them against the app',
+    command: () => words('run'),
+  },
+  {
+    id: 'plan-ai-pack',
+    when: (o) => o.mode === 'pack' || o.mode === 'refresh',
+    reason: () => 'the pack is for your agent to draft from; that sends pages to a model, so it is your call',
+  },
+];
+
+export const SPEC_RULES: readonly Rule<'spec'>[] = [
+  {
+    id: 'spec-accept-line',
+    when: (o) => o.sub === 'proposals' && (o.proposals ?? 0) > 0,
+    reason: () => 'each proposal prints the command that accepts it; read it, then run that one',
+  },
+  {
+    id: 'spec-run',
+    when: (o) => o.sub === 'accept' && o.accepted,
+    reason: () => 'check the updated spec',
+    command: () => words('run'),
+  },
+];

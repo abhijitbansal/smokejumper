@@ -17,8 +17,11 @@ import { register as registerRun } from './commands/run';
 import { register as registerRuns } from './commands/runs';
 import { register as registerSkills } from './commands/skills';
 import { register as registerSpec } from './commands/spec';
+import { givenFlags } from './given-flags';
 import type { Io } from './io';
-import { type CommandName, finishOutcome, newInvocation } from './outcome';
+import { hintsFor } from './next-steps/emit';
+import { nextLines } from './next-steps/print';
+import { type CommandName, finishOutcome, type Invocation, newInvocation } from './outcome';
 import { cliVersion } from './version';
 
 export function buildProgram(io: Io, setCode: (code: number) => void): Command {
@@ -80,12 +83,31 @@ function commandPath(program: Command, cmd: Command): string {
 
 /**
  * Says, once the action of a command has returned, which command it was: the first word of its path is the command, the second
- * (`auth login`, `logs show`) is its subcommand. Nothing is recorded for a usage error: no action ran.
+ * (`auth login`, `logs show`) is its subcommand. Nothing is recorded for a usage error: no action ran. Before the action runs it
+ * also records what the person typed, which a next-step hint needs (`--json`, `--quiet`, `--cwd`, `--config`, the flags).
  */
-function recordRan(program: Command, ran: { path: string[] | undefined }): void {
+function recordRan(program: Command, ran: { path: string[] | undefined }, invocation: Invocation): void {
+  program.hook('preAction', (_program, action) => {
+    const typed = action.optsWithGlobals<{ json?: boolean; quiet?: boolean; cwd?: string; config?: string }>();
+    invocation.given = {
+      flags: givenFlags(action),
+      json: typed.json === true,
+      quiet: typed.quiet === true,
+      ...(typed.cwd === undefined ? {} : { cwd: typed.cwd }),
+      ...(typed.config === undefined ? {} : { config: typed.config }),
+    };
+  });
   program.hook('postAction', (_program, action) => {
     ran.path = commandPath(program, action).split(' ');
   });
+}
+
+/** Prints the next steps of a command that has ended, unless the command printed them itself (a run does, before `report:`). */
+async function printNextSteps(io: Io, invocation: Invocation): Promise<void> {
+  const { outcome, given } = invocation;
+  if (invocation.hintsShown || outcome === undefined || given === undefined) return;
+  const hints = await hintsFor(io, outcome, given);
+  if (hints.length > 0) io.err(`${nextLines(hints).join('\n')}\n`);
 }
 
 export async function runCli(argv: string[], io: Io): Promise<number> {
@@ -96,10 +118,11 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     code = c;
   });
   const ran: { path: string[] | undefined } = { path: undefined };
-  recordRan(program, ran);
+  recordRan(program, ran, invocation);
   try {
     await program.parseAsync(argv, { from: 'user' });
     if (ran.path !== undefined) invocation.outcome = finishOutcome(invocation, ran.path[0] as CommandName, code, ran.path[1]);
+    await printNextSteps(io, invocation);
     return code;
   } catch (e) {
     if (!(e instanceof CommanderError)) throw e;

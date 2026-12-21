@@ -1,12 +1,13 @@
 import type { Report } from '@smokejumper/core';
 import type { Io } from './io';
+import type { Given } from './next-steps/types';
 
 /** The verdict a run prints: exit 0 PASS, exit 1 FAIL, any other INCOMPLETE. */
 export type Verdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
 
 /**
- * What a command did, as a next-step hint would need it (design section 2). One member per command, so a hint is a
- * `switch` over `command`. Nothing prints from it yet. Every field has a default (`EMPTY_FACTS`): a command that stops early
+ * What a command did, as a next-step hint needs it (design section 2, `next-steps/`). One member per command, so a rule is
+ * typed to its command. Every field has a default (`EMPTY_FACTS`): a command that stops early
  * leaves the rest as it was, so a failed outcome is as complete as a successful one.
  */
 export interface InitFacts {
@@ -15,8 +16,10 @@ export interface InitFacts {
   /** a config file of any name was already in the folder */
   configExisted: boolean;
   framework: string | null;
-  /** the address the starter config points at, for a hint that names a crawl */
+  /** the address the config points at (a new starter's, or the existing config's baseURL), for a hint that names a crawl */
   startURL: string | null;
+  /** nothing was written because a config above the folder is the one commands use here */
+  configAbove: boolean;
 }
 
 export interface AuthFacts {
@@ -27,8 +30,8 @@ export interface AuthFacts {
   saved: boolean;
 }
 
-/** The result of a run, a crawl or a baseline that got as far as a report. */
-export interface RunFacts {
+/** The result of a run, a crawl or a baseline that got as far as a report: what the report itself says. */
+export interface RunReportFacts {
   /** null: no report was made (a usage error, no config, an unreachable site) */
   verdict: Verdict | null;
   findings: number;
@@ -46,6 +49,26 @@ export interface RunFacts {
   /** a crawl of a site that is not the project's own */
   anonymous: boolean;
 }
+
+/** What a next-step hint also needs of a run: how it was made and how it compares with the one before. Set beside `RunReportFacts`. */
+export interface RunHintFacts {
+  /** `run` or `crawl`: what the command ran (a `baseline` runs one or the other) */
+  via: 'run' | 'crawl';
+  /** the address the run was made against (an origin); null before one was known */
+  url: string | null;
+  /** an earlier run of the same group, or of the same command and address, is on disk */
+  earlierRun: boolean;
+  /** problems new or fixed since that run; 0 with no earlier run or when the tool's version differs */
+  changedSince: number;
+  /** page passes skipped because the time budget ran out */
+  skippedPasses: number;
+  /** the report says a budget (time or model spend) ran out */
+  budgetExhausted: boolean;
+  /** findings the baseline file holds out of the gate in this run */
+  baselined: number;
+}
+
+export type RunFacts = RunReportFacts & RunHintFacts;
 
 export interface BaselineFacts extends RunFacts {
   /** entries in the baseline file after the command; null when it wrote none */
@@ -164,17 +187,20 @@ export type Outcome = {
   [K in CommandName]: { command: K; code: number; hasConfig: boolean | null } & FactsByCommand[K];
 }[CommandName];
 
-const EMPTY_RUN: RunFacts = { verdict: null, findings: 0, gating: 0, warnings: 0, drafts: 0, newRoutes: [], runRef: null, reportPath: null, specs: null, anonymous: false };
+const emptyRun = (via: RunFacts['via']): RunFacts => ({
+  verdict: null, findings: 0, gating: 0, warnings: 0, drafts: 0, newRoutes: [], runRef: null, reportPath: null, specs: null, anonymous: false,
+  via, url: null, earlierRun: false, changedSince: 0, skippedPasses: 0, budgetExhausted: false, baselined: 0,
+});
 
 /** The facts of a command that did nothing yet. Each use takes a copy: `newRoutes` is the only array. */
 export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
-  init: { configCreated: false, configExisted: false, framework: null, startURL: null },
+  init: { configCreated: false, configExisted: false, framework: null, startURL: null, configAbove: false },
   auth: { sub: 'from-chrome', name: null, saved: false },
-  crawl: EMPTY_RUN,
+  crawl: emptyRun('crawl'),
   impact: { affected: null, newRoutes: 0, escalated: false },
   routes: { routes: null, withoutSpec: null },
-  run: EMPTY_RUN,
-  baseline: { ...EMPTY_RUN, entries: null },
+  run: emptyRun('run'),
+  baseline: { ...emptyRun('run'), entries: null },
   report: { opened: false, reportPath: null },
   runs: { runs: null },
   logs: { sub: 'list', logs: null },
@@ -209,10 +235,14 @@ export interface Invocation {
   onConfigFile?: (file: string, found: 'cwd' | 'above' | 'flag') => void;
   /** set when the command has ended, by `runCli` */
   outcome: Outcome | undefined;
+  /** what the person typed, set by `runCli` before the action runs */
+  given?: Given;
+  /** the command printed its next steps itself (a run, before `report:`), so `runCli` does not print them again */
+  hintsShown: boolean;
 }
 
 export function newInvocation(): Invocation {
-  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], configWarned: [], outcome: undefined };
+  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], configWarned: [], outcome: undefined, hintsShown: false };
 }
 
 /** Reports what `command` did so far. Later calls add to or replace the fields of earlier ones; the command's exit code is not part of it. */
@@ -231,7 +261,7 @@ export function finishOutcome(invocation: Invocation, command: CommandName, code
 }
 
 /** What a run, a crawl or a baseline that got as far as a report tells a next-step hint. */
-export function runFactsOf(report: Report, where: { runRef: string; reportPath: string; specs: number | null; anonymous: boolean }): RunFacts {
+export function runFactsOf(report: Report, where: { runRef: string; reportPath: string; specs: number | null; anonymous: boolean }): RunReportFacts {
   const { exitCode, findings, gating } = report.summary;
   return {
     verdict: exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE',

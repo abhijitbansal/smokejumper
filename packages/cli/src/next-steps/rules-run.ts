@@ -1,0 +1,111 @@
+import { gave, plural, words, type OutcomeOf, type Rule } from './rule';
+import { ext, ph } from './words';
+
+/** From this many gating findings, a first run on an app that already exists is offered a baseline. */
+export const MANY_FINDINGS = 5;
+
+type Ran = OutcomeOf<'run' | 'crawl'>;
+
+const crawlUrl = (o: Ran) => ext(o.url ?? '', 'url');
+
+/**
+ * The rules of `run` and `crawl`, most useful first. A failing run says how to fix and compare, a passing one without specs offers
+ * specs, a first run with many findings offers a baseline, and a run that stopped at a budget names what to cut.
+ */
+export const RUN_RULES: readonly Rule<'run' | 'crawl'>[] = [
+  {
+    id: 'run-baseline-first-run',
+    when: (o, c) => o.verdict === 'FAIL' && !o.earlierRun && o.gating >= MANY_FINDINGS && o.baselined === 0 && !o.anonymous && c.hasConfig,
+    reason: (o) => `${o.gating} findings fail a first run; baseline them, so only new ones fail`,
+    command: (o) => (o.command === 'crawl' ? words('baseline', '--crawl', crawlUrl(o)) : words('baseline')),
+  },
+  {
+    id: 'run-fix-open-report',
+    when: (o, c) => o.verdict === 'FAIL' && c.terminal,
+    reason: (o) => `${plural(o.gating, 'finding fails', 'findings fail')} the run; the report has the fix for each`,
+    command: () => words('report'),
+  },
+  {
+    id: 'run-fix-read-report',
+    when: (o, c) => o.verdict === 'FAIL' && !c.terminal,
+    reason: (o) => `${plural(o.gating, 'finding fails', 'findings fail')} the run; the report named last has the fix for each`,
+  },
+  {
+    id: 'run-incomplete-time',
+    when: (o) => o.verdict === 'INCOMPLETE' && o.skippedPasses > 0,
+    reason: (o) => `${plural(o.skippedPasses, 'page pass was', 'page passes were')} skipped, because budget.maxMinutes ran out; run less each time`,
+    command: (o, c) => {
+      if (o.command === 'crawl') return words('crawl', crawlUrl(o), '--max-pages', ph('n'));
+      return c.hasGit && !gave(c, '--changed') ? words('run', '--changed', '--base', ph('ref')) : words('run', '--spec', ph('glob'));
+    },
+  },
+  {
+    id: 'run-incomplete-spend',
+    when: (o, c) => o.command === 'run' && o.verdict === 'INCOMPLETE' && o.budgetExhausted && o.skippedPasses === 0 && !gave(c, '--no-model'),
+    reason: () => 'a budget ran out (budget.maxUsdPerRun or budget.maxMinutes); run with no model calls',
+    command: () => words('run', '--no-model'),
+  },
+  {
+    id: 'run-incomplete-report',
+    when: (o, c) => o.verdict === 'INCOMPLETE' && c.terminal,
+    reason: () => 'the report says what the run could not check',
+    command: () => words('report'),
+  },
+  {
+    id: 'run-pass-no-specs',
+    when: (o, c) => o.verdict === 'PASS' && !o.anonymous && c.hasConfig && o.specs === 0,
+    reason: () => 'no specs yet; draft some for the pages found',
+    command: () => words('plan', '--all'),
+  },
+  {
+    id: 'run-compare-changed',
+    when: (o) => o.verdict !== null && o.earlierRun && o.changedSince > 0,
+    reason: (o) => `${plural(o.changedSince, 'problem is', 'problems are')} new or fixed since the last run`,
+    command: () => words('compare'),
+  },
+  {
+    id: 'run-drafts-review',
+    when: (o) => o.drafts > 0,
+    reason: (o) => `${plural(o.drafts, 'draft spec was', 'draft specs were')} written for new routes; read them, then set status to approved`,
+  },
+  {
+    id: 'run-new-routes',
+    when: (o, c) => o.drafts === 0 && o.newRoutes.length > 0 && !o.anonymous && c.hasConfig,
+    reason: (o) => `${plural(o.newRoutes.length, 'new route has', 'new routes have')} no spec`,
+    command: (o) => (o.newRoutes.length === 1 ? words('plan', ext(o.newRoutes[0] ?? '', 'route')) : words('plan', '--all')),
+  },
+  {
+    id: 'run-pass-changed',
+    when: (o, c) => o.command === 'run' && o.verdict === 'PASS' && !o.anonymous && c.hasConfig && c.hasGit && (o.specs ?? 0) > 0 && !gave(c, '--changed'),
+    reason: () => 'on a pull request, run only the specs its diff touches',
+    command: () => words('run', '--changed', '--base', ph('ref')),
+  },
+  {
+    id: 'run-crawl-make-config',
+    when: (o, c) => o.command === 'crawl' && o.verdict !== null && !c.hasConfig,
+    reason: () => 'to keep specs, a baseline and the history of runs for this app, make a config',
+    command: () => words('init'),
+  },
+];
+
+type Baselined = OutcomeOf<'baseline'>;
+
+export const BASELINE_RULES: readonly Rule<'baseline'>[] = [
+  {
+    id: 'baseline-commit',
+    when: (o: Baselined) => o.code === 0 && (o.entries ?? 0) > 0,
+    reason: (o: Baselined) => `${plural(o.entries ?? 0, 'finding is', 'findings are')} out of the gate now; commit the baseline file`,
+  },
+  {
+    id: 'baseline-check',
+    when: (o: Baselined) => o.code === 0 && o.entries !== null,
+    reason: () => 'check that only new findings fail now',
+    command: (o: Baselined) => (o.via === 'crawl' ? words('crawl', ext(o.url ?? '', 'url')) : words('run')),
+  },
+  {
+    id: 'baseline-incomplete',
+    when: (o: Baselined, c) => o.code === 3 && c.terminal,
+    reason: () => 'no baseline was written, because the run was incomplete; the report says why',
+    command: () => words('report'),
+  },
+];

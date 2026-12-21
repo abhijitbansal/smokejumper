@@ -222,7 +222,7 @@ describe('summary: compare: and next: lines (design section 2)', () => {
     return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
   };
   const copy = '/r/smokejumper-20261219-221500-a1b2.html';
-  const all = { shareablePath: copy, compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: ['2 findings fail the run; open the report: npx smokejumper report', 'fix them, then run again'] };
+  const all = { shareablePath: copy, compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: [{ reason: '2 findings fail the run; open the report', command: 'npx smokejumper report' }, { reason: 'fix them, then run again', command: null }] };
   /** from the warnings line to the end: the part of the text the options place */
   const tail = (out: string): string[] => lines(out).slice(lines(out).findIndex((l) => l.includes('warning(s)')));
 
@@ -257,7 +257,7 @@ describe('summary: compare: and next: lines (design section 2)', () => {
   });
 
   it('prints each text as one plain line, so a page title in a hint cannot start a workflow command', () => {
-    const out = summary(richReport(), '/r/report.html', { compare: 'a\n::error::x', next: ['b\n::stop-commands::t\u001b[31m'] });
+    const out = summary(richReport(), '/r/report.html', { compare: 'a\n::error::x', next: [{ reason: 'b\n::stop-commands::t\u001b[31m', command: null }] });
 
     expect(out).toContain('compare: a ::error::x\n');
     expect(out).toContain('next: b ::stop-commands::t [31m\n');

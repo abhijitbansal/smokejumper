@@ -1,5 +1,7 @@
 import { countPhrase, countRun, type Report } from '@smokejumper/core';
 import { incompleteLines } from '../incomplete';
+import { nextLines } from '../next-steps/print';
+import type { Hint } from '../next-steps/types';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
@@ -18,8 +20,8 @@ export interface SummaryOptions extends GlobalOptions {
   shareablePath?: string;
   /** how this run compares with an earlier one: one line, `compare: <text>` */
   compare?: string;
-  /** hints for a person, one `next: <text>` line each */
-  next?: readonly string[];
+  /** next steps for a person, one `next: <reason>: <command>` line each (`next-steps/`) */
+  next?: readonly Hint[];
 }
 
 /**
@@ -48,7 +50,7 @@ export function summary(report: Report, reportPath: string, opts: SummaryOptions
   if (dirtyLine !== null) lines.push(dirtyLine);
   if (!opts.quiet) {
     if (opts.compare !== undefined) lines.push(`compare: ${plainLine(opts.compare)}`);
-    for (const hint of opts.next ?? []) lines.push(`next: ${plainLine(hint)}`);
+    lines.push(...nextLines(opts.next ?? []));
     if (opts.shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(opts.shareablePath)}`);
   }
   lines.push(`report: ${reportPath}`);

@@ -1,0 +1,47 @@
+import { resolve } from 'node:path';
+import { findConfig, findGitRoot } from '@smokejumper/spec';
+import { ciIsSet } from '../env';
+import type { Io } from '../io';
+import type { Outcome } from '../outcome';
+import { nextSteps } from './index';
+import { launcherPrefix } from './launcher';
+import type { Given, Hint, HintContext } from './types';
+
+/**
+ * What a hint reads of the machine, once: whether a config and a git repository are there for the working directory (the same walks
+ * the commands make, which read no file's content and run no config), whether stderr is a terminal, and how the tool was started.
+ */
+export async function contextOf(io: Io, outcome: Outcome, given: Given): Promise<HintContext> {
+  const cwd = resolve(io.cwd, given.cwd ?? '.');
+  const found = outcome.hasConfig === true || (given.config === undefined && (await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) })).file !== null);
+  const [git, prefix] = await Promise.all([
+    findGitRoot(cwd),
+    launcherPrefix({ env: io.env, platform: io.platform, ...(io.entryFile === undefined ? {} : { entryFile: io.entryFile }) }),
+  ]);
+  return {
+    prefix,
+    hasConfig: found,
+    hasGit: git.root !== null,
+    terminal: io.stderrIsTTY === true,
+    ci: ciIsSet(io.env),
+    json: given.json,
+    quiet: given.quiet,
+    given: given.flags,
+    ...(given.cwd === undefined ? {} : { cwd: given.cwd }),
+    ...(given.config === undefined ? {} : { config: given.config }),
+  };
+}
+
+/**
+ * The hints for a command that has ended. The cheap reasons for none (CI, `--json`, `--quiet`, a usage error) are checked before the
+ * machine is read. A hint is advice: a failure to read the folder (a permission error on a parent) leaves the command's own result
+ * as it was and prints no hint.
+ */
+export async function hintsFor(io: Io, outcome: Outcome, given: Given): Promise<Hint[]> {
+  if (ciIsSet(io.env) || given.json || given.quiet || outcome.code === 2) return [];
+  try {
+    return nextSteps(outcome, await contextOf(io, outcome, given));
+  } catch {
+    return [];
+  }
+}

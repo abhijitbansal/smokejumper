@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompareExtras, ComparedRun } from '@smokejumper/report';
-import { compareText } from '../src/compare/line';
+import { compareFacts, compareText } from '../src/compare/line';
 
 const list = (total: number) => ({ rows: [], total });
 
@@ -73,5 +73,31 @@ describe('the compare line of a run', () => {
     expect(text).not.toContain('\u001b');
     expect(text).not.toContain('\n');
     expect(text).toContain('INJECTED');
+  });
+});
+
+describe('what a next-step hint reads of the comparison (compareFacts)', () => {
+  it('says an earlier run exists, and counts the new and the fixed problems of the run the page opens on', () => {
+    expect(compareFacts(extras([compared()]))).toEqual({ earlierRun: true, changedSince: 3 });
+  });
+
+  it('counts the selected run, not the first (control: the first one has other counts)', () => {
+    const first = compared({ ref: 'r-first', fresh: list(9), fixed: list(9) });
+    const chosen = compared({ ref: 'r-chosen', fresh: list(1), fixed: list(0) });
+
+    expect(compareFacts(extras([first, chosen], 'r-chosen'))).toEqual({ earlierRun: true, changedSince: 1 });
+    expect(compareFacts(extras([first, chosen], 'r-first'))).toEqual({ earlierRun: true, changedSince: 18 });
+  });
+
+  it('is an earlier run with nothing changed when the counts are 0', () => {
+    expect(compareFacts(extras([compared({ fresh: list(0), fixed: list(0) })]))).toEqual({ earlierRun: true, changedSince: 0 });
+  });
+
+  it('says nothing changed when the tool version differs: no better or worse is claimed then', () => {
+    expect(compareFacts(extras([compared({ notes: ['tool-version'] })]))).toEqual({ earlierRun: true, changedSince: 0 });
+  });
+
+  it.each([['no run at all', undefined], ['no earlier run', extras([], null, 'no-earlier-run')]] as const)('has no earlier run with %s', (_label, compare) => {
+    expect(compareFacts(compare)).toEqual({ earlierRun: false, changedSince: 0 });
   });
 });

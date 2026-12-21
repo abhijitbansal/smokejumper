@@ -1,0 +1,168 @@
+import { COMMAND_NAMES, finishOutcome, newInvocation, type CommandName, type FactsByCommand, type Outcome } from '../src/outcome';
+import type { HintContext } from '../src/next-steps/types';
+
+/** The context of a person at a terminal in a project with a config and git, who started the tool with npx. */
+export const BASE_CTX: HintContext = { prefix: 'npx smokejumper', hasConfig: true, hasGit: true, terminal: true, ci: false, json: false, quiet: false, given: [] };
+
+export const ctxOf = (over: Partial<HintContext> = {}): HintContext => ({ ...BASE_CTX, ...over });
+
+/** An outcome made the way `runCli` makes it: the defaults of the command, then the facts, then the code. */
+export function outcomeOf<K extends CommandName>(command: K, facts: Partial<FactsByCommand[K]> = {}, over: { code?: number; hasConfig?: boolean | null; sub?: string } = {}): Extract<Outcome, { command: K }> {
+  const invocation = newInvocation();
+  Object.assign(invocation.facts, facts);
+  // `null` is a command that never looked for a config; only an absent key means "found"
+  invocation.configFound = over.hasConfig === undefined ? true : over.hasConfig;
+  return finishOutcome(invocation, command, over.code ?? 0, over.sub) as Extract<Outcome, { command: K }>;
+}
+
+/** Text a page, a file name or a diff could hold, which must never reach a shell as code. */
+export const HOSTILE_VALUES = [
+  `it's`,
+  '$(touch /tmp/pwned)',
+  '`touch /tmp/pwned`',
+  'a\nb',
+  'a\u001b[31mb',
+  '-rf',
+  '--config=evil',
+  'a b',
+  'x;y',
+] as const;
+
+interface Variant {
+  name: string;
+  outcome: Outcome;
+}
+
+const v = (name: string, outcome: Outcome): Variant => ({ name, outcome });
+
+const FAILING = { verdict: 'FAIL' as const, findings: 8, gating: 6, url: 'http://localhost:3000' };
+const PASSING = { verdict: 'PASS' as const, url: 'http://localhost:3000' };
+
+function runVariants(command: 'run' | 'crawl'): Variant[] {
+  const run = (name: string, facts: Partial<FactsByCommand['run']>, over: { code?: number; hasConfig?: boolean } = {}): Variant =>
+    v(`${command}: ${name}`, outcomeOf(command, { via: command, ...facts }, { code: facts.verdict === 'FAIL' ? 1 : facts.verdict === 'INCOMPLETE' ? 3 : 0, ...over }));
+  return [
+    run('a first run with many findings', { ...FAILING, specs: 3 }),
+    run('a failing run with an earlier run that changed', { ...FAILING, gating: 2, earlierRun: true, changedSince: 4, specs: 3 }),
+    run('a failing run with an earlier run that did not change', { ...FAILING, gating: 1, earlierRun: true, changedSince: 0, specs: 3 }),
+    run('a first run with a baseline in use', { ...FAILING, baselined: 4, specs: 3 }),
+    run('a failing run of another site', { ...FAILING, anonymous: true, specs: null }),
+    run('a passing run with no specs', { ...PASSING, specs: 0 }),
+    run('a passing run with specs and an earlier run that changed', { ...PASSING, specs: 3, earlierRun: true, changedSince: 2 }),
+    run('a passing run with specs', { ...PASSING, specs: 3 }),
+    run('a passing run of another site', { ...PASSING, anonymous: true, specs: null }),
+    run('a run that skipped passes for the time budget', { verdict: 'INCOMPLETE', skippedPasses: 4, budgetExhausted: true, specs: 3, url: 'http://localhost:3000' }),
+    run('a run that ran out of model budget', { verdict: 'INCOMPLETE', skippedPasses: 0, budgetExhausted: true, specs: 3, url: 'http://localhost:3000' }),
+    run('an incomplete run with another cause', { verdict: 'INCOMPLETE', specs: 3, url: 'http://localhost:3000' }),
+    run('a passing run with a draft for a new route', { ...PASSING, specs: 3, drafts: 1, newRoutes: ['/new'] }),
+    run('a passing run with one new route and no draft', { ...PASSING, specs: 3, newRoutes: ['/new page'] }),
+    run('a passing run with two new routes and no draft', { ...PASSING, specs: 3, newRoutes: ['/a', '/b'] }),
+    run('a passing run with an address that cannot go into a command', { ...PASSING, specs: 3, url: 'http://a/\nb' }),
+    run('a run that stopped before a report', { verdict: null }, { code: 2 }),
+  ];
+}
+
+const baselineVariants = (): Variant[] => [
+  v('baseline: wrote entries from the specs', outcomeOf('baseline', { verdict: 'FAIL', entries: 3, via: 'run', url: 'http://localhost:3000' })),
+  v('baseline: wrote entries from a crawl', outcomeOf('baseline', { verdict: 'FAIL', entries: 3, via: 'crawl', url: 'http://localhost:3000' })),
+  v('baseline: wrote none', outcomeOf('baseline', { verdict: 'PASS', entries: 0 })),
+  v('baseline: the run was incomplete', outcomeOf('baseline', { verdict: 'INCOMPLETE', entries: null }, { code: 3 })),
+];
+
+/** A list of outcomes for every command and every shape of result that has a rule, hostile values included. The one list the tests walk. */
+export function variantsOf(command: CommandName): Variant[] {
+  switch (command) {
+    case 'run':
+    case 'crawl':
+      return runVariants(command);
+    case 'baseline':
+      return baselineVariants();
+    case 'init':
+      return [
+        v('init: created a config', outcomeOf('init', { configCreated: true, framework: 'vite', startURL: 'http://localhost:5173' }, { hasConfig: null })),
+        v('init: a config was already there', outcomeOf('init', { configExisted: true, framework: 'generic', startURL: 'http://localhost:3000' })),
+        v('init: a config above is used', outcomeOf('init', { configExisted: true, configAbove: true })),
+        v('init: its address cannot go into a command', outcomeOf('init', { configCreated: true, startURL: 'http://a/\nb' })),
+        v('init: printed the template and wrote nothing', outcomeOf('init', {})),
+      ];
+    case 'auth':
+      return [
+        v('auth: saved a sign-in', outcomeOf('auth', { saved: true, name: 'admin' })),
+        v('auth: saved under a name that needs quoting', outcomeOf('auth', { saved: true, name: "o'brien" })),
+        v('auth: saved under a name with a control character', outcomeOf('auth', { saved: true, name: 'a\nb' })),
+        v('auth: saved nothing', outcomeOf('auth', { saved: false }, { code: 1 })),
+      ];
+    case 'impact':
+      return [
+        v('impact: specs affected', outcomeOf('impact', { affected: 2, newRoutes: 0 })),
+        v('impact: a new route', outcomeOf('impact', { affected: 0, newRoutes: 1 })),
+        v('impact: nothing affected', outcomeOf('impact', { affected: 0, newRoutes: 0 })),
+      ];
+    case 'routes':
+      return [
+        v('routes: some without a spec', outcomeOf('routes', { routes: 5, withoutSpec: 2 })),
+        v('routes: all covered', outcomeOf('routes', { routes: 5, withoutSpec: 0 })),
+        v('routes: none found', outcomeOf('routes', { routes: 0, withoutSpec: 0 })),
+      ];
+    case 'runs':
+      return [v('runs: none', outcomeOf('runs', { runs: 0 })), v('runs: one', outcomeOf('runs', { runs: 1 })), v('runs: several', outcomeOf('runs', { runs: 4 }))];
+    case 'review':
+      return [
+        v('review: wrote a pack', outcomeOf('review', { mode: 'pack', runRef: '20261206-090000-abcd' })),
+        v('review: ingested an answer', outcomeOf('review', { mode: 'ingest', runRef: '20261206-090000-abcd' })),
+        v('review: recorded that none ran', outcomeOf('review', { mode: 'not-run', runRef: '20261206-090000-abcd' })),
+      ];
+    case 'analyze':
+      return [
+        v('analyze: wrote a pack', outcomeOf('analyze', { mode: 'pack' })),
+        v('analyze: printed the flagged items', outcomeOf('analyze', { mode: 'print' })),
+        v('analyze: ingested an answer', outcomeOf('analyze', { mode: 'ingest' })),
+      ];
+    case 'compare':
+      return [
+        v('compare: kept the choice', outcomeOf('compare', { runRef: 'b', withRef: 'a', persisted: true })),
+        v('compare: drew a run outside the runs folder', outcomeOf('compare', { runRef: 'b', withRef: 'a', persisted: false })),
+      ];
+    case 'history':
+      return [v('history: several runs', outcomeOf('history', { runs: 4 })), v('history: of one route', outcomeOf('history', { runs: 4, route: true })), v('history: one run', outcomeOf('history', { runs: 1 }))];
+    case 'plan':
+      return [
+        v('plan: drafted specs', outcomeOf('plan', { mode: 'draft', drafted: 2 })),
+        v('plan: ingested specs', outcomeOf('plan', { mode: 'ingest', drafted: 1 })),
+        v('plan: wrote a pack', outcomeOf('plan', { mode: 'pack' })),
+        v('plan: wrote a refresh pack', outcomeOf('plan', { mode: 'refresh' })),
+        v('plan: drafted nothing', outcomeOf('plan', { mode: 'draft', drafted: 0 })),
+      ];
+    case 'spec':
+      return [
+        v('spec: listed proposals', outcomeOf('spec', { sub: 'proposals', proposals: 2 }, { sub: 'proposals' })),
+        v('spec: listed none', outcomeOf('spec', { sub: 'proposals', proposals: 0 }, { sub: 'proposals' })),
+        v('spec: accepted one', outcomeOf('spec', { sub: 'accept', accepted: true }, { sub: 'accept' })),
+      ];
+    case 'skills':
+      return [
+        v('skills install: copied files', outcomeOf('skills', { sub: 'install', changed: 2 }, { sub: 'install' })),
+        v('skills install: nothing to copy', outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install' })),
+        v('skills status: a copy is not current', outcomeOf('skills', { sub: 'status', changed: 1 }, { sub: 'status' })),
+        v('skills status: all current', outcomeOf('skills', { sub: 'status', changed: 0 }, { sub: 'status' })),
+      ];
+    case 'report':
+      return [v('report: opened', outcomeOf('report', { opened: true, reportPath: '/r/report.html' }))];
+    case 'logs':
+      return [v('logs: listed', outcomeOf('logs', { sub: 'list', logs: 3 }, { sub: 'list' })), v('logs: showed one', outcomeOf('logs', { sub: 'show', logs: 1 }, { sub: 'show' }))];
+    case 'comment':
+      return [v('comment: created', outcomeOf('comment', { action: 'created' }))];
+  }
+}
+
+export const ALL_VARIANTS: Variant[] = COMMAND_NAMES.flatMap((c) => variantsOf(c));
+
+/** The contexts every variant is tried in: with and without a config, git and a terminal, and a bare or an npx prefix. */
+export const CONTEXTS: Array<{ name: string; ctx: HintContext }> = [
+  { name: 'project, git, terminal', ctx: ctxOf() },
+  { name: 'no config', ctx: ctxOf({ hasConfig: false }) },
+  { name: 'no git', ctx: ctxOf({ hasGit: false }) },
+  { name: 'not a terminal', ctx: ctxOf({ terminal: false }) },
+  { name: 'nothing, bare prefix', ctx: ctxOf({ hasConfig: false, hasGit: false, terminal: false, prefix: 'smokejumper' }) },
+  { name: 'cwd and config carried', ctx: ctxOf({ cwd: '../my app', config: "conf'ig.mts" }) },
+];
