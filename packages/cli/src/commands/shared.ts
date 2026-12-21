@@ -50,6 +50,7 @@ import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
 import { draftInOwnBrowser } from './drafts';
+import { scrubFound } from '../report-scrub';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
@@ -615,7 +616,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
   const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
-  return buildReport(
+  const built = buildReport(
     outcome,
     {
       toolVersion: cliVersion(),
@@ -645,6 +646,7 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     },
     { baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
   );
+  return scrubFound(built, savedTextScrubberOf(config, io.env));
 }
 
 /** The result of `buildRunReport`: the report, its folder, the shareable copy, the run's reference and the extras the page was drawn with. */
