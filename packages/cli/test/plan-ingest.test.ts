@@ -197,8 +197,8 @@ describe('plan --ingest', () => {
 
     // m10 of the re-review: ProposalsFileSchema holds at most MAX_SPEC_UPDATES (200) proposals. A file over it was written, exit 0,
     // and then neither `spec proposals` nor the next ingest could read it.
-    // each row writes and reads back 200 draft specs (about 8 s here, 25 to 35 s on a GitHub runner): the limit is the schema's, so the
-    // rows cannot be smaller, and they get more than the 30 s of the other tests
+    // each row writes and reads back 200 draft specs (the whole file runs in about 2 s since the marks are written in one pass, D385; the longer timeout stays for a slow
+    // runner): the limit is the schema's, so the rows cannot be smaller
     describe('a run that would hold more than 200 proposals', { timeout: 120_000 }, () => {
       const routesOf = (n: number): string[] => Array.from({ length: n }, (_, i) => `/r${String(i).padStart(3, '0')}`);
       const withFlow = (routes: string[]) => routes.map((route) => draft(route, { flows: [FLOW] }));

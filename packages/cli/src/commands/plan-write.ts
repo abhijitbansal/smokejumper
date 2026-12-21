@@ -12,6 +12,7 @@ import {
   specEntry,
   specIdForRoute,
   withLegend,
+  writeEntryMarks,
   writeMarks,
   type FieldMark,
   type SpecFrontmatter,
@@ -192,16 +193,18 @@ export interface DraftEntry {
  * @throws SpecError when `existing` is not a specs file or an id is taken; SpecRefreshError when a comment would change the spec.
  */
 export function appendDraftEntries(existing: string, entries: readonly DraftEntry[], baseURL: string, who: DraftWho | null, day: string, file: string): string {
-  let text = appendSpecEntries(
+  const appended = appendSpecEntries(
     existing,
     entries.map((e) => ({ id: e.id, entry: draftEntry(baseURL, e.route, e.draft) })),
     file,
   );
-  for (const e of entries) {
-    const frontmatter = draftFrontmatter(baseURL, e.route, e.draft);
-    text = writeMarks(text, 'yaml', draftMarks({ ...e.draft, frontmatter }, who, day), file, e.id);
-  }
-  return withLegend(text, 'yaml', file);
+  // one pass for every entry: writeMarks entry by entry parsed and checked the growing file once per draft (D385)
+  const marked = writeEntryMarks(
+    appended,
+    entries.map((e) => ({ id: e.id, marks: draftMarks({ ...e.draft, frontmatter: draftFrontmatter(baseURL, e.route, e.draft) }, who, day) })),
+    file,
+  );
+  return withLegend(marked, 'yaml', file);
 }
 
 /** How a draft is shown: a `.md` draft by its file, a YAML draft by its id in the file. */
