@@ -53,8 +53,8 @@ npm i -D smokejumper
 
 In a pnpm or Yarn project, use your own manager (`pnpm add -D smokejumper`, `yarn add -D smokejumper`). When the project has its lockfile but that program is not on the computer, npm is enough:
 
-- **No `node_modules` yet:** `npm i -D smokejumper@0.4.0`. It leaves your lockfile and writes a `package-lock.json` beside it: delete that file, or add `--no-package-lock` so that none is written.
-- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (in a test with three dependencies: 619 packages instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead: `npx -y pnpm add -D smokejumper@0.4.0`.
+- **No `node_modules` yet:** `npm i -D --no-package-lock smokejumper@0.4.0`. It leaves `pnpm-lock.yaml` or `yarn.lock` as it is and writes no `package-lock.json`. Without the flag, npm writes a `package-lock.json` and also rewrites a `yarn.lock`.
+- **`node_modules` made by pnpm:** do not run npm over it. npm takes pnpm's links for your own folders and tries to install the development tools of your packages too (a dry run with three dependencies listed 619 packages to add instead of 1), and `--no-package-lock` does not change that. Run pnpm through npm instead: `npx -y pnpm add -D smokejumper@0.4.0`.
 - **`workspace:` versions in `package.json`:** npm cannot read them and stops with `EUNSUPPORTEDPROTOCOL`. Run pnpm or Yarn.
 
 To try an unreleased build instead, build it from source and install the tarball into your app: see [CONTRIBUTING.md](../CONTRIBUTING.md#use-a-local-build-in-your-app).
