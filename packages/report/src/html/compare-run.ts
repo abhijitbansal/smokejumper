@@ -8,9 +8,10 @@ import { RUN_ID_PATTERN, RUN_NAME_PATTERN } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
+import { coverageSection, coverageWarning, settingEntries } from './compare-coverage';
 import { cut, pageList, problemList, sizeOf, type ListEnv } from './compare-lists';
 import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from './extras';
-import { fmtCollected, runRef } from './parts';
+import { fmtCollected, runRef, verdictOf } from './parts';
 
 /** the parts of a reference that has a name: `name/id` */
 const NAMED_REF_PARTS = 2;
@@ -53,8 +54,14 @@ function counts(run: ComparedRun): string {
   return rows === '' ? '' : `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${rows}</dl>`;
 }
 
-/** Whether a note or a cut list says that the two runs may differ in what they looked at: then "this run looked at everything" is not said. The tool changing is not about that. */
-const mayHaveLookedAtLess = (run: ComparedRun): boolean => run.notCompared > 0 || run.notes.some((note) => note !== 'tool-version');
+/** Whether what was asked differs, or cannot be told: something is less or left out, or a run did not record its specs (D419). */
+function askedLessOrUnknown({ coverage }: ComparedRun): boolean {
+  if (coverage === undefined) return false;
+  return coverage.totals.less > 0 || coverage.totals.narrowed > 0 || !coverage.specsRecorded.then || !coverage.specsRecorded.now;
+}
+
+/** Whether a note, a cut list or the coverage says that the two runs may differ in what they looked at: then "this run looked at everything" is not said. The tool changing is not about that. */
+const mayHaveLookedAtLess = (run: ComparedRun): boolean => run.notCompared > 0 || askedLessOrUnknown(run) || run.notes.some((note) => note !== 'tool-version');
 
 function notChecked(run: ComparedRun): string {
   const w = COPY.compare.notChecked;
@@ -80,7 +87,7 @@ function settings(run: ComparedRun): string {
   const rows = run.config.rows.slice(0, COMPARE_CONFIG_MAX);
   const total = Math.max(run.config.total, rows.length);
   if (total === 0) return `${head}<p data-cmp-empty="config">${e(c.none)}</p>`;
-  const items = rows.map((r) => `<li data-setting="${e(r.key)}"><code class="cmp-key">${e(cut(r.key))}</code> <span class="muted">${e(c.then)}</span> <code>${e(cut(r.then))}</code> <span class="muted">${e(c.now)}</span> <code>${e(cut(r.now))}</code></li>`);
+  const items = rows.map((r) => `<li data-setting="${e(r.key)}"><code class="cmp-key">${e(cut(r.key))}</code> <span class="muted">${e(c.then)}</span> <code>${e(cut(r.then))}</code> <span class="muted">${e(c.now)}</span> <code>${e(cut(r.now))}</code>${settingEntries(r.added, r.removed)}</li>`);
   const more = total > rows.length ? `<p class="muted">${e(c.more(total - rows.length))}</p>` : '';
   return `${head}<ul class="cmp-config" data-part="cmp-config">${items.join('')}</ul>${more}`;
 }
@@ -106,8 +113,8 @@ function lists(run: ComparedRun, ctx: PageCtx, env: ListEnv, at: number): string
 /** The number the tab strip shows for this comparison: the new problems against this run. */
 export const newCount = (run: ComparedRun): number => Math.max(run.fresh.total, run.fresh.rows.length);
 
-/** `charts` is the block of before-and-now charts of this comparison, above the lists that hold the same numbers; `''` for none. */
-export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: ListEnv, charts = ''): string {
+/** `charts` is the block of before-and-now charts of this comparison, above the lists that hold the same numbers; `''` for none. `lines`: how many spec lines it may draw. */
+export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: ListEnv, charts = '', lines = 0): string {
   const sentence = COPY.compare.result({
     fresh: newCount(run),
     gating: Math.max(run.nowGating.total, run.nowGating.rows.length),
@@ -119,5 +126,8 @@ export function comparedRun(run: ComparedRun, at: number, ctx: PageCtx, env: Lis
   const sentences = run.notes.filter((n): n is Exclude<CompareNote, 'tool-version'> => n !== 'tool-version');
   const notes = sentences.length === 0 ? '' : `<ul class="cmp-notes" data-part="cmp-notes">${sentences.map((n) => `<li data-note="${e(n)}">${e(noteSentence(n, run, ctx))}</li>`).join('')}</ul>`;
   const command = `<p class="muted" data-part="cmp-command">${e(COPY.compare.repeatRun)} <code>${e(commandFor(runRef(ctx.report), run.ref))}</code></p>`;
-  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>${charts}${lists(run, ctx, env, at)}${counts(run)}${notChecked(run)}${settings(run)}${command}</section>`;
+  const warning = coverageWarning(run, at, verdictOf(ctx.report).label);
+  const result = `${warning}<p class="cmp-result" data-part="cmp-result">${e(sentence)}</p>`;
+  const checked = `${coverageSection(run, at, env, lines)}${notChecked(run)}`;
+  return `<section class="cmp-run" data-compare-run="${e(run.ref)}" data-count-label="${e(COPY.compare.tabCount(newCount(run)))}" data-count-name="${e(COPY.compare.tabName(newCount(run)))}" aria-labelledby="cmp-h-${at}"><h2 id="cmp-h-${at}">${e(COPY.compare.runTitle(run.ref))}</h2>${meta(run)}${notes}${result}${charts}${lists(run, ctx, env, at)}${counts(run)}${checked}${settings(run)}${command}</section>`;
 }

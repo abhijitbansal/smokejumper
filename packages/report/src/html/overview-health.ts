@@ -8,12 +8,14 @@ import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
 import { incompleteCauses, incompleteReasons, joinCauses, reasonCauses } from '../incomplete';
 import { coverageFacts } from '../review-coverage';
+import { coverageLine } from './compare-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
 import { secs } from './perf-slow';
 import { slowestLoad, slowestRequest } from './speed-facts';
+import { chosenRun } from './tab-compare';
 import { THEME } from './theme';
 
 const icon = (path: string): string => `<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(path)}"/></svg>`;
@@ -187,5 +189,7 @@ function dirtyMark(report: Report): string {
 export function healthBlock(ctx: PageCtx): string {
   const { report } = ctx;
   const covered = `<p class="covered">${e(countPhrase(countRun(report)))}${dirtyMark(report)}</p>`;
-  return `<div data-part="health">${verdictBlock(ctx)}${covered}<ul class="signals">${speedLine(ctx)}${aiLine(report)}</ul></div>`;
+  // beside the verdict: what the run checked less than the one the page compares it with (D419)
+  const compared = coverageLine(chosenRun(ctx.extras.compare), verdictOf(report).label);
+  return `<div data-part="health">${verdictBlock(ctx)}${compared}${covered}<ul class="signals">${speedLine(ctx)}${aiLine(report)}</ul></div>`;
 }
