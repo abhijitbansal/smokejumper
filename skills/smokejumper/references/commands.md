@@ -14,7 +14,8 @@ QA agent for web apps: crawl or spec-run an app and gate on code checks
 Options:
   -V, --version               output the version number
   --config <file>             path to the config file (default:
-                              smokejumper.config.* in --cwd)
+                              smokejumper.config.* in --cwd, or in a folder
+                              above it, up to the one with .git)
   --cwd <dir>                 working directory (default: the current directory)
   --quiet                     print only the verdict and the report path
   --verbose                   print warnings and stack traces
@@ -60,7 +61,7 @@ Commands:
 
 ## init
 
-Run once per project, from the app folder. It never overwrites a file, so running it again is safe.
+Run once per project, from the app folder. It never overwrites a file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.
 
 ```text
 Usage: smokejumper init [options]
@@ -71,6 +72,7 @@ lines (never overwrites)
 Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
                       (default: detected from package.json and app/)
+  --print-config      print the starter config to stdout and write nothing
   -h, --help          display help for command
 ```
 
