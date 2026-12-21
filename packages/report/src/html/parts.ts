@@ -56,7 +56,7 @@ export function evidenceLinks(ev: Evidence, showTraceHint = true, fullPage?: str
   if (isRunPath(ev.screenshot)) links.push(`<a href="${relativeHref(ev.screenshot)}">screenshot</a>`);
   if (isRunPath(fullPage)) links.push(`<a href="${relativeHref(fullPage)}">full page</a>`);
   if (isRunPath(ev.trace)) links.push(`<a href="${relativeHref(ev.trace)}">trace</a>`);
-  if (isRunPath(ev.requestLog)) links.push(`<a href="${relativeHref(ev.requestLog)}">requests</a>`);
+  if (isRunPath(ev.requestLog)) links.push(`<a href="${relativeHref(ev.requestLog)}">all requests (JSON file)</a>`);
   if (ev.specFile) links.push(`<code>${e(ev.specFile)}${ev.specLine ? `:${e(ev.specLine)}` : ''}</code>`);
   // the trace path is relative to the run folder, so the command only works from there
   const hint = isRunPath(ev.trace) && showTraceHint ? `<br><span class="muted">From the run folder (the one that holds report.html):</span><br><code>npx playwright show-trace ${e(ev.trace)}</code>` : '';

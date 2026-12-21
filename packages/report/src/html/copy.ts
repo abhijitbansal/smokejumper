@@ -168,6 +168,9 @@ export const COPY = {
     intro: (n: number, fixes: number) => `${plural(n, 'finding')}${fixes === n ? '' : `, ${plural(fixes, 'fix', 'fixes')}`}. Each says what it is, where, why it matters and what to do.`,
     where: 'Where',
     why: 'What was seen',
+    request: 'Request',
+    reason: 'Reason',
+    noAddress: 'address not recorded',
     todo: 'What to do',
     copy: 'Copy',
     copied: 'Copied',
@@ -589,7 +592,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
   'failed-requests': {
     title: 'A request failed',
-    todo: 'Open the request log. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.',
+    todo: 'Read the reason on this card. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.',
   },
   a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },
