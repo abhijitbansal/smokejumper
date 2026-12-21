@@ -9,7 +9,7 @@ import type { Io } from './io';
 import { logDirFor } from './log/dir';
 import { fromRunEvent } from './log/events';
 import { openRunLog, type RunLog } from './log/run-log';
-import { knownSecrets } from './log/secrets';
+import { knownSecrets, secretForms } from './log/secrets';
 import { renderBanner, type BannerInput } from './ui/banner';
 import { renderPassLine } from './ui/live';
 import { createLiveArea, intervalTicker, type LiveArea, type Ticker, type TtyOut } from './ui/live-area';
@@ -327,7 +327,7 @@ export async function withSession(
 export function addConfigSecrets(session: Session | undefined, config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): void {
   if (session === undefined) return;
   try {
-    session.log.addSecrets(knownSecrets(config, env));
+    session.log.addSecrets(secretForms(knownSecrets(config, env)));
   } catch {
     // a log that cannot learn the secrets never costs the command an exit code
   }

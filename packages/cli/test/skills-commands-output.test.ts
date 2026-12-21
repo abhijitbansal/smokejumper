@@ -102,6 +102,24 @@ describe('skills install, the commands', () => {
     expect(await readFile(elsewhere, 'utf8')).toBe('theirs\n');
   });
 
+  it('a .smokejumper.json of the user is left and named, the commands are written, and --force replaces it (S13)', async () => {
+    const s = await setup();
+    await mkdir(join(s.project, '.claude/commands'), { recursive: true });
+    await writeFile(join(s.project, '.claude/commands/.smokejumper.json'), '{"mine":true}\n');
+    const r = await install(s, { agent: 'claude' });
+    expect(r).toEqual({
+      code: 0,
+      stdout:
+        `installed .claude/skills/smokejumper\ninstalled .claude/commands (3 commands: ${COMMANDS})\n` +
+        'skipped .claude/commands/.smokejumper.json (not a smokejumper marker, so the commands are written without hashes; --force to replace)\n',
+      stderr: '',
+    });
+    expect(await readFile(join(s.project, '.claude/commands/.smokejumper.json'), 'utf8')).toBe('{"mine":true}\n');
+    const forced = await install(s, { agent: 'claude', force: true });
+    expect(forced.stdout).not.toContain('.smokejumper.json');
+    expect(await readFile(join(s.project, '.claude/commands/.smokejumper.json'), 'utf8')).toContain('"commands"');
+  });
+
   it('a command this version no longer ships is removed when unedited, and named when it is kept', async () => {
     const s = await setup();
     await edit(s, 'review', 'review\n');

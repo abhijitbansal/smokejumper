@@ -6,7 +6,7 @@ import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { logger } from '../src/commands/shared';
 import { knownSecrets } from '../src/log/secrets';
-import { LOGGED_COMMANDS, withSession, type Session, type SessionDeps } from '../src/session';
+import { addConfigSecrets, LOGGED_COMMANDS, withSession, type Session, type SessionDeps } from '../src/session';
 import { cliVersion } from '../src/version';
 import { fakeIo } from './fake-io';
 
@@ -481,6 +481,18 @@ describe('logger on a terminal', () => {
     // control: the two-argument form still prints it
     logger(capture, {}).info('[1/3] /a@375 0 findings 1.0s');
     expect(lines.at(-1)).toBe('[1/3] /a@375 0 findings 1.0s\n');
+  });
+});
+
+describe('addConfigSecrets (S6)', () => {
+  it('gives the log the part of a header value after its scheme word and the percent-encoded form, besides the value', () => {
+    const seen: string[] = [];
+    const session = { log: { addSecrets: (values: readonly string[]) => seen.push(...values) } } as unknown as Session;
+    const config = resolveConfig({ baseURL: 'http://x', http: { headers: { authorization: 'Bearer supersecrettoken99', 'x-pw': 'p@ss w0rd/long' } } }, '/r', null);
+
+    addConfigSecrets(session, config, {});
+
+    expect(seen).toEqual(expect.arrayContaining(['Bearer supersecrettoken99', 'supersecrettoken99', 'p@ss w0rd/long', 'p%40ss%20w0rd%2Flong']));
   });
 });
 

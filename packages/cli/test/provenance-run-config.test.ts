@@ -15,8 +15,8 @@ const PLAIN = 'hunter2-like-secret';
 
 const configOf = (input: object = {}, file: string | null = FILE): ResolvedConfig => resolveConfig({ baseURL: 'http://localhost:3000', ...input }, ROOT, file);
 
-function run(over: { config?: ResolvedConfig; scope?: RunScope; flags?: GivenFlag[]; env?: Record<string, string | undefined>; secrets?: string[] } = {}) {
-  return runConfigOf({ config: over.config ?? configOf(), scope: over.scope ?? 'project', flags: over.flags ?? [], env: over.env ?? {}, secrets: over.secrets ?? [] });
+function run(over: { config?: ResolvedConfig; scope?: RunScope; flags?: GivenFlag[]; env?: Record<string, string | undefined>; secrets?: string[]; homes?: string[] } = {}) {
+  return runConfigOf({ config: over.config ?? configOf(), scope: over.scope ?? 'project', flags: over.flags ?? [], env: over.env ?? {}, secrets: over.secrets ?? [], homes: over.homes ?? [] });
 }
 
 const setting = (key: string, over: Parameters<typeof run>[0] = {}) => run(over).settings.find((s) => s.key === key);
@@ -152,11 +152,13 @@ describe('runConfigOf: the settings of a project run', () => {
 
   it.each([
     ['the default name', 'SMOKEJUMPER_API_KEY', '"SMOKEJUMPER_API_KEY"', 'default'],
-    ['another name of a variable', 'ANTHROPIC_API_KEY', '"ANTHROPIC_API_KEY"', 'changed'],
+    ['another name of a variable', 'ANTHROPIC_API_KEY', 'set', 'changed'],
     ['a key written instead of a name', 'sk-ant-api03-hunter2-like-0123456789', 'set', 'changed'],
+    ['a key that has the shape of a name (S5)', 'gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOP', 'set', 'changed'],
+    ['64 upper-case characters, which may be a key (S5)', 'A1B2C3D4'.repeat(8), 'set', 'changed'],
     ['text with a space', 'my key', 'set', 'changed'],
     ['a name of 65 characters', `A${'B'.repeat(64)}`, 'set', 'changed'],
-  ])('shows model.apiKeyEnv as its value only when it is the name of a variable: %s', (_name, given, shown, state) => {
+  ])('shows model.apiKeyEnv as its value only when it is the default name, else only that it is set: %s', (_name, given, shown, state) => {
     expect(setting('model.apiKeyEnv', { config: configOf({ model: { apiKeyEnv: given } }) })).toEqual({ key: 'model.apiKeyEnv', value: shown, state });
   });
 
@@ -168,6 +170,45 @@ describe('runConfigOf: the settings of a project run', () => {
 
     expect(shown.find((s) => s.key === 'model.name')).toEqual({ key: 'model.name', value: '"claude-REDACTED-tuned"', state: 'changed' });
     expect(shown.find((s) => s.key === 'impact.ignore')?.value).toBe('["docs/REDACTED/**","dist/**"]');
+  });
+
+  it('also replaces the part of a header value after its scheme word, and the percent-encoded form of a secret (S6)', () => {
+    const config = configOf({ model: { name: 'm' } });
+    const secrets = ['Bearer supersecrettoken99', 'Basic dXNlcjpwYXNzd29yZA==', 'token ghp-token-value-12', 'p@ss w0rd/long&x'];
+    const flags: GivenFlag[] = [
+      { flag: '--tag', value: ['supersecrettoken99', 'dXNlcjpwYXNzd29yZA==', 'ghp-token-value-12', 'p%40ss%20w0rd%2Flong%26x'] },
+      { flag: '--base', value: 'fix/supersecrettoken99' },
+    ];
+
+    const shown = run({ config, flags, secrets }).flags;
+
+    expect(shown).toEqual([
+      { name: '--tag', value: 'REDACTED, REDACTED, REDACTED, REDACTED' },
+      { name: '--base', value: 'fix/REDACTED' },
+    ]);
+  });
+
+  it('keeps the 8 character minimum for the derived forms: a scheme word and a short token stay', () => {
+    const flags: GivenFlag[] = [{ flag: '--tag', value: ['Bearer', 'short7c'] }];
+
+    expect(run({ flags, secrets: ['Bearer short7c'] }).flags).toEqual([{ name: '--tag', value: 'Bearer, short7c' }]);
+  });
+
+  it('replaces the home directory of the user by ~ in every free-text string, also inside a glob (S7)', () => {
+    const config = configOf({ crawl: { exclude: ['/Users/alice/private/**', '**/Users/alice/x/*.png', '/Users/alice2/keep/**'] }, model: { name: 'm' } });
+    const flags: GivenFlag[] = [{ flag: '--spec', value: '/Users/alice/proj/specs/*' }];
+
+    const out = run({ config, flags, homes: ['/Users/alice'] });
+
+    expect(out.settings.find((s) => s.key === 'crawl.exclude')?.value).toBe('["~/private/**","**~/x/*.png","/Users/alice2/keep/**"]');
+    expect(out.flags).toEqual([{ name: '--spec', value: '~/proj/specs/*' }]);
+    expect(JSON.stringify(out)).not.toContain('/Users/alice/');
+  });
+
+  it('does not take a home directory of a root or of one character: it would empty every path', () => {
+    const flags: GivenFlag[] = [{ flag: '--spec', value: '/srv/specs/*' }];
+
+    expect(run({ flags, homes: ['/', '', '/h'] }).flags).toEqual([{ name: '--spec', value: '/srv/specs/*' }]);
   });
 
   it('does not replace a secret shorter than 8 characters: it would also break the words around it', () => {

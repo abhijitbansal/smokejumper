@@ -28,3 +28,25 @@ export function countShown(list: unknown): string {
   const n = Array.isArray(list) ? list.length : 0;
   return `${n} ${n === 1 ? 'entry' : 'entries'}`;
 }
+
+/**
+ * An address as a report keeps it: origin and path, with no user info, query or fragment (S12). A query may hold a bypass token
+ * under a name no rule knows. An address with none of the three is returned as it was typed, and so is a text that is not an address.
+ */
+export function withoutQuery(text: string): string {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return text;
+  }
+  const http = url.protocol === 'http:' || url.protocol === 'https:';
+  if (!http) return /[?#]/.test(text) ? (text.split(/[?#]/)[0] as string) : text;
+  if (url.search === '' && url.hash === '' && url.username === '' && url.password === '') return text;
+  return `${url.origin}${url.pathname}`;
+}
+
+/** What two addresses of one site share, so that a run which kept its query and one which dropped it, or a trailing `/`, match. */
+export function siteKey(text: string): string {
+  return withoutQuery(text).replace(/^(https?:\/\/[^/]+)\/$/i, '$1');
+}

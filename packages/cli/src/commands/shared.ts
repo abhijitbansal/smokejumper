@@ -46,6 +46,7 @@ import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras 
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runSetupOf } from '../provenance/run-setup';
+import { withoutQuery } from '../provenance/shown';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
 import { runHost } from './run-name';
@@ -589,7 +590,8 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       runName: args.runName ?? null,
       mode: args.mode,
       command: args.command ?? args.mode,
-      baseURL: own.scrub(args.baseURL),
+      // origin and path only: a query may hold a token under a name no rule knows (S12)
+      baseURL: own.scrub(withoutQuery(args.baseURL)),
       devServer: setup.cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
       // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)
@@ -768,18 +770,25 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   return 0;
 }
 
+/**
+ * The text of an error as one plain line for a terminal: a credential in it is not printed (D178), and a control character, which a
+ * message may carry from a report, a config or a file name, becomes a space, so it cannot move the cursor, set a title or forge a line.
+ */
+const errorText = (text: string): string => plainLine(redactText(text));
+
 export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<number>): Promise<number> {
   try {
     return await fn();
   } catch (e) {
     // an error message may quote a URL (`cannot reach http://user:pw@host`): a credential in it is not printed (D178)
     if (e instanceof InfraError || e instanceof ConfigError || (e instanceof Error && e.name === 'CacheError')) {
-      io.err(`error: ${redactText(e.message)}\n`);
+      io.err(`error: ${errorText(e.message)}\n`);
     } else if (e instanceof SpecError) {
-      io.err(`error: ${redactText(e.message)}\n`);
+      io.err(`error: ${errorText(e.message)}\n`);
     } else {
-      io.err(`error: unexpected failure: ${redactText((e as Error).message)}\n`);
-      if (opts.verbose) io.err(`${redactText((e as Error).stack ?? '')}\n`);
+      io.err(`error: unexpected failure: ${errorText((e as Error).message)}\n`);
+      // the stack keeps its lines; each one is plain
+      if (opts.verbose) io.err(`${redactText((e as Error).stack ?? '').split('\n').map(plainLine).join('\n')}\n`);
     }
     return 2;
   }

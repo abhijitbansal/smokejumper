@@ -475,7 +475,8 @@ export const COPY = {
     detached: 'none (detached HEAD)',
     clean: 'No uncommitted changes.',
     filesNotRecorded: 'This report says how many files were not committed, and not which.',
-    more: (n: number) => `and ${n} more`,
+    /** Past the first 30, or outside the folder of the config (a larger repository holds files that are not the project's): never named. */
+    more: (n: number) => `and ${n} more, not listed`,
     /** The word beside the two status characters of a file; a state is never told by a colour alone. */
     fileState: {
       modified: 'modified', typeChanged: 'type changed', added: 'added', deleted: 'deleted', renamed: 'renamed', copied: 'copied',

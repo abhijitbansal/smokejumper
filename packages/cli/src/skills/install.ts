@@ -1,5 +1,6 @@
 import { lstat, mkdir, readlink, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { linkAbove } from './linked';
 import {
   SKILL_MARKER_FILE,
   readMarker,
@@ -24,7 +25,9 @@ export interface InstallResult {
   agent: SkillAgent;
   dir: string;
   outcome: InstallOutcome;
-  reason?: 'modified' | 'linked';
+  /** `folder-linked`: a folder above the skill is a link; `through` names it. */
+  reason?: 'modified' | 'linked' | 'folder-linked';
+  through?: string;
   modified: string[];
 }
 export interface InstallOptions {
@@ -33,14 +36,18 @@ export interface InstallOptions {
   force: boolean;
   dryRun: boolean;
   version: string;
+  /** Folders of the project that are links (`linkedFolders`); a skill under one is skipped. Absent for the home directory. */
+  linked?: ReadonlySet<string>;
 }
-export type SkillState = 'current' | 'outdated' | 'modified' | 'missing';
+/** `linked`: a folder above the skill is a link, so nothing was read. */
+export type SkillState = 'current' | 'outdated' | 'modified' | 'missing' | 'linked';
 export interface SkillStatus {
   skill: string;
   agent: SkillAgent;
   dir: string;
   state: SkillState;
   installedVersion: string | null;
+  through?: string;
 }
 
 type Bundle = ReadonlyMap<string, SkillTree>;
@@ -50,6 +57,9 @@ interface Target {
   agent: SkillAgent;
   dir: string;
 }
+
+/** `.claude/skills/<skill>` of a target, with `/` separators. */
+const relativeDir = (target: Target): string => `${AGENT_SKILL_DIRS[target.agent]}/${target.skill}`;
 
 /** Skill names in code-unit order, then agents in install order. */
 function targetsFor(bundle: Bundle, root: string, agents: readonly SkillAgent[]): Target[] {
@@ -295,17 +305,29 @@ export async function installSkills(bundle: Bundle, options: InstallOptions): Pr
   const targets = targetsFor(bundle, options.root, options.agents);
   const runDirs = new Set(targets.map((target) => resolve(target.dir)));
   const results: InstallResult[] = [];
-  for (const target of targets) results.push(await installTarget(target, bundle.get(target.skill)!, runDirs, options));
+  for (const target of targets) {
+    const through = linkAbove(options.linked, relativeDir(target));
+    if (through !== null) {
+      results.push(result(target, 'skipped', { reason: 'folder-linked', through }));
+      continue;
+    }
+    results.push(await installTarget(target, bundle.get(target.skill)!, runDirs, options));
+  }
   return results;
 }
 
 /** Where each skill stands: `missing`, `current`, `outdated` (pristine older copy) or `modified`. A link is read through. */
 export async function skillStatus(
   bundle: Bundle,
-  options: { root: string; agents: readonly SkillAgent[] },
+  options: { root: string; agents: readonly SkillAgent[]; linked?: ReadonlySet<string> },
 ): Promise<SkillStatus[]> {
   const statuses: SkillStatus[] = [];
   for (const target of targetsFor(bundle, options.root, options.agents)) {
+    const through = linkAbove(options.linked, relativeDir(target));
+    if (through !== null) {
+      statuses.push({ ...target, state: 'linked', installedVersion: null, through });
+      continue;
+    }
     const installed = await readSkillTree(target.dir);
     if (installed === null) {
       const state = (await pathKind(target.dir)) === 'other' ? 'modified' : 'missing';
@@ -324,10 +346,16 @@ export async function skillStatus(
 }
 
 /** Absolute paths of `<root>/<agent dir>/<name>` that exist, for each OBSOLETE_SKILLS name the bundle does not hold. Deletes nothing. */
-export async function obsoleteSkillDirs(bundle: Bundle, root: string, agents: readonly SkillAgent[]): Promise<string[]> {
+export async function obsoleteSkillDirs(
+  bundle: Bundle,
+  root: string,
+  agents: readonly SkillAgent[],
+  linked?: ReadonlySet<string>,
+): Promise<string[]> {
   const found: string[] = [];
   for (const name of OBSOLETE_SKILLS.filter((skill) => !bundle.has(skill))) {
     for (const agent of SKILL_AGENTS.filter((candidate) => agents.includes(candidate))) {
+      if (linkAbove(linked, `${AGENT_SKILL_DIRS[agent]}/${name}`) !== null) continue;
       const dir = join(root, AGENT_SKILL_DIRS[agent], name);
       if ((await pathKind(dir)) !== 'none') found.push(dir);
     }

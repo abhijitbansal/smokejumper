@@ -1,10 +1,10 @@
 // Where a config is looked for. A config is code, and the file the lookup finds above the working directory is one that the person
-// did not point at, so the walk up is careful: it starts from the real path, goes up through folders of the current user only,
-// loads only a file of the current user, stops at the folder that holds `.git` and at GIT_CEILING_DIRECTORIES, and does not walk on
-// Windows. It never runs anything: it finds the file. `loadConfig` imports it, after the caller has said which file it is.
+// did not point at, so the walk up is careful: it starts from the real path, goes up through folders of the current user only (that
+// others cannot write to), loads only a file of the current user (a link only when its target is under the same folder), stops at the
+// folder that holds `.git` and at GIT_CEILING_DIRECTORIES, and does not walk on Windows. It never runs anything: it finds the file. `loadConfig` imports it, after the caller has said which file it is.
 import { existsSync } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { lstat, realpath, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findGitRoot } from './git-root';
 
 /** The names of a config file, in lookup order. */
@@ -19,6 +19,10 @@ export interface ConfigSeams {
   env?: Readonly<Record<string, string | undefined>>;
   /** The user id of the owner of a file or folder, or null when it cannot be read. Default: `stat` (so a link counts as what it points at). */
   fileOwner?: (path: string) => Promise<number | null>;
+  /** The permission bits and the group id of a folder, or null when they cannot be read. Default: `stat`. */
+  fileMode?: (path: string) => Promise<{ mode: number; gid: number } | null>;
+  /** The primary group id of the process. The key given as `undefined` is a system that has none: no group counts as the user's own. */
+  gid?: number | undefined;
 }
 
 export interface ConfigSearch {
@@ -42,6 +46,26 @@ const defaultOwner = async (path: string): Promise<number | null> => {
     return null;
   }
 };
+
+const defaultMode = async (path: string): Promise<{ mode: number; gid: number } | null> => {
+  try {
+    const info = await stat(path);
+    return { mode: info.mode, gid: info.gid };
+  } catch {
+    return null;
+  }
+};
+
+const WORLD_WRITE = 0o002;
+const GROUP_WRITE = 0o020;
+
+/** What the walk asks of the machine, with each seam filled in. */
+interface Rules {
+  uid: number;
+  gid: number | undefined;
+  fileOwner: (path: string) => Promise<number | null>;
+  fileMode: (path: string) => Promise<{ mode: number; gid: number } | null>;
+}
 
 const noWalk = (stopped?: string): ConfigSearch => ({ file: null, found: null, lookedUpTo: null, ...(stopped === undefined ? {} : { stopped }) });
 const notSearched = (why: string): string => `the folders above were not searched: ${why}`;
@@ -82,23 +106,59 @@ async function configFileIn(dir: string): Promise<string | null> {
   return null;
 }
 
-/** The sentence that says why `dir` cannot be walked through, or null when the user owns it. */
-async function ownerProblem(dir: string, uid: number, fileOwner: (path: string) => Promise<number | null>): Promise<string | null> {
-  const owner = await fileOwner(dir);
+/**
+ * The sentence that says why `dir` cannot be walked through, or null when it is the user's and others cannot write to it. Everyone
+ * writing is refused whatever the sticky bit says: it only keeps another user from replacing a file of the user's, and a config
+ * that is not there yet could be made by that user. A group that can write is refused unless it is the user's own private group
+ * (the group id is the user id and the group of the process, as on systems with a group for each user, where umask 002 gives that
+ * group write on the user's own folders); a shared group such as `staff` has other members, so it is refused.
+ */
+async function folderProblem(dir: string, rules: Rules): Promise<string | null> {
+  const owner = await rules.fileOwner(dir);
   if (owner === null) return `the owner of ${dir} cannot be read`;
-  return owner === uid ? null : `${dir} is owned by another user`;
+  if (owner !== rules.uid) return `${dir} is owned by another user`;
+  const info = await rules.fileMode(dir);
+  if (info === null) return `the mode of ${dir} cannot be read`;
+  if ((info.mode & WORLD_WRITE) !== 0) return `${dir} can be written by everyone`;
+  const privateGroup = info.gid === rules.gid && info.gid === rules.uid;
+  if ((info.mode & GROUP_WRITE) !== 0 && !privateGroup) return `${dir} can be written by its group, which is not your own`;
+  return null;
+}
+
+/** `path` is `folder` or lies under it (both real paths). */
+function isUnder(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/**
+ * The sentence that says why the config `file` of `dir` is not taken, or null. A regular file of the user's is taken. A link is
+ * taken only when its target is a file under the same folder and the user's as well: a link to a file elsewhere would run code that
+ * the folder does not hold, and the path the person sees would not name it.
+ */
+async function fileProblem(file: string, dir: string, rules: Rules): Promise<string | null> {
+  const owner = await rules.fileOwner(file);
+  if (owner !== rules.uid) return owner === null ? `the owner of ${file} cannot be read` : 'it is owned by another user';
+  let isLink: boolean;
+  try {
+    isLink = (await lstat(file)).isSymbolicLink();
+  } catch {
+    return `${file} cannot be read`;
+  }
+  if (!isLink) return null;
+  const target = await realOr(file);
+  if (!isUnder(await realOr(dir), target)) return `it is a link to ${target}, which is not under ${dir}`;
+  const targetOwner = await rules.fileOwner(target);
+  return targetOwner === rules.uid ? null : `its target ${target} is ${targetOwner === null ? 'of an owner that cannot be read' : 'owned by another user'}`;
 }
 
 /** The first config in the folders from the one above `start` up to `root`, or why none could be taken. */
-async function searchAbove(start: string, root: string, uid: number, fileOwner: (path: string) => Promise<number | null>): Promise<ConfigSearch> {
+async function searchAbove(start: string, root: string, rules: Rules): Promise<ConfigSearch> {
   for (let dir = dirname(start); ; dir = dirname(dir)) {
     const file = await configFileIn(dir);
     if (file !== null) {
-      const owner = await fileOwner(file);
-      if (owner !== uid) {
-        const why = owner === null ? `the owner of ${file} cannot be read` : 'it is owned by another user';
-        return { file: null, found: null, lookedUpTo: root, stopped: `${file} was not loaded: ${why}` };
-      }
+      const why = await fileProblem(file, dir, rules);
+      if (why !== null) return { file: null, found: null, lookedUpTo: root, stopped: `${file} was not loaded: ${why}` };
       return { file, found: 'above', lookedUpTo: root };
     }
     if (dir === root || dirname(dir) === dir) return { file: null, found: null, lookedUpTo: root };
@@ -110,8 +170,10 @@ async function searchAbove(start: string, root: string, uid: number, fileOwner: 
  * rules below, else the one of the nearest folder above it, up to the folder that holds `.git`. The rules of the walk above `cwd`:
  *
  * - it starts from the real path of `cwd`, so a link into a project walks the project's folders;
- * - it goes up only through folders that the current user owns (`cwd` itself too), and takes only a file that the user owns: a
- *   folder or file of another user stops it, with the reason (this is the class that git closed with `safe.directory`);
+ * - it goes up only through folders that the current user owns and that others cannot write to (`cwd` itself too), and takes only
+ *   a file that the user owns, which is a regular file or a link to a file of the user's under the same folder: a folder or file of
+ *   another user stops it, with the reason (this is the class that git closed with `safe.directory`), and so does a folder that
+ *   everyone can write to, or its group when that is not the user's own private group (`folderProblem`);
  * - it goes up into no folder that `GIT_CEILING_DIRECTORIES` names, and no further than the folder that holds `.git`, a folder or a
  *   file; with no `.git` above, only `cwd` counts;
  * - Windows has no such owner check, so there is no walk there, and none where the user id is not known.
@@ -123,7 +185,8 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
   if ((seams.platform ?? process.platform) === 'win32') return stoppedBy('the folders above are not searched on Windows', cwd);
   const uid = 'uid' in seams ? seams.uid : process.getuid?.();
   if (uid === undefined) return stoppedBy('the folders above are not searched: the user id of this process is not known', cwd);
-  const fileOwner = seams.fileOwner ?? defaultOwner;
+  const gid = 'gid' in seams ? seams.gid : process.getgid?.();
+  const rules: Rules = { uid, gid, fileOwner: seams.fileOwner ?? defaultOwner, fileMode: seams.fileMode ?? defaultMode };
   const env = seams.env ?? process.env;
 
   let start: string;
@@ -132,13 +195,13 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
   } catch {
     return noWalk();
   }
-  const startProblem = await ownerProblem(start, uid, fileOwner);
+  const startProblem = await folderProblem(start, rules);
   if (startProblem !== null) return stoppedBy(notSearched(startProblem), start);
 
   const ceilings = await ceilingFolders(env);
   const guard = async (parent: string): Promise<string | null> => {
     if (ceilings.has(parent)) return notSearched(`GIT_CEILING_DIRECTORIES names ${parent}`);
-    const problem = await ownerProblem(parent, uid, fileOwner);
+    const problem = await folderProblem(parent, rules);
     return problem === null ? null : notSearched(problem);
   };
   let found: Awaited<ReturnType<typeof findGitRoot>>;
@@ -149,7 +212,7 @@ export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<
   }
   if (found.root === null) return found.stopped === undefined ? noWalk() : stoppedBy(found.stopped, start);
   if (found.root === start) return noWalk();
-  return searchAbove(start, found.root, uid, fileOwner);
+  return searchAbove(start, found.root, rules);
 }
 
 /**

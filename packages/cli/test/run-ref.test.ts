@@ -268,6 +268,24 @@ describe('resolveRunRef reads latest.txt as input', () => {
     expect(await resolveRunRef({ runsDir, cwd, ref: undefined, file: FILE })).toMatchObject({ ok: true });
   });
 
+  it('a latest.txt that is a link is not read, even when it points at a file that names a real run (S17)', async () => {
+    const { cwd, runsDir } = await runsFixture();
+    await writeFile(join(cwd, 'pointer.txt'), '20261212-090000-0002\n');
+    await rm(join(runsDir, 'latest.txt'));
+    await symlink(join(cwd, 'pointer.txt'), join(runsDir, 'latest.txt'));
+    const r = await resolveRunRef({ runsDir, cwd, ref: undefined, file: FILE });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.message.startsWith(`${join(runsDir, 'latest.txt')} does not name a run`)).toBe(true);
+  });
+
+  it('a latest.txt over the size limit is not read, even when its first line names a real run (S17)', async () => {
+    const { cwd, runsDir } = await runsFixture();
+    await writeFile(join(runsDir, 'latest.txt'), `20261212-090000-0002\n${' '.repeat(64 * 1024)}`);
+    const r = await resolveRunRef({ runsDir, cwd, ref: undefined, file: FILE });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.message.startsWith(`${join(runsDir, 'latest.txt')} does not name a run`)).toBe(true);
+  });
+
   it('a group latest.txt never leads out of the group', async () => {
     const { cwd, runsDir } = await runsFixture();
     await writeFile(join(runsDir, 'pr-42', 'latest.txt'), '../20261211-080000-0001\n');

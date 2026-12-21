@@ -1,7 +1,8 @@
-import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
+import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { RUN_ID_PATTERN, runNameProblem } from '@smokejumper/core';
 import type { Io } from '../io';
+import { readPlainFile } from '../plain-file';
 import { loadProjectConfig } from '../project-config';
 import { useConfig, type Session } from '../session';
 import { plainLine } from '../text';
@@ -171,13 +172,17 @@ async function lookupId(ctx: Context, id: string): Promise<RunLookup> {
   return lookupRun(ctx, only.name, id, only.ref);
 }
 
-/** The content of a pointer file, trimmed; null when the file is not there, and '' when it cannot be read (it then names no run). */
+/** The longest `latest.txt` that is read: a run reference is a group name and a run id. */
+const POINTER_MAX_BYTES = 4096;
+
+/**
+ * The content of a pointer file, trimmed; null when the file is not there, and '' when it cannot be read or is refused (it
+ * then names no run). Read as the run reader reads a file: a regular file, never a link, with a size limit (S17).
+ */
 async function readPointer(path: string): Promise<string | null> {
-  try {
-    return (await readFile(path, 'utf8')).trim();
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : '';
-  }
+  const file = await readPlainFile(path, POINTER_MAX_BYTES);
+  if (file.kind === 'missing') return null;
+  return file.kind === 'text' ? file.text.trim() : '';
 }
 
 async function lookupLatest(ctx: Context): Promise<RunLookup> {

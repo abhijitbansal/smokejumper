@@ -58,7 +58,8 @@ export type NoConfigEnding = 'init' | 'none' | 'run-made-for';
 function searched(cwd: string, search: ConfigSearch | undefined): string {
   const upTo = search?.lookedUpTo ?? null;
   const where = upTo === null ? cwd : `${cwd} or in a folder above it up to ${upTo}, which holds .git`;
-  return search?.stopped === undefined ? where : `${where} (${search.stopped})`;
+  // folder names and the reason may hold any character a folder can: one plain line (S16)
+  return plainLine(search?.stopped === undefined ? where : `${where} (${search.stopped})`);
 }
 
 /**
@@ -70,6 +71,6 @@ export function noConfigMessage(cwd: string, ending: NoConfigEnding = 'init', se
   const head = 'no smokejumper.config.{ts,mts,mjs,js} found in';
   const where = searched(cwd, search);
   if (ending === 'none') return `${head} ${where}`;
-  if (ending === 'run-made-for') return `${head} ${plainLine(where)}: run this command in the project the run was made for`;
+  if (ending === 'run-made-for') return `${head} ${where}: run this command in the project the run was made for`;
   return `${head} ${where}. Create one with: smokejumper init`;
 }

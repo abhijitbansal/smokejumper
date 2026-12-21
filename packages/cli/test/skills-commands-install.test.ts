@@ -197,13 +197,17 @@ describe('installCommands, links and folders', () => {
     expect(Object.keys(((await marker(p)) as { commands: object }).commands)).toEqual(['smokejumper-crawl.md']);
   });
 
-  it('never writes through a marker that is a link', async () => {
+  it('never writes through a marker that is a link: it is left, the commands are written, and --force replaces the link itself', async () => {
     const p = await project();
     await mkdir(p.dir, { recursive: true });
     const elsewhere = join(await makeTempDir('sj-cmds-link-'), 'marker.json');
     await writeFile(elsewhere, '{"theirs":true}\n');
     await symlink(elsewhere, join(p.dir, COMMANDS_MARKER_FILE));
-    await run(p, V1);
+    const results = await run(p, V1);
+    expect(outcomes(results).map(([file, outcome]) => `${file} ${outcome}`)).toEqual(['smokejumper-crawl.md installed', 'smokejumper-qa.md installed', '.smokejumper.json skipped']);
+    expect(await readFile(elsewhere, 'utf8')).toBe('{"theirs":true}\n');
+    expect((await lstat(join(p.dir, COMMANDS_MARKER_FILE))).isSymbolicLink()).toBe(true);
+    await run(p, V1, { force: true });
     expect(await readFile(elsewhere, 'utf8')).toBe('{"theirs":true}\n');
     expect((await lstat(join(p.dir, COMMANDS_MARKER_FILE))).isSymbolicLink()).toBe(false);
   });
@@ -342,5 +346,74 @@ describe('bundledCommands', () => {
 
   it('is empty when the folder is missing', async () => {
     expect((await bundledCommands(join(await makeTempDir('sj-cmds-src-'), 'none'))).size).toBe(0);
+  });
+});
+
+describe('installCommands, a .smokejumper.json that is not a marker of ours (S13)', () => {
+  const FOREIGN = '{"mine":true}\n';
+
+  it('is left as it is, the commands are still written, and the result says so; --force replaces it', async () => {
+    const p = await project();
+    await mkdir(p.dir, { recursive: true });
+    await writeFile(join(p.dir, COMMANDS_MARKER_FILE), FOREIGN);
+    const results = await run(p, V1);
+    expect(outcomes(results)).toEqual([
+      ['smokejumper-crawl.md', 'installed', undefined],
+      ['smokejumper-qa.md', 'installed', undefined],
+      [COMMANDS_MARKER_FILE, 'skipped', 'foreign-marker'],
+    ]);
+    expect(await read(p, COMMANDS_MARKER_FILE)).toBe(FOREIGN);
+    expect(await read(p, 'smokejumper-qa.md')).toBe('qa one\n');
+
+    const forced = await run(p, V1, { force: true });
+    expect(outcomes(forced).map(([file, outcome]) => `${file} ${outcome}`)).toEqual(['smokejumper-crawl.md unchanged', 'smokejumper-qa.md unchanged']);
+    expect(await marker(p)).toEqual({ version: '0.4.0', commands: { 'smokejumper-crawl.md': sha('crawl one\n'), 'smokejumper-qa.md': sha('qa one\n') } });
+  });
+
+  it('is also left in a dry run, which says it would be skipped', async () => {
+    const p = await project();
+    await mkdir(p.dir, { recursive: true });
+    await writeFile(join(p.dir, COMMANDS_MARKER_FILE), FOREIGN);
+    expect(outcomes(await run(p, V1, { dryRun: true })).at(-1)).toEqual([COMMANDS_MARKER_FILE, 'skipped', 'foreign-marker']);
+    expect(await read(p, COMMANDS_MARKER_FILE)).toBe(FOREIGN);
+  });
+});
+
+describe('installCommands, a marker read as the run reader reads a file (S17)', () => {
+  /** A marker of ours that vouches for the unedited `smokejumper-old.md`, which the bundle no longer holds. */
+  const vouching = JSON.stringify({ version: '0.3.0', commands: { 'smokejumper-old.md': sha('old\n') } });
+  const NEW = bundle({ 'smokejumper-qa.md': 'qa one\n' });
+
+  async function withOld(marker: (p: Project) => Promise<void>): Promise<Project> {
+    const p = await project();
+    await mkdir(p.dir, { recursive: true });
+    await writeFile(join(p.dir, 'smokejumper-old.md'), 'old\n');
+    await marker(p);
+    return p;
+  }
+
+  it('control: a marker file of ours that vouches for an unedited command removes it', async () => {
+    const p = await withOld((q) => writeFile(join(q.dir, COMMANDS_MARKER_FILE), vouching));
+    expect(outcomes(await run(p, NEW))).toContainEqual(['smokejumper-old.md', 'removed', undefined]);
+  });
+
+  it('a marker that is a link is not read, even when it points at a marker that would vouch', async () => {
+    const elsewhere = join(await makeTempDir('sj-cmds-marker-'), 'marker.json');
+    await writeFile(elsewhere, vouching);
+    const p = await withOld((q) => symlink(elsewhere, join(q.dir, COMMANDS_MARKER_FILE)));
+    await run(p, NEW);
+    expect(await read(p, 'smokejumper-old.md')).toBe('old\n');
+  });
+
+  it('a marker over the size limit is not read', async () => {
+    const p = await withOld((q) => writeFile(join(q.dir, COMMANDS_MARKER_FILE), `${vouching}${' '.repeat(2 * 1024 * 1024)}`));
+    await run(p, NEW);
+    expect(await read(p, 'smokejumper-old.md')).toBe('old\n');
+  });
+
+  it('a marker that is a link to /dev/zero is refused at once and reads nothing', async () => {
+    const p = await withOld((q) => symlink('/dev/zero', join(q.dir, COMMANDS_MARKER_FILE)));
+    await run(p, NEW);
+    expect(await read(p, 'smokejumper-old.md')).toBe('old\n');
   });
 });

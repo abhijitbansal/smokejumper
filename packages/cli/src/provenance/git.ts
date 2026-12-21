@@ -156,7 +156,7 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
     ignored,
   );
   if (typeof counted === 'string') return unknown(counted);
-  return readOfCount(commit, branch, counted);
+  return readOfCount(commit, branch, counted, await folderPrefix(top, cwd));
 }
 
 /** What the work tree is, as far as the first calls answered: the filters turned off, the top folder and whether it is sparse. */
@@ -188,11 +188,11 @@ function repoFacts(filters: Call, topCall: Call, sparseCall: Call): RepoFacts | 
 }
 
 /** The read of a count of uncommitted files: the commit and the branch stand whatever the count is. */
-function readOfCount(commit: string, branch: string | null, counted: Exclude<Awaited<ReturnType<typeof countUncommitted>>, string>): GitRead {
+function readOfCount(commit: string, branch: string | null, counted: Exclude<Awaited<ReturnType<typeof countUncommitted>>, string>, prefix: string | null): GitRead {
   const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
   // every file that reads modified is a git-lfs file: whether the tree is dirty is not known
   if (counted.changed === 0 && counted.notCompared > 0) return { git: { commit, branch, dirty: null, changedFiles: null, ...notCompared }, reason: 'filters' };
-  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared, ...fileList(counted.files) } };
+  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared, ...fileList(counted.files, prefix) } };
 }
 
 type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
@@ -338,10 +338,27 @@ export function uncommittedFiles(records: readonly string[], lfs: ReadonlySet<st
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** `files` and `moreFiles` of `run.git` for the first `MAX_GIT_FILES` of the sorted files; none for a clean tree, so it reads as before. */
-function fileList(files: readonly RunGitFile[]): Pick<RunGit, 'files' | 'moreFiles'> {
+/**
+ * The folder of the run (`cwd`) as a prefix of the paths `status` gives, which are relative to the top of the work tree: `''` when it
+ * is the top itself, `web/` for a folder below it, null when it is not under it at all (a `core.worktree` that points elsewhere). The
+ * real paths are compared, so a link does not make a folder look inside or outside (S8).
+ */
+async function folderPrefix(top: string, cwd: string): Promise<string | null> {
+  const realOr = (path: string): Promise<string> => realpath(path).catch(() => path);
+  const rel = relative(await realOr(top), await realOr(cwd));
+  if (rel === '') return '';
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return `${rel.split(sep).join('/')}/`;
+}
+
+/**
+ * `files` and `moreFiles` of `run.git`: the first `MAX_GIT_FILES` of the sorted files that lie under the folder of the run (`prefix`),
+ * and in `moreFiles` every other file of the count, past the 30 or outside the folder, whose names a shareable report must not carry
+ * (a repository above the project holds files that are not the project's). None for a clean tree, so it reads as before.
+ */
+function fileList(files: readonly RunGitFile[], prefix: string | null): Pick<RunGit, 'files' | 'moreFiles'> {
   if (files.length === 0) return {};
-  const listed = files.slice(0, MAX_GIT_FILES);
+  const listed = (prefix === null ? [] : files.filter((file) => file.path.startsWith(prefix))).slice(0, MAX_GIT_FILES);
   return { files: listed, ...(files.length > listed.length ? { moreFiles: files.length - listed.length } : {}) };
 }
 

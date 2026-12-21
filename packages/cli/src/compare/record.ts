@@ -1,6 +1,7 @@
 import { defaultChecks } from '@smokejumper/checks';
 import { fixCounts, lookedOf, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
+import { withoutQuery } from '../provenance/shown';
 
 /** The verdict a run prints: exit 0 PASS, exit 1 FAIL, any other INCOMPLETE. */
 export type Verdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
@@ -260,7 +261,7 @@ export function recordOf(report: Report): RunRec {
     ref: safe(refOf(report)),
     name: run.runName ? safe(run.runName) : null,
     command: run.command ?? run.mode,
-    baseURL: safe(run.baseURL),
+    baseURL: safe(withoutQuery(run.baseURL)),
     startedAt: run.startedAt,
     toolVersion: safe(report.tool.version),
     verdict: verdictOf(report.summary.exitCode),

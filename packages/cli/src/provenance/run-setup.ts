@@ -31,6 +31,9 @@ export interface RunSetup {
   scrub: Scrub;
 }
 
+/** The home directory of the user as the environment names it (`HOME`, `USERPROFILE`), never the operating system's. */
+const homesOf = (env: Readonly<Record<string, string | undefined>>): string[] => [env.HOME, env.USERPROFILE].filter((home): home is string => home !== undefined && home !== '');
+
 export function scopeOf(input: Pick<RunSetupInput, 'anonymous' | 'noConfig'>): RunScope {
   if (input.anonymous === true) return 'elsewhere';
   return input.noConfig === true ? 'none' : 'project';
@@ -44,8 +47,9 @@ export function scopeOf(input: Pick<RunSetupInput, 'anonymous' | 'noConfig'>): R
  */
 export function runSetupOf(input: RunSetupInput): RunSetup {
   const secrets = knownSecrets(input.config, input.env);
-  const scrub = scrubberFor(secrets);
-  const config = runConfigOf({ config: input.config, scope: scopeOf(input), flags: input.flags ?? [], env: input.env, secrets });
+  const homes = homesOf(input.env);
+  const scrub = scrubberFor(secrets, homes);
+  const config = runConfigOf({ config: input.config, scope: scopeOf(input), flags: input.flags ?? [], env: input.env, secrets, homes });
   return {
     config,
     ...(input.gitRead === null ? {} : { git: input.gitRead.git === null ? null : scrubbedGit(input.gitRead.git, scrub) }),

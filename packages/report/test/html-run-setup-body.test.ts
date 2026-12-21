@@ -81,9 +81,16 @@ describe('the git status of the open Run setup', () => {
     const { files, moreFiles } = bigFiles();
     const more = section(renderHtml(setupReport({ git: gitOf({ files, moreFiles, changedFiles: 442 }) })), 'git');
     expect(rows(more, 'data-status')).toHaveLength(30);
-    expect(textOf(/<li data-part="run-setup-more">[\s\S]*?<\/li>/.exec(more)![0])).toBe('and 412 more');
+    expect(textOf(/<li data-part="run-setup-more">[\s\S]*?<\/li>/.exec(more)![0])).toBe('and 412 more, not listed');
     const none = section(renderHtml(exampleReport()), 'git');
     expect(none).not.toContain('run-setup-more');
+  });
+
+  it('says "and N more, not listed" and names no file when every file is outside the folder of the config (S8)', () => {
+    const more = section(renderHtml(setupReport({ git: gitOf({ files: [], moreFiles: 3, changedFiles: 3 }) })), 'git');
+    expect(rows(more, 'data-status')).toHaveLength(0);
+    expect(textOf(/<li data-part="run-setup-more">[\s\S]*?<\/li>/.exec(more)![0])).toBe('and 3 more, not listed');
+    expect(textOf(more)).not.toContain('not which');
   });
 
   it('keeps the whole of a 200-character name, for each of 30 files', () => {

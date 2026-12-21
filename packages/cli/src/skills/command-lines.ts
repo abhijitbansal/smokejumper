@@ -11,6 +11,8 @@ const SKIPPED: Record<NonNullable<CommandResult['reason']>, string> = {
   'not-ours': 'differs and was not written by smokejumper; --force to replace',
   linked: 'a link; --force replaces the link, not its target',
   'not-a-file': 'not a file; not written',
+  'folder-linked': 'a folder above is a link; nothing read or written',
+  'foreign-marker': 'not a smokejumper marker, so the commands are written without hashes; --force to replace',
 };
 
 /** `folder` is as shown to the user: relative to the project root, absolute under the home directory. */
@@ -22,6 +24,8 @@ export function installCommandLines(results: readonly CommandResult[], folder: s
   }
   const same = results.filter((r) => r.outcome === 'unchanged');
   if (same.length > 0) lines.push(`unchanged ${folder} (${count(same.length)})`);
+  const through = results.find((r) => r.reason === 'folder-linked')?.through;
+  if (through !== undefined) return [`skipped ${folder} (${through} is a link; nothing read or written)`];
   for (const r of results) {
     const path = `${folder}/${r.file}`;
     if (r.outcome === 'skipped') lines.push(`skipped ${path} (${SKIPPED[r.reason ?? 'edited']})`);
@@ -32,6 +36,8 @@ export function installCommandLines(results: readonly CommandResult[], folder: s
 }
 
 export function statusCommandLines(rows: readonly CommandStatus[], folder: string): string[] {
+  const through = rows.find((r) => r.state === 'linked')?.through;
+  if (through !== undefined) return [`linked ${folder} (${through} is a link; not read)`];
   const lines: string[] = [];
   for (const state of ['current', 'missing'] as const) {
     const group = rows.filter((r) => r.state === state);

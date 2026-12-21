@@ -676,8 +676,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['setup.partGitUnchecked', () => COPY.setup.partGitUnchecked('5aa3f21'), '5aa3f21, changes not checked'],
 
   // the open fold
-  ['setup.more', () => COPY.setup.more(412), 'and 412 more'],
-  ['setup.more', () => COPY.setup.more(1), 'and 1 more'],
+  ['setup.more', () => COPY.setup.more(412), 'and 412 more, not listed'],
+  ['setup.more', () => COPY.setup.more(1), 'and 1 more, not listed'],
   ['setup.differHeading', () => COPY.setup.differHeading(3), 'Settings with no fixed default, or not at the default (3)'],
   ['setup.differHeading', () => COPY.setup.differHeading(0), 'Settings with no fixed default, or not at the default (0)'],
   ['setup.defaultsFold', () => COPY.setup.defaultsFold(153), 'Every other setting (153), all at the default'],
