@@ -16,3 +16,10 @@ The videos and the stills are not committed. Every `src` in the specs is relativ
 Then run `node <make-motion>/scripts/make.mjs <spec> --json --out <file>.mp4`.
 
 The 0.4.0 cards say only what `docs/superpowers/specs/2026-12-19-v0.4-notes.md` lists, as planned and not built. The signed-in crawl shot (`safe`) shows output copied from a real run: `smokejumper crawl --auth me --verbose` against a local signed-in test app, which printed the safety warning and the three skipped paths. The warning's second line is wrapped to fit the 80-column code box; the command is shortened to `$APP_URL`.
+
+## 0.4.0
+
+- `walkthrough-0.4.0.film.json`: about 185 s, 29 shots, the same look and voice. The tour, then the part that is new, then a before and after: the checkout bug is fixed and another link broke.
+- Every picture of a new feature carries a red "NEW IN 0.4.0" bar. `frame-0.4.0.py` draws it into the pictures and the `compare` clip.
+- The pictures come from two real crawls of a copy of `fixtures/buggy-shop` with 0.4.0 (`crawl`, `compare`, `history`, `init`, `skills install`), run with `SMOKEJUMPER_RUN_ID_HOST=0`. Between the two, the Email field got its label and `/about` got a link to a page that is not there. The typing in the `compare` clip is animated; its output is real.
+- Screens are shown in their own colours (`"treatment": "none"`): the look's duotone made their text unreadable.
