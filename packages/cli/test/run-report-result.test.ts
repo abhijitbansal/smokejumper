@@ -33,7 +33,8 @@ describe('buildRunReport result', () => {
     const onDisk = await readFile(join(runDir, 'report.html'), 'utf8');
 
     expect(extras).toBeDefined();
-    expect(onDisk).toBe(withSendNote(renderHtml(report, extras), basename(shareablePath)));
+    const copyBytes = (await readFile(shareablePath)).length;
+    expect(onDisk).toBe(withSendNote(renderHtml(report, extras), basename(shareablePath), copyBytes));
   });
 
   it('returns the run folder, the shareable copy beside the page and the reference of the run', async () => {
