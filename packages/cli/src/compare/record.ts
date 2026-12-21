@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { lookedOf, normalizeTarget, redactDeep, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
@@ -63,6 +64,16 @@ export interface FindingRec {
   linkPath: string | null;
   /** the whole redacted path (not cut at 300) of every path in `paths` and of `linkPath` that was cut, by the cut one: a glob is matched against the whole path (D412) */
   fullPaths: ReadonlyMap<string, string>;
+  /** a `flow` finding: the step or expectation each spec failed at, from the flows of its report (D419); empty for any other */
+  failedAt: readonly FailedAt[];
+}
+
+/** Where a flow of one spec failed. `nth`: which of the steps of that text it was, as two steps of a flow may read the same. */
+export interface FailedAt {
+  specId: string;
+  part: 'step' | 'expect';
+  text: string;
+  nth: number;
 }
 
 /** One page pass of a run. `ok`: the document answered 2xx or 3xx. */
@@ -100,6 +111,10 @@ export interface FlowRec {
    * flow that failed at its first step or ended in error; null for a flow that never started (skipped-budget, skipped-no-model).
    */
   reached: number | null;
+  /** how many steps of each text the run lists (`textKey`): all the steps of a finished flow, up to the failed one otherwise */
+  steps: ReadonlyMap<string, number>;
+  /** the key of the expectation that was judged; null when the run judged none */
+  expect: string | null;
 }
 
 /**
@@ -146,6 +161,8 @@ export interface RunRec {
    * glob of the run is stored and read here, so the globs alone tell whether a path was left out by one of them
    */
   excluded: { paths: ReadonlySet<string>; globs: readonly string[]; partial: boolean; globsRead: boolean } | null;
+  /** what the specs asked for (`run.asked`, D419), redacted; null when the run recorded none */
+  asked: RunAsked | null;
 }
 
 const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
@@ -243,7 +260,57 @@ function excludedOf(report: Report): RunRec['excluded'] {
   return { paths: new Set(excluded.paths.map((p) => safe(p))), globs, partial: excluded.more > 0 || !globsRead, globsRead };
 }
 
-function findingRec(f: Finding, runOrigin: string | null): FindingRec {
+/** The most specs whose failed step one flow finding keeps: more are a hostile report, and one is enough to say the step is gone. */
+const FAILED_AT_MAX = 8;
+
+/** A step or an expectation as it is compared: redacted, and a long one by its hash, so that two that differ far in are two. */
+function textKey(value: string): string {
+  const clean = redactText(value);
+  return clean.length <= DIGEST_TEXT_MAX ? clean : createHash('sha256').update(clean).digest('hex');
+}
+
+type Flow = Report['flows'][number];
+
+const flowAt = (route: string, flowId: string, viewport: number): string => `${route}\u0000${flowId}\u0000${viewport}`;
+
+/** The flows of a report that failed, by route, flow id and width. */
+function failedFlows(report: Report): ReadonlyMap<string, readonly Flow[]> {
+  const map = new Map<string, Flow[]>();
+  for (const flow of report.flows) {
+    if (flow.status !== 'failed' && flow.status !== 'error') continue;
+    const at = flowAt(flow.route, flow.flowId, flow.viewport);
+    const list = map.get(at);
+    if (list === undefined) map.set(at, [flow]);
+    else if (list.length < FAILED_AT_MAX) list.push(flow);
+  }
+  return map;
+}
+
+/** The step or the expectation at `index` of a failed flow, the expectation after the last step (`failedStepIndex` of the flow pass). */
+function failedPartOf(flow: Flow, index: number): FailedAt | null {
+  const step = flow.steps[index];
+  if (step?.status === 'failed') {
+    const text = textKey(step.text);
+    return { specId: safe(flow.specId), part: 'step', text, nth: flow.steps.slice(0, index + 1).filter((s) => textKey(s.text) === text).length };
+  }
+  if (index !== flow.steps.length || flow.expect?.status !== 'failed') return null;
+  return { specId: safe(flow.specId), part: 'expect', text: textKey(flow.expect.text), nth: 1 };
+}
+
+function failedAtOf(f: Finding, failed: ReadonlyMap<string, readonly Flow[]>): FailedAt[] {
+  const [flowId, index] = [text(f.details?.flowId), f.details?.stepIndex];
+  if (f.source !== 'flow' || flowId === null || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return [];
+  const bySpec = new Map<string, FailedAt>();
+  for (const viewport of f.viewports) {
+    for (const flow of failed.get(flowAt(f.route, flowId, viewport)) ?? []) {
+      const part = failedPartOf(flow, index);
+      if (part !== null && bySpec.size < FAILED_AT_MAX) bySpec.set(part.specId, part);
+    }
+  }
+  return [...bySpec.values()];
+}
+
+function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<string, readonly Flow[]>): FindingRec {
   const omitted = f.details?.omittedNodes;
   const urls = f.urls ?? [];
   const whole = [f.url, ...urls].map((url) => [safe(pathOf(url, f.route)), redactText(pathOf(url, f.route))] as const);
@@ -277,6 +344,7 @@ function findingRec(f: Finding, runOrigin: string | null): FindingRec {
     otherOrigin: isOtherOrigin(f, runOrigin),
     linkPath: linkWhole === null ? null : linkWhole[0],
     fullPaths: fullPathsOf(linkWhole === null ? whole : [...whole, linkWhole]),
+    failedAt: failedAtOf(f, failed),
   };
 }
 
@@ -315,7 +383,22 @@ function flowRec(f: Report['flows'][number]): FlowRec {
     viewport: f.viewport,
     finished: f.status === 'passed' || f.status === 'healed',
     reached: !started ? null : firstStop === -1 ? f.steps.length : firstStop,
+    steps: countOf(f.steps.map((s) => textKey(s.text))),
+    expect: f.expect === undefined ? null : textKey(f.expect.text),
   };
+}
+
+function countOf(texts: readonly string[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of texts) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return counts;
+}
+
+/** What the specs asked for, as a report holds it: input (D270), so every text is redacted; the route is cut as a finding's is. */
+function askedOf(report: Report): RunAsked | null {
+  const asked = report.run.asked;
+  if (asked === undefined) return null;
+  return { more: asked.more, specs: redactDeep(asked.specs).map((spec) => ({ ...spec, route: safe(spec.route) })) };
 }
 
 /** What a report that has no `run.looked` is assumed to have looked at: every default check, and the rules `--dev-server` leaves out. */
@@ -339,7 +422,8 @@ export function recordOf(report: Report): RunRec {
   const recorded = run.looked !== undefined;
   const looked = run.looked === undefined ? assumedLooked(report) : { checks: new Set(run.looked.checks), rulesOff: new Set(run.looked.rulesOff) };
   const runOrigin = originOf(run.baseURL);
-  const findings = report.findings.map((f) => findingRec(f, runOrigin));
+  const failed = failedFlows(report);
+  const findings = report.findings.map((f) => findingRec(f, runOrigin, failed));
   const counts = problemCounts(findings);
   return {
     runId: run.id,
@@ -367,6 +451,7 @@ export function recordOf(report: Report): RunRec {
     settings: settingsOf(report),
     screens: (run.screens ?? []).map(({ name, width, height }) => ({ name: safe(name), width, height })),
     excluded: excludedOf(report),
+    asked: askedOf(report),
   };
 }
 
