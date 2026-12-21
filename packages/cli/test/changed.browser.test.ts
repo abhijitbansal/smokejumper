@@ -619,7 +619,10 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(ref).toBe(report.run.id);
       const listed = await runCli(['spec', 'proposals', ref, '--json'], { cwd: dir });
       expect(listed.code).toBe(0);
-      expect((JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals[0]).toMatchObject({ specId: 'brand-new', why: 'flows' });
+      const [item] = (JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals;
+      // the draft is not a spec of the project yet, and a reason is read from the spec, never from the file (D422)
+      expect(item).toMatchObject({ specId: 'brand-new', state: 'stale' });
+      expect(item).not.toHaveProperty('why');
     });
 
     it('once the draft is copied into the specs folder, spec proposals lists the flows as pending and spec accept writes them after the yes', async () => {
