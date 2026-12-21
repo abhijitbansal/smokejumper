@@ -1,7 +1,7 @@
 // The shape of one change of coverage, and the order the changes are told in (D419).
 import { COVERAGE_CHANGES_MAX, COVERAGE_NAMES_MAX, type CoverageChange, type CoverageDiff, type CoverageEffect } from '@smokejumper/report';
 
-const EFFECT_ORDER: readonly CoverageEffect[] = ['less', 'softer', 'narrowed', 'more', 'stricter'];
+const EFFECT_ORDER: readonly CoverageEffect[] = ['less', 'softer', 'narrowed', 'more', 'stricter', 'neutral'];
 
 /** The effect of the same change read the other way: from the later run to the earlier one. */
 export const REVERSE: Readonly<Record<'less' | 'softer', CoverageEffect>> = { less: 'more', softer: 'stricter' };
@@ -21,7 +21,7 @@ export function ordered(changes: readonly CoverageChange[]): Pick<CoverageDiff, 
   const sorted = [...changes].sort(
     (a, b) => EFFECT_ORDER.indexOf(a.effect) - EFFECT_ORDER.indexOf(b.effect) || b.count - a.count || byText(nameOf(a), nameOf(b)),
   );
-  const totals: CoverageDiff['totals'] = { less: 0, softer: 0, narrowed: 0, more: 0, stricter: 0 };
+  const totals: CoverageDiff['totals'] = { less: 0, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 };
   for (const change of sorted) totals[change.effect]++;
   return { changes: sorted.slice(0, COVERAGE_CHANGES_MAX), totals };
 }

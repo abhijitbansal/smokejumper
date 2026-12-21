@@ -124,25 +124,25 @@ describe('coverageHeadline: the sentence of a run that checked less or judged mo
   const soft = change('flag', 'softer', { subject: '--no-judge' });
 
   it.each<['PASS' | 'FAIL' | 'INCOMPLETE', 'PASS' | 'FAIL' | 'INCOMPLETE' | undefined, string]>([
-    ['FAIL', 'PASS', 'Passes now, but it checked less than the run before.'],
-    ['INCOMPLETE', 'PASS', 'Passes now, but it checked less than the run before.'],
-    ['PASS', 'PASS', 'Passes, but it checked less than the run before.'],
-    ['PASS', 'FAIL', 'This run checked less than the run before.'],
-    ['FAIL', 'INCOMPLETE', 'This run checked less than the run before.'],
-    ['PASS', undefined, 'This run checked less than the run before.'],
+    ['FAIL', 'PASS', 'Passes now, but it checked less than the earlier run.'],
+    ['INCOMPLETE', 'PASS', 'Passes now, but it checked less than the earlier run.'],
+    ['PASS', 'PASS', 'Passes, but it checked less than the earlier run.'],
+    ['PASS', 'FAIL', 'This run checked less than the earlier run.'],
+    ['FAIL', 'INCOMPLETE', 'This run checked less than the earlier run.'],
+    ['PASS', undefined, 'This run checked less than the earlier run.'],
   ])('starts by the verdicts: then %s, now %s', (then, now, lead) => {
     expect(coverageHeadline(coverageOf([less]), then, now)?.lead).toBe(lead);
   });
 
   it('says "judged more softly" when only that is so', () => {
-    expect(coverageHeadline(coverageOf([soft]), 'PASS', 'PASS')?.lead).toBe('Passes, but it judged more softly than the run before.');
-    expect(coverageHeadline(coverageOf([soft]), 'PASS', 'FAIL')?.lead).toBe('This run judged more softly than the run before.');
+    expect(coverageHeadline(coverageOf([soft]), 'PASS', 'PASS')?.lead).toBe('Passes, but it judged more softly than the earlier run.');
+    expect(coverageHeadline(coverageOf([soft]), 'PASS', 'FAIL')?.lead).toBe('This run judged more softly than the earlier run.');
   });
 
   it('says both when it checked less and judged more softly, as the example of the design has it', () => {
     const headline = coverageHeadline(coverageOf(EXAMPLE), 'FAIL', 'PASS');
     expect(headline?.text).toBe(
-      'Passes now, but it checked less and judged more softly than the run before. 3 routes were left out by exclude, the flow checkout lost 2 steps, and the LCP budget of /cart was removed.',
+      'Passes now, but it checked less and judged more softly than the earlier run. 3 routes were left out by exclude, the flow checkout lost 2 steps, and the LCP budget of /cart was removed.',
     );
   });
 
@@ -161,10 +161,10 @@ describe('coverageHeadline: the sentence of a run that checked less or judged mo
   });
 
   it('counts the changes that the data cut off', () => {
-    const cut = coverageOf([less], { totals: { less: 9, softer: 2, narrowed: 0, more: 0, stricter: 0 } });
+    const cut = coverageOf([less], { totals: { less: 9, softer: 2, narrowed: 0, more: 0, stricter: 0, neutral: 0 } });
     const headline = coverageHeadline(cut, 'PASS', 'PASS');
     expect(headline?.detail).toBe('3 routes were left out by exclude and 10 more.');
-    expect(headline?.lead).toBe('Passes, but it checked less and judged more softly than the run before.');
+    expect(headline?.lead).toBe('Passes, but it checked less and judged more softly than the earlier run.');
   });
 
   it('leaves what was left out for this call, and what checks more, out of the sentence', () => {
@@ -182,7 +182,7 @@ describe('coverageHeadline: the sentence of a run that checked less or judged mo
   });
 
   it.prop([fc.boolean(), fc.nat(5), fc.nat(5), fc.nat(5)])('is there exactly when the runs compare and something is less or softer', (comparable, lessN, softerN, otherN) => {
-    const coverage = coverageOf([], { comparable, totals: { less: lessN, softer: softerN, narrowed: otherN, more: otherN, stricter: otherN } });
+    const coverage = coverageOf([], { comparable, totals: { less: lessN, softer: softerN, narrowed: otherN, more: otherN, stricter: otherN, neutral: otherN } });
     expect(coverageHeadline(coverage, 'PASS', 'PASS') === null).toBe(!comparable || lessN + softerN === 0);
   });
 });
@@ -190,7 +190,7 @@ describe('coverageHeadline: the sentence of a run that checked less or judged mo
 describe('changeGroups: the changes by what they do', () => {
   it('puts them under their titles, less first, and counts what the data cut off', () => {
     const coverage = coverageOf([change('route', 'less'), change('ignore', 'softer'), change('spec', 'narrowed'), change('route', 'more'), change('budget', 'stricter', cart)], {
-      totals: { less: 3, softer: 1, narrowed: 1, more: 1, stricter: 1 },
+      totals: { less: 3, softer: 1, narrowed: 1, more: 1, stricter: 1, neutral: 0 },
     });
     expect(changeGroups(coverage).map((g) => [g.effect, g.title, g.lines.length, g.more])).toEqual([
       ['less', 'Checked less', 1, 2],
@@ -229,7 +229,7 @@ describe('shortCounts: the counts of the closing line of a run', () => {
   });
 
   it('says that there are more when the data cut the list', () => {
-    const cut = coverageOf([change('route', 'less', { count: 2 })], { totals: { less: 5, softer: 0, narrowed: 0, more: 0, stricter: 0 } });
+    const cut = coverageOf([change('route', 'less', { count: 2 })], { totals: { less: 5, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 } });
     expect(shortCounts(cut, 'less')).toBe('2 routes and more');
   });
 });
@@ -278,8 +278,11 @@ describe('the lines of a spec, and the sentences beside them', () => {
   it.each<[Parameters<typeof checkedWords>[0], string]>([
     [{ routes: 12, flows: 3, steps: 27 }, '12 routes, 3 flows, 27 steps'],
     [{ routes: 1, flows: 1, steps: 1 }, '1 route, 1 flow, 1 step'],
-    [{ routes: 0, flows: 0, steps: 0 }, '0 routes, 0 flows, 0 steps'],
+    [{ routes: 0, flows: 0, steps: 0 }, '0 routes'],
     [{ routes: 4, flows: null, steps: null }, '4 routes'],
+    [{ routes: 2, sizes: 3, flows: 0, steps: 0 }, '2 routes at 3 sizes'],
+    [{ routes: 1, sizes: 1, flows: 2, steps: 9 }, '1 route at 1 size, 2 flows, 9 steps'],
+    [{ routes: 0, sizes: 0, flows: null, steps: null }, '0 routes'],
   ])('writes what a run was asked to check: %o', (counts, words) => {
     expect(checkedWords(counts)).toBe(words);
   });

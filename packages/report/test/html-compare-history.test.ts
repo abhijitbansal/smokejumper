@@ -234,7 +234,7 @@ describe('the size of the report of a 300-route crawl with 10 full comparisons',
     expect(renderHtml(crawlReport(), { ...crawlExtras(), compare: fullCompare() })).toBe(html);
   });
 
-  it('stays under 10 MiB with what was checked at every cap too: 8,790,705 bytes in all and 3,801 KiB for the tab, 2,883,768 bytes more than without (2,121,200 of them the coverage of the runs, the rest the entries under the settings and the Checked column; D419, 2026-12-21)', () => {
+  it('stays under 10 MiB with what was checked at every cap too: 8,792,256 bytes in all and 3,801 KiB for the tab, 2,883,768 bytes more than without (2,121,200 of them the coverage of the runs, the rest the entries under the settings and the Checked column; D419, 2026-12-21)', () => {
     const covered = renderHtml(crawlReport(), { ...crawlExtras(), compare: coveredCompare() });
     expect(Buffer.byteLength(covered, 'utf8')).toBeLessThan(8_850_000);
     expect(tabKb(covered, 'compare')).toBeLessThan(3900);

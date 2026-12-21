@@ -629,7 +629,7 @@ function comparisonWithCoverage(name = '/blog'): CompareExtras {
   const none = { rows: [], total: 0 };
   const coverage: CoverageDiff = {
     changes: [{ effect: 'less', kind: 'route', subject: '', count: 1, names: [name], cause: 'exclude' }],
-    totals: { less: 1, softer: 0, narrowed: 0, more: 0, stricter: 0 }, comparable: true, specsRecorded: { then: true, now: true },
+    totals: { less: 1, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 }, comparable: true, specsRecorded: { then: true, now: true },
     specs: [], specsTotal: 0, softened: none, ignoredNow: none,
   };
   const run = { ref: 'then', verdict: 'FAIL', coverage } as ComparedRun;
@@ -637,7 +637,7 @@ function comparisonWithCoverage(name = '/blog'): CompareExtras {
 }
 
 describe('smokejumper comment: what a run of the runs folder checked less', () => {
-  const HEADLINE = '**This run checked less than the run before.** 1 route was left out by exclude.';
+  const HEADLINE = '**This run checked less than the earlier run.** 1 route was left out by exclude.';
 
   /** A project whose newest run is day 9 of the group, and a stand-in for its comparison. */
   async function project(made: () => Promise<CompareExtras> = async () => comparisonWithCoverage()) {
@@ -701,7 +701,7 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
     expect(p.asked).toEqual([]);
     expect(r.body).toContain('## smokejumper: FAIL');
-    expect(r.body).not.toContain('than the run before');
+    expect(r.body).not.toContain('than the earlier run');
   });
 
   // loading a config runs it: a run folder can be downloaded, so finding its earlier runs must not run the code of the repository
@@ -722,7 +722,7 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
     expect(p.asked).toEqual([p.run]);
     expect(r.body).toContain('## smokejumper: FAIL');
-    expect(r.body).not.toContain('than the run before');
+    expect(r.body).not.toContain('than the earlier run');
   });
 
   it('builds the comparison of a real runs folder and posts, with nothing printed to stderr', async () => {

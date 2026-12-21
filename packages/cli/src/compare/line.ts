@@ -1,4 +1,4 @@
-import { shortCounts, type CompareExtras, type ComparedRun } from '@smokejumper/report';
+import { lostEnd, shortCounts, type CompareExtras, type ComparedRun } from '@smokejumper/report';
 import { plainLine } from '../text';
 
 /**
@@ -26,12 +26,22 @@ export function compareText(compare: CompareExtras | undefined): string | undefi
   if (run === undefined || run.notes.includes('tool-version')) return undefined;
   const failing = run.nowGating.total;
   const nowFails = failing > 0 ? `, ${failing} now ${failing === 1 ? 'fails' : 'fail'} the run` : '';
-  return `${run.fresh.total} new, ${run.fixed.total} fixed, ${run.still} still there${nowFails} since ${plainLine(run.ref)}${checkedEnd(run)}`;
+  return `${run.fresh.total} new, ${run.fixed.total} fixed, ${run.still} still there${nowFails} since ${plainLine(run.ref)}${checkedEnd(run)}${failedEnd(run)}`;
 }
 
-/** `; checked less: 3 routes, 2 steps` and `; judged more softly: ...` (D419); nothing when the runs cannot be compared. */
+/** `; run <ref> failed and also checked ...`, when a failed earlier run says what this comparison does not (D423). */
+function failedEnd({ failedBefore }: ComparedRun): string {
+  return failedBefore === undefined ? '' : `; ${plainLine(`run ${failedBefore.ref} ${failedBefore.what}`)}`;
+}
+
+/**
+ * `; checked less: 3 routes, 2 steps` and `; judged more softly: ...` (D419), only for runs that can be compared, then the failing
+ * problems that went without being fixed (D423), which is a fact of any two runs.
+ */
 function checkedEnd({ coverage }: ComparedRun): string {
-  if (coverage === undefined || !coverage.comparable) return '';
+  if (coverage === undefined) return '';
   const end = (label: string, counts: string): string => (counts === '' ? '' : `; ${label}: ${counts}`);
-  return `${end('checked less', shortCounts(coverage, 'less'))}${end('judged more softly', shortCounts(coverage, 'softer'))}`;
+  const less = coverage.comparable ? `${end('checked less', shortCounts(coverage, 'less'))}${end('judged more softly', shortCounts(coverage, 'softer'))}` : '';
+  const lost = lostEnd(coverage);
+  return `${less}${lost === '' ? '' : `; ${lost}`}`;
 }

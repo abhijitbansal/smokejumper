@@ -76,10 +76,24 @@ function statusChanges(about: About, then: AskedSpec, now: AskedSpec): CoverageC
   return [{ effect, kind: 'status', ...about, count: 1, names: [about.subject], then: then.status, now: now.status }];
 }
 
+/**
+ * A sign-in or a count of other origins that was taken out is checked less, one that was put on is checked more; another sign-in is
+ * only a line of the spec (D423). Specs with one digest ask the same, also when one report was written without these keys.
+ */
+function reachChanges(about: About, then: AskedSpec, now: AskedSpec): CoverageChange[] {
+  if (then.digest === now.digest) return [];
+  const out: CoverageChange[] = [];
+  if ((then.auth === undefined) !== (now.auth === undefined)) {
+    out.push({ effect: now.auth === undefined ? 'less' : 'more', kind: 'auth', ...about, count: 1, names: [(then.auth ?? now.auth) as string] });
+  }
+  if (then.crossOrigin !== now.crossOrigin) out.push({ effect: now.crossOrigin === true ? 'more' : 'less', kind: 'cross-origin', ...about, count: 1, names: [] });
+  return out;
+}
+
 /** `flowsRun`: both runs ran the flows of their specs (a crawl runs none). */
 export function partChanges(then: AskedSpec, now: AskedSpec, flowsRun: boolean): CoverageChange[] {
   const about: About = { subject: now.id, route: now.route };
-  const numbers = [...budgetChanges(about, then, now), ...statusChanges(about, then, now)];
+  const numbers = [...budgetChanges(about, then, now), ...statusChanges(about, then, now), ...reachChanges(about, then, now)];
   if (then.cut === true || now.cut === true) return numbers;
   const texts = ignoreChanges(about, then, now);
   if (!flowsRun) return [...numbers, ...texts];

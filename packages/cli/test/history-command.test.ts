@@ -32,8 +32,8 @@ describe('smokejumper history: the runs of the group over time', () => {
     const lines = r.stdout.trimEnd().split('\n');
     expect(lines[0]).toMatch(/^REF\s+STARTED\s+VERDICT\s+MUST\s+SHOULD\s+PAGES\s+MEDIAN LCP\s+CHECKED$/);
     expect(lines.slice(1).map((line) => line.split(/\s{2,}/)[0])).toEqual([refOf(3), refOf(5), `${refOf(9)} (latest)`]);
-    expect(lines[2]).toMatch(/FAIL\s+1\s+0\s+1\s+1200 ms\s+1 route$/);
-    expect(lines[1]).toMatch(/PASS\s+0\s+0\s+1\s+1000 ms\s+1 route$/);
+    expect(lines[2]).toMatch(/FAIL\s+1\s+0\s+1\s+1200 ms\s+1 route at 1 size$/);
+    expect(lines[1]).toMatch(/PASS\s+0\s+0\s+1\s+1000 ms\s+1 route at 1 size$/);
   });
 
   it('--limit keeps the newest runs, the latest included', async () => {

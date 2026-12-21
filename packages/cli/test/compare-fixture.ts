@@ -33,6 +33,7 @@ export function finding(over: FindingOver = {}): FindingRec {
     suppressed: over.status === 'suppressed',
     message: `${source} on ${route}`.slice(0, DIGEST_MESSAGE_MAX),
     omitted: false,
+    landing: false,
     // an origin that is not known counts as another one, so a finding of the fixture is about another origin unless a test says it is not
     otherOrigin: true,
     linkPath: null,
@@ -93,6 +94,7 @@ export function run(over: RunOver = {}): RunRec {
     should: 0,
     settings: null,
     settingItems: new Map(),
+    settingDefaults: new Set(),
     noJudge: null,
     crawlCut: false,
     screens: [],

@@ -4,7 +4,7 @@
  * so that it is read with no script and printed. The words are `coverage-words`, shared with the terminal and the Markdown. Every
  * text is a report's text and is escaped, and every list is cut here too, as in `compare-lists`.
  */
-import { changeGroups, coverageHeadline, SIGN_WORDS, softenedWords, specLineWords, specsNote, specTitle, type CoverageVerdict } from '../coverage-words';
+import { changeGroups, coverageHeadline, isUnheld, SIGN_WORDS, softenedWords, specLineWords, specsNote, specTitle, type CoverageVerdict } from '../coverage-words';
 import { escapeHtml as e } from '../escape';
 import { COPY } from './copy';
 import { cut, type ListEnv } from './compare-lists';
@@ -42,7 +42,8 @@ export function coverageWarning(run: ComparedRun, at: number, now: CoverageVerdi
   const headline = coverageHeadline(run.coverage, run.verdict, now);
   if (headline === null) return '';
   const link = `<p><a href="#${coverId(at)}">${e(COPY.compare.coverage.see)}</a></p>`;
-  return `<div class="cmp-warn" data-part="cmp-warn"><p class="cmp-warn-lead">${e(headline.lead)}</p><p>${e(headline.detail)}</p>${link}</div>`;
+  const detail = headline.detail === '' ? '' : `<p>${e(headline.detail)}</p>`;
+  return `<div class="cmp-warn" data-part="cmp-warn"><p class="cmp-warn-lead">${e(headline.lead)}</p>${detail}${link}</div>`;
 }
 
 /** The line beside the verdict of the Overview, for the comparison the page opens on. */
@@ -67,7 +68,8 @@ function problemRow(kind: 'softened' | 'ignored-now', p: CompareProblem, why: st
   const message = e(cut(p.message));
   const text = card === undefined ? message : `<a href="#finding-${e(card)}">${message}</a>`;
   const others = p.moreRoutes ?? Math.max(0, p.routes - 1);
-  const where = `<code>${e(cut(p.route))}</code>${others > 0 ? ` ${e(COPY.compare.moreRoutes(others))}` : ''}`;
+  const id = kind === 'softened' && p.id !== undefined ? ` <code>${e(cut(p.id))}</code>` : '';
+  const where = `<code>${e(cut(p.route))}</code>${others > 0 ? ` ${e(COPY.compare.moreRoutes(others))}` : ''}${id}`;
   return `<li data-cmp-row="${kind}" data-cmp-level="${e(p.level)}">${levelChip(p.level)} <span class="cmp-text">${text}</span> <span class="muted">${where}</span>${why === '' ? '' : ` <span class="muted">${e(why)}</span>`}</li>`;
 }
 
@@ -92,7 +94,7 @@ const specLine = (line: SpecLine): string =>
 function specBlock(spec: SpecDiff, lines: readonly SpecLine[]): string {
   const c = COPY.compare.coverage;
   const left = spec.lines.length + spec.more - lines.length;
-  const unheld = spec.notStored === true ? muted(c.notStored) : '';
+  const unheld = spec.notStored === true ? muted(c.notStored) : isUnheld(spec) ? muted(c.unheld) : '';
   const list = lines.length === 0 ? '' : `<ul class="cmp-lines">${lines.map(specLine).join('')}</ul>`;
   return `<details class="cmp-spec" data-spec="${e(cut(spec.id))}" open><summary>${e(specTitle(spec))}</summary>${unheld}${list}${left > 0 ? muted(c.moreLines(left)) : ''}</details>`;
 }

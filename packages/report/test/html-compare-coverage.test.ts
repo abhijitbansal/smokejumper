@@ -33,7 +33,7 @@ describe('the marked block of the Compare tab', () => {
   it('says the headline above the result sentence and links to the changes', () => {
     const html = compareTabOf([warned()]);
     expect(textOf(part(html, 'cmp-warn'))).toBe(
-      'Passes now, but it checked less and judged more softly than the run before. 3 routes were left out by exclude, the flow checkout lost 2 steps, and the LCP budget of /cart was removed. See what changed in what was checked',
+      'Passes now, but it checked less and judged more softly than the earlier run. 3 routes were left out by exclude, the flow checkout lost 2 steps, and the LCP budget of /cart was removed. See what changed in what was checked',
     );
     expect(html.indexOf('data-part="cmp-warn"')).toBeLessThan(html.indexOf('data-part="cmp-result"'));
     expect(part(html, 'cmp-warn')).toContain('href="#cmp-cov-0"');
@@ -42,7 +42,7 @@ describe('the marked block of the Compare tab', () => {
 
   it('words it by the verdict of this run', () => {
     const failing = tab(pageOf(compareOf([warned()]), pageReport()), 'compare');
-    expect(textOf(part(failing, 'cmp-warn'))).toContain('This run checked less and judged more softly than the run before.');
+    expect(textOf(part(failing, 'cmp-warn'))).toContain('This run checked less and judged more softly than the earlier run.');
   });
 
   it.each<[string, ComparedRun]>([
@@ -68,7 +68,7 @@ describe('the section with what changed', () => {
   });
 
   it('counts the changes that the data cut off', () => {
-    const coverage = coverageOf([change('route', 'less')], { totals: { less: 4, softer: 0, narrowed: 0, more: 0, stricter: 0 } });
+    const coverage = coverageOf([change('route', 'less')], { totals: { less: 4, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 } });
     expect(textOf(sectionOf(compareTabOf([calmRun(2, { coverage })])))).toContain('and 3 more changes, not listed');
   });
 
@@ -152,7 +152,7 @@ describe('the line beside the verdict on the Overview', () => {
 
   it('says the lead of the headline and links to the Compare tab', () => {
     const html = overview(compareOf([warned()]));
-    expect(textOf(part(html, 'cov-line'))).toBe('Passes now, but it checked less and judged more softly than the run before. See what changed');
+    expect(textOf(part(html, 'cov-line'))).toBe('Passes now, but it checked less and judged more softly than the earlier run. See what changed');
     expect(part(html, 'cov-line')).toContain('<a href="#compare">');
     expect(html.indexOf('data-part="cov-line"')).toBeGreaterThan(html.indexOf('data-part="verdict"'));
     expect(html.indexOf('data-part="cov-line"')).toBeLessThan(html.indexOf('class="covered"'));

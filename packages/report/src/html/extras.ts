@@ -190,20 +190,23 @@ export interface SizesChanged {
 
 /**
  * What a change of coverage does (D419). `less`: this run looked at less; `softer`: it judged more softly; `narrowed`: specs were left
- * out for this one call (`--spec`, `--tag`, `--changed`); `more` and `stricter`: the reverse of the first two. Only `less` and `softer` warn.
+ * out for this one call (`--spec`, `--tag`, `--changed`); `more` and `stricter`: the reverse of the first two; `neutral`: something
+ * changed and takes nothing away (a rename, a move; D423). Only `less` and `softer` warn.
  */
-export type CoverageEffect = 'less' | 'softer' | 'narrowed' | 'more' | 'stricter';
+export type CoverageEffect = 'less' | 'softer' | 'narrowed' | 'more' | 'stricter' | 'neutral';
 
 /** What changed: a thing that is checked, or something that decides how it is judged. */
 export type CoverageKind =
   | 'route' | 'size' | 'check' | 'rule' | 'spec' | 'flow' | 'step' | 'expect' | 'invariant'
-  | 'setting' | 'flag' | 'ignore' | 'budget' | 'status';
+  | 'setting' | 'flag' | 'ignore' | 'budget' | 'status' | 'auth' | 'cross-origin';
 
 /**
  * Why it changed, as far as the two reports tell. `exclude`: left out by a glob; `spec-gone`: its spec was deleted; `not-chosen`: by
- * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: not known.
+ * `--spec`, `--tag` or `--changed`; `stopped`: the run ended early; `page-limit`: the page limit of the crawl; `unknown`: between two
+ * crawls, not known; `not-run`: not known, and no crawl could have found it; `moved`: a spec that names another route now;
+ * `renamed`: a spec or a flow under another name; `tool-default`: a setting that is the default in both runs, of two tool versions.
  */
-export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown';
+export type CoverageCause = 'exclude' | 'spec-gone' | 'not-chosen' | 'stopped' | 'page-limit' | 'unknown' | 'not-run' | 'moved' | 'renamed' | 'tool-default';
 
 /**
  * One change, structured, so that the page, the terminal and the Markdown say it with the same words. `subject` is what it is
@@ -228,7 +231,7 @@ export interface CoverageChange {
 /** One line of a spec that was put in or taken out. */
 export interface SpecLine {
   sign: '+' | '-';
-  part: 'flow' | 'step' | 'expect' | 'invariant' | 'ignore' | 'budget' | 'status' | 'size';
+  part: 'flow' | 'step' | 'expect' | 'invariant' | 'ignore' | 'budget' | 'status' | 'size' | 'url' | 'auth' | 'crossOrigin';
   /** the flow of a step or an expectation */
   flow?: string;
   text: string;
@@ -244,9 +247,25 @@ export interface SpecDiff {
   notStored?: true;
 }
 
-/** A problem that is still there and no longer fails the run. `setting`: a setting that decides it differs; `unknown`: the reports do not tell. */
+/**
+ * Why a problem that failed the earlier run does not fail this one and is not called fixed (D423). Still there: `baseline`, `draft`,
+ * `setting` (a setting that decides it differs), `unknown` (the reports do not tell) and `ignored`. Not looked for: `exclude` (its page
+ * was left out), `page`, `width`, `check`, `rule`, `flow`, `spec`, `auth`, `http-access`. `not-compared`: a list was cut, or a
+ * setting that decides whether it is there differs.
+ */
+export type LostReason =
+  | 'baseline' | 'draft' | 'setting' | 'unknown' | 'ignored'
+  | 'exclude' | 'page' | 'width' | 'check' | 'rule' | 'flow' | 'spec' | 'auth' | 'http-access' | 'not-compared';
+
+/** A failed earlier run that says what the chosen comparison does not: the line is `Run <ref> <what>.` (D423). */
+export interface FailedRun {
+  ref: string;
+  what: string;
+}
+
+/** A problem that failed the earlier run, does not fail this one and is not fixed. Its level is the one it failed with. */
 export interface SoftenedProblem extends CompareProblem {
-  because: 'baseline' | 'draft' | 'setting' | 'unknown';
+  because: LostReason;
 }
 
 /** The limits of the coverage data: the names of one change, the changes, the specs that differ and the lines of one. */
@@ -267,13 +286,17 @@ export interface CoverageDiff {
   specsRecorded: { then: boolean; now: boolean };
   specs: SpecDiff[];
   specsTotal: number;
-  softened: { rows: SoftenedProblem[]; total: number };
+  /** every problem that failed the earlier run, is not fixed and does not fail this one; `by` counts all of them by why */
+  softened: { rows: SoftenedProblem[]; total: number; by?: Partial<Record<LostReason, number>> };
+  /** the other problems that are ignored now: they did not fail the earlier run */
   ignoredNow: ProblemList;
 }
 
 /** What a run was asked to check, for the history: null where the run did not record its specs. */
 export interface CheckedCounts {
   routes: number;
+  /** the screen widths the run loaded a page at (D423) */
+  sizes?: number;
   flows: number | null;
   steps: number | null;
 }
@@ -309,6 +332,8 @@ export interface ComparedRun {
   config: { rows: Array<{ key: string; now: string; then: string; added?: string[]; removed?: string[] }>; total: number } | null;
   /** what this run checked less or judged more softly; absent when it could not be told */
   coverage?: CoverageDiff;
+  /** only on the run the page opens on, when it warns of nothing and a comparison with a failed earlier run does */
+  failedBefore?: FailedRun;
   notes: CompareNote[];
   /** what the `viewports` note says; absent when the two runs used the same sizes */
   sizes?: SizesChanged;

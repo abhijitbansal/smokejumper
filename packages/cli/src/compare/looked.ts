@@ -1,4 +1,4 @@
-import { budgetsAsked, BUDGET_KEYS, failedPartGone } from './asked-rule';
+import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers } from './asked-rule';
 import { entriesDiffer } from './coverage-settings';
 import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
 import { storedGlobsMatcher } from './stored-globs';
@@ -188,6 +188,16 @@ function budgetGone(observer: RunRec, f: FindingRec): boolean {
 const budgetKeyOf = (f: FindingRec) => (f.source === 'perf' && f.rule !== null ? (BUDGET_KEYS[f.rule] ?? null) : null);
 
 /**
+ * Whether the two runs were asked the same of this finding by the specs of its route: the sign-in decides what a `page` finding
+ * says, and `crossOrigin` whether a request to another origin is counted (D423).
+ */
+function askedOtherwise(observer: RunRec, origin: RunRec, f: FindingRec): boolean {
+  if (budgetGone(observer, f)) return true;
+  if (f.source === 'page') return reachDiffers(observer, origin, f.route, 'auth');
+  return f.source === 'duplicate-requests' && f.otherOrigin && reachDiffers(observer, origin, f.route, 'crossOrigin');
+}
+
+/**
  * Whether the run left out, or may have left out, one path the finding was seen at or the page its broken link points to. A page
  * the run loaded was not left out, whatever a glob says of its path (a glob such as `/*` names `/` for a reader that is not exact).
  * Any other path is left out when a glob names it, or when the report does not say all that was left out: a glob that is cut or not
@@ -205,7 +215,7 @@ function pathLeftOut(run: RunRec, f: FindingRec, path: string, isLink: boolean):
 }
 
 /** Whether the run left out, or may have left out, a page the finding was seen at or the page its broken link points to (D412): the page was not asked for, so the finding's absence says nothing, even when another page of the route was loaded. */
-function wasLeftOut(run: RunRec, f: FindingRec): boolean {
+export function wasLeftOut(run: RunRec, f: FindingRec): boolean {
   if (run.excluded === null) return false;
   return f.paths.some((path) => pathLeftOut(run, f, path, false)) || (f.linkPath !== null && pathLeftOut(run, f, f.linkPath, true));
 }
@@ -238,7 +248,7 @@ export function lookedFor(observer: RunRec, origin: RunRec, f: FindingRec): Look
     if (flowProblem(observer, origin, f, w)) return no('flow');
   }
   // last: a route that was not loaded says so first
-  return budgetGone(observer, f) ? no('spec') : YES;
+  return askedOtherwise(observer, origin, f) ? no('spec') : YES;
 }
 
 /**
@@ -283,8 +293,13 @@ function readsApiOrigins(f: FindingRec): boolean {
   return (f.source === 'perf' && API_ORIGIN_PERF_RULES.has(f.rule)) || (f.source === 'security' && API_ORIGIN_SECURITY_RULES.has(f.rule));
 }
 
-/** The settings of the config that can make a finding go or come with no change of the app: the limits of its perf rule, and `apiOrigins` for a finding about another origin that reads it. */
-function decidingSettings(f: FindingRec): readonly string[] {
+/**
+ * The settings of the config that can make a finding go or come with no change of the app: the limits of its perf rule, `apiOrigins`
+ * for a finding about another origin that reads it, and `loginPaths` for a page that landed somewhere else: a sign-in page that is
+ * no longer named is checked as if it were the page (D423).
+ */
+export function decidingSettings(f: FindingRec): readonly string[] {
+  if (f.landing) return ['loginPaths'];
   const limits = f.source === 'perf' && f.rule !== null ? (PERF_LIMITS[f.rule] ?? []) : [];
   return readsApiOrigins(f) ? [...limits, API_ORIGINS_SETTING] : limits;
 }

@@ -62,9 +62,9 @@ Diff of each changed spec: the lines taken out and put in, by part (flow and its
 
 ## What the reader sees
 
-> **Passes now, but it checked less than the run before.** 3 routes were left out by `exclude`, the flow `checkout` lost 2 steps, and the LCP budget of `/cart` was removed.
+> **Passes now, but it checked less than the earlier run.** 3 routes were left out by `exclude`, the flow `checkout` lost 2 steps, and the LCP budget of `/cart` was removed.
 
-- Wording by verdict: earlier FAIL and now PASS: "Passes now, but it checked less than the run before."; PASS and PASS: "Passes, but it checked less than the run before."; now FAIL or INCOMPLETE: "This run checked less than the run before." With only softer changes: "judged more softly" in place of "checked less"; with both: "checked less and judged more softly". At most 3 changes in the sentence, then "and 4 more".
+- Wording by verdict: earlier FAIL and now PASS: "Passes now, but it checked less than the earlier run."; PASS and PASS: "Passes, but it checked less than the earlier run."; now FAIL or INCOMPLETE: "This run checked less than the earlier run." With only softer changes: "judged more softly" in place of "checked less"; with both: "checked less and judged more softly". At most 3 changes in the sentence, then "and 4 more".
 - Compare tab: a marked block above the result sentence, then "What changed in what was checked" with the changes grouped by effect, the softened problems, and one expander per changed spec with its lines (`-` and `+` as text, not only colour). Without a script everything is on the page.
 - Overview: one line beside the verdict with a link to Compare, only for less or softer against the run the page opens on.
 - History: a "Checked" column (routes, flows, steps).
@@ -80,3 +80,5 @@ An earlier report is input (D270): `run.asked` is read through the schema with i
 ## Tests
 
 Every change kind has a case that must show it and a near miss that must not. Also: the six rows of the table above; the same run against itself has no coverage change (property); swapping the runs turns less into more and softer into stricter (property); a 0.3 report on either side; hostile text; the 300-route size guard.
+
+Amended by D423: the headline also counts each problem that failed the earlier run and is gone without being fixed.

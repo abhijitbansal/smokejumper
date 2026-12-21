@@ -41,6 +41,9 @@ const askedSpec = z.object({
   invariants: z.array(z.string()).max(MAX_ASKED_INVARIANTS),
   ignores: z.array(z.object({ check: z.string(), pattern: z.string(), reason: z.string().optional() })).max(MAX_ASKED_IGNORES),
   budgets: z.object({ lcpMs: z.number().optional(), cls: z.number().optional(), transferKb: z.number().optional(), requests: z.number().optional() }).optional(),
+  url: z.string().optional(),
+  auth: z.string().optional(),
+  crossOrigin: z.literal(true).optional(),
   digest: z.string(),
   cut: z.literal(true).optional(),
 });

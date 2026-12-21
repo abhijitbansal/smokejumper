@@ -3,12 +3,13 @@
  * terminal and the Markdown take them from here, so that the three say the same thing. Everything comes out as plain text: each
  * caller escapes it in its own way. The names and values of a change are a report's text, so each is put on one line and cut here.
  */
-import { COVERAGE_NAMES_MAX, type CheckedCounts, type CoverageChange, type CoverageDiff, type CoverageEffect, type CoverageKind, type SoftenedProblem, type SpecDiff, type SpecLine } from './html/extras';
+import { lostMakesHeadline, lostSentence } from './coverage-lost';
+import { COVERAGE_NAMES_MAX,type CheckedCounts, type CoverageChange, type CoverageDiff, type CoverageEffect, type CoverageKind, type SoftenedProblem, type SpecDiff, type SpecLine } from './html/extras';
 
 export type CoverageVerdict = 'PASS' | 'FAIL' | 'INCOMPLETE';
 
 /** The effects in the order the data lists them: the first two are the warning. */
-export const COVERAGE_EFFECTS: readonly CoverageEffect[] = ['less', 'softer', 'narrowed', 'more', 'stricter'];
+export const COVERAGE_EFFECTS: readonly CoverageEffect[] = ['less', 'softer', 'narrowed', 'more', 'stricter', 'neutral'];
 
 /** The most changes the headline names. */
 export const HEADLINE_CHANGES_MAX = 3;
@@ -46,22 +47,25 @@ const ROUTE_CAUSE: Record<string, (n: number) => string> = {
   stopped: (n) => `${was(n)} left out because the run stopped early`,
   'page-limit': (n) => `${was(n)} left out by the page limit of the crawl`,
   unknown: (n) => `${n === 1 ? 'is' : 'are'} no longer found by the crawl`,
+  'not-run': (n) => `${n === 1 ? 'is' : 'are'} no longer checked`,
 };
 
 function routeWords(c: CoverageChange): string {
   const n = c.count;
   if (c.effect === 'narrowed') return `${plural(n, 'route')} ${was(n)} not chosen for this run`;
-  if (!isGone(c)) return `${n} more ${n === 1 ? 'route' : 'routes'} ${was(n)} checked`;
+  if (!isGone(c) && c.effect !== 'neutral') return `${n} more ${n === 1 ? 'route' : 'routes'} ${was(n)} checked`;
   const why = c.cause === undefined ? undefined : ROUTE_CAUSE[c.cause];
   return `${plural(n, 'route')} ${why === undefined ? `${was(n)} left out` : why(n)}`;
 }
 
 function specWords(c: CoverageChange): string {
+  if (c.cause === 'moved') return `the spec ${tidy(c.subject)} moved from ${tidy(c.then ?? '')} to ${tidy(c.now ?? '')}`;
+  if (c.cause === 'renamed') return `the spec ${tidy(c.then ?? '')} is named ${tidy(c.now ?? '')} now`;
   const n = c.count;
   const start = `${plural(n, 'spec')} ${was(n)}`;
   if (c.effect === 'narrowed') return `${start} not chosen for this run`;
-  if (!isGone(c)) return `${start} added`;
   if (c.cause === 'spec-gone') return `${start} deleted`;
+  if (!isGone(c)) return `${start} added`;
   if (c.cause === 'not-chosen') return `${start} not chosen`;
   return `${start} left out${c.cause === 'exclude' ? ' by exclude' : ''}`;
 }
@@ -76,7 +80,8 @@ function theFlow(c: CoverageChange, long: boolean, name = c.flow): string | null
 }
 
 function flowWords(c: CoverageChange, long: boolean): string {
-  const done = isGone(c) ? 'removed' : 'added';
+  if (c.cause === 'renamed') return `${theFlow(c, long) ?? 'a flow'} is named ${tidy(c.now ?? '')} now`;
+  const done =isGone(c) ? 'removed' : 'added';
   const flow = c.count === 1 ? theFlow(c, long, c.flow ?? c.names[0]) : null;
   return flow === null ? `${plural(c.count, 'flow')} ${was(c.count)} ${done}` : `${flow} was ${done}`;
 }
@@ -96,8 +101,22 @@ function expectWords(c: CoverageChange, long: boolean): string {
 
 const invariantWords = (c: CoverageChange): string => `${plural(c.count, 'invariant')}${where(c)} ${was(c.count)} ${isGone(c) ? 'removed' : 'added'}`;
 
+/** A login path that is taken out is one redirect to sign in that no longer fails a run. */
+function loginPathWords(c: CoverageChange): string {
+  return `${plural(c.count, 'path')} ${was(c.count)} ${isGone(c) ? 'taken out of' : 'added to'} loginPaths`;
+}
+
+/** A rule of the config that silences findings is the most direct way to a pass, so it is named as what it is. */
+function ignoreRuleWords(c: CoverageChange): string {
+  return `${plural(c.count, 'ignore rule')} ${was(c.count)} ${isGone(c) ? 'added to' : 'removed from'} the config`;
+}
+
 /** A setting with two short values says both; a list, or a long value, is only named. */
-function settingWords({ subject, then, now }: CoverageChange): string {
+function settingWords(change: CoverageChange): string {
+  const { subject, then, now } = change;
+  if (change.cause === 'tool-default') return `the default of ${tidy(subject)} changed with the tool`;
+  if (subject === 'loginPaths') return loginPathWords(change);
+  if (subject === 'ignore') return ignoreRuleWords(change);
   const short = (value: string | undefined): value is string => value !== undefined && value.length <= VALUE_MAX;
   const key = tidy(subject);
   return short(then) && short(now) ? `${key} went from ${tidy(then)} to ${tidy(now)}` : `the setting ${key} changed`;
@@ -135,7 +154,14 @@ function statusWords(c: CoverageChange): string {
   return `${spec} is ${isGone(c) ? 'a draft' : 'approved'} now`;
 }
 
+const authWords = (c: CoverageChange): string => `the spec ${tidy(c.subject)}${where(c)} ${isGone(c) ? 'no longer signs in' : 'signs in now'}`;
+
+const crossOriginWords = (c: CoverageChange): string =>
+  `duplicate requests to other origins are ${isGone(c) ? 'no longer counted' : 'counted'}${where(c, 'for')}${isGone(c) ? '' : ' now'}`;
+
 const WORDS: Record<CoverageKind, (c: CoverageChange, long: boolean) => string> = {
+  auth: authWords,
+  'cross-origin': crossOriginWords,
   route: routeWords,
   size: counted('screen size', 'left out', 'added'),
   check: counted('check', 'turned off', 'turned on'),
@@ -183,8 +209,8 @@ export interface CoverageHeadline {
 }
 
 function leadOf(what: string, then: CoverageVerdict, now: CoverageVerdict | undefined): string {
-  if (now !== 'PASS') return `This run ${what} than the run before.`;
-  return `${then === 'PASS' ? 'Passes' : 'Passes now'}, but it ${what} than the run before.`;
+  if (now !== 'PASS') return `This run ${what} than the earlier run.`;
+  return `${then === 'PASS' ? 'Passes' : 'Passes now'}, but it ${what} than the earlier run.`;
 }
 
 /** The clauses as one sentence; a sentence that starts with a word of ours gets a capital, and one that starts with a key or a flag does not. */
@@ -193,23 +219,32 @@ function sentence(parts: readonly string[]): string {
   const head = parts.slice(0, -1);
   const last = parts.at(-1) as string;
   const joined = head.length === 0 ? last : head.length === 1 ? `${head[0]} and ${last}` : `${head.join(', ')}, and ${last}`;
-  return `${joined.replace(/^(?=(?:the|this|a) )./, (c) => c.toUpperCase())}.`;
+  return `${joined.replace(/^(?=(?:the|this|a|duplicate) )./, (c) => c.toUpperCase())}.`;
+}
+
+/** The headline of a comparison where nothing is less or softer and a problem that failed is gone all the same. */
+function lostHeadline(said: string, then: CoverageVerdict, now: CoverageVerdict | undefined): CoverageHeadline {
+  const lead = now === 'PASS' ? `${then === 'PASS' ? 'Passes' : 'Passes now'}, but ${said}` : said;
+  return { lead, clauses: [], more: 0, detail: '', text: lead };
 }
 
 /**
  * The one warning of a comparison, or null: when there is no coverage, the runs cannot be compared (`comparable`), or nothing is
- * less or softer. `then` is the verdict of the earlier run, `now` of this one; without `now` the sentence says nothing of a pass.
+ * less or softer and no problem that failed is gone without being fixed (D423). `then` is the verdict of the earlier run, `now` of
+ * this one; without `now` the sentence says nothing of a pass.
  */
 export function coverageHeadline(coverage: CoverageDiff | undefined, then: CoverageVerdict, now?: CoverageVerdict): CoverageHeadline | null {
   if (coverage === undefined || !coverage.comparable) return null;
   const { less, softer } = coverage.totals;
-  if (less + softer === 0) return null;
+  const lost = lostMakesHeadline(coverage) ? lostSentence(coverage) : '';
+  if (less + softer === 0) return lost === '' ? null : lostHeadline(lost, then, now);
   const warned = coverage.changes.filter((c) => c.effect === 'less' || c.effect === 'softer');
   const clauses = warned.slice(0, HEADLINE_CHANGES_MAX).map(changeWords);
   const more = Math.max(less + softer, warned.length) - clauses.length;
   const what = [less > 0 ? 'checked less' : '', softer > 0 ? 'judged more softly' : ''].filter((part) => part !== '').join(' and ');
   const lead = leadOf(what, then, now);
-  const detail = clauses.length === 0 ? '' : sentence(more > 0 ? [...clauses, `${more} more`] : clauses);
+  const changed = clauses.length === 0 ? '' : sentence(more > 0 ? [...clauses, `${more} more`] : clauses);
+  const detail = [changed, lost].filter((part) => part !== '').join(' ');
   return { lead, clauses, more, detail, text: detail === '' ? lead : `${lead} ${detail}` };
 }
 
@@ -220,6 +255,7 @@ const GROUP_TITLES: Record<CoverageEffect, string> = {
   narrowed: 'Left out for this run only',
   more: 'Checked more',
   stricter: 'Judged more strictly',
+  neutral: 'Also changed',
 };
 
 export interface ChangeGroup {
@@ -254,6 +290,8 @@ const NOUNS: Record<CoverageKind, [one: string, many: string]> = {
   ignore: ['ignore entry', 'ignore entries'],
   budget: ['budget', 'budgets'],
   status: ['spec status', 'spec statuses'],
+  auth: ['sign-in', 'sign-ins'],
+  'cross-origin': ['other-origin count', 'other-origin counts'],
 };
 
 /** `3 routes, 2 steps`: what has `effect`, counted by kind, in the order it comes; `''` for nothing. */
@@ -279,6 +317,9 @@ const PART_WORDS: Record<SpecLine['part'], string> = {
   budget: 'budget',
   status: 'status',
   size: 'screen width',
+  url: 'address',
+  auth: 'sign-in',
+  crossOrigin: 'duplicate requests to other origins',
 };
 
 /** A line of a spec without its sign: `step of checkout: Click Buy`. */
@@ -293,6 +334,9 @@ function changedWords({ lines, more, notStored }: SpecDiff): string {
   const put = lines.length - out;
   return ['changed', out > 0 ? `${plural(out, 'line')} taken out` : '', put > 0 ? `${plural(put, 'line')} put in` : ''].filter((part) => part !== '').join(', ');
 }
+
+/** Whether a spec changed and no line says how, though nothing of it was cut. */
+export const isUnheld = ({ change, lines, more, notStored }: SpecDiff): boolean => change === 'changed' && lines.length + more === 0 && notStored !== true;
 
 /** `spec cart (/cart): changed, 2 lines taken out`. */
 export function specTitle(spec: SpecDiff): string {
@@ -312,11 +356,24 @@ const BECAUSE: Record<SoftenedProblem['because'], string> = {
   draft: 'its spec is a draft now',
   setting: 'a setting that decides it changed',
   unknown: 'the reports do not say why',
+  ignored: 'ignored now',
+  exclude: 'its page was left out',
+  page: 'its page was not checked',
+  width: 'its screen size was not used',
+  check: 'its check did not run',
+  rule: 'its rule was off',
+  flow: 'its flow did not get as far',
+  spec: 'its spec no longer asks for it',
+  auth: 'the run signed in another way',
+  'http-access': 'the run used a different HTTP access',
+  'not-compared': 'a list was cut, or a setting that decides it differs',
 };
 
 export const softenedWords = (because: SoftenedProblem['because']): string => BECAUSE[because];
 
-/** `12 routes, 3 flows, 27 steps`; a count that the run did not record is left out, never 0. */
-export function checkedWords({ routes, flows, steps }: CheckedCounts): string {
-  return [plural(routes, 'route'), flows === null ? '' : plural(flows, 'flow'), steps === null ? '' : plural(steps, 'step')].filter((part) => part !== '').join(', ');
+/** `12 routes at 3 sizes, 3 flows, 27 steps`; a count of nothing, or one the run did not record, is left out, but never the routes. */
+export function checkedWords({ routes, sizes, flows, steps }: CheckedCounts): string {
+  const at = sizes === undefined || sizes === 0 ? '' : ` at ${plural(sizes, 'size')}`;
+  const some = (n: number | null, noun: string): string => (n === null || n === 0 ? '' : plural(n, noun));
+  return [`${plural(routes, 'route')}${at}`, some(flows, 'flow'), some(steps, 'step')].filter((part) => part !== '').join(', ');
 }

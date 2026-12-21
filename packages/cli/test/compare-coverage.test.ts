@@ -42,10 +42,23 @@ describe('a problem that is still there and no longer fails the run', () => {
     expect(between([[overflow(false)]], [[overflow(false)]]).softened.total).toBe(0);
   });
 
-  it('a problem that is ignored now is listed by name', () => {
-    const now = reportOf(NOW, [overflow(true)]);
+  const ignoredNow = (gating: boolean) => {
+    const now = reportOf(NOW, [overflow(gating)]);
     now.findings = now.findings.map((f) => ({ ...f, status: 'suppressed' as const, gating: false }));
-    const got = coverage(reportOf(THEN, [overflow(true)]), now);
+    return coverage(reportOf(THEN, [overflow(gating)]), now);
+  };
+
+  it('a problem that failed and is ignored now is named with that reason, once', () => {
+    const got = ignoredNow(true);
+
+    expect(got.softened.rows.map((r) => [r.source, r.route, r.because])).toEqual([['overflow', '/a', 'ignored']]);
+    expect(got.softened.by).toEqual({ ignored: 1 });
+    expect(got.ignoredNow.total).toBe(0);
+  });
+
+  it('a problem that never failed and is ignored now is listed by name (near miss)', () => {
+    const got = ignoredNow(false);
+
     expect(got.ignoredNow.rows.map((r) => [r.source, r.route])).toEqual([['overflow', '/a']]);
     expect(got.softened.total).toBe(0);
   });
@@ -69,7 +82,7 @@ describe('what the two runs are', () => {
     const many = (n: number) => Array.from({ length: n }, (_, i) => spec(`s${String(i).padStart(2, '0')}`, '/a', { invariants: ['x'] }));
     const got = between([at('/a'), { asked: many(80) }], [at('/a'), { asked: many(80).map((s) => ({ ...s, invariants: [] })), settings: [] }]);
     expect(got.changes).toHaveLength(60);
-    expect(got.totals).toEqual({ less: 80, softer: 0, narrowed: 0, more: 0, stricter: 0 });
+    expect(got.totals).toEqual({ less: 80, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 });
   });
 
   it('orders by effect, then the biggest first', () => {
@@ -105,15 +118,21 @@ describe('the history', () => {
     const asked = [home({ flows: [{ id: 'f', steps: ['1', '2'] }] }), spec('other', '/b', { run: 'not-chosen', flows: [{ id: 'g', steps: ['1'] }] })];
     const now = recordOf(reportOf(NOW, at('/a', '/b'), { asked }));
     const earlier = recordOf(reportOf(THEN, at('/a')));
-    expect(historyOf(now, [earlier]).points.map((p) => p.checked)).toEqual([{ routes: 1, flows: null, steps: null }, { routes: 2, flows: 1, steps: 2 }]);
+    expect(historyOf(now, [earlier]).points.map((p) => p.checked)).toEqual([{ routes: 1, sizes: 1, flows: null, steps: null }, { routes: 2, sizes: 1, flows: 1, steps: 2 }]);
+  });
+
+  it('counts the screen sizes a run loaded its pages at, not those it skipped', () => {
+    const pages: BuiltPage[] = [{ route: '/a', w: 375 }, { route: '/a', w: 1440 }, { route: '/b', w: 375 }, { route: '/b', w: 768, skipped: true }];
+
+    expect(historyOf(recordOf(reportOf(NOW, pages)), []).points[0]?.checked).toMatchObject({ routes: 2, sizes: 2 });
   });
 
   it('counts no flows of a crawl, and none of a list that is not whole', () => {
     const asked = [home({ flows: [{ id: 'f', steps: ['1'] }] })];
     const checked = (told: Told) => historyOf(recordOf(reportOf(NOW, at('/a'), told)), []).points[0]?.checked;
-    expect(checked({ asked, run: { mode: 'crawl' } })).toEqual({ routes: 1, flows: 0, steps: 0 });
-    expect(checked({ asked, moreSpecs: 1 })).toEqual({ routes: 1, flows: null, steps: null });
-    expect(checked({ asked: [home({ cut: true })] })).toEqual({ routes: 1, flows: null, steps: null });
+    expect(checked({ asked, run: { mode: 'crawl' } })).toEqual({ routes: 1, sizes: 1, flows: 0, steps: 0 });
+    expect(checked({ asked, moreSpecs: 1 })).toEqual({ routes: 1, sizes: 1, flows: null, steps: null });
+    expect(checked({ asked: [home({ cut: true })] })).toEqual({ routes: 1, sizes: 1, flows: null, steps: null });
   });
 });
 
@@ -123,7 +142,7 @@ describe('the comparison the page is drawn from', () => {
     const scan = { runs: [{ rec: then, dir: '/nowhere' }], how: 'group' as const, warnings: [], cut: false };
     const got = await buildCompareExtras({ report: reportOf(NOW, at('/a')), place: { runsDir: '/nowhere', id: NOW, name: null }, stats: null, scan, chosen: null });
     expect(got.runs[0]?.coverage?.totals.less).toBe(1);
-    expect(got.history.at(-1)?.checked).toEqual({ routes: 1, flows: null, steps: null });
+    expect(got.history.at(-1)?.checked).toEqual({ routes: 1, sizes: 1, flows: null, steps: null });
   });
 });
 
@@ -226,6 +245,6 @@ describe('a run that passes because it checked less', () => {
     expect(now.summary.exitCode).toBe(0);
     expect(got.comparable).toBe(true);
     expect(lines(got)).toEqual(['less route 1 /admin exclude', 'less step cart pay 1 wait for the receipt', 'softer budget cart 1 lcpMs']);
-    expect(got.totals).toEqual({ less: 2, softer: 1, narrowed: 0, more: 0, stricter: 0 });
+    expect(got.totals).toEqual({ less: 2, softer: 1, narrowed: 0, more: 0, stricter: 0, neutral: 0 });
   });
 });

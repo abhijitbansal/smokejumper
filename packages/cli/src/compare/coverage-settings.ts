@@ -1,5 +1,7 @@
 // The settings and flags that make a run look at less or judge more softly than another (D419). A setting one of the runs did not
 // store is not a change: an older run stored fewer of them.
+import { defaultChecks } from '@smokejumper/checks';
+import { lookedOf } from '@smokejumper/core';
 import { type CoverageCause, type CoverageChange, type CoverageEffect } from '@smokejumper/report';
 import { changeOf, REVERSE } from './coverage-change';
 import { SETTING_DIRECTIONS, type Direction } from './coverage-direction';
@@ -67,19 +69,36 @@ function isSaid({ key, excluded }: Sided, entry: string): boolean {
   return excluded.some((path) => named(path) === true);
 }
 
+type ListDirection = 'added-less' | 'removed-less' | 'added-softer' | 'removed-softer';
+
+/**
+ * Whether a glob of `exclude` took nothing from `run`, which has it: the run says all it left out, and the glob names none of it
+ * (D423). False when that cannot be told: an older report, a cut list, a glob that is not stored or not matched here.
+ */
+function leftNothing({ excluded, asked }: RunRec, glob: string): boolean {
+  if (excluded === null || excluded.partial) return false;
+  const named = storedGlobsMatcher([glob]);
+  const routes = (asked?.specs ?? []).filter((s) => s.run === 'excluded').map((s) => s.route);
+  return [...excluded.paths, ...routes].every((path) => named(path) === false);
+}
+
 /** Both directions of a list setting: what one side of the change is, and its reverse. */
-function listChanges(sided: Sided, direction: 'added-less' | 'removed-less' | 'added-softer'): CoverageChange[] {
+function listChanges(sided: Sided, direction: ListDirection): CoverageChange[] {
   const { key, then, now } = sided;
   const [before, after] = [listOf(then, key), listOf(now, key)];
   if (before === null || after === null) return [];
   const keyOf = key === 'ignore' ? ignoreName : undefined;
   const fresh = (entries: string[]): string[] => entries.filter((entry) => !isSaid(sided, entry));
-  const [added, removed] = [fresh(entriesPutIn(before, after, keyOf)), fresh(entriesPutIn(after, before, keyOf))];
-  const effect = direction === 'added-softer' ? 'softer' : 'less';
-  const [worse, better] = direction === 'removed-less' ? [removed, added] : [added, removed];
+  const [put, taken] = [fresh(entriesPutIn(before, after, keyOf)), fresh(entriesPutIn(after, before, keyOf))];
+  const idleIn = (run: RunRec) => (entry: string): boolean => key === 'exclude' && leftNothing(run, entry);
+  const [added, removed] = [put.filter((e) => !idleIn(now)(e)), taken.filter((e) => !idleIn(then)(e))];
+  const idle = [...put.filter(idleIn(now)), ...taken.filter(idleIn(then))];
+  const effect = direction === 'added-softer' || direction === 'removed-softer' ? 'softer' : 'less';
+  const [worse, better] = direction === 'removed-less' || direction === 'removed-softer' ? [removed, added] : [added, removed];
   const out: CoverageChange[] = [];
   if (worse.length > 0) out.push(changeOf({ effect, kind: 'setting', subject: key }, worse));
   if (better.length > 0) out.push(changeOf({ effect: REVERSE[effect], kind: 'setting', subject: key }, better));
+  if (idle.length > 0) out.push(changeOf({ effect: 'neutral', kind: 'setting', subject: key }, idle));
   return out;
 }
 
@@ -113,6 +132,7 @@ function changesOfSetting(sided: Sided, direction: Direction): CoverageChange[] 
     case 'added-less':
     case 'removed-less':
     case 'added-softer':
+    case 'removed-softer':
       return listChanges(sided, direction);
     default:
       return scalarChanges(sided, direction);
@@ -125,20 +145,51 @@ export interface Said {
   excluded: readonly string[];
 }
 
+/** A default in both runs that two tool versions give another value: the tool changed it, and nobody else (D423). */
+function ofTheTool(change: CoverageChange, then: RunRec, now: RunRec): boolean {
+  return then.toolVersion !== now.toolVersion && then.settingDefaults.has(change.subject) && now.settingDefaults.has(change.subject);
+}
+
+/** A lower page limit took something away only when the crawl that had it reached it (D423). */
+function neverReached({ subject, effect }: CoverageChange, then: RunRec, now: RunRec): boolean {
+  return subject === 'crawl.maxPages' && !(effect === 'less' ? now : then).crawlCut;
+}
+
+function weighed(change: CoverageChange, then: RunRec, now: RunRec): CoverageChange {
+  if (ofTheTool(change, then, now)) return { ...change, effect: 'neutral', cause: 'tool-default' };
+  return neverReached(change, then, now) ? { ...change, effect: 'neutral' } : change;
+}
+
 export function settingChanges(then: RunRec, now: RunRec, { causes, excluded }: Said): CoverageChange[] {
   const bothCrawl = then.crawl && now.crawl;
   return Object.entries(SETTING_DIRECTIONS).flatMap(([key, direction]) => {
     if (key.startsWith('crawl.') && !bothCrawl) return [];
     if (key === 'crawl.maxPages' && causes.has('page-limit')) return [];
-    return changesOfSetting({ key, then, now, excluded }, direction);
+    return changesOfSetting({ key, then, now, excluded }, direction).map((change) => weighed(change, then, now));
   });
 }
 
-function flagChange(flag: string, then: boolean, now: boolean): CoverageChange[] {
-  return then === now ? [] : [{ effect: now ? 'softer' : 'stricter', kind: 'flag', subject: flag, count: 1, names: [] }];
+function flagChange(flag: string, then: boolean, now: boolean, turnsOffRules = false): CoverageChange[] {
+  if (then === now) return [];
+  const [set, unset] = turnsOffRules ? (['less', 'more'] as const) : (['softer', 'stricter'] as const);
+  return [{ effect: now ? set : unset, kind: 'flag', subject: flag, count: 1, names: [] }];
 }
 
-export function flagChanges(then: RunRec, now: RunRec): CoverageChange[] {
+/** The rules a run with `--dev-server` leaves out and another does not (`CheckPlugin.rulesOff`). */
+function devServerRules(): ReadonlySet<string> {
+  const without = new Set(lookedOf(defaultChecks, { devServer: false }).rulesOff);
+  return new Set(lookedOf(defaultChecks, { devServer: true }).rulesOff.filter((rule) => !without.has(rule)));
+}
+
+/** The rules that differ between the two runs because one had `--dev-server`: they are told as the flag, once (D423). */
+export function rulesOfDevServer(then: RunRec, now: RunRec): ReadonlySet<string> {
+  if (then.devServer === now.devServer || !then.recorded || !now.recorded) return new Set();
+  const [has, lacks] = now.devServer ? [now, then] : [then, now];
+  return new Set([...devServerRules()].filter((rule) => has.looked.rulesOff.has(rule) && !lacks.looked.rulesOff.has(rule)));
+}
+
+/** `told`: `rulesOfDevServer`; a flag that stands for rules says that something was not checked, not only judged. */
+export function flagChanges(then: RunRec, now: RunRec, told: ReadonlySet<string>): CoverageChange[] {
   const judge = then.noJudge === null || now.noJudge === null ? [] : flagChange('--no-judge', then.noJudge, now.noJudge);
-  return [...flagChange('--dev-server', then.devServer, now.devServer), ...judge];
+  return [...flagChange('--dev-server', then.devServer, now.devServer, told.size > 0), ...judge];
 }
