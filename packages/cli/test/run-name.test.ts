@@ -115,7 +115,7 @@ describe('plan takes a run name only with --pack', () => {
   it('--run-id without --pack exits 2', async () => {
     const f = fakeIo(await makeTempDir('sj-name-'));
     expect(await runPlan([], { all: true, runId: 'pr-42' }, f.io)).toBe(2);
-    expect(f.stderr()).toBe('error: --run-id only applies together with --pack: plan writes specs, and only a pack is a run\n');
+    expect(f.stderr()).toBe('error: --run-id only applies together with --pack or --refresh: plan writes specs, and only a pack is a run\n');
   });
 
   it('SMOKEJUMPER_RUN_ID without --pack is ignored, even when it is not a valid name (control: the command goes on to its own error)', async () => {
