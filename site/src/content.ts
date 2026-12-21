@@ -44,7 +44,7 @@ export const howNav = { label: 'How it works', href: './how.html' } as const;
 export const hero = {
   kicker: 'smokejumper 0.4.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
-  sub: 'It opens every page of your web app in a real browser at phone, tablet and desktop widths, and fails the build on what is broken. Code decides pass or fail.',
+  sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
   secondary: { label: 'See what it checks', href: '#gate' },
   tagline: 'A QA agent for web apps. A CLI and a Claude Code skill.',
@@ -59,8 +59,8 @@ export const drop = {
     {
       id: 'crawl',
       kicker: 'Crawl or run specs',
-      title: { a: 'Every page. ', em: 'Three', b: ' widths.' } satisfies Head,
-      body: 'Give it a URL and crawl follows your links, no specs needed. Or run the specs you wrote. Each page loads at 375, 768 and 1440 px.',
+      title: { a: 'Every page. ', em: 'Four', b: ' screens.' } satisfies Head,
+      body: 'Give it a URL and crawl follows your links, no specs needed. Or run the specs you wrote. Each page loads at 375, 768, 1536 and 1728 px wide.',
     },
     {
       id: 'gate',
@@ -76,7 +76,7 @@ export const drop = {
     },
   ],
   hud: {
-    widths: ['375', '768', '1440'],
+    widths: ['375', '768', '1536', '1728'],
     widthsLabel: 'widths, px',
     modelLabel: 'model calls in the verdict',
     modelValue: '0',
@@ -500,8 +500,8 @@ export const install = {
       '  // The folder that holds the spec files.',
       "  // specsDir: 'smokejumper/specs',",
       '',
-      '  // The widths in pixels that every page is checked at.',
-      '  // viewports: [375, 768, 1440],',
+      '  // The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.',
+      "  // viewports: ['phone', 'tablet', 'windows-16', 'macbook-16'],",
     ],
     printLabel: 'See the current list, for a project that already has a config',
     printLine: 'npx smokejumper init --print-config',

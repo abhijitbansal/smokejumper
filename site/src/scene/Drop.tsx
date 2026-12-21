@@ -11,7 +11,7 @@ import type { Thermal } from './thermal';
  *
  *  0.00-0.10  title holds; the whole field lies far below
  *  0.10-0.50  the scan beam sweeps the map; every plate it passes is checked
- *  0.17-0.47  "Every page. Three widths."
+ *  0.17-0.47  "Every page. Four screens."
  *  0.46-0.64  heat: the findings light up
  *  0.47-0.73  "Code decides."
  *  0.78-0.96  the locator ring closes on the one hot spot

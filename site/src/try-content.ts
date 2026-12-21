@@ -270,7 +270,7 @@ export const cliOnly = {
   id: 'cli-only',
   kicker: 'Option B',
   title: { a: 'The CLI only, no agent, no ', em: 'AI', b: '.' } satisfies Head,
-  body: 'Skip the skill and the agent. The CLI opens each page in headless Chromium at 375, 768 and 1440 px and runs the code checks. `crawl` never calls a model. `run` calls one only if you configure one (`SMOKEJUMPER_API_KEY`, or a `model` entry in the config); `--no-model` turns it off. The dev server must be running.',
+  body: 'Skip the skill and the agent. The CLI opens each page in headless Chromium at 375, 768, 1536 and 1728 px wide and runs the code checks. `crawl` never calls a model. `run` calls one only if you configure one (`SMOKEJUMPER_API_KEY`, or a `model` entry in the config); `--no-model` turns it off. The dev server must be running.',
   steps: [
     {
       label: '1. Install the package and Chromium',

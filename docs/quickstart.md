@@ -6,7 +6,7 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 
 ## What it does
 
-- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, a page loads in over 10 s or a request to your own origin takes over 10 s, see [docs/checks.md](checks.md#perf)) and advisory security audits (secrets in the page or a URL, missing headers, cookie flags and more, see [docs/checks.md](checks.md#security)).
+- **Code checks** at phone, tablet and 16-inch laptop sizes: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, a page loads in over 10 s or a request to your own origin takes over 10 s, see [docs/checks.md](checks.md#perf)) and advisory security audits (secrets in the page or a URL, missing headers, cookie flags and more, see [docs/checks.md](checks.md#security)).
 - **Crawl** any site with no setup (`crawl <url>`), or run **page specs** (`run`) with per-route suppressions, auth states and a baseline for an existing app.
 - **Impact map**: `impact` and `run --changed` run only the specs a git diff touches, failing open to every spec; new routes get a draft spec in the run directory.
 - **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants (with no API key, your coding agent's model judges them: `review --judge-only`).
@@ -93,7 +93,7 @@ A crawl applies the project's specs, auth, `http` options, `apiOrigins` and base
 
 If the front end calls an API on another origin (another host or port), list that origin in `apiOrigins` in the config. A failed fetch or XHR to an origin that is not listed is ignored, so without the key the crawl and `run` miss a broken API call: see [docs/config.md](config.md#apiorigins).
 
-The crawl follows same-origin links from the start URL (up to 50 pages), loads each page at 375, 768 and 1440 px, and runs every check. It needs no specs and never clicks or submits anything. It prints a verdict line and the path of `report.html` on stderr; `npx smokejumper report` opens the latest report, and `npx smokejumper report --print` prints its path.
+The crawl follows same-origin links from the start URL (up to 50 pages), loads each page at four screen sizes (phone, tablet, 16-inch Windows laptop, 16-inch MacBook Pro), and runs every check. It needs no specs and never clicks or submits anything. It prints a verdict line and the path of `report.html` on stderr; `npx smokejumper report` opens the latest report, and `npx smokejumper report --print` prints its path.
 
 Against a development server (`next dev`, `vite`), add `--dev-server`: React StrictMode fires effects twice in development, so duplicate requests are then reported without gating. A production build (`npm run build && npm start`) needs no flag.
 

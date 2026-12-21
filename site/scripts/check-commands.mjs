@@ -84,7 +84,11 @@ if (!skillMd.includes('`/smokejumper-<job>` (`skills install`)')) problems.push(
 // The config excerpt: each line of install.config.excerpt is a line of what `init` writes. Prose comes from
 // config-template.ts or config-reference.ts; a commented setting must be a row of the reference with that default.
 const templateSrc = readFileSync(join(repoRoot, 'packages', 'cli', 'src', 'init', 'config-template.ts'), 'utf8');
-const referenceSrc = readFileSync(join(repoRoot, 'packages', 'spec', 'src', 'config-reference.ts'), 'utf8');
+const screensSrc = readFileSync(join(repoRoot, 'packages', 'spec', 'src', 'screens.ts'), 'utf8');
+const defaultScreens = /DEFAULT_VIEWPORTS[^=]*= (\[[^\]]*\]);/.exec(screensSrc)?.[1];
+if (!defaultScreens) problems.push('DEFAULT_VIEWPORTS is no longer a list in packages/spec/src/screens.ts');
+// the reference names the list, so its value is put in place before a default is read from it
+const referenceSrc = readFileSync(join(repoRoot, 'packages', 'spec', 'src', 'config-reference.ts'), 'utf8').replaceAll('[...DEFAULT_VIEWPORTS]', () => defaultScreens ?? '');
 let checkedConfig = 0;
 for (const raw of install.config.excerpt) {
   const text = raw.trim();

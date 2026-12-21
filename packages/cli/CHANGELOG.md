@@ -25,6 +25,11 @@
   - A finding that names an element has a picture of it in context with a box round it; a sideways scroll also shows where the screen ends. The report shows the pictures of layout problems without a click. `report.json` has the new optional keys `evidence.pictures` and `analysisStats.items`, `comparedWith` and `compareNote`.
   - **Changed:** accessibility findings no longer fail a run. They are listed as Should fix with the severity axe gave them. Set `checks: { a11y: { gate: true } }` in the config to fail on critical and serious violations, as before.
   - **Changed:** run ids, the file name of the shareable report and the names of run logs carry your user name (what `whoami` prints) in place of the name of the computer. `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out.
+  - Screen sizes have names. A run checks phone (375 x 812), tablet (768 x 1024), a 16-inch Windows laptop (1536 x 960) and a 16-inch MacBook Pro (1728 x 1117); `viewports` takes names, widths and your own screens with a height or a ratio, and `--viewports` and `review --widths` take names. **Changed:** 1440 px is no longer a default size, a default run opens each page at four sizes instead of three, and a 768 px page is 1024 px high instead of 900, so findings at those sizes can differ after the upgrade. A config that lists its own widths keeps them.
+  - Leave pages out with `exclude` in the config or `--exclude` on `run`, `crawl`, `baseline` and `plan`: the report lists them, and a comparison counts their problems as not checked, never as fixed.
+  - Ignore a finding you accept with `smokejumper ignore <id> --reason "..."` (written to `smokejumper/ignore.json`, one page or everywhere, `--undo` takes it back) or with `ignore` rules in the config. It stays in the report with the reason and never fails a run. Each card of the report has an Ignore button that writes the command for you to paste.
+  - Fixed: a card of the Findings tab that covers several pages showed the first page whatever you filtered to. It shows the page you filtered to, with its own message, pictures and files, and lists the others.
+  - The Compare tab draws charts (Chart.js, inside the file, no network): problems and median load time for each run, before and now for the pages that changed, and one page over the runs. The tables stay.
 
 ## 0.3.0
 

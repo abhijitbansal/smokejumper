@@ -255,7 +255,7 @@ export const crawl = {
     ],
     steps: [
       { from: 'cli', to: 'app', text: 'probes the start address with a plain HTTP request' },
-      { from: 'cli', to: 'browser', text: 'round 1: that page at 375, 768 and 1440 px' },
+      { from: 'cli', to: 'browser', text: 'round 1: that page at each screen size' },
       { from: 'browser', to: 'app', text: 'loads it and runs the checks' },
       { from: 'browser', to: 'cli', text: 'returns the links it saw at the widest width' },
       { from: 'cli', to: 'cli', text: 'sorts them and drops other origins and excluded paths' },
@@ -282,7 +282,7 @@ export const page = {
   id: 'page',
   kicker: 'One page at one width',
   title: { a: 'A clean browser context each ', em: 'time', b: '.' } satisfies Head,
-  body: 'No page sees the cookies or storage left by another. Below 768 px the context is a phone: 812 px high, touch on. From 768 px it is 900 px high.',
+  body: 'No page sees the cookies or storage left by another. Below 768 px the context is a phone: 812 px high, touch on. A wider window has the height of its screen: 1024 for the tablet, 960 and 1117 for the laptops, else 900.',
   sequence: {
     caption: 'The pass over one page at one width',
     actors: [

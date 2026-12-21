@@ -1,5 +1,5 @@
 # smokejumper
-**The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and desktop widths.
+**The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes.
 It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
 
 [![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper) [![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)

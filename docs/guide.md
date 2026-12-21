@@ -1,6 +1,6 @@
 # The whole tool on one page
 
-Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and desktop widths, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
+Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
 This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** or **New in 0.4.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
@@ -26,7 +26,7 @@ This page covers everything the tool does today, part by part. A part marked **N
 npx smokejumper crawl http://localhost:3000 --dev-server
 ```
 
-`crawl <url>` follows the same-origin links from the start page (up to 50 pages, `--max-pages` changes it), loads each page at 375, 768 and 1440 px (`--viewports`), and runs every check. It needs no config and no spec, and it never clicks or submits anything. `--dev-server` marks a development server, where React fires effects twice and a slow page only warns. The run ends with a verdict line, the path of `report.html` and an exit code ([part 11](#11-pull-requests-and-ci)).
+`crawl <url>` follows the same-origin links from the start page (up to 50 pages, `--max-pages` changes it), loads each page at four sizes: phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro (`--viewports`, or your own list in the config's [`viewports`](config.md#viewports)), and runs every check. It needs no config and no spec, and it never clicks or submits anything. `--dev-server` marks a development server, where React fires effects twice and a slow page only warns. The run ends with a verdict line, the path of `report.html` and an exit code ([part 11](#11-pull-requests-and-ci)).
 
 **New in 0.3.0.** A crawl says when it stopped at its page limit and how many more pages it found (`run.crawl` in `report.json`); the CLI reports and never asks to raise the limit. `crawl --auth <name>` crawls signed in with one saved sign-in ([part 6](#6-signed-in-pages-auth)).
 
@@ -145,6 +145,8 @@ Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versione
 **New in 0.4.0.**
 
 - **Run setup.** One line under the header says how many settings differ from the default and what git says. Open, it lists the config file, every setting with its value or how many entries it has, the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
+- **A card shows the page you filtered to.** Filter the Findings tab by a route, a screen size or a word, and each card shows that page's own message, pictures and files; "Also on" lists the others. Before, a card always showed the first page it was seen on.
+- **Ignore.** A button on each card collects findings you accept and writes the `smokejumper ignore` command to paste, for this page or everywhere, with your reason.
 - **The Compare tab** ([part 13](#13-compare-runs-compare-and-history)), and pages that got faster beside the ones that got slower.
 
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
@@ -205,6 +207,7 @@ Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejum
 
 - **The Compare tab** of `report.html` says what is new, what is fixed, what fails the run now and did not then, which pages got slower or faster, and which settings differ. A list picks the earlier run: up to 10 of the group, else of the same command and address. The file still opens with no network, because every comparison is written into it.
 - **Any past run.** `smokejumper compare --with <run>` compares the latest run with any other, prints the result and draws the report again with it. Two run names compare any two: `smokejumper compare <run> --with <run>`. The older one is always "then".
+- **Charts.** The tab draws the problems and the median load time of each run, before and now for the pages that changed most, and one page over the runs. The same numbers are in the tables below.
 - **"Fixed" means looked for and gone.** A run records which checks it ran, on which pages and screen sizes. A problem that is gone is called fixed only when the later run looked for it there, inside a user journey too. Else it is "not checked in this run", so a crawl of one page never "fixes" the other forty. The tab also says what this run left out: pages, screen sizes, checks, rules that are now off, journeys that stopped earlier.
 - **Over time.** `smokejumper history` lists the runs of the group, with problems counted as the page header counts them, and `history --route /checkout` shows LCP, CLS, INP and transfer of one page for each screen size. The Performance tab holds each page's LCP against the median of its own earlier runs, from three earlier runs on.
 - `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run. There is none right after an upgrade to a new minor version, when the earlier run was made by the old one.
