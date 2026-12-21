@@ -69,6 +69,7 @@ import {
   type LighthouseRun,
 } from '../lighthouse';
 import { incompleteReasons } from '../incomplete';
+import { compareText } from '../compare/line';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
 import { summary } from './summary';
@@ -697,20 +698,22 @@ function factsWhere(args: ExecuteArgs, runDir: string, runRef: string): Paramete
 }
 
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
-  const { report, runDir, shareablePath, runRef } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  const { report, runDir, shareablePath, runRef, extras } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
   setOutcome(args.io, args.mode, runFactsOf(report, factsWhere(args, runDir, runRef)));
+  // one line from the comparison the page was drawn with (no second scan); none with --quiet, with no earlier run, or when the tool's version differs
+  const compare = args.opts.quiet ? undefined : compareText(extras.compare);
   if (args.changed && args.targets.length === 0) {
     const head = args.changed.head ?? 'HEAD';
     args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
   } else if (args.session?.mode.layout === 'rich') {
     // the box prints the plain `shareable copy:` line itself after the box (and not with --quiet, where the box does not run)
     const box = renderSummaryBox(
-      { report, reportPath: join(runDir, 'report.html'), shareablePath, ...(args.opts.verbose ? { verbose: true } : {}) },
+      { report, reportPath: join(runDir, 'report.html'), shareablePath, ...(compare === undefined ? {} : { compare }), ...(args.opts.verbose ? { verbose: true } : {}) },
       args.session.style,
     );
     args.io.err(`${box.join('\n')}\n`);
   } else {
-    args.io.err(summary(report, join(runDir, 'report.html'), { ...args.opts, shareablePath }));
+    args.io.err(summary(report, join(runDir, 'report.html'), { ...args.opts, shareablePath, ...(compare === undefined ? {} : { compare }) }));
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
@@ -730,7 +733,7 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
-  const { report, runDir, runRef } = await buildRunReport(args, { useBaseline: false });
+  const { report, runDir, runRef, extras } = await buildRunReport(args, { useBaseline: false });
   setOutcome(args.io, 'baseline', runFactsOf(report, factsWhere(args, runDir, runRef)));
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
@@ -746,6 +749,9 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
   if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
   if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
+  // baseline prints no summary, so the compare line is one plain line here, as in the summary of a run
+  const compare = args.opts.quiet ? undefined : compareText(extras.compare);
+  if (compare !== undefined) args.io.err(`compare: ${plainLine(compare)}\n`);
   return 0;
 }
 

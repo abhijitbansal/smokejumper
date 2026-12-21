@@ -6,6 +6,8 @@ import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CallRef, PageStats } from '../analyze/types';
 import type { Io } from '../io';
 import { loadProjectConfig } from '../project-config';
+import { resolveChoice } from '../compare/choice';
+import { buildCompareExtras, scanFor } from '../compare/extras';
 import { previousRunFacts, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
@@ -95,6 +97,29 @@ export interface ExtrasSources {
   perf?: ResolvedConfig['perf'];
   /** where the run sits in the runs directory; with it the Performance tab says what changed since the previous run (D337) */
   place?: RunPlace;
+  /** where a sentence for stderr goes (a `compare.json` that cannot be used); without it the sentence is dropped, as the other warnings of the build are */
+  onWarning?: (text: string) => void;
+}
+
+/**
+ * The parts that read the earlier runs, from one scan of them: the change since the previous run (`previous`) and the Compare tab
+ * (`compare`). Each is left out when it cannot be built, so a render never fails for an earlier run's folder.
+ */
+async function addComparisons(extras: ReportExtras, runDir: string, report: Report, place: RunPlace, stats: PageStats[] | null, onWarning: (text: string) => void): Promise<void> {
+  let scan;
+  try {
+    scan = await scanFor(place, report);
+  } catch {
+    return;
+  }
+  if (stats !== null) extras.previous = await previousRunFacts(place, report, stats, scan);
+  try {
+    const now = { runId: report.run.id };
+    const chosen = place.id === null ? null : await resolveChoice({ runsDir: place.runsDir, runDir, now, scan, warn: onWarning });
+    extras.compare = await buildCompareExtras({ report, place, stats, scan, chosen });
+  } catch {
+    // the page is drawn without a Compare tab
+  }
 }
 
 /**
@@ -113,8 +138,8 @@ export async function buildReportExtras(runDir: string, report: Report, sources:
   } catch {
     // the report is still written, without a Network tab
   }
-  // the stats of this run are read once, above; without them there is nothing to compare, so the part is left out
-  if (sources.place !== undefined && stats !== null) extras.previous = await previousRunFacts(sources.place, report, stats);
+  // the stats of this run are read once, above; without them there is no `previous` and no transfer to compare
+  if (sources.place !== undefined) await addComparisons(extras, runDir, report, sources.place, stats, sources.onWarning ?? (() => undefined));
   try {
     if (sources.specs !== undefined) extras.specs = specFacts(sources.specs);
     if (sources.perf !== undefined) extras.perf = perfFacts(sources.perf);
