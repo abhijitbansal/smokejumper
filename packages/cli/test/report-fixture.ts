@@ -72,7 +72,7 @@ export function richReport(): Report {
   return {
     schemaVersion: 1,
     tool: { name: 'smokejumper', version: '0.1.0' },
-    run: { id: '20261206-090000-abcd', mode: 'run', startedAt: '2026-12-06T09:00:00.000Z', durationMs: 48_123, baseURL: 'http://localhost:3100', devServer: true, changed: { base: 'origin/main' }, judge: 'advisory' },
+    run: { id: '20261206-090000-abcd', mode: 'run', startedAt: '2026-12-06T09:00:00.000Z', durationMs: 48_123, baseURL: 'http://localhost:3100', devServer: true, changed: { base: 'origin/main' }, judge: 'advisory', signedIn: false },
     summary: {
       exitCode: 1, pages: 3, findings: findings.length, gating: 5, new: 5, baseline: 1, suppressed: 1,
       flows: { passed: 1, healed: 0, failed: 1, skipped: 0 }, judgments: { pass: 0, fail: 1, unsure: 1, skipped: 0 },

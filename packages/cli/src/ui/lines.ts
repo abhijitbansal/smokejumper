@@ -23,7 +23,9 @@ const DIM_PREFIX = /^(?:impact|baseline|plan --pack|crawl|round \d+):(?= )/;
 /** the two lines a person copies or a program reads: never changed */
 const UNCHANGED = /^(?:report|shareable copy): /;
 /** the line that says what a copy or a zip shows to whoever gets it: the same bytes in every layout (a `warning:` for a signed-in run is not coloured) */
-const SCREENS_LINES: ReadonlySet<string> = new Set((['copy', 'zip'] as const).flatMap((what) => [false, true].map((signedIn) => screensLine(what, signedIn))));
+const SCREENS_LINES: ReadonlySet<string> = new Set(
+  (['copy', 'zip'] as const).flatMap((what) => ([false, true, 'unknown'] as const).map((signedIn) => screensLine(what, signedIn))),
+);
 
 /** One line of stderr, without its line end, styled for a terminal (D340). The text is never changed: only escape codes are added around parts of it. */
 export function styleLine(line: string, style: Style): string {

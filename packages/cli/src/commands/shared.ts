@@ -52,6 +52,7 @@ import { callsModelOf, runSetupOf, savedTextScrubberOf } from '../provenance/run
 import { storedAddress } from '../provenance/shown';
 import { draftInOwnBrowser } from './drafts';
 import { scrubFound } from '../report-scrub';
+import { ranSignedIn } from '../screens-note';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
@@ -650,7 +651,9 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     },
     { baseline: setup.baseline, specs: args.specs, ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}) },
   );
-  return scrubFound(built, savedTextScrubberOf(config, io.env));
+  const report = scrubFound(built, savedTextScrubberOf(config, io.env));
+  // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
+  return { ...report, run: { ...report.run, signedIn: ranSignedIn(report, args.specs) } };
 }
 
 /** The result of `buildRunReport`: the report, its folder, the shareable copy, the run's reference and the extras the page was drawn with. */

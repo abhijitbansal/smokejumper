@@ -3,17 +3,34 @@
  * of the app, and for a run that was signed in, what the signed-in session saw. One text for every place, so no layout says less.
  */
 import type { Report } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
 
-/** Whether the report says the run was signed in: headers or basic auth were sent, a crawl signed in, or the config has a sign-in. */
-export function wasSignedIn(report: Report): boolean {
-  const { run } = report;
-  const configured = run.config?.settings.some((s) => (s.key === 'auth' || s.key.startsWith('auth.')) && s.state !== 'default') === true;
-  return run.httpAccess === true || run.crawlAuth !== undefined || run.safety !== undefined || configured;
+/** Whether a run was signed in, or `'unknown'` for a report that was written before it was recorded. */
+export type SignedIn = boolean | 'unknown';
+
+/**
+ * Whether the run that just ended used a sign-in: headers or basic auth were sent, a crawl signed in, a logout path was held back
+ * because of that, or a pass of a spec with `auth` ran. A configured `auth` that nothing used is not one.
+ */
+export function ranSignedIn(report: Report, specs: readonly Spec[]): boolean {
+  const withAuth = new Set(specs.filter((s) => s.frontmatter.auth !== undefined).map((s) => s.id));
+  const specSignedIn = report.pages.some((p) => p.specId !== undefined && p.skipped === undefined && withAuth.has(p.specId));
+  return carriedAccess(report) || specSignedIn;
 }
 
-/** One plain line, no line break: a note for any run, a warning for a run that was signed in. `what` is the file as the line calls it. */
-export function screensLine(what: 'copy' | 'zip', signedIn: boolean): string {
-  return signedIn
-    ? `warning: this run was signed in, so the ${what} shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.`
-    : `note: this ${what} shows the screens of your app. Look at it before you send it.`;
+function carriedAccess({ run }: Report): boolean {
+  return run.httpAccess === true || run.crawlAuth !== undefined || run.safety !== undefined;
+}
+
+/** What the report says of the sign-in of its run (`run.signedIn`, 0.4; an older report can only say yes). */
+export function wasSignedIn(report: Report): SignedIn {
+  if (report.run.signedIn === true || carriedAccess(report)) return true;
+  return report.run.signedIn === false ? false : 'unknown';
+}
+
+/** One plain line, no line break: a note for any run, a warning where the screens may show an account. `what` is the file as the line calls it. */
+export function screensLine(what: 'copy' | 'zip', signedIn: SignedIn): string {
+  const seen = `shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.`;
+  if (signedIn === 'unknown') return `warning: it is not known whether this run was signed in. If it was, the ${what} ${seen}`;
+  return signedIn ? `warning: this run was signed in, so the ${what} ${seen}` : `note: this ${what} shows the screens of your app. Look at it before you send it.`;
 }
