@@ -49,7 +49,11 @@ interface Leaf {
   doc: string;
   /** the value as lines of code: one for almost every setting */
   value: string[];
+  /** a setting with no default: written with a second comment mark, so that uncommenting its block leaves it a comment */
+  example: boolean;
 }
+
+const EXAMPLE_MARK = 'Example. ';
 type Tree = Map<string, Tree | Leaf>;
 
 const isLeaf = (node: Tree | Leaf): node is Leaf => !(node instanceof Map);
@@ -75,22 +79,28 @@ function setting(key: string, value: string[]): string[] {
   return lines;
 }
 
-/** One node as code: a leaf is its explanation and its line, a section an object whose settings are indented under it. */
+/**
+ * One node as code: a leaf is its explanation and its line (an example has the line commented out again, so it stays a comment when
+ * its block is uncommented), a section an object whose settings are indented under it.
+ */
 function code(key: string, node: Tree | Leaf): string[] {
-  if (isLeaf(node)) return [`// ${node.doc}`, ...setting(keyOf(key), node.value)];
+  if (isLeaf(node)) {
+    const lines = setting(keyOf(key), node.value);
+    return node.example ? [`// ${EXAMPLE_MARK}${node.doc}`, ...lines.map((line) => `// ${line}`)] : [`// ${node.doc}`, ...lines];
+  }
   const inner = [...node].flatMap(([k, n]) => code(k, n)).map((line) => `  ${line}`);
   return [`${keyOf(key)}: {`, ...inner, '},'];
 }
 
 /**
- * The entries of a tree as the file shows them, each preceded by a blank line: a setting of the top level has its explanation as a
- * plain comment above its commented line; a section is commented as a whole, its explanations inside it, so that a person who removes
- * the `// ` of every line of the section has code and comments that are still valid.
+ * The entries of a tree as the file shows them, each preceded by a blank line, in the order of the table. A section is written once,
+ * commented as a whole with its explanations inside it, so that a person who removes the `// ` of its lines once has valid code with
+ * its defaults on and its examples still comments. A setting of the top level has its explanation as a plain comment above its line.
  */
 function commentedEntries(tree: Tree): string[] {
   return [...tree].flatMap(([key, node]) => {
-    const lines = isLeaf(node) ? [`// ${node.doc}`, ...setting(keyOf(key), node.value).map((line) => `// ${line}`)] : code(key, node).map((line) => `// ${line}`);
-    return ['', ...lines];
+    const [doc, ...rest] = code(key, node) as [string, ...string[]];
+    return isLeaf(node) ? ['', doc, ...rest.map((line) => `// ${line}`)] : ['', ...[doc, ...rest].map((line) => `// ${line}`)];
   });
 }
 
@@ -98,7 +108,8 @@ const HEADER = [
   '// smokejumper config. Every setting is shown below, at its default and commented out.',
   '// To change one, remove the `// ` in front of its line.',
   "// A setting inside a block needs the block's first and last line too.",
-  '// Write each section once: copy an example into the block of the same name above, not into a second one.',
+  '// A setting with no default is marked Example, and its line has a second `// `: remove that one too.',
+  '// Keep a secret in an environment variable, never in this file.',
   '// The import is type-only, so Node erases it and this file loads with nothing installed.',
   '// Install smokejumper in the project to get type checks in your editor.',
   '// Every setting is explained in docs/config.md of the smokejumper repository.',
@@ -117,30 +128,28 @@ function activeLines(active: ActiveSettings): string[] {
   ];
 }
 
-/** The rows as a tree of defaults and a tree of examples. A row with neither is an error: a setting must never drop out of the file unseen. */
-function sorted(rows: readonly ConfigRow[]): { defaults: Tree; examples: Tree } {
-  const defaults: Tree = new Map();
-  const examples: Tree = new Map();
+/** The rows as one tree, in the order of the table, so that each section is met, and written, once. A row with neither a default nor an example is an error: a setting must never drop out of the file unseen. */
+function sorted(rows: readonly ConfigRow[]): Tree {
+  const tree: Tree = new Map();
   for (const row of rows) {
     if (ACTIVE_PATHS.includes(row.path)) continue;
     if (row.noDefault !== true && row.default !== undefined) {
-      insert(defaults, row.path, { doc: row.doc, value: valueLines(row.default) });
+      insert(tree, row.path, { doc: row.doc, value: valueLines(row.default), example: false });
       continue;
     }
     const example = EXAMPLE_OVERRIDES[row.path] ?? row.example;
     if (row.noDefault !== true || example === undefined) throw new Error(`CONFIG_REFERENCE row "${row.path}" has no default and no example`);
-    insert(examples, row.path, { doc: row.doc, value: [example] });
+    insert(tree, row.path, { doc: row.doc, value: [example], example: true });
   }
-  return { defaults, examples };
+  return tree;
 }
 
 /**
  * The config file: the type-only import and `satisfies` (Node erases both, so the file loads under `npx` with nothing installed, and
- * an editor checks it once the package is there), the settings that are on, every default as a commented block, and the settings
- * with no default as commented examples in a block of their own, apart from the defaults.
+ * an editor checks it once the package is there), the settings that are on, then every other setting once, in the order of the table:
+ * a default as a commented setting, a setting with no default as a commented example with a second mark. A section is one block.
  */
 export function renderConfigTemplate(rows: readonly ConfigRow[], active: ActiveSettings): string {
-  const { defaults, examples } = sorted(rows);
   const indent = (lines: string[]): string[] => lines.map((line) => (line === '' ? '' : `  ${line}`));
   return [
     ...HEADER,
@@ -148,13 +157,7 @@ export function renderConfigTemplate(rows: readonly ConfigRow[], active: ActiveS
     '',
     'export default {',
     ...activeLines(active),
-    '',
-    '  // Defaults: each setting below is at its default, commented out.',
-    ...indent(commentedEntries(defaults)),
-    '',
-    '  // Examples: these settings have no default. Each one is a pattern to copy, not a value in use.',
-    '  // Keep a secret in an environment variable, never in this file.',
-    ...indent(commentedEntries(examples)),
+    ...indent(commentedEntries(sorted(rows))),
     '} satisfies SmokejumperConfig;',
     '',
   ].join('\n');

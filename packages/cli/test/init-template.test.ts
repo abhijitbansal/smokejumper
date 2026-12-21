@@ -24,22 +24,55 @@ const ACTIVE = ['baseURL', 'framework', 'auth'];
 
 const SETTING_LINE = /^(\s*)\/\/ (?!\/\/)(.*[,{[])$/;
 
-/** The line index where the examples start: the heading that follows the defaults. */
-const examplesAt = (lines: string[]): number => lines.findIndex((line) => line.startsWith('  // Examples:'));
-
-/** `text` with the `// ` taken off every setting line between `from` and `to` (line indexes), as a person does in an editor. */
-function uncomment(text: string, from = 0, to = Number.POSITIVE_INFINITY): string {
+/** `text` with one `// ` taken off every setting line, as a person does to every block in an editor. An example has a second mark, so it stays a comment. */
+function uncomment(text: string): string {
   return text
     .split('\n')
-    .map((line, i) => {
-      const match = i >= from && i < to ? SETTING_LINE.exec(line) : null;
+    .map((line) => {
+      const match = SETTING_LINE.exec(line);
       return match === null ? line : `${match[1]}${match[2]}`;
     })
     .join('\n');
 }
 
-const defaultsUncommented = (text: string): string => uncomment(text, 0, examplesAt(text.split('\n')));
-const examplesUncommented = (text: string): string => uncomment(text, examplesAt(text.split('\n')));
+/** `text` with every comment mark taken off every setting line, examples included: the largest config the file can make. */
+function uncommentAll(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const match = /^(\s*)(?:\/\/\s+)+(\S.*[,{[])$/.exec(line);
+      return match === null ? line : `${match[1]}${match[2]}`;
+    })
+    .join('\n');
+}
+
+/** `text` (blocks uncommented once) with the example of `row` switched on: the mark of its line taken off. */
+function withExample(text: string, row: ConfigRow): string {
+  const lines = text.split('\n');
+  const [first, second] = row.path.split('.') as [string, string | undefined];
+  const from = second === undefined ? 0 : lines.indexOf(`  ${first}: {`);
+  const key = second ?? first;
+  const at = lines.findIndex((l, i) => i > from && new RegExp(`^ {2}(?: {2})?(?:// )+${key}: `).test(l));
+  expect(at, row.path).toBeGreaterThan(-1);
+  lines[at] = (lines[at] as string).replace(/^(\s*)(?:\/\/ )+/, '$1');
+  return lines.join('\n');
+}
+
+/** Every `key: ...` of a config text as a dotted path, from the nesting of its braces: a path that is written twice is a key that the later one silently replaces. */
+function keyPaths(text: string): string[] {
+  const stack: string[] = [];
+  const paths: string[] = [];
+  for (const line of text.split('\n')) {
+    if (/^\s*[}\]],?$/.test(line)) {
+      stack.pop();
+      continue;
+    }
+    const key = /^\s*('[^']+'|[A-Za-z_$][\w$]*): /.exec(line)?.[1]?.replace(/'/g, '');
+    if (key !== undefined) paths.push([...stack, key].filter(Boolean).join('.'));
+    if (/[{[]$/.test(line)) stack.push(key ?? '');
+  }
+  return paths;
+}
 
 const get = (value: unknown, path: string): unknown => path.split('.').reduce<unknown>((at, key) => (typeof at === 'object' && at !== null ? (at as Record<string, unknown>)[key] : undefined), value);
 
@@ -144,19 +177,43 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
     });
   });
 
-  it('has the text of the doc of every row once, in the file', () => {
-    const missing = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path)).map((r) => ({ path: r.path, count: TEMPLATE.split(`// ${r.doc}\n`).length - 1 })).filter((r) => r.count !== 1);
+  it('has the text of the doc of every row once, in the file (an example says so in front of it)', () => {
+    const explained = TEMPLATE.split('\n').map((l) => l.replace(/^\s*(?:\/\/\s*)+(?:Example\. )?/, ''));
+    const wrong = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path))
+      .map((r) => ({ path: r.path, count: explained.filter((l) => l === r.doc).length }))
+      .filter((r) => r.count !== 1);
 
-    expect(missing).toEqual([]);
+    expect(wrong).toEqual([]);
   });
 
-  it('shows a row that is added to the table, with its explanation and its default, without a change of the generator', () => {
-    const added: ConfigRow = { path: 'budget.maxToolCalls', section: 'budget', doc: 'The most tool calls one run may make.', report: 'value', elsewhere: 'same', default: 25 };
-    const another: ConfigRow = { path: 'freshTopLevel', section: 'freshTopLevel', doc: 'A new top-level setting.', report: 'value', elsewhere: 'same', default: ['a', 'b'] };
-    const text = renderConfigTemplate([...CONFIG_REFERENCE, added, another], { baseURL: 'http://localhost:3000', framework: 'generic', authSetupFile: AUTH_FILE });
+  it('marks the explanation of exactly the rows with no default as an Example', () => {
+    const marked = TEMPLATE.split('\n').filter((l) => /^\s*(?:\/\/\s*)+Example\. /.test(l)).length;
+
+    expect(marked).toBe(exampleRows().length);
+    expect(marked).toBeGreaterThan(0);
+  });
+
+  const ADDED: ConfigRow[] = [
+    { path: 'budget.maxToolCalls', section: 'budget', doc: 'The most tool calls one run may make.', report: 'value', elsewhere: 'same', default: 25 },
+    { path: 'freshTopLevel', section: 'freshTopLevel', doc: 'A new top-level setting.', report: 'value', elsewhere: 'same', default: ['a', 'b'] },
+    { path: 'budget.note', section: 'budget', doc: 'A note for the run.', report: 'value', elsewhere: 'same', noDefault: true, example: "'x'" },
+    { path: 'freshExample', section: 'freshExample', doc: 'A new setting with no default.', report: 'value', elsewhere: 'same', noDefault: true, example: '7' },
+  ];
+
+  it('shows a row that is added to the table, with its explanation and its value, without a change of the generator', () => {
+    const text = renderConfigTemplate([...CONFIG_REFERENCE, ...ADDED], { baseURL: 'http://localhost:3000', framework: 'generic', authSetupFile: AUTH_FILE });
 
     expect(text).toContain('  //   // The most tool calls one run may make.\n  //   maxToolCalls: 25,\n');
     expect(text).toContain("  // A new top-level setting.\n  // freshTopLevel: ['a', 'b'],\n");
+    expect(text).toContain("  //   // Example. A note for the run.\n  //   // note: 'x',\n");
+    expect(text).toContain('  // Example. A new setting with no default.\n  // // freshExample: 7,\n');
+  });
+
+  it('writes a row added to a section inside the block of that section, never in a second block', () => {
+    const text = renderConfigTemplate([...CONFIG_REFERENCE, ...ADDED], { baseURL: 'http://localhost:3000', framework: 'generic', authSetupFile: AUTH_FILE });
+
+    expect(text.split('\n').filter((l) => l === '  // budget: {')).toHaveLength(1);
+    expect(keyPaths(uncommentAll(text)).filter((p) => p.startsWith('budget.'))).toEqual(['budget.maxUsdPerRun', 'budget.maxMinutes', 'budget.maxToolCalls', 'budget.note']);
   });
 
   it('refuses a row with neither a default nor an example, so a setting is never left out silently', () => {
@@ -167,17 +224,19 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
     );
   });
 
-  it('with the defaults uncommented, loads and gives the value of every default row', async () => {
-    const config = await loaded(defaultsUncommented(TEMPLATE));
+  it('with every block uncommented once, loads and gives the value of every default row, and no example is on', async () => {
+    const config = await loaded(uncomment(TEMPLATE));
 
     const wrong = defaultRows().filter((r) => JSON.stringify(get(config, r.path)) !== JSON.stringify(r.default)).map((r) => r.path);
+    const on = exampleRows().filter((r) => get(config, r.path) !== undefined).map((r) => r.path);
     expect(wrong).toEqual([]);
+    expect(on).toEqual([]);
   });
 
-  it('with the defaults uncommented, resolves to the same config as with none (the defaults are the defaults)', async () => {
+  it('with every block uncommented once, resolves to the same config as with none (the defaults are the defaults)', async () => {
     const dir = '/project';
     const written = resolveConfig(await loaded(TEMPLATE), dir, null);
-    const all = resolveConfig(await loaded(defaultsUncommented(TEMPLATE)), dir, null);
+    const all = resolveConfig(await loaded(uncomment(TEMPLATE)), dir, null);
 
     // http.ignoreHTTPSErrors is the one default the schema leaves absent (T1, deviation 4): its row says false, and false is what an absent value does
     expect(written.http.ignoreHTTPSErrors).toBeUndefined();
@@ -185,33 +244,50 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
     expect({ ...all, http: { ...all.http, ignoreHTTPSErrors: undefined } }).toEqual({ ...written, http: { ...written.http, ignoreHTTPSErrors: undefined } });
   });
 
-  it('with the examples uncommented and their variables set, loads and resolves, and every example row has a value', async () => {
-    const text = examplesUncommented(TEMPLATE);
+  it.each(exampleRows().map((r) => [r.path, r] as const))('with the example "%s" switched on inside its uncommented block, loads with it and with the defaults of the block', async (_path, row) => {
+    const text = withExample(uncomment(TEMPLATE), row);
     const config = await loaded(text, variablesOf(text));
 
     const resolved = resolveConfig(config, '/project', null);
 
-    const absent = exampleRows().filter((r) => get(config, r.path) === undefined).map((r) => r.path);
-    expect(absent).toEqual([]);
-    expect(resolved.crawl.auth).toBe('user');
-    expect(resolved.http.headers).toEqual({ 'x-vercel-protection-bypass': 'value-of-it' });
+    expect(get(config, row.path)).not.toBeUndefined();
+    const others = exampleRows().filter((r) => r.path !== row.path && get(config, r.path) !== undefined);
+    expect(others.map((r) => r.path)).toEqual([]);
+    const sectionDefaults = defaultRows().filter((r) => r.section === row.section && r.path.includes('.') && row.path.includes('.'));
+    for (const d of sectionDefaults) expect(get(config, d.path), d.path).toEqual(d.default);
+    if (row.path === 'crawl.auth') expect(resolved.crawl.auth).toBe('user');
+    if (row.path === 'http.headers') expect(resolved.http.headers).toEqual({ 'x-vercel-protection-bypass': 'value-of-it' });
   });
 
-  it('control: the same examples with their variables unset load, and the config then fails on the empty header, loudly', async () => {
-    const config = await loaded(examplesUncommented(TEMPLATE));
+  it('control: an example whose variable is unset loads, and the config then fails on the empty header, loudly', async () => {
+    const config = await loaded(withExample(uncomment(TEMPLATE), exampleRows().find((r) => r.path === 'http.headers') as ConfigRow));
 
     expect(() => resolveConfig(config, '/project', null)).toThrow(/invalid config key "http\.headers/);
   });
 
   it('accounts for every row of the table: each is on, a default or an example', async () => {
-    const defaults = await loaded(defaultsUncommented(TEMPLATE));
-    const examples = await loaded(examplesUncommented(TEMPLATE), variablesOf(examplesUncommented(TEMPLATE)));
+    const everything = uncommentAll(TEMPLATE);
+    const config = await loaded(everything, variablesOf(everything));
 
-    const missing = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path))
-      .filter((r) => get(defaults, r.path) === undefined && get(examples, r.path) === undefined)
-      .map((r) => r.path);
+    const missing = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path)).filter((r) => get(config, r.path) === undefined).map((r) => r.path);
 
     expect(missing).toEqual([]);
+  });
+
+  it('writes no key twice, top level or inside a section, with every comment mark removed (the later one would replace the first silently)', () => {
+    const paths = keyPaths(uncommentAll(TEMPLATE));
+    const twice = paths.filter((p, i) => paths.indexOf(p) !== i);
+
+    expect(twice).toEqual([]);
+    expect(paths).toContain('http.headers');
+    expect(paths).toContain('http.ignoreHTTPSErrors');
+    expect(paths).toContain('checks.security.rules.secret-in-url');
+  });
+
+  it('control: the walker that looks for a key written twice sees one', () => {
+    const paths = keyPaths(uncommentAll(TEMPLATE.replace('// http: {', '// http: {\n  //   ignoreHTTPSErrors: true,')));
+
+    expect(paths.filter((p) => p === 'http.ignoreHTTPSErrors')).toHaveLength(2);
   });
 
   // The dangerous form is one line per key (`// crawl: { maxPages: 50 },`): two of them are two `crawl` keys, and the last one wins
@@ -244,11 +320,12 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
     expect(multi.filter((s) => !sections.includes(s) && s !== 'checks')).toEqual([]);
   });
 
-  it('is one block for each section of the defaults: no section is written twice', () => {
-    const defaults = TEMPLATE.split('\n').slice(0, examplesAt(TEMPLATE.split('\n')));
-    const opened = defaults.filter((l) => /^ {2}\/\/ [A-Za-z]+: [{[]$/.test(l));
+  it('is one block for each section: no section is opened twice, and each section of the table is opened', () => {
+    const opened = TEMPLATE.split('\n').filter((l) => /^ {2}\/\/ [A-Za-z]+: \{$/.test(l));
+    const sectionsOfTable = [...new Set(CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && r.path.includes('.')).map((r) => r.path.split('.')[0]))];
 
     expect(new Set(opened).size).toBe(opened.length);
+    expect(opened.map((l) => l.slice(5, -3))).toEqual(sectionsOfTable);
   });
 });
 
@@ -257,9 +334,9 @@ describe('the config template reads well', () => {
 
   it('has a short comment at the top, and every comment line is a setting or one sentence that ends in a full stop', () => {
     const header = lines.slice(0, lines.indexOf("import type { SmokejumperConfig } from 'smokejumper';"));
-    const strays = lines.filter((l) => /^\s*\/\/ /.test(l) && !SETTING_LINE.test(l) && !/[.:;]$/.test(l));
+    const strays = lines.filter((l) => /^\s*\/\/ /.test(l) && !SETTING_LINE.test(l) && !/^\s*\/\/ \/\/ .*,$/.test(l) && !/[.:;]$/.test(l));
 
-    expect(header.length).toBeLessThanOrEqual(7);
+    expect(header.length).toBeLessThanOrEqual(8);
     expect(strays).toEqual([]);
   });
 
@@ -272,11 +349,13 @@ describe('the config template reads well', () => {
   });
 
   it('puts one line of explanation above each setting, never two settings under one', () => {
-    const settings = defaultRows().filter((r) => !r.path.includes('.'));
+    const settings = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && !r.path.includes('.'));
 
     for (const row of settings) {
-      const at = lines.findIndex((l) => l === `  // ${row.doc}`);
-      expect(lines[at + 1], row.path).toMatch(new RegExp(`^ {2}// ${row.path}: `));
+      const isExample = row.noDefault === true;
+      const at = lines.findIndex((l) => l === `  // ${isExample ? 'Example. ' : ''}${row.doc}`);
+      expect(at, row.path).toBeGreaterThan(-1);
+      expect(lines[at + 1], row.path).toMatch(new RegExp(`^ {2}// ${isExample ? '// ' : ''}${row.path}: `));
     }
   });
 
@@ -287,20 +366,29 @@ describe('the config template reads well', () => {
     for (const line of secrets) expect(line).toMatch(/process\.env\.[A-Z_]+ \?\? ''/);
   });
 
-  it('names the docs, and says the section rule and the examples rule', () => {
-    expect(TEMPLATE).toContain('docs/config.md');
-    expect(TEMPLATE).toContain("A setting inside a block needs the block's first and last line too.");
-    expect(TEMPLATE).toContain('  // Examples: these settings have no default.');
+  it('names the docs, and says the block rule and the example rule, in the header', () => {
+    const header = lines.slice(0, lines.indexOf("import type { SmokejumperConfig } from 'smokejumper';")).join('\n');
+
+    expect(header).toContain('docs/config.md');
+    expect(header).toContain("A setting inside a block needs the block's first and last line too.");
+    expect(header).toContain('A setting with no default is marked Example, and its line has a second `// `: remove that one too.');
+  });
+
+  it('has no Examples area and no second block of a section: nothing says "Defaults" or "Examples:" apart', () => {
+    expect(TEMPLATE).not.toContain('Defaults:');
+    expect(TEMPLATE).not.toContain('Examples:');
   });
 });
 
 describe('the config template type-checks against SmokejumperConfig', () => {
   const variants: Record<string, string> = {
     'as written': TEMPLATE,
-    'with the defaults uncommented': defaultsUncommented(TEMPLATE),
-    'with the examples uncommented': examplesUncommented(TEMPLATE),
-    // the control: a type error in a value is reported, so a clean result means something
-    'control: a string where a number belongs': defaultsUncommented(TEMPLATE).replace('maxMinutes: 10,', "maxMinutes: '10',"),
+    'with every block uncommented once': uncomment(TEMPLATE),
+    // TypeScript refuses a key written twice in one object (TS1117), so this also proves that no section or setting is repeated
+    'with every comment mark removed': uncommentAll(TEMPLATE),
+    // the controls: a type error in a value and a key written twice are reported, so a clean result means something
+    'control: a string where a number belongs': uncomment(TEMPLATE).replace('maxMinutes: 10,', "maxMinutes: '10',"),
+    'control: a key written twice': uncommentAll(TEMPLATE).replace('  http: {', '  http: {\n    ignoreHTTPSErrors: true,'),
   };
   const diagnostics = new Map<string, string[]>();
 
@@ -329,8 +417,14 @@ describe('the config template type-checks against SmokejumperConfig', () => {
     }
   }, 120_000);
 
-  it.each(['as written', 'with the defaults uncommented', 'with the examples uncommented'])('%s: no type error', (name) => {
+  it.each(['as written', 'with every block uncommented once', 'with every comment mark removed'])('%s: no type error', (name) => {
     expect(diagnostics.get(name)).toEqual([]);
+  });
+
+  it('control: a key written twice in one object is reported (TS1117)', () => {
+    const found = diagnostics.get('control: a key written twice') ?? [];
+
+    expect(found.map((d) => d.slice(0, 5))).toContain('1117:');
   });
 
   it('control: a value of the wrong type is reported', () => {
