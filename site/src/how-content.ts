@@ -208,7 +208,7 @@ export const files = {
       { depth: 0, name: '.auth/', by: 'auth login, auth from-chrome', keep: 'ignore', what: 'Saved sign-ins. A live session: never share it.' },
       { depth: 0, name: '.smokejumper/cache/', by: 'run', keep: 'commit', what: 'The action cache: flow steps a model resolved once, replayed with no model.' },
       { depth: 0, name: '.smokejumper/runs/', by: 'run, crawl, baseline', keep: 'ignore', what: 'One folder per run. It can hold page content and session cookies.' },
-      { depth: 1, name: 'latest.txt', by: 'each run', keep: 'ignore', what: 'The id of the newest run.' },
+      { depth: 1, name: 'latest.txt', by: 'each run', keep: 'ignore', what: 'The id of the newest run. `plan --pack` and `plan --refresh` move it too.' },
       { depth: 1, name: '20261221-155215-0543/', by: 'crawl', keep: 'ignore', what: 'The run id: day, time and four random characters, with the computer name unless you turn it off.' },
       { depth: 2, name: 'report.json', what: 'The data: findings, pages, settings. Agents read this.' },
       { depth: 2, name: 'report.html', what: 'The same for people, in one offline file.' },
@@ -258,9 +258,9 @@ export const crawl = {
       { from: 'cli', to: 'browser', text: 'round 1: that page at 375, 768 and 1440 px' },
       { from: 'browser', to: 'app', text: 'loads it and runs the checks' },
       { from: 'browser', to: 'cli', text: 'returns the links it saw at the widest width' },
-      { from: 'cli', to: 'cli', text: 'sorts them and drops other origins, excluded paths and pages it has visited' },
+      { from: 'cli', to: 'cli', text: 'sorts them and drops other origins and excluded paths' },
       { from: 'cli', to: 'app', text: 'probes each remaining link: it must answer under 400 with HTML' },
-      { from: 'cli', to: 'browser', text: 'the next round: every link that passed' },
+      { from: 'cli', to: 'browser', text: 'the next round: every link that passed and is not visited yet' },
       { from: 'cli', to: 'cli', text: 'repeats until no new page is left or the page limit is reached' },
     ],
   } satisfies SequenceData,
@@ -326,7 +326,7 @@ export const verdict = {
       [{ title: 'Does it fail the run?', via: 'only new findings', body: 'Yes, when its check gates and its spec is not a draft.' }],
     ],
   } satisfies FlowData,
-  gates: 'Which findings gate: overflow, console errors, failed requests and broken links always; accessibility when axe says critical or serious; duplicate requests unless `--dev-server`; performance only a load or request over 10 seconds, or a budget you opted into; security never.',
+  gates: 'Which findings gate: a page that does not load, a flow that fails, overflow, console errors, failed requests and broken links (not an error thrown by another site\u2019s script, nor a missing favicon); accessibility when axe says critical or serious; duplicate requests, a load or request over 10 seconds and a budget you opted into, unless `--dev-server`; security never.',
   exitsLabel: 'Exit codes',
   exits: [
     { code: '0', body: 'Pass.' },
@@ -341,10 +341,10 @@ export const verdict = {
 export const model = {
   id: 'model',
   kicker: 'Where a model is used',
-  title: { a: 'Page content leaves only after a ', em: 'yes', b: '.' } satisfies Head,
-  body: 'Two different models can be involved, and neither one decides pass or fail.',
+  title: { a: 'No model decides pass or ', em: 'fail', b: '.' } satisfies Head,
+  body: 'Two different models can be involved. What each one gets, and when:',
   uses: [
-    { name: 'The CLI\u2019s own model', body: 'Only `run` and `plan`, and only with a key or a model on your machine. `run` uses it for flow steps that are not cached yet and for advisory judgments. `--no-model` turns it off. `crawl`, `baseline`, `review`, `analyze`, `compare` and `history` call no model.' },
+    { name: 'The CLI\u2019s own model', body: 'Only `run` and `plan`, and only with a key or a model on your machine. `run` uses it for flow steps that are not cached yet and for advisory judgments. It gets page text and, for drafts and judgments, a screenshot; setting the key is your yes, and there is no further question. `--no-model` turns it off. `crawl`, `baseline`, `review`, `analyze`, `compare` and `history` call no model.' },
     { name: 'Your coding agent\u2019s model', body: 'The agent always reads the findings: messages, selectors and request addresses. Screenshots and page text go to it for a review, and the skill asks first for any site that is not public and for every signed-in run.' },
   ],
   sequence: {
