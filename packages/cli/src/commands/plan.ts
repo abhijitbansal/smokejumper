@@ -128,6 +128,129 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
   return runPlanRefresh(io, setup, specs, named.name, session);
 }
 
+/** What is wrong with `--refresh` and a flag that cannot go with it, or null. */
+function refreshFlagProblem(options: PlanOptions): string | null {
+  if (options.pack === true) return '--refresh already writes a pack: drop --pack';
+  if (options.ingest !== undefined) return '--refresh and --ingest cannot be combined: --refresh writes the evidence for an agent, --ingest reads the answer it wrote';
+  if (options.all) return '--refresh cannot be combined with --all: it refreshes the specs that exist; name routes to narrow it';
+  if (options.format !== undefined) return '--format cannot be combined with --refresh: a refresh pack writes no spec';
+  if (options.routesFile !== undefined) return '--routes-file only applies together with --pack: --refresh takes its routes as arguments';
+  return null;
+}
+
+/** What is wrong with the flags of a draft, a pack or an ingest (no `--refresh`), or null. */
+function modeFlagProblem(options: PlanOptions): string | null {
+  if (options.tag !== undefined) return '--tag only applies together with --refresh';
+  if (options.pack === true && options.ingest !== undefined) return '--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote';
+  if (options.pack === true && options.format !== undefined) return '--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest';
+  return null;
+}
+
+/** What `--ingest` cannot go with, or null: it writes the drafts of a pack, and the pack holds the routes and the base URL. */
+function ingestFlagProblem(routes: readonly string[], options: PlanOptions): string | null {
+  const given = [
+    ...(routes.length > 0 ? ['a route'] : []),
+    ...(options.all ? ['--all'] : []),
+    ...(options.baseUrl !== undefined ? ['--base-url'] : []),
+    ...(options.routesFile !== undefined ? ['--routes-file'] : []),
+  ];
+  return given.length > 0 ? `--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL` : null;
+}
+
+type PlanSetup = Exclude<Awaited<ReturnType<typeof planSetup>>, { error: string }>;
+
+/** A draft for each crawled page that has no spec yet (a skeleton when there is no model). */
+async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFromConfig>['client'], config: PlanSetup['config']): Promise<Array<{ page: Crawled; draft: DraftSpecResult }>> {
+  return Promise.all(
+    fresh.map(async (page) => ({
+      page,
+      draft: await draftSpec({
+        route: routeOf(page),
+        url: page.url,
+        title: page.title,
+        ariaSnapshot: page.ariaSnapshot,
+        links: page.links,
+        ...(page.screenshot ? { screenshot: page.screenshot } : {}),
+        client,
+        model: config.model.planner,
+      }),
+    })),
+  );
+}
+
+/** Writes the drafts, tells what was written and, when the model drafted flows, files them as proposals in `llmLogDir`. */
+async function writeAndReport(
+  io: Io,
+  setup: PlanSetup,
+  options: PlanOptions,
+  drafts: Array<{ page: Crawled; draft: DraftSpecResult }>,
+  skipped: number,
+  client: ReturnType<typeof clientFromConfig>['client'],
+  llmLogDir: string,
+): Promise<number> {
+  const { config, baseURL, specsDir } = setup;
+  // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
+  // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
+  const planned = drafts.map(({ page, draft }) => ({
+    route: routeOf(page),
+    draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
+    flows: draft.frontmatter.flows,
+  }));
+  const written = await writeDrafts({
+    specsDir,
+    root: config.root,
+    baseURL,
+    drafts: planned.map(({ route, draft }) => ({ route, draft })),
+    who: { model: config.model.planner }, // a skeleton names nobody; a model draft names the planner model it called
+    day: todayUtc(),
+    ...(options.format !== undefined ? { format: options.format } : {}),
+  });
+  setOutcome(io, 'plan', { drafted: written.length });
+  const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
+  const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
+  io.err(
+    `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
+  );
+  for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
+  if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
+  if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
+  return proposeFlows({
+    specsDir,
+    root: config.root,
+    todo: planned,
+    written,
+    stamp: { at: todayUtc(), model: config.model.planner },
+    target: { ok: true, runDir: llmLogDir, earlier: null },
+    left: FLOWS_NOT_KEPT,
+    io,
+  });
+}
+
+/** `plan` without `--pack`, `--ingest` and `--refresh`: crawls the pages that have no spec, drafts each one and writes the drafts. */
+async function draftSpecs(io: Io, setup: PlanSetup, requests: readonly RouteRequest[], options: PlanOptions, fail: (message: string) => number): Promise<number> {
+  const { config, baseURL, specs } = setup;
+  // this folder holds llm.jsonl and maybe spec-proposals.json, never a report: latest.txt keeps naming the last run that has one (F16)
+  const llmLogDir = modelAvailable(io, config, options)
+    ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root, pointer: false })).runDir
+    : '';
+  const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
+  for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
+
+  const browser = await launchBrowser(io);
+  let crawled: Crawled[];
+  try {
+    const visited = await visitPages(io, browser, setup, requests[0]?.target, options, client !== null);
+    if ('error' in visited) return fail(visited.error);
+    crawled = visited;
+  } finally {
+    await browser.close();
+  }
+
+  const fresh = crawled.filter((p) => !routeCovered(specs, baseURL, p.pathname));
+  const drafts = await draftPages(fresh, client, config);
+  return writeAndReport(io, setup, options, drafts, crawled.length - fresh.length, client, llmLogDir);
+}
+
 export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'plan', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
@@ -138,25 +261,14 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
     };
     setOutcome(io, 'plan', { mode: options.refresh === true ? 'refresh' : options.ingest !== undefined ? 'ingest' : options.pack === true ? 'pack' : 'draft' });
     if (options.refresh === true) {
-      if (options.pack === true) return fail('--refresh already writes a pack: drop --pack');
-      if (options.ingest !== undefined) return fail('--refresh and --ingest cannot be combined: --refresh writes the evidence for an agent, --ingest reads the answer it wrote');
-      if (options.all) return fail('--refresh cannot be combined with --all: it refreshes the specs that exist; name routes to narrow it');
-      if (options.format !== undefined) return fail('--format cannot be combined with --refresh: a refresh pack writes no spec');
-      if (options.routesFile !== undefined) return fail('--routes-file only applies together with --pack: --refresh takes its routes as arguments');
-      return runRefresh(routes, options, io, fail, session);
+      const problem = refreshFlagProblem(options);
+      return problem !== null ? fail(problem) : runRefresh(routes, options, io, fail, session);
     }
-    if (options.tag !== undefined) return fail('--tag only applies together with --refresh');
-    if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
-    if (options.pack === true && options.format !== undefined) return fail('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
+    const modeProblem = modeFlagProblem(options);
+    if (modeProblem !== null) return fail(modeProblem);
     if (options.ingest !== undefined) {
-      const given = [
-        ...(routes.length > 0 ? ['a route'] : []),
-        ...(options.all ? ['--all'] : []),
-        ...(options.baseUrl !== undefined ? ['--base-url'] : []),
-        ...(options.routesFile !== undefined ? ['--routes-file'] : []),
-      ];
-      if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
-      return runPlanIngest(options.ingest, options, io, session);
+      const conflict = ingestFlagProblem(routes, options);
+      return conflict !== null ? fail(conflict) : runPlanIngest(options.ingest, options, io, session);
     }
     // only a pack or a refresh pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack or --refresh
     if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack or --refresh: plan writes specs, and only a pack or a refresh pack is a run');
@@ -175,80 +287,10 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
 
     const setup = await planSetup(io, options, requests.length > 0, session);
     if ('error' in setup) return fail(setup.error);
-    const { config, baseURL, specsDir, specs } = setup;
 
-    await checkReachable(baseURL, config.http);
+    await checkReachable(setup.baseURL, setup.config.http);
     if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
-    // this folder holds llm.jsonl and maybe spec-proposals.json, never a report: latest.txt keeps naming the last run that has one (F16)
-    const llmLogDir = modelAvailable(io, config, options)
-      ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config, io.env), root: config.root, pointer: false })).runDir
-      : '';
-    const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
-    for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
-
-    const browser = await launchBrowser(io);
-    let crawled: Crawled[];
-    try {
-      const visited = await visitPages(io, browser, setup, requests[0]?.target, options, client !== null);
-      if ('error' in visited) return fail(visited.error);
-      crawled = visited;
-    } finally {
-      await browser.close();
-    }
-
-    const fresh = crawled.filter((p) => !routeCovered(specs, baseURL, p.pathname));
-    const skipped = crawled.length - fresh.length;
-    const drafts: Array<{ page: Crawled; draft: DraftSpecResult }> = await Promise.all(
-      fresh.map(async (page) => ({
-        page,
-        draft: await draftSpec({
-          route: routeOf(page),
-          url: page.url,
-          title: page.title,
-          ariaSnapshot: page.ariaSnapshot,
-          links: page.links,
-          ...(page.screenshot ? { screenshot: page.screenshot } : {}),
-          client,
-          model: config.model.planner,
-        }),
-      })),
-    );
-
-    // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
-    // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
-    const planned = drafts.map(({ page, draft }) => ({
-      route: routeOf(page),
-      draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
-      flows: draft.frontmatter.flows,
-    }));
-    const written = await writeDrafts({
-      specsDir,
-      root: config.root,
-      baseURL,
-      drafts: planned.map(({ route, draft }) => ({ route, draft })),
-      who: { model: config.model.planner }, // a skeleton names nobody; a model draft names the planner model it called
-      day: todayUtc(),
-      ...(options.format !== undefined ? { format: options.format } : {}),
-    });
-    setOutcome(io, 'plan', { drafted: written.length });
-    const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
-    const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
-    io.err(
-      `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
-    );
-    for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
-    if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
-    if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
-    return proposeFlows({
-      specsDir,
-      root: config.root,
-      todo: planned,
-      written,
-      stamp: { at: todayUtc(), model: config.model.planner },
-      target: { ok: true, runDir: llmLogDir, earlier: null },
-      left: FLOWS_NOT_KEPT,
-      io,
-    });
+    return draftSpecs(io, setup, requests, options, fail);
   }, flags === undefined ? {} : { given: flags });
 }
 

@@ -59,171 +59,211 @@ export function printImpact(io: Io, impact: ImpactSummary, specCount: number, fr
   for (const w of impact.warnings) io.err(`warning: ${plainLine(w)}\n`);
 }
 
+type LoadedSpecs = Awaited<ReturnType<typeof loadSpecs>>;
+
+/** `--base-url` when it is given (an http(s) URL, without its trailing slashes), else the base URL of the config; an exit code for a value that is no URL. */
+function baseUrlFor(options: RunOptions, configured: string, io: Io): string | number {
+  if (options.baseUrl === undefined) return configured;
+  try {
+    const u = new URL(options.baseUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
+    return options.baseUrl.replace(/\/+$/, '');
+  } catch {
+    io.err(`error: --base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL\n`);
+    return 2;
+  }
+}
+
+/** The specs that `--spec` and `--tag` select, and that name an auth the config has; an exit code when none, or one that does not, is left. */
+function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedConfig, io: Io): LoadedSpecs['specs'] | number {
+  let specs = loaded.specs;
+  if (options.spec !== undefined) {
+    const glob = options.spec;
+    specs = specs.filter((s) => matchesPathGlobs([glob], s.id) || matchesPathGlobs([glob], s.relFile));
+    if (specs.length === 0) {
+      io.err(
+        `error: --spec "${glob}" matches no spec. Spec ids: ${loaded.specs.map((s) => s.id).join(', ') || '(none found in ' + config.specsDir + ')'}\n`,
+      );
+      return 2;
+    }
+  }
+  // --tag (D334): each tag must match a spec of the project, and with --spec only the specs that both flags select run
+  const tags = options.tag ?? [];
+  if (tags.length > 0) {
+    const tagged = selectByTags(loaded.specs, tags);
+    if ('error' in tagged) {
+      io.err(`error: ${tagged.error}\n`);
+      return 2;
+    }
+    const carrying = new Set(tagged.specs.map((s) => s.id));
+    specs = specs.filter((s) => carrying.has(s.id));
+    if (specs.length === 0) {
+      const tagsNamed = tags.map((t) => `--tag "${t}"`).join(' ');
+      io.err(`error: ${options.spec === undefined ? tagsNamed : `--spec "${plainLine(options.spec)}" and ${tagsNamed}`} select no spec together\n`);
+      return 2;
+    }
+  }
+  // A project that has just run init has no spec. A plain run then has nothing to run, which is an error; the
+  // pull request check (--changed) is told below, once the diff is known, whether a new page needs a draft.
+  if (specs.length === 0 && !options.changed) {
+    io.err(`error: no specs found in ${config.specsDir}. Add spec files there (see the README).\n`);
+    return 2;
+  }
+  const authNames = Object.keys(config.auth);
+  for (const s of specs) {
+    const auth = s.frontmatter.auth;
+    if (auth !== undefined && !authNames.includes(auth)) {
+      io.err(`error: ${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.join(', ') || '(none configured)'}\n`);
+      return 2;
+    }
+  }
+  return specs;
+}
+
+/** The diff affects specs and `--spec` or `--tag` leaves every one of them out: nothing would run, and a quiet PASS would read as "checked". Exit 2 unless the caller said an empty run is fine. */
+function exitForUnselected(options: RunOptions, tags: readonly string[], impact: ImpactSummary, io: Io): number {
+  const flags = [...(options.spec !== undefined ? [`--spec ${options.spec}`] : []), ...tags.map((t) => `--tag ${t}`)].join(' ');
+  const line = `impact: ${plural(impact.affected.length, 'spec')} affected, none selected by ${flags}\n`;
+  if (options.allowEmpty) {
+    if (!options.quiet) io.err(line);
+    return 0;
+  }
+  io.err(line);
+  const both = options.spec !== undefined && tags.length > 0;
+  const names = options.spec === undefined ? '--tag' : both ? '--spec and --tag' : '--spec';
+  io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);
+  return 2;
+}
+
+/** What the diff from `base` (to `--head`, or the working tree) affects. */
+function impactOf(options: RunOptions, base: string, config: ResolvedConfig, all: LoadedSpecs['specs']): Promise<ImpactSummary> {
+  return computeImpact({
+    projectRoot: config.root,
+    base,
+    head: options.head,
+    specs: all,
+    framework: config.framework,
+    specsDir: config.specsDir,
+    cacheDir: config.cache.dir,
+    runsDir: config.runsDir,
+    ignore: config.impact.ignore,
+    global: config.impact.global,
+    notComparedHint: 'run without --changed to test every spec',
+  });
+}
+
+/** Says why the spec files cannot be used and returns true when one is invalid; the warnings of the others go to stderr unless `--quiet`. */
+function reportSpecProblems(options: RunOptions, loaded: LoadedSpecs, io: Io): boolean {
+  if (loaded.errors.length > 0) {
+    io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
+    for (const err of loaded.errors) io.err(`  ${err.message}\n`);
+    return true;
+  }
+  if (!options.quiet) for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+  return false;
+}
+
+/**
+ * Without `--changed` the specs are as selected (and `--base`, `--head` and `--allow-empty` are refused). With it, only the specs the diff affects
+ * run, and the diff goes with them as `changed`; an exit code when there is nothing to run or the flags do not fit.
+ */
+async function narrowToChange(
+  options: RunOptions,
+  io: Io,
+  config: ResolvedConfig,
+  all: LoadedSpecs['specs'],
+  specs: LoadedSpecs['specs'],
+): Promise<{ specs: LoadedSpecs['specs']; changed?: ExecuteArgs['changed'] } | number> {
+  if (!options.changed) {
+    if (options.base !== undefined || options.head !== undefined) {
+      io.err('error: --base and --head only apply together with --changed\n');
+      return 2;
+    }
+    if (options.allowEmpty) {
+      io.err('error: --allow-empty only applies together with --changed\n');
+      return 2;
+    }
+    return { specs };
+  }
+  const tags = options.tag ?? [];
+  if (!options.base) {
+    io.err('error: --changed needs --base <ref> (the git ref the change is compared with, such as origin/main)\n');
+    return 2;
+  }
+  // --allow-empty excuses a --spec or --tag that leaves out every affected spec; without either it would do nothing, quietly
+  if (options.allowEmpty && options.spec === undefined && tags.length === 0) {
+    io.err('error: --allow-empty only applies together with --spec or --tag\n');
+    return 2;
+  }
+  const impact = await impactOf(options, options.base, config, all);
+  // No spec and no new page in the diff: the check has nothing to do, and a failing first pull request would
+  // only teach the user to switch it off. A new page falls through to the drafting path (a draft is not a gate).
+  // Exit 0 stays (D159), but nothing was tested and the run says so, for a misnamed specsDir as for a fresh project (D180).
+  if (all.length === 0 && impact.newRoutes.length === 0) {
+    const why = (await isDirectory(resolve(config.root, config.specsDir))) ? 'the folder has no spec file' : 'the folder does not exist';
+    io.err(`warning: no specs found in ${config.specsDir} (${why}): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n`);
+    io.err(`smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in ${config.specsDir}\n`);
+    return 0;
+  }
+  const affected = new Set(impact.affected);
+  const selected = specs.filter((s) => affected.has(s.id));
+  if (selected.length === 0 && (options.spec !== undefined || tags.length > 0) && impact.affected.length > 0) return exitForUnselected(options, tags, impact, io);
+  if (!options.quiet) printImpact(io, impact, all.length, config.framework);
+  return { specs: selected, changed: { base: options.base, ...(options.head ? { head: options.head } : {}), impact } };
+}
+
 /**
  * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
  * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
  */
 export async function prepareRun(options: RunOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
-  {
-    const named = runNameFrom(options, io.env);
-    if ('error' in named) {
-      io.err(`error: ${named.error}\n`);
-      return 2;
-    }
-    const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, options);
-    if (!loadedConfig) {
-      io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
-      return 2;
-    }
-    // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either.
-    // Also `logs.keep`: with 0 no exit from here on (a bad flag, an invalid spec) writes a log
-    useConfig(session, loadedConfig, io.env);
-    const found = applyEnvHeaders(loadedConfig, io.env);
-    let baseURL = found.baseURL;
-    if (options.baseUrl !== undefined) {
-      try {
-        const u = new URL(options.baseUrl);
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
-        baseURL = options.baseUrl.replace(/\/+$/, '');
-      } catch {
-        io.err(`error: --base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL\n`);
-        return 2;
-      }
-    }
-    const config: ResolvedConfig = { ...found, baseURL };
-
-    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
-    if (loaded.errors.length > 0) {
-      io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
-      for (const err of loaded.errors) io.err(`  ${err.message}\n`);
-      return 2;
-    }
-    if (!options.quiet) for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
-
-    let specs = loaded.specs;
-    if (options.spec !== undefined) {
-      const glob = options.spec;
-      specs = specs.filter((s) => matchesPathGlobs([glob], s.id) || matchesPathGlobs([glob], s.relFile));
-      if (specs.length === 0) {
-        io.err(
-          `error: --spec "${glob}" matches no spec. Spec ids: ${loaded.specs.map((s) => s.id).join(', ') || '(none found in ' + config.specsDir + ')'}\n`,
-        );
-        return 2;
-      }
-    }
-    // --tag (D334): each tag must match a spec of the project, and with --spec only the specs that both flags select run
-    const tags = options.tag ?? [];
-    if (tags.length > 0) {
-      const tagged = selectByTags(loaded.specs, tags);
-      if ('error' in tagged) {
-        io.err(`error: ${tagged.error}\n`);
-        return 2;
-      }
-      const carrying = new Set(tagged.specs.map((s) => s.id));
-      specs = specs.filter((s) => carrying.has(s.id));
-      if (specs.length === 0) {
-        const tagsNamed = tags.map((t) => `--tag "${t}"`).join(' ');
-        io.err(`error: ${options.spec === undefined ? tagsNamed : `--spec "${plainLine(options.spec)}" and ${tagsNamed}`} select no spec together\n`);
-        return 2;
-      }
-    }
-    // A project that has just run init has no spec. A plain run then has nothing to run, which is an error; the
-    // pull request check (--changed) is told below, once the diff is known, whether a new page needs a draft.
-    if (specs.length === 0 && !options.changed) {
-      io.err(`error: no specs found in ${config.specsDir}. Add spec files there (see the README).\n`);
-      return 2;
-    }
-    const authNames = Object.keys(config.auth);
-    for (const s of specs) {
-      const auth = s.frontmatter.auth;
-      if (auth !== undefined && !authNames.includes(auth)) {
-        io.err(`error: ${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.join(', ') || '(none configured)'}\n`);
-        return 2;
-      }
-    }
-
-    let changed: ExecuteArgs['changed'];
-    if (options.changed) {
-      if (!options.base) {
-        io.err('error: --changed needs --base <ref> (the git ref the change is compared with, such as origin/main)\n');
-        return 2;
-      }
-      // --allow-empty excuses a --spec or --tag that leaves out every affected spec; without either it would do nothing, quietly
-      if (options.allowEmpty && options.spec === undefined && tags.length === 0) {
-        io.err('error: --allow-empty only applies together with --spec or --tag\n');
-        return 2;
-      }
-      const impact = await computeImpact({
-        projectRoot: config.root,
-        base: options.base,
-        head: options.head,
-        specs: loaded.specs,
-        framework: config.framework,
-        specsDir: config.specsDir,
-        cacheDir: config.cache.dir,
-        runsDir: config.runsDir,
-        ignore: config.impact.ignore,
-        global: config.impact.global,
-        notComparedHint: 'run without --changed to test every spec',
-      });
-      // No spec and no new page in the diff: the check has nothing to do, and a failing first pull request would
-      // only teach the user to switch it off. A new page falls through to the drafting path (a draft is not a gate).
-      // Exit 0 stays (D159), but nothing was tested and the run says so, for a misnamed specsDir as for a fresh project (D180).
-      if (loaded.specs.length === 0 && impact.newRoutes.length === 0) {
-        const why = (await isDirectory(resolve(config.root, config.specsDir))) ? 'the folder has no spec file' : 'the folder does not exist';
-        io.err(`warning: no specs found in ${config.specsDir} (${why}): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n`);
-        io.err(`smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in ${config.specsDir}\n`);
-        return 0;
-      }
-      const affected = new Set(impact.affected);
-      const selected = specs.filter((s) => affected.has(s.id));
-      // The diff affects specs and --spec or --tag leaves every one of them out: nothing would run, and a quiet
-      // PASS would read as "checked". Exit 2 unless the caller said an empty run is fine.
-      if (selected.length === 0 && (options.spec !== undefined || tags.length > 0) && impact.affected.length > 0) {
-        const flags = [...(options.spec !== undefined ? [`--spec ${options.spec}`] : []), ...tags.map((t) => `--tag ${t}`)].join(' ');
-        const line = `impact: ${plural(impact.affected.length, 'spec')} affected, none selected by ${flags}\n`;
-        if (options.allowEmpty) {
-          if (!options.quiet) io.err(line);
-          return 0;
-        }
-        io.err(line);
-        const both = options.spec !== undefined && tags.length > 0;
-        const names = options.spec === undefined ? '--tag' : both ? '--spec and --tag' : '--spec';
-        io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);
-        return 2;
-      }
-      if (!options.quiet) printImpact(io, impact, loaded.specs.length, config.framework);
-      specs = selected;
-      changed = { base: options.base, ...(options.head ? { head: options.head } : {}), impact };
-    } else if (options.base !== undefined || options.head !== undefined) {
-      io.err('error: --base and --head only apply together with --changed\n');
-      return 2;
-    } else if (options.allowEmpty) {
-      io.err('error: --allow-empty only applies together with --changed\n');
-      return 2;
-    }
-
-    const targets: SpecTarget[] = specs.map((spec) => ({
-      spec,
-      url: spec.frontmatter.url ?? spec.frontmatter.route,
-      viewports: spec.frontmatter.viewports ?? config.viewports,
-      flowViewport: null,
-    }));
-    return {
-      io,
-      opts: options,
-      config,
-      mode: 'run',
-      ...(named.name !== undefined ? { runName: named.name } : {}),
-      baseURL,
-      reachableURL: baseURL,
-      specs: loaded.specs,
-      targets,
-      ...(changed ? { changed } : {}),
-      ...(session ? { session } : {}),
-      ...(flags ? { flags } : {}),
-    };
+  const named = runNameFrom(options, io.env);
+  if ('error' in named) {
+    io.err(`error: ${named.error}\n`);
+    return 2;
   }
+  const { cwd, config: loadedConfig, search } = await loadProjectConfig(io, options);
+  if (!loadedConfig) {
+    io.err(`error: ${noConfigMessage(cwd, 'init', search)}\n`);
+    return 2;
+  }
+  // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either.
+  // Also `logs.keep`: with 0 no exit from here on (a bad flag, an invalid spec) writes a log
+  useConfig(session, loadedConfig, io.env);
+  const found = applyEnvHeaders(loadedConfig, io.env);
+  const baseURL = baseUrlFor(options, found.baseURL, io);
+  if (typeof baseURL === 'number') return baseURL;
+  const config: ResolvedConfig = { ...found, baseURL };
+
+  const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+  if (reportSpecProblems(options, loaded, io)) return 2;
+
+  const selected = selectSpecs(options, loaded, config, io);
+  if (typeof selected === 'number') return selected;
+  const narrowed = await narrowToChange(options, io, config, loaded.specs, selected);
+  if (typeof narrowed === 'number') return narrowed;
+  const { specs, changed } = narrowed;
+
+  const targets: SpecTarget[] = specs.map((spec) => ({
+    spec,
+    url: spec.frontmatter.url ?? spec.frontmatter.route,
+    viewports: spec.frontmatter.viewports ?? config.viewports,
+    flowViewport: null,
+  }));
+  return {
+    io,
+    opts: options,
+    config,
+    mode: 'run',
+    ...(named.name !== undefined ? { runName: named.name } : {}),
+    baseURL,
+    reachableURL: baseURL,
+    specs: loaded.specs,
+    targets,
+    ...(changed ? { changed } : {}),
+    ...(session ? { session } : {}),
+    ...(flags ? { flags } : {}),
+  };
 }
 
 export async function runRun(options: RunOptions, io: Io, flags?: readonly GivenFlag[]): Promise<number> {

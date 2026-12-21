@@ -39,41 +39,55 @@ export function isDomRead(value: unknown, maxChars: number): value is SecurityDo
   );
 }
 
-/** Runs in the page, so it refers to nothing outside itself. */
-export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrlChars: number }): SecurityDomRead {
+// The functions from here on run in the page (evalInPage sends them as source, D71): each refers to nothing but the page's
+// globals and the others, so it takes what it reads as a parameter.
+
+function attributeValues(selector: string, attribute: string): string[] {
+  return Array.from(document.querySelectorAll(selector), (el) => el.getAttribute(attribute) ?? '');
+}
+
+/** The document as HTML without the marked `code` and `pre` blocks, and the text of those blocks. */
+function htmlLessIgnored(): { html: string; ignoredText: string } {
   // an inert document: a copied `img` or `script` in it fetches and runs nothing
   const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true);
   const marked = Array.from(copy.querySelectorAll('code[data-smokejumper-ignore], pre[data-smokejumper-ignore]'));
   const ignoredText = marked.map((el) => el.textContent ?? '').join('\n');
   for (const el of marked) el.remove();
-  const html = copy.outerHTML;
+  return { html: copy.outerHTML, ignoredText };
+}
 
-  const attributes = (selector: string, attribute: string): string[] =>
-    Array.from(document.querySelectorAll(selector), (el) => el.getAttribute(attribute) ?? '');
-  // a candidate list: the URLs that name http themselves, less the comma that ends one
-  const candidates = attributes('img[srcset], source[srcset]', 'srcset').flatMap((srcset) =>
+/** A candidate list: the URLs of every `srcset` that name http themselves, less the comma that ends one. */
+function srcsetHttpUrls(): string[] {
+  return attributeValues('img[srcset], source[srcset]', 'srcset').flatMap((srcset) =>
     Array.from(srcset.match(/http:\/\/\S+/gi) ?? [], (url) => {
       let end = url.length;
       while (url[end - 1] === ',') end -= 1;
       return url.slice(0, end);
     }),
   );
-  // only an http URL can be mixed content, so nothing else (a `data:` image of megabytes) is sent back
-  const httpUrls = (values: string[]): string[] => {
-    const urls = new Set<string>();
-    for (const value of values) {
-      if (urls.size >= arg.maxUrls) break;
-      try {
-        const url = new URL(value, document.baseURI);
-        // a URL past the limit is left out: this page would otherwise have its whole read refused
-        if (url.protocol === 'http:' && url.href.length <= arg.maxUrlChars) urls.add(url.href);
-      } catch {
-        // not a URL: the browser loads nothing for it
-      }
+}
+
+// only an http URL can be mixed content, so nothing else (a `data:` image of megabytes) is sent back
+function httpUrls(values: string[], maxUrls: number, maxUrlChars: number): string[] {
+  const urls = new Set<string>();
+  for (const value of values) {
+    if (urls.size >= maxUrls) break;
+    try {
+      const url = new URL(value, document.baseURI);
+      // a URL past the limit is left out: this page would otherwise have its whole read refused
+      if (url.protocol === 'http:' && url.href.length <= maxUrlChars) urls.add(url.href);
+    } catch {
+      // not a URL: the browser loads nothing for it
     }
-    return Array.from(urls);
-  };
-  const policies = attributes('head meta[http-equiv="content-security-policy" i][content]', 'content');
+  }
+  return Array.from(urls);
+}
+
+/** What the page holds that the `security` check reads: its HTML, its policy and referrer meta tags, and the http URLs it loads and posts to. */
+export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrlChars: number }): SecurityDomRead {
+  const { html, ignoredText } = htmlLessIgnored();
+  const policies = attributeValues('head meta[http-equiv="content-security-policy" i][content]', 'content');
+  const urls = (values: string[]): string[] => httpUrls(values, arg.maxUrls, arg.maxUrlChars);
 
   return {
     html: html.slice(0, arg.maxChars),
@@ -83,13 +97,16 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
     metaCsp: policies.some((policy) => policy !== ''),
     metaUpgrades: policies.some((policy) => policy.split(';').some((part) => part.trim().toLowerCase() === 'upgrade-insecure-requests')),
     metaReferrer: document.querySelector('meta[name="referrer" i][content]:not([content=""])') !== null,
-    subresources: httpUrls([
-      ...attributes('script[src], img[src], iframe[src], audio[src], video[src], source[src], embed[src], track[src], input[type="image" i][src]', 'src'),
-      ...attributes('video[poster]', 'poster'),
-      ...attributes('link[rel~="stylesheet" i][href]', 'href'),
-      ...attributes('object[data]', 'data'),
-      ...candidates,
+    subresources: urls([
+      ...attributeValues('script[src], img[src], iframe[src], audio[src], video[src], source[src], embed[src], track[src], input[type="image" i][src]', 'src'),
+      ...attributeValues('video[poster]', 'poster'),
+      ...attributeValues('link[rel~="stylesheet" i][href]', 'href'),
+      ...attributeValues('object[data]', 'data'),
+      ...srcsetHttpUrls(),
     ]),
-    formActions: httpUrls([...attributes('form[action]', 'action'), ...attributes('button[formaction], input[formaction]', 'formaction')]),
+    formActions: urls([...attributeValues('form[action]', 'action'), ...attributeValues('button[formaction], input[formaction]', 'formaction')]),
   };
 }
+
+/** What `readSecurityDom` calls, in the page, by name. */
+export const SECURITY_DOM_HELPERS = [attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls];

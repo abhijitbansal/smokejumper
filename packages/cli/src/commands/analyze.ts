@@ -178,14 +178,10 @@ async function reportFiles(dir: string, place: RunPlace, next: Record<string, un
   ];
 }
 
-/**
- * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
- * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
- * it to `report.json` as `analysis`, in place of any earlier one. Every other key is written back as it was read. `summary.md`
- * gets the block spliced in when the run has one, `report.html` is rendered again, and `junit.xml` and the exit code of the run
- * are never touched: the analysis never gates (D269). Nothing is written when the answer is not accepted.
- */
-async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: AnalyzeOptions): Promise<number> {
+type ReadPack = Extract<PackRead, { ok: true }>;
+
+/** The answer file, read and parsed, and the pack the run was analyzed with; an exit code when either cannot be used. */
+async function readIngestInputs(dir: string, file: string, io: Io, options: AnalyzeOptions): Promise<{ answerFile: string; answer: unknown; pack: ReadPack } | number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
   let text: string;
   try {
@@ -215,6 +211,30 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
         : `${plainLine(packFile)} is not an analysis pack; run "smokejumper analyze" for this run again`,
     );
   }
+  return { answerFile, answer, pack };
+}
+
+/** `summary.md` of the run, or null when it has none; an exit code when it cannot be read. */
+async function readSummary(dir: string, io: Io): Promise<{ summary: string | null } | number> {
+  try {
+    return { summary: await readRunFile(dir, 'summary.md') };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
+    return { summary: null };
+  }
+}
+
+/**
+ * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
+ * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
+ * it to `report.json` as `analysis`, in place of any earlier one. Every other key is written back as it was read. `summary.md`
+ * gets the block spliced in when the run has one, `report.html` is rendered again, and `junit.xml` and the exit code of the run
+ * are never touched: the analysis never gates (D269). Nothing is written when the answer is not accepted.
+ */
+async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: AnalyzeOptions): Promise<number> {
+  const inputs = await readIngestInputs(dir, file, io, options);
+  if (typeof inputs === 'number') return inputs;
+  const { answerFile, answer, pack } = inputs;
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
   const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable });
@@ -233,12 +253,9 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   const next = { ...raw, analysis };
   const files: Array<readonly [string, string]> = [];
   // summary.md is read before anything is written, so a summary that cannot be read stops the ingest with nothing changed
-  let summary: string | null = null;
-  try {
-    summary = await readRunFile(dir, 'summary.md');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
-  }
+  const read = await readSummary(dir, io);
+  if (typeof read === 'number') return read;
+  const { summary } = read;
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
   files.push(...(await reportFiles(dir, place, next, io, options)));
   const written = await writeRunFiles(dir, '', await withShareCopies(dir, report.run.id, files));
@@ -247,6 +264,65 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
+}
+
+/** What is wrong with the flags, all of it in one run, so an agent that passed two wrong flags fixes both at once. */
+function flagProblemsOf(options: AnalyzeOptions): string[] {
+  const flagProblems: string[] = [];
+  if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
+  if (options.ingest !== undefined) {
+    const typed = [
+      ['--print', options.print === true],
+      ['--compare', options.compareTyped === true || typeof options.compare === 'string'],
+      ['--no-compare', options.noCompareTyped === true || options.compare === false],
+    ] as const;
+    for (const [flag, isTyped] of typed) {
+      if (isTyped) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not compute statistics`);
+    }
+  }
+  return flagProblems;
+}
+
+/** Writes `analysis/stats.json` and, without `--print`, the pack; with `--print` also records the counts in `report.json`. An exit code when a write fails. */
+async function writeAnalysis(
+  run: Extract<RunLookup, { ok: true }>,
+  report: Report,
+  raw: Record<string, unknown>,
+  stats: AnalysisStats,
+  options: AnalyzeOptions,
+  io: Io,
+): Promise<number> {
+  const print = options.print === true;
+  const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, (text) => io.err(`warning: ${plainLine(text)}\n`));
+  const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
+  if (!print) {
+    const pack = buildAnalysisPack(stats, run.dir, purposes);
+    files.push(
+      ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
+      ['pack.json', json(pack)],
+      ['anomalies.schema.json', JSON.stringify(analysisAnswerJsonSchema(), null, 2)],
+    );
+  }
+  // a run folder is input: the files go through temporary files and renames, never through a link (D270)
+  // the pack tells the agent to write analysis/answer.json: a link planted there would make that write leave the run (D272)
+  const written = await writeRunFiles(run.dir, 'analysis', files, print ? [] : ['answer.json']);
+  if (!written.ok) return usageError(io, written.message);
+  for (const path of written.removed) io.err(removedAnswerWarning(path));
+  if (print) {
+    // what the code counted, in the report (D318): after stats.json, which the numbers come from
+    const analysisStats = { computedAt: new Date().toISOString(), passes: stats.pages.length, flags: stats.flags.length };
+    const printed = await reportFiles(run.dir, placeOf(run), { ...raw, analysisStats }, io, options);
+    const stored = await writeRunFiles(run.dir, '', await withShareCopies(run.dir, report.run.id, printed));
+    if (!stored.ok) return usageError(io, stored.message);
+  }
+  return 0;
+}
+
+/** Exit 2 for a run with no page pass that has a request log, listing the passes left out and why. */
+function noPagesError(io: Io, dir: string, notAnalyzed: Awaited<ReturnType<typeof readRunPages>>['notAnalyzed']): number {
+  const shown = notAnalyzed.slice(0, NOT_ANALYZED_SHOWN).map((n) => `\n  ${plainLine(n.route)} at ${n.viewport}: ${plainLine(n.reason)}`);
+  const more = notAnalyzed.length - NOT_ANALYZED_SHOWN;
+  return usageError(io, `no page pass with a request log to analyze in ${plainLine(dir)}${shown.join('')}${more > 0 ? `\n  and ${more} more` : ''}`);
 }
 
 /**
@@ -262,19 +338,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
     setOutcome(io, 'analyze', { mode: options.ingest !== undefined ? 'ingest' : options.print === true ? 'print' : 'pack' });
-    // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
-    const flagProblems: string[] = [];
-    if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
-    if (options.ingest !== undefined) {
-      const typed = [
-        ['--print', options.print === true],
-        ['--compare', options.compareTyped === true || typeof options.compare === 'string'],
-        ['--no-compare', options.noCompareTyped === true || options.compare === false],
-      ] as const;
-      for (const [flag, isTyped] of typed) {
-        if (isTyped) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not compute statistics`);
-      }
-    }
+    const flagProblems = flagProblemsOf(options);
     if (flagProblems.length > 0) {
       for (const problem of flagProblems) io.err(`error: ${problem}\n`);
       return 2;
@@ -294,11 +358,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
 
     const warn = (text: string): void => io.err(`warning: ${plainLine(text)}\n`);
     const analyzed = await readRunPages(run.dir, report);
-    if (analyzed.pages.length === 0) {
-      const shown = analyzed.notAnalyzed.slice(0, NOT_ANALYZED_SHOWN).map((n) => `\n  ${plainLine(n.route)} at ${n.viewport}: ${plainLine(n.reason)}`);
-      const more = analyzed.notAnalyzed.length - NOT_ANALYZED_SHOWN;
-      return usageError(io, `no page pass with a request log to analyze in ${plainLine(run.dir)}${shown.join('')}${more > 0 ? `\n  and ${more} more` : ''}`);
-    }
+    if (analyzed.pages.length === 0) return noPagesError(io, run.dir, analyzed.notAnalyzed);
     for (const text of analyzed.warnings) warn(text);
 
     const compared = await chooseCompare(run, report, options, io, warn);
@@ -313,34 +373,12 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       compare: compared.input,
       ...(compared.input === null ? { compareNote: compared.note } : {}),
     });
+    const failed = await writeAnalysis(run, report, read.raw, stats, options, io);
+    if (failed !== 0) return failed;
     const print = options.print === true;
-    const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn);
-
-    const analysisDir = join(run.dir, 'analysis');
-    const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
-    if (!print) {
-      const pack = buildAnalysisPack(stats, run.dir, purposes);
-      files.push(
-        ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
-        ['pack.json', json(pack)],
-        ['anomalies.schema.json', JSON.stringify(analysisAnswerJsonSchema(), null, 2)],
-      );
-    }
-    // a run folder is input: the files go through temporary files and renames, never through a link (D270)
-    // the pack tells the agent to write analysis/answer.json: a link planted there would make that write leave the run (D272)
-    const written = await writeRunFiles(run.dir, 'analysis', files, print ? [] : ['answer.json']);
-    if (!written.ok) return usageError(io, written.message);
-    for (const path of written.removed) io.err(removedAnswerWarning(path));
-    if (print) {
-      // what the code counted, in the report (D318): after stats.json, which the numbers come from
-      const analysisStats = { computedAt: new Date().toISOString(), passes: stats.pages.length, flags: stats.flags.length };
-      const printed = await reportFiles(run.dir, placeOf(run), { ...read.raw, analysisStats }, io, options);
-      const stored = await writeRunFiles(run.dir, '', await withShareCopies(run.dir, report.run.id, printed));
-      if (!stored.ok) return usageError(io, stored.message);
-    }
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
     if (options.quiet !== true) io.err(`${comparedLine(compared, stats)}\n`);
-    io.out(`${join(analysisDir, print ? 'stats.json' : 'pack.md')}\n`);
+    io.out(`${join(run.dir, 'analysis', print ? 'stats.json' : 'pack.md')}\n`);
     return 0;
   }, flags === undefined ? {} : { given: flags });
 }

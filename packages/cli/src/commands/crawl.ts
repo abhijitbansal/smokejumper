@@ -54,20 +54,19 @@ async function signInFor(name: string | undefined, found: ResolvedConfig | null,
   return name;
 }
 
-/**
- * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
- * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
- */
-export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
-  const named = runNameFrom(options, io.env);
-  if ('error' in named) return usageError(io, named.error);
-  let start: URL;
+/** The URL to crawl from; an exit code when it is no http(s) URL. */
+function startUrlOf(url: string, io: Io): URL | number {
   try {
-    start = new URL(url);
+    const start = new URL(url);
     if (start.protocol !== 'http:' && start.protocol !== 'https:') throw new Error('protocol');
+    return start;
   } catch {
     return usageError(io, `"${redactTyped(url)}" is not an http(s) URL`);
   }
+}
+
+/** The widths and the page cap that `--viewports` and `--max-pages` give, or undefined for a flag not given; an exit code for a bad value. */
+function crawlFlagValues(options: CrawlOptions, io: Io): { viewportsFlag: number[] | undefined; maxPagesFlag: number | undefined } | number {
   let viewportsFlag: number[] | undefined;
   if (options.viewports !== undefined) {
     const parsed = parseViewports(options.viewports);
@@ -81,6 +80,55 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     }
     maxPagesFlag = Number(options.maxPages);
   }
+  return { viewportsFlag, maxPagesFlag };
+}
+
+/** The exit code for an `--auth` the crawl may not use (an unknown name, or another site's crawl), or null. */
+function authRefusal(options: CrawlOptions, found: ResolvedConfig | null, foreign: boolean, start: URL, io: Io): number | null {
+  if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
+    const names = Object.keys(found?.auth ?? {});
+    return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);
+  }
+  if (foreign && options.auth !== undefined) {
+    return usageError(
+      io,
+      `--auth is refused: ${start.origin} is not the origin of baseURL (${new URL((found as ResolvedConfig).baseURL).origin}), and a saved sign-in is only sent to its own site; pass --project if this URL is the project's own app`,
+    );
+  }
+  return null;
+}
+
+/** The config the crawl runs with: the project's for its own origin, a bare one for another site, with the headers of this run. */
+function crawlConfig(found: ResolvedConfig | null, start: URL, foreign: boolean, cwd: string, io: Io): ResolvedConfig {
+  // The project's http options (D154) and app version (D347) are for its own origin: an anonymous crawl takes none of them. Headers given
+  // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
+  return applyEnvHeaders(
+    found
+      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [], app: {} } : {}) }
+      : resolveConfig({ baseURL: start.origin }, cwd, null),
+    io.env,
+  );
+}
+
+/** The specs of the project, which a crawl of its own site is judged by; an invalid one is a warning. */
+async function readSpecs(config: ResolvedConfig, io: Io): Promise<Spec[]> {
+  const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+  for (const err of loaded.errors) io.err(`warning: ignoring spec: ${err.message}\n`);
+  return loaded.specs;
+}
+
+/**
+ * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
+ * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
+ */
+export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, session?: Session, flags?: readonly GivenFlag[]): Promise<ExecuteArgs | number> {
+  const named = runNameFrom(options, io.env);
+  if ('error' in named) return usageError(io, named.error);
+  const start = startUrlOf(url, io);
+  if (typeof start === 'number') return start;
+  const values = crawlFlagValues(options, io);
+  if (typeof values === 'number') return values;
+  const { viewportsFlag, maxPagesFlag } = values;
 
   const { cwd, config: found } = await loadProjectConfig(io, options);
   // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
@@ -91,35 +139,14 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   session?.log.setKeep(found !== null && !foreign ? found.logs.keep : DEFAULT_LOG_KEEP);
   // the computer's name in the log's own file name, unless the project's `runIdHost` is off (it applies to a crawl of another site too: it is about this computer)
   session?.setRunHost(runHost(found ?? { runIdHost: true }, io.env));
-  if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
-    const names = Object.keys(found?.auth ?? {});
-    return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);
-  }
-  if (foreign && options.auth !== undefined) {
-    return usageError(
-      io,
-      `--auth is refused: ${start.origin} is not the origin of baseURL (${new URL(found.baseURL).origin}), and a saved sign-in is only sent to its own site; pass --project if this URL is the project's own app`,
-    );
-  }
+  const refused = authRefusal(options, found, foreign, start, io);
+  if (refused !== null) return refused;
   const unusedCrawlAuth = foreign && found.crawl.auth !== undefined ? ` (crawl.auth "${found.crawl.auth}" is not used)` : '';
   const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
   const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
-  // The project's http options (D154) and app version (D347) are for its own origin: an anonymous crawl takes none of them. Headers given
-  // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
-  const config: ResolvedConfig = applyEnvHeaders(
-    found
-      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [], app: {} } : {}) }
-      : resolveConfig({ baseURL: start.origin }, cwd, null),
-    io.env,
-  );
-
-  let specs: Spec[] = [];
-  if (found && !foreign) {
-    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
-    for (const err of loaded.errors) io.err(`warning: ignoring spec: ${err.message}\n`);
-    specs = loaded.specs;
-  }
+  const config = crawlConfig(found, start, foreign, cwd, io);
+  const specs = found && !foreign ? await readSpecs(config, io) : [];
 
   return {
     io,

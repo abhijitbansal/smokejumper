@@ -263,6 +263,45 @@ async function proposalsAfter(input: RefreshInput, stamp: RefreshStamp, items: r
   return proposalsText({ ...fresh, proposals: all });
 }
 
+/** What became of each item once the writes were tried: the line to say, the files that changed and the items as they stand (a write that found a field now the user's becomes a proposal). */
+async function settleItems(
+  items: readonly RefreshItem[],
+  doWrite: readonly RefreshItem[],
+  results: Awaited<ReturnType<typeof writeSpecRefresh>>,
+  specs: ReadonlyMap<string, Spec>,
+  ctx: Context,
+): Promise<{ lines: Map<RefreshItem, string>; changed: string[]; finals: RefreshItem[] }> {
+  const lines = new Map<RefreshItem, string>();
+  const changed: string[] = [];
+  const finals: RefreshItem[] = [];
+  for (const item of items) {
+    const at = doWrite.indexOf(item);
+    const result = at < 0 ? undefined : results[at];
+    if (result === undefined) {
+      lines.set(item, describe(item, ctx));
+      finals.push(item);
+    } else if (result.written) {
+      lines.set(item, `refreshed ${fieldList(item)} (draft, ${plainLine(item.relFile)})`);
+      if (!changed.includes(item.relFile)) changed.push(item.relFile);
+      finals.push(item);
+    } else if (result.reason === 'marked-yours') {
+      // a field became the user's between the plan and the write: not lost, it is proposed against the file as it is (this write did not touch it)
+      const proposed: RefreshItem = { ...item, outcome: 'propose', why: 'yours', yours: await yoursNow(specs.get(item.specId) as Spec, item) };
+      lines.set(item, describe(proposed, ctx));
+      finals.push(proposed);
+    } else if (result.reason === 'needs-yes' && result.proposeWhy !== undefined) {
+      // the file now holds `auth` or a secret that the plan did not see: the same patch is proposed, so `spec accept` has it (D358)
+      const proposed: RefreshItem = { ...item, outcome: 'propose', why: result.proposeWhy };
+      lines.set(item, describe(proposed, ctx));
+      finals.push(proposed);
+    } else {
+      lines.set(item, `not refreshed: ${notRefreshed(result.reason, result.detail, ctx.rerun)}`);
+      finals.push(item);
+    }
+  }
+  return { lines, changed, finals };
+}
+
 /**
  * Applies the validated `specUpdates` of an answer: writes the drafts whose changed fields are the tool's, proposes the rest,
  * prints one line per update on stderr, then the line of the files that changed, and returns the text of `spec-proposals.json`
@@ -302,34 +341,7 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
     { mode: 'refresh', stamp, signedIn },
   );
 
-  const lines = new Map<RefreshItem, string>();
-  const changed: string[] = [];
-  const finals: RefreshItem[] = [];
-  for (const item of items) {
-    const at = doWrite.indexOf(item);
-    const result = at < 0 ? undefined : results[at];
-    if (result === undefined) {
-      lines.set(item, describe(item, ctx));
-      finals.push(item);
-    } else if (result.written) {
-      lines.set(item, `refreshed ${fieldList(item)} (draft, ${plainLine(item.relFile)})`);
-      if (!changed.includes(item.relFile)) changed.push(item.relFile);
-      finals.push(item);
-    } else if (result.reason === 'marked-yours') {
-      // a field became the user's between the plan and the write: not lost, it is proposed against the file as it is (this write did not touch it)
-      const proposed: RefreshItem = { ...item, outcome: 'propose', why: 'yours', yours: await yoursNow(specs.get(item.specId) as Spec, item) };
-      lines.set(item, describe(proposed, ctx));
-      finals.push(proposed);
-    } else if (result.reason === 'needs-yes' && result.proposeWhy !== undefined) {
-      // the file now holds `auth` or a secret that the plan did not see: the same patch is proposed, so `spec accept` has it (D358)
-      const proposed: RefreshItem = { ...item, outcome: 'propose', why: result.proposeWhy };
-      lines.set(item, describe(proposed, ctx));
-      finals.push(proposed);
-    } else {
-      lines.set(item, `not refreshed: ${notRefreshed(result.reason, result.detail, ctx.rerun)}`);
-      finals.push(item);
-    }
-  }
+  const { lines, changed, finals } = await settleItems(items, doWrite, results, specs, ctx);
   for (const item of items) say(item.specId, lines.get(item) as string);
   if (changed.length > 0) io.err(`${changed.length} spec ${changed.length === 1 ? 'file' : 'files'} changed in your repository: ${changed.map(plainLine).join(', ')}\n`);
   return { proposals: await proposalsOnly(stamp, finals), changed };

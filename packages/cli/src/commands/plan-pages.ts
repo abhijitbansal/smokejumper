@@ -89,6 +89,71 @@ export const routeOf = (page: Crawled): string => new URL(page.url).pathname;
 
 const trimSlash = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
 
+/** What a crawl keeps while it walks: where it may go, what it has seen and what it did not request or could not read. */
+interface CrawlState {
+  start: URL;
+  /** the base path: a page outside it is not the app being planned (D230) */
+  prefix: string;
+  excludes: string[];
+  /** a crawl that sends http.headers or http.credentials never requests a logout or delete path, as a run does (D304) */
+  carriesAccess: boolean;
+  unrequested: Map<string, SkippedPage>;
+  /** links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page */
+  seen: Set<string>;
+  failed: Array<{ path: string; skip: SkippedPage }>;
+}
+
+/** Visits the URLs of a frontier, `CONCURRENCY` at a time; a page that cannot be read is recorded in `state.failed`, the start page that cannot be read ends the crawl. */
+async function visitFrontier(
+  browser: Browser,
+  frontier: string[],
+  state: CrawlState,
+  config: ResolvedConfig,
+  withScreenshot: boolean,
+  haveRead: boolean,
+): Promise<Array<Crawled | null>> {
+  const results: Array<Crawled | null> = new Array(frontier.length).fill(null);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < frontier.length; i = next++) {
+      const url = frontier[i] as string;
+      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes);
+      const refused = 'title' in visited ? refusal(state.prefix, state.excludes, routeOf(visited)) : null;
+      const r = refused === null ? visited : { status: null, error: refused };
+      if ('title' in r) results[i] = r;
+      else if (i === 0 && !haveRead && url === state.start.href) throw new InfraError(`cannot plan ${redactText(state.start.href)}: ${planFailure(r)}`);
+      else {
+        const skip = skippedPage(url, r);
+        if (skip) state.failed.push({ path: trimSlash(new URL(url).pathname), skip });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, frontier.length) }, worker));
+  return results;
+}
+
+/** The links of a page that the crawl follows next, added to `found` and to `state.seen`; a destructive one is noted, not requested. */
+function followLinks(page: Crawled, state: CrawlState, found: string[]): void {
+  for (const link of page.links) {
+    let u: URL;
+    try {
+      u = normalize(link);
+    } catch {
+      continue;
+    }
+    if (u.origin !== state.start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
+    if (!isInBase(state.prefix, u.pathname)) continue;
+    if (state.carriesAccess && isDestructivePath(u.pathname)) {
+      const target = maskPath(trimSlash(u.pathname));
+      state.unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
+      continue;
+    }
+    if (matchesExcludeGlobs(state.excludes, u.pathname) || state.seen.has(u.href)) continue;
+    state.seen.add(u.href);
+    found.push(u.href);
+  }
+}
+
 export async function crawlAll(
   browser: Browser,
   start: URL,
@@ -96,65 +161,33 @@ export async function crawlAll(
   withScreenshot: boolean,
 ): Promise<{ pages: Crawled[]; skipped: SkippedPage[] }> {
   const excludes = excludesOf(config);
-  // a page outside the base path is not the app being planned (D230)
-  const prefix = basePathOf(start.href);
-  // a crawl that sends http.headers or http.credentials never requests a logout or delete path, as a run does (D304)
-  const carriesAccess = hasHttpAccess(config.http);
-  if (carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
+  const state: CrawlState = {
+    start,
+    prefix: basePathOf(start.href),
+    excludes,
+    carriesAccess: hasHttpAccess(config.http),
+    unrequested: new Map(),
+    seen: new Set<string>([start.href]),
+    failed: [],
+  };
+  if (state.carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
   const startGlob = excludingGlob(excludes, start.pathname);
   if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob));
-  const unrequested = new Map<string, SkippedPage>();
-  // links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page
-  const seen = new Set<string>([start.href]);
   const pages: Crawled[] = [];
-  const failed: Array<{ path: string; skip: SkippedPage }> = [];
   let frontier = [start.href];
   while (frontier.length > 0 && pages.length < config.crawl.maxPages) {
-    const results: Array<Crawled | null> = new Array(frontier.length).fill(null);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      for (let i = next++; i < frontier.length; i = next++) {
-        const url = frontier[i] as string;
-        const visited = await visit(browser, url, withScreenshot, config.http, excludes);
-        const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
-        const r = refused === null ? visited : { status: null, error: refused };
-        if ('title' in r) results[i] = r;
-        else if (i === 0 && pages.length === 0 && url === start.href) throw new InfraError(`cannot plan ${redactText(start.href)}: ${planFailure(r)}`);
-        else {
-          const skip = skippedPage(url, r);
-          if (skip) failed.push({ path: trimSlash(new URL(url).pathname), skip });
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, frontier.length) }, worker));
+    const results = await visitFrontier(browser, frontier, state, config, withScreenshot, pages.length > 0);
     const found: string[] = [];
     for (const page of results) {
       if (!page || pages.length >= config.crawl.maxPages) continue;
       if (pages.some((p) => p.pathname === page.pathname)) continue;
       pages.push(page);
-      for (const link of page.links) {
-        let u: URL;
-        try {
-          u = normalize(link);
-        } catch {
-          continue;
-        }
-        if (u.origin !== start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
-        if (!isInBase(prefix, u.pathname)) continue;
-        if (carriesAccess && isDestructivePath(u.pathname)) {
-          const target = maskPath(trimSlash(u.pathname));
-          unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
-          continue;
-        }
-        if (matchesExcludeGlobs(excludes, u.pathname) || seen.has(u.href)) continue;
-        seen.add(u.href);
-        found.push(u.href);
-      }
+      followLinks(page, state, found);
     }
     frontier = found.sort();
   }
   // a form of a link that failed while the other form of the same page was read is not a lost page
-  const skipped = [...failed.filter((f) => !pages.some((p) => p.pathname === f.path)).map((f) => f.skip), ...unrequested.values()].sort((a, b) =>
+  const skipped = [...state.failed.filter((f) => !pages.some((p) => p.pathname === f.path)).map((f) => f.skip), ...state.unrequested.values()].sort((a, b) =>
     a.target.localeCompare(b.target),
   );
   return { pages: pages.sort((a, b) => a.pathname.localeCompare(b.pathname)), skipped };

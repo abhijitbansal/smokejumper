@@ -8,7 +8,7 @@ import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
 // The invariants of a run that no model judged (D236): the review pack section, `review --judge-only` and the ingest of
-// verdicts. Split from review.test.ts, which covers the pack of routes and the ingest of findings.
+// verdicts. Split from review.test.ts, which covers the pack of routes, and review-ingest.test.ts, which covers the ingest of findings.
 
 const RUN_ID = '20261206-090000-abcd';
 /** A 1x1 transparent PNG: the pack only names screenshot files, but a run directory holds real ones. */

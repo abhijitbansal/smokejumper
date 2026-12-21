@@ -113,6 +113,56 @@ function nextSection(hints: readonly Hint[], inner: number, room: number): strin
   return taken.length === 0 ? [] : ['Next', ...taken];
 }
 
+type Add = (...parts: Part[]) => void;
+type SummaryReport = SummaryInput['report'];
+
+/** The verdict, the counts and what the run did not finish. */
+function addHead(report: SummaryReport, add: Add): void {
+  const { word, tone } = verdictOf(report.summary.exitCode);
+  add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
+  add([countPhrase(countRun(report))]);
+  const { mustFix: must, shouldFix: should } = fixCounts(report);
+  add(
+    ['Must fix '], count(must, 'fail'),
+    ['   Should fix '], count(should, 'warn'),
+    [`   ${report.summary.suppressed} suppressed, ${report.summary.baseline} baseline`, 'dim'],
+  );
+  for (const line of incompleteLines(report)) add([plainLine(line), 'warn']);
+}
+
+/** The fixes that must be made first, as many as the box shows. */
+function addFixes(report: SummaryReport, add: Add, style: Style): void {
+  const fixes = report.findings.filter(mustFix);
+  if (fixes.length > 0) {
+    add(['Fix first', 'bold']);
+    fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
+      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
+    });
+    if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
+  }
+}
+
+/** The slowest pages. */
+function addSlowest(report: SummaryReport, add: Add): void {
+  const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
+  if (slowest.length > 0) {
+    add(['Slowest pages', 'bold']);
+    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}  ${(p.durationMs / 1000).toFixed(1)}s`]);
+  }
+}
+
+/** The commit and app, the warnings line and the run compared with. */
+function addNotes(input: SummaryInput, add: Add): void {
+  const { report } = input;
+  for (const parts of provenanceParts(report)) add(...parts);
+
+  const warnings = report.warnings.length;
+  if (warnings > 0) {
+    add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
+  }
+  if (input.compare !== undefined) add([`compare: ${plainLine(input.compare)}`]);
+}
+
 /**
  * The box that closes a run on a terminal (D340, design 8.8): the verdict, what was counted, how many fixes are due and the first
  * ones, the slowest pages, the commit and app, the next steps, and where the report is. Every value from the report is one line of
@@ -128,39 +178,10 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   const body: string[] = [];
   const add = (...parts: Part[]): void => void body.push(boxLine(parts, inner, style));
 
-  const { word, tone } = verdictOf(report.summary.exitCode);
-  add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
-  add([countPhrase(countRun(report))]);
-  const { mustFix: must, shouldFix: should } = fixCounts(report);
-  add(
-    ['Must fix '], count(must, 'fail'),
-    ['   Should fix '], count(should, 'warn'),
-    [`   ${report.summary.suppressed} suppressed, ${report.summary.baseline} baseline`, 'dim'],
-  );
-  for (const line of incompleteLines(report)) add([plainLine(line), 'warn']);
-
-  const fixes = report.findings.filter(mustFix);
-  if (fixes.length > 0) {
-    add(['Fix first', 'bold']);
-    fixes.slice(0, SUMMARY_FIXES).forEach((f, i) => {
-      add([`  ${i + 1}. [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`]);
-    });
-    if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
-  }
-
-  const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
-  if (slowest.length > 0) {
-    add(['Slowest pages', 'bold']);
-    for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}  ${(p.durationMs / 1000).toFixed(1)}s`]);
-  }
-
-  for (const parts of provenanceParts(report)) add(...parts);
-
-  const warnings = report.warnings.length;
-  if (warnings > 0) {
-    add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
-  }
-  if (input.compare !== undefined) add([`compare: ${plainLine(input.compare)}`]);
+  addHead(report, add);
+  addFixes(report, add, style);
+  addSlowest(report, add);
+  addNotes(input, add);
 
   // the rows the box takes without its next steps: both borders, the body, the open line, the copy line, the warnings of --verbose, `shareable copy:`, `report:`
   const copies = shareablePath === undefined ? 0 : 2;
