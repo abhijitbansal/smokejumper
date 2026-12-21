@@ -62,7 +62,8 @@ describe('credentials in URLs never reach a run output', () => {
     // reads a real run.
     expect(r.code).toBe(1);
     const { dir, report } = await latestRun(cwd);
-    expect(report.run.baseURL).toBe(server.url.replace('http://', 'http://REDACTED@'));
+    // the stored address is the origin and the path: user info is dropped, not masked (S12, D393)
+    expect(report.run.baseURL).toBe(`${server.url}/`);
     for (const [name, text] of Object.entries(await allOutputs(dir))) {
       expect(text, name).not.toContain(PASSWORD);
     }
