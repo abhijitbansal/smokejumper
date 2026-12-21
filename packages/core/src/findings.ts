@@ -48,6 +48,9 @@ export function normalizeTarget(target: string): string {
   return `${settled(once.slice(0, head))} ~${mark}`;
 }
 
+/** The most distinct texts of one target that a check hands on; a finding past it says that it holds more (`details.moreTexts`). */
+export const MAX_FOLDED_TEXTS = 50;
+
 export function normalizeMessage(text: string): string {
   return text.replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 200);
 }

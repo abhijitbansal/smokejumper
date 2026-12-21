@@ -1,5 +1,5 @@
 export * from './types';
-export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey } from './findings';
+export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey, MAX_FOLDED_TEXTS } from './findings';
 export { ReportSchema } from './report-schema';
 export {
   ANOMALY_KINDS,

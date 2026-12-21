@@ -1,5 +1,6 @@
 // Which findings the ignore file and the config's `ignore` suppress (D413). It runs in the report builder, once fingerprints and group keys exist.
 import { matchesRouteGlobs, matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS, type IgnoreRule } from '@smokejumper/spec';
+import { MAX_FOLDED_TEXTS } from './findings';
 import { entryRuleText, entryText, IGNORE_FILE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, type IgnoreEntry } from './ignore-file';
 import { capText, MAX_REPORT_STRING_CHARS, redactText } from './redact';
 import type { Finding, FindingSuppression } from './types';
@@ -22,6 +23,8 @@ interface Candidate {
   refusal: (finding: Finding) => string | null;
   /** of a rule: whether it covers one of the raw findings folded into a finding */
   covers?: (part: Finding) => boolean;
+  /** of a rule with `match`: whether it matches a part whose check left texts out, which no `match` can cover */
+  heldBack?: (part: Finding) => boolean;
   /** set when the rule's regular expression ran over a time limit: what it took too long on */
   slow?: string;
 }
@@ -156,18 +159,35 @@ function ruleCandidate({ rule, applies, text }: AskedRule, index: number, parts:
     .map((key) => `${key}=${rule[key]}`)
     .join(' ');
   const everywhere = rule.route === undefined;
-  const covers = (part: Finding) => applies.has(part) && (text === undefined || text.hit.has(part));
+  // texts that were left out cannot be read, so no `match` covers them: a part that holds more stays open
+  const hasMore = (part: Finding) => part.details?.['moreTexts'] === true;
+  const covers = (part: Finding) => applies.has(part) && (text === undefined || (text.hit.has(part) && !hasMore(part)));
   return {
     name: `config ignore[${index}] (${pattern})`,
     suppression: { pattern, reason: rule.reason, by: 'config' },
     matches: (f) => partsOf(f, parts).every(covers),
     covers,
+    ...(text === undefined ? {} : { heldBack: (part: Finding) => applies.has(part) && text.hit.has(part) && hasMore(part) }),
     refusal: (f) => {
       const refused = neverIgnored(f, everywhere);
       return refused === null || !everywhere ? refused : `${refused}: name the page with route`;
     },
     ...(text?.slow !== undefined ? { slow: text.slow } : {}),
   };
+}
+
+const TOO_MANY_TEXTS = `the finding has more than ${MAX_FOLDED_TEXTS} different texts, so no match can cover it; ignore it with route alone, or with ${IGNORE_FILE}`;
+
+/**
+ * What a rule that does not cover a finding still did: it is not out of date when it covers a part of it, and when only the
+ * texts that the check left out keep it from covering the whole, a warning says so.
+ */
+function coveredInPart(candidate: Candidate, all: readonly Finding[]): { used: boolean; warning?: string } {
+  const { covers, heldBack, name } = candidate;
+  if (covers === undefined) return { used: false };
+  const held = heldBack !== undefined && all.some(heldBack);
+  const only = held && all.every((part) => covers(part) || heldBack(part));
+  return { used: held || all.some(covers), ...(only ? { warning: `ignore: ${name} was not applied: ${TOO_MANY_TEXTS}` } : {}) };
 }
 
 /** The candidate with the known secrets taken out of everything that is said of it. */
@@ -187,6 +207,8 @@ function showingUncovered(finding: Finding, candidates: readonly Candidate[], pa
   const part = open.find((p) => p.gating) ?? open[0];
   if (part === undefined || part === finding || !partsOf(finding, parts).some((p) => rules.some((covers) => covers(p)))) return finding;
   const { selector, request, details, ...whole } = finding;
+  // what is said of the whole stays: that it holds more texts than were read
+  const shownDetails = details?.['moreTexts'] === true ? { ...part.details, moreTexts: true } : part.details;
   return {
     ...whole,
     message: part.message,
@@ -194,7 +216,7 @@ function showingUncovered(finding: Finding, candidates: readonly Candidate[], pa
     evidence: part.evidence,
     ...(part.selector === undefined ? {} : { selector: part.selector }),
     ...(part.request === undefined ? {} : { request: part.request }),
-    ...(part.details === undefined ? {} : { details: part.details }),
+    ...(shownDetails === undefined ? {} : { details: shownDetails }),
   };
 }
 
@@ -214,7 +236,9 @@ export function applyIgnores(findings: readonly Finding[], ignoring: Ignoring | 
     for (const candidate of candidates) {
       if (!candidate.matches(finding)) {
         // a rule that covers a part of the finding was not out of date
-        if (candidate.covers && partsOf(finding, parts).some(candidate.covers)) used.add(candidate);
+        const part = coveredInPart(candidate, partsOf(finding, parts));
+        if (part.used) used.add(candidate);
+        if (part.warning !== undefined && finding.status !== 'suppressed') warnings.add(part.warning);
         continue;
       }
       used.add(candidate);

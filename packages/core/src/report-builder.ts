@@ -225,11 +225,20 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
   if (suppression) finding.suppression = suppression;
   if (first.details !== undefined) finding.details = first.details;
+  // a raw of another pass or screen may be the one whose check left texts out: the finding says so all the same
+  if (group.some((r) => r.details?.['moreTexts'] === true)) finding.details = { ...finding.details, moreTexts: true };
   // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
   // differing only in a credential count once, and the sort and the cut at 20 see what the report will show
   const urls = [...new Set(group.map((r) => redactText(r.url)))].sort(cmp);
   if (urls.length >= 2) finding.urls = urls.slice(0, MAX_FINDING_URLS);
   return finding;
+}
+
+/** A raw finding, and one more for each other distinct text that its check folded into it (`alsoSeen`). */
+function unfolded({ alsoSeen, ...head }: Raw): Raw[] {
+  if (alsoSeen === undefined) return [head];
+  const { message, severity, gating, selector, request, details, suppressedBy, ...where } = head;
+  return [head, ...alsoSeen.map((own): Raw => ({ ...where, ...own }))];
 }
 
 /** The report's findings: the raws grouped by fingerprint, the a11y nodes capped, in the report's order. */
@@ -240,7 +249,7 @@ function findingsOf(
   ignoring: Ignoring | undefined,
 ): { findings: Finding[]; cutRules: Map<string, Set<string>>; warnings: string[] } {
   const known = new Set(baseline?.entries.map((e) => e.fingerprint) ?? []);
-  const raws = [...outcome.findings].sort(compareRaws);
+  const raws = outcome.findings.flatMap(unfolded).sort(compareRaws);
 
   const groups = new Map<string, RunOutcome['findings']>();
   for (const raw of raws) {
