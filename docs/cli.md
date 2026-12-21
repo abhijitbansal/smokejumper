@@ -52,6 +52,12 @@ Commands:
   analyze [options] [run]     compute network and performance statistics for a
                               run, compare them with an earlier run, and write a
                               pack for an agent to find anomalies
+  compare [options] [run]     compare a run with an earlier one, print what is
+                              new, fixed and slower, and draw the report again
+                              with that comparison first
+  history [options]           list the runs of the latest run's group (or site)
+                              over time, or one route with LCP, CLS, INP and
+                              transfer per screen size
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
   spec                        show or accept the spec edits that a review
@@ -811,6 +817,58 @@ Computes network and performance statistics for a run from its request logs and 
   - Three files are written, each to a temporary file in the run directory that is then renamed, `report.json` last, so a failed write never leaves a half-written `report.json`: `summary.md` (the block `<!-- smokejumper:anomalies -->` ... `<!-- /smokejumper:anomalies -->` replaces the earlier one, else goes before the footer line; every other byte of the file, such as a draft's text, stays), `report.html` (rendered again with an "Anomalies (advisory)" section in its Anomalies tab, and with the network summary of the run and the reference ranges, purposes and gate line that the project's config and specs give; this imports the config, which runs it: see the trust note under [Run references](#run-references)) and `report.json`. A run with no `summary.md` gets `warning: no summary.md in <run dir>: the anomalies were added to report.json and report.html only`, and no `summary.md` is created. `junit.xml` is never opened and the exit code of the run does not change: an analysis never gates.
   - `--ingest` with `--print`, `--compare` or `--no-compare` exits 2, one line per flag typed: `error: --ingest cannot be combined with <flag>: it attaches an answer, it does not compute statistics`.
   - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0.
+
+## compare
+
+```text
+Usage: smokejumper compare [options] [run]
+
+compare a run with an earlier one, print what is new, fixed and slower, and draw
+the report again with that comparison first
+
+Arguments:
+  run           a run directory, a run id, <name>, <name>/<id>, or "latest"
+                (default)
+
+Options:
+  --with <run>  the run to compare with (default: the one the report would
+                pick); the older of the two is always "then"
+  --json        print the comparison as JSON on stdout
+  -h, --help    display help for command
+```
+
+Compares a run with an earlier one by problems (findings with the same `groupKey` are one problem), prints the result, keeps the choice, and draws `report.html` again with that comparison first. It reads files only: no browser, no network, no model call. It never gates: the exit code is 0 whatever the result, and `report.json`, `junit.xml` and the verdict of the run are not touched.
+
+- `[run]` and `--with <run>` are run references (see [Run references](#run-references)); the default for `[run]` is the latest run. Without `--with`, the older run is the one the report would pick: the newest earlier run of the group, else of the same command and base URL (the pick of [analyze](#analyze)). With `--with`, any past run in the runs directory is allowed. Of the two runs the older one is always "then", whichever flag names it.
+- A finding is called fixed only when this run looked for it: the check ran, on the same screen sizes, on a page that loaded, and the run was not cut short. What this run did not look for is listed as not compared or not checked, never as fixed. The rule is in [analyze.md](analyze.md#comparing-runs).
+- stdout: the first line `compare: <now> (now) with <then> (then), <how>`, then the lists (`new:`, `fixed:`, `fails the run now, and did not then:`, `still there:`, `not checked in this run:`, `not compared:`, `not seen before:`, `slower:`, `faster:`, `settings that differ:`, `note:`; at most 5 rows each, then `and <n> more`), and the last line `report: <path of report.html>`. Every value from a report is one line of plain text.
+- `--json`: stdout is one JSON value, `{ now, then, persisted, comparison }`, and the `report:` line goes to stderr.
+- Files, in the folder of the newer run: `compare.json` (`{ "schemaVersion": 1, "with": "<ref>" }`, only a place in the runs directory), then `report.html` and its shareable copies, drawn again through the safe writers of the run folder. A later `review --ingest` or `analyze` that draws the page again keeps this choice. When the chosen run is gone, the page falls back to the default pick and prints one `warning:` line. A run outside the runs directory named by `--with` is drawn once and its choice is not kept (`warning: <path> is outside the runs directory, so the choice was not kept in compare.json; ...`).
+- Exit 0, or 2 for an unknown flag, a run that cannot be found or read (`--with: ` is put before the cause for the second run), the same run twice, and no earlier run to compare with (`error: no earlier run to compare with; name one with --with <run>`).
+
+## history
+
+```text
+Usage: smokejumper history [options]
+
+list the runs of the latest run's group (or site) over time, or one route with
+LCP, CLS, INP and transfer per screen size
+
+Options:
+  --route <route>  show LCP, CLS, INP and the transfer of this route for each
+                   screen size, run by run
+  --limit <n>      list at most this many runs, the latest included (default 20,
+                   at most 200)
+  --json           print the result as JSON on stdout
+  -h, --help       display help for command
+```
+
+Lists the runs of the latest run's group (else of the same command and base URL) over time, oldest first, the latest marked. It reads files only and never gates. It uses the same bounded scan as the report: up to 3 run folders are opened for each run listed (at least 60), and at most 60 MB of `report.json` for each 20 runs; when the scan stops before the list is full, stderr says `note: older runs are left out; raise --limit (at most 200)`.
+
+- Columns: `REF`, `STARTED`, `VERDICT`, `MUST`, `SHOULD`, `PAGES` and `MEDIAN LCP`. `--limit <n>` is a whole number from 1 to 200 (default 20); anything else exits 2.
+- `--route <route>`: one block per screen size with the LCP, CLS, INP and transfer of that route in each run, oldest first. The transfer is the sum of that route's request logs only (a dash when a run has no log for it). A route that no run has exits 2 and lists the nearest ones (`error: route "/chekout" is in none of the 3 runs. Nearest: /checkout`).
+- `--json`: `{ now, how, runs, cut }`, or with `--route` `{ now, how, route, points, cut }`.
+- Exit 0, or 2 for an unknown flag, a `--limit` that is not accepted, no run and an unknown route.
 
 ## comment
 

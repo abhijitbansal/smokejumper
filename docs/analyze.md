@@ -41,6 +41,19 @@ A page entry (`pages[]`) has: `key` (the request log's file name without `.json`
 
 `compare` holds the compare run (`run`: `id`, `ref`, `command`, `baseURL`, `startedAt`), how it was chosen (`how`: `flag`, `group` or `command-and-base-url`), a delta per page that both runs have (`pages[]`), and the pages only one run has (`onlyInCurrent`, `onlyInCompare`, as `<path>@<width>`). A page is the same page when route, path and width are equal. The Performance tab of `report.html` shows a short form of this comparison, "Since the previous run": it picks the earlier run the same way and uses the same growth limits, and lists only the pages that got slower or heavier; the full comparison, with endpoints and status mixes, is `analyze`'s ([cli.md](cli.md#reporthtml), D337).
 
+## Comparing runs
+
+The report, the `compare:` line after a `run`, `crawl` or `baseline`, `analyze` and the commands [`compare`](cli.md#compare) and [`history`](cli.md#history) all use one bounded scan and one rule for the default pick. The scan opens up to 60 run folders older than this run, keeps up to 20 runs of the same group (else of the same command and base URL; a crawl of another site only matches its own earlier runs), and reads at most 60 MB of `report.json`. A run folder is input: a file that is a link, is not a regular file or is over 20 MB is skipped with `warning: <run>: report.json could not be read`. The pick is the newest kept run.
+
+A comparison is by problem, not by finding: findings with the same `groupKey` are one problem. A problem is:
+
+- **new** when every finding of it is new and this run looked at where it is;
+- **fixed** only when this run looked for every earlier finding of it and found none: the check ran (a check that did not run, an unfinished run and a check cut by its own limit never fix anything), on the same screen sizes, on a page that loaded, with the same sign-in and the same flows;
+- **still there** when a finding of it is in both runs, **ignored** when the earlier finding is suppressed in this run;
+- **not compared** or **not checked** when this run did not look for it (a page, a screen size, a flow or a check that the earlier run had and this one did not). These are listed apart and are never called fixed.
+
+A trend needs 3 earlier samples of the page: it compares with their median, with the same growth limits as the flags below, in both directions (slower and faster).
+
 ## Thresholds
 
 Every "more than" is a strict `>`. 1 KB is 1,024 bytes.
