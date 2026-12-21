@@ -22,7 +22,7 @@ function markdownUnder(dir: string): string[] {
 
 /**
  * README.md, CONTRIBUTING.md and docs/*.md without the excluded files (docs/superpowers/ is a subdirectory, never read),
- * and every Markdown file under skills/ (the skill is read by agents, so a command it names must exist).
+ * and every Markdown file under skills/ and commands/ (agents read both, so a command they name must exist).
  */
 function userDocs(): string[] {
   const docs = readdirSync(join(root, 'docs'), { withFileTypes: true })
@@ -30,7 +30,7 @@ function userDocs(): string[] {
     .map((entry) => `docs/${entry.name}`)
     .filter((file) => !EXCLUDED_DOCS.includes(file))
     .sort();
-  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills')];
+  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills'), ...markdownUnder('commands')];
 }
 
 let scanned: { files: string[]; checks: DocCheck[] } | undefined;
@@ -177,6 +177,8 @@ describe('README.md, CONTRIBUTING.md, docs/*.md and skills/**/*.md', () => {
         'docs/specs.md',
         'skills/smokejumper/SKILL.md',
         'skills/smokejumper/references/commands.md',
+        'commands/qa.md',
+        'commands/compare.md',
       ]),
     );
     for (const excluded of EXCLUDED_DOCS) expect(files).not.toContain(excluded);
