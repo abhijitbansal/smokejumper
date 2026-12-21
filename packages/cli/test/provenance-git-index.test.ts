@@ -8,7 +8,8 @@ import { chmod, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { readRunGit } from '../src/provenance/git';
+// the counts and flags are pinned here; the names of the files (v0.4) are pinned in provenance-git-files.test.ts
+import { readRunGitCounts as readRunGit } from './read-git-counts';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 
 scrubGitEnv();

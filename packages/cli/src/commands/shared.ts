@@ -45,6 +45,7 @@ import {
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
+import { runSetupOf } from '../provenance/run-setup';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
 import { runHost } from './run-name';
@@ -575,7 +576,8 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
     ...(args.anonymous === true ? { anonymous: true } : {}),
   });
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
-  const { gitRead } = folder;
+  // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
+  const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact });
   return buildReport(
     outcome,
     {
@@ -584,19 +586,20 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
       runName: args.runName ?? null,
       mode: args.mode,
       command: args.command ?? args.mode,
-      baseURL: args.baseURL,
+      baseURL: own.scrub(args.baseURL),
       devServer: setup.cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
       // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)
       ...(hasHttpAccess(config.http) ? { httpAccess: true as const } : {}),
       // absent, not null, when git was not read: null says it was read and nothing is known
-      ...(gitRead !== null ? { git: gitRead.git } : {}),
-      ...(gitRead?.reason ? { gitReason: gitRead.reason } : {}),
+      ...(own.git !== undefined ? { git: own.git } : {}),
+      ...(folder.gitRead?.reason ? { gitReason: folder.gitRead.reason } : {}),
+      config: own.config,
       ...(app !== null ? { app } : {}),
       modelCalls: (ai?.client ?? drafted.draftClient)?.calls ?? 0,
       costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,
       ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
-      ...(args.changed ? { changed: { base: args.changed.base }, impact: args.changed.impact } : {}),
+      ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
       ...(crash ? { crash: crash.message } : {}),
     },
     { baseline, specs: args.specs },
