@@ -1,5 +1,5 @@
 import { defaultChecks } from '@smokejumper/checks';
-import { fixCounts, lookedOf, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { fixCounts, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { levelOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 
@@ -30,8 +30,9 @@ export interface FindingRec {
   flowId: string | null;
   /**
    * what a finding with a limit band (`details.band`: warn or fail), or a `slow-api` finding (the lowest band of a request), measured:
-   * `METHOD host/path` of a request (the host only when it is not the address of the run, the query never), `''` for the page itself;
-   * null for any other. The method is read from the start of the message, because `details` does not hold it.
+   * `METHOD host/path?name=*` of a request (the host only when it is not the address of the run, ids, hashes and query values
+   * folded as a fingerprint folds them, the names of the query kept), `''` for the page itself; null for any other. The method is
+   * read from the start of the message, because `details` does not hold it.
    */
   measured: string | null;
   /** the paths (`pathname + search`) the finding was seen at: `url` and `urls` */
@@ -135,7 +136,8 @@ export function pathOf(url: string, route: string): string {
 const verdictOf = (exitCode: number): Verdict => (exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE');
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-const METHOD_AT_START = /^([A-Z]+) /;
+/** A method is any run of letters: `patch` and `PATCH` are two methods of a server, and `propfind` is one too. */
+const METHOD_AT_START = /^([A-Za-z]+) /;
 
 /** The host of an address, or `''` when it is the origin of the run (the check names a host only for another origin). */
 function hostOf(url: string, runOrigin: string | null): string {
@@ -157,15 +159,16 @@ const originOf = (url: string): string | null => {
 
 /**
  * The band is part of the fingerprint, so that an accepted warning never covers a failure: what was measured tells that two bands
- * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request.
+ * (and `slow-api`, below both) are one problem. The method and the host are part of it: another one is another request. The text
+ * is folded as the fingerprint folds a target (`normalizeTarget`: ids, hashes and query values), so a request that changes its id
+ * or its build hash between two runs is the same request; the names of the query stay, so `?users=1` and `?orders=1` are two.
  */
 function measuredOf(f: Finding, runOrigin: string | null): string | null {
   if (text(f.details?.band) === null && text(f.details?.ruleId) !== 'slow-api') return null;
   const url = text(f.details?.url);
   if (url === null) return '';
   const method = f.request?.method ?? METHOD_AT_START.exec(f.message)?.[1] ?? '';
-  const path = pathOf(url, url).split('?')[0] ?? '';
-  return safe(`${method} ${hostOf(url, runOrigin)}${path}`);
+  return safe(normalizeTarget(`${method} ${hostOf(url, runOrigin)}${pathOf(url, url)}`));
 }
 
 function findingRec(f: Finding, runOrigin: string | null): FindingRec {

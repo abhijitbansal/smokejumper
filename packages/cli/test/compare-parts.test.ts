@@ -13,7 +13,7 @@ const measure = (path: string, lcpMs: number | null, transferBytes: number | nul
 
 describe('the digest of a finding with a limit band says what was measured', () => {
   it.each([
-    ['a request: its method and path, without the query (finding M1: the method is part of it)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a'],
+    ['a request: its method and path, the names of the query with their values folded (finding M1: the method is part of it; F8: so are the query names)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a?ms=*'],
     ['the page itself', { ruleId: 'slow-load', band: 'fail' }, ''],
     ['a finding with no band', { ruleId: 'heavy-page', url: 'http://localhost:3000/a' }, null],
   ])('%s', (_name, details, measured) => {

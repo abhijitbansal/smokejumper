@@ -11,14 +11,26 @@ const measuredOf = (report: Report): Array<string | null> => recordOf(report).fi
 
 describe('what a perf finding measured: the method, the host (relative to the run) and the path, so that another request is another problem', () => {
   it.each([
-    ['a GET request of the app: method and path, no query', 'GET /api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a'],
+    ['a GET request of the app: method and path, the names of the query kept and its values folded as a fingerprint folds them', 'GET /api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a?ms=7000' }, 'GET /api/a?ms=*'],
+    ['a request with no query has none', 'GET /api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a' }, 'GET /api/a'],
+    ['a uuid in the path is folded, as in a fingerprint', 'GET /api/orders/aaaaaaaa-1111-4111-8111-111111111111 took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/orders/aaaaaaaa-1111-4111-8111-111111111111' }, 'GET /api/orders/:hash'],
+    ['a build hash in a file name is folded, as in a fingerprint', 'GET /_next/static/main-0a1b2c3d4e.js took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/_next/static/main-0a1b2c3d4e.js' }, 'GET /_next/static/main-:hash.js'],
+    ['a method in lower case is kept as it is: patch is not PATCH', 'patch /api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a' }, 'patch /api/a'],
+    ['another host keeps its name, and its id and hash fold too', 'GET api.other.test/v1/ffffffffffff took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'https://api.other.test/v1/ffffffffffff' }, 'GET api.other.test/v1/:hash'],
     ['a POST to the same path is another request', 'POST /api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'http://localhost:3000/api/a' }, 'POST /api/a'],
     ['another host names itself', 'GET api.other.test/api/a took 7.0 s (over 5 s)', { ruleId: 'slow-request', band: 'warn', url: 'https://api.other.test/api/a' }, 'GET api.other.test/api/a'],
     ['the page itself', 'Page took 12.0 s to load (over 10 s)', { ruleId: 'slow-load', band: 'fail' }, ''],
     ['a finding that is not banded and is not slow-api', 'The page transfers 4000.0 KB', { ruleId: 'heavy-page', url: 'http://localhost:3000/a' }, null],
-    ['slow-api is the lowest band of a request: it measures the same way, with no band', 'GET /api/a?page=2 took 1500 ms (over 1000 ms)', { ruleId: 'slow-api', url: 'http://localhost:3000/api/a?page=2' }, 'GET /api/a'],
+    ['slow-api is the lowest band of a request: it measures the same way, with no band', 'GET /api/a?page=2 took 1500 ms (over 1000 ms)', { ruleId: 'slow-api', url: 'http://localhost:3000/api/a?page=2' }, 'GET /api/a?page=*'],
   ])('%s', (_name, message, details, measured) => {
     expect(measuredOf(reportOn({ day: 1, findings: [perfFinding(message, details)] }))).toEqual([measured]);
+  });
+
+  it('two requests that differ only in the names of their query are two requests; the same name with another value is one', () => {
+    const at = (day: number, query: string) =>
+      measuredOf(reportOn({ day, findings: [perfFinding(`GET /api/data?${query} took 1500 ms (over 1000 ms)`, { ruleId: 'slow-api', url: `http://localhost:3000/api/data?${query}` })] }));
+    expect(at(1, 'users=1')).not.toEqual(at(2, 'orders=1'));
+    expect(at(1, 'users=1')).toEqual(at(2, 'users=2'));
   });
 
   it('the host is relative to the address of the run: a run of a preview host and a run of localhost measure the same request alike', () => {
