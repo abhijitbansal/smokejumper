@@ -1,0 +1,184 @@
+{
+  "version": 2,
+  "mode": "viral",
+  "look": "poster",
+  "format": "16:9",
+  "seed": 7,
+  "voice": { "name": "af_heart" },
+  "music": { "bed": "pulse", "bpm": 118 },
+  "sound": "on",
+  "generatedBy": { "model": "claude-sonnet-5-5", "effort": "high", "agent": "Claude Code" },
+  "shots": [
+    { "id": "done", "show": "statement", "kicker": "The change is shipped", "say": "Your coding agent says it is *done*." },
+    { "id": "phone", "show": "statement", "kicker": "But", "say": "Did anyone open the *checkout*, on a phone?", "cut": "punch" },
+    {
+      "id": "looks-fine",
+      "show": "screen",
+      "src": "assets/checkout@375.png",
+      "frame": "phone",
+      "regions": { "total": [0.04, 0.415, 0.6, 0.15], "fields": [0.04, 0.66, 0.92, 0.1] },
+      "zoom": "total",
+      "say": "It looks fine. But one field has no label, and the total forgets the shipping.",
+      "on": [
+        { "at": "word:total", "do": "circle", "target": "region:total" },
+        { "at": "word:label", "do": "underline", "target": "region:fields" }
+      ],
+      "cut": { "type": "slide", "direction": "left" }
+    },
+    {
+      "id": "pages",
+      "show": "screen",
+      "src": "assets/rep-routes.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": { "widths": [0.04, 0.55, 0.36, 0.19] },
+      "zoom": "widths",
+      "say": "Smokejumper opens every page, at phone, tablet and desktop width.",
+      "on": [{ "at": "word:phone", "do": "circle", "target": "region:widths" }],
+      "cut": { "type": "wipe", "direction": "right" }
+    },
+    {
+      "id": "modes",
+      "show": "list",
+      "title": "Three ways in",
+      "style": "steps",
+      "items": ["Crawl any URL", "Run your specs", "Only what changed"],
+      "say": "Crawl any URL. Run your specs. Or only what changed.",
+      "cut": "cover"
+    },
+    {
+      "id": "gate",
+      "show": "number",
+      "kicker": "Code decides pass or fail",
+      "value": 0,
+      "label": "model calls in the verdict",
+      "say": "Code decides pass or fail. *Zero* model calls in the verdict.",
+      "cut": "punch"
+    },
+    {
+      "id": "exit",
+      "show": "screen",
+      "src": "assets/cli-summary-crop.png",
+      "frame": "window",
+      "title": "smokejumper crawl",
+      "regions": { "top": [0.0, 0.0, 1.0, 0.6], "fail": [0.03, 0.27, 0.13, 0.05] },
+      "zoom": "top",
+      "say": "One command. Exit code *one*.",
+      "on": [{ "at": "word:one", "do": "circle", "target": "region:fail" }],
+      "cut": { "type": "slide", "direction": "up" }
+    },
+    { "id": "fix", "show": "statement", "kicker": "Fix first", "say": "The first fix: a checkout field with no *label*.", "cut": "punch" },
+    {
+      "id": "evidence",
+      "show": "screen",
+      "src": "assets/rep-a11y.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": { "card": [0.035, 0.31, 0.5, 0.5], "links": [0.035, 0.52, 0.36, 0.035] },
+      "zoom": "card",
+      "say": "Every finding links to its screenshot, its trace and its requests.",
+      "on": [{ "at": "word:screenshot", "do": "underline", "target": "region:links" }],
+      "cut": { "type": "wipe", "direction": "left" }
+    },
+    { "id": "agents", "show": "statement", "kicker": "Made for agents", "say": "Your agent runs it. Fixes it. Runs it *again*.", "cut": "punch" },
+    { "id": "new", "show": "statement", "kicker": "NEW IN 0.3.0", "say": "And here is what is *new* in zero point three.", "cut": "flood" },
+    {
+      "id": "terminal",
+      "show": "media",
+      "src": "assets/cli-progress-teaser.mp4",
+      "muted": true,
+      "supers": [{ "text": "NEW IN 0.3.0", "place": "chip" }],
+      "in": 0,
+      "out": 4.4,
+      "say": "A terminal that shows live progress, then a summary you can read.",
+      "cut": "slide"
+    },
+    {
+      "id": "report",
+      "show": "screen",
+      "src": "assets/rep-overview.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": { "verdict": [0.03, 0.32, 0.36, 0.19], "fixes": [0.03, 0.58, 0.45, 0.13] },
+      "zoom": "verdict",
+      "say": "A rebuilt report. The verdict first, then what to fix, in plain words.",
+      "on": [{ "at": "word:fix", "do": "underline", "target": "region:fixes" }],
+      "cut": { "type": "wipe", "direction": "right" }
+    },
+    {
+      "id": "safe",
+      "show": "code",
+      "mode": "run",
+      "lang": "shell",
+      "title": "Signed-in crawl",
+      "command": "smokejumper crawl $APP_URL --auth me --verbose",
+      "output": "1 warning(s):\n  signed-in safety: 3 path(s) were not requested:\n  /account/delete, /logout, /users/sign_out",
+      "say": "A signed-in crawl never requests log out or delete paths, and names every one it skipped.",
+      "cut": { "type": "slide", "direction": "left" }
+    },
+    {
+      "id": "review",
+      "show": "screen",
+      "src": "assets/rep-review.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": { "headline": [0.03, 0.085, 0.6, 0.19] },
+      "zoom": "headline",
+      "say": "After every run, your agent's own model reviews the pages. It asks first.",
+      "on": [{ "at": "word:reviews", "do": "underline", "target": "region:headline" }],
+      "cut": "cover"
+    },
+    {
+      "id": "caught",
+      "show": "screen",
+      "src": "assets/rep-review.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": { "total": [0.325, 0.715, 0.43, 0.14] },
+      "zoom": "total",
+      "say": "It caught what no rule can: the total skips the shipping charge.",
+      "on": [{ "at": "word:total", "do": "circle", "target": "region:total" }],
+      "cut": "punch"
+    },
+    { "id": "advice", "show": "statement", "kicker": "Advisory", "say": "Advice only. The AI never fails the *build*.", "cut": "punch" },
+    {
+      "id": "slow",
+      "show": "screen",
+      "src": "assets/rep-perf.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": { "slow": [0.03, 0.665, 0.36, 0.33] },
+      "zoom": "slow",
+      "say": "Slow is a finding now. Over five seconds warns. Over ten fails the run.",
+      "on": [
+        { "at": "word:Slow", "do": "highlight", "target": "region:slow" },
+        { "at": "word:ten", "do": "circle", "target": "region:slow" }
+      ],
+      "cut": "cover"
+    },
+    {
+      "id": "specs",
+      "show": "screen",
+      "src": "assets/spec-legend.png",
+      "frame": "window",
+      "title": "specs.yaml",
+      "regions": { "legend": [0.05, 0.1, 0.9, 0.32], "ai": [0.07, 0.62, 0.62, 0.28] },
+      "zoom": "ai",
+      "say": "Specs now explain themselves. Every field says who wrote it, you or the AI.",
+      "on": [
+        { "at": "word:Specs", "do": "highlight", "target": "region:ai" },
+        { "at": "word:AI", "do": "circle", "target": "region:ai" }
+      ],
+      "cut": { "type": "slide", "direction": "right" }
+    },
+    { "id": "next", "show": "statement", "kicker": "COMING IN 0.4.0", "say": "Next: every run you have ever *made*.", "cut": "flood" },
+    { "id": "next2", "show": "statement", "kicker": "Planned. Not built yet.", "say": "Performance history. Trends. Any two runs, compared.", "cut": "punch" },
+    { "id": "close", "show": "end", "say": "Smokejumper. Zero point three.", "ask": "npm i -D smokejumper", "mark": "smokejumper", "cut": "cover" }
+  ]
+}
