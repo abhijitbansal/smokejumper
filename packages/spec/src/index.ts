@@ -30,6 +30,7 @@ export {
   type SpecMarks,
 } from './spec-comments';
 export { listSpecIds, loadSpecs } from './load';
+export { readSpecFile, readSpecFileBytes } from './spec-file';
 export { serializeSpec, specEntry } from './serialize';
 export { routeMatches, specFileName, specIdForRoute, isDynamicRoute } from './routes';
 export {

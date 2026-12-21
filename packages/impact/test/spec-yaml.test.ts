@@ -47,6 +47,17 @@ describe('computeImpact with a YAML spec file', () => {
     expect(await run()).toMatchObject({ affected: ['b'], escalated: false, reason: { b: [YAML] }, warnings: [] });
   });
 
+  it('does not read a changed specs.yaml over 5 MiB, selects every spec in it and says why (D424)', async () => {
+    const loaded = await loadSpecs(join(repo, SPECS_DIR), repo);
+    // grown after the specs were loaded: the loader itself refuses a file of this size
+    writeFile(repo, YAML, `${SPECS_YAML.replace('purpose: B', 'purpose: B2')}# ${'x'.repeat(5 * 1024 * 1024)}\n`);
+
+    const result = await computeImpact({ projectRoot: repo, base: 'base', framework: 'generic', specs: loaded.specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+
+    expect(result.affected).toEqual(['a', 'b']);
+    expect(result.warnings).toEqual([`${YAML}: cannot compare with the base version (it is larger than 5 MiB, so it was not read); selecting every spec in it`]);
+  });
+
   it('selects nothing for a comment-only edit of specs.yaml, and does not escalate', async () => {
     writeFile(repo, YAML, `# a note\n${SPECS_YAML.replace('route: /a', 'route: /a # home')}\n`);
     const result = await run();

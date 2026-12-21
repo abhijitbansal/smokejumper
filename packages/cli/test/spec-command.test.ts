@@ -1,7 +1,10 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { PageResult, Report } from '@smokejumper/core';
 import { legendText, loadSpecs } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -130,6 +133,26 @@ const editProposals = async (fx: Fixture, edit: (file: { proposals: Array<Record
 };
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+describe.skipIf(process.platform === 'win32')('spec accept beside a specs.yaml that cannot be read safely (D424)', () => {
+  it.each([
+    ['a pipe', (file: string) => promisify(execFile)('mkfifo', [file]), 'is not a regular file, so it was not read'],
+    ['over 5 MiB', (file: string) => writeFile(file, `# ${'x'.repeat(5 * 1024 * 1024)}\n`), 'is larger than 5 MiB, so it was not read'],
+  ])('refuses %s and writes nothing, also for a spec of another file', { timeout: 10_000 }, async (_what, make, why) => {
+    const fx = await fixture([CONTACT_UPDATE]);
+    const digest = await digestOf(fx, 'contact');
+    const before = await read(fx.mdPath);
+    await rm(fx.yamlPath);
+    await make(fx.yamlPath);
+    onTestFinished(() => open(fx.yamlPath, constants.O_WRONLY | constants.O_NONBLOCK).then((h) => h.close(), () => undefined));
+
+    const result = await accept(fx, 'contact', digest);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(`error: ${SPECS_REL}/specs.yaml ${why}`);
+    expect(await read(fx.mdPath)).toBe(before);
+  });
+});
 const acceptLine = (fx: Fixture, id: string): string => `  accept: smokejumper spec accept ${shellQuote(fx.dir)} ${shellQuote(id)} --proposal `;
 
 describe('spec proposals', () => {

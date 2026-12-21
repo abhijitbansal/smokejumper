@@ -12,7 +12,7 @@ import { firstLine, plainLine } from '../text';
 import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type PlanPackRoute } from './plan-answer';
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
-import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
+import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
 import { ingestRefresh } from './plan-refresh-ingest';
 import { configSignsIn } from './review-refresh';
@@ -91,6 +91,8 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?:
   const here = config.file ?? ''; // as `plan --pack` records it
   if (pack.configPath !== here) return `this pack was built for ${plainLine(pack.configPath)}; the current project is ${plainLine(here)}`;
   if (pack.specsDir !== specsDir) return `this pack was built for the specs folder ${plainLine(pack.specsDir)}; the current project writes to ${plainLine(specsDir)}`;
+  const unsafe = await specsYamlProblem(specsDir, config.root);
+  if (unsafe !== null) return unsafe;
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
   return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env) };

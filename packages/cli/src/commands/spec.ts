@@ -7,6 +7,7 @@ import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { firstLine, jsonText, plainLine } from '../text';
+import { specsYamlProblem } from './plan-write';
 import { siteValue } from './review-paths';
 import { shellQuote } from './review-pack';
 import { resolveRunArg } from './run-ref';
@@ -169,11 +170,16 @@ function jsonOf({ proposal, relFile, state, digest, changes, status, facts, prob
 
 type Project = { ok: true; specs: Map<string, Spec> } | { ok: false; message: string };
 
-/** The specs of the project the command runs in. A config or spec folder that cannot be read is a message, not a throw. */
-async function loadProject(io: Io, options: GlobalOptions): Promise<Project> {
+/**
+ * The specs of the project the command runs in. A config or spec folder that cannot be read is a message, not a throw, and
+ * so is, for a command that writes a spec, a `specs.yaml` that cannot be read safely (D424).
+ */
+async function loadProject(io: Io, options: GlobalOptions, writes = false): Promise<Project> {
   try {
     const { cwd, config, search } = await loadProjectConfig(io, options);
     if (config === null) return { ok: false, message: noConfigMessage(cwd, 'run-made-for', search) };
+    const unsafe = writes ? await specsYamlProblem(resolve(config.root, config.specsDir), config.root) : null;
+    if (unsafe !== null) return { ok: false, message: plainLine(unsafe) };
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read\n`);
     return { ok: true, specs: new Map(loaded.specs.map((s) => [s.id, s])) };
@@ -246,7 +252,7 @@ export async function runSpecAccept(runArg: string | undefined, specId: string, 
     if (options.proposal !== proposalDigest(file, proposal)) {
       return usageError(io, `the proposal changed since it was shown; ${RESHOW(dir)}`);
     }
-    const project = await loadProject(io, options);
+    const project = await loadProject(io, options, true);
     if (!project.ok) return usageError(io, project.message);
     const name = plainLine(proposal.specId);
     const spec = project.specs.get(proposal.specId);

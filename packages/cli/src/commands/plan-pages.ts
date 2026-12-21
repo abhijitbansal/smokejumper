@@ -18,6 +18,7 @@ import { useConfig, type Session } from '../session';
 import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
 import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, redirectsIntoExcluded, visit, type Crawled } from './page-data';
+import { specsYamlProblem } from './plan-write';
 import type { GlobalOptions } from './shared';
 
 // The part of `plan` that reads the app: which pages a route or `--all` selects and how each is visited. `plan` drafts
@@ -240,6 +241,8 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
   for (const w of config.warnings) io.err(`warning: ${w}\n`);
 
   const specsDir = resolve(config.root, config.specsDir);
+  const unsafe = await specsYamlProblem(specsDir, config.root);
+  if (unsafe !== null) return { error: unsafe };
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
   // `plan` only visits and drafts, so `--exclude` is one more entry of the config's `exclude` here
