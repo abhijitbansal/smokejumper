@@ -23,6 +23,7 @@ import {
   type SkillAgent,
   type SkillStatus,
 } from '../skills/install';
+import { settleFolderLinks } from '../skills/folder-links';
 import { linkedFolders } from '../skills/linked';
 import { projectRoot } from '../skills/root';
 import { jsonText, plainLine } from '../text';
@@ -93,9 +94,10 @@ function installLine(result: InstallResult, path: string, dryRun: boolean): stri
     case 'updated':
       return `${dryRun ? 'would update' : 'updated'} ${path}`;
     case 'unchanged':
+      if (result.through !== undefined) return `unchanged ${path} (${dryRun ? 'would be' : 'already'} there through the link ${result.through})`;
       return `unchanged ${path}`;
     case 'skipped':
-      if (result.reason === 'folder-linked') return `skipped ${path} (${result.through} is a link; nothing read or written)`;
+      if (result.reason === 'folder-linked') return `skipped ${path} (${result.through} is a link; nothing read or written)${result.hint === undefined ? '' : `: ${result.hint}`}`;
       if (result.reason === 'linked') return `skipped ${path} (a link to another folder; not written)`;
       if (result.modified.length === 0) return `skipped ${path} (not a folder; not written)`;
       return `skipped ${path} (modified; --force to replace): ${result.modified.join(', ')}`;
@@ -133,7 +135,7 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
 
     // Under a project, a folder that is a link is not written through (S1); in the home directory a link is the user's choice.
     const linked = home === null ? await linkedFolders(root) : undefined;
-    const results = await installSkills(bundle, { root, agents, force, dryRun, version, linked });
+    const results = await settleFolderLinks(await installSkills(bundle, { root, agents, force, dryRun, version, linked }), { root, agents, bundle, linked });
     // The commands are for Claude Code only: `.claude/commands`.
     const commandResults = agents.includes('claude') ? await installCommands(commands, { root, force, dryRun, version, linked }) : [];
     const obsolete = await obsoleteSkillDirs(bundle, root, agents, linked);
