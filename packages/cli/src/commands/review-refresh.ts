@@ -9,7 +9,6 @@ import { readRunFile } from './run-files';
 import type { GlobalOptions } from './shared';
 import { MAX_SPEC_UPDATES, OfferedSpecSchema, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
 import { planRefresh, reviewDay, type RefreshItem, type RefreshStamp } from './spec-refresh-plan';
-import { fitProposals } from './plan-ingest-flows';
 import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, readSpecMarks, writeSpecRefresh, type SpecProposal, type WriteFailure } from './spec-refresh-write';
 
 /**
@@ -179,6 +178,30 @@ async function proposalsOfOtherCommands(dir: string): Promise<SpecProposal[]> {
   return earlier.proposals.filter((p) => p.stamp !== undefined || earlier.source !== 'review').map((p) => ({ ...p, stamp: p.stamp ?? earlier.stamp }));
 }
 
+const bySpecId = (a: SpecProposal, b: SpecProposal): number => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0);
+
+/**
+ * What a review leaves in a proposals file that already holds the proposals of another command: at most `MAX_SPEC_UPDATES`. A
+ * proposal of the review for a spec that has a kept one takes its place, so it never needs room and is always written; a proposal
+ * for another spec needs a free place, in the order of spec ids, and is left out when there is none. A kept proposal is never
+ * removed for one that is then left out, so `leftOut` and the replaced specs never name the same spec.
+ */
+function fitReviewProposals(kept: readonly SpecProposal[], fresh: readonly SpecProposal[]): { all: SpecProposal[]; leftOut: string[] } {
+  const keptIds = new Set(kept.map((p) => p.specId));
+  const taken: SpecProposal[] = [];
+  const leftOut: string[] = [];
+  let count = kept.length;
+  for (const p of [...fresh].sort(bySpecId)) {
+    if (keptIds.has(p.specId)) taken.push(p);
+    else if (count < MAX_SPEC_UPDATES) {
+      taken.push(p);
+      count += 1;
+    } else leftOut.push(p.specId);
+  }
+  const replaced = new Set(taken.map((p) => p.specId));
+  return { all: [...kept.filter((p) => !replaced.has(p.specId)), ...taken].sort(bySpecId), leftOut };
+}
+
 /**
  * The text of `spec-proposals.json` after an ingest. A review keeps the proposals that another command wrote into the run (the
  * flows of the drafts of `run --changed`, D372), each with the stamp of its writer, and replaces the ones an earlier review
@@ -193,7 +216,7 @@ async function proposalsAfter(input: RefreshInput, stamp: RefreshStamp, items: r
   if (kept.length === 0) return proposalsText(fresh);
   const own = new Set(fresh.proposals.map((p) => p.specId));
   const replaced = kept.filter((p) => own.has(p.specId)).map((p) => p.specId);
-  const { all, leftOut } = fitProposals(kept, fresh.proposals);
+  const { all, leftOut } = fitReviewProposals(kept, fresh.proposals);
   if (replaced.length > 0) {
     const one = replaced.length === 1;
     input.io.err(`warning: ${PROPOSALS_FILE} already had ${one ? 'a proposal' : 'proposals'} of another command for the same ${one ? 'spec' : 'specs'}; this review replaced ${one ? 'it' : 'them'} (${namedSpecs(replaced)})\n`);
