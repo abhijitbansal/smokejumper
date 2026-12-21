@@ -209,10 +209,10 @@ const STRINGS: Record<string, string> = {
   'review.coverageHint': "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
 
   'anomalies.title': 'Anomalies in the numbers',
-  'anomalies.who': 'What ran by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
+  'anomalies.who': 'What runs by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
   'anomalies.looks': 'What the scan reads: the request logs and timings of this run, on your computer. It sends nothing anywhere.',
   'anomalies.ai':
-    'What did not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
+    'What does not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
   'anomalies.difference': 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
   'anomalies.itemsTitle': 'What the scan flagged',
   'anomalies.hints': 'These are hints to look at. They never fail the run.',

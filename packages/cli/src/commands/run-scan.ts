@@ -20,7 +20,8 @@ export const SCAN_ITEMS_MAX = 100;
 const ENDPOINT_MAX = 300;
 const MESSAGE_MAX = 500;
 
-export const NO_EARLIER_NOTE = 'no earlier run to compare with; name one with --compare';
+const NAME_ONE_HINT = '; name one with --compare';
+const NO_EARLIER_NOTE = `no earlier run to compare with${NAME_ONE_HINT}`;
 const NO_SCAN_NOTE = 'the earlier runs could not be read';
 
 export interface ScanCompare {
@@ -76,7 +77,8 @@ export function analysisStatsOf(stats: AnalysisStats, computedAt: string): NonNu
     flags: stats.flags.length,
     items: stats.flags.slice(0, SCAN_ITEMS_MAX).map(itemOf),
     ...(comparedWith === undefined ? {} : { comparedWith }),
-    ...(stats.compare === null && stats.compareNote !== undefined ? { compareNote: stats.compareNote } : {}),
+    // the page says why, not which flag of `analyze` would change it
+    ...(stats.compare === null && stats.compareNote !== undefined ? { compareNote: stats.compareNote.replace(NAME_ONE_HINT, '') } : {}),
   });
 }
 

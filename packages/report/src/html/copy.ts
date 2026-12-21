@@ -384,9 +384,9 @@ export const COPY = {
   /** The Anomalies tab: what the scan of the code flagged (D406), then what an AI said about the numbers. */
   anomalies: {
     title: 'Anomalies in the numbers',
-    who: 'What ran by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
+    who: 'What runs by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
     looks: 'What the scan reads: the request logs and timings of this run, on your computer. It sends nothing anywhere.',
-    ai: 'What did not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
+    ai: 'What does not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
     difference: 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
     passes: (n: number) => `Compared ${plural(n, 'group')} of numbers.`,
     compared: (ref: string) => `Compared with the earlier run ${ref}.`,

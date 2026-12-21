@@ -6,14 +6,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { readRunReads } from '../src/commands/report-extras';
-import { scanRun } from '../src/commands/run-scan';
+import { analysisStatsOf, scanRun } from '../src/commands/run-scan';
+import type { AnalysisStats } from '../src/analyze/types';
+import { runCli } from '../src/program';
 import { entry, pageOf, reportOf, twoRuns, writeRun } from './analyze-fixture';
 import { analyze, NEWER_REF, OLDER_REF, statsOf } from './analyze-shared';
+import { fakeIo } from './fake-io';
 
 const NOW = new Date('2026-12-21T10:00:00.000Z');
 const ORIGIN = 'http://localhost:3000';
 const ID = '20261221-100000-a1b2';
-const NO_EARLIER = 'no earlier run to compare with; name one with --compare';
+/** the reason as the page says it: no flag of a command in it */
+const NO_EARLIER = 'no earlier run to compare with';
 
 const reportOnDisk = async (dir: string): Promise<Report> => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')) as Report;
 
@@ -109,20 +113,34 @@ describe('scanRun', () => {
     expect(scanned.analysisStats?.items?.map((item) => item.id)).toEqual(Array.from({ length: 100 }, (_, i) => `F${i + 1}`));
   });
 
-  it('keeps a secret of a request path out of the items', async () => {
-    const runsDir = await makeTempDir('sj-scan-');
+  it('masks a secret in every text it puts in the report', () => {
     const planted = ['ghp', 'a'.repeat(36)].join('_');
-    const older = '20261213-100000-a1b1';
-    await writeRun(runsDir, older, reportOf(older, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry()] });
-    const dir = await writeRun(runsDir, ID, reportOf(ID, [pageOf('/a', 1440)]), {
-      'requests/a@1440.json': [entry(), entry({ url: `${ORIGIN}/api/${planted}` })],
-    });
+    // built by hand: in a real run the request log is masked before it is read, which would hide a missing mask here
+    const stats = {
+      pages: [],
+      flags: [{ id: 'F1', kind: 'endpoint-new', route: `/r/${planted}`, viewport: 375, page: 'a@375', endpoint: `GET /e/${planted}`, message: `GET /m/${planted} is new` }],
+      compare: { run: { id: 'x', ref: `group/${planted}` } },
+    } as unknown as AnalysisStats;
 
-    const { scanned } = await scan(dir, runsDir, ID);
+    const made = analysisStatsOf(stats, NOW.toISOString());
 
-    expect(JSON.stringify(scanned.analysisStats)).not.toContain(planted);
-    // control: the call is one of the items, with the secret masked
-    expect(scanned.analysisStats?.items?.[0]?.endpoint).toMatch(/^GET \/api\/.*REDACTED$/);
+    expect(JSON.stringify(made)).not.toContain(planted);
+    // control: the four texts are there, masked
+    expect([made.items?.[0]?.route, made.items?.[0]?.endpoint, made.items?.[0]?.message, made.comparedWith]).toEqual([
+      '/r/ghp_…REDACTED', 'GET /e/ghp_…REDACTED', 'GET /m/ghp_…REDACTED is new', 'group/ghp_…REDACTED',
+    ]);
+  });
+
+  it('keeps the items when compare draws the page again', async () => {
+    const { cwd, newer } = await twoRuns();
+    expect((await analyze(cwd, ['--print'])).code).toBe(0);
+    const before = (await reportOnDisk(newer)).analysisStats;
+
+    const f = fakeIo(cwd);
+    expect(await runCli(['compare', NEWER_REF, '--with', OLDER_REF], f.io)).toBe(0);
+
+    expect((await reportOnDisk(newer)).analysisStats).toEqual(before);
+    expect(await readFile(join(newer, 'report.html'), 'utf8')).toContain('data-part="scan-item" data-kind="endpoint-new"');
   });
 
   it('leaves the report as it was and writes nothing when no page pass has a request log', async () => {
