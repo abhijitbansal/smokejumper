@@ -121,13 +121,54 @@ describe('what a comparison says, in order', () => {
     expect(sentence).not.toMatch(/\b(good|better|worse|passed|clean|green)\b/i);
   });
 
-  it('says that nothing changed in one line for a calm comparison, with one short line for each empty list and no empty box', () => {
+  it('says that nothing changed in the result sentence alone for a calm comparison: no list, no heading of one, no count, and one short line for what was not checked and for the settings', () => {
     const calm = sectionsOf(compareTab(compareOf([calmRun(4)])))[0]!;
     expect(textOf(/<p class="cmp-result"[^>]*>([\s\S]*?)<\/p>/.exec(calm)![1]!)).toBe('Nothing is new, fixed, slower or faster since then.');
-    expect(dataValues(calm, 'cmp-empty')).toEqual(['gating', 'fresh', 'fixed', 'slower', 'faster', 'not-checked', 'config']);
-    expect(calm).not.toContain('<ul class="cmp-list"');
+    expect(dataValues(calm, 'cmp-empty')).toEqual(['not-checked', 'config']);
+    expect(calm).not.toContain('<h4');
+    expect(calm).not.toContain('data-cmp-list');
+    expect(calm).not.toContain('cmp-nothing-else');
+    expect(calm).not.toContain('data-part="cmp-lists"');
+    expect(calm).not.toContain('cmp-counts');
+    expect(textOf(calm)).not.toContain('Counts');
+    expect(textOf(calm)).not.toContain('(0)');
     expect(calm).not.toContain('<ul data-part="cmp-not-checked">');
-    expect(textOf(calm)).toContain('No new problems.');
+  });
+
+  it('leaves out an empty list and closes the lists with one sentence that names what was looked for and is empty', () => {
+    const some = sectionsOf(compareTab(compareOf([busyRun(4, { nowGating: { rows: [], total: 0 }, slower: { rows: [], total: 0 }, faster: { rows: [], total: 0 } })])))[0]!;
+    expect(dataValues(some, 'cmp-list')).toEqual(['fresh', 'fixed']);
+    expect(textOf(some)).not.toContain('(0)');
+    expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(some)![1]!)).toBe('Nothing else: no problem that fails the run only now, no page slower or faster.');
+    // the sentence closes the lists: it stands after the last of them and before the counts
+    expect(some.indexOf('data-cmp-list="fixed"')).toBeLessThan(some.indexOf('data-part="cmp-nothing-else"'));
+    expect(some.indexOf('data-part="cmp-nothing-else"')).toBeLessThan(some.indexOf('data-part="cmp-counts"'));
+  });
+
+  it.each([
+    ['slower', { slower: { rows: [], total: 0 } }, 'Nothing else: no page slower.'],
+    ['faster', { faster: { rows: [], total: 0 } }, 'Nothing else: no page faster.'],
+    ['new problems', { fresh: { rows: [], total: 0 } }, 'Nothing else: no new problem.'],
+    ['fixed problems', { fixed: { rows: [], total: 0 } }, 'Nothing else: no problem fixed.'],
+  ] as const)('names a single empty list in its own words (%s)', (_name, over, sentence) => {
+    const html = sectionsOf(compareTab(compareOf([busyRun(4, over)])))[0]!;
+    expect(textOf(/<p class="[^"]*" data-part="cmp-nothing-else">([\s\S]*?)<\/p>/.exec(html)![1]!)).toBe(sentence);
+  });
+
+  it('writes no closing sentence when every list has rows', () => {
+    expect(sectionsOf(compareTab(compareOf([busyRun(4)])))[0]).not.toContain('cmp-nothing-else');
+  });
+
+  it('keeps the heading of the lists when the tool changed, also when no list has a row (the change of tool is the news)', () => {
+    const html = sectionsOf(compareTab(compareOf([calmRun(4, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
+    expect(html).toContain('data-tool-changed');
+    expect(html).not.toContain('<h4');
+  });
+
+  it('leaves out a count of zero, and the whole block when all four are zero', () => {
+    const html = sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0 })])))[0]!;
+    expect(textOf(/<dl class="cmp-counts"[^>]*>([\s\S]*?)<\/dl>/.exec(html)![1]!)).toBe('Ignored now 1 in both runs, and hidden by your config in this one Not compared 3 a list was cut in one of the runs, so they cannot be told apart');
+    expect(sectionsOf(compareTab(compareOf([busyRun(4, { still: 0, unseen: 0, nowIgnored: 0, notCompared: 0 })])))[0]).not.toContain('cmp-counts');
   });
 
   it('counts the problems that are still there, ignored now, not seen before and not compared, each with what it means', () => {
@@ -256,7 +297,7 @@ describe('the notes of a comparison', () => {
     const changed = sectionsOf(compareTab(compareOf([calmRun(2, { notes: ['tool-version'], toolVersion: '0.2.0' })])))[0]!;
     expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(changed)![1]!)).toBe('The tool changed between these runs (then 0.2.0, now 0.0.0): a change in how problems are matched can show as fixed and new at once');
     expect(changed).toContain('data-tool-changed');
-    const plain = sectionsOf(compareTab(compareOf([calmRun(2)])))[0]!;
+    const plain = sectionsOf(compareTab(compareOf([busyRun(2)])))[0]!;
     expect(textOf(/<section data-part="cmp-lists"[^>]*>\s*<h3[^>]*>([\s\S]*?)<\/h3>/.exec(plain)![1]!)).toBe('What changed');
     expect(plain).not.toContain('data-tool-changed');
   });

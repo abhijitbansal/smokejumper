@@ -8,7 +8,7 @@ import { RUN_ID_PATTERN, RUN_NAME_PATTERN } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { cut, pageList, problemList, type ListEnv } from './compare-lists';
+import { cut, pageList, problemList, sizeOf, type ListEnv } from './compare-lists';
 import { COMPARE_CONFIG_MAX, type CompareNote, type ComparedRun } from './extras';
 import { fmtCollected, runRef } from './parts';
 
@@ -44,10 +44,12 @@ function meta(run: ComparedRun): string {
   return `<dl class="cmp-meta">${row(m.made, e(fmtCollected(run.startedAt)))}${row(m.result, e(COPY.compare.verdict[run.verdict]))}${row(m.command, e(run.command))}${row(m.address, e(run.baseURL))}${commit}${row(m.picked, e(COPY.compare.how[run.how]))}</dl>`;
 }
 
+/** The counts that are not zero; with none, nothing (no heading of an empty block). */
 function counts(run: ComparedRun): string {
   const c = COPY.compare.counts;
-  const row = (word: { term: string; means: string }, n: number): string => `<div><dt>${e(word.term)}</dt><dd><b class="fig">${e(n)}</b> <span class="muted">${e(word.means)}</span></dd></div>`;
-  return `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${row(c.still, run.still)}${row(c.nowIgnored, run.nowIgnored)}${row(c.unseen, run.unseen)}${row(c.notCompared, run.notCompared)}</dl>`;
+  const row = (word: { term: string; means: string }, n: number): string => (n === 0 ? '' : `<div><dt>${e(word.term)}</dt><dd><b class="fig">${e(n)}</b> <span class="muted">${e(word.means)}</span></dd></div>`);
+  const rows = [row(c.still, run.still), row(c.nowIgnored, run.nowIgnored), row(c.unseen, run.unseen), row(c.notCompared, run.notCompared)].join('');
+  return rows === '' ? '' : `<h3>${e(c.heading)}</h3><dl class="cmp-counts" data-part="cmp-counts">${rows}</dl>`;
 }
 
 function notChecked(run: ComparedRun): string {
@@ -76,13 +78,22 @@ function settings(run: ComparedRun): string {
   return `${head}<ul class="cmp-config" data-part="cmp-config">${items.join('')}</ul>${more}`;
 }
 
-/** The lists stand under one heading; with a change of tool version it says that the tool changed. */
+/**
+ * The lists stand under one heading; with a change of tool version it says that the tool changed. An empty list is left out, and one
+ * closing sentence names what was looked for and is empty. With no list at all the result sentence says so, and the section is left
+ * out too, unless the tool changed (that is news of its own) or the transfer was not compared (a line that belongs to the page lists).
+ */
 function lists(run: ComparedRun, ctx: PageCtx, env: ListEnv, at: number): string {
-  const then = run.toolVersion;
-  const heading = run.notes.includes('tool-version') ? COPY.compare.lists.headingTool(then, ctx.report.tool.version) : COPY.compare.lists.heading;
-  const body = [problemList('gating', run.nowGating, env), problemList('fresh', run.fresh, env), problemList('fixed', run.fixed, env), pageList('slower', run.slower, env), pageList('faster', run.faster, env)];
+  const toolChanged = run.notes.includes('tool-version');
+  const heading = toolChanged ? COPY.compare.lists.headingTool(run.toolVersion, ctx.report.tool.version) : COPY.compare.lists.heading;
+  const kinds = [['gating', run.nowGating], ['fresh', run.fresh], ['fixed', run.fixed], ['slower', run.slower], ['faster', run.faster]] as const;
+  const body = [problemList('gating', run.nowGating, env), problemList('fresh', run.fresh, env), problemList('fixed', run.fixed, env), pageList('slower', run.slower, env), pageList('faster', run.faster, env)].join('');
+  const empty = kinds.filter(([, list]) => sizeOf(list) === 0).map(([kind]) => kind);
+  const shown = empty.length < kinds.length;
+  const closing = shown && empty.length > 0 ? `<p class="muted" data-part="cmp-nothing-else">${e(COPY.compare.lists.nothingElse(empty))}</p>` : '';
   const transfer = run.transferCompared ? '' : `<p class="muted" data-part="cmp-transfer">${e(COPY.compare.page.transferNotCompared)}</p>`;
-  return `<section data-part="cmp-lists"${run.notes.includes('tool-version') ? ' data-tool-changed' : ''} aria-labelledby="cmp-l-${at}"><h3 id="cmp-l-${at}">${e(heading)}</h3>${body.join('')}${transfer}</section>`;
+  if (!shown && !toolChanged && transfer === '') return '';
+  return `<section data-part="cmp-lists"${toolChanged ? ' data-tool-changed' : ''} aria-labelledby="cmp-l-${at}"><h3 id="cmp-l-${at}">${e(heading)}</h3>${body}${closing}${transfer}</section>`;
 }
 
 /** The number the tab strip shows for this comparison: the new problems against this run. */

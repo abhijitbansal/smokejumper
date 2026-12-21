@@ -77,11 +77,19 @@ export const COMPARE_COPY = {
     fixed: (n: number) => `Fixed problems (${n})`,
     slower: (n: number) => `Pages that got slower (${n})`,
     faster: (n: number) => `Pages that got faster (${n})`,
-    emptyGating: 'No problem fails the run now that did not before.',
-    emptyFresh: 'No new problems.',
-    emptyFixed: 'No problem was fixed.',
-    emptySlower: 'No page got slower.',
-    emptyFaster: 'No page got faster.',
+    /** The one sentence that closes the lists: what was looked for and is empty (an empty list has no heading of its own). */
+    nothingElse: (empty: readonly ('gating' | 'fresh' | 'fixed' | 'slower' | 'faster')[]): string => {
+      const parts: string[] = [];
+      if (empty.includes('gating')) parts.push('no problem that fails the run only now');
+      if (empty.includes('fresh')) parts.push('no new problem');
+      if (empty.includes('fixed')) parts.push('no problem fixed');
+      const slower = empty.includes('slower');
+      const faster = empty.includes('faster');
+      if (slower && faster) parts.push('no page slower or faster');
+      else if (slower) parts.push('no page slower');
+      else if (faster) parts.push('no page faster');
+      return `Nothing else: ${parts.join(', ')}.`;
+    },
     more: (n: number) => `and ${n} more, not listed`,
   },
   /** The word in front of a row: a state is a word as well as a mark. */
