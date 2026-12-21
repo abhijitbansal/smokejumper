@@ -10,7 +10,7 @@
 # auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.
 # viewports: widths to test, when not the config default. Yours; no refresh changes it.
 # sources: code globs for the impact map. Filled by plan. A refresh never changes it.
-# flows: steps run on the page. Filled by plan or the AI review. A refresh may change them.
+# flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.
 # invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.
 # checks: suppressions of findings for this page. Yours; no refresh changes it.
 # budgets: performance limits for this page. Yours; no refresh changes it.
