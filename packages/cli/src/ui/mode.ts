@@ -1,6 +1,6 @@
 import { ciIsSet } from '../commands/report';
 
-/** How a command shows itself on stderr (D340). `plain` is the lines agents and CI read; `rich` adds colour and, in Task 10, a live area. */
+/** How a command shows itself on stderr (D340). `plain` is the lines agents and CI read; `rich` adds colour and a live area. */
 export interface UiMode {
   layout: 'rich' | 'plain';
   color: boolean;

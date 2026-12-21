@@ -180,7 +180,7 @@ const TOP_KEYS = [
 ] as const;
 /** The most `logs.keep` takes, and the default of `logs.keep`. */
 const MAX_LOG_KEEP = 10_000;
-const DEFAULT_LOG_KEEP = 200;
+export const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
 const NESTED_KEYS: Record<string, readonly string[]> = {

@@ -4,7 +4,7 @@ import type { Command } from 'commander';
 import { redactDeep, redactText } from '@smokejumper/core';
 import { loadConfig, loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
-import { firstLine, plainLine } from '../text';
+import { firstLine, jsonText, plainLine } from '../text';
 import { siteValue } from './review-paths';
 import { shellQuote } from './review-pack';
 import { resolveRunArg } from './run-ref';
@@ -196,7 +196,7 @@ export async function runSpecProposals(runArg: string | undefined, options: Spec
         changes,
         ...(acceptCommand === undefined ? {} : { acceptCommand }),
       }));
-      io.out(`${JSON.stringify({ source: file.source, stamp: file.stamp, proposals }, null, 2)}\n`);
+      io.out(`${jsonText({ source: file.source, stamp: file.stamp, proposals })}\n`);
       return 0;
     }
     io.out(items.length === 0 ? 'no proposals in this run\n' : textOf(items));

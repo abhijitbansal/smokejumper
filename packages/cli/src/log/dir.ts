@@ -1,10 +1,11 @@
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, unlinkSync, type Stats } from 'node:fs';
 import { join, posix, win32 } from 'node:path';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
+import { DEFAULT_LOG_KEEP } from '@smokejumper/spec';
 import { LOG_HEAD } from './events';
 
-/** How many log files `pruneLogs` leaves when the config does not say (`logs.keep`). */
-export const DEFAULT_LOG_KEEP = 200;
+/** How many log files `pruneLogs` leaves when the config does not say (`logs.keep`): the default of the config, defined once in `@smokejumper/spec`. */
+export { DEFAULT_LOG_KEEP };
 
 /** The number of logs to keep, whole: a fraction is cut down (0.5 is 0), a value that is not a finite number of 0 or more (-1, NaN, Infinity, none) is the default. */
 export function normaliseKeep(value: number | undefined): number {

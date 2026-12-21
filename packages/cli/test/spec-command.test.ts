@@ -283,6 +283,32 @@ describe('spec proposals', () => {
     expect((await listJson(fx)).proposals.map((p) => [p.specId, p.why, p.yours])).toEqual([['about', 'yours', ['purpose']]]);
   });
 
+  // final review (cli F9): the text of a proposal can come from a page, and JSON.stringify leaves DEL, C1 (U+009B is a CSI) and bidi controls raw
+  it('--json writes a C1 control and a bidi control of a proposed text as escapes, and the value reads back the same', async () => {
+    const fx = await fixture([CONTACT_UPDATE]);
+    const hostile = 'Reach us\u009b31m now\u202e done';
+    await editProposals(fx, (file) => {
+      ((file.proposals[0] as { changes: Array<{ after: unknown }> }).changes[0] as { after: unknown }).after = hostile;
+    });
+    const r = await run(fx.cwd, ['spec', 'proposals', fx.dir, '--json']);
+
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    expect(r.stdout).toContain('\\u009b');
+    expect((JSON.parse(r.stdout) as { proposals: Array<{ changes: Array<{ after: unknown }> }> }).proposals[0]?.changes[0]?.after).toBe(hostile);
+  });
+
+  it('--json shows the stamp of a proposal that another command wrote, and none on one that has the stamp of the file', async () => {
+    const fx = await fixture([CONTACT_UPDATE, ABOUT_UPDATE]);
+    const other = { at: '2026-12-05', model: 'claude-sonnet-5-5' };
+    await editProposals(fx, (file) => {
+      (file.proposals[0] as Record<string, unknown>).stamp = other;
+    });
+    const { proposals } = (await listJson(fx)) as unknown as { proposals: Array<{ stamp?: unknown }> };
+
+    expect(proposals.map((p) => p.stamp)).toEqual([other, undefined]);
+  });
+
   it('prints no accept command for a proposal whose spec id would be a shell command, and shows the id as plain text', async () => {
     const fx = await fixture([CONTACT_UPDATE]);
     await editProposals(fx, (file) => {

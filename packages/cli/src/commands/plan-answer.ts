@@ -78,7 +78,6 @@ export const planAnswerJsonSchema = (): Record<string, unknown> => z.toJSONSchem
  * update is checked by `validateSpecUpdates` against the specs the pack offered, which lists every problem with its JSON path.
  */
 export const PlanRefreshAnswerSchema = z.object({ drafter: DrafterSchema, specUpdates: z.array(z.unknown()) }).strict();
-export type PlanRefreshAnswer = z.infer<typeof PlanRefreshAnswerSchema>;
 
 /** The JSON Schema of a refresh answer, the content of `updates.schema.json`. The duplicate-flow-id rule and "at least one field" are not expressible in it. */
 export const planRefreshJsonSchema = (): Record<string, unknown> =>
