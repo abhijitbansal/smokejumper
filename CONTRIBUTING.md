@@ -41,6 +41,8 @@ Run the built CLI from the repository with `node packages/cli/dist/cli.js <comma
 The package is published on npm as `smokejumper` (first release: 0.1.0). To try a change that is not released yet, build it and install the tarball into your app:
 
 ```sh
+cd /path/outside/your-app   # clone next to your app, never inside it: the clone is a folder named smokejumper
+git clone https://github.com/abhijitbansal/smokejumper.git
 cd smokejumper
 npx -y pnpm@12.23.0 install --frozen-lockfile
 npx -y pnpm@12.23.0 build
@@ -50,7 +52,7 @@ cd /path/to/your-app
 npm i -D /tmp/smokejumper-<version>.tgz   # the file name that pack printed
 ```
 
-Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
+Do this before you ask your agent to QA the app. Skip every `npm i -D smokejumper@<version>` line of the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html), because npm has no such version until the release is published. Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - Its version is the one in `packages/cli/package.json`, which moves only at release ([docs/releasing.md](docs/releasing.md)), so a local build can carry the number of a published release and still differ from it.

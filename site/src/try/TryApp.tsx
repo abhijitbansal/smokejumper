@@ -294,7 +294,12 @@ function Remove() {
         {remove.steps.map((s) => (
           <li key={s.label} className="step">
             <p className="label step__label">{s.label}</p>
-            <Lines lines={s.lines} />
+            {s.body ? (
+              <p className="try-p">
+                <Rich text={s.body} />
+              </p>
+            ) : null}
+            {s.lines.length ? <Lines lines={s.lines} /> : null}
             {s.note ? (
               <p className="note">
                 <Rich text={s.note} />
@@ -304,13 +309,9 @@ function Remove() {
         ))}
       </ol>
       <div className="try-card" data-reveal>
-        <h3 className="try-card__title">{remove.auth.title}</h3>
+        <h3 className="try-card__title">{remove.after.title}</h3>
         <p className="try-p">
-          <Rich text={remove.auth.body} />
-        </p>
-        <Lines lines={remove.auth.lines} />
-        <p className="note">
-          <Rich text={remove.auth.logs} />
+          <Rich text={remove.after.body} />
         </p>
       </div>
     </Section>
