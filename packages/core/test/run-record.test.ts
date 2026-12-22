@@ -45,7 +45,7 @@ const TOKEN = `ghp_${'A'.repeat(36)}`;
 const acrossTheCut = (length: number): string => `${'x'.repeat(190)} ${TOKEN} ${'y'.repeat(length - 190 - TOKEN.length - 2)}`;
 
 const config = (over: Partial<RunConfig> = {}): RunConfig => ({
-  file: 'smokejumper.config.mts',
+  file: 'smokejumper.config.yaml',
   settings: [
     { key: 'viewports', value: '[375,1440]', state: 'changed' },
     { key: 'crawl.maxPages', value: '50', state: 'default' },

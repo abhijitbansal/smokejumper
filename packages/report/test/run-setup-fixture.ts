@@ -9,7 +9,7 @@ import { report } from './helpers';
 
 /** The commit of the example line `5aa3f21, 2 files not committed`. */
 export const COMMIT = '5aa3f21'.padEnd(40, 'c');
-export const CONFIG_FILE = 'smokejumper.config.mts';
+export const CONFIG_FILE = 'smokejumper.config.yaml';
 
 /** Markup, an attribute break-out, a script and an entity, in one text. */
 export const HOSTILE = `<img src=x onerror=alert(1)>"'&amp;<script>alert(2)</script>`;
@@ -116,7 +116,7 @@ export function taskBReport(): Report {
   return setupReport({
     runName: 'nightly',
     config: {
-      file: 'smokejumper.config.mjs',
+      file: 'smokejumper.config.yaml',
       settings: [
         { key: 'baseURL', value: 'https://app.example.test:8443', state: 'set' },
         { key: 'viewports', value: '[375,768,1440]', state: 'default' },
