@@ -5,7 +5,7 @@ Manual checks for feat/v0.4 that tests and headless browsers could not cover
 
 ## Try 0.4.0 on a real app before merging
 
-**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The Overview of the report shows how the run was set up (config file, every setting, flags, git state). A Compare tab has charts, and `compare` and `history` work with any earlier run. Six slash commands for the skill.
+**What's in this branch.** The config is a YAML file, `smokejumper.config.yaml`: `init` writes it with every setting, commented out at its default, `${NAME}` reads an environment variable, and a command finds it from any folder of the project. An old `smokejumper.config.ts` is never run: a command stops and says so. Commands end with what to do next. The Overview of the report shows how the run was set up (config file, every setting, flags, git state). A Compare tab has charts, and `compare` and `history` work with any earlier run. Six slash commands for the skill.
 
 The follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing. Every run scans its own numbers with no model, a failed request says why, layout problems show a marked picture, accessibility is Should fix by default, and names carry the user name in place of the computer name.
 
@@ -17,9 +17,9 @@ Compare says when a run passes because it checked less: a page left out, a step,
 
 Also fixed: a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters.
 
-And: a request that the browser cancelled after a 200 is not called failed; a lost or refused sign-in, unread links of a start page and a browser that does not start no longer end in a pass; an ignore rule hides only what it matches; known secrets are masked in every text of a run.
+And: a request that the browser cancelled after a 200 is not called failed; a lost or refused sign-in, unread links of a start page and a browser that does not start no longer end in a pass; an ignore rule hides only what it matches; known secrets are masked in every text of a run; a pull request comment never shows a folder name that came from an environment variable; a config that is too large or is not a plain file is refused.
 
-**Already covered by automation:** typecheck and build, 14,339 unit tests and 1,536 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and reviews of both releases and of their fixes, with every critical and high finding fixed. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
+**Already covered by automation:** typecheck and build, 14,805 unit tests and 1,536 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and reviews of both releases and of their fixes, with every critical and high finding fixed. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
 
 ### Start here: the branch build
 
@@ -46,9 +46,22 @@ The main flow, on your own app, with its dev server running.
   2. Open the config file it names
   - You should see: Every setting is there, commented out at its default, with a line that says what it does. You can tell what to change without opening the docs.
 - [ ] Change one setting
-  1. Remove the `// ` in front of `viewports` and set `[375]`
+  1. Remove the `# ` in front of `viewports` and set `[375]`
   2. Run `npx smokejumper crawl <your address> --dev-server --max-pages 10`
   - You should see: The crawl uses one screen size. The end of the output tells you what to do next, and that advice makes sense for the result.
+- [ ] Bring an old config over
+  1. In a project with a `smokejumper.config.ts`, run `npx smokejumper runs`
+  2. Run `npx smokejumper init`, copy your settings into the new file, and run the first command again
+  - You should see: The first command stops and says that configs are YAML since 0.4.0. `init` writes the new file and leaves the old one. You can copy the settings over with the table in `docs/config.md`.
+- [ ] Read an address from the environment
+  1. Set `baseURL: ${PREVIEW_URL}` and run `npx smokejumper routes` without the variable
+  2. Run it again as `PREVIEW_URL=<your address> npx smokejumper routes`
+  - You should see: The first run stops and names the setting and the variable. The second one works.
+- [ ] Get help from your editor
+  1. Install the YAML extension of your editor
+  2. In the config, point the first line at `packages/cli/config.schema.json` of this repo, since its own address works only after the publish
+  3. Type a new setting
+  - You should see: The editor offers the setting names and marks a wrong one.
 - [ ] Run from a subfolder
   1. Go two folders down in the app
   2. Run `npx smokejumper runs`
@@ -97,7 +110,7 @@ The main flow, on your own app, with its dev server running.
   - You should see: It lists the numbers that stand out, or says that nothing does. The hints are worth reading for your app: say so if they are noise.
 - [ ] Accessibility no longer fails the run
   1. Crawl a page with a missing label or low contrast and no other problem
-  2. Set `checks: { a11y: { gate: true } }` in the config and crawl again
+  2. In the config, set `gate: true` under `checks`, `a11y`, and crawl again
   - You should see: First run: the problem is Should fix and the run passes. Second run: it is Must fix and the run fails.
 - [ ] Send one file
   1. Copy `smokejumper-<run id>.html` alone to another folder and open it there
@@ -131,7 +144,7 @@ The main flow, on your own app, with its dev server running.
 New settings. Use the same app.
 
 - [ ] Leave pages out
-  1. Set `exclude: ['/admin/**']` in the config with a path of your app
+  1. In the config, add `exclude:` and under it `  - /admin/**`, with a path of your app
   2. Run the crawl again, then open Compare
   - You should see: The pages are not visited, the run says how many were left out, and their old problems are Not checked, never Fixed.
 - [ ] Ignore from the page
@@ -144,7 +157,7 @@ New settings. Use the same app.
   - You should see: The page says that it saved, `ignore.json` changes both times, and the page stops working after Ctrl+C.
 - [ ] The default screen sizes
   1. Crawl with no `viewports` in the config
-  2. Then set `viewports: ['phone', 'macbook-16']` with names from `docs/config.md`
+  2. Then set `viewports: [phone, macbook-16]` with names from `docs/config.md`
   - You should see: First: phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro. Then: only the two you listed. The report uses the names.
 - [ ] Pack a run
   1. Run `npx smokejumper report --zip` and unpack the file
@@ -212,7 +225,7 @@ No test can start a real agent session.
   - You should see: The config search, the box and the hints work. No Windows computer was used for this branch: unverified.
 - [ ] On Node 22.18
   1. With Node 22.18, run `npx smokejumper init`, then `npx smokejumper routes`
-  - You should see: The config file loads. The tests pass on Node 22.18 in CI; these two commands were not typed there by hand.
+  - You should see: The config and a TypeScript sign-in script load. The tests pass on Node 22.18 in CI; these two commands were not typed there by hand.
 
 ### The site
 
@@ -230,6 +243,10 @@ No test can start a real agent session.
 - [ ] Read How it works as an engineer
   1. Open How it works from the menu, and follow one crawl from the prerequisites to the files on disk
   - You should see: The diagrams and the folder tree match what you know of the tool.
+- [ ] Read the config guide
+  1. On the built site, open How it works and go to The config
+  2. Copy two of the examples into a config of your own
+  - You should see: You find what you need without the docs, and the examples load.
 
 ### Before the release
 
