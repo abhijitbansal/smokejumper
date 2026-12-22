@@ -1,7 +1,7 @@
 // A config error holds text of the file: a value it did not accept, a key it does not know. A config can come with a clone and
 // the terminal can be a CI log, so no command prints it raw: no password of an address, no control character, no line of its
 // own that starts with `::`, which GitHub Actions reads as a workflow command (D178, D424, D428).
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runCli } from '../src/program';
@@ -99,6 +99,20 @@ describe('a value of the config that is a secret, in an error that comes after t
 
     expect(f.stderr()).toContain('spec id "REDACTED"');
     expect(`${f.stdout()}${f.stderr()}`).not.toContain(KEY);
+  });
+});
+
+describe('init in a folder whose config is a link to nothing', () => {
+  it('does not say that the file it just named as existing is not found', async () => {
+    const cwd = await tempProject();
+    await symlink('nothing-stands-here', join(cwd, 'smokejumper.config.yaml'));
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    await runCli(['init'], f.io);
+
+    expect(f.stdout()).toContain('skipped smokejumper.config.yaml (already exists)');
+    expect(f.stderr()).toMatch(/could not read the existing config to name its framework: could not load .*ENOENT/);
+    expect(f.stderr()).not.toContain('not found');
   });
 });
 

@@ -714,6 +714,17 @@ describe('loadConfig', () => {
     await expect(loadConfig(t.sub, 'smokejumper.config.yaml', mine)).rejects.toThrow(`config file not found: ${join(t.sub, 'smokejumper.config.yaml')}`);
   });
 
+  // "not found" sends the person to look for a file that stands there, and `init` had just said that it exists
+  it.each<[string, string, (file: string) => Promise<unknown>]>([
+    ['a link to nothing', 'ENOENT', (file) => symlink('nothing-stands-here', file)],
+    ['a folder', 'a folder', (file) => mkdir(file)],
+  ])('reads an explicit file that is %s, and says why it cannot', async (_what, why, make) => {
+    const t = await tree('none');
+    await make(join(t.sub, 'smokejumper.config.yaml'));
+
+    await expect(loadConfig(t.sub, 'smokejumper.config.yaml', mine)).rejects.toThrow(new RegExp(`^could not load .*smokejumper\\.config\\.yaml: .*${why}`));
+  });
+
   it('is null with no config, as before', async () => {
     const t = await tree('none');
 

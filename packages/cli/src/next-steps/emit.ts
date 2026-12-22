@@ -18,7 +18,7 @@ async function configIsThere(cwd: string, named: string | undefined, io: Io): Pr
     return { found: search.file !== null, stopped: search.file === null && search.stopped !== undefined };
   }
   try {
-    return { found: (await stat(explicitConfigFile(cwd, named))).isFile(), stopped: false };
+    return { found: (await stat(await explicitConfigFile(cwd, named))).isFile(), stopped: false };
   } catch {
     return { found: false, stopped: false };
   }

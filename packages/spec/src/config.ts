@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { readConfigFile } from './config-file';
 import { PATH_HOLDS_CONTROL, schemaError } from './config-issues';
-import { findConfig, type ConfigSeams } from './config-search';
+import { findConfig, isConfigEntry, type ConfigSeams } from './config-search';
 import { CONTROL_CHARACTER, readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
 import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
@@ -530,9 +530,10 @@ function checkedConfig(input: unknown, root: string, file: string | null, fromEn
 }
 
 /** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
-export function explicitConfigFile(cwd: string, explicitFile: string): string {
+export async function explicitConfigFile(cwd: string, explicitFile: string): Promise<string> {
   const file = resolve(cwd, explicitFile);
-  if (!existsSync(file)) throw new ConfigError(`config file not found: ${file}`);
+  // a link to nothing stands there, so reading it says what is wrong; a folder stands there too, and reading refuses it
+  if (!existsSync(file) && !(await isConfigEntry(file))) throw new ConfigError(`config file not found: ${file}`);
   return file;
 }
 
@@ -562,7 +563,7 @@ export async function loadConfigFile(file: string, env: ConfigEnv = process.env)
  * `loadConfigFile`.
  */
 export async function loadConfig(cwd: string, explicitFile?: string, seams?: ConfigSeams): Promise<ResolvedConfig | null> {
-  if (explicitFile !== undefined) return loadConfigFile(explicitConfigFile(cwd, explicitFile), seams?.env);
+  if (explicitFile !== undefined) return loadConfigFile(await explicitConfigFile(cwd, explicitFile), seams?.env);
   const { file } = await findConfig(cwd, seams);
   return file === null ? null : loadConfigFile(file, seams?.env);
 }

@@ -38,7 +38,7 @@ export async function loadProjectConfig(
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const search: ConfigSearch =
     options.config !== undefined
-      ? { file: explicitConfigFile(cwd, options.config), found: 'flag', lookedUpTo: null }
+      ? { file: await explicitConfigFile(cwd, options.config), found: 'flag', lookedUpTo: null }
       : await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }), ...seams });
   const invocation = io.invocation;
   // a command that ends with the "no config" error (`needed`) says the reason there, once: the error holds the same sentence (R12)
