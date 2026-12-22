@@ -424,6 +424,20 @@ function copiedFromPre(body: string): string {
   return (match[1] as string).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
+describe('smokejumper comment: what an error quotes of the report file', () => {
+  // the message of the JSON parser holds the first characters of the file as they are (D424)
+  it('is one plain line, with no control character, no second line and no token', async () => {
+    const { dir, env } = await workspace({ report: '\u001b\u0007\n::error::ghs_Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b' });
+
+    const r = await comment(dir, { report: 'report.json' }, env);
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('report.json is not JSON: ');
+    expect(r.stderr.slice(0, -1)).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(r.stderr).not.toContain('Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b');
+  });
+});
+
 describe('smokejumper comment: drafts of new routes', () => {
   it('posts the draft read from the run directory, escaped for HTML, with the adopt line', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });

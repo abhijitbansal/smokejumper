@@ -6,6 +6,7 @@ import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertP
 import { ConfigError } from '@smokejumper/spec';
 import { resolveChoice } from '../compare/choice';
 import { buildCompareExtras, scanFor } from '../compare/extras';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, type ProjectConfig } from '../project-config';
@@ -70,7 +71,7 @@ function placeOf(root: string, file: string): 'root' | 'inside' | 'outside' {
  */
 async function readDraftTexts(report: Report, reportDir: string, io: Io): Promise<Record<string, string>> {
   const texts: Record<string, string> = {};
-  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${plainLine(why)}\n`);
+  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${errorText(why)}\n`);
   for (const draft of report.drafts ?? []) {
     const target = resolve(reportDir, draft.file);
     const lexical = placeOf(reportDir, target);
@@ -219,9 +220,10 @@ function targetOf(options: CommentOptions, io: Io, fail: Fail): { repo: string; 
  * Prints `created|updated comment <id>`. Exit 0, or 2 on bad input or a GitHub error.
  */
 export async function runComment(options: CommentOptions, io: Io): Promise<number> {
+  // a message quotes the config, the report or GitHub's answer: one plain line with no credential (D424)
   const fail: Fail = (message, hint) => {
-    io.err(`error: ${message}\n`);
-    if (hint !== undefined) io.err(`hint: ${hint}\n`);
+    io.err(`error: ${errorText(message)}\n`);
+    if (hint !== undefined) io.err(`hint: ${errorText(hint)}\n`);
     return 2;
   };
   if (options.report === undefined || options.report === '') return fail('missing --report <report.json>');

@@ -1,10 +1,14 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ConfigError, SpecError } from '@smokejumper/spec';
 import { InfraError } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { reportFromValue } from '../src/commands/run-files';
 import { guarded } from '../src/commands/shared';
+import { runCli } from '../src/program';
 import { noConfigMessage } from '../src/project-config';
 import { fakeIo } from './fake-io';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { richReport } from './report-fixture';
 
 // S4 and S16 of the 0.4.0 security review: text of a report, a config or a folder name reaches the terminal as one plain line.
@@ -58,6 +62,28 @@ describe('a report that does not match the schema', () => {
 
   it('control: a plain report is read', () => {
     expect('report' in reportFromValue(JSON.parse(JSON.stringify(richReport())), '/tmp/report.json')).toBe(true);
+  });
+});
+
+describe('an answer file that cannot be read', () => {
+  // the message of Node holds the path as it is, so it is cleaned like every other caught text (D424)
+  const folder = 'x\u001b]0;pwned\u0007\n::error::y';
+
+  it.each(['review', 'plan'])('%s --ingest says so in one plain line', async (command) => {
+    const cwd = await makeTempDir('sj-answer-');
+    // `review` reads the answer of a run, so there is one
+    const run = join(cwd, '.smokejumper', 'runs', richReport().run.id);
+    await mkdir(run, { recursive: true });
+    await writeFile(join(run, 'report.json'), JSON.stringify(richReport()));
+    await writeFile(join(cwd, '.smokejumper', 'runs', 'latest.txt'), `${richReport().run.id}\n`);
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: join(cwd, 'logs') });
+
+    const code = await runCli([command, '--ingest', join(folder, 'answer.json')], f.io);
+
+    expect(code).toBe(2);
+    expect(f.stderr()).toContain('error: cannot read ');
+    expect(f.stderr().split('\n')).toHaveLength(2);
+    expect(f.stderr().slice(0, -1)).not.toMatch(CONTROL);
   });
 });
 

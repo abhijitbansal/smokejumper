@@ -152,7 +152,7 @@ async function readAnswer(answerFile: string, io: Io): Promise<Loaded<unknown>> 
   try {
     answerText = await readFile(answerFile, 'utf8');
   } catch (e) {
-    return usageError(io, `cannot read ${plainLine(answerFile)}: ${firstLine((e as Error).message)}`);
+    return usageError(io, `cannot read ${plainLine(answerFile)}: ${errorText(firstLine((e as Error).message))}`);
   }
   try {
     // free text that ends in a committed file is redacted before it is checked, so the limits apply to the text as it is
@@ -174,7 +174,7 @@ async function readPack(answerFile: string, io: Io): Promise<Loaded<PlanPack>> {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       return usageError(io, `no pack.json beside ${plainLine(answerFile)}: write the answer where "smokejumper plan --pack" says (<run>/plan/answer.json)`);
     }
-    return usageError(io, `cannot read ${plainLine(packFile)}: ${firstLine((e as Error).message)}`);
+    return usageError(io, `cannot read ${plainLine(packFile)}: ${errorText(firstLine((e as Error).message))}`);
   }
   let rawPack: unknown;
   try {
