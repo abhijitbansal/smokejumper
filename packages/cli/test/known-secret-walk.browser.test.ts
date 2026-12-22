@@ -138,6 +138,35 @@ describe('a known secret that the app gives back, in a run', () => {
   });
 });
 
+describe('an action that holds a known secret, in a flow that passes', () => {
+  const KEY_SPEC = `---\nroute: /\npurpose: Home page.\nflows:\n  - id: key\n    steps:\n      - Click Go\n    expect: the key is shown\nstatus: approved\n---\n`;
+  let keyed: FakeOpenAI;
+  beforeAll(async () => {
+    const reply = { assertions: [{ kind: 'visible', target: { text: SECRET } }] };
+    keyed = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify(reply), { prompt_tokens: 10, completion_tokens: 10 }) }));
+  });
+  afterAll(() => keyed.close());
+
+  /** The text of the action cache of the spec, which a project commits. */
+  const cacheOf = (dir: string): Promise<string> => readFile(join(dir, '.smokejumper', 'cache', 'home.json'), 'utf8');
+
+  it('is not written to the action cache, and one warning says so', { timeout: 60_000 }, async () => {
+    const dir = await tempProject({ 'smokejumper.config.ts': config().replace(fake.baseURL, keyed.baseURL), 'smokejumper/specs/home.md': KEY_SPEC }, { linkCli: true });
+
+    await runCli(['run', '--no-judge'], { cwd: dir });
+    const { report } = await latestRun(dir);
+    const cache = await cacheOf(dir);
+
+    // controls: the flow passed with the model's assertion, and the step that holds no secret is in the cache
+    expect(report.flows.map((f: { status: string }) => f.status)).toEqual(['passed']);
+    expect(cache).toContain('"stepText": "Click Go"');
+    expect(cache).not.toContain(HEAD);
+    expect(report.warnings.filter((w: string) => w.includes('action cache'))).toEqual([
+      'an action of a flow holds a known secret, so it is not in the action cache: the next run resolves it again',
+    ]);
+  });
+});
+
 describe('a known secret in the route a crawl found', () => {
   const ROUTE = `/data/${SECRET}/list`;
   let crawled: TestServer;

@@ -305,7 +305,7 @@ export function clientFromConfig(
 function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   const { io, opts, config } = args;
   const { client, warnings } = clientFromConfig(io, config, opts, () => join(runDir, 'llm.jsonl'));
-  const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log });
+  const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log, scrub: savedTextScrubberOf(config, io.env) });
   const wantsJudge = opts.judge !== false && config.model.judge !== 'off';
   const judge = client && wantsJudge ? createJudge({ client, model: config.model.name }) : null;
   return { client, flows, judge, captureJudgeInputs: wantsJudge, warnings };
