@@ -13,7 +13,7 @@
   },
   "sound": "on",
   "generatedBy": {
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "agent": "Claude Code"
   },
   "shots": [
@@ -92,7 +92,7 @@
       "muted": true,
       "in": 0,
       "out": 7,
-      "say": "Here it crawls a shop. Every page, at phone, tablet and desktop width.",
+      "say": "Here it crawls a shop. Every page, on a phone, a tablet, and two laptops.",
       "cut": {
         "type": "wipe",
         "direction": "right"
@@ -113,14 +113,14 @@
       "title": "What the code checks",
       "style": "points",
       "items": [
-        "Content cut off at a width",
+        "Content cut off at a screen size",
         "Console errors, failed requests",
         "Broken links",
         "Accessibility, WCAG 2.2 AA",
         "Slow pages and requests",
         "Security: advice only"
       ],
-      "say": "Content cut off at one of the widths. Console errors and failed requests. Broken links. Accessibility, to WCAG two point two double A. Slow pages and slow requests. And security, which only advises.",
+      "say": "Content cut off at one of the screen sizes. Console errors and failed requests. Broken links. Accessibility, to WCAG two point two double A. Slow pages and slow requests. And security, which only advises.",
       "cut": {
         "type": "slide",
         "direction": "up"
@@ -202,20 +202,20 @@
       "style": "points",
       "items": [
         "A config you can read",
-        "What to do next",
         "How the run was set up",
         "Any two runs, compared",
-        "Your runs over time",
-        "Six slash commands"
+        "A pass that checked less",
+        "Leave out, or ignore",
+        "One file to send"
       ],
-      "say": "A config you can read. What to do next. How the run was set up. Any two runs, compared. Your runs over time. And six slash commands.",
+      "say": "A config you can read. How the run was set up. Any two runs, compared. A pass that checked less. Pages left out, and problems ignored. And one file to send.",
       "cut": "cover"
     },
     {
       "id": "config",
       "show": "media",
       "src": "assets/new-config.png",
-      "say": "One. The init command writes every setting, at its default, commented out. Remove two slashes to change one.",
+      "say": "The init command writes every setting, at its default, commented out. Remove two slashes to change one.",
       "cut": {
         "type": "wipe",
         "direction": "right"
@@ -233,7 +233,7 @@
       "id": "next",
       "show": "media",
       "src": "assets/new-next.png",
-      "say": "Two. A command ends with what to do next. Copy the line, and paste it.",
+      "say": "A command ends with what to do next. Copy the line, and paste it.",
       "cut": {
         "type": "slide",
         "direction": "up"
@@ -241,10 +241,21 @@
       "treatment": "none"
     },
     {
+      "id": "sizes",
+      "show": "media",
+      "src": "assets/new-sizes.png",
+      "say": "Screens have names now. A phone, a tablet, and two sixteen inch laptops. That is the default.",
+      "cut": {
+        "type": "wipe",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
       "id": "setup",
       "show": "media",
       "src": "assets/new-setup.png",
-      "say": "Three. The report says how the run was set up. The settings, the flags, the commit, and the files you had not committed.",
+      "say": "The report says how the run was set up. The settings, the flags, the commit, and the files you had not committed.",
       "cut": {
         "type": "wipe",
         "direction": "left"
@@ -255,7 +266,7 @@
       "id": "masked",
       "show": "statement",
       "kicker": "NEW IN 0.4.0",
-      "say": "Passwords and keys are *left out*. File names are not, so look before you share it.",
+      "say": "Passwords and keys are *left out*. File names and pictures are not, so look before you share it.",
       "cut": "cover"
     },
     {
@@ -279,7 +290,7 @@
       "id": "tab",
       "show": "media",
       "src": "assets/new-tab.png",
-      "say": "The report has a tab for it too. Pick one of the last ten runs. Or name any run with the compare command.",
+      "say": "The report has a tab for it too. Pick one of the last ten runs, and the charts show which pages got heavier, and which got lighter.",
       "cut": {
         "type": "wipe",
         "direction": "right"
@@ -302,18 +313,95 @@
       }
     },
     {
+      "id": "trick",
+      "show": "statement",
+      "kicker": "But",
+      "say": "What if it passes because someone *removed* the test?",
+      "cut": "punch"
+    },
+    {
+      "id": "less",
+      "show": "media",
+      "src": "assets/new-less.png",
+      "say": "Then it says so. This run passes now, but it checked less. A page was left out. A check and a limit were removed. Three problems are gone, and none of them is fixed.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "told",
+      "show": "statement",
+      "kicker": "NEW IN 0.4.0",
+      "say": "A pass is not a *fix*. Now you can see the difference.",
+      "cut": "flood"
+    },
+    {
       "id": "history",
       "show": "media",
       "src": "assets/new-history.png",
-      "say": "Five. History puts your runs in one list, with the problems and the load times. Name a route, and see that page over time.",
+      "say": "History puts your runs in one list, with the problems and the load times. Name a route, and see that page over time.",
       "cut": "cover",
+      "treatment": "none"
+    },
+    {
+      "id": "charts",
+      "show": "media",
+      "src": "assets/new-charts.png",
+      "say": "The same runs, as charts. Problems, and load time, run after run.",
+      "cut": {
+        "type": "wipe",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "exclude",
+      "show": "media",
+      "src": "assets/new-exclude.png",
+      "say": "Leave a page out on purpose, with one setting. The run says that it did.",
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "ignore",
+      "show": "media",
+      "src": "assets/new-ignore.png",
+      "say": "Or ignore a problem, on the report itself. Give a reason, and save. It writes one small file that your team can review.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "send",
+      "show": "media",
+      "src": "assets/new-send.png",
+      "say": "To share a report, send one file. The pictures and the logs are inside.",
+      "cut": "cover",
+      "treatment": "none"
+    },
+    {
+      "id": "zip",
+      "show": "media",
+      "src": "assets/new-zip.png",
+      "say": "Or pack the whole run in a zip. Browser traces stay out, because they can hold a sign-in.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      },
       "treatment": "none"
     },
     {
       "id": "slash",
       "show": "media",
       "src": "assets/new-slash.png",
-      "say": "Six. In Claude Code, six slash commands. Set up, QA, crawl, review, compare, and specs.",
+      "say": "And in Claude Code, six slash commands. Set up, QA, crawl, review, compare, and specs.",
       "cut": {
         "type": "slide",
         "direction": "up"

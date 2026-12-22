@@ -19,7 +19,8 @@ The 0.4.0 cards say only what `docs/superpowers/specs/2026-12-19-v0.4-notes.md` 
 
 ## 0.4.0
 
-- `walkthrough-0.4.0.film.json`: about 185 s, 29 shots, the same look and voice. The tour, then the part that is new, then a before and after: the checkout bug is fixed and another link broke.
-- Every picture of a new feature carries a red "NEW IN 0.4.0" bar. `frame-0.4.0.py` draws it into the pictures and the `compare` clip.
-- The pictures come from two real crawls of a copy of `fixtures/buggy-shop` with 0.4.0 (`crawl`, `compare`, `history`, `init`, `skills install`), run with `SMOKEJUMPER_RUN_ID_HOST=0`. Between the two, the Email field got its label and `/about` got a link to a page that is not there. The typing in the `compare` clip is animated; its output is real.
+- `walkthrough-0.4.0.film.json`: 240 s, 37 shots, the same look and voice. The tour, then the part that is new, then a before and after: the checkout bug is fixed and another link broke. After it comes a run that passes only because it checked less, then the charts, `exclude`, ignoring from the report, the one file to send and the zip.
+- Every picture of a new feature carries a red "NEW IN 0.4.0" bar. `frame-0.4.0.py` draws it into the first set of pictures and the `compare` clip. The seven later pictures (`new-less`, `new-charts`, `new-send`, `new-zip`, `new-ignore`, `new-exclude`, `new-sizes`) have the same bar in the same font (Archivo, from the site), drawn when they were taken.
+- The pictures come from real runs of copies of `fixtures/buggy-shop` with 0.4.0, at its four default screen sizes, with `SMOKEJUMPER_RUN_ID_HOST=0`. Between the last two crawls, the Email field got its label and `/about` got a link to a page that is not there. The typing in the `compare` clip is animated; its output is real.
+- `new-less` compares a run that fails with a run that passes after `/blog` was excluded, a flow lost its expectation and a budget was removed. `new-less` and `new-ignore` leave out a band in the middle of the page. Nothing in them is retyped.
 - Screens are shown in their own colours (`"treatment": "none"`): the look's duotone made their text unreadable.
