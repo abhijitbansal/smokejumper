@@ -12,6 +12,7 @@
     "test": "vitest run",
     "eval": "node scripts/eval.ts",
     "gen:skill-commands": "node scripts/gen-skill-commands.ts",
+    "gen:config-schema": "node scripts/gen-config-schema.ts",
     "gen:chart-bundle": "node scripts/gen-chart-bundle.ts",
     "fixture:build": "node scripts/fixture.ts build",
     "fixture:start": "node scripts/fixture.ts start",

@@ -393,7 +393,8 @@ const httpSchema = z.object({
     .optional(),
   ignoreHTTPSErrors: z.boolean().optional(),
 });
-const ConfigSchema = z.object({
+/** Exported for `configJsonSchema`; load a config with `resolveConfig`, which also refuses unknown keys and checks across settings. */
+export const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
     try {
       const u = new URL(v);

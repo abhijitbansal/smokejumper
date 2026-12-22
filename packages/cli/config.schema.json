@@ -1,0 +1,705 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "baseURL": {
+      "type": "string",
+      "description": "The address of the app under test."
+    },
+    "framework": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "nextjs-app",
+            "nextjs-pages",
+            "remix",
+            "react-router",
+            "generic",
+            "astro",
+            "vite"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "\\$\\{"
+        }
+      ],
+      "default": "generic",
+      "description": "The framework of the app: it picks how a changed file maps to routes."
+    },
+    "specsDir": {
+      "default": "smokejumper/specs",
+      "type": "string",
+      "minLength": 1,
+      "description": "The folder that holds the spec files."
+    },
+    "viewports": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 4000
+          },
+          {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "phone",
+                  "tablet",
+                  "windows-16",
+                  "macbook-16"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "\\$\\{"
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "\\$\\{"
+                  }
+                ]
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 4000
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 200,
+                "maximum": 4000
+              },
+              "ratio": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^([1-9]\\d{0,3}):([1-9]\\d{0,3})$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "\\$\\{"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "width"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio."
+    },
+    "exclude": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Path globs that no command visits or checks."
+    },
+    "ignore": {
+      "default": [],
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "overflow",
+                  "duplicate-requests",
+                  "console",
+                  "failed-requests",
+                  "a11y",
+                  "broken-links",
+                  "vitals",
+                  "perf",
+                  "security",
+                  "flow"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "\\$\\{"
+              }
+            ]
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1
+          },
+          "match": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "check",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Findings to list as ignored, each with a check, a reason and a rule, route or match."
+    },
+    "auth": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "storageState": {
+            "type": "string",
+            "minLength": 1
+          },
+          "setup": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "storageState"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Saved sign-ins by name: a state file, and an optional script that makes it."
+    },
+    "loginPaths": {
+      "default": [
+        "**/login",
+        "**/log-in",
+        "**/signin",
+        "**/sign-in",
+        "**/sign_in",
+        "/auth",
+        "/auth/**",
+        "/api/auth/signin/**"
+      ],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Paths that mean the app sent the page to sign in."
+    },
+    "http": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "headers": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers for a protected preview. Set the variable first, or every command exits 2."
+        },
+        "credentials": {
+          "type": "object",
+          "properties": {
+            "username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "password": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "username",
+            "password"
+          ],
+          "additionalProperties": false,
+          "description": "HTTP basic auth, offered to the origin of the page when it answers 401."
+        },
+        "ignoreHTTPSErrors": {
+          "type": "boolean",
+          "description": "Accept a certificate the browser does not trust, for a preview with a self-signed one."
+        }
+      },
+      "additionalProperties": false
+    },
+    "apiOrigins": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Origins of an API on another host: a failed request to one is a finding, as on the origin of the page."
+    },
+    "app": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "description": "The version of the app under test, as you name it."
+        }
+      },
+      "additionalProperties": false
+    },
+    "model": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "baseURL": {
+          "default": "https://api.anthropic.com/v1",
+          "type": "string",
+          "description": "The endpoint of the model provider (any OpenAI-compatible one)."
+        },
+        "name": {
+          "default": "claude-haiku-5-5",
+          "type": "string",
+          "minLength": 1,
+          "description": "The model that resolves flow steps and judges invariants."
+        },
+        "planner": {
+          "default": "claude-sonnet-5-5",
+          "type": "string",
+          "minLength": 1,
+          "description": "The model that drafts specs for plan."
+        },
+        "apiKeyEnv": {
+          "default": "SMOKEJUMPER_API_KEY",
+          "type": "string",
+          "minLength": 1,
+          "description": "The environment variable that holds the model key; never the key."
+        },
+        "judge": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "off",
+                "advisory"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "advisory",
+          "description": "Whether the model judges invariants: off, or advisory."
+        },
+        "pricing": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "inputPerMTok": {
+                "type": "number",
+                "minimum": 0
+              },
+              "outputPerMTok": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "inputPerMTok",
+              "outputPerMTok"
+            ],
+            "additionalProperties": false
+          },
+          "description": "US dollars per million tokens for a model the built-in prices lack."
+        }
+      },
+      "additionalProperties": false
+    },
+    "cache": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "dir": {
+          "default": ".smokejumper/cache",
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder of the action cache."
+        }
+      },
+      "additionalProperties": false
+    },
+    "budget": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "maxUsdPerRun": {
+          "default": 0.5,
+          "type": "number",
+          "minimum": 0,
+          "description": "The most US dollars of model calls one run may spend."
+        },
+        "maxMinutes": {
+          "default": 10,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The most minutes one run may take."
+        }
+      },
+      "additionalProperties": false
+    },
+    "crawl": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "maxPages": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "The most pages a crawl visits (1 to 1000)."
+        },
+        "sameOrigin": {
+          "default": true,
+          "type": "boolean",
+          "const": true,
+          "description": "A crawl follows links on the origin of its start address only."
+        },
+        "exclude": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Path globs a crawl does not visit."
+        },
+        "auth": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The saved sign-in that every crawled page is requested with."
+        }
+      },
+      "additionalProperties": false
+    },
+    "baseline": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "file": {
+          "default": "smokejumper/baseline.json",
+          "type": "string",
+          "minLength": 1,
+          "description": "The file that holds the findings you accepted."
+        }
+      },
+      "additionalProperties": false
+    },
+    "impact": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "ignore": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Changed files that never select a spec."
+        },
+        "global": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Changed files that select every spec."
+        }
+      },
+      "additionalProperties": false
+    },
+    "capture": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "fullPage": {
+          "default": true,
+          "type": "boolean",
+          "description": "Save a full-page screenshot with each page pass."
+        }
+      },
+      "additionalProperties": false
+    },
+    "checks": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "a11y": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "gate": {
+              "default": false,
+              "type": "boolean",
+              "description": "A critical or serious accessibility violation fails the run."
+            }
+          },
+          "additionalProperties": false
+        },
+        "security": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "default": true,
+              "type": "boolean",
+              "description": "Run the security check at all."
+            },
+            "rules": {
+              "default": {},
+              "type": "object",
+              "properties": {
+                "secret-in-url": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "A request URL that carries a secret."
+                },
+                "secret-in-page": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "A secret in the page text or the console."
+                },
+                "mixed-content": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "An https page that loads or posts to plain http."
+                },
+                "cookie-flags": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "A cookie set without Secure, HttpOnly or SameSite."
+                },
+                "missing-headers": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "A document response without a security header."
+                },
+                "open-cors": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "An API that answers any origin, with credentials."
+                },
+                "server-disclosure": {
+                  "default": true,
+                  "type": "boolean",
+                  "description": "A response header that names the server software."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "perf": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "oversizedImageRatio": {
+          "default": 4,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "An image is oversized above this many times the pixels it is shown at."
+        },
+        "oversizedImageMinKb": {
+          "default": 50,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "An image under this many KB is never oversized."
+        },
+        "uncompressedTextMinKb": {
+          "default": 10,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A text file over this many KB should be compressed."
+        },
+        "largeJsKb": {
+          "default": 300,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A script over this many KB is large."
+        },
+        "heavyPageKb": {
+          "default": 3072,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A page over this many KB of transfer is heavy."
+        },
+        "slowApiMs": {
+          "default": 1000,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "An API call over this many ms is slow."
+        },
+        "renderBlockingCssKb": {
+          "default": 20,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A blocking stylesheet counts above this many KB."
+        },
+        "lazyImageMinKb": {
+          "default": 10,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "An image over this many KB should load lazily."
+        },
+        "unusedJsPercent": {
+          "default": 60,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "A script is flagged when this share of it is unused (up to 100)."
+        },
+        "unusedJsMinKb": {
+          "default": 250,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The unused bytes of a flagged script exceed this many KB."
+        },
+        "slowWarnMs": {
+          "default": 5000,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A page load or request over this many ms warns."
+        },
+        "slowFailMs": {
+          "default": 10000,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "A page load or request over this many ms fails the run."
+        },
+        "gateBudgets": {
+          "default": false,
+          "type": "boolean",
+          "description": "A budget finding of an approved spec fails the run."
+        },
+        "longRequests": {
+          "default": [],
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Path globs of requests meant to be long, such as polling."
+        }
+      },
+      "additionalProperties": false
+    },
+    "lighthouse": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean",
+          "description": "Run Lighthouse on each route after the checks."
+        },
+        "formFactor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "mobile",
+                "desktop"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "mobile",
+          "description": "The form factor of Lighthouse: mobile or desktop."
+        }
+      },
+      "additionalProperties": false
+    },
+    "logs": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "keep": {
+          "default": 200,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "description": "How many run log files stay after a command ends (0 to 10000)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "runsDir": {
+      "default": ".smokejumper/runs",
+      "type": "string",
+      "minLength": 1,
+      "description": "The folder that holds the runs."
+    },
+    "runIdHost": {
+      "default": true,
+      "type": "boolean",
+      "description": "Put your user name in a run id and a report file name (the key is named as in 0.3)."
+    },
+    "concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "description": "How many pages are checked at once; the default follows the CPU count (2 to 8)."
+    }
+  },
+  "required": [
+    "baseURL"
+  ],
+  "title": "smokejumper config",
+  "additionalProperties": false
+}

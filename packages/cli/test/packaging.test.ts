@@ -327,6 +327,7 @@ describe('npm pack --dry-run --json', () => {
       'commands/qa.md',
       'commands/setup.md',
       'commands/specs.md',
+      'config.schema.json',
       'dist/THIRD-PARTY-LICENSES.txt',
       'dist/cli.js',
       'dist/index.d.ts',
@@ -494,7 +495,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
     const m = await manifest();
     expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
       type: 'module',
-      files: ['dist', 'skills', 'commands'],
+      files: ['dist', 'skills', 'commands', 'config.schema.json'],
       bin: { smokejumper: './dist/cli.js' },
       // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
       publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },

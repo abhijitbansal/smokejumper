@@ -40,7 +40,8 @@
   "files": [
     "dist",
     "skills",
-    "commands"
+    "commands",
+    "config.schema.json"
   ],
   "exports": {
     ".": {

@@ -124,6 +124,27 @@ export function viewportsProblem(entries: readonly unknown[]): { index: number; 
   return null;
 }
 
+const PIXELS_JSON_SCHEMA = { type: 'integer', minimum: MIN_SCREEN_PX, maximum: MAX_SCREEN_PX };
+
+/** One entry of `viewports` for an editor (`configJsonSchema`): the forms `entryProblem` takes, without its rules that compare. */
+export const VIEWPORT_ENTRY_JSON_SCHEMA = {
+  anyOf: [
+    PIXELS_JSON_SCHEMA,
+    { type: 'string', enum: SCREEN_NAMES },
+    {
+      type: 'object',
+      properties: {
+        name: { type: 'string', pattern: SCREEN_NAME_PATTERN.source },
+        width: PIXELS_JSON_SCHEMA,
+        height: PIXELS_JSON_SCHEMA,
+        ratio: { type: 'string', pattern: RATIO_PATTERN.source },
+      },
+      required: ['name', 'width'],
+      additionalProperties: false,
+    },
+  ],
+};
+
 export const viewportsSchema = z
   .array(z.unknown())
   .min(1)
