@@ -25,8 +25,8 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
   };
 }
 
-/** What a text that was cut ends in: `...` (a message), `…` (a name, with or without the note of what was cut). */
-const CUT_MARKS = ['...', '…'] as const;
+/** What a text that was cut ends in: `...` (a message), `…` (a name, with or without the note of what was cut), a last line `[truncated]` (a page text). */
+const CUT_MARKS = ['...', '…', '\n[truncated]'] as const;
 
 /**
  * `text` with the first part of `secret` masked where it stands right before a cut mark: a text that was cut inside the value no

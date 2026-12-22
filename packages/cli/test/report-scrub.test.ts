@@ -2,6 +2,7 @@
 // the routes and what names a file or links two parts of the report stay. Built by hand, for what one run cannot produce: a
 // crash, a judge's words and a text longer than a report keeps.
 import { describe, expect, it } from 'vitest';
+import { truncate } from '@smokejumper/ai';
 import { buildReport } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
 import { flowOf, meta, outcome, pageOf, raw, spec } from '../../core/test/report-builder-helpers';
@@ -78,14 +79,23 @@ describe('a known secret that a text was cut inside', () => {
     ['exactly 8 characters', 'x hunter2-...', 'x REDACTED...'],
     ['two cuts in one text', 'hunter2-long… then hunter2-long-value...', 'REDACTED… then REDACTED...'],
     ['the whole value before a cut mark', `x ${long}...`, 'x REDACTED...'],
+    // what a prompt, a saved page text and a snapshot end in when they are cut
+    ['the line a cut page text ends in', 'x hunter2-long-value-0\n[truncated]', 'x REDACTED\n[truncated]'],
   ])('is masked before %s', (_name, text, out) => {
     expect(cut(text)).toBe(out);
+  });
+
+  it('is masked in the line that llm.jsonl gets for a prompt cut inside it', () => {
+    const prompt = truncate(`the page says ${long} and more`, 'the page says '.length + 20);
+
+    expect(cut(prompt)).toBe('the page says REDACTED\n[truncated]');
   });
 
   it.each([
     ['a first part of 7 characters', 'x hunter2...'],
     ['a first part with no cut mark after it', 'the branch hunter2-long-va is mine'],
     ['other text before a cut mark', 'a long title of a page...'],
+    ['a first part at the end of a line that no cut made', 'the branch hunter2-long-va\nis mine'],
   ])('leaves %s as it is', (_name, text) => {
     expect(cut(text)).toBe(text);
   });
