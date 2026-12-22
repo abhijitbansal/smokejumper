@@ -29,7 +29,6 @@ const PARSER_PROBLEMS: Readonly<Partial<Record<YAMLError['code'], string>>> = {
   BAD_SCALAR_START: 'a value cannot start with this character; put the value in quotes',
   BLOCK_AS_IMPLICIT_KEY: 'a key and its value must be on one line each: check for a second ": " on the line, or for a wrong indentation',
   BLOCK_IN_FLOW: 'inside [ ] or { } there can be no indented block',
-  DUPLICATE_KEY: 'the same key is written twice; keep one',
   KEY_OVER_1024_CHARS: 'a key is over 1024 characters long; is a ":" missing?',
   MISSING_CHAR: 'a character is missing, such as a closing quote or bracket, a comma, or a space after ":"',
   MULTILINE_IMPLICIT_KEY: 'a key must be on one line; is the space after a ":" missing?',
@@ -46,8 +45,27 @@ const UNKNOWN_PROBLEM = 'this is not valid YAML here; check the quotes, brackets
 
 const ALIAS_TO_NOTHING = "a value that starts with * is a YAML alias, and no anchor has that name; a glob that starts with * needs quotes: '**/login'";
 const TOO_MANY_ALIASES = 'the aliases (*name) of the file expand to too many values; write the values out';
-const ANCHOR_IN_ITSELF = 'an anchor (&name) is used inside its own value; write the values out';
+const MAX_ALIASES = 100;
+const MORE_ALIASES = `the file has more than ${MAX_ALIASES} aliases (*name); write the values out`;
+/** More than a file of the size limit holds when every value is written out: only aliases can pass it. */
+const MAX_VALUES = 200_000;
+const ANCHOR_IN_ITSELF ='an anchor (&name) is used inside its own value; write the values out';
 const UNREADABLE = 'the file cannot be turned into settings; check its anchors (&name) and aliases (*name), and how deeply it is nested';
+
+const DUPLICATE_KEY = 'the same key is written twice; keep one';
+const EMPTY_NAME = 'a name (a key) cannot be empty';
+const MERGE_KEY = 'merge keys (<<) are not supported; write the settings out';
+const CONTROL_NAME = 'a name (a key) cannot hold a control character';
+/** A character that moves the cursor, ends a line or ends a string. */
+export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** What is wrong with a key of one block, or null. `seen` holds the keys before it, each as `toJS` writes it: `1` and `"1"` are one. */
+function nameProblem(name: string, seen: ReadonlySet<string>): string | null {
+  if (name === '') return EMPTY_NAME;
+  if (name === '<<') return MERGE_KEY;
+  if (CONTROL_CHARACTER.test(name)) return CONTROL_NAME;
+  return seen.has(name) ? DUPLICATE_KEY : null;
+}
 
 /** `}` that closes a `${...}` are not brackets of YAML. */
 const REFERENCE_SPAN = /\$\{[^}\n]*\}/g;
@@ -72,7 +90,24 @@ function documentProblem(doc: Document, text: string, lines: LineCounter, at: At
     return at(error.pos[0], `${PARSER_PROBLEMS[error.code] ?? UNKNOWN_PROBLEM}${inFlow ? FLOW_HINT : ''}`);
   }
   let problem: string | null = null;
+  let aliases = 0;
   visit(doc, {
+    // checked here and not by the parser, which compares values and not texts, one key with every other
+    Map(_key, map) {
+      const seen = new Set<string>();
+      for (const { key } of map.items) {
+        // a key that is no plain text is named by `Pair`
+        if (!isScalar(key)) continue;
+        const name = key.value === null ? '' : String(key.value);
+        const what = nameProblem(name, seen);
+        if (what !== null) {
+          problem = at(key.range?.[0], what);
+          return visit.BREAK;
+        }
+        seen.add(name);
+      }
+      return undefined;
+    },
     // a key that is a list, a block or an alias would be turned into its own text, which holds values of the file
     Pair(_index, pair) {
       if (isScalar(pair.key)) return undefined;
@@ -80,8 +115,11 @@ function documentProblem(doc: Document, text: string, lines: LineCounter, at: At
       return visit.BREAK;
     },
     Alias(_key, alias) {
-      if (!isAlias(alias) || alias.resolve(doc) !== undefined) return undefined;
-      problem = at(alias.range?.[0], ALIAS_TO_NOTHING);
+      if (!isAlias(alias)) return undefined;
+      // counted before it is resolved: each `resolve` walks the whole document
+      aliases += 1;
+      if (aliases <= MAX_ALIASES && alias.resolve(doc) !== undefined) return undefined;
+      problem = at(alias.range?.[0], aliases > MAX_ALIASES ? MORE_ALIASES : ALIAS_TO_NOTHING);
       return visit.BREAK;
     },
   });
@@ -98,7 +136,7 @@ function parsed(source: string, where: string): unknown {
   };
   try {
     // `schema` and `resolveKnownTags` keep the reading to YAML 1.2 and its plain types, also under a `%YAML 1.1` line
-    const doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, uniqueKeys: true, schema: 'core', resolveKnownTags: false, logLevel: 'error' });
+    const doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, uniqueKeys: false, schema: 'core', resolveKnownTags: false, logLevel: 'error' });
     const problem = documentProblem(doc, text, lines, at);
     if (problem !== null) throw new ConfigError(`${where}: ${problem}`);
     return doc.toJS();
@@ -154,8 +192,44 @@ function substitute(text: string, env: ConfigEnv, fail: Fail): { text: string; i
   return { text: out + text.slice(from), isFromEnv };
 }
 
+/** The settings that are an address with a place for user info, and what else than percent-encoding helps there. */
+const ADDRESSES: ReadonlyMap<string, string> = new Map([
+  [settingId(['baseURL']), ', or give it in http.credentials'],
+  [settingId(['model', 'baseURL']), ''],
+]);
+/** What ends the user info of an address, or the whole of the part before its path. */
+const CHANGES_AN_ADDRESS = /[/\\?#@]/;
+const REFERENCE = /\$\$\{|\$\{([^}]*)\}/g;
+
+/** The insides of the references that stand before the `@` of the address `text`, as it is written. */
+function userInfoReferences(text: string): string[] {
+  // each reference as letters of its length: what it holds is no part of the shape of the address
+  const shape = text.replace(REFERENCE, (reference) => 'x'.repeat(reference.length));
+  const start = shape.indexOf('//') + 2;
+  const authority = start === 1 ? '' : (shape.slice(start).split(/[/\\?#]/, 1)[0] as string);
+  const end = start + authority.lastIndexOf('@');
+  if (!authority.includes('@')) return [];
+  return [...text.matchAll(REFERENCE)].flatMap((match) => (match[1] !== undefined && match.index >= start && match.index < end ? [match[1]] : []));
+}
+
+/** By URL rules such a value would end the user info early, and the host would be read from the value itself. */
+function checkUserInfo(text: string, env: ConfigEnv, fail: Fail, otherWay: string): void {
+  for (const inside of userInfoReferences(text)) {
+    if (!CHANGES_AN_ADDRESS.test(valueOf(inside, env, fail))) continue;
+    const name = inside.split(':-', 1)[0] as string;
+    fail(
+      `the value of the environment variable ${name} stands before the "@" of the address and holds /, \\, ?, # or @, which would change the address; write it percent-encoded (%2F, %5C, %3F, %23, %40)${otherWay}`,
+    );
+  }
+}
+
 /** A key that is likely `key:value` written without the space, so its text may be a secret. */
 const LOOKS_LIKE_A_PAIR = /[\s:=]/;
+
+/** A key of the file as a message may name it. */
+export const shownName = (name: string): string => (LOOKS_LIKE_A_PAIR.test(name) ? '(not shown)' : name);
+/** A setting's path as a message may name it: every part of it, as a part above the last may be the pair. */
+export const shownPath = (path: readonly PropertyKey[]): string => path.map((part) => shownName(String(part))).join('.');
 
 interface Walk {
   env: ConfigEnv;
@@ -163,9 +237,11 @@ interface Walk {
   fromEnv: Set<string>;
   /** The lists and blocks above the value being read: an alias can put one inside itself. */
   above: Set<object>;
+  /** The values read so far: an alias stands for its value again each time. */
+  values: number;
 }
 
-const settingName = (path: readonly string[]): string => `config key "${path.join('.')}"`;
+const settingName = (path: readonly string[]): string => `config key "${shownPath(path)}"`;
 
 /** The error for a setting with nothing after its colon. A key written as `key:value` is not printed. */
 function noValue(path: readonly string[], where: string): ConfigError {
@@ -177,11 +253,16 @@ function noValue(path: readonly string[], where: string): ConfigError {
 
 /** A new value with each text substituted. Keys are never changed, and nothing that was put in is read again. */
 function settle(value: unknown, path: readonly string[], walk: Walk): unknown {
+  walk.values += 1;
+  if (walk.values > MAX_VALUES) throw new ConfigError(`${walk.where}: ${TOO_MANY_ALIASES}`);
   if (value === null) throw noValue(path, walk.where);
   if (typeof value === 'string') {
-    const result = substitute(value, walk.env, (problem) => {
+    const fail: Fail = (problem) => {
       throw new ConfigError(`${walk.where}: ${settingName(path)}: ${problem}`);
-    });
+    };
+    const result = substitute(value, walk.env, fail);
+    const otherWay = ADDRESSES.get(settingId(path));
+    if (otherWay !== undefined) checkUserInfo(value, walk.env, fail, otherWay);
     if (result.isFromEnv) walk.fromEnv.add(settingId(path));
     return result.text;
   }
@@ -206,6 +287,6 @@ export function readConfigYaml(text: string, env: ConfigEnv, where: string, acce
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new ConfigError(`${where}: the config must be settings (\`key: value\`); accepted keys: ${accepted.join(', ')}`);
   }
-  const walk: Walk = { env, where, fromEnv: new Set(), above: new Set() };
+  const walk: Walk = { env, where, fromEnv: new Set(), above: new Set(), values: 0 };
   return { data: settle(value, [], walk) as Record<string, unknown>, fromEnv: walk.fromEnv };
 }

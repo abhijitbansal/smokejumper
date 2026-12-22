@@ -166,8 +166,8 @@ describe('review with invariants to judge (D236)', () => {
 
     it('redacts user info in a config error before it prints the warning', async () => {
       const { cwd, dir } = await judgeProject();
-      // a key that is not a setting is the one place where a config error holds text of the file
-      await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', 'https://ci:hunter2@internal.example/x': true }));
+      // a refused value of a setting that holds no secret is quoted by the config error
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'https://ci:hunter2@internal.example/x' }));
       const r = await review(cwd, [dir]);
       expect(r.code).toBe(0);
       expect(r.stderr).toMatch(/^warning: invariants not judged: .*https:\/\/REDACTED@internal\.example\/x/);

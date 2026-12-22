@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
-import { schemaError } from './config-issues';
+import { readConfigFile } from './config-file';
+import { PATH_HOLDS_CONTROL, schemaError } from './config-issues';
 import { findConfig, type ConfigSeams } from './config-search';
-import { readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
+import { CONTROL_CHARACTER, readConfigYaml, settingId, shownName, shownPath, type ConfigEnv } from './config-yaml';
 import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
@@ -64,6 +64,8 @@ export interface ResolvedConfig {
   baseURL: string;
   framework: Framework;
   specsDir: string;
+  /** Set when `specsDir` holds a value of `${...}`: it is not printed where a secret would be public. */
+  isSpecsDirFromEnv?: boolean;
   /** as the config writes them; `screens` is what they mean */
   viewports: ViewportEntry[];
   /** the screens of `viewports`, in its order: one for a width */
@@ -182,7 +184,7 @@ function rejectUnknownCheckKeys(checks: unknown, where: string): void {
     for (const key of Object.keys(value)) {
       if (!accepted.includes(key)) {
         const hint = SPEC_FILE_KEY_HINTS[`${path}.${key}`] ?? '';
-        throw new ConfigError(`${where}: unknown config key "${path}.${key}"; accepted keys: ${accepted.join(', ')}${hint}`);
+        throw new ConfigError(`${where}: unknown config key "${path}.${shownName(key)}"; accepted keys: ${accepted.join(', ')}${hint}`);
       }
     }
   }
@@ -298,7 +300,7 @@ const httpSchema = z.object({
       const seen = new Map<string, string>(); // lower-case name to the first spelling
       for (const [name, value] of Object.entries(headers)) {
         if (value.trim() === '') {
-          // the documented `process.env.X ?? ''` pattern would otherwise send an empty bypass header and gate every page on 401
+          // `${X:-}` with X unset would otherwise send an empty bypass header and gate every page on 401
           ctx.addIssue({ code: 'custom', path: [name], message: `must be ${HEADER_SHAPE} (set the variable, or remove the header)` });
           continue;
         }
@@ -309,7 +311,7 @@ const httpSchema = z.object({
         }
         const first = seen.get(name.toLowerCase());
         if (first !== undefined) {
-          ctx.addIssue({ code: 'custom', message: `"${first}" and "${name}" are the same header name (names are compared ignoring letter case)` });
+          ctx.addIssue({ code: 'custom', message: `"${shownName(first)}" and "${shownName(name)}" are the same header name (names are compared ignoring letter case)` });
           continue;
         }
         seen.set(name.toLowerCase(), name);
@@ -325,6 +327,12 @@ const httpSchema = z.object({
     .optional(),
   ignoreHTTPSErrors: z.boolean().optional(),
 });
+/** A setting that names a file or a folder: a control character in it would reach the file system, or a terminal. */
+const pathText = z
+  .string()
+  .min(1)
+  .refine((v) => !CONTROL_CHARACTER.test(v), PATH_HOLDS_CONTROL);
+
 /** Exported for `configJsonSchema`; load a config with `resolveConfig`, which also refuses unknown keys and checks across settings. */
 export const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
@@ -336,11 +344,11 @@ export const ConfigSchema = z.object({
     }
   }, 'must be an absolute http(s) URL'),
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
-  specsDir: z.string().min(1).default('smokejumper/specs'),
+  specsDir: pathText.default('smokejumper/specs'),
   viewports: viewportsSchema.default([...DEFAULT_VIEWPORTS]),
   exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
-  auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
+  auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   http: httpSchema.prefault({}),
   apiOrigins: z
@@ -365,7 +373,7 @@ export const ConfigSchema = z.object({
       pricing: z.record(z.string(), pricing).default({}),
     })
     .prefault({}),
-  cache: z.object({ dir: z.string().min(1).default('.smokejumper/cache') }).prefault({}),
+  cache: z.object({ dir: pathText.default('.smokejumper/cache') }).prefault({}),
   budget: z
     .object({
       maxUsdPerRun: z.number().min(0).default(0.5),
@@ -380,7 +388,7 @@ export const ConfigSchema = z.object({
       auth: z.string().min(1).optional(),
     })
     .prefault({}),
-  baseline: z.object({ file: z.string().min(1).default('smokejumper/baseline.json') }).prefault({}),
+  baseline: z.object({ file: pathText.default('smokejumper/baseline.json') }).prefault({}),
   impact: z
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
@@ -411,7 +419,7 @@ export const ConfigSchema = z.object({
     })
     .prefault({}),
   logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
-  runsDir: z.string().min(1).default('.smokejumper/runs'),
+  runsDir: pathText.default('.smokejumper/runs'),
   runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
 });
@@ -420,7 +428,7 @@ export const ConfigSchema = z.object({
 function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   for (const key of Object.keys(data)) {
     if (!(TOP_KEYS as readonly string[]).includes(key)) {
-      throw new ConfigError(`${where}: unknown config key "${key}"; accepted keys: ${TOP_KEYS.join(', ')}`);
+      throw new ConfigError(`${where}: unknown config key "${shownName(key)}"; accepted keys: ${TOP_KEYS.join(', ')}`);
     }
   }
   for (const [section, accepted] of Object.entries(NESTED_KEYS)) {
@@ -429,7 +437,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
       for (const key of Object.keys(value)) {
         if (!accepted.includes(key)) {
           throw new ConfigError(
-            `${where}: unknown config key "${section}.${key}"; accepted keys: ${accepted.join(', ')}`,
+            `${where}: unknown config key "${section}.${shownName(key)}"; accepted keys: ${accepted.join(', ')}`,
           );
         }
       }
@@ -442,7 +450,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
       if (typeof entry !== 'object' || entry === null) continue;
       for (const key of Object.keys(entry)) {
         if (!(PRICING_KEYS as readonly string[]).includes(key)) {
-          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: ${PRICING_KEYS.join(', ')}`);
+          throw new ConfigError(`${where}: unknown config key "${shownPath(['model', 'pricing', model, key])}"; accepted keys: ${PRICING_KEYS.join(', ')}`);
         }
       }
     }
@@ -451,7 +459,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
     for (const key of Object.keys(credentials)) {
       if (!(CREDENTIALS_KEYS as readonly string[]).includes(key)) {
-        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: ${CREDENTIALS_KEYS.join(', ')}`);
+        throw new ConfigError(`${where}: unknown config key "http.credentials.${shownName(key)}"; accepted keys: ${CREDENTIALS_KEYS.join(', ')}`);
       }
     }
   }
@@ -488,7 +496,7 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
   const crawlAuth = v.crawl.auth;
   if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
     const names = Object.keys(v.auth);
-    const accepted = names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured';
+    const accepted = names.length > 0 ? `accepted: ${names.map(shownName).join(', ')}` : 'no auth is configured';
     const unknown = fromEnv.has(settingId(['crawl', 'auth'])) ? 'the value from ${...} names no auth' : `unknown auth "${crawlAuth}"`;
     throw new ConfigError(`${where}: invalid config key "crawl.auth": ${unknown}; ${accepted}`);
   }
@@ -512,7 +520,8 @@ export function resolveConfig(input: unknown, root: string, file: string | null,
   if (!result.success) throw schemaError(result.error, data, where, fromEnv);
   const warnings: string[] = [];
   crossChecks(result.data, where, warnings, fromEnv);
-  return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
+  const marks = fromEnv.has(settingId(['specsDir'])) ? { isSpecsDirFromEnv: true } : {};
+  return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings, ...marks } as ResolvedConfig;
 }
 
 /** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
@@ -528,13 +537,7 @@ const CODE_CONFIG = /\.[cm]?[jt]s$/i;
 
 /** Reads a YAML config, which runs nothing, on every call. */
 async function loadYamlConfig(file: string, env: ConfigEnv): Promise<ResolvedConfig> {
-  let text: string;
-  try {
-    text = await readFile(file, 'utf8');
-  } catch (e) {
-    throw new ConfigError(`could not load ${file}: ${(e as NodeJS.ErrnoException).code ?? 'it cannot be read'}`);
-  }
-  const { data, fromEnv } = readConfigYaml(text, env, file, TOP_KEYS);
+  const { data, fromEnv } = readConfigYaml(await readConfigFile(file), env, file, TOP_KEYS);
   return resolveConfig(data, dirname(file), file, fromEnv);
 }
 

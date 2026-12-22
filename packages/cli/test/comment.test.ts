@@ -1,4 +1,4 @@
-import { copyFile,mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir,mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -424,6 +424,20 @@ function copiedFromPre(body: string): string {
   return (match[1] as string).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
+describe('smokejumper comment: what an error quotes of the report file', () => {
+  // the message of the JSON parser holds the first characters of the file as they are (D424)
+  it('is one plain line, with no control character, no second line and no token', async () => {
+    const { dir, env } = await workspace({ report: '\u001b\u0007\n::error::ghs_Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b' });
+
+    const r = await comment(dir, { report: 'report.json' }, env);
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('report.json is not JSON: ');
+    expect(r.stderr.slice(0, -1)).not.toMatch(/[\u0000-\u001f\u007f]/);
+    expect(r.stderr).not.toContain('Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b');
+  });
+});
+
 describe('smokejumper comment: drafts of new routes', () => {
   it('posts the draft read from the run directory, escaped for HTML, with the adopt line', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
@@ -515,6 +529,47 @@ describe('smokejumper comment: drafts of new routes', () => {
     const posted = gh.comments[0]?.body ?? '';
     expect(posted).toContain('\nAdopt it: copy it into qa/specs/ or run `smokejumper plan /promo`.\n');
     expect(posted).not.toContain('smokejumper/specs/');
+  });
+
+  // the comment is public and GitHub masks secrets in job logs, not in comments (D428)
+  const SHAPED = 'ghs_Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b';
+
+  /** A posted comment of a report with a draft that is shown and one whose file is gone, so both sentences name the folder. */
+  async function postedWith(specsDir: string, extra: Record<string, string> = {}): Promise<string> {
+    const drafts = [
+      { route: '/promo', file: 'drafts/promo.md', drafted: 'model' },
+      { route: '/gone', file: 'drafts/gone.md', drafted: 'model' },
+    ];
+    const { dir, env } = await workspace({ report: JSON.stringify({ ...sampleReport(false), newRoutes: ['/promo', '/gone'], drafts }) });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir }));
+    const gh = fakeGitHub();
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).code).toBe(0);
+    return gh.comments[0]?.body ?? '';
+  }
+
+  it.each<[string, string, Record<string, string>]>([
+    ['a token-shaped value of the environment', '${SJ_DIR}', { SJ_DIR: SHAPED }],
+    ['a plain value of the environment', '${SJ_DIR}', { SJ_DIR: 'plain-deploy-key-0099' }],
+    ['the default of ${NAME:-text}', '${SJ_DIR:-plain-deploy-key-0099}', {}],
+    ['a value of the environment inside a longer text', 'qa/${SJ_DIR}', { SJ_DIR: 'plain-deploy-key-0099' }],
+  ])('never posts a specs folder that holds %s', async (_case, specsDir, extra) => {
+    const posted = await postedWith(specsDir, extra);
+
+    expect(posted).toContain('\nAdopt it: copy it into your specs folder or run `smokejumper plan /promo`.\n');
+    expect(posted).toContain('Draft it again with `smokejumper plan /gone` (the spec goes in your specs folder).');
+    expect(posted).not.toContain('Ab3dE6');
+    expect(posted).not.toContain('plain-deploy-key');
+  });
+
+  it('redacts a specs folder written in the file as it redacts the rest of the comment, in both sentences', async () => {
+    const posted = await postedWith(`qa/${SHAPED}`);
+
+    // the token keeps its prefix, which says what kind it was; the comment escapes the `_`
+    expect(posted).toContain('\nAdopt it: copy it into qa/ghs\\_…REDACTED/ or run `smokejumper plan /promo`.\n');
+    expect(posted).toContain('(the spec goes in qa/ghs\\_…REDACTED/).');
+    expect(posted).not.toContain('Ab3dE6');
   });
 
   it('exits 2 naming the key when the config is invalid, before any request', async () => {

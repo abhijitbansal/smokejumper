@@ -632,6 +632,46 @@ describe('findConfig', () => {
     });
   });
 
+  describe('a name that is a folder, or a link to nothing', () => {
+    const links = process.platform === 'win32';
+
+    it.skipIf(links).each(['smokejumper.config.yaml', 'smokejumper.config.ts'])('takes a link to nothing named %s for the config of its folder, which cannot be read', async (name) => {
+      const t = await tree();
+      await symlink(join(t.sub, 'gone'), join(t.sub, name));
+      await put(t.root);
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, name));
+      await expect(loadConfig(t.sub, undefined, mine)).rejects.toThrow(name);
+    });
+
+    it.skipIf(links)('does not go past a link to nothing above the working directory', async () => {
+      const t = await tree();
+      await put(t.root);
+      const link = join(t.root, 'apps', 'smokejumper.config.yaml');
+      await symlink(join(t.root, 'apps', 'gone'), link);
+
+      const found = await findConfig(t.sub, { platform: 'linux', uid: process.getuid?.(), env: {} });
+
+      expect([found.file, found.stopped]).toEqual([null, `${link} was not loaded: it is a link to nothing`]);
+    });
+
+    it.each(['smokejumper.config.yaml', 'smokejumper.config.ts'])('takes a folder named %s for no config, which hides no other name', async (name) => {
+      const t = await tree();
+      await mkdir(join(t.sub, name));
+      await put(t.sub, 'smokejumper.config.yml');
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.yml'));
+    });
+
+    it('goes on above a working directory that holds only a folder of the name', async () => {
+      const t = await tree();
+      await mkdir(join(t.sub, 'smokejumper.config.yaml'));
+      await put(t.root);
+
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
+    });
+  });
+
   it('finds nothing, and walks nowhere, from a folder that does not exist', async () => {
     const t = await tree();
 

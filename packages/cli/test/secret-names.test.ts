@@ -107,3 +107,24 @@ describe('the secrets in the address of the app', () => {
     expect([knownSecrets(config(), {}), credentialSecrets(config(), {})]).toEqual([[], []]);
   });
 });
+
+describe('the secrets in the address of the model', () => {
+  const withModel = (baseURL: string) => config({ model: { baseURL } });
+
+  it.each([
+    ['the password of the user info', 'https://ci:model-passw0rd@llm.test/v1', 'model-passw0rd'],
+    ['a password with an escape, as it reads', 'https://ci:p%40ss-model-9@llm.test/v1', 'p@ss-model-9'],
+    ['a query key', 'https://llm.test/v1?api-key=key-in-model-url-77', 'key-in-model-url-77'],
+  ])('holds %s', (_name, baseURL, secret) => {
+    const text = `the page shows ${secret} here`;
+
+    expect(savedTextScrubberOf(withModel(baseURL), {})(text)).toBe('the page shows REDACTED here');
+    expect(knownSecrets(withModel(baseURL), {})).toContain(secret);
+  });
+
+  it('leaves the rest of the address, and an ordinary query value', () => {
+    const text = 'llm.test serves v1 of 2026-01-01';
+
+    expect(savedTextScrubberOf(withModel('https://llm.test/v1?api-version=2026-01-01'), {})(text)).toBe(text);
+  });
+});

@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { textPatternProblem } from '../src/patterns';
 import { matchTexts, REGEX_LIMIT_MS } from '../src/regex-limit';
+
+describe('textPatternProblem', () => {
+  it('refuses an expression that is slow on the empty text, the one probe it runs itself', () => {
+    // each of the 28 empty iterations can match in two ways and the empty text has no word boundary, so no match takes 2^28 tries
+    expect(textPatternProblem('/(?:a?|b?){28}\\b/')).toBe(
+      'took too long on a short text (more than a quarter of a second); write it so that it does not backtrack, for example without a repeated group inside a repeated group',
+    );
+  });
+
+  it('control: says nothing about an ordinary expression, with flags that keep a position', () => {
+    expect([textPatternProblem('/boom$/gy'), textPatternProblem('/a|/')]).toEqual([null, expect.stringContaining('blanket suppressions are not allowed')]);
+  });
+});
 
 // Every test uses its own pattern: a pattern that runs over the limit is switched off for the rest of the process.
 describe('matchTexts', () => {

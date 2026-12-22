@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { explicitConfigFile, findConfig, loadConfigFile, type ConfigSearch, type ConfigSeams, type ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from './io';
+import { knownSecrets } from './log/secrets';
 import { plainLine } from './text';
 
 export interface ProjectConfig {
@@ -55,6 +56,7 @@ export async function loadProjectConfig(
   if (invocation !== undefined) {
     invocation.configFound = config !== null;
     invocation.configLoads += 1;
+    if (config !== null) invocation.secrets.push(...knownSecrets(config, io.env));
   }
   return { cwd, config, search };
 }

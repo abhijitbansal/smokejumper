@@ -501,7 +501,8 @@ describe('http and apiOrigins (protected previews, D154)', () => {
   });
 
   it.each([
-    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers.x bypass'],
+    // a name with a space may be `key value` written as one, so it is not printed
+    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers.\\(not shown\\)'],
     ['an empty header name', { '': 'v' }, 'http.headers.'],
     ['a header value with a line break', { 'x-bypass': 'v\r\nx-injected: 1' }, 'http.headers.x-bypass'],
     ['a header value that is not a string', { 'x-bypass': 5 }, 'http.headers.x-bypass'],

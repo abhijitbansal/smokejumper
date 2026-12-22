@@ -2,7 +2,7 @@ import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/pro
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
-import { CONFIG_NAMES, findConfig, LEFTOVER_CONFIG_NAMES, withLegend } from '@smokejumper/spec';
+import { CONFIG_NAMES, findConfig, isConfigEntry, LEFTOVER_CONFIG_NAMES, withLegend } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -192,7 +192,7 @@ async function configAbove(cwd: string, io: Io, say: (line: string) => void): Pr
 /** A config of 0.3 in the folder is not read once the YAML file is there: says so for each, and opens none. */
 async function warnLeftovers(cwd: string, io: Io): Promise<void> {
   for (const name of LEFTOVER_CONFIG_NAMES) {
-    if (await exists(join(cwd, name))) io.err(`warning: ${name} is no longer read (configs are YAML since 0.4.0): copy your settings into ${CONFIG_FILE}, then delete it\n`);
+    if (await isConfigEntry(join(cwd, name)))io.err(`warning: ${name} is no longer read (configs are YAML since 0.4.0): copy your settings into ${CONFIG_FILE}, then delete it\n`);
   }
 }
 
@@ -222,7 +222,7 @@ async function workingDirectory(options: InitOptions, io: Io, fail: Fail): Promi
 /** The name of the first config file that is in `cwd`, or null. A leftover code config is none. */
 async function existingConfigName(cwd: string): Promise<string | null> {
   for (const name of CONFIG_NAMES) {
-    if (await exists(join(cwd, name))) return name;
+    if (await isConfigEntry(join(cwd, name))) return name;
   }
   return null;
 }
@@ -303,6 +303,10 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     if (existing === null && options.cwd === undefined && (await configAbove(cwd, io, say))) {
       setOutcome(io, 'init', { configExisted: true, configAbove: true });
       return 0;
+    }
+    // a folder of the name is no config, and nothing can be written over it
+    if (existing === null && (await isDirectory(join(cwd, CONFIG_FILE)))) {
+      return fail(`${CONFIG_FILE} is a folder, so init cannot write the config there: move or remove it. Nothing was written.`);
     }
     // every path the scaffold reads or writes, before the first write
     const target = await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore']);

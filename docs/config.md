@@ -8,6 +8,8 @@ The config is one YAML file at the root of your app, `smokejumper.config.yaml`, 
 - `--config <file>` names the file instead, relative to the working directory. It takes any name that ends in `.yaml` or `.yml`. A file that does not exist is an error, and nothing is searched for.
 - The directory that holds the config is the project root. `specsDir`, `runsDir`, `cache.dir`, `baseline.file`, the `auth` paths and the impact map's paths are all relative to it.
 - The file is settings (`key: value`) in YAML 1.2. Lines that start with `#` are comments. Loading it runs no code.
+- It is a regular file (a link to one is fine) of at most 256 KB, with at most 100 aliases (`*name`). A folder with a config name is no config and hides no other name. A link to nothing with one is a config that cannot be read, so a command does not go on without its settings.
+- A name (a key) counts as its text, so `1` and `"1"` are the same key and writing both is an error. An empty name, the merge key `<<` (not part of YAML 1.2) and a control character in a name or in a setting that is a path are errors too.
 - What the file says can still do things. It decides which address is opened, which headers are sent, which environment variables are read and which sign-in script [`auth`](#auth-sign-in-states) runs. Look at a config from a stranger before you run it.
 
 `run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl`, `report`, `runs`, `compare` and `history` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`. A [config in the old TypeScript form](#coming-from-a-typescript-config) with no YAML file beside it is not the same as no config: it stops a command that reads a config, these ones too. `init` is the exception.
@@ -39,8 +41,11 @@ http:
 - `${` with no closing brace, or with a name that is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`), is an error.
 - They work anywhere inside a text value, more than once in one value, and never in a key.
 - They are replaced after the file is parsed, once. A value can therefore not add settings, and a `${...}` inside it is not read again.
+- In `baseURL` and `model.baseURL`, a value that stands before the `@` of the address may not hold `/`, `\`, `?`, `#` or `@`, which would change where the address points: the command exits 2. Write such a password percent-encoded (`%2F` for `/`), or give the password of the app in [`http.credentials`](#http).
 - The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
 - They are read from the environment that the command was given.
+
+Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, and the model key. Any other setting is stored in the report as its value, so a secret does not belong there.
 
 ## Quoting
 
@@ -127,7 +132,7 @@ auth:
 Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
+error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
 error: /app/smokejumper.config.yaml: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.yaml: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.yaml: missing required config key "baseURL"

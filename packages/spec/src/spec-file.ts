@@ -14,7 +14,7 @@ export type SpecFileText = { text: string } | { refused: string };
 export type SpecFileBytes = { bytes: Buffer } | { refused: string };
 
 /** The bytes of `handle` from where it stands, `most` of them at the most. */
-async function readAtMost(handle: FileHandle, most: number): Promise<Buffer> {
+export async function readAtMost(handle: FileHandle, most: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let total = 0;
   while (total < most) {

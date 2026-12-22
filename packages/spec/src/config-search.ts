@@ -2,7 +2,6 @@
 // the file the lookup finds above the working directory is one that the person did not point at, so the walk up is careful: it starts from the real path, goes up through folders of the current user only (that
 // others cannot write to), loads only a file of the current user (a link only when its target is under the same folder), stops at the
 // folder that holds `.git` and at GIT_CEILING_DIRECTORIES, and does not walk on Windows. It only finds the file: it reads none.
-import { existsSync } from 'node:fs';
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findGitRoot } from './git-root';
@@ -99,15 +98,27 @@ async function ceilingFolders(env: Readonly<Record<string, string | undefined>>)
   return out;
 }
 
-/** The config of `dir`, a leftover one too: the first looked-for name that is a file, or null. A folder named like a config is no config. */
+/**
+ * Whether something of a config's name at `file` is the config of its folder: anything but a folder. A link to nothing, a pipe or
+ * a device is one too, so that no command goes on without its settings; loading it says why it cannot be read.
+ */
+export async function isConfigEntry(file: string): Promise<boolean> {
+  try {
+    return !(await stat(file)).isDirectory();
+  } catch {
+    // `stat` follows a link: what is left is a link to nothing, or nothing at all
+    return lstat(file).then(
+      (info) => info.isSymbolicLink(),
+      () => false,
+    );
+  }
+}
+
+/** The config of `dir`, a leftover one too: the first looked-for name that is one (`isConfigEntry`), or null. */
 async function configFileIn(dir: string): Promise<string | null> {
   for (const name of LOOKED_FOR) {
     const file = join(dir, name);
-    try {
-      if ((await stat(file)).isFile()) return file;
-    } catch {
-      // not there, or not readable: not a config of this folder
-    }
+    if (await isConfigEntry(file)) return file;
   }
   return null;
 }
@@ -156,6 +167,8 @@ function isUnder(folder: string, path: string): boolean {
  * folders it lies in are the ones that count).
  */
 async function fileProblem(file: string, dir: string, rules: Rules): Promise<string | null> {
+  // nothing stands behind it, so there is no owner and no mode to ask for
+  if (!(await stat(file).then(() => true, () => false))) return 'it is a link to nothing';
   const owner = await rules.fileOwner(file);
   if (owner !== rules.uid) return owner === null ? `the owner of ${file} cannot be read` : 'it is owned by another user';
   let isLink: boolean;
@@ -212,8 +225,8 @@ async function searchAbove(start: string, root: string, rules: Rules): Promise<C
  * - Windows has no such owner check, so there is no walk there, and none where the user id is not known.
  */
 export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<ConfigSearch> {
-  const local = LOOKED_FOR.map((name) => join(cwd, name)).find((file) => existsSync(file));
-  if (local !== undefined) return { file: local, found: 'cwd', lookedUpTo: null };
+  const local = await configFileIn(cwd);
+  if (local !== null) return { file: local, found: 'cwd', lookedUpTo: null };
 
   if ((seams.platform ?? process.platform) === 'win32') return stoppedBy('the folders above are not searched on Windows', cwd);
   const uid = 'uid' in seams ? seams.uid : process.getuid?.();

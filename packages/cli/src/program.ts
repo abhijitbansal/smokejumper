@@ -24,6 +24,7 @@ import { hintsFor } from './next-steps/emit';
 import { optionTableOf } from './next-steps/options';
 import { nextLines } from './next-steps/print';
 import { type CommandName, finishOutcome, type Invocation, newInvocation } from './outcome';
+import { scrubberFor, type Scrub } from './provenance/known-secrets';
 import { cliVersion } from './version';
 
 export function buildProgram(io: Io, setCode: (code: number) => void): Command {
@@ -114,11 +115,27 @@ async function printNextSteps(io: Io, invocation: Invocation): Promise<void> {
   if (hints.length > 0) io.err(`${nextLines(hints).join('\n')}\n`);
 }
 
+/**
+ * `io.err` with the secrets of every config this command line has loaded so far masked: a later error, of any command, may quote a
+ * value of the config from a spec or another file (D178). Stdout is data, and is not touched.
+ */
+function maskedErr(io: Io, invocation: Invocation): Io['err'] {
+  let count = 0;
+  let mask: Scrub = (text) => text;
+  return (text) => {
+    if (invocation.secrets.length !== count) {
+      count = invocation.secrets.length;
+      mask = scrubberFor(invocation.secrets);
+    }
+    io.err(mask(text));
+  };
+}
+
 export async function runCli(argv: string[], io: Io): Promise<number> {
   let code = 0;
   // every command line has one invocation: the facts its command sets, and the outcome made from them when it ends
   const invocation = io.invocation ?? newInvocation();
-  const program = buildProgram({ ...io, invocation }, (c) => {
+  const program = buildProgram({ ...io, invocation, err: maskedErr(io, invocation) }, (c) => {
     code = c;
   });
   const ran: { path: string[] | undefined } = { path: undefined };

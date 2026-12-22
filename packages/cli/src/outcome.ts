@@ -266,6 +266,8 @@ export interface Invocation {
   configAnnounced: string[];
   /** the warnings about a config that was found and refused, already printed, so a command that loads twice warns once */
   configWarned: string[];
+  /** the values of the loaded configs that stderr masks from then on (`knownSecrets`), so that a later error cannot quote one */
+  secrets: string[];
   /** what a command with a run log sets, so the log records each config file at the moment it is used (`found`: where the helper found it) */
   onConfigFile?: (file: string, found: 'cwd' | 'above' | 'flag') => void;
   /** set when the command has ended, by `runCli` */
@@ -277,7 +279,7 @@ export interface Invocation {
 }
 
 export function newInvocation(): Invocation {
-  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], configWarned: [], outcome: undefined, hintsShown: false };
+  return { facts: {}, configFound: null, configLoads: 0, configAnnounced: [], configWarned: [], secrets: [], outcome: undefined, hintsShown: false };
 }
 
 /** Reports what `command` did so far. Later calls add to or replace the fields of earlier ones; the command's exit code is not part of it. */

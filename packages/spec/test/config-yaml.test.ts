@@ -134,9 +134,10 @@ describe('${NAME} in a text value', () => {
     ['a value with $ patterns of a replacement', '${A}', { A: "$& $1 $$ $'" }, "$& $1 $$ $'"],
     ['a value that would be YAML', '${A}', { A: 'x\nruns: [1]' }, 'x\nruns: [1]'],
   ])('gives %s', async (_case, written, env, expected) => {
-    const config = await load(withBase(`specsDir: ${JSON.stringify(written)}\n`), env);
+    // `model.name` takes any text, a line break too; a path setting does not
+    const config = await load(withBase(`model:\n  name: ${JSON.stringify(written)}\n`), env);
 
-    expect(config.specsDir).toBe(expected);
+    expect(config.model.name).toBe(expected);
   });
 
   it('works without quotes in a block value, and in a list', async () => {
@@ -258,6 +259,44 @@ describe('a mistake in the file', () => {
 
   it('refuses an anchor that is used inside its own value', async () => {
     expect(await refused(withBase('impact: &again\n  ignore: [a]\n  again: *again\n'))).toBe('an anchor (&name) is used inside its own value; write the values out');
+  });
+
+  const EMPTY_NAME = 'a name (a key) cannot be empty';
+  const CONTROL_NAME = 'a name (a key) cannot hold a control character';
+
+  // the settings are an object, so a key is its text: `1` and `"1"` are one key, and `~` is the empty one
+  it.each([
+    ['a number and the same text', 'http:\n  headers:\n    1: a\n    "1": b\n', 'the same key is written twice; keep one'],
+    ['true and the same text', 'auth:\n  true: { storageState: a }\n  "true": { storageState: b }\n', 'the same key is written twice; keep one'],
+    ['nothing and an empty text', 'auth:\n  ~: { storageState: a }\n  "": { storageState: b }\n', EMPTY_NAME],
+    ['a sign-in named with nothing', 'auth:\n  ~: { storageState: a }\n', EMPTY_NAME],
+    ['a sign-in named with an empty text', 'auth:\n  "": { storageState: a }\n', EMPTY_NAME],
+    ['a merge key', 'auth:\n  a: &a { storageState: a }\n  b:\n    <<: *a\n', 'merge keys (<<) are not supported; write the settings out'],
+    ['an escape in a name', 'auth:\n  "a\\eb": { storageState: a }\n', CONTROL_NAME],
+    ['a line break in a name', 'model:\n  pricing:\n    "a\\nb": { inputPerMTok: 1, outputPerMTok: 1 }\n', CONTROL_NAME],
+  ])('%s: refused at its position', async (_case, text, what) => {
+    const said = await refused(withBase(text));
+
+    expect(said.replace(/^line \d+, column \d+: /, '')).toBe(what);
+    expect(said).toMatch(/^line \d+, column \d+: /);
+  });
+
+  // a name that only looks odd stays a name
+  it('control: takes a model id with a colon and a slash, and a sign-in named with digits', async () => {
+    const config = await load(withBase('model:\n  pricing:\n    llama3:8b/q4: { inputPerMTok: 1, outputPerMTok: 1 }\nauth:\n  1: { storageState: a }\n'), {});
+
+    expect([Object.keys(config.model.pricing), Object.keys(config.auth)]).toEqual([['llama3:8b/q4'], ['1']]);
+  });
+
+  it.each<[string, string]>([
+    ['specsDir', 'specsDir: "a\\0b"\n'],
+    ['runsDir', 'runsDir: "a\\eb"\n'],
+    ['cache.dir', 'cache: { dir: "a\\nb" }\n'],
+    ['baseline.file', 'baseline: { file: "a\\tb" }\n'],
+    ['auth.a.storageState', 'auth: { a: { storageState: "a\\rb" } }\n'],
+    ['auth.a.setup', 'auth: { a: { storageState: s, setup: "a\\0b" } }\n'],
+  ])('a control character in %s is refused', async (path, text) => {
+    expect(await refused(withBase(text))).toBe(`invalid config key "${path}": a path cannot hold a control character`);
   });
 
   it.each([
@@ -398,7 +437,9 @@ describe('a value that came from ${...} is never printed', () => {
     );
   });
 
-  // every text setting the loader takes, each with a value it may refuse: whatever it says, the value is not in it
+  // every text setting the loader takes: `TAKEN` load with this value, every other one refuses it without holding it
+  const TAKEN = ['loginPaths: ["${V}"]', 'model: { apiKeyEnv: "${V}" }', 'impact: { ignore: ["${V}"] }'];
+
   it.each([
     'baseURL: ${V}',
     'framework: ${V}',
@@ -426,17 +467,77 @@ describe('a value that came from ${...} is never printed', () => {
     'budget: ${V}',
     'auth: ${V}',
     'http: ${V}',
-  ])('%s: a refusal never holds the value', async (line) => {
+  ])('%s: loads, or refuses without the value', async (line) => {
     const value = 'Zq9: secret\nvalue';
     const text = line.startsWith('baseURL') ? `${line}\n` : withBase(`${line}\n`);
     const file = await write(text);
 
     const outcome = await loadConfigFile(file, { V: value }).then(
-      () => '',
+      () => null,
       (e: unknown) => (e as Error).message,
     );
 
-    expect(outcome).not.toContain('Zq9');
+    expect(outcome === null).toBe(TAKEN.includes(line));
+    expect(outcome ?? '').not.toContain('Zq9');
+  });
+});
+
+// `key:value` written without the space is one key, so a secret can stand in a name: every message that names a key hides such a part
+describe('a key that looks like a key and its value', () => {
+  const S = 'S3CRETVALUE';
+
+  it.each<[string, string, RegExp]>([
+    ['in http.credentials', `http:\n  credentials:\n    password:${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
+    ['at the top', `api_key=${S}: 1\n`, /^unknown config key "\(not shown\)"; accepted keys: baseURL, /],
+    ['written with a space', `http:\n  credentials:\n    password ${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
+    ['in a section', `crawl:\n  auth:${S}: x\n`, /^unknown config key "crawl\.\(not shown\)"; accepted keys: /],
+    ['under checks', `checks:\n  security:\n    rules:\n      token=${S}: true\n`, /^unknown config key "checks\.security\.rules\.\(not shown\)"; accepted keys: /],
+    ['in a price', `model:\n  pricing:\n    m:\n      key:${S}: 1\n`, /^unknown config key "model\.pricing\.m\.\(not shown\)"; accepted keys: inputPerMTok, outputPerMTok$/],
+    ['a header name', `http:\n  headers:\n    "x-key:${S}": v\n`, /^invalid config key "http\.headers\.\(not shown\)": /],
+    ['above a setting with no value', `http:\n  headers:\n    x-key:${S}:\n      a:\n`, /^config key "http\.headers\.\(not shown\)\.a" has no value: /],
+    ['a setting with no value itself', `http:\n  headers:\n    x-key:${S}:\n`, /^config key "http\.headers" holds a key with no value that looks like a key and its value: /],
+    ['above a ${...} that is unset', `http:\n  headers:\n    x-key:${S}:\n      a: \${SJ_UNSET}\n`, /^config key "http\.headers\.\(not shown\)\.a": the environment variable SJ_UNSET is not set/],
+    ['inside a sign-in', `auth:\n  a:\n    storageState: s\n    setup:${S}: x\n`, /^invalid config key "auth\.a": Unrecognized key: "\(not shown\)"$/],
+    ['inside an ignore entry', `ignore:\n  - check: console\n    reason: r\n    route: /a\n    match:${S}: x\n`, /^invalid config key "ignore\.0": .*"\(not shown\)"/],
+    ['a sign-in named in the accepted list', `auth:\n  user:${S}: { storageState: s }\ncrawl:\n  auth: nobody\n`, /^invalid config key "crawl\.auth": unknown auth "nobody"; accepted: \(not shown\)$/],
+  ])('%s is not printed', async (_case, text, message) => {
+    const said = await refused(withBase(text));
+
+    expect(said).toMatch(message);
+    expect(said).not.toContain(S);
+  });
+
+  it('control: a key without such a sign is named', async () => {
+    expect(await refused(withBase('http:\n  credentials:\n    pasword: x\n'))).toBe('unknown config key "http.credentials.pasword"; accepted keys: username, password');
+  });
+});
+
+// by URL rules `/`, `?` or `#` ends the part before the `@`, so the host would be read from the value: `http://u:p/w@x` has host `u`
+describe('a ${...} before the @ of an address', () => {
+  const REFUSED = (path: string, way: string): string =>
+    `config key "${path}": the value of the environment variable SJ_PW stands before the "@" of the address and holds /, \\, ?, # or @, which would change the address; write it percent-encoded (%2F, %5C, %3F, %23, %40)${way}`;
+  const VALUES = ['p/w0rd', 'p\\w0rd', 'p?w0rd', 'p#w0rd', 'p@ss'];
+
+  it.each(VALUES)('in baseURL, a value %j is refused, and the message does not hold it', async (value) => {
+    expect(await refused('baseURL: http://u:${SJ_PW}@h.test\n', { SJ_PW: value })).toBe(REFUSED('baseURL', ', or give it in http.credentials'));
+  });
+
+  it.each(VALUES)('in model.baseURL, a value %j is refused', async (value) => {
+    expect(await refused(withBase('model:\n  baseURL: https://${SJ_PW}@llm.test/v1\n'), { SJ_PW: value })).toBe(REFUSED('model.baseURL', ''));
+  });
+
+  it('refuses the same from a default', async () => {
+    expect(await refused('baseURL: http://u:${SJ_PW:-p/w}@h.test\n', {})).toBe(REFUSED('baseURL', ', or give it in http.credentials'));
+  });
+
+  it.each<[string, string, Record<string, string>, string]>([
+    ['an encoded value', 'http://u:${SJ_PW}@h.test', { SJ_PW: 'p%2Fw%40' }, 'http://u:p%2Fw%40@h.test'],
+    ['a whole address from the environment', '${SJ_URL:-http://localhost:3000}', { SJ_URL: 'http://u:pw@h.test/a?b=1#c' }, 'http://u:pw@h.test/a?b=1#c'],
+    ['a value after the @', 'http://u:pw@${SJ_HOST}', { SJ_HOST: 'h.test/path' }, 'http://u:pw@h.test/path'],
+    ['a value in the path, where an @ follows', 'http://h.test/${SJ_PATH}/@x', { SJ_PATH: 'a/b' }, 'http://h.test/a/b/@x'],
+    ['a literal ${ before the @', 'http://u:$${SJ_PW}@h.test', { SJ_PW: 'a/b' }, 'http://u:${SJ_PW}@h.test'],
+  ])('takes %s', async (_case, written, env, expected) => {
+    expect((await load(`baseURL: ${JSON.stringify(written)}\n`, env)).baseURL).toBe(expected);
   });
 });
 

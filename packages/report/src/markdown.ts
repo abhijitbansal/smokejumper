@@ -16,8 +16,11 @@ export interface MarkdownOptions {
   draftTexts?: Record<string, string>;
   /** The CI run that holds the full report (http or https). Linked near the top, so a cut never drops it. */
   runUrl?: string;
-  /** The specs folder the adopt line names, as the config spells it. Default `smokejumper/specs`. */
-  specsDir?: string;
+  /**
+   * The specs folder the adopt line names, already redacted. Default `smokejumper/specs`; null when it must not be named (it came
+   * from the environment), and the line says "your specs folder".
+   */
+  specsDir?: string | null;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
   /** The comparison the page opens on. What it checked less or judged more softly is written under the verdict (D419). */
@@ -174,7 +177,8 @@ function provenanceLine(run: Report['run']): string | null {
 }
 
 /** The specs folder as the adopt line names it: no trailing slash, then one. */
-function folderLabel(specsDir: string): string {
+function folderLabel(specsDir: string | null): string {
+  if (specsDir === null) return 'your specs folder';
   return `${cell(specsDir.replace(/[\\/]+$/, ''))}/`;
 }
 
@@ -486,7 +490,7 @@ function addImpactBlocks(sections: Sections, report: Report): void {
 }
 
 /** The draft of one new route: its text in a <pre> block, or the command that makes it again when the text is not given. */
-function addDraftBlocks(sections: Sections, route: string, draft: NonNullable<Report['drafts']>[number], text: string | undefined, specsDir: string): void {
+function addDraftBlocks(sections: Sections, route: string, draft: NonNullable<Report['drafts']>[number], text: string | undefined, specsDir: string | null): void {
   const { blocks, whole } = sections;
   const folder = folderLabel(specsDir);
   // the whole route: a cut command would name a path that does not exist
@@ -517,7 +521,7 @@ function addNewRouteBlocks(sections: Sections, report: Report, opts: MarkdownOpt
   for (const route of report.newRoutes.slice(0, maxRows)) {
     const draft = drafts.get(route);
     if (!draft) continue;
-    addDraftBlocks(sections, route, draft, texts[draft.file], opts.specsDir ?? DEFAULT_SPECS_DIR);
+    addDraftBlocks(sections, route, draft, texts[draft.file], opts.specsDir === undefined ? DEFAULT_SPECS_DIR : opts.specsDir);
   }
   if (drafts.size === 0 && dynamic.length < report.newRoutes.length) {
     blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);

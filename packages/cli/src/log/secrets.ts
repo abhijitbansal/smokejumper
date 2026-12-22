@@ -224,6 +224,9 @@ function plainlyNoSecret(baseURL: string): (name: string, value: string) => bool
   };
 }
 
+/** The secrets the addresses of the config hold: of the app and of the model, which a key can be written into the same way. */
+const addressSecrets = (config: ResolvedConfig): string[] => [...baseURLSecrets(config.baseURL), ...baseURLSecrets(config.model.baseURL)];
+
 /**
  * The values that a run replaces in the request logs and the page text it saves (D416 8): the values of the headers whose name says
  * they are secrets (`isSecretHeader`) with the forms of `headerSecrets`, the password of `http.credentials` and the model key. Not
@@ -234,7 +237,7 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
   const isPlain = plainlyNoSecret(config.baseURL);
   const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
     [...headers].filter(([name]) => isSecretHeader(name)).flatMap(([name, value]) => headerSecrets([[name, value]]).filter((form) => !isPlain(name, form)));
-  const own = [config.http.credentials?.password, ...basicPair(config.http.credentials), ...baseURLSecrets(config.baseURL), env[config.model.apiKeyEnv]];
+  const own = [config.http.credentials?.password, ...basicPair(config.http.credentials), ...addressSecrets(config), env[config.model.apiKeyEnv]];
   const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), ...own];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
@@ -254,7 +257,7 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
  * `SMOKEJUMPER_HEADERS` is a `ConfigError` for the commands that read it, and no other command may get a new exit code from the log.
  */
 export function knownSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
-  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), ...baseURLSecrets(config.baseURL)];
+  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), ...addressSecrets(config)];
   const key = env[config.model.apiKeyEnv];
   values.push(key);
   const raw = env[HEADERS_ENV];
