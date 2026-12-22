@@ -261,7 +261,7 @@ describe('init leads to commands that have a config, and skills install works', 
     const hinted = hintedArgv(asked.stderr);
 
     expect(asked.code).toBe(0);
-    expect(existsSync(join(cwd, 'smokejumper.config.ts')) || existsSync(join(cwd, 'smokejumper.config.mjs'))).toBe(true);
+    expect(existsSync(join(cwd, 'smokejumper.config.yaml'))).toBe(true);
     expect(hinted.map((argv) => argv[0])).toEqual(['crawl', 'plan', 'skills']);
     expect((await cli(cwd, hinted[2] as string[], { CI: 'true' })).code).toBe(0);
   });

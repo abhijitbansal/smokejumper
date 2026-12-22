@@ -29,8 +29,8 @@ export interface ConfigRow {
   default?: unknown;
   /** The setting has no fixed default: it is detected, depends on the machine, or is an example that must not be on by default. */
   noDefault?: true;
-  /** A line of code for the template when the setting has no fixed default. A secret in it is always `process.env.NAME ?? ''`. */
-  example?: string;
+  /** A value for the template when the setting has no fixed default, as data. A secret in it is always a `${NAME}` reference. */
+  example?: unknown;
 }
 
 type Extra = Pick<ConfigRow, 'default' | 'noDefault' | 'example'>;
@@ -50,7 +50,7 @@ const securityRule = (rule: SecurityRuleId, doc: string): ConfigRow => row(`chec
  * to the defaults `resolveConfig` gives, so a setting added to the loader without a row fails it.
  */
 export const CONFIG_REFERENCE: readonly ConfigRow[] = [
-  row('baseURL', 'origin', 'none', 'The address of the app under test.', { noDefault: true, example: "'http://localhost:3000'" }),
+  row('baseURL', 'origin', 'none', 'The address of the app under test.', { noDefault: true, example: 'http://localhost:3000' }),
   row('framework', 'value', 'none', 'The framework of the app: it picks how a changed file maps to routes.', { default: 'generic' }),
   row('specsDir', 'path', 'none', 'The folder that holds the spec files.', { default: 'smokejumper/specs' }),
   row('viewports', 'value', 'same', 'The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.', { default: [...DEFAULT_VIEWPORTS] }),
@@ -58,20 +58,20 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('ignore', 'value', 'none', 'Findings to list as ignored, each with a check, a reason and a rule, route or match.', { default: [] }),
   row('auth', 'names', 'none', 'Saved sign-ins by name: a state file, and an optional script that makes it.', {
     noDefault: true,
-    example: "{ admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } }",
+    example: { admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } },
   }),
   row('loginPaths', 'value', 'count', 'Paths that mean the app sent the page to sign in.', { default: [...DEFAULT_LOGIN_PATHS] }),
   row('http.headers', 'names', 'none', 'Headers for a protected preview. Set the variable first, or every command exits 2.', {
     noDefault: true,
-    example: "{ 'x-vercel-protection-bypass': process.env.PREVIEW_BYPASS ?? '' }",
+    example: { 'x-vercel-protection-bypass': '${PREVIEW_BYPASS}' },
   }),
   row('http.credentials', 'set', 'none', 'HTTP basic auth, offered to the origin of the page when it answers 401.', {
     noDefault: true,
-    example: "{ username: 'ci', password: process.env.PREVIEW_PASSWORD ?? '' }",
+    example: { username: 'ci', password: '${PREVIEW_PASSWORD}' },
   }),
   row('http.ignoreHTTPSErrors', 'value', 'none', 'Accept a certificate the browser does not trust, for a preview with a self-signed one.', { default: false }),
   row('apiOrigins', 'value', 'none', 'Origins of an API on another host: a failed request to one is a finding, as on the origin of the page.', { default: [] }),
-  row('app.version', 'value', 'none', 'The version of the app under test, as you name it.', { noDefault: true, example: "'1.4.2'" }),
+  row('app.version', 'value', 'none', 'The version of the app under test, as you name it.', { noDefault: true, example: '1.4.2' }),
   row('model.baseURL', 'origin', 'none', 'The endpoint of the model provider (any OpenAI-compatible one).', { default: 'https://api.anthropic.com/v1' }),
   row('model.name', 'value', 'none', 'The model that resolves flow steps and judges invariants.', { default: 'claude-haiku-5-5' }),
   row('model.planner', 'value', 'none', 'The model that drafts specs for plan.', { default: 'claude-sonnet-5-5' }),
@@ -79,7 +79,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('model.judge', 'value', 'same', 'Whether the model judges invariants: off, or advisory.', { default: 'advisory' }),
   row('model.pricing', 'set', 'none', 'US dollars per million tokens for a model the built-in prices lack.', {
     noDefault: true,
-    example: "{ 'my-model': { inputPerMTok: 1, outputPerMTok: 5 } }",
+    example: { 'my-model': { inputPerMTok: 1, outputPerMTok: 5 } },
   }),
   row('cache.dir', 'path', 'none', 'The folder of the action cache.', { default: '.smokejumper/cache' }),
   row('budget.maxUsdPerRun', 'value', 'same', 'The most US dollars of model calls one run may spend.', { default: 0.5 }),
@@ -87,7 +87,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('crawl.maxPages', 'value', 'same', 'The most pages a crawl visits (1 to 1000).', { default: 50 }),
   row('crawl.sameOrigin', 'value', 'same', 'A crawl follows links on the origin of its start address only.', { default: true }),
   row('crawl.exclude', 'value', 'count', 'Path globs a crawl does not visit.', { default: [] }),
-  row('crawl.auth', 'names', 'none', 'The saved sign-in that every crawled page is requested with.', { noDefault: true, example: "'admin'" }),
+  row('crawl.auth', 'names', 'none', 'The saved sign-in that every crawled page is requested with.', { noDefault: true, example: 'admin' }),
   row('baseline.file', 'path', 'none', 'The file that holds the findings you accepted.', { default: 'smokejumper/baseline.json' }),
   row('impact.ignore', 'value', 'none', 'Changed files that never select a spec.', { default: [] }),
   row('impact.global', 'value', 'none', 'Changed files that select every spec.', { default: [] }),
@@ -120,7 +120,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('logs.keep', 'value', 'none', 'How many run log files stay after a command ends (0 to 10000).', { default: 200 }),
   row('runsDir', 'path', 'none', 'The folder that holds the runs.', { default: '.smokejumper/runs' }),
   row('runIdHost', 'value', 'none', 'Put your user name in a run id and a report file name (the key is named as in 0.3).', { default: true }),
-  row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: '4' }),
+  row('concurrency', 'value', 'same', 'How many pages are checked at once; the default follows the CPU count (2 to 8).', { noDefault: true, example: 4 }),
 ];
 
 /**

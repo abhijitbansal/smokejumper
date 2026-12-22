@@ -110,10 +110,17 @@ describe('CONFIG_REFERENCE defaults', () => {
     for (const row of CONFIG_REFERENCE) expect(row.example !== undefined, row.path).toBe(row.noDefault === true);
   });
 
-  it('writes every secret of an example as process.env.NAME ?? the empty string', () => {
-    for (const path of ['http.headers', 'http.credentials']) {
-      expect(rowOf(path)?.example, path).toMatch(/process\.env\.[A-Z_]+ \?\? ''/);
-    }
+  it.each([
+    ['baseURL', 'http://localhost:3000'],
+    ['auth', { admin: { storageState: 'smokejumper/auth/admin.json', setup: 'smokejumper/auth/admin-setup.mjs' } }],
+    ['http.headers', { 'x-vercel-protection-bypass': '${PREVIEW_BYPASS}' }],
+    ['http.credentials', { username: 'ci', password: '${PREVIEW_PASSWORD}' }],
+    ['app.version', '1.4.2'],
+    ['model.pricing', { 'my-model': { inputPerMTok: 1, outputPerMTok: 5 } }],
+    ['crawl.auth', 'admin'],
+    ['concurrency', 4],
+  ] as const)('gives the example of %s as data, a secret in it as ${NAME}', (path, example) => {
+    expect(rowOf(path)?.example).toEqual(example);
   });
 });
 
