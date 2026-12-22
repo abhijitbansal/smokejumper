@@ -3,7 +3,7 @@
 // each problem is worded here, from the parser's code and a position.
 import { isAlias, isScalar, LineCounter, parseDocument, visit, type YAMLError } from 'yaml';
 import { ConfigError } from './errors';
-import { LOOKS_LIKE_A_PAIR, shownPath } from './shown-name';
+import { LOOKS_LIKE_A_PAIR, shownPath, withReasons } from './shown-name';
 
 export type ConfigEnv = Readonly<Record<string, string | undefined>>;
 
@@ -281,5 +281,5 @@ export function readConfigYaml(text: string, env: ConfigEnv, where: string, acce
     throw new ConfigError(`${where}: the config must be settings (\`key: value\`); accepted keys: ${accepted.join(', ')}`);
   }
   const walk: Walk = { env, where, fromEnv: new Set(), above: new Set(), values: 0 };
-  return { data: settle(value, [], walk) as Record<string, unknown>, fromEnv: walk.fromEnv };
+  return { data: withReasons(() => settle(value, [], walk)) as Record<string, unknown>, fromEnv: walk.fromEnv };
 }

@@ -35,6 +35,6 @@ describe('the accepted names of an auth state that looks like a key and its valu
       (e: unknown) => (e as Error).message,
     );
 
-    expect(said).toBe('unknown auth state "nobody"; accepted names (config.auth keys): (not shown), admin');
+    expect(said).toBe('unknown auth state "nobody"; accepted names (config.auth keys): (not shown), admin (a name with a space, ":" or "=" may hold a secret)');
   });
 });

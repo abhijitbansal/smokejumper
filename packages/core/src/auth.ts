@@ -3,7 +3,7 @@ import { chmod } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { ConfigError, shownName, type ResolvedConfig } from '@smokejumper/spec';
+import { ConfigError, sayingWhy, shownName, type ResolvedConfig } from '@smokejumper/spec';
 import { STATE_FILE_MODE, writeStorageState } from './auth-state';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import type { AuthStates } from './types';
@@ -17,9 +17,8 @@ function entryFor(config: AuthConfig, name: string): { storageState: string; set
   // own keys only: every object answers to `constructor` and `__proto__`
   const entry = Object.hasOwn(config.auth, name) ? config.auth[name] : undefined;
   if (!entry) {
-    throw new ConfigError(
-      `unknown auth state "${name}"; accepted names (config.auth keys): ${Object.keys(config.auth).map(shownName).join(', ') || '(none configured)'}`,
-    );
+    const accepted = Object.keys(config.auth).map(shownName).join(', ') || '(none configured)';
+    throw new ConfigError(sayingWhy(`unknown auth state "${name}"; accepted names (config.auth keys): ${accepted}`));
   }
   return entry;
 }

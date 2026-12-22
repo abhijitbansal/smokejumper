@@ -10,7 +10,7 @@ import { CONTROL_CHARACTER, readConfigYaml, settingId, type ConfigEnv } from './
 import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
-import { shownName, shownPath } from './shown-name';
+import { shownName, shownPath, withReasons } from './shown-name';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -510,6 +510,10 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
 
 /** `fromEnv`: the settings of a YAML config whose text holds a value of `${...}` (`readConfigYaml`), which no message prints. */
 export function resolveConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string> = new Set()): ResolvedConfig {
+  return withReasons(() => checkedConfig(input, root, file, fromEnv));
+}
+
+function checkedConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string>): ResolvedConfig {
   const where = file ?? 'config';
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);

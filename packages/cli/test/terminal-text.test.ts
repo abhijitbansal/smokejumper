@@ -90,7 +90,7 @@ describe('the errors of run', () => {
 
     expect(await prepareRun({}, f.io)).toBe(2);
 
-    expect(f.stderr()).toBe('error: smokejumper/specs/page.md uses auth "nobody", which is not in config.auth. Accepted names: (not shown)\n');
+    expect(f.stderr()).toBe('error: smokejumper/specs/page.md uses auth "nobody", which is not in config.auth. Accepted names: (not shown) (a name with a space, ":" or "=" may hold a secret)\n');
   });
 
   it('prints a --tag with control characters as one plain line (control: the tag check was plain before)', async () => {

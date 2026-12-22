@@ -487,25 +487,34 @@ describe('a key that looks like a key and its value', () => {
   const S = 'S3CRETVALUE';
 
   it.each<[string, string, RegExp]>([
-    ['in http.credentials', `http:\n  credentials:\n    password:${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
+    ['in http.credentials', `http:\n  credentials:\n    password:${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password \(a name .*\)$/],
     ['at the top', `api_key=${S}: 1\n`, /^unknown config key "\(not shown\)"; accepted keys: baseURL, /],
-    ['written with a space', `http:\n  credentials:\n    password ${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
+    ['written with a space', `http:\n  credentials:\n    password ${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password \(a name .*\)$/],
     ['in a section', `crawl:\n  auth:${S}: x\n`, /^unknown config key "crawl\.\(not shown\)"; accepted keys: /],
     ['under checks', `checks:\n  security:\n    rules:\n      token=${S}: true\n`, /^unknown config key "checks\.security\.rules\.\(not shown\)"; accepted keys: /],
-    ['in a price', `model:\n  pricing:\n    m:\n      key:${S}: 1\n`, /^unknown config key "model\.pricing\.m\.\(not shown\)"; accepted keys: inputPerMTok, outputPerMTok$/],
+    ['in a price', `model:\n  pricing:\n    m:\n      key:${S}: 1\n`, /^unknown config key "model\.pricing\.m\.\(not shown\)"; accepted keys: inputPerMTok, outputPerMTok \(a name .*\)$/],
     ['a header name', `http:\n  headers:\n    "x-key:${S}": v\n`, /^invalid config key "http\.headers\.\(not shown\)": /],
     ['above a setting with no value', `http:\n  headers:\n    x-key:${S}:\n      a:\n`, /^config key "http\.headers\.\(not shown\)\.a" has no value: /],
     ['a setting with no value itself', `http:\n  headers:\n    x-key:${S}:\n`, /^config key "http\.headers" holds a key with no value that looks like a key and its value: /],
     ['above a ${...} that is unset', `http:\n  headers:\n    x-key:${S}:\n      a: \${SJ_UNSET}\n`, /^config key "http\.headers\.\(not shown\)\.a": the environment variable SJ_UNSET is not set/],
-    ['inside a sign-in', `auth:\n  a:\n    storageState: s\n    setup:${S}: x\n`, /^invalid config key "auth\.a": Unrecognized key: "\(not shown\)"$/],
+    ['inside a sign-in', `auth:\n  a:\n    storageState: s\n    setup:${S}: x\n`, /^invalid config key "auth\.a": Unrecognized key: "\(not shown\)" \(a name .*\)$/],
     ['inside an ignore entry', `ignore:\n  - check: console\n    reason: r\n    route: /a\n    match:${S}: x\n`, /^invalid config key "ignore\.0": .*"\(not shown\)"/],
     ['inside a screen of viewports', `viewports:\n  - name: a\n    width:${S}: x\n`, /^invalid config key "viewports\.0": unknown key "\(not shown\)"; accepted keys: name, width, height, ratio/],
-    ['a sign-in named in the accepted list', `auth:\n  user:${S}: { storageState: s }\ncrawl:\n  auth: nobody\n`, /^invalid config key "crawl\.auth": unknown auth "nobody"; accepted: \(not shown\)$/],
+    ['a sign-in named in the accepted list', `auth:\n  user:${S}: { storageState: s }\ncrawl:\n  auth: nobody\n`, /^invalid config key "crawl\.auth": unknown auth "nobody"; accepted: \(not shown\) \(a name .*\)$/],
   ])('%s is not printed', async (_case, text, message) => {
     const said = await refused(withBase(text));
 
     expect(said).toMatch(message);
     expect(said).not.toContain(S);
+  });
+
+  const WHY = '(a name with a space, ":" or "=" may hold a secret)';
+
+  it.each<[string, string, string]>([
+    ['two names hidden by the checks of the settings', `auth:\n  user:${S}: { storageState: s }\n  pw:${S}: { storageState: t }\ncrawl:\n  auth: nobody\n`, `invalid config key "crawl.auth": unknown auth "nobody"; accepted: (not shown), (not shown) ${WHY}`],
+    ['two names hidden while the file is read', `http:\n  headers:\n    x-key:${S}:\n      pw:${S}: \${SJ_UNSET}\n`, `config key "http.headers.(not shown).(not shown)": the environment variable SJ_UNSET is not set or is empty; set it, or give a default: \${SJ_UNSET:-text} ${WHY}`],
+  ])('says once why it does not show %s', async (_case, text, message) => {
+    expect(await refused(withBase(text))).toBe(message);
   });
 
   it('control: a key without such a sign is named', async () => {
