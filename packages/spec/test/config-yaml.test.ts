@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
+import { readConfigYaml } from '../src/config-yaml';
 import { CONFIG_REFERENCE, ConfigError, loadConfig, loadConfigFile, TOP_KEYS, type ResolvedConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
@@ -522,11 +523,13 @@ describe('a key that looks like a key and its value', () => {
   });
 });
 
-// by URL rules `/`, `?` or `#` ends the part before the `@`, so the host would be read from the value: `http://u:p/w@x` has host `u`
+// by URL rules `/`, `?` or `#` ends the part before the `@`, so the host would be read from the value: `http://u:p/w@x` has host `u`.
+// The last `@` of that part ends the user info, so an `@` inside it moves nothing
 describe('a ${...} before the @ of an address', () => {
-  const REFUSED = (path: string, way: string): string =>
-    `config key "${path}": the value of the environment variable SJ_PW stands before the "@" of the address and holds /, \\, ?, # or @, which would change the address; write it percent-encoded (%2F, %5C, %3F, %23, %40)${way}`;
-  const VALUES = ['p/w0rd', 'p\\w0rd', 'p?w0rd', 'p#w0rd', 'p@ss'];
+  const REFUSED = (path: string, way: string, name = 'SJ_PW'): string =>
+    `config key "${path}": the value of the environment variable ${name} stands before the "@" of the address and moves it to another host or scheme, or leaves it no address; write /, \\, ? and # percent-encoded (%2F, %5C, %3F, %23)${way}`;
+  const VALUES = ['p/w0rd', 'p\\w0rd', 'p?w0rd', 'p#w0rd'];
+  const WAY = ', or give it in http.credentials';
 
   it.each(VALUES)('in baseURL, a value %j is refused, and the message does not hold it', async (value) => {
     expect(await refused('baseURL: http://u:${SJ_PW}@h.test\n', { SJ_PW: value })).toBe(REFUSED('baseURL', ', or give it in http.credentials'));
@@ -546,10 +549,56 @@ describe('a ${...} before the @ of an address', () => {
     ['a value after the @', 'http://u:pw@${SJ_HOST}', { SJ_HOST: 'h.test/path' }, 'http://u:pw@h.test/path'],
     ['a value in the path, where an @ follows', 'http://h.test/${SJ_PATH}/@x', { SJ_PATH: 'a/b' }, 'http://h.test/a/b/@x'],
     ['a literal ${ before the @', 'http://u:$${SJ_PW}@h.test', { SJ_PW: 'a/b' }, 'http://u:${SJ_PW}@h.test'],
+    ['an e-mail address as the user name', 'http://${SJ_USER}:pw@h.test', { SJ_USER: 'me@x.test' }, 'http://me@x.test:pw@h.test'],
+    ['a password with an @', 'http://u:${SJ_PW}@h.test', { SJ_PW: 'p@ss' }, 'http://u:p@ss@h.test'],
+    ['a scheme from a variable', '${SJ_SCHEME}://u:pw@h.test', { SJ_SCHEME: 'https' }, 'https://u:pw@h.test'],
+    ['a scheme and its slashes from a variable', '${SJ_P}u:${SJ_PW}@h.test', { SJ_P: 'http://', SJ_PW: 'p@ss' }, 'http://u:p@ss@h.test'],
+    ['a host from a variable, where an @ follows in the path', 'http://${SJ_HOST}/@x', { SJ_HOST: 'h.test' }, 'http://h.test/@x'],
+    ['a whole origin from a variable, where an @ follows in the path', '${SJ_ORIGIN}/@x', { SJ_ORIGIN: 'http://h.test' }, 'http://h.test/@x'],
   ])('takes %s', async (_case, written, env, expected) => {
     expect((await load(`baseURL: ${JSON.stringify(written)}\n`, env)).baseURL).toBe(expected);
   });
+
+  it('takes a password with an @ in model.baseURL', async () => {
+    const config = await load(withBase('model:\n  baseURL: https://u:${SJ_PW}@llm.test/v1\n'), { SJ_PW: 'p@ss' });
+
+    expect(config.model.baseURL).toBe('https://u:p@ss@llm.test/v1');
+  });
+
+  // each of these reads as another host than the one written after the last "@"
+  it.each<[string, string, Record<string, string>, string]>([
+    ['an address written with one slash', 'http:/${SJ_PW}@h.test', { SJ_PW: 'other.test/x' }, 'SJ_PW'],
+    ['a scheme from a variable before it', '${SJ_P}${SJ_PW}@h.test', { SJ_P: 'http://', SJ_PW: 'other.test/x' }, 'SJ_PW'],
+    ['an address before the @ that is a variable', '${SJ_PW}@h.test', { SJ_PW: 'http://other.test/x' }, 'SJ_PW'],
+    ['the second of two variables', 'http://${SJ_USER}:${SJ_PW}@h.test', { SJ_USER: 'u', SJ_PW: 'p/w' }, 'SJ_PW'],
+    ['the first of two variables', 'http://${SJ_PW}:${SJ_OTHER}@h.test', { SJ_PW: 'p/w', SJ_OTHER: 'x' }, 'SJ_PW'],
+  ])('refuses a value that moves the host in %s, and names its variable', async (_case, written, env, name) => {
+    expect(await refused(`baseURL: ${JSON.stringify(written)}\n`, env)).toBe(REFUSED('baseURL', WAY, name));
+  });
+
+  const PIECES = ['a', '1', 'http', ':', '/', '\\', '?', '#', '@', '.', ' ', '%', '[', ']'];
+  const WRITTEN = ['http://u:${V}@h.test', 'http://${V}@h.test', 'http:/${V}@h.test', 'http://${V}:pw@h.test', '${V}@h.test', '${V}${V}@h.test'];
+
+  prop.prop([fc.array(fc.constantFrom(...PIECES), { minLength: 1 }).map((parts) => parts.join('')), fc.constantFrom(...WRITTEN)], { numRuns: 500 })(
+    'never loads an http address whose host a value before the @ has moved',
+    (value, written) => {
+      const address = readBaseURL(written, { V: value });
+
+      const isAnotherHost = address !== null && URL.canParse(address) && /^https?:$/.test(new URL(address).protocol) && new URL(address).host !== 'h.test';
+      expect(isAnotherHost).toBe(false);
+    },
+  );
 });
+
+/** The `baseURL` the reader gives for `written`, or null when it refuses it. */
+function readBaseURL(written: string, env: Env): string | null {
+  try {
+    return readConfigYaml(`baseURL: ${JSON.stringify(written)}\n`, env, 'c', []).data.baseURL as string;
+  } catch (e) {
+    if (e instanceof ConfigError) return null;
+    throw e;
+  }
+}
 
 /** `a.b.c` with `value` as nested YAML blocks. */
 function nested(path: string, value: string): string {

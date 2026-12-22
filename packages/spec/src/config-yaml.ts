@@ -198,30 +198,69 @@ const ADDRESSES: ReadonlyMap<string, string> = new Map([
   [settingId(['baseURL']), ', or give it in http.credentials'],
   [settingId(['model', 'baseURL']), ''],
 ]);
-/** What ends the user info of an address, or the whole of the part before its path. */
-const CHANGES_AN_ADDRESS = /[/\\?#@]/;
+/** A reference or a literal `$${`, as `substitute` reads them in a text that it took. */
 const REFERENCE = /\$\$\{|\$\{([^}]*)\}/g;
+/** Stands in for a value while the shape of an address is read: it can be a user name, a password, a host or a port. */
+const HARMLESS = '1';
+/** A value that is only the scheme of an address, with or without its `://`. */
+const SCHEME_ONLY = /^https?(?::\/*)?$/i;
+/** A value that is an address with its host. */
+const WITH_HOST = /^https?:\/\/[^/?#\\]/i;
 
-/** The insides of the references that stand before the `@` of the address `text`, as it is written. */
-function userInfoReferences(text: string): string[] {
-  // each reference as letters of its length: what it holds is no part of the shape of the address
-  const shape = text.replace(REFERENCE, (reference) => 'x'.repeat(reference.length));
-  const start = shape.indexOf('//') + 2;
-  const authority = start === 1 ? '' : (shape.slice(start).split(/[/\\?#]/, 1)[0] as string);
-  const end = start + authority.lastIndexOf('@');
-  if (!authority.includes('@')) return [];
-  return [...text.matchAll(REFERENCE)].flatMap((match) => (match[1] !== undefined && match.index >= start && match.index < end ? [match[1]] : []));
+const parsedAddress = (text: string): URL | null => (URL.canParse(text) ? new URL(text) : null);
+
+interface Reference {
+  at: number;
+  inside: string;
 }
 
-/** By URL rules such a value would end the user info early, and the host would be read from the value itself. */
+/**
+ * The references that stand before the last `@` written in `text`. Not one at its start whose value can move no host: a scheme, or
+ * an address with its host that the text ends with `/`, `?` or `#`.
+ */
+function referencesBeforeAt(text: string, env: ConfigEnv, fail: Fail): Reference[] {
+  // each reference as letters of its length: an `@` that a default holds is not one that is written
+  const end = text.replace(REFERENCE, (reference) => 'x'.repeat(reference.length)).lastIndexOf('@');
+  return [...text.matchAll(REFERENCE)].flatMap((match) => {
+    const [reference, inside] = match;
+    if (inside === undefined || match.index >= end) return [];
+    if (match.index === 0) {
+      const value = valueOf(inside, env, fail);
+      if (SCHEME_ONLY.test(value) || (WITH_HOST.test(value) && /^[/?#]/.test(text.slice(reference.length)))) return [];
+    }
+    return [{ at: match.index, inside }];
+  });
+}
+
+/**
+ * The last `@` before the path ends the user info, so a value before it must leave the host and the scheme as the text writes them:
+ * a `/`, `?` or `#` in it would end the user info early, and the host would be read from the value itself. The address is compared
+ * with the one that has a harmless word in place of each such value.
+ */
 function checkUserInfo(text: string, env: ConfigEnv, fail: Fail, otherWay: string): void {
-  for (const inside of userInfoReferences(text)) {
-    if (!CHANGES_AN_ADDRESS.test(valueOf(inside, env, fail))) continue;
-    const name = inside.split(':-', 1)[0] as string;
-    fail(
-      `the value of the environment variable ${name} stands before the "@" of the address and holds /, \\, ?, # or @, which would change the address; write it percent-encoded (%2F, %5C, %3F, %23, %40)${otherWay}`,
-    );
-  }
+  const references = referencesBeforeAt(text, env, fail);
+  if (references.length === 0) return;
+  // the address with every value, but `HARMLESS` for each of `references` after the first `given`
+  const address = (given: number): string =>
+    text.replace(REFERENCE, (_reference, inside: string | undefined, at: number) => {
+      if (inside === undefined) return '${';
+      return references.slice(given).some((r) => r.at === at) ? HARMLESS : valueOf(inside, env, fail);
+    });
+  const meant = parsedAddress(address(0));
+  // no user info: the `@` stands in the path or the query
+  if (meant !== null && meant.username === '' && meant.password === '') return;
+  // no address either way: the schema says so
+  if (meant === null && parsedAddress(address(references.length)) === null) return;
+  const moves = (given: number): boolean => {
+    const got = parsedAddress(address(given));
+    return got === null || meant === null || got.host !== meant.host || got.protocol !== meant.protocol;
+  };
+  if (!moves(references.length)) return;
+  const culprit = references.find((_reference, i) => moves(i + 1)) as Reference;
+  const name = culprit.inside.split(':-', 1)[0] as string;
+  fail(
+    `the value of the environment variable ${name} stands before the "@" of the address and moves it to another host or scheme, or leaves it no address; write /, \\, ? and # percent-encoded (%2F, %5C, %3F, %23)${otherWay}`,
+  );
 }
 
 interface Walk {
