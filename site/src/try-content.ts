@@ -264,7 +264,7 @@ export const commands = {
 
 /* ---------------------------------------------------------------- option B */
 
-export type Labelled = { label: string; body?: string; lines: readonly Line[]; note?: string };
+export type Labelled = { label: string; body?: string; lines: readonly Line[]; note?: string; link?: { label: string; href: string } };
 
 export const cliOnly = {
   id: 'cli-only',
@@ -300,6 +300,7 @@ export const cliOnly = {
       label: 'Later: write the config and a specs folder',
       lines: [{ text: 'npx smokejumper init' }],
       note: 'It writes `smokejumper.config.yaml` with every setting at its default, commented out and explained, `smokejumper/specs/` with a `specs.yaml` and no spec, `smokejumper/auth.setup.ts` (or `.mts`), and a `# smokejumper` block in `.gitignore`. Add one spec per route, then run the specs with no model.',
+      link: { label: 'What the config can hold', href: './how.html#config' },
     },
     {
       label: 'Once a spec exists',

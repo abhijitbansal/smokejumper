@@ -5,6 +5,7 @@ import { Lines, Rich, Section } from '../components/Prose';
 import {
   command,
   comparing,
+  config,
   crawl,
   files,
   howFooter,
@@ -75,6 +76,11 @@ function Points({ items }: { items: readonly Need[] }) {
           <p className="try-p">
             <Rich text={p.body} />
           </p>
+          {p.yaml ? (
+            <pre className="excerpt" tabIndex={0}>
+              <code>{p.yaml.join('\n')}</code>
+            </pre>
+          ) : null}
           {p.lines ? <Lines lines={rows(p.lines)} /> : null}
         </li>
       ))}
@@ -127,6 +133,19 @@ function Files() {
       <Tree data={files.home} />
       <Lines lines={[{ text: files.skillsLine }]} />
       <Tree data={files.skills} />
+    </Section>
+  );
+}
+
+function Config() {
+  return (
+    <Section id={config.id} kicker={config.kicker} title={config.title} body={config.body} wide>
+      <Points items={config.cards} />
+      <p className="try-p" data-reveal>
+        <a href={`${limits.refBase}config.md`} rel="noopener">
+          {config.more}
+        </a>
+      </p>
     </Section>
   );
 }
@@ -234,6 +253,7 @@ export function HowApp() {
         <Parts />
         <Command />
         <Files />
+        <Config />
         <Crawl />
         <OnePage />
         <Verdict />

@@ -657,6 +657,9 @@ h3 {
 .extras .label {
   margin: 1.4rem 0 0.7rem;
 }
+.path__more {
+  margin-top: 1.2rem;
+}
 .excerpt {
   margin: 0;
   padding: 1rem 1.1rem;
@@ -669,6 +672,9 @@ h3 {
   font-size: 0.76rem;
   line-height: 1.6;
   tab-size: 2;
+  /* a long line wraps: nothing is cut off and nothing scrolls sideways on a phone */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .excerpt code {
   font-size: inherit;

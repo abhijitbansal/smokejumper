@@ -393,7 +393,7 @@ describe('the README and the quickstart', () => {
 
   it('README.md has its sections in order', () => {
     expect(readmeLines[0]).toBe('# smokejumper');
-    expect(headings(readme, '## ')).toEqual(['What it catches', 'Install', 'Quickstart', 'Commands', 'Specs', 'Output', 'With a coding agent', 'Exit codes', 'What changed', 'Docs', 'License']);
+    expect(headings(readme, '## ')).toEqual(['What it catches', 'Install', 'Quickstart', 'Config', 'Commands','Specs', 'Output', 'With a coding agent', 'Exit codes', 'What changed', 'Docs', 'License']);
   });
 
   it('the README Commands table has one row per command', () => {

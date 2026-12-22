@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import { howNav, nav, site } from '../content';
+import { configNav, howNav, nav, site } from '../content';
 import { scrollToTarget } from '../lib/engine';
 import { tryNav } from '../try-content';
 import { SectionsMenu } from './SectionsMenu';
@@ -26,7 +26,7 @@ export function Nav() {
           </a>
         ))}
       </nav>
-      <SectionsMenu label={nav.menu} landmark="Sections" links={nav.links} pages={[howNav]} onGo={go} />
+      <SectionsMenu label={nav.menu} landmark="Sections" links={nav.links} pages={[howNav, configNav]} onGo={go} />
       <nav className="nav__end" aria-label={tryNav.pages}>
         <a className="nav__github" href={site.repo} rel="noopener">
           {nav.github}

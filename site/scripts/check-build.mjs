@@ -181,6 +181,16 @@ function checkHowPage(mainPage, tryPage, bundles) {
   const alternatives = (html.match(/<details[^>]*class="alt"/g) ?? []).length;
   need(alternatives === howSequences.length + howFlows.length, `dist/how.html: ${alternatives} diagrams have a list beside them, not ${howSequences.length + howFlows.length}`);
 
+  // the section "The config": in the contents, its blocks in the markup, and reached from the other pages
+  need(howToc.items.some((t) => t.id === 'config'), 'how-content.ts: howToc has no "config" entry');
+  for (const c of how.config?.cards ?? []) {
+    need(has(c.name), `dist/how.html: the config card is not in the markup: ${c.name}`);
+    if (c.yaml) need(has(c.yaml.join('\n')), `dist/how.html: the YAML of "${c.name}" is not in the markup`);
+  }
+  need(tryPage.includes(`href="${howNav.href}#config"`), `dist/try.html: no link to ${howNav.href}#config`);
+  need(html.includes(`href="${howNav.href}#config"`), `dist/how.html: the section menu has no link to ${howNav.href}#config`);
+  need(/href=\{configNav\.href\}/.test(read('src/sections/Install.tsx')), 'src/sections/Install.tsx does not link to configNav.href');
+
   // every doc the page links to is a file of docs/
   for (const r of limits.refs) {
     need(html.includes(`href="${limits.refBase}${r.file}"`), `dist/how.html: no link to the reference doc ${r.file}`);

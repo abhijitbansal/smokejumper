@@ -219,6 +219,13 @@ function CliOnly() {
                 <Rich text={s.note} />
               </p>
             ) : null}
+            {s.link ? (
+              <p>
+                <a className="btn btn--ghost btn--sm" href={s.link.href}>
+                  {s.link.label}
+                </a>
+              </p>
+            ) : null}
           </li>
         ))}
       </ol>

@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkCleanup } from './check-cleanup.mjs';
 import { checkCliLine, readCliDocs } from './cli-docs.mjs';
+import { checkBlock, checkExcerpt, readConfigSources } from './config-settings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..');
@@ -81,47 +82,15 @@ for (const line of trySlashLines) {
 }
 if (!skillMd.includes('`/smokejumper-<job>` (`skills install`)')) problems.push('SKILL.md no longer says that skills install gives /smokejumper-<job>');
 
-// The config excerpt: each line of install.config.excerpt is a line of what `init` writes. Prose comes from
-// config-template.ts or config-reference.ts; a commented setting must be a row of the reference with that default.
-const templateSrc = readFileSync(join(repoRoot, 'packages', 'cli', 'src', 'init', 'config-template.ts'), 'utf8');
-const screensSrc = readFileSync(join(repoRoot, 'packages', 'spec', 'src', 'screens.ts'), 'utf8');
-const defaultScreens = /DEFAULT_VIEWPORTS[^=]*= (\[[^\]]*\]);/.exec(screensSrc)?.[1];
-if (!defaultScreens) problems.push('DEFAULT_VIEWPORTS is no longer a list in packages/spec/src/screens.ts');
-// the reference names the list, so its value is put in place before a default is read from it
-const referenceSrc = readFileSync(join(repoRoot, 'packages', 'spec', 'src', 'config-reference.ts'), 'utf8').replaceAll('[...DEFAULT_VIEWPORTS]', () => defaultScreens ?? '');
-// A `${...}` of the YAML stands in a template literal of config-template.ts, where it is written with a backslash.
-const templateText = templateSrc.replaceAll('\\${', '${');
-// The values `init` detects in a project; the template builds a live line around them.
-const DETECTED = /http:\/\/localhost:3000|\bgeneric\b|smokejumper\/auth\.setup\.ts/;
-// A YAML value of a commented setting, as config-reference.ts writes the same default in code.
-const quoted = (value) => (/^(-?\d+(\.\d+)?|true|false|'.*')$/.test(value) ? value : `'${value}'`);
-const asCode = (value) => (value.startsWith('[') ? `[${value.slice(1, -1).split(',').map((item) => quoted(item.trim())).join(', ')}]` : quoted(value));
+// The config the site shows (scripts/config-settings.mjs). The two excerpts of the main page are runs of the file
+// `init` writes: a setting that is off must be at its default. The blocks of the How it works page and of the README
+// are example configs: each setting they name must exist.
+const sources = readConfigSources(repoRoot);
 let checkedConfig = 0;
-for (const raw of install.config.excerpt) {
-  const text = raw.trim();
-  if (!text) continue;
-  checkedConfig += 1;
-  // `##` explains a setting; `# ` is a setting that is off
-  const comment = /^##? ?(.*)$/.exec(text)?.[1];
-  const setting = comment === undefined || text.startsWith('##') ? undefined : /^(\w[\w.]*): (.+)$/.exec(comment);
-  if (setting) {
-    const row = referenceSrc.split('\n').find((l) => l.includes(`row('${setting[1]}'`));
-    if (!row) problems.push(`config excerpt "${text}": no row '${setting[1]}' in packages/spec/src/config-reference.ts`);
-    else if (!row.includes(`default: ${asCode(setting[2])}`)) problems.push(`config excerpt "${text}": the reference gives another default for ${setting[1]}: ${row.trim()}`);
-  } else if (comment === undefined) {
-    // A live line: the template writes it with yaml('key', value), or as a key of such a value.
-    const [, indent, key, value = ''] = /^( *)([\w.-]+):(?: (.+))?$/.exec(raw) ?? [];
-    if (key === undefined) {
-      problems.push(`config excerpt "${text}": not a comment and not a "key: value" line`);
-      continue;
-    }
-    if (!templateSrc.includes(indent ? `${key}:` : `yaml('${key}'`)) problems.push(`config excerpt "${text}": config-template.ts writes no key "${key}"`);
-    for (const piece of value.split(DETECTED).map((x) => x.trim()).filter(Boolean)) {
-      if (!templateText.includes(piece)) problems.push(`config excerpt "${text}": "${piece}" not found in config-template.ts`);
-    }
-  } else if (!templateSrc.includes(comment) && !referenceSrc.includes(comment)) {
-    problems.push(`config excerpt "${text}": not found in config-template.ts or config-reference.ts`);
-  }
+for (const run of [install.config.excerpt, install.config.block ?? []]) {
+  checkedConfig += run.filter((line) => line.trim()).length;
+  if (!run.length) problems.push('content.ts: install.config has an empty excerpt');
+  problems.push(...checkExcerpt(sources, run).map((p) => `config excerpt ${p}`));
 }
 const skillDir = join(here, '..', '..', 'skills', 'smokejumper');
 let checkedTry = 0;
@@ -190,6 +159,16 @@ for (const line of howCommandLines) {
   }
 }
 
+// The example configs: the How it works page (section "The config") and the README (section "Config").
+const readmeBlock = /^## Config\n[\s\S]*?^```yaml\n([\s\S]*?)^```/m.exec(readme)?.[1];
+if (!readmeBlock) problems.push('README.md has no YAML block in its Config section');
+const blocks = [
+  ...(howContent.config?.cards ?? []).filter((c) => c.yaml).map((c) => [`how page, "${c.name}"`, c.yaml]),
+  ...(readmeBlock ? [['README.md Config', readmeBlock.split('\n')]] : []),
+];
+if (blocks.length < 2) problems.push('how-content.ts: config.cards shows no YAML block');
+for (const [where, lines] of blocks) problems.push(...checkBlock(sources, lines).map((p) => `${where}: ${p}`));
+
 // The clean-up (T1, T2, T9, and the slash commands): order and exact paths, in scripts/check-cleanup.mjs.
 problems.push(...checkCleanup(remove, slash.names, JSON.stringify(tryContent)));
 console.log(`checked ${checked} smokejumper command lines against docs/cli.md and docs/review.md`);
@@ -198,6 +177,7 @@ console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the T
 for (const line of uncheckedTry) console.log(`  ${line}`);
 console.log(`${tryPrompts.length - weakPrompts.length} of ${tryPrompts.length} prompts hold a phrase of the skill in the words the user says`);
 console.log(`checked ${checkedSlash} slash command names and lines, and ${checkedConfig} lines of the config excerpt, against commands/, SKILL.md and the config sources`);
+console.log(`checked the setting names of ${blocks.length} example configs against packages/spec/src/config-reference.ts`);
 console.log(`checked ${checkedHow} smokejumper command lines and the version pins of the How it works page`);
 console.log(`checked ${checkedOther} skill install lines and agent prompts against quickstart.md, SKILL.md and README.md`);
 if (problems.length) {
