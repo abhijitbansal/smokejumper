@@ -479,6 +479,35 @@ describe('a value that came from ${...} is never printed', () => {
   });
 });
 
+// by URL rules `/`, `?` or `#` ends the part before the `@`, so the host would be read from the value: `http://u:p/w@x` has host `u`
+describe('a ${...} before the @ of an address', () => {
+  const REFUSED = (path: string, way: string): string =>
+    `config key "${path}": the value of the environment variable SJ_PW stands before the "@" of the address and holds /, \\, ?, # or @, which would change the address; write it percent-encoded (%2F, %5C, %3F, %23, %40)${way}`;
+  const VALUES = ['p/w0rd', 'p\\w0rd', 'p?w0rd', 'p#w0rd', 'p@ss'];
+
+  it.each(VALUES)('in baseURL, a value %j is refused, and the message does not hold it', async (value) => {
+    expect(await refused('baseURL: http://u:${SJ_PW}@h.test\n', { SJ_PW: value })).toBe(REFUSED('baseURL', ', or give it in http.credentials'));
+  });
+
+  it.each(VALUES)('in model.baseURL, a value %j is refused', async (value) => {
+    expect(await refused(withBase('model:\n  baseURL: https://${SJ_PW}@llm.test/v1\n'), { SJ_PW: value })).toBe(REFUSED('model.baseURL', ''));
+  });
+
+  it('refuses the same from a default', async () => {
+    expect(await refused('baseURL: http://u:${SJ_PW:-p/w}@h.test\n', {})).toBe(REFUSED('baseURL', ', or give it in http.credentials'));
+  });
+
+  it.each<[string, string, Record<string, string>, string]>([
+    ['an encoded value', 'http://u:${SJ_PW}@h.test', { SJ_PW: 'p%2Fw%40' }, 'http://u:p%2Fw%40@h.test'],
+    ['a whole address from the environment', '${SJ_URL:-http://localhost:3000}', { SJ_URL: 'http://u:pw@h.test/a?b=1#c' }, 'http://u:pw@h.test/a?b=1#c'],
+    ['a value after the @', 'http://u:pw@${SJ_HOST}', { SJ_HOST: 'h.test/path' }, 'http://u:pw@h.test/path'],
+    ['a value in the path, where an @ follows', 'http://h.test/${SJ_PATH}/@x', { SJ_PATH: 'a/b' }, 'http://h.test/a/b/@x'],
+    ['a literal ${ before the @', 'http://u:$${SJ_PW}@h.test', { SJ_PW: 'a/b' }, 'http://u:${SJ_PW}@h.test'],
+  ])('takes %s', async (_case, written, env, expected) => {
+    expect((await load(`baseURL: ${JSON.stringify(written)}\n`, env)).baseURL).toBe(expected);
+  });
+});
+
 /** `a.b.c` with `value` as nested YAML blocks. */
 function nested(path: string, value: string): string {
   const keys = path.split('.');

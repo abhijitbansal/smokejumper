@@ -41,6 +41,7 @@ http:
 - `${` with no closing brace, or with a name that is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`), is an error.
 - They work anywhere inside a text value, more than once in one value, and never in a key.
 - They are replaced after the file is parsed, once. A value can therefore not add settings, and a `${...}` inside it is not read again.
+- In `baseURL` and `model.baseURL`, a value that stands before the `@` of the address may not hold `/`, `\`, `?`, `#` or `@`, which would change where the address points: the command exits 2. Write such a password percent-encoded (`%2F` for `/`), or give the password of the app in [`http.credentials`](#http).
 - The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
 - They are read from the environment that the command was given.
 

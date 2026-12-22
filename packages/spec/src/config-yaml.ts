@@ -192,6 +192,37 @@ function substitute(text: string, env: ConfigEnv, fail: Fail): { text: string; i
   return { text: out + text.slice(from), isFromEnv };
 }
 
+/** The settings that are an address with a place for user info, and what else than percent-encoding helps there. */
+const ADDRESSES: ReadonlyMap<string, string> = new Map([
+  [settingId(['baseURL']), ', or give it in http.credentials'],
+  [settingId(['model', 'baseURL']), ''],
+]);
+/** What ends the user info of an address, or the whole of the part before its path. */
+const CHANGES_AN_ADDRESS = /[/\\?#@]/;
+const REFERENCE = /\$\$\{|\$\{([^}]*)\}/g;
+
+/** The insides of the references that stand before the `@` of the address `text`, as it is written. */
+function userInfoReferences(text: string): string[] {
+  // each reference as letters of its length: what it holds is no part of the shape of the address
+  const shape = text.replace(REFERENCE, (reference) => 'x'.repeat(reference.length));
+  const start = shape.indexOf('//') + 2;
+  const authority = start === 1 ? '' : (shape.slice(start).split(/[/\\?#]/, 1)[0] as string);
+  const end = start + authority.lastIndexOf('@');
+  if (!authority.includes('@')) return [];
+  return [...text.matchAll(REFERENCE)].flatMap((match) => (match[1] !== undefined && match.index >= start && match.index < end ? [match[1]] : []));
+}
+
+/** By URL rules such a value would end the user info early, and the host would be read from the value itself. */
+function checkUserInfo(text: string, env: ConfigEnv, fail: Fail, otherWay: string): void {
+  for (const inside of userInfoReferences(text)) {
+    if (!CHANGES_AN_ADDRESS.test(valueOf(inside, env, fail))) continue;
+    const name = inside.split(':-', 1)[0] as string;
+    fail(
+      `the value of the environment variable ${name} stands before the "@" of the address and holds /, \\, ?, # or @, which would change the address; write it percent-encoded (%2F, %5C, %3F, %23, %40)${otherWay}`,
+    );
+  }
+}
+
 /** A key that is likely `key:value` written without the space, so its text may be a secret. */
 const LOOKS_LIKE_A_PAIR = /[\s:=]/;
 
@@ -221,9 +252,12 @@ function settle(value: unknown, path: readonly string[], walk: Walk): unknown {
   if (walk.values > MAX_VALUES) throw new ConfigError(`${walk.where}: ${TOO_MANY_ALIASES}`);
   if (value === null) throw noValue(path, walk.where);
   if (typeof value === 'string') {
-    const result = substitute(value, walk.env, (problem) => {
+    const fail: Fail = (problem) => {
       throw new ConfigError(`${walk.where}: ${settingName(path)}: ${problem}`);
-    });
+    };
+    const result = substitute(value, walk.env, fail);
+    const otherWay = ADDRESSES.get(settingId(path));
+    if (otherWay !== undefined) checkUserInfo(value, walk.env, fail, otherWay);
     if (result.isFromEnv) walk.fromEnv.add(settingId(path));
     return result.text;
   }
