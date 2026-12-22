@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { explicitConfigFile, findConfig, loadConfigFile, type ConfigSearch, type ConfigSeams, type ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from './io';
-import { knownSecrets } from './log/secrets';
+import { credentialSecrets } from './log/secrets';
 import { plainLine } from './text';
 
 export interface ProjectConfig {
@@ -56,7 +56,9 @@ export async function loadProjectConfig(
   if (invocation !== undefined) {
     invocation.configFound = config !== null;
     invocation.configLoads += 1;
-    if (config !== null) invocation.secrets.push(...knownSecrets(config, io.env));
+    // only what a name or a place says is a secret: the value of an ordinary header is often a word of a folder or an address,
+    // and masking it would take that out of a path the person has to use
+    if (config !== null) invocation.secrets.push(...credentialSecrets(config, io.env));
   }
   return { cwd, config, search };
 }

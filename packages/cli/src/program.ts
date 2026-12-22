@@ -117,7 +117,9 @@ async function printNextSteps(io: Io, invocation: Invocation): Promise<void> {
 
 /**
  * `io.err` with the secrets of every config this command line has loaded so far masked: a later error, of any command, may quote a
- * value of the config from a spec or another file (D178). Stdout is data, and is not touched.
+ * value of the config from a spec or another file (D178). Stdout is data, and is not touched. Nor are the `next:` hints that `runCli`
+ * prints when a command has ended (`printNextSteps` writes to `io` itself): a masked command cannot be pasted. A run prints its
+ * hints with its summary, through this writer, so those are masked like the rest of the run's lines.
  */
 function maskedErr(io: Io, invocation: Invocation): Io['err'] {
   let count = 0;

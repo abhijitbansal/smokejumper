@@ -102,6 +102,33 @@ describe('a value of the config that is a secret, in an error that comes after t
   });
 });
 
+// an ordinary header value is often an ordinary word: masking it would take the folder out of a path that the person needs
+describe('a value of a header whose name says no secret, on stderr', () => {
+  it('is left in the path that a command names', async () => {
+    const cwd = join(await tempProject(), 'storefront');
+    await mkdir(cwd);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), 'baseURL: http://127.0.0.1:1\nhttp:\n  headers:\n    x-app: storefront\n');
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    expect(await runCli(['runs'], f.io)).toBe(0);
+
+    expect(f.stderr()).toContain(join(cwd, '.smokejumper', 'runs'));
+  });
+});
+
+// a hint is a command to paste, so it is left whole; the values it repeats are the ones the person typed or the app's address
+describe('the next steps of a command, on stderr', () => {
+  it('are not masked, so that they can be pasted', async () => {
+    const cwd = await tempProject({ 'smokejumper.config.yaml': 'baseURL: http://127.0.0.1:1/Canary_Key_123456\nhttp:\n  headers:\n    x-api-key: Canary_Key_123456\n' });
+    // no hint is given in CI
+    const f = fakeIo(cwd, { CI: '', SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    await runCli(['init'], f.io);
+
+    expect(f.stderr()).toContain('crawl http://127.0.0.1:1/Canary_Key_123456');
+  });
+});
+
 describe('the text of a config error, in every command', () => {
   let raw: string[];
   beforeAll(async () => {
