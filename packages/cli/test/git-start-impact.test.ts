@@ -11,6 +11,7 @@ import { prepareRun } from '../src/commands/run';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
+import { configYaml } from './helpers';
 
 scrubGitEnv();
 
@@ -21,7 +22,7 @@ afterEach(() => {
 });
 
 const FILES: Record<string, string> = {
-  'smokejumper.config.mjs': "export default { baseURL: 'http://127.0.0.1:1', framework: 'nextjs-app' };\n",
+  'smokejumper.config.yaml': configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'nextjs-app' }),
   '.gitignore': 'app/hidden/\n',
   'app/layout.tsx': 'export default function RootLayout({ children }: { children: unknown }) {\n  return children;\n}\n',
   'app/page.tsx': "export default function Home() {\n  return 'home';\n}\n",

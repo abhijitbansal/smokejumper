@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 const move = (to: string): string => `<script>addEventListener('load', () => { location.href = ${to}; });</script>`;
 // A blocked registration gives nothing back and no worker ever gets ready, so the page moves on at once
@@ -34,7 +34,7 @@ afterAll(() => site.close());
 
 /** `plan --pack` of the routes with `/admin/**` excluded: the page texts it packed, and the paths the server was asked for. */
 async function pack(...routes: string[]): Promise<{ text: string; asked: string[] }> {
-  const dir = await tempProject({ 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}' });\n` }, { linkCli: true });
+  const dir = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: site.url }) });
   const before = site.requests.length;
   const r = await runCli(['plan', '--pack', ...routes, '--exclude', '/admin/**'], { cwd: dir });
   const asked = site.requests.slice(before).map((q) => q.url);

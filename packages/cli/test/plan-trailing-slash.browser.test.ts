@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadSpecs, resolveSpecUrl } from '@smokejumper/spec';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 const home = (links: string): string =>
   `<!doctype html><html lang="en"><head><title>Home | Shop</title></head><body><main><h1>Home</h1>${links}</main></body></html>`;
@@ -47,10 +47,9 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
   const project = (site: TestServer, files: Record<string, string> = {}) =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440] }),
         ...files,
       },
-      { linkCli: true },
     );
   const specsDir = (cwd: string) => join(cwd, 'smokejumper', 'specs');
   const specsOf = async (cwd: string) => (await readdir(specsDir(cwd)).catch(() => [])).sort();

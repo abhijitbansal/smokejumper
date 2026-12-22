@@ -97,7 +97,7 @@ Commands:
 
 ## init
 
-Run once per project, from the app folder. It never overwrites a file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.
+Run once per project, from the app folder. It writes `smokejumper.config.yaml` and overwrites no file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.
 
 ```text
 Usage: smokejumper init [options]

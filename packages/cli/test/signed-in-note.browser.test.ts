@@ -1,7 +1,7 @@
 /** A run says it was signed in only when something it did used a sign-in: a configured `auth` that no spec or crawl used is none. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { latestRun, page, runCli, tempProject, configYaml } from './helpers';
 
 let site: TestServer;
 beforeAll(async () => {
@@ -16,11 +16,10 @@ const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: p\ns
 async function ran(specs: Record<string, string>) {
   const dir = await tempProject(
     {
-      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], auth: { user: { storageState: 'auth/user.json' } } });\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], auth: { user: { storageState: 'auth/user.json' } } }),
       'auth/user.json': STATE,
       ...specs,
     },
-    { linkCli: true },
   );
   const r = await runCli(['run', '--no-model'], { cwd: dir });
   expect(r.code).toBe(0);

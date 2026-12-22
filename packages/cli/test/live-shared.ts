@@ -7,7 +7,7 @@ import { liveServerFor } from '../src/live/command';
 import type { LiveServer } from '../src/live/server';
 import { finding, report } from '../../report/test/helpers';
 import { memberOn } from '../../report/test/members-shared';
-import { tempProject } from './helpers';
+import { configYaml, tempProject } from './helpers';
 
 export const RUN_ID = '20261203-120000-abcd';
 export const ID_PAGE = 'ccccccccccc3';
@@ -51,7 +51,7 @@ export async function liveRun(value: Report = liveReport(), files: Record<string
   const run = `.smokejumper/runs/${value.run.id}`;
   const text = { ...RUN_FILES, 'report.html': '<html>disk</html>', 'report.json': JSON.stringify(value) };
   const inRun = Object.fromEntries(Object.entries(text).map(([rel, content]) => [`${run}/${rel}`, content]));
-  const root = await tempProject({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3100' };\n", '.smokejumper/runs/latest.txt': `${value.run.id}\n`, ...inRun });
+  const root = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3100' }), '.smokejumper/runs/latest.txt': `${value.run.id}\n`, ...inRun });
   for (const [rel, content] of Object.entries(files)) {
     await mkdir(dirname(join(root, run, rel)), { recursive: true });
     await writeFile(join(root, run, rel), content);

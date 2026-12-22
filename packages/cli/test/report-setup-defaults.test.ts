@@ -8,7 +8,7 @@ import { runSetupOf } from '../src/provenance/run-setup';
 
 const ROOT = '/work/project';
 const PLAIN = 'hunter2-like-secret';
-const config = (input: object) => resolveConfig({ baseURL: 'http://localhost:3000', ...input }, ROOT, `${ROOT}/smokejumper.config.mts`);
+const config = (input: object) => resolveConfig({ baseURL: 'http://localhost:3000', ...input }, ROOT, `${ROOT}/smokejumper.config.yaml`);
 const outcome = (): RunOutcome => ({ pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-21T10:00:00.000Z', durationMs: 0, budgetExhausted: false });
 
 /** The report as it is written and read again: built from the setup of a run, through JSON and the schema. */

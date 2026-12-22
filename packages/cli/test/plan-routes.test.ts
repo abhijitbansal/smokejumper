@@ -5,6 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { parseRouteArg, parseRoutesFile } from '../src/commands/plan-pages';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 // The route list of `plan --pack` (D251): `<route>=<path>` for a dynamic route, one route per line in a file. Parsing is
 // pure; the flag checks run through the CLI and exit 2 before any browser starts (the config points at a closed port).
@@ -56,7 +57,7 @@ describe('parseRoutesFile', () => {
 describe('the route flags of plan exit 2 before any browser run', () => {
   async function project(): Promise<string> {
     const cwd = await makeTempDir('sj-plan-routes-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
     await writeFile(join(cwd, 'bad.txt'), '/ok\n/p/[id]\n');
     return cwd;
   }

@@ -3,15 +3,16 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { writeFiles } from './git-repo';
+import { configYaml } from './helpers';
 
 // `smokejumper routes` (D253): lists the routes the CLI can find and the spec that covers each. Everything here runs
 // without --crawl, so no browser starts: the config points at a closed port and the command never asks it for a page.
 
-const config = (framework: string) => `export default { baseURL: 'http://127.0.0.1:1', framework: '${framework}' };\n`;
+const config = (framework: string) => configYaml({ baseURL: 'http://127.0.0.1:1', framework: framework });
 const ABOUT_SPEC = 'about:\n  route: /about\n  purpose: Who runs the shop.\n  status: approved\n';
 
 const NEXT_APP: Record<string, string> = {
-  'smokejumper.config.mjs': config('nextjs-app'),
+  'smokejumper.config.yaml': config('nextjs-app'),
   'app/layout.tsx': 'export default function RootLayout({ children }: { children: unknown }) {\n  return children;\n}\n',
   'app/page.tsx': 'export default function Home() {\n  return null;\n}\n',
   'app/about/page.tsx': 'export default function About() {\n  return null;\n}\n',
@@ -58,7 +59,7 @@ describe('smokejumper routes', () => {
   });
 
   it('reports adapterCoverage none for a vite project in JSON and says so on the last line of the table', async () => {
-    const files = { 'smokejumper.config.mjs': config('vite'), 'index.html': '<!doctype html>\n', 'smokejumper/specs/specs.yaml': ABOUT_SPEC };
+    const files = { 'smokejumper.config.yaml': config('vite'), 'index.html': '<!doctype html>\n', 'smokejumper/specs/specs.yaml': ABOUT_SPEC };
     const json = await routes(files, ['--json']);
     expect(json.code).toBe(0);
     expect(JSON.parse(json.stdout)).toMatchObject({ framework: 'vite', adapterCoverage: 'none' });

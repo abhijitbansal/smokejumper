@@ -7,7 +7,7 @@ import { request as pwRequest, type APIRequestContext, type Browser } from 'play
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { BUGGY_PAGE, latestRun, runCli, tempProject } from './helpers';
+import { BUGGY_PAGE, latestRun, runCli, tempProject, configYaml } from './helpers';
 import { writeReportFixture } from './report-fixture';
 
 /** The eight tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
@@ -96,7 +96,7 @@ describe("smokejumper's own report, held to smokejumper's own checks", () => {
 
   it('the same holds for the report of a real crawl', async () => {
     // the gate on, so that the unlabelled input fails the crawl and the report under test is a failing one (D408)
-    const cwd = await tempProject({ 'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: site.url, checks: { a11y: { gate: true } } })};\n` });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: site.url, checks: { a11y: { gate: true } } }) });
     const r = await runCli(['crawl', `${site.url}/buggy`, '--viewports', '1440'], { cwd });
     expect(r.code).toBe(1);
     const run = await latestRun(cwd);

@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding, Report } from '@smokejumper/core';
@@ -7,6 +7,7 @@ import { textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
 import { twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 import { richReport } from './report-fixture';
 import { heldReport, redactedReport } from './share-copy-helpers';
 
@@ -142,27 +143,30 @@ describe('analyze --ingest attaches an answer', () => {
     expect(textOf(network)).toContain('2 checks made 3 requests');
   });
 
-  // The trust model of D271 part 15, kept honest: a run reference needs `runsDir`, which the config gives, so every command that
-  // takes one imports the config, an --ingest included. The docs say so (cli.md, Run references); this fails if that changes.
-  it('--ingest imports the project config, as every command that takes a run reference does', async () => {
+  // D271 part 15: the page is written again from the project as it is now, so an --ingest reads the config. The specs folder it
+  // names is where the purpose of a route on the page comes from.
+  it('--ingest reads the project config: the specs of its specsDir give the page the purpose of a route', async () => {
     const p = await ingestProject();
-    const marker = join(p.cwd, 'config-ran.txt');
-    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\nexport default { baseURL: 'http://localhost:3000', framework: 'generic' };\n`);
-    expect(await access(marker).then(() => true, () => false)).toBe(false);
+    await mkdir(join(p.cwd, 'qa', 'specs'), { recursive: true });
+    await writeFile(join(p.cwd, 'qa', 'specs', 'a.md'), '---\nroute: /a\npurpose: Sell the SJ plan cards.\n---\n');
+    // control: with no config, qa/specs is not the specs folder
+    expect((await ingest(p, GOOD)).code).toBe(0);
+    expect(await read(p.dir, 'report.html')).not.toContain('Sell the SJ plan cards.');
+    await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir: 'qa/specs' }));
     const r = await ingest(p, GOOD);
     expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(p.dir, 'report.html')}\n` });
-    expect(await access(marker).then(() => true, () => false)).toBe(true);
+    expect(await read(p.dir, 'report.html')).toContain('Sell the SJ plan cards.');
   });
 
   it('a config that cannot be loaded does not stop or change the ingest', async () => {
     const p = await ingestProject();
-    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), "throw new Error('the config is broken');\n");
+    await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ notASetting: true }));
     const withConfig = await ingest(p, GOOD);
     expect(withConfig.code).toBe(0);
     // the page still has the network summary: only the spec and perf facts are left out
     expect(textOf(networkTab(await read(p.dir, 'report.html')))).toContain('2 checks made 3 requests');
     // control: the same ingest with no config file prints the same
-    await rm(join(p.cwd, 'smokejumper.config.mjs'));
+    await rm(join(p.cwd, 'smokejumper.config.yaml'));
     const without = await ingest(p, GOOD);
     expect(without.code).toBe(0);
     expect({ stdout: withConfig.stdout, stderr: withConfig.stderr }).toEqual({ stdout: without.stdout, stderr: without.stderr });

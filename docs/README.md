@@ -12,7 +12,7 @@
 | [Try it](https://abhijitbansal.github.io/smokejumper/try.html) | A page of the site: install the skill in your own app, start the dev server, ask your agent. Commands to copy, six prompts (the first gives a report on a fresh app), what to check, how to remove it. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, the run log, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval, refreshing specs and proposals. |
-| [config.md](config.md) | Every config key and default, sign-in states (`auth`), `.ts` versus `.mts`. |
+| [config.md](config.md) | Every config key and default, sign-in states (`auth`), environment variables, quoting. |
 | [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |

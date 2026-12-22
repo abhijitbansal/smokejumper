@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RUN_ID_PATTERN, userSlug } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, runCli, tempProject, configYaml } from './helpers';
 
 // `--run-id` and SMOKEJUMPER_RUN_ID (v0.2 P2): a named group of runs, `<runsDir>/<name>/<id>/`, next to the 0.1.0 layout.
 
@@ -22,9 +22,9 @@ describe('--run-id on the commands that make a run', () => {
   const readRun = async (cwd: string, ref: string) => JSON.parse(await readFile(join(runsOf(cwd), ref, 'report.json'), 'utf8'));
   const top = (cwd: string) => readFile(join(runsOf(cwd), 'latest.txt'), 'utf8');
 
-  const configTs = () => `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440] });\n`;
+  const config = (extra: Record<string, unknown> = {}) => configYaml({ baseURL: server.url, viewports: [1440], ...extra });
   const SPEC = '---\nroute: /clean\npurpose: test\nstatus: approved\n---\n';
-  const project = () => tempProject({ 'smokejumper.config.ts': configTs(), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+  const project = () => tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/clean.md': SPEC });
 
   it('crawl --run-id files the run under the group and records the name in the report', async () => {
     const cwd = await tempProject();
@@ -180,7 +180,7 @@ describe('--run-id on the commands that make a run', () => {
     });
 
     it('0 beats runIdHost: true in the config of a project', async () => {
-      const cwd = await tempProject({ 'smokejumper.config.ts': configTs().replace('viewports: [1440]', 'viewports: [1440], runIdHost: true'), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config({ runIdHost: true }), 'smokejumper/specs/clean.md': SPEC });
       const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '0' } });
       expect(r.code).toBe(0);
       const id = (await top(cwd)).trim();
@@ -231,7 +231,7 @@ describe('--run-id on the commands that make a run', () => {
   });
 
   it('plan --pack --run-id files the pack under the group', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': configTs(), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/clean.md': SPEC });
     const r = await runCli(['plan', '/about', '--pack', '--run-id', 'plan-1'], { cwd });
     expect(r.code).toBe(0);
     const ref = (await top(cwd)).match(new RegExp(`^(plan-1/(${ID}))\n$`));

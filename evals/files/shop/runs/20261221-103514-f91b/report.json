@@ -29,7 +29,7 @@
       "source": "package.json"
     },
     "config": {
-      "file": "smokejumper.config.ts",
+      "file": "smokejumper.config.yaml",
       "settings": [
         {
           "key": "baseURL",

@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { zipRefusal } from '../src/commands/report-zip';
 import { cli, COPY, filesIn, inRun, namesIn, project as baseProject, put, REPORT_JSON, ZIP } from './report-zip-helpers';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 import { heldFiles } from './share-copy-helpers';
 
 /** What a run folder holds that goes into a zip as it is: a clean file of the tool comes out byte for byte. */
@@ -167,7 +167,7 @@ describe('report --zip', () => {
     const page = { route, url: `http://localhost:3100${route}`, viewport: 375, kind: 'page', status: 200, durationMs: 900, metrics: {} };
     const json = JSON.stringify({ ...(JSON.parse(REPORT_JSON) as object), pages: [page] });
     const { cwd, dir } = await project({ 'report.json': json, [COPY]: 'the copy' });
-    await put(cwd, 'smokejumper.config.mjs', "export default { baseURL: 'http://localhost:3100', perf: { gateBudgets: true } };\n");
+    await put(cwd, 'smokejumper.config.yaml', configYaml({ baseURL: 'http://localhost:3100', perf: { gateBudgets: true } }));
     await put(cwd, 'smokejumper/specs/shop.md', `---\nroute: ${route}\npurpose: ${purpose}\nstatus: approved\n---\n`);
     let run = dir;
     if (!ofThisProject) {

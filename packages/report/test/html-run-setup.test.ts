@@ -58,7 +58,7 @@ describe('the facts that are always visible', () => {
   it('are the config file, the command, the screen sizes, what is ignored and changed, git, when, where and by what, in that order', () => {
     expect(Object.keys(factsOf(exampleReport()))).toEqual(['config-file', 'mode', 'widths', 'ignored', 'changed', 'commit', 'started', 'duration', 'base-url', 'tool', 'run']);
     expect(factsOf(exampleReport())).toMatchObject({
-      'config-file': 'smokejumper.config.mts', mode: 'crawl', widths: '375 px', ignored: 'none', changed: '2 settings',
+      'config-file': 'smokejumper.config.yaml', mode: 'crawl', widths: '375 px', ignored: 'none', changed: '2 settings',
       commit: 'commit 5aa3f21 on feat/checkout-12, 2 files not committed', started: '2026-12-03 12:00 UTC', duration: '1 s',
       'base-url': 'http://localhost:3100', tool: 'smokejumper 0.0.0', run: 'shop-42',
     });
@@ -162,7 +162,7 @@ describe('how to change a setting', () => {
   const lineOf = (r: Report): string => textOf(/<p class="rs-change"[\s\S]*?<\/p>/.exec(closedOf(renderHtml(r)))![0]);
 
   it('names the config file and the command that prints every setting', () => {
-    expect(lineOf(exampleReport())).toBe('To change a setting, edit smokejumper.config.mts. To see every setting and its default, run npx smokejumper init --print-config.');
+    expect(lineOf(exampleReport())).toBe('To change a setting, edit smokejumper.config.yaml. To see every setting and its default, run npx smokejumper init --print-config.');
   });
 
   it('says to add the setting to a config file when the report names none', () => {

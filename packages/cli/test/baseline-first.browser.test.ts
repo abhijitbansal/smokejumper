@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { configYaml, page, runCli, tempProject } from './helpers';
 
 let site: TestServer;
 beforeAll(async () => {
@@ -15,14 +15,11 @@ beforeEach(() => {
 });
 
 const project = (baseline: string): Promise<string> =>
-  tempProject(
-    {
-      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440] });\n`,
-      'smokejumper/specs/home.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
-      'smokejumper/baseline.json': baseline,
-    },
-    { linkCli: true },
-  );
+  tempProject({
+    'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440] }),
+    'smokejumper/specs/home.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
+    'smokejumper/baseline.json': baseline,
+  });
 
 const CONFLICT = '<<<<<<< HEAD\n{"version":1,"entries":[]}\n=======\n{"version":1,"entries":[]}\n>>>>>>> other\n';
 

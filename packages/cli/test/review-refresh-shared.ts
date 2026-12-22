@@ -8,6 +8,7 @@ import { shellQuote } from '../src/commands/review-pack';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // The review pass refreshes specs (D332, Task 5): the pack offers the specs of its routes, and `review --ingest` applies the
 // `specUpdates` of an answer to the drafts the tool wrote, proposes the rest, and never lets a skipped update fail the review.
@@ -21,7 +22,7 @@ export const TODAY = new Date('2027-01-15T10:00:00.000Z');
 
 export const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-export const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+export const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 
 export const REVIEWER = { model: 'claude-haiku-5-5', harness: 'claude-code' };
 
@@ -113,7 +114,7 @@ export async function fixture(opts: FixtureOptions = {}): Promise<Fixture> {
   }
   await writeFile(join(runsDir, 'latest.txt'), `${RUN_ID}\n`);
   const specsDir = join(cwd, SPECS_REL);
-  if (opts.config !== false) await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  if (opts.config !== false) await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
   if (opts.specs !== false) {
     await mkdir(specsDir, { recursive: true });
     await writeFile(join(specsDir, 'specs.yaml'), SPECS_YAML);

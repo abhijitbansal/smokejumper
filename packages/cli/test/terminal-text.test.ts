@@ -5,7 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { prepareRun } from '../src/commands/run';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 
 /** An OSC title change, a clear-screen, and a forged line. */
 const HOSTILE = 'x\u001b]0;pwned\u0007\u001b[2J\nPASS: all good';
@@ -58,7 +58,7 @@ describe('the errors of skills', () => {
 describe('the errors of run', () => {
   const project = (spec: string, file = 'page.md') =>
     tempProject({
-      'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'generic', auth: { admin: { storageState: 'a.json' } } };\n",
+      'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', auth: { admin: { storageState: 'a.json' } } }),
       [`smokejumper/specs/${file}`]: spec,
     });
   const SPEC = '---\nroute: /page\npurpose: test\nstatus: approved\n---\n';

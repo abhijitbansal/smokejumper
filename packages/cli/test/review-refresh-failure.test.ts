@@ -5,6 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // The spec files are written before the page is rendered and the run's files are written (D332), so the page shows what the
 // refresh changed. A render that throws then leaves refreshed specs and no stored review: the command says so, and the same
@@ -52,7 +53,7 @@ async function project(): Promise<{ cwd: string; dir: string; specFile: string; 
   await writeFile(join(dir, page.screenshot), TINY_PNG);
   await writeFile(join(dir, page.snapshot), '- heading "Home"\n');
   await writeFile(join(cwd, '.smokejumper', 'runs', 'latest.txt'), `${RUN_ID}\n`);
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
   await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
   const specFile = join(cwd, 'smokejumper', 'specs', 'specs.yaml');
   await writeFile(specFile, SPEC);

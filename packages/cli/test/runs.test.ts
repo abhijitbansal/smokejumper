@@ -7,6 +7,7 @@ import { resolveRunRef } from '../src/commands/run-ref';
 import { listRuns } from '../src/commands/runs';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 const BASE_URL = 'http://localhost:3000';
 
@@ -233,7 +234,7 @@ describe('smokejumper runs', () => {
 
   it('reads the config\'s runsDir', async () => {
     const cwd = await makeTempDir('sj-runs-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', runsDir: 'qa-runs' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', runsDir: 'qa-runs' }));
     await writeReport(join(cwd, 'qa-runs'), '20261213-101500-a1b2', { command: 'run', pages: 7 });
     const f = fakeIo(cwd);
     expect(await runCli(['runs'], f.io)).toBe(0);

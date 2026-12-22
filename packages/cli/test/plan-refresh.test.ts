@@ -134,7 +134,7 @@ describe('plan --refresh flags', () => {
 
   it('plan --refresh in a project with no spec says so and exits 0 without visiting anything', async () => {
     const cwd = await makeTempDir('sj-plan-refresh-empty-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
 
     const r = await plan(cwd, ['--refresh']);
 
@@ -318,13 +318,13 @@ describe('plan --ingest of a refresh pack', () => {
   });
 
   it('refuses the pack of another project, as the draft ingest does, and writes nothing', async () => {
-    const f = await refreshProject({ configPath: '/elsewhere/app/smokejumper.config.mjs' });
+    const f = await refreshProject({ configPath: '/elsewhere/app/smokejumper.config.yaml' });
     const before = await sameText([f.yamlPath, f.mdPath]);
 
     const r = await ingest(f, answerOf([{ specId: 'pricing', summary: 'Text for the wrong project' }]));
 
     expect(r.code).toBe(2);
-    expect(r.stderr).toBe(`error: this pack was built for /elsewhere/app/smokejumper.config.mjs; the current project is ${join(f.cwd, 'smokejumper.config.mjs')}\n`);
+    expect(r.stderr).toBe(`error: this pack was built for /elsewhere/app/smokejumper.config.yaml; the current project is ${join(f.cwd, 'smokejumper.config.yaml')}\n`);
     expect(await sameText([f.yamlPath, f.mdPath])).toEqual(before);
     expect(await readOptional(join(f.runDir, 'spec-proposals.json'))).toBeNull();
   });

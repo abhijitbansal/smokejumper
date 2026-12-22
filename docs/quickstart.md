@@ -23,7 +23,7 @@ How it fits together: [docs/architecture.md](architecture.md) (with an [interact
 
 ## Requirements
 
-- Node.js 22.18 or later (23.6 or later on the 23 line). Node strips TypeScript types itself, which is how `smokejumper.config.ts` and the auth setup script load. On an older Node the CLI exits 2 at once and says which version it found.
+- Node.js 22.18 or later (23.6 or later on the 23 line). Node strips TypeScript types itself, which is how the auth setup script loads. On an older Node the CLI exits 2 at once and says which version it found.
 - Chromium, installed through Playwright (step 2 below).
 - git, for `npx smokejumper impact` and `run --changed`.
 
@@ -73,17 +73,17 @@ npm links the `playwright` package the CLI depends on (1.64.1), so this installs
 npx smokejumper init
 ```
 
-It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "module"`), `smokejumper/specs/.gitkeep`, `smokejumper/specs/specs.yaml` (the legend of the spec keys and no spec), and `smokejumper/auth.setup.ts` (`.mts` likewise), and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `astro` when it lists `astro`, else `vite` when it lists `vite`, else `generic`; `--framework` picks one (`nextjs-app`, `astro`, `vite` or `generic`), and the first line `init` prints names the one it wrote.
+It writes `smokejumper.config.yaml`, `smokejumper/specs/.gitkeep`, `smokejumper/specs/specs.yaml` (the legend of the spec keys and no spec), and `smokejumper/auth.setup.ts` (`.mts` when `package.json` has no `"type": "module"`), and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `astro` when it lists `astro`, else `vite` when it lists `vite`, else `generic`; `--framework` picks one (`nextjs-app`, `astro`, `vite` or `generic`), and the first line `init` prints names the one it wrote.
 
 The config lists every setting: the ones `init` found are on, the rest are commented out at their default, each with one line that explains it. `npx smokejumper init --print-config` prints it and writes nothing, so you can see the settings an older config does not list. In a git repository you can run the commands from a subfolder: they find the config above ([docs/cli.md](cli.md#where-the-config-is-looked-for)).
 
-In a package without `"type": "module"`, `init` writes `.mts` files so Node prints no `MODULE_TYPELESS_PACKAGE_JSON` warning.
+The config is YAML. A secret or a preview address comes from the environment, as `${NAME}` or `${NAME:-text}` ([docs/config.md](config.md#environment-variables)). In a package without `"type": "module"`, `init` writes the sign-in script as `.mts` so Node prints no `MODULE_TYPELESS_PACKAGE_JSON` warning. A project with a `smokejumper.config.ts` from before 0.4.0: see [Coming from a TypeScript config](config.md#coming-from-a-typescript-config).
 
 `init` writes the adapter it detects: `nextjs-app`, `astro`, `vite` or `generic`. Check the line it printed; change `framework` in the config if it guessed wrong. It only matters for `impact` and `run --changed` (step 8).
 
 ### 4. Crawl the running app
 
-Start your app. `init` wrote its framework's dev-server address as `baseURL` (port 3000 for Next and `generic`, 4321 for Astro, 5173 for Vite); if your app is elsewhere, set `baseURL` in `smokejumper.config.ts` (or `.mts`) to its address first. Then crawl that same address (shown here for port 3000):
+Start your app. `init` wrote its framework's dev-server address as `baseURL` (port 3000 for Next and `generic`, 4321 for Astro, 5173 for Vite); if your app is elsewhere, set `baseURL` in `smokejumper.config.yaml` to its address first. Then crawl that same address (shown here for port 3000):
 
 ```sh
 npx smokejumper crawl http://localhost:3000

@@ -11,6 +11,7 @@ import { refusalSentence } from '../src/auth/verify';
 import { WINDOW_OPENED } from '../src/auth/window';
 import { runAuthLogin, type AuthOptions } from '../src/commands/auth';
 import { fakeIo, type FakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 const MARKER = 'SJ-MARKER-7f3a9c';
 const OLD = '{"old":true}';
@@ -45,12 +46,9 @@ async function startApp(): Promise<TestServer> {
   return server;
 }
 
-async function project(server: TestServer, extra = ''): Promise<string> {
+async function project(server: TestServer, more: Record<string, unknown> = {}): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
-  await writeFile(
-    join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${server.url}/app', auth: { user: { storageState: '.auth/user.json' } }${extra} };\n`,
-  );
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: `${server.url}/app`, auth: { user: { storageState: '.auth/user.json' } }, ...more }));
   return cwd;
 }
 
@@ -168,7 +166,7 @@ describe('auth login', () => {
 
   it('the http access of a page pass applies in the window', async () => {
     const server = await startApp();
-    const cwd = await project(server, ", http: { headers: { 'x-bypass': 'k1' } }");
+    const cwd = await project(server, { http: { headers: { 'x-bypass': 'k1' } } });
 
     await login(cwd, async (page) => visit(page, `${server.url}/sign-in`));
 

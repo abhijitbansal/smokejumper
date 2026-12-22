@@ -8,10 +8,11 @@ import { contextOf, hintsFor } from '../src/next-steps/emit';
 import type { Io } from '../src/io';
 import type { Given } from '../src/next-steps/types';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 import { outcomeOf } from './next-steps-scenarios';
 
 const GIVEN: Given = { flags: [], json: false, quiet: false };
-const CONFIG = "export default { baseURL: 'http://localhost:3000' };\n";
+const CONFIG = configYaml({ baseURL: 'http://localhost:3000' });
 
 /** A folder with `files` and the given empty folders */
 async function folder(files: Record<string, string> = {}, dirs: string[] = []): Promise<string> {
@@ -26,7 +27,7 @@ async function folder(files: Record<string, string> = {}, dirs: string[] = []): 
 
 describe('contextOf: whether a config is there', () => {
   it('finds the config of the working directory without being told', async () => {
-    const dir = await folder({ 'smokejumper.config.mjs': CONFIG });
+    const dir = await folder({ 'smokejumper.config.yaml': CONFIG });
 
     const ctx = await contextOf(fakeIo(dir).io, outcomeOf('runs', {}, { hasConfig: false }), GIVEN);
 
@@ -34,7 +35,7 @@ describe('contextOf: whether a config is there', () => {
   });
 
   it('finds the config of a folder above, up to the folder that holds .git, as the commands do (control: a folder with none says false)', async () => {
-    const dir = await folder({ 'smokejumper.config.mjs': CONFIG }, ['app/sub', '.git']);
+    const dir = await folder({ 'smokejumper.config.yaml': CONFIG }, ['app/sub', '.git']);
     const bare = await folder();
 
     const below = await contextOf(fakeIo(join(dir, 'app', 'sub')).io, outcomeOf('runs', {}, { hasConfig: null }), GIVEN);
@@ -46,7 +47,7 @@ describe('contextOf: whether a config is there', () => {
 
   it('looks in the folder --cwd names, not the working directory', async () => {
     const parent = await folder({}, ['with', 'without']);
-    await writeFile(join(parent, 'with', 'smokejumper.config.mjs'), CONFIG);
+    await writeFile(join(parent, 'with', 'smokejumper.config.yaml'), CONFIG);
 
     const withIt = await contextOf(fakeIo(parent).io, outcomeOf('runs', {}, { hasConfig: null }), { ...GIVEN, cwd: 'with' });
     const withoutIt = await contextOf(fakeIo(parent).io, outcomeOf('runs', {}, { hasConfig: null }), { ...GIVEN, cwd: 'without' });
@@ -57,8 +58,8 @@ describe('contextOf: whether a config is there', () => {
   it('trusts the command that loaded a config: --config names a file a walk could not find', async () => {
     const dir = await folder();
 
-    const loaded = await contextOf(fakeIo(dir).io, outcomeOf('runs', {}, { hasConfig: true }), { ...GIVEN, config: 'elsewhere/x.mjs' });
-    const notLoaded = await contextOf(fakeIo(dir).io, outcomeOf('runs', {}, { hasConfig: false }), { ...GIVEN, config: 'elsewhere/x.mjs' });
+    const loaded = await contextOf(fakeIo(dir).io, outcomeOf('runs', {}, { hasConfig: true }), { ...GIVEN, config: 'elsewhere/x.yaml' });
+    const notLoaded = await contextOf(fakeIo(dir).io, outcomeOf('runs', {}, { hasConfig: false }), { ...GIVEN, config: 'elsewhere/x.yaml' });
 
     expect([loaded.hasConfig, notLoaded.hasConfig]).toEqual([true, false]);
   });
@@ -67,7 +68,7 @@ describe('contextOf: whether a config is there', () => {
 describe('contextOf: a lookup that a rule stopped (R5)', () => {
   /** A project with `.git`, a config at its root (when `config`), and an app folder; a user id that is not the owner stops the walk. */
   async function stoppedProject(config: boolean): Promise<string> {
-    const dir = await folder(config ? { 'smokejumper.config.mjs': CONFIG } : {}, ['app', '.git']);
+    const dir = await folder(config ? { 'smokejumper.config.yaml': CONFIG } : {}, ['app', '.git']);
     await chmod(dir, 0o755);
     await chmod(join(dir, 'app'), 0o755);
     return join(dir, 'app');
@@ -93,13 +94,13 @@ describe('contextOf: a lookup that a rule stopped (R5)', () => {
 
 describe('contextOf: a --config that is a file is a config (H3)', () => {
   it('counts a given --config that exists, against --cwd as the commands read it, and not one that is missing or a folder', async () => {
-    const dir = await folder({ 'app/mine.mjs': CONFIG }, ['app/a-folder.mjs']);
+    const dir = await folder({ 'app/mine.yaml': CONFIG }, ['app/a-folder.yaml']);
     const asked = async (given: Partial<Given>) => (await contextOf(fakeIo(dir).io, outcomeOf('skills', { sub: 'install' }, { hasConfig: null, sub: 'install' }), { ...GIVEN, ...given })).hasConfig;
 
-    expect(await asked({ config: 'app/mine.mjs' })).toBe(true);
-    expect(await asked({ config: 'mine.mjs', cwd: 'app' })).toBe(true);
-    expect(await asked({ config: 'nope.mjs' })).toBe(false);
-    expect(await asked({ config: 'app/a-folder.mjs' })).toBe(false);
+    expect(await asked({ config: 'app/mine.yaml' })).toBe(true);
+    expect(await asked({ config: 'mine.yaml', cwd: 'app' })).toBe(true);
+    expect(await asked({ config: 'nope.yaml' })).toBe(false);
+    expect(await asked({ config: 'app/a-folder.yaml' })).toBe(false);
   });
 });
 
@@ -137,11 +138,11 @@ describe('contextOf: git, the terminal, CI and the launcher', () => {
 
   it('takes npx smokejumper under npx or pnpm exec (a user agent is set), and carries what the person typed', async () => {
     const dir = await folder();
-    const given: Given = { flags: [{ flag: '--cwd', value: 'app' }], json: false, quiet: false, cwd: 'app', config: 'c.mjs' };
+    const given: Given = { flags: [{ flag: '--cwd', value: 'app' }], json: false, quiet: false, cwd: 'app', config: 'c.yaml' };
 
     const ctx = await contextOf(fakeIo(dir, { npm_config_user_agent: 'npm/11.5.1 node/v24.7.0 darwin arm64' }).io, outcomeOf('runs'), given);
 
-    expect(ctx).toMatchObject({ prefix: 'npx smokejumper', cwd: 'app', config: 'c.mjs', json: false, quiet: false, given: given.flags });
+    expect(ctx).toMatchObject({ prefix: 'npx smokejumper', cwd: 'app', config: 'c.yaml', json: false, quiet: false, given: given.flags });
   });
 
   it('takes npx smokejumper when it cannot tell how the tool was started (no entry file, no user agent)', async () => {
@@ -175,7 +176,7 @@ describe('hintsFor', () => {
   });
 
   it('gives the hints of the outcome in a folder where they work (control: the same call with CI is empty above)', async () => {
-    const dir = await folder({ 'smokejumper.config.mjs': CONFIG });
+    const dir = await folder({ 'smokejumper.config.yaml': CONFIG });
 
     const hints = await hintsFor(fakeIo(dir, { CI: '' }).io, outcomeOf('history', { runs: 3 }), GIVEN);
 

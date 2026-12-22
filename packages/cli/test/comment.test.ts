@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile,mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -7,8 +6,10 @@ import type { Report } from '@smokejumper/core';
 import { chosenRun, type CompareExtras, type ComparedRun, type CoverageDiff } from '@smokejumper/report';
 import { parseSpec } from '@smokejumper/spec';
 import { compareBeside, register, runComment, type CommentOptions } from '../src/commands/comment';
+import { pageOf } from './analyze-fixture';
 import { overflow, refOf, writeDays } from './compare-world';
 import { fakeIo, programWith } from './fake-io';
+import { configYaml } from './helpers';
 
 const TOKEN = 'ghs_commentTestToken0123456789';
 const MARKER = '<!-- smokejumper:report -->';
@@ -508,7 +509,7 @@ describe('smokejumper comment: drafts of new routes', () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
     await mkdir(join(dir, 'drafts'));
     await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
-    await writeFile(join(dir, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', specsDir: 'qa/specs' };\n");
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir: 'qa/specs' }));
     const gh = fakeGitHub();
     expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).code).toBe(0);
     const posted = gh.comments[0]?.body ?? '';
@@ -518,12 +519,12 @@ describe('smokejumper comment: drafts of new routes', () => {
 
   it('exits 2 naming the key when the config is invalid, before any request', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
-    await writeFile(join(dir, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', specsFolder: 'qa' };\n");
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', specsFolder: 'qa' }));
     const gh = fakeGitHub();
     const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
     expect(r.code).toBe(2);
     expect(r.stdout).toBe('');
-    expect(r.stderr).toMatch(new RegExp(`^error: ${join(dir, 'smokejumper.config.mjs').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: unknown config key "specsFolder"; accepted keys: `));
+    expect(r.stderr).toMatch(new RegExp(`^error: ${join(dir, 'smokejumper.config.yaml').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: unknown config key "specsFolder"; accepted keys: `));
     expect(gh.calls).toEqual([]);
   });
 
@@ -704,14 +705,17 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
     expect(r.body).not.toContain('than the earlier run');
   });
 
-  // loading a config runs it: a run folder can be downloaded, so finding its earlier runs must not run the code of the repository
-  it('finds the earlier run from the folder alone and never runs the config of the project', async () => {
-    const p = await project();
-    const marker = join(p.cwd, 'config-loaded');
-    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, '');\nexport default { baseURL: 'http://localhost:3100' };\n`);
-    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, undefined);
-    expect(r.code).toBe(0);
-    expect(existsSync(marker)).toBe(false);
+  // a run folder can be a download: its earlier runs are the ones beside it, not the ones in the runs folder a config names
+  it('finds the earlier run from the folder alone, whatever runsDir the config of the project names', async () => {
+    const over = { drafts: [], newRoutes: [] };
+    // the earlier run checked /b too, so the comparison has something to say in the comment
+    const world = await writeDays([{ day: 3, pages: [pageOf('/a', 375), pageOf('/b', 375)], over }, { day: 9, findings: [overflow(1)], over }]);
+    await writeFile(join(world.runsDir, 'latest.txt'), `${refOf(9)}\n`);
+    await writeFile(join(world.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3100', runsDir: 'elsewhere' }));
+    const env = { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop' };
+    const r = await posted(world.cwd, join(world.dirs.get(9) as string, 'report.json'), env, undefined);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(r.body).toContain('**This run checked less than the earlier run.**');
   });
 
   it('posts the comment as before when the comparison cannot be built', async () => {
@@ -733,7 +737,7 @@ describe('smokejumper comment: what a run of the runs folder checked less', () =
 
   it('does not fail for a config that cannot be loaded', async () => {
     const p = await project();
-    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), 'export default { nonsense: true };\n');
+    await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ nonsense: true }));
     const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.compare);
     expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
     expect(r.body).toContain('## smokejumper: FAIL');

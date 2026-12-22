@@ -6,7 +6,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { latestRun, page, runCli, tempProject, configYaml } from './helpers';
 import { heldFiles } from './share-copy-helpers';
 
 const SECRET = 'hunter2-long-value';
@@ -24,13 +24,12 @@ beforeAll(async () => {
 afterAll(() => site.close());
 
 /** One run of the page, and every text the run wrote that a person may send: the report files and what the copy holds. */
-async function ran(http: string) {
+async function ran(http: Record<string, unknown>) {
   const dir = await tempProject(
     {
-      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440]${http} });\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], ...http }),
       'smokejumper/specs/home.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
     },
-    { linkCli: true },
   );
   const r = await runCli(['run', '--no-model'], { cwd: dir });
   expect(r.code).toBe(1);
@@ -46,8 +45,8 @@ const identities = (report: { findings: Array<{ fingerprint: string; groupKey: s
 
 describe('a known secret in the findings of a run', () => {
   it('is in no report file and not in the copy, and the fingerprints are those of the same run without it', async () => {
-    const plain = await ran('');
-    const guarded = await ran(`, http: { headers: { 'x-api-key': '${SECRET}' } }`);
+    const plain = await ran({});
+    const guarded = await ran({ http: { headers: { 'x-api-key': SECRET } } });
 
     // positive control: with no such header the value is an ordinary word of the page, and it is in the findings
     expect(plain.texts).toContain(SECRET);

@@ -3,7 +3,7 @@ import { prepareCrawl, type CrawlOptions } from '../src/commands/crawl';
 import { stateCoversOrigin } from '../src/commands/crawl-auth';
 import { planPerf, type ExecuteArgs } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { configYaml, tempProject } from './helpers';
 
 // The real reader, watched: stateCoversOrigin swallows every read error and prints nothing, so a refusal that came
 // after the read could not be seen in stderr. The spy makes "the state file is not read" something that can fail.
@@ -33,12 +33,12 @@ interface ProjectSpec {
   perf?: object;
 }
 
-/** A project directory with a config (plain `.mjs`, no CLI link needed) and, per auth name, a state file. */
+/** A project directory with a config and, per auth name, a state file. */
 async function projectWith(p: ProjectSpec = {}): Promise<string> {
   const names = p.auth ?? [];
   const auth = Object.fromEntries(names.map((n) => [n, { storageState: `.auth/${n}.json` }]));
   const config = { baseURL: BASE, ...(names.length > 0 ? { auth } : {}), ...(p.crawlAuth !== undefined ? { crawl: { auth: p.crawlAuth } } : {}), ...(p.perf !== undefined ? { perf: p.perf } : {}) };
-  const files: Record<string, string> = { 'smokejumper.config.mjs': `export default ${JSON.stringify(config)};\n` };
+  const files: Record<string, string> = { 'smokejumper.config.yaml': configYaml(config) };
   for (const n of names) {
     if (p.rawState !== undefined) files[`.auth/${n}.json`] = p.rawState;
     else if (p.cookieDomains !== undefined || p.storageOrigins !== undefined) {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI, type RecordedRequest } from '../../ai/test/helpers/fake-openai';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 const FORM = `<form onsubmit="return false"><label for="n">Full name</label><input id="n"><label for="s">Street</label><input id="s">
 <label><input type="radio" name="ship"> Standard shipping</label><button type="button" id="b">Place order</button></form><p id="r"></p>
@@ -44,14 +44,15 @@ describe('flows, judge and the model through the CLI', () => {
     await fake.close();
   });
 
-  const config = (extra = '') =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }${extra} });\n`;
+  /** `more` adds settings to the config, `model` adds keys to its `model` block. */
+  const config = (more: Record<string, unknown> = {}, model: Record<string, unknown> = {}) =>
+    configYaml({ baseURL: site.url, viewports: [1440], model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } }, ...model }, ...more });
   const SHOP = (status = 'approved') =>
     `---\nroute: /shop\npurpose: Place an order.\nflows:\n  - id: place-order\n    steps:\n      - Fill shipping address with fixture data\n      - Select Standard shipping\n      - Click Place order\n    expect: 'shows "Order #"'\ninvariants:\n  - Order total equals sum of line items plus shipping\nstatus: ${status}\n---\n`;
   const BROKEN = (status = 'approved') =>
     `---\nroute: /go-broken\npurpose: Go.\nflows:\n  - id: go\n    steps:\n      - Click Go\n    expect: 'shows "done"'\nstatus: ${status}\n---\n`;
-  const project = (files: Record<string, string>, extra = '') =>
-    tempProject({ 'smokejumper.config.ts': config(extra), ...files }, { linkCli: true });
+  const project = (files: Record<string, string>, more: Record<string, unknown> = {}) =>
+    tempProject({ 'smokejumper.config.yaml': config(more), ...files });
   const calls = () => fake.requests.length;
 
   it('a failed flow on an approved spec gates (exit 1) with a flow finding; the same flow on a draft spec does not', async () => {
@@ -116,13 +117,10 @@ describe('flows, judge and the model through the CLI', () => {
 
   it('model.judge off skips the judge while the flow still runs through the model', async () => {
     fake.requests.length = 0;
-    const cwd = await tempProject(
-      {
-        'smokejumper.config.ts': config().replace("name: 'claude-haiku-4-5',", "name: 'claude-haiku-4-5', judge: 'off',"),
-        'smokejumper/specs/shop.md': SHOP(),
-      },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({
+      'smokejumper.config.yaml': config({}, { judge: 'off' }),
+      'smokejumper/specs/shop.md': SHOP(),
+    });
     await runCli(['run'], { cwd });
     const { report } = await latestRun(cwd);
     expect(report.judgments).toEqual([]);
@@ -158,13 +156,10 @@ describe('flows, judge and the model through the CLI', () => {
   });
 
   it('without a key and with a remote endpoint there is no model, and the report says so', async () => {
-    const cwd = await tempProject(
-      {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], model: { baseURL: 'https://api.anthropic.com/v1' } });\n`,
-        'smokejumper/specs/shop.md': SHOP(),
-      },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({
+      'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], model: { baseURL: 'https://api.anthropic.com/v1' } }),
+      'smokejumper/specs/shop.md': SHOP(),
+    });
     fake.requests.length = 0;
     const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_API_KEY: '' } });
     expect(r.code).toBe(3);
@@ -189,7 +184,7 @@ describe('flows, judge and the model through the CLI', () => {
 
   it('exits 3 when flows were skipped for the budget and nothing gates', async () => {
     fake.requests.length = 0;
-    const cwd = await project({ 'smokejumper/specs/shop.md': SHOP() }, ', budget: { maxUsdPerRun: 0.000001 }');
+    const cwd = await project({ 'smokejumper/specs/shop.md': SHOP() }, { budget: { maxUsdPerRun: 0.000001 } });
     const r = await runCli(['run'], { cwd });
     expect(r.code).toBe(3);
     const { report } = await latestRun(cwd);
@@ -199,7 +194,7 @@ describe('flows, judge and the model through the CLI', () => {
   });
 
   it('a gating finding beats the budget skip (exit 1, not 3)', async () => {
-    const cwd = await project({ 'smokejumper/specs/go.md': BROKEN(), 'smokejumper/specs/shop.md': SHOP() }, ', budget: { maxUsdPerRun: 0.000001 }');
+    const cwd = await project({ 'smokejumper/specs/go.md': BROKEN(), 'smokejumper/specs/shop.md': SHOP() }, { budget: { maxUsdPerRun: 0.000001 } });
     const r = await runCli(['run'], { cwd });
     expect(r.code).toBe(1);
     expect((await latestRun(cwd)).report.summary.budgetExhausted).toBe(true);

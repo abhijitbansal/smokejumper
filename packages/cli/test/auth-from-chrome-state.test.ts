@@ -166,7 +166,7 @@ describe('a page that answers the check with an error status', () => {
 
 describe('what exits 2', () => {
   it('a name that is no key of auth exits 2 and lists the keys', async () => {
-    const cwd = await project("{ user: { storageState: 'a.json' }, admin: { storageState: 'b.json' } }");
+    const cwd = await project({ user: { storageState: 'a.json' }, admin: { storageState: 'b.json' } });
     const chrome = fakeChrome();
     const f = fakeIo(cwd);
 
@@ -185,7 +185,7 @@ describe('what exits 2', () => {
   });
 
   it('no auth configured says so', async () => {
-    const f = fakeIo(await project('{}'));
+    const f = fakeIo(await project({}));
 
     expect(await run(['user'], {}, f)).toBe(2);
 
@@ -199,7 +199,7 @@ describe('what exits 2', () => {
     expect(await run(['user'], {}, f)).toBe(2);
 
     expect(f.stderr()).toBe(
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`,
+      `error: no smokejumper.config.yaml found in ${cwd}. Create one with: smokejumper init\n`,
     );
   });
 

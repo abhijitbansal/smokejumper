@@ -312,7 +312,7 @@ describe('url, auth and crossOrigin from the spec file to the comparison', () =>
     pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-21T09:00:00.000Z', durationMs: 1,
     budgetExhausted: false, looked: { checks: [...ALL_CHECKS], rulesOff: [] },
   };
-  const config = resolveConfig({ baseURL: 'http://localhost:3000' }, '/work', '/work/smokejumper.config.mjs');
+  const config = resolveConfig({ baseURL: 'http://localhost:3000' }, '/work', '/work/smokejumper.config.yaml');
 
   function recorded(frontmatter: string) {
     const parsed = parseSpec(`---\n${frontmatter}\n---\n`, '/work/specs/cart.md', '/work').spec;

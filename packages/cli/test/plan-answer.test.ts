@@ -163,7 +163,7 @@ describe('pack.md (D351)', () => {
   const pack: PlanPack = {
     schemaVersion: 1,
     runDir: '/run',
-    configPath: '/p/smokejumper.config.mjs',
+    configPath: '/p/smokejumper.config.yaml',
     specsDir: '/p/smokejumper/specs',
     baseURL: 'http://localhost:3100',
     routes: [{ route: '/pricing', url: 'http://localhost:3100/pricing', title: 'Pricing', links: [], snapshot: 'plan/1.yml' }],

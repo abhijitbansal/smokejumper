@@ -11,6 +11,7 @@ import { isExposedToGit } from '../src/auth/git-ignore';
 import { register } from '../src/commands/auth';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith } from './fake-io';
+import { configYaml } from './helpers';
 
 const noBrowser = async (): Promise<Browser> => {
   throw new Error('no browser in a unit test');
@@ -23,10 +24,7 @@ const chrome = () =>
 /** stderr of a `from-chrome` that saved, in a project with `gitignore` (none: not a git work tree). */
 async function saved(gitignore: string | undefined, stateFile = '.auth/user.json'): Promise<string> {
   const cwd = await makeTempDir('sj-auth-git-');
-  await writeFile(
-    join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: 'http://127.0.0.1:1/login', auth: { user: { storageState: '${stateFile}' } } };\n`,
-  );
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1/login', auth: { user: { storageState: stateFile } } }));
   if (gitignore !== undefined) {
     execFileSync('git', ['init', '--quiet'], { cwd });
     await writeFile(join(cwd, '.gitignore'), gitignore);
