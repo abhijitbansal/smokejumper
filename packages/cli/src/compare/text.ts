@@ -77,7 +77,8 @@ function notCheckedLines(run: ComparedRun): string[] {
     n.cut > 0 ? `a list was cut on ${plural(n.cut, 'route')}` : null,
   ].filter((clause): clause is string => clause !== null);
   if (n.problems === 0 && clauses.length === 0) return [];
-  return [`not checked in this run: ${problems(n.problems)}${clauses.length === 0 ? '' : ` (${clauses.join('; ')})`}`];
+  // what the run did less is not the reason of every problem in the count (a spec can have stopped asking), so it stands beside the count
+  return [`not checked in this run: ${[problems(n.problems), ...clauses].join('; ')}`];
 }
 
 type ConfigRow = NonNullable<ComparedRun['config']>['rows'][number];

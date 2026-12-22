@@ -382,6 +382,17 @@ describe('renderSummaryBox', () => {
       );
     });
 
+    it('breaks a compare: line that does not fit at its "; ", so what was checked less is never cut off', () => {
+      const compare = '0 new, 0 fixed, 2 still there since 20261219-221500-a1b2; checked less: 1 route, 1 expectation; judged more softly: 1 budget; not checked: 3 problems that failed then';
+      const lines = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', compare }, styleFor(PLAIN_UNICODE, () => 100));
+      const at = rows(lines).findIndex((l) => l.startsWith('compare: '));
+      expect(rows(lines).slice(at, at + 2)).toEqual([
+        'compare: 0 new, 0 fixed, 2 still there since 20261219-221500-a1b2;',
+        '  checked less: 1 route, 1 expectation; judged more softly: 1 budget;',
+      ]);
+      expect(rows(lines)[at + 2]).toBe('  not checked: 3 problems that failed then');
+    });
+
     it('adds no line without them, and cuts a long compare: to the box (control)', () => {
       const without = renderSummaryBox({ report: failing(), reportPath: '/r/report.html' }, STYLE_60);
       const long = renderSummaryBox({ report: failing(), reportPath: '/r/report.html', compare: 'x'.repeat(120) }, STYLE_60);

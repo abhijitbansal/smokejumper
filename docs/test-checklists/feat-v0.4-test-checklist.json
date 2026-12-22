@@ -8,7 +8,7 @@
     "repo": "smokejumper"
   },
   "generatedBy": {
-    "model": "claude-opus-5-5",
+    "model": "claude-opus-5-6",
     "agent": "Claude Code"
   },
   "sections": [
@@ -17,7 +17,7 @@
       "title": "Try 0.4.0 on a real app before merging",
       "label": "Manual checks",
       "key": "smokejumper-feat-v0-4",
-      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The Overview of the report shows how the run was set up (config file, every setting, flags, git state). A Compare tab has charts, and `compare` and `history` work with any earlier run. Six slash commands for the skill.\n\nThe follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing. Every run scans its own numbers with no model, a failed request says why, layout problems show a marked picture, accessibility is Should fix by default, and names carry the user name in place of the computer name. The copy to send holds its screenshots and logs, and `report --zip` packs a run. `exclude` leaves pages out. A finding can be ignored from the report, with a command or, under `report --live`, with one click. Four named screen sizes are the default. A card shows the page you filtered to.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters; a request that the browser cancelled after a 200 is not called failed.\n\n**Already covered by automation:** typecheck and build, 11,912 unit tests and 1,271 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and four review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.",
+      "intro": "**What's in this branch.** `init` writes a config with every setting, commented out at its default, and a command finds it from any folder of the project. Commands end with what to do next. The Overview of the report shows how the run was set up (config file, every setting, flags, git state). A Compare tab has charts, and `compare` and `history` work with any earlier run. Six slash commands for the skill.\n\nThe follow-ups of 0.3.0, the split of long functions, the docs, the site and its new How it works page. The skill answers questions about earlier runs and installs with npm when pnpm or Yarn is missing. Every run scans its own numbers with no model, a failed request says why, layout problems show a marked picture, accessibility is Should fix by default, and names carry the user name in place of the computer name. The copy to send holds its screenshots and logs, and `report --zip` packs a run. `exclude` leaves pages out. A finding can be ignored from the report, with a command or, under `report --live`, with one click. Four named screen sizes are the default. A card shows the page you filtered to.\n\nCompare says when a run passes because it checked less: a page left out, a step, an expectation or a budget taken out of a spec, a problem accepted in the baseline or ignored. It shows the changed lines of the specs and the settings, and names each problem that is gone without being fixed. The verdict does not change.\n\n**Review-cycle fixes** (tagged regression): a run you choose shows on the page also when it is older than the ten newest; a problem is called fixed only when the later run looked for it, inside a flow too; a page or a request that crossed the failing limit is one problem, and a page that starts to fail is named; a hint repeats the flags and the limits of what you just ran; nothing is written through a linked `.claude` folder; an install with strict peer checks has nothing to conflict with; an unedited skill copy of an older release is updated; page text saved for a model shows hidden characters; a request that the browser cancelled after a 200 is not called failed; a lost or refused sign-in, unread links of a start page and a browser that does not start no longer end in a pass; an ignore rule hides only what it matches; known secrets are masked in every text of a run.\n\n**Already covered by automation:** typecheck and build, 11,912 unit tests and 1,271 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and four review rounds with nothing critical or high open. Not covered: a real app, a real phone, Safari, Windows, a live agent session.",
       "onFail": "Send back the item text, what you saw instead, the command you ran, and the path of report.html or a screenshot. For a CLI problem, add the output of `smokejumper logs show` for that run.",
       "groups": [
         {
@@ -112,6 +112,30 @@
               ]
             },
             {
+              "text": "Turn a failing run green without a fix",
+              "steps": [
+                "Write a spec for a page that has a Must fix, and run `npx smokejumper run`: it fails",
+                "Add that page to `exclude` in the config, or run `npx smokejumper baseline`, and run again",
+                "Read the terminal, then the Overview and the Compare tab"
+              ],
+              "expect": "The run passes, and all three places say why: `Passes now, but it checked less than the earlier run`, or that the problem was accepted in the baseline. The problem is named under Not fixed, and not failing now. It is never under Fixed."
+            },
+            {
+              "text": "See what was taken out of a spec",
+              "steps": [
+                "Delete one step, one `expect` line or one budget from a spec, and run it again",
+                "Open Compare"
+              ],
+              "expect": "The headline says what is checked less. The spec is listed with the lines that were taken out and put in. You can tell in one look that a test was removed."
+            },
+            {
+              "text": "A normal change draws no alarm",
+              "steps": [
+                "Rename a spec file, add a page, or change the purpose of a spec, and run again"
+              ],
+              "expect": "No headline about checking less. The change is listed under the lines that took nothing away."
+            },
+            {
               "text": "Compare with any older run",
               "steps": [
                 "Run `npx smokejumper runs`, copy the oldest name",
@@ -184,6 +208,13 @@
               "tags": [
                 "regression"
               ]
+            },
+            {
+              "text": "Read the pull request comment",
+              "steps": [
+                "In a repository of yours with an open pull request, run `GITHUB_TOKEN=$(gh auth token) npx smokejumper comment --repo <owner>/<name> --pr <number>`"
+              ],
+              "expect": "The comment says what is new and fixed, and says so when the run checked less than an earlier one. The agent never posted one to a real pull request: unverified."
             },
             {
               "text": "On a phone",
@@ -274,6 +305,22 @@
                 "Run `npx smokejumper report --zip` and unpack the file"
               ],
               "expect": "It holds the report, pictures and logs, and no `traces` folder."
+            },
+            {
+              "text": "Look for your own secrets",
+              "steps": [
+                "Run with a header that your app needs, set in `http.headers` with a made-up value where you can",
+                "Search the text of the copy to send and of the unpacked zip for that value"
+              ],
+              "expect": "It is found nowhere in the text. Pictures, page addresses that hold it as part of the route, and browser traces are not masked: look at the pictures yourself."
+            },
+            {
+              "text": "A signed-in run",
+              "steps": [
+                "Crawl with a saved sign-in: `npx smokejumper crawl <your address> --auth <name>`",
+                "Then make the sign-in invalid (sign out everywhere) and crawl again"
+              ],
+              "expect": "First: the run says that the copy shows what the signed-in session saw. No page signs you out or deletes something, and no icon is missing that matters to you. Second: the run fails or is INCOMPLETE. It never passes."
             }
           ]
         },
@@ -452,9 +499,9 @@
               "expect": "You agree with the calls, or you say which to change."
             },
             {
-              "text": "Decide P35 to P39",
+              "text": "Decide P35 to P40",
               "steps": [
-                "Open `<repo>/docs/decisions-pending.md`, last five rows"
+                "Open `<repo>/docs/decisions-pending.md`, last six rows"
               ],
               "expect": "Each has your answer or keeps its default."
             }

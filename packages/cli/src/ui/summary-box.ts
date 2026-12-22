@@ -153,8 +153,19 @@ function addSlowest(report: SummaryReport, add: Add): void {
   }
 }
 
+/** `compare: <text>` in as many rows as it needs, broken at its `; `: what was checked less stands at its end and must not be cut off. */
+function compareRows(text: string, inner: number): string[] {
+  const rows: string[] = [];
+  for (const clause of `compare: ${plainLine(text)}`.split(/(?<=;) /)) {
+    const joined = rows.length === 0 ? clause : `${rows[rows.length - 1]} ${clause}`;
+    if (rows.length > 0 && visibleWidth(joined) > inner) rows.push(`${HINT_INDENT}${clause}`);
+    else rows[Math.max(0, rows.length - 1)] = joined;
+  }
+  return rows;
+}
+
 /** The commit and app, the warnings line and the run compared with. */
-function addNotes(input: SummaryInput, add: Add): void {
+function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
 
@@ -162,7 +173,7 @@ function addNotes(input: SummaryInput, add: Add): void {
   if (warnings > 0) {
     add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
   }
-  if (input.compare !== undefined) add([`compare: ${plainLine(input.compare)}`]);
+  if (input.compare !== undefined) for (const row of compareRows(input.compare, inner)) add([row]);
   const anomalies = anomalyLine(report);
   if (anomalies !== undefined) add([anomalies]);
 }
@@ -186,7 +197,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   addHead(report, add);
   addFixes(report, add, style);
   addSlowest(report, add);
-  addNotes(input, add);
+  addNotes(input, add, inner);
 
   // what the copy shows, said once after the box and before the path, with the words the plain layout uses; it may wrap, so its rows are counted
   const screens = screensLine('copy', wasSignedIn(report));
