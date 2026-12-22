@@ -141,7 +141,8 @@ async function placeFromFolders(runDir: string): Promise<RunPlace> {
 
 /**
  * The run in `runDir` compared with the earlier runs beside it, as the page of the report does it, without the request logs (what
- * was checked does not need them). The config is not read to find the runs directory: loading it runs it, and a run folder can be a download.
+ * was checked does not need them). The runs directory comes from the folders, not from the config: a run folder can be a download
+ * from another project, and the config that stands here says nothing about it.
  */
 export async function compareBeside(report: Report, runDir: string): Promise<CompareExtras> {
   const place = await placeFromFolders(runDir);

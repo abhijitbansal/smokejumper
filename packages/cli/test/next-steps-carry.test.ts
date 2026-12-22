@@ -131,7 +131,7 @@ describe('a hint repeats the flags of the run that the hinted command also has (
 
 describe('--cwd and --config go only onto a command that takes them (H3)', () => {
   const installed = outcomeOf('skills', { sub: 'install', changed: 0 }, { sub: 'install', hasConfig: false });
-  const noConfig = { hasConfig: false, cwd: 'app', config: 'mine.config.mjs' };
+  const noConfig = { hasConfig: false, cwd: 'app', config: 'mine.config.yaml' };
 
   it('init takes --cwd and no --config (it refuses one with exit 2): the hint from skills install repeats the folder only', () => {
     expect(lines(installed, [], noConfig)).toEqual(['this folder has no smokejumper config yet: npx smokejumper init --cwd app']);
@@ -140,8 +140,8 @@ describe('--cwd and --config go only onto a command that takes them (H3)', () =>
   it('every command that reads the config gets both, as before (control: the same carry on run)', () => {
     const run = outcomeOf('run', { verdict: 'PASS', specs: 3, runRef: RUN });
 
-    expect(lines(run, [], { cwd: 'app', config: 'mine.config.mjs' })).toEqual([
-      'on a pull request, run only the specs its diff touches: npx smokejumper run --changed --base <ref> --cwd app --config mine.config.mjs',
+    expect(lines(run, [], { cwd: 'app', config: 'mine.config.yaml' })).toEqual([
+      'on a pull request, run only the specs its diff touches: npx smokejumper run --changed --base <ref> --cwd app --config mine.config.yaml',
     ]);
   });
 

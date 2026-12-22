@@ -436,7 +436,7 @@ describe('smokejumper init', () => {
 
   it('exits 2 for --config and writes nothing', async () => {
     const dir = await project();
-    const r = await init(dir, { config: 'other.config.ts' });
+    const r = await init(dir, { config: 'other.config.yaml' });
     expect(r.code).toBe(2);
     expect(r.stderr).toBe('error: init writes its config file into the working directory and takes no --config; use --cwd <dir>\n');
     expect(await readdir(dir)).toEqual([]);

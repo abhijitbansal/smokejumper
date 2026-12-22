@@ -67,7 +67,7 @@ describe('the docs checker', () => {
       'npx smokejumper impact --base main --no-working-tree | jq -r .affected',
       '```',
       'Use `smokejumper run --print --no-working-tree` for the path.',
-      'Not invocations: .smokejumper/runs, smokejumper.config.ts, @smokejumper/core, `uses: smokejumper/action@v1`, the smokejumper Action.',
+      'Not invocations: .smokejumper/runs, smokejumper.config.yaml, @smokejumper/core, `uses: smokejumper/action@v1`, the smokejumper Action.',
       'Placeholders: `npx smokejumper <command> --help`, `smokejumper [options] [command]`, `npx smokejumper`.',
       '```yaml',
       '- run: npx smokejumper comment --report "$SJ_REPORT" # --unchecked-in-a-comment',
