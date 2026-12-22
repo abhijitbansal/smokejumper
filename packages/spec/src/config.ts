@@ -300,7 +300,7 @@ const httpSchema = z.object({
       const seen = new Map<string, string>(); // lower-case name to the first spelling
       for (const [name, value] of Object.entries(headers)) {
         if (value.trim() === '') {
-          // the documented `process.env.X ?? ''` pattern would otherwise send an empty bypass header and gate every page on 401
+          // `${X:-}` with X unset would otherwise send an empty bypass header and gate every page on 401
           ctx.addIssue({ code: 'custom', path: [name], message: `must be ${HEADER_SHAPE} (set the variable, or remove the header)` });
           continue;
         }
