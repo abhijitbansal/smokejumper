@@ -100,7 +100,7 @@ describe('the docs checker', () => {
     const sample = [
       '```sh',
       'npx smokejumper --cwd apps/web --quiet run --spec checkout --json',
-      'npx smokejumper run --config ./smokejumper.config.mts --verbose',
+      'npx smokejumper run --config ./smokejumper.config.yaml --verbose',
       'smokejumper crawl <url> [--max-pages <n>] [--viewports <w,w>] [--dev-server] [--json]',
       'smokejumper impact --base <ref> [--head <ref>] [--no-working-tree] [--json]',
       'smokejumper report latest --print && smokejumper --version',
