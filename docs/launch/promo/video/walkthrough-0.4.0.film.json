@@ -323,7 +323,7 @@
       "id": "less",
       "show": "media",
       "src": "assets/new-less.png",
-      "say": "Then it says so. This run passes now, but it checked less. A page was left out. A check and a limit were removed. Three problems are gone, and none of them is fixed.",
+      "say": "Then it says so. This run passes now, but it checked less. A page was left out. An expectation and a size limit were removed. Three problems no longer fail the run, and none of them is fixed.",
       "cut": {
         "type": "wipe",
         "direction": "right"
@@ -371,7 +371,7 @@
       "id": "ignore",
       "show": "media",
       "src": "assets/new-ignore.png",
-      "say": "Or ignore a problem, on the report itself. Give a reason, and save. It writes one small file that your team can review.",
+      "say": "Or ignore a problem, in the live report. Choose it, give a reason, and save. That writes one small file, which your team can review.",
       "cut": {
         "type": "wipe",
         "direction": "right"
