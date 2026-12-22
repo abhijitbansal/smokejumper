@@ -501,7 +501,7 @@ describe('knownSecrets', () => {
 
   it.each([
     [{ http: { headers: { 'x-preview': 'header-value-1' } } }, {}, ['header-value-1']],
-    [{ http: { credentials: { username: 'u', password: 'pass-word-2' } } }, {}, ['pass-word-2']],
+    [{ http: { credentials: { username: 'u', password: 'pass-word-2' } } }, {}, ['dTpwYXNzLXdvcmQtMg==', 'pass-word-2']],
     [{}, { SMOKEJUMPER_HEADERS: 'x-a: env-value-3', SMOKEJUMPER_API_KEY: 'key-value-4' }, ['env-value-3', 'key-value-4']],
     [{ http: { headers: { 'x-a': 'from-config-5' } } }, { SMOKEJUMPER_HEADERS: 'X-A: from-env-6' }, ['from-config-5', 'from-env-6']],
     [{}, {}, []],

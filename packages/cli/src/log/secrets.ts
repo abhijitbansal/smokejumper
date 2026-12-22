@@ -1,5 +1,6 @@
 import { applyEnvHeaders, type ResolvedConfig } from '@smokejumper/spec';
 import { MIN_SECRET_LENGTH } from './events';
+import { writtenForms } from './written-forms';
 
 const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
 
@@ -13,16 +14,6 @@ function looseHeaders(raw: string): Array<[string, string]> {
     const colon = line.indexOf(':');
     return colon === -1 ? ['', line.trim()] : [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
   });
-}
-
-/** The text of `value` percent-encoded as a URL component, or null when it cannot be (a lone surrogate) or does not change. */
-function encodedForm(value: string): string | null {
-  try {
-    const encoded = encodeURIComponent(value);
-    return encoded === value ? null : encoded;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -88,9 +79,9 @@ function cookieValues(value: string): string[] {
 
 /**
  * Each value of `values` and the other ways it shows up in a text: after a scheme word (`Bearer`, `Basic`, `token`: the part after it,
- * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it, or the key sent as its user name) and the
- * `encodeURIComponent` form of each (a password in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
- * scheme word and a short token stay as they are.
+ * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it, or the key sent as its user name), and
+ * the forms a browser and a page make of each (`writtenForms`). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
+ * scheme word and a short token stay as they are; a value under that length gets no written form, but the one an address holds.
  */
 export function secretForms(values: readonly string[]): string[] {
   const forms = new Set<string>();
@@ -99,11 +90,26 @@ export function secretForms(values: readonly string[]): string[] {
     const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicSecret(scheme.rest) : [])];
     for (const form of [value, ...derived]) {
       forms.add(form);
-      const encoded = encodedForm(form);
-      if (encoded !== null) forms.add(encoded);
+      if (form.length >= MIN_SECRET_LENGTH) for (const written of writtenForms(form)) forms.add(written);
+      else forms.add(shortAddressForm(form));
     }
   }
   return [...forms];
+}
+
+/** The `encodeURIComponent` form of a short value, which may be long enough to replace; the value itself when it has none. */
+function shortAddressForm(value: string): string {
+  try {
+    return encodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** What a `Basic` credential of `http.credentials` holds on the wire: the pair is a secret whatever the length of the password. */
+function basicPair(credentials: ResolvedConfig['http']['credentials']): string[] {
+  if (credentials === undefined) return [];
+  return [Buffer.from(`${credentials.username}:${credentials.password}`, 'utf8').toString('base64')];
 }
 
 /**
@@ -193,7 +199,7 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
   const isPlain = plainlyNoSecret(config.baseURL);
   const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
     [...headers].filter(([name]) => isSecretHeader(name)).flatMap(([name, value]) => headerSecrets([[name, value]]).filter((form) => !isPlain(name, form)));
-  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, env[config.model.apiKeyEnv]];
+  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), env[config.model.apiKeyEnv]];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
     try {
@@ -212,7 +218,7 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
  * `SMOKEJUMPER_HEADERS` is a `ConfigError` for the commands that read it, and no other command may get a new exit code from the log.
  */
 export function knownSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
-  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password];
+  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials)];
   const key = env[config.model.apiKeyEnv];
   values.push(key);
   const raw = env[HEADERS_ENV];
