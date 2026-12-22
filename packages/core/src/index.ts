@@ -1,6 +1,6 @@
 export * from './types';
 export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey } from './findings';
-export { ReportSchema } from './report-schema';
+export { reportDetails, reportName, ReportSchema } from './report-schema';
 export {
   ANOMALY_KINDS,
   analysisAnswerJsonSchema,
