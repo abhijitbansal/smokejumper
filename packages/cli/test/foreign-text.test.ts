@@ -5,9 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { configYaml, tempProject } from './helpers';
 
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1' };\n";
+const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1' });
 const FORGED = 'smokejumper/specs/a\n::error::forged.md';
 /** a double-quoted YAML key that holds ESC ] 0 ; title BEL */
 const BAD_KEY = '---\nroute: /\npurpose: p\nstatus: approved\n"\\e]0;title\\a": 1\n---\n';
@@ -29,7 +29,7 @@ describe.skipIf(process.platform === 'win32')('text of a repository on the termi
     ['routes', ['routes']],
     ['impact', ['impact', '--base', 'HEAD']],
   ])('%s names an invalid spec on one line, without control characters', async (_name, args) => {
-    const cwd = await tempProject({ 'smokejumper.config.mjs': CONFIG, [FORGED]: BAD_KEY });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': CONFIG, [FORGED]: BAD_KEY });
 
     const r = await cli(cwd, args);
 
@@ -39,7 +39,7 @@ describe.skipIf(process.platform === 'win32')('text of a repository on the termi
   });
 
   it('impact lists a spec by its file name on one row', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.mjs': CONFIG, [FORGED]: VALID });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': CONFIG, [FORGED]: VALID });
 
     const r = await cli(cwd, ['impact', '--base', 'HEAD']);
 

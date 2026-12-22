@@ -18,6 +18,7 @@ import {
 import { DEBUG_REFUSAL, NODE_DEBUG_REFUSAL, runAuthLogin, type AuthDeps } from '../src/commands/auth';
 import { fakeIo, type FakeIo } from './fake-io';
 import { hangingCheck } from './hanging-check';
+import { configYaml } from './helpers';
 
 const ORIGIN = 'http://127.0.0.1:1';
 const MARKER = 'SJ-MARKER-7f3a9c';
@@ -33,10 +34,7 @@ const SIGNED_IN = {
 
 async function project(baseURL = `${ORIGIN}/login`): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
-  await writeFile(
-    join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${baseURL}', auth: { user: { storageState: '.auth/user.json' } } };\n`,
-  );
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL, auth: { user: { storageState: '.auth/user.json' } } }));
   return cwd;
 }
 

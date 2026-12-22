@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
-import { CLEAN_PAGE, page, tempProject } from './helpers';
+import { CLEAN_PAGE, configYaml, page, tempProject } from './helpers';
 
 const UNLABELLED = '<form><input id="email" name="email" type="email"></form>';
 
@@ -19,7 +19,7 @@ describe('the outcome of a command that makes a report', () => {
   // `gate`: whether the unlabelled input of `/bad` fails the run (D408); the tests of the verdict need a finding that gates
   const project = (route: string, gate = true) =>
     tempProject({
-      'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: server.url, framework: 'generic', viewports: [375], checks: { a11y: { gate } } })};\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL: server.url, framework: 'generic', viewports: [375], checks: { a11y: { gate } } }),
       'smokejumper/specs/page.md': `---\nroute: ${route}\npurpose: test\nviewports: [375]\nstatus: approved\n---\n`,
     });
 

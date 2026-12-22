@@ -6,6 +6,7 @@ import { runCrawl } from '../src/commands/crawl';
 import { runPlan } from '../src/commands/plan';
 import { runRun } from '../src/commands/run';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 // Two specs for the same route and url would test one page twice and merge their findings under one fingerprint
 // (packages/spec/src/load.ts, assertNoDuplicateTargets). The spec package tests the throw; these pin what the user
@@ -14,7 +15,7 @@ import { fakeIo } from './fake-io';
 // Nothing listens on port 1 of the loopback, so a command that gets past the duplicate check stops at once with
 // "cannot reach" and never starts a browser.
 const BASE_URL = 'http://127.0.0.1:1';
-const CONFIG = `export default { baseURL: '${BASE_URL}', framework: 'generic' };\n`;
+const CONFIG = configYaml({ baseURL: BASE_URL, framework: 'generic' });
 const spec = (route: string): string => `---\nroute: ${route}\npurpose: Check ${route}.\nstatus: approved\n---\n`;
 
 const dirs: string[] = [];
@@ -25,7 +26,7 @@ afterEach(async () => {
 async function project(specs: Record<string, string>): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'sj-dup-'));
   dirs.push(dir);
-  const files: Record<string, string> = { 'smokejumper.config.mjs': CONFIG, ...specs };
+  const files: Record<string, string> = { 'smokejumper.config.yaml': CONFIG, ...specs };
   for (const [rel, content] of Object.entries(files)) {
     await mkdir(dirname(join(dir, rel)), { recursive: true });
     await writeFile(join(dir, rel), content);

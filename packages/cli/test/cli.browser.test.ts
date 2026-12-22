@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { startWsCutter } from '../../../test/helpers/ws-cutter';
-import { BUGGY_PAGE, CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+import { BUGGY_PAGE, CLEAN_PAGE, configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 describe('smokejumper CLI (built dist/cli.js)', () => {
   let server: TestServer;
@@ -89,7 +89,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
 
     it('takes checks.a11y.gate of the config in a crawl of its baseURL: the unlabelled input then fails it (D408)', async () => {
-      const cwd = await tempProject({ 'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: server.url, checks: { a11y: { gate: true } } })};\n` });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: server.url, checks: { a11y: { gate: true } } }) });
       const r = await runCli(['crawl', `${server.url}/buggy`, '--viewports', '1440'], { cwd });
       expect(r.code).toBe(1);
       const { report } = await latestRun(cwd);
@@ -127,16 +127,13 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
        */
       async function authProject(baseURL: string): Promise<{ cwd: string; marker: string; gone: string; token: string }> {
         const token = randomUUID();
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], auth: { gone: { storageState: 'auth/gone.json', setup: 'auth/setup.mjs' }, kept: { storageState: 'auth/kept.json' } } });\n`,
-            'auth/setup.mjs': "import { writeFileSync } from 'node:fs';\nwriteFileSync(new URL('./imported.marker', import.meta.url), 'imported');\nexport default async () => {};\n",
-            'auth/kept.json': savedState(token),
-            'smokejumper/specs/gone.md': SPEC('/clean', 'gone'),
-            'smokejumper/specs/kept.md': SPEC('/a', 'kept'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configYaml({ baseURL, viewports: [1440], auth: { gone: { storageState: 'auth/gone.json', setup: 'auth/setup.mjs' }, kept: { storageState: 'auth/kept.json' } } }),
+          'auth/setup.mjs': "import { writeFileSync } from 'node:fs';\nwriteFileSync(new URL('./imported.marker', import.meta.url), 'imported');\nexport default async () => {};\n",
+          'auth/kept.json': savedState(token),
+          'smokejumper/specs/gone.md': SPEC('/clean', 'gone'),
+          'smokejumper/specs/kept.md': SPEC('/a', 'kept'),
+        });
         return { cwd, marker: join(cwd, 'auth', 'imported.marker'), gone: join(cwd, 'auth', 'gone.json'), token };
       }
       const exists = (path: string) => access(path).then(() => true, () => false);
@@ -190,10 +187,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       });
 
       it('a foreign crawl ignores the project baseline; --project reads it', async () => {
-        const cwd = await tempProject(
-          { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375] });\n` },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: server.url, viewports: [375] }) });
         const record = await runCli(['baseline', '--crawl', `${server.url}/buggy`], { cwd });
         expect(record.code).toBe(0);
         expect(await exists(join(cwd, 'smokejumper', 'baseline.json'))).toBe(true);
@@ -217,14 +211,11 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       });
       afterAll(() => gated.close());
 
-      const signedInProject = (extra = '') =>
-        tempProject(
-          {
-            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${gated.url}', viewports: [1440], auth: { user: { storageState: 'auth/user.json' } }${extra} });\n`,
-            'auth/user.json': `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`,
-          },
-          { linkCli: true },
-        );
+      const signedInProject = (more: Record<string, unknown> = {}) =>
+        tempProject({
+          'smokejumper.config.yaml': configYaml({ baseURL: gated.url, viewports: [1440], auth: { user: { storageState: 'auth/user.json' } }, ...more }),
+          'auth/user.json': `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`,
+        });
 
       it('crawls the pages behind the login, names the sign-in on stderr and in the report', async () => {
         const cwd = await signedInProject();
@@ -250,7 +241,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       });
 
       it('crawl.auth in the config signs in with no flag', async () => {
-        const cwd = await signedInProject(", crawl: { auth: 'user' }");
+        const cwd = await signedInProject({ crawl: { auth: 'user' } });
         const r = await runCli(['crawl', `${gated.url}/`, '--json'], { cwd });
         expect(r.code).toBe(0);
         expect(r.stderr).toContain('crawling signed in as "user"');
@@ -291,8 +282,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
   });
 
   describe('run', () => {
-    const configTs = (url: string) =>
-      `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: process.env.PREVIEW_URL ?? '${url}', viewports: [1440] });\n`;
+    const configOf = (url: string, more: Record<string, unknown> = {}) => configYaml({ baseURL: url, viewports: [1440], ...more });
     const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: test\nstatus: approved\n${extra}---\n`;
 
     it('exits 2 without a config and names smokejumper init', async () => {
@@ -301,11 +291,8 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       expect(r.stderr).toContain('smokejumper init');
     });
 
-    it('loads a .ts config through plain Node and runs the specs', async () => {
-      const cwd = await tempProject(
-        { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') },
-        { linkCli: true },
-      );
+    it('loads smokejumper.config.yaml with nothing installed in the project and runs the specs', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.yaml': configOf(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') });
       const r = await runCli(['run'], { cwd });
       expect(r.stderr).not.toMatch(/cannot find|ERR_/i);
       expect(r.code).toBe(0);
@@ -315,17 +302,15 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
 
     it('run writes a full-page screenshot by default and none with capture.fullPage: false', async () => {
-      const withCapture = (capture: string) =>
-        `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440]${capture} });\n`;
       const specs = { 'smokejumper/specs/clean.md': spec('/clean') };
-      const on = await tempProject({ 'smokejumper.config.ts': withCapture(''), ...specs }, { linkCli: true });
+      const on = await tempProject({ 'smokejumper.config.yaml': configOf(server.url), ...specs });
       expect((await runCli(['run'], { cwd: on })).code).toBe(0);
       const first = await latestRun(on);
       const full = (await readdir(join(first.dir, 'screenshots'))).filter((f) => f.endsWith('-full.png'));
       expect(full).toHaveLength(1);
       expect(first.report.pages[0].screenshotFull).toBe(`screenshots/${full[0]}`);
 
-      const off = await tempProject({ 'smokejumper.config.ts': withCapture(', capture: { fullPage: false }'), ...specs }, { linkCli: true });
+      const off = await tempProject({ 'smokejumper.config.yaml': configOf(server.url, { capture: { fullPage: false } }), ...specs });
       expect((await runCli(['run'], { cwd: off })).code).toBe(0);
       const second = await latestRun(off);
       expect((await readdir(join(second.dir, 'screenshots'))).filter((f) => f.endsWith('-full.png'))).toEqual([]);
@@ -335,17 +320,11 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
 
     it('gates on a bug, but never when the spec is a draft; --base-url and PREVIEW_URL are honoured', async () => {
       // at 1440 px the unlabelled input is the page's only bug that can gate, and it gates only with the gate on (D408)
-      const gated = configTs('http://127.0.0.1:1').replace('viewports: [1440]', 'viewports: [1440], checks: { a11y: { gate: true } }');
-      const cwd = await tempProject(
-        { 'smokejumper.config.ts': gated, 'smokejumper/specs/buggy.md': spec('/buggy') },
-        { linkCli: true },
-      );
+      const gated = configOf('${PREVIEW_URL:-http://127.0.0.1:1}', { checks: { a11y: { gate: true } } });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': gated, 'smokejumper/specs/buggy.md': spec('/buggy') });
       const r = await runCli(['run', '--base-url', server.url], { cwd });
       expect(r.code).toBe(1);
-      const draft = await tempProject(
-        { 'smokejumper.config.ts': gated, 'smokejumper/specs/buggy.md': spec('/buggy').replace('approved', 'draft') },
-        { linkCli: true },
-      );
+      const draft = await tempProject({ 'smokejumper.config.yaml': gated, 'smokejumper/specs/buggy.md': spec('/buggy').replace('approved', 'draft') });
       const d = await runCli(['run'], { cwd: draft, env: { PREVIEW_URL: server.url } });
       expect(d.code).toBe(0);
       expect((await latestRun(draft)).report.findings.length).toBeGreaterThan(0);
@@ -355,14 +334,11 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       const draftWarning = (warnings: string[]) => warnings.filter((w) => w.includes('status: draft'));
 
       it('a run says in report.warnings that a draft does not gate, with the counts', async () => {
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': configTs(server.url),
-            'smokejumper/specs/clean.md': spec('/clean'),
-            'smokejumper/specs/a.md': spec('/a').replace('approved', 'draft'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configOf(server.url),
+          'smokejumper/specs/clean.md': spec('/clean'),
+          'smokejumper/specs/a.md': spec('/a').replace('approved', 'draft'),
+        });
         const r = await runCli(['run'], { cwd });
         expect(r.code).toBe(0);
         expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([
@@ -371,15 +347,12 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       });
 
       it('says so for several drafts, and counts a spec with no status as a draft', async () => {
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': configTs(server.url),
-            'smokejumper/specs/clean.md': '---\nroute: /clean\npurpose: test\n---\n',
-            'smokejumper/specs/a.md': spec('/a').replace('approved', 'draft'),
-            'smokejumper/specs/buggy.md': spec('/buggy'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configOf(server.url),
+          'smokejumper/specs/clean.md': '---\nroute: /clean\npurpose: test\n---\n',
+          'smokejumper/specs/a.md': spec('/a').replace('approved', 'draft'),
+          'smokejumper/specs/buggy.md': spec('/buggy'),
+        });
         await runCli(['run'], { cwd });
         expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([
           '2 of 3 specs are status: draft, so their findings do not gate; set status: approved on the ones that should',
@@ -387,23 +360,17 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       });
 
       it('says nothing when every spec is approved (control)', async () => {
-        const cwd = await tempProject(
-          { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({ 'smokejumper.config.yaml': configOf(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') });
         expect((await runCli(['run'], { cwd })).code).toBe(0);
         expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([]);
       });
 
       it('a crawl whose page is covered by a draft spec says it too, and counts only the specs that cover a page', async () => {
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': configTs(server.url),
-            'smokejumper/specs/clean.md': spec('/clean').replace('approved', 'draft'),
-            'smokejumper/specs/elsewhere.md': spec('/no-link-leads-here').replace('approved', 'draft'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configOf(server.url),
+          'smokejumper/specs/clean.md': spec('/clean').replace('approved', 'draft'),
+          'smokejumper/specs/elsewhere.md': spec('/no-link-leads-here').replace('approved', 'draft'),
+        });
         await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
         expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([
           '1 of 1 spec is status: draft, so its findings do not gate; set status: approved if it should',
@@ -411,14 +378,11 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       });
 
       it('a crawl says nothing when no page it visited has a draft spec (control)', async () => {
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': configTs(server.url),
-            'smokejumper/specs/clean.md': spec('/clean'),
-            'smokejumper/specs/elsewhere.md': spec('/no-link-leads-here').replace('approved', 'draft'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configOf(server.url),
+          'smokejumper/specs/clean.md': spec('/clean'),
+          'smokejumper/specs/elsewhere.md': spec('/no-link-leads-here').replace('approved', 'draft'),
+        });
         await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
         expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([]);
       });
@@ -436,14 +400,11 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
         },
       });
       try {
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], concurrency: 1 });\n`,
-            'smokejumper/specs/a.md': spec('/a'),
-            'smokejumper/specs/b.md': spec('/b'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], concurrency: 1 }),
+          'smokejumper/specs/a.md': spec('/a'),
+          'smokejumper/specs/b.md': spec('/b'),
+        });
         const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_BROWSER_WS: cutter.endpoint } });
         expect(r.code).toBe(2);
         expect(r.stderr).toMatch(/closed|disconnected/i);
@@ -460,8 +421,8 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
 
     it('--spec filters by id or file, and a pattern matching nothing exits 2 listing the spec ids', async () => {
-      const files = { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') };
-      const cwd = await tempProject(files, { linkCli: true });
+      const files = { 'smokejumper.config.yaml': configOf(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') };
+      const cwd = await tempProject(files);
       const ok = await runCli(['run', '--spec', 'cle*'], { cwd });
       expect(ok.code).toBe(0);
       expect((await latestRun(cwd)).report.pages).toHaveLength(1);
@@ -472,18 +433,12 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
 
     it('exits 2 listing every spec error, and for an auth name that is not configured', async () => {
-      const bad = await tempProject(
-        { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/x.md': '---\nroute: /x\n---\n', 'smokejumper/specs/y.md': '---\nroute: /y\npurpose: p\nbogus: 1\n---\n' },
-        { linkCli: true },
-      );
+      const bad = await tempProject({ 'smokejumper.config.yaml': configOf(server.url), 'smokejumper/specs/x.md': '---\nroute: /x\n---\n', 'smokejumper/specs/y.md': '---\nroute: /y\npurpose: p\nbogus: 1\n---\n' });
       const r = await runCli(['run'], { cwd: bad });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain('x.md');
       expect(r.stderr).toContain('y.md');
-      const auth = await tempProject(
-        { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/a.md': spec('/a', 'auth: admin\n') },
-        { linkCli: true },
-      );
+      const auth = await tempProject({ 'smokejumper.config.yaml': configOf(server.url), 'smokejumper/specs/a.md': spec('/a', 'auth: admin\n') });
       const a = await runCli(['run'], { cwd: auth });
       expect(a.code).toBe(2);
       expect(a.stderr).toMatch(/a\.md.*admin/s);
@@ -535,9 +490,9 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
 
   it('--quiet leaves out spec warnings (D86, Lane G item 15), and they print without it (positive control)', async () => {
     const cwd = await tempProject({
-      'smokejumper.config.ts': "import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:9' });\n",
+      'smokejumper.config.yaml': configYaml({ baseURL: 'http://127.0.0.1:9' }),
       'smokejumper/specs/a.md': '---\nroute: /a\npurpose: p\nchecks:\n  console:\n    ignore:\n      - something\nstatus: approved\n---\n',
-    }, { linkCli: true });
+    });
     const loud = await runCli(['run'], { cwd });
     expect(loud.stderr).toContain('warning:');
     const quiet = await runCli(['--quiet', 'run'], { cwd });
@@ -550,15 +505,12 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     const progressLines = (stderr: string): string[] => stderr.split('\n').filter((l) => l.startsWith('['));
     const specFor = (route: string) => `---\nroute: ${route}\npurpose: test\nstatus: approved\n---\n`;
     const project = (url: string) =>
-      tempProject(
-        {
-          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [375, 1440] });\n`,
-          'smokejumper/specs/clean.md': specFor('/clean'),
-          'smokejumper/specs/a.md': specFor('/a'),
-          'smokejumper/specs/buggy.md': specFor('/buggy'),
-        },
-        { linkCli: true },
-      );
+      tempProject({
+        'smokejumper.config.yaml': configYaml({ baseURL: url, viewports: [375, 1440] }),
+        'smokejumper/specs/clean.md': specFor('/clean'),
+        'smokejumper/specs/a.md': specFor('/a'),
+        'smokejumper/specs/buggy.md': specFor('/buggy'),
+      });
 
     it('a run prints one progress line per pass on stderr', async () => {
       const cwd = await project(server.url);
@@ -626,13 +578,10 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     it('--verbose streams a pass warning as it happens; without it the warning stays out of stderr', async () => {
       const site = await startServer({ routes: { '/drop': (req) => void req.socket.destroy() } });
       try {
-        const cwd = await tempProject(
-          {
-            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440] });\n`,
-            'smokejumper/specs/drop.md': specFor('/drop'),
-          },
-          { linkCli: true },
-        );
+        const cwd = await tempProject({
+          'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440] }),
+          'smokejumper/specs/drop.md': specFor('/drop'),
+        });
         const verbose = await runCli(['--verbose', 'run'], { cwd });
         const streamed = verbose.stderr.split('\n').filter((l) => l.startsWith('debug: ') && l.includes('/drop@1440') && l.includes('navigation failed'));
         expect(streamed).toHaveLength(1);

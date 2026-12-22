@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 // The app version a run records (D347): the owner's word, the project's package.json, then the first page.
 
@@ -24,8 +24,7 @@ describe('run.app of a crawl', () => {
 
   const crawl = (cwd: string, path: string, env: Record<string, string> = NO_ENV) =>
     runCli(['crawl', `${server.url}${path}`, '--viewports', '1440'], { cwd, env });
-  const configTs = (baseURL: string, app: string) =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440]${app} });\n`;
+  const configOf = (baseURL: string, version?: string) => configYaml({ baseURL, viewports: [1440], ...(version === undefined ? {} : { app: { version } }) });
 
   it('records the version of the environment, over the page', async () => {
     const cwd = await tempProject();
@@ -47,30 +46,24 @@ describe('run.app of a crawl', () => {
   });
 
   it('prefers the config over package.json, and package.json over the page, for a loopback base URL', async () => {
-    const withConfig = await tempProject(
-      { 'smokejumper.config.ts': configTs(server.url, ", app: { version: '8.8.8' }"), 'package.json': '{"version":"7.7.7"}' },
-      { linkCli: true },
-    );
+    const withConfig = await tempProject({ 'smokejumper.config.yaml': configOf(server.url, '8.8.8'), 'package.json': '{"version":"7.7.7"}' });
     expect((await crawl(withConfig, '/meta')).code).toBe(0);
     expect((await latestRun(withConfig)).report.run.app).toEqual({ version: '8.8.8', source: 'config' });
 
-    const onlyPackage = await tempProject({ 'smokejumper.config.ts': configTs(server.url, ''), 'package.json': '{"version":"7.7.7"}' }, { linkCli: true });
+    const onlyPackage = await tempProject({ 'smokejumper.config.yaml': configOf(server.url), 'package.json': '{"version":"7.7.7"}' });
     expect((await crawl(onlyPackage, '/meta')).code).toBe(0);
     expect((await latestRun(onlyPackage)).report.run.app).toEqual({ version: '7.7.7', source: 'package.json' });
   });
 
   it('lets the environment win over the config', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': configTs(server.url, ", app: { version: '8.8.8' }") }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configOf(server.url, '8.8.8') });
     expect((await crawl(cwd, '/clean', { SMOKEJUMPER_APP_VERSION: '5.0.0' })).code).toBe(0);
     expect((await latestRun(cwd)).report.run.app).toEqual({ version: '5.0.0', source: 'env' });
   });
 
   it('does not give the project version, from the config or from package.json, to a crawl of another origin', async () => {
     // the config's baseURL is a loopback URL on another port, so the folder's package.json would apply to it if the crawl were the project's
-    const cwd = await tempProject(
-      { 'smokejumper.config.ts': configTs('http://127.0.0.1:9', ", app: { version: '9.9.9' }"), 'package.json': '{"version":"7.7.7"}' },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configOf('http://127.0.0.1:9', '9.9.9'), 'package.json': '{"version":"7.7.7"}' });
     const r = await crawl(cwd, '/clean');
     expect(r.code).toBe(0);
     expect(r.stderr).toContain('running anonymously');
@@ -110,10 +103,7 @@ describe('a version of the owner that cannot be stored is an exit 2 before any r
     ['is not a version', 'x y', 'invalid config key "app.version": must be 1 to 64 characters'],
     ['has the shape of a secret', SECRET_SHAPED, 'invalid config key "app.version": must not have the shape of a secret'],
   ])('refuses a config app.version that %s', async (_name, version, message) => {
-    const cwd = await tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${DEAD}', app: { version: '${version}' } });\n` },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: DEAD, app: { version } }) });
     const r = await runCli(['crawl', DEAD, '--viewports', '1440'], { cwd, env: NO_ENV });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(message);

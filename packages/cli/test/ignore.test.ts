@@ -6,6 +6,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { IGNORE_PURE_PART } from '../../report/src/html/script-ignore';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 /** `smokejumper ignore` (D413): what it writes to `smokejumper/ignore.json`, what it refuses, and that a refusal writes nothing. */
 type Raw = RunOutcome['findings'][number];
@@ -36,7 +37,7 @@ const NEW = '20261221-100000-a1b2';
 /** A project with a config and two runs: the newest holds `findings`, the older one only the finding of /old. */
 async function project(findings: Raw[] = Object.values(RAWS)): Promise<{ cwd: string; ids: Ids }> {
   const cwd = await makeTempDir('sj-ignore-cli-');
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3100' };\n");
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3100' }));
   const runs = join(cwd, '.smokejumper', 'runs');
   const reports = [reportOf(OLD, [raw({ route: '/old' })]), reportOf(NEW, findings)];
   for (const report of reports) {

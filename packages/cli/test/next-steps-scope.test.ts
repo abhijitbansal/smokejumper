@@ -13,6 +13,7 @@ import { hintText, nextSteps } from '../src/next-steps';
 import { CALLS_A_MODEL, CALLS_NO_MODEL, KEEPS_THE_SCOPE, LOSING_IT_WIDENS, NARROWS_THE_RUN } from '../src/next-steps/scope';
 import type { HintContext, OptionTable } from '../src/next-steps/types';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 import { ctxOf, OPTIONS, outcomeOf, RUN_REF } from './next-steps-scenarios';
 
 const lines = (outcome: Parameters<typeof nextSteps>[0], over: Partial<HintContext> = {}): string[] => nextSteps(outcome, ctxOf(over)).map(hintText);
@@ -154,7 +155,7 @@ describe('the facts a crawl leaves for its hints, made by the real prepareCrawl 
 
   async function factsOf(url: string, options: { project?: boolean }): Promise<{ url: string | null; crawledOrigin: string | null }> {
     const cwd = await makeTempDir('sj-scope-crawl-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000' }));
     const prepared = await prepareCrawl(url, options, fakeIo(cwd).io);
     expect(typeof prepared).toBe('object');
     const facts = runHintFacts(prepared as ExecuteArgs, REPORT, {});

@@ -19,7 +19,7 @@ import { refusalSentence } from '../src/auth/verify';
 import { WS_REFUSAL } from '../src/auth/window';
 import { register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
 import { fakeIo, programWith } from './fake-io';
-import { runCli } from './helpers';
+import { configYaml, runCli } from './helpers';
 
 const MARKER = 'SJ-MARKER-7f3a9c';
 /** said before the copy when the typed --endpoint is a browser that names itself over http */
@@ -71,13 +71,10 @@ async function seed(origin: string, key: string, value: string): Promise<void> {
   await tab.close();
 }
 
-/** `extra`: more keys of the config (`http: { ... }, `), written before `auth`. `path`: the path of baseURL. `base`: its origin. */
-async function project(server: TestServer, extra = '', path = '/app', base = server.url): Promise<string> {
+/** `more`: more settings of the config. `path`: the path of baseURL. `base`: its origin. */
+async function project(server: TestServer, more: Record<string, unknown> = {}, path = '/app', base = server.url): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
-  await writeFile(
-    join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${base}${path}', ${extra}auth: { user: { storageState: '.auth/user.json' } } };\n`,
-  );
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: `${base}${path}`, ...more, auth: { user: { storageState: '.auth/user.json' } } }));
   return cwd;
 }
 
@@ -85,7 +82,7 @@ async function project(server: TestServer, extra = '', path = '/app', base = ser
  * For a row of the built CLI that ends before the check: baseURL is a login path, so neither the preflight nor the check
  * starts a browser (the built CLI refuses the shared one, and a second Chromium beside it is not allowed).
  */
-const projectWithoutVisit = async (server: TestServer): Promise<string> => project(server, '', '/login');
+const projectWithoutVisit = async (server: TestServer): Promise<string> => project(server, {}, '/login');
 
 async function withOldState(cwd: string): Promise<string> {
   const file = join(cwd, '.auth', 'user.json');
@@ -263,7 +260,7 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
     const server = await startApp();
     // `localhost`, not 127.0.0.1: the Lighthouse file resets the storage of 127.0.0.1 pages in this shared browser
     const base = `http://localhost:${server.port}`;
-    const cwd = await project(server, '', '/app', base);
+    const cwd = await project(server, {}, '/app', base);
     const file = join(cwd, '.auth', 'user.json');
     await mkdir(dirname(file), { recursive: true });
     const old = { name: 'sj_old', value: '1', domain: 'localhost', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' };
@@ -314,7 +311,7 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
     });
     servers.push(preview);
 
-    const withHeader = await fromChrome(await project(preview, "http: { headers: { 'x-bypass': 't' } }, "));
+    const withHeader = await fromChrome(await project(preview, { http: { headers: { 'x-bypass': 't' } } }));
     const without = await fromChrome(await project(preview));
 
     expect(withHeader.stderr).toContain(opens);

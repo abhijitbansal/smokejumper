@@ -11,6 +11,7 @@ import { givenFlags, type GivenFlag } from '../src/given-flags';
 import { buildProgram } from '../src/program';
 import { fakeIo } from './fake-io';
 import { writeFiles } from './git-repo';
+import { configYaml } from './helpers';
 
 const program = buildProgram(fakeIo('/tmp').io, () => {});
 const command = (name: string): Command => {
@@ -113,13 +114,13 @@ describe('givenFlags', () => {
 });
 
 describe('ExecuteArgs.flags', () => {
-  const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+  const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
   const SPEC = 'about:\n  route: /about\n  purpose: Who runs the shop.\n  status: approved\n';
   const TYPED: GivenFlag[] = [{ flag: '--spec', value: 'about' }, { flag: '--quiet', value: true }];
 
   async function project(): Promise<string> {
     const cwd = await makeTempDir('sj-flags-');
-    writeFiles(cwd, { 'smokejumper.config.mjs': CONFIG, 'smokejumper/specs/specs.yaml': SPEC });
+    writeFiles(cwd, { 'smokejumper.config.yaml': CONFIG, 'smokejumper/specs/specs.yaml': SPEC });
     return cwd;
   }
 

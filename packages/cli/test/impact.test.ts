@@ -7,14 +7,16 @@ import { prepareRun, register as registerRun, type RunOptions } from '../src/com
 import type { ExecuteArgs } from '../src/commands/shared';
 import { fakeIo, programWith } from './fake-io';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
+import { configYaml } from './helpers';
 
 scrubGitEnv();
 
-const CONFIG = "export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app' };\n";
+/** The config of these projects: `more` adds settings or replaces one. */
+const configOf = (more: Record<string, unknown> = {}): string => configYaml({ baseURL: 'http://localhost:3000', framework: 'nextjs-app', ...more });
 
 /** A two-route Next.js app with one approved spec per route, committed on main. */
 const BASE: Record<string, string> = {
-  'smokejumper.config.mjs': CONFIG,
+  'smokejumper.config.yaml': configOf(),
   'app/layout.tsx': 'export default function RootLayout({ children }: { children: unknown }) {\n  return children;\n}\n',
   'app/page.tsx': "import { Header } from '../components/Header';\n\nexport default function Home() {\n  return Header();\n}\n",
   'app/cart/page.tsx': "import { Cart } from '../../components/Cart';\n\nexport default function CartPage() {\n  return Cart();\n}\n",
@@ -152,7 +154,7 @@ describe('smokejumper impact', () => {
   // Final review Minor: the table never said which adapter decided, so a generic project (which escalates or ignores
   // differently) had no hint. The framework is the second line; JSON output is unchanged.
   it.each(['generic', 'vite'])('names the %s framework on the second line of the table, and not in the JSON', async (framework) => {
-    const dir = repo({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: '${framework}' };\n` });
+    const dir = repo({ 'smokejumper.config.yaml': configOf({ framework }) });
     writeFiles(dir, { 'README.md': '# shop v2\n' });
     const table = (await impact(dir, { base: 'main' })).stdout.split('\n');
     expect(table.slice(0, 2)).toEqual(['impact of main...HEAD (working tree included)', `framework: ${framework}`]);
@@ -195,21 +197,21 @@ describe('smokejumper impact', () => {
 
   it('exits 2 naming smokejumper init when there is no config', async () => {
     const dir = repo();
-    rmSync(join(dir, 'smokejumper.config.mjs'));
+    rmSync(join(dir, 'smokejumper.config.yaml'));
     expect(await impact(dir, { base: 'main' })).toEqual({
       code: 2,
       stdout: '',
-      stderr: `error: no smokejumper.config.{ts,mts,mjs,js} found in ${dir}. Create one with: smokejumper init\n`,
+      stderr: `error: no smokejumper.config.yaml found in ${dir}. Create one with: smokejumper init\n`,
     });
   });
 
   it('exits 2 for an unknown framework in the config, listing the accepted values', async () => {
-    const dir = repo({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'nextjs' };\n" });
+    const dir = repo({ 'smokejumper.config.yaml': configOf({ framework: 'nextjs' }) });
     const r = await impact(dir, { base: 'main', json: true });
     expect(r.code).toBe(2);
     expect(r.stdout).toBe('');
     expect(r.stderr).toBe(
-      `error: ${join(dir, 'smokejumper.config.mjs')}: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "nextjs")\n`,
+      `error: ${join(dir, 'smokejumper.config.yaml')}: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "nextjs")\n`,
     );
   });
 
@@ -222,7 +224,7 @@ describe('smokejumper impact', () => {
   });
 
   it('prints config warnings on stderr and keeps stdout pure JSON', async () => {
-    const dir = repo({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'remix' };\n" });
+    const dir = repo({ 'smokejumper.config.yaml': configOf({ framework: 'remix' }) });
     writeFiles(dir, { 'components/Cart.tsx': "export function Cart() {\n  return 'cart v2';\n}\n" });
     const r = await impact(dir, { base: 'main', json: true });
     expect(r.code).toBe(0);
@@ -279,7 +281,7 @@ const targetIds = (result: ExecuteArgs | number): string[] =>
 
 describe('run --changed with no spec at all names the specs folder as one plain line (D424)', () => {
   it('writes no control character of specsDir to the terminal', async () => {
-    const dir = repo({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app', specsDir: 'none\\u001b[2K\\nfake' };\n" });
+    const dir = repo({ 'smokejumper.config.yaml': configOf({ specsDir: 'none\u001b[2K\nfake' }) });
     git(dir, 'checkout', '-q', '-b', 'feature');
     writeFiles(dir, { 'README.md': '# shop, again\n' });
 
@@ -328,7 +330,7 @@ describe('run --changed says what the impact map decided', () => {
 
   // Final review Minor: the line never said which adapter decided; a generic project escalates and ignores differently.
   it.each(['generic', 'vite'])('names the %s framework that decided on the first impact line', async (framework) => {
-    const dir = repo({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: '${framework}' };\n` });
+    const dir = repo({ 'smokejumper.config.yaml': configOf({ framework }) });
     writeFiles(dir, { 'README.md': '# shop v2\n' });
     const r = await prepare(dir, {});
     expect(r.stderr.split('\n')[0]).toBe(`impact: 0 of 2 specs affected; framework ${framework}`);
@@ -438,7 +440,7 @@ describe('run --changed says what the impact map decided', () => {
 
     it('names the configured folder when specsDir is not the default', async () => {
       const dir = noSpecRepo({ specsFolder: false });
-      writeFiles(dir, { 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app', specsDir: 'qa/specs' };\n", 'README.md': '# shop v2\n' });
+      writeFiles(dir, { 'smokejumper.config.yaml': configOf({ specsDir: 'qa/specs' }), 'README.md': '# shop v2\n' });
       const r = await prepare(dir, {});
       expect(r.result).toBe(0);
       expect(r.stderr).toContain('warning: no specs found in qa/specs (the folder does not exist)');
@@ -488,11 +490,11 @@ describe('run --changed says what the impact map decided', () => {
 });
 
 describe('exclude with the diff (D412)', () => {
-  const config = (extra: string) => ({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app'${extra} };\n` });
+  const config = (more: Record<string, unknown> = {}) => ({ 'smokejumper.config.yaml': configOf(more) });
   const PROMO = { 'app/promo/page.tsx': 'export default function Promo() {\n  return null;\n}\n' };
 
   it('lists an excluded route neither as affected nor as new, and says why', async () => {
-    const dir = repo(config(", exclude: ['/cart', '/promo']"));
+    const dir = repo(config({ exclude: ['/cart', '/promo'] }));
     writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER, ...PROMO });
     const r = await impact(dir, { base: 'main', json: true });
     expect(r.code).toBe(0);
@@ -502,7 +504,7 @@ describe('exclude with the diff (D412)', () => {
   });
 
   it('lists both without the exclude (positive control)', async () => {
-    const dir = repo(config(''));
+    const dir = repo(config());
     writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER, ...PROMO });
     const result = JSON.parse((await impact(dir, { base: 'main', json: true })).stdout);
     expect([result.affected, result.newRoutes, result.warnings]).toEqual([['cart', 'index'], ['/promo'], []]);
@@ -531,10 +533,10 @@ describe('exclude with the diff (D412)', () => {
 
 describe('a custom runsDir does not escalate', () => {
   const untrackedRuns = { 'qa-runs/20261205-100000-ab12/report.json': '{}\n', 'qa-runs/latest.txt': '20261205-100000-ab12\n' };
-  const config = (extra: string) => ({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app'${extra} };\n` });
+  const config = (more: Record<string, unknown> = {}) => ({ 'smokejumper.config.yaml': configOf(more) });
 
   it('a custom runsDir does not escalate', async () => {
-    const dir = repo(config(", runsDir: 'qa-runs'"));
+    const dir = repo(config({ runsDir: 'qa-runs' }));
     writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
     const r = await prepare(dir, {});
     expect(r.stderr).toBe('impact: 1 of 2 specs affected (cart); framework nextjs-app\n');
@@ -550,7 +552,7 @@ describe('a custom runsDir does not escalate', () => {
   });
 
   it('smokejumper impact reads runsDir too, so it agrees with run --changed', async () => {
-    const dir = repo(config(", runsDir: 'qa-runs'"));
+    const dir = repo(config({ runsDir: 'qa-runs' }));
     writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
     const r = await impact(dir, { base: 'main', json: true });
     expect(JSON.parse(r.stdout)).toMatchObject({ affected: ['cart'], escalated: false });

@@ -192,7 +192,7 @@ describe('ending the command', () => {
 
   it('a disconnect that never ends, after a state file that cannot be written, ends the process all the same', async () => {
     // a check that passes, so the write is reached: a login-path baseURL would stop at the file that is "there" first
-    const cwd = await project("{ user: { storageState: 'blocked/user.json' } }", `${ORIGIN}/app`);
+    const cwd = await project({ user: { storageState: 'blocked/user.json' } }, `${ORIGIN}/app`);
     await writeFile(join(cwd, 'blocked'), 'a file where the folder of the state belongs');
     const chrome = reached(fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')], hangAt: 'close' }).connect);
     const exits: Array<[number, string]> = [];

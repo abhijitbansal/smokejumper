@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 interface LighthousePage {
   route: string;
@@ -49,11 +49,11 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
   });
   afterAll(() => server.close());
 
-  const config = (extra = '') =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375, 768]${extra} });\n`;
+  const config = (more: Record<string, unknown> = {}) => configYaml({ baseURL: server.url, viewports: [375, 768], ...more });
+  const SIGNS_IN = { auth: { user: { storageState: 'auth/user.json' } } };
   const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: test\nviewports: [375, 768]\n${extra}status: approved\n---\n`;
-  const project = (route: string, configExtra = '', specExtra = '', files: Record<string, string> = {}) =>
-    tempProject({ 'smokejumper.config.ts': config(configExtra), 'smokejumper/specs/page.md': spec(route, specExtra), ...files }, { linkCli: true });
+  const project = (route: string, settings: Record<string, unknown> = {}, specExtra = '', files: Record<string, string> = {}) =>
+    tempProject({ 'smokejumper.config.yaml': config(settings), 'smokejumper/specs/page.md': spec(route, specExtra), ...files });
 
   it('run --lighthouse writes lighthouse/<key>.json and the four scores, on the browser the run used', async () => {
     const cwd = await project('/');
@@ -118,7 +118,7 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
 
     it('a route that a spec signs in is skipped with a warning: nothing carries the session to that path, and the page pass still ran', async () => {
       server.requests.length = 0;
-      const cwd = await project('/prefetch-me', ", auth: { user: { storageState: 'auth/user.json' } }", 'auth: user\n', { 'auth/user.json': STATE });
+      const cwd = await project('/prefetch-me', SIGNS_IN, 'auth: user\n', { 'auth/user.json': STATE });
       const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
       expect(r.code).toBe(0);
       const { report, dir } = await latestRun(cwd);
@@ -140,7 +140,7 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
   // would load them anonymously, be sent to /login and put the login page's scores on the page's entry.
   describe('crawl --auth --lighthouse', () => {
     const crawlProject = () =>
-      tempProject({ 'smokejumper.config.ts': config(", auth: { user: { storageState: 'auth/user.json' } }"), 'auth/user.json': STATE }, { linkCli: true });
+      tempProject({ 'smokejumper.config.yaml': config(SIGNS_IN), 'auth/user.json': STATE });
 
     it('skips a route the crawl visited signed in, with the warning, and attaches no scores to it', async () => {
       server.requests.length = 0;
@@ -169,7 +169,7 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
   });
 
   it('http.headers set in the config skips Lighthouse', async () => {
-    const cwd = await project('/', ", http: { headers: { 'x-bypass': 'k' } }");
+    const cwd = await project('/', { http: { headers: { 'x-bypass': 'k' } } });
     const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
     expect(r.code).toBe(0);
     const { report, dir } = await latestRun(cwd);

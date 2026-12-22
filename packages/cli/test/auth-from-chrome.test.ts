@@ -98,13 +98,13 @@ describe('what is saved and printed', () => {
   });
 
   it('an entry with a setup script is accepted and the script is not read', async () => {
-    const cwd = await project("{ user: { storageState: '.auth/user.json', setup: 'missing.ts' } }");
+    const cwd = await project({ user: { storageState: '.auth/user.json', setup: 'missing.ts' } });
 
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, fakeIo(cwd))).toBe(0);
   });
 
   it('a state file path with folders that do not exist is created', async () => {
-    const cwd = await project("{ user: { storageState: 'deep/er/user.json' } }");
+    const cwd = await project({ user: { storageState: 'deep/er/user.json' } });
 
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, fakeIo(cwd))).toBe(0);
 
