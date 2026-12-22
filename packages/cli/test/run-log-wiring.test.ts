@@ -136,9 +136,10 @@ describe('every command that reads the config gives it its session, at the call 
 
     expect(await runCli(['baseline', '--crawl', `http://${SECRET}:3001/`], f.io)).toBe(2);
 
-    // the terminal gets the value (control: the lines do quote it) and the file does not
-    expect(f.stderr()).toContain(`${SECRET}:3001 is not this project's baseURL`);
+    // the lines do quote the value (control: the mark stands where the host was), and neither the terminal nor the file holds it
+    expect(f.stderr()).toContain("http://REDACTED:3001 is not this project's baseURL");
     expect(f.stderr()).toContain("would record another site's findings");
+    expect(f.stderr()).not.toContain(SECRET);
     const { lines } = linesOf(logDir);
     expect(lines.map((l) => l['event'])).toEqual(['start', 'config', 'error', 'end']);
     expect(JSON.stringify(lines)).not.toContain(SECRET);
