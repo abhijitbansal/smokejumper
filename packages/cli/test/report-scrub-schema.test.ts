@@ -57,7 +57,7 @@ const pick = <T extends string>(word: string, options: readonly T[]): T => (opti
 
 /** A run that holds every closed word `buildReport` can write. */
 function fullRun(word: string): { build: (mask?: (report: Report) => Report) => Report } {
-  const findings = CHECKS.map((checkId, i) => raw({ checkId, target: `t${i}`, severity: i === 0 ? 'critical' : 'high', ...(i === 1 ? { suppressedBy: { pattern: 'p', by: 'config' as const } } : {}) }));
+  const findings = CHECKS.map((checkId, i) => raw({ checkId, target: `t${i}`, severity: i === 0 ? 'critical' : 'high', ...(i === 1 ? { suppressedBy: { pattern: 'p' } } : {}) }));
   const out = outcome(findings, {
     pages: [pageOf({ specId: 'a' }), pageOf({ kind: 'flows', skipped: 'time' })],
     flows: FLOW_STATUSES.map((status) => flowOf({ status, steps: [{ index: 0, text: 's', status: status === 'error' ? 'failed' : status, resolvedBy: 'cache' }], expect: { text: 'e', status: status === 'skipped-budget' || status === 'skipped-no-model' ? status : 'passed' } })),
