@@ -550,7 +550,7 @@ describe('smokejumper comment: drafts of new routes', () => {
   const SHAPED = 'ghs_Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b';
 
   /** A posted comment of a report with a draft that is shown and one whose file is gone, so both sentences name the folder. */
-  async function postedWith(specsDir: string, extra: Record<string, string> = {}): Promise<string> {
+  async function postedWith(specsDir: string, extra: Record<string, string> = {}, settings: object = {}): Promise<string> {
     const drafts = [
       { route: '/promo', file: 'drafts/promo.md', drafted: 'model' },
       { route: '/gone', file: 'drafts/gone.md', drafted: 'model' },
@@ -558,7 +558,7 @@ describe('smokejumper comment: drafts of new routes', () => {
     const { dir, env } = await workspace({ report: JSON.stringify({ ...sampleReport(false), newRoutes: ['/promo', '/gone'], drafts }) });
     await mkdir(join(dir, 'drafts'));
     await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
-    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir }));
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir, ...settings }));
     const gh = fakeGitHub();
     expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).code).toBe(0);
     return gh.comments[0]?.body ?? '';
@@ -575,6 +575,14 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(posted).toContain('\nAdopt it: copy it into your specs folder or run `smokejumper plan /promo`.\n');
     expect(posted).toContain('Draft it again with `smokejumper plan /gone` (the spec goes in your specs folder).');
     expect(posted).not.toContain('Ab3dE6');
+    expect(posted).not.toContain('plain-deploy-key');
+  });
+
+  // no shape gives this one away: only the config says that it is a secret
+  it('masks a known secret of the config in a specs folder written in the file', async () => {
+    const posted = await postedWith('qa/plain-deploy-key-0099', { SJ_KEY: 'plain-deploy-key-0099' }, { http: { headers: { 'x-api-key': '${SJ_KEY}' } } });
+
+    expect(posted).toContain('(the spec goes in qa/REDACTED/).');
     expect(posted).not.toContain('plain-deploy-key');
   });
 
