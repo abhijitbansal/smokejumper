@@ -81,6 +81,17 @@ describe('init and a link where it reads or writes', () => {
     expect(await readdir(elsewhere)).toEqual([]);
   });
 
+  it('takes a link to nothing at smokejumper.config.yaml for a config that is there, and writes nothing through it', async () => {
+    const elsewhere = await folder();
+    const dir = await folder();
+    await symlink(join(elsewhere, 'made'), join(dir, 'smokejumper.config.yaml'));
+
+    const r = await init(dir);
+
+    expect(r.stdout.split('\n')[0]).toBe('skipped smokejumper.config.yaml (already exists)');
+    expect(await readdir(elsewhere)).toEqual([]);
+  });
+
   it('--print-config refuses a linked package.json and prints no config', async () => {
     const target = await outside('package.json', '{"type":"module"}\n');
     const dir = await folder();

@@ -105,7 +105,7 @@ const HEADER = [
   "## A setting inside a block needs the block's first line too.",
   '## A setting with no default is marked Example, and its line has a second `# `: remove that one too.',
   '## Keep a secret in an environment variable and name it here as ${NAME}, never its value.',
-  '## ${NAME:-text} gives text when the variable is not set.',
+  '## ${NAME:-text} gives text when the variable is not set or is empty.',
   '## Every setting is explained in docs/config.md of the smokejumper repository.',
 ];
 
