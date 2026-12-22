@@ -499,6 +499,7 @@ describe('a key that looks like a key and its value', () => {
     ['above a ${...} that is unset', `http:\n  headers:\n    x-key:${S}:\n      a: \${SJ_UNSET}\n`, /^config key "http\.headers\.\(not shown\)\.a": the environment variable SJ_UNSET is not set/],
     ['inside a sign-in', `auth:\n  a:\n    storageState: s\n    setup:${S}: x\n`, /^invalid config key "auth\.a": Unrecognized key: "\(not shown\)"$/],
     ['inside an ignore entry', `ignore:\n  - check: console\n    reason: r\n    route: /a\n    match:${S}: x\n`, /^invalid config key "ignore\.0": .*"\(not shown\)"/],
+    ['inside a screen of viewports', `viewports:\n  - name: a\n    width:${S}: x\n`, /^invalid config key "viewports\.0": unknown key "\(not shown\)"; accepted keys: name, width, height, ratio/],
     ['a sign-in named in the accepted list', `auth:\n  user:${S}: { storageState: s }\ncrawl:\n  auth: nobody\n`, /^invalid config key "crawl\.auth": unknown auth "nobody"; accepted: \(not shown\)$/],
   ])('%s is not printed', async (_case, text, message) => {
     const said = await refused(withBase(text));

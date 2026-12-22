@@ -7,6 +7,7 @@ import {
   loadSpecs,
   matchesPathGlobs,
   matchesRouteGlobs,
+  shownName,
   type Framework,
   type ResolvedConfig,
 } from '@smokejumper/spec';
@@ -120,7 +121,7 @@ function selectSpecs(options: RunOptions, loaded: LoadedSpecs, config: ResolvedC
     const auth = s.frontmatter.auth;
     if (auth !== undefined && !authNames.includes(auth)) {
       // the file name, the auth name and the names of the config are outside text: one plain line (F13)
-      io.err(`error: ${errorText(`${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.join(', ') || '(none configured)'}`)}\n`);
+      io.err(`error: ${errorText(`${s.relFile} uses auth "${auth}", which is not in config.auth. Accepted names: ${authNames.map(shownName).join(', ') || '(none configured)'}`)}\n`);
       return 2;
     }
   }

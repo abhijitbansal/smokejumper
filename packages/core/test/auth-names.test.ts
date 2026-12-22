@@ -21,3 +21,20 @@ describe('an auth state name that the config does not list', () => {
     expect(states.hasSetup?.('user')).toBe(false);
   });
 });
+
+// `key:value` written without the space is one name, so a secret can stand in it
+describe('the accepted names of an auth state that looks like a key and its value', () => {
+  const pair = createAuthStates(
+    { auth: { 'user:S3CRETVALUE': { storageState: 's' }, admin: { storageState: 'a' } }, root: '/nowhere' },
+    { browser: {} as never, baseURL: 'http://127.0.0.1:1' },
+  );
+
+  it('are listed without that name', async () => {
+    const said = await pair.storageStatePath('nobody').then(
+      () => 'no error',
+      (e: unknown) => (e as Error).message,
+    );
+
+    expect(said).toBe('unknown auth state "nobody"; accepted names (config.auth keys): (not shown), admin');
+  });
+});

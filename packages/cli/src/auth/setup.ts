@@ -1,6 +1,6 @@
 // What an `auth` command works on: the config, the state's name, the origins it keeps and the file it writes.
 import { resolve } from 'node:path';
-import { applyEnvHeaders, type ResolvedConfig } from '@smokejumper/spec';
+import { applyEnvHeaders, shownName, type ResolvedConfig } from '@smokejumper/spec';
 import type { AuthOptions } from '../commands/auth';
 import type { Io } from '../io';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
@@ -37,7 +37,7 @@ export async function authSetup(name: string, options: AuthOptions, io: Io, sess
   const config = applyEnvHeaders(loaded, io.env);
   const entry = Object.hasOwn(config.auth, name) ? config.auth[name] : undefined;
   if (!entry) {
-    const accepted = Object.keys(config.auth).join(', ') || '(none configured)';
+    const accepted = Object.keys(config.auth).map(shownName).join(', ') || '(none configured)';
     return { error: `unknown auth state "${plainLine(name)}"; accepted names (config.auth keys): ${accepted}` };
   }
   const baseURL = options.baseUrl === undefined ? config.baseURL : baseUrlFrom(options.baseUrl);

@@ -53,6 +53,7 @@ export {
 export { matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS } from './regex-limit';
 export * from './perf';
 export * from './security';
+export { shownName, shownPath } from './shown-name';
 export * from './screens';
 export * from './ignore';
 export * from './config';

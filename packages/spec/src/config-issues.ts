@@ -1,8 +1,9 @@
 // The message for what the schema refuses in a config. It never echoes a secret: nothing under `http` or `apiOrigins`, and no
 // value that came from `${...}` (design 2026-12-21-yaml-config).
 import type { z } from 'zod';
-import { settingId, shownName, shownPath } from './config-yaml';
+import { settingId } from './config-yaml';
 import { ConfigError } from './errors';
+import { shownName, shownPath } from './shown-name';
 
 type Issue = z.ZodError['issues'][number];
 
