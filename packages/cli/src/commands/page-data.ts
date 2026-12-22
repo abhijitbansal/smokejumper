@@ -88,6 +88,13 @@ function notRead(e: unknown): string {
   return `${PAGE_NOT_READ}: ${moved ? 'it reloaded or moved while it was read' : 'the browser reported an error'}`;
 }
 
+/** A visit that gives no page. `opened`: the app answered and the page loaded, and was refused after that (D427). */
+export interface NotCrawled {
+  status: number | null;
+  error?: string;
+  opened?: true;
+}
+
 /** One read of the page, given at most this long: the page may keep its own thread busy without end. */
 type Read = <T>(work: Promise<T>) => Promise<T>;
 
@@ -157,7 +164,7 @@ export async function visit(
   deadline?: number,
   /** how long each read of the loaded page, and the close of its context, may take */
   readMs: number = READ_TIMEOUT_MS,
-): Promise<Crawled | { status: number | null; error?: string }> {
+): Promise<Crawled | NotCrawled> {
   const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
@@ -193,27 +200,34 @@ export async function visit(
       const blocked = guard.takeBlocked();
       return excluded() ?? (blocked !== null ? elsewhere(blocked) : { status: null, error: (e as Error).message.split('\n')[0] as string });
     }
-    const status = response?.status() ?? null;
-    const type = (response?.headers()['content-type'] ?? '').toLowerCase();
-    if (status === null || status >= 400 || !type.includes('html')) return excluded() ?? { status };
-    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
-    try {
-      const links = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)));
-      // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
-      const foreign = guard.foreignOrigin(page);
-      if (foreign !== null) return elsewhere(foreign);
-      const final = new URL(page.url());
-      // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
-      if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
-      const hidden = excluded();
-      if (hidden !== undefined) return hidden;
-      const crawled = await readCrawled(page, final, links, withScreenshot, read);
-      // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
-      return excluded() ?? crawled;
-    } catch (e) {
-      // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
-      return { status: null, error: notRead(e) };
-    }
+    /** The loaded page, read; or why nothing of it is handed on. */
+    const readLoaded = async (): Promise<Crawled | NotCrawled> => {
+      const status = response?.status() ?? null;
+      const type = (response?.headers()['content-type'] ?? '').toLowerCase();
+      if (status === null || status >= 400 || !type.includes('html')) return excluded() ?? { status };
+      await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
+      try {
+        const links = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)));
+        // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
+        const foreign = guard.foreignOrigin(page);
+        if (foreign !== null) return elsewhere(foreign);
+        const final = new URL(page.url());
+        // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
+        if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
+        const hidden = excluded();
+        if (hidden !== undefined) return hidden;
+        const crawled = await readCrawled(page, final, links, withScreenshot, read);
+        // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
+        return excluded() ?? crawled;
+      } catch (e) {
+        // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
+        return { status: null, error: notRead(e) };
+      }
+    };
+    const result = await readLoaded();
+    // a server's redirect to another origin loads the other site: no page of the app was opened
+    const loadedOwn = response !== null && new URL(response.url()).origin === new URL(url).origin;
+    return 'title' in result || !loadedOwn ? result : { ...result, opened: true };
   } finally {
     // a page that is stuck may never let its context close: it is given the same time, and the browser takes it down later
     await bounded(context.close(), readMs).catch(() => undefined);

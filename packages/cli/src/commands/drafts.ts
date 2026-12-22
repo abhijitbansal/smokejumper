@@ -119,8 +119,8 @@ async function visitRoutePage(opts: NewRouteDrafts, route: string, excludes: str
   }
 }
 
-/** Whether the app answered for the route: a page that then could not be read, or drafted, was opened all the same. */
-const wasOpened = ({ page }: VisitedRoute): boolean => 'title' in page || page.status !== null || page.error?.startsWith(PAGE_NOT_READ) === true;
+/** Whether the app answered for the route: a page that then was refused, or could not be read or drafted, was opened all the same. */
+const wasOpened = ({ page }: VisitedRoute): boolean => 'title' in page || page.status !== null || page.opened === true;
 
 /**
  * The pages of the routes, visited; one that lands elsewhere or cannot be read is left out with a warning. When there are

@@ -37,6 +37,9 @@ beforeAll(async () => {
       '/client': respond.html(page('<p>x</p><script>history.pushState(null, "", "/admin/client"); document.querySelector("main").innerHTML = "<h1>Admin</h1>"; history.replaceState(null, "", "/client")</script>')),
       '/hops': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.assign("/hop"))</script>')),
       '/hop': respond.redirect('/admin/landing'),
+      // `localhost` is another origin than the server's own address: sent there by a script, and by the server
+      '/leaves': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.replace("http://localhost:" + location.port + "/ok"))</script>')),
+      '/away': (q, r) => respond.redirect(`http://localhost:${q.socket.localPort}/ok`)(q, r),
       '/linker': respond.html(page('<a href="/admin/landing">Admin</a>', '<script>fetch("/admin/data")</script>')),
       '/boom': respond.html(onRead("throw new Error('the page says no');")),
       '/loop': respond.html(onRead('for (;;) {}')),
@@ -99,6 +102,24 @@ describe('a new route whose page asks for or shows an excluded page, and then hi
     expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
     expect(result.warnings).toEqual([`no draft for ${route}: ${words} ${excluded}`]);
     expect(hits(excluded)).toBe(before);
+  });
+
+  // the app answered and the page was loaded, then refused: the run did open something (D427)
+  it.each(['/swaps', '/frames', '/opens', '/client', '/moves', '/leaves'])('counts %s as a page that opened, though it gets no draft', async (route) => {
+    const result = await draftsOf([route], 20_000, settings);
+
+    expect(result.drafts).toEqual([]);
+    expect(result.noPageOpened).toBeUndefined();
+  });
+
+  it.each([
+    ['is refused before its page is loaded', '/hop'],
+    ['the server sends to another origin, so no page of the app is loaded', '/away'],
+  ])('counts a route that %s as not opened (control)', async (_how, route) => {
+    const result = await draftsOf([route], 20_000, settings);
+
+    expect(result.drafts).toEqual([]);
+    expect(result.noPageOpened).toBe(true);
   });
 
   it('is not drafted when a script goes there through a redirect of the server', async () => {
