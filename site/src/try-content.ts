@@ -215,7 +215,7 @@ export const prompts = {
       check: [
         'It asked before it copied a sign-in from Chrome, named the sign-in, and recommended a test account.',
         'Chrome showed an Allow dialog. It needs remote debugging on: open `chrome://inspect/#remote-debugging` in Chrome 144 or later.',
-        'The sign-in name is a key of `auth` in `smokejumper.config.ts` (or `.mts`).',
+        'The sign-in name is a key of `auth` in `smokejumper.config.yaml`.',
         'The agent never opened or printed a file in `.auth/`.',
         'The report lists the paths it did not request, such as `/users/sign_out`.',
         'The traces under `.smokejumper/runs/` hold the session cookie too. Never attach or send a `traces/` folder.',
@@ -299,7 +299,7 @@ export const cliOnly = {
     {
       label: 'Later: write the config and a specs folder',
       lines: [{ text: 'npx smokejumper init' }],
-      note: 'It writes `smokejumper.config.ts` (or `.mts`) with every setting at its default, commented out and explained, `smokejumper/specs/` with a `specs.yaml` and no spec, `smokejumper/auth.setup.ts` (or `.mts`), and a `# smokejumper` block in `.gitignore`. Add one spec per route, then run the specs with no model.',
+      note: 'It writes `smokejumper.config.yaml` with every setting at its default, commented out and explained, `smokejumper/specs/` with a `specs.yaml` and no spec, `smokejumper/auth.setup.ts` (or `.mts`), and a `# smokejumper` block in `.gitignore`. Add one spec per route, then run the specs with no model.',
     },
     {
       label: 'Once a spec exists',
@@ -351,7 +351,7 @@ export const snags = {
     },
     {
       title: 'Pages behind a sign-in',
-      body: 'When a run says \u201cPage was redirected to the login page\u201d, the skill offers `auth from-chrome`. The name (`user` here) must be a key of `auth` in `smokejumper.config.ts` (or `.mts`): `init` writes that entry, and you delete its `setup` line before you copy a sign-in. The command saves your Chrome session in `.auth/user.json`. `init` adds `.auth/` to `.gitignore`: if you have not run `init`, add it yourself, before the copy.',
+      body: 'When a run says \u201cPage was redirected to the login page\u201d, the skill offers `auth from-chrome`. The name (`user` here) must be a key of `auth` in `smokejumper.config.yaml`: `init` writes that entry, and you delete its `setup` line before you copy a sign-in. The command saves your Chrome session in `.auth/user.json`. `init` adds `.auth/` to `.gitignore`: if you have not run `init`, add it yourself, before the copy.',
       lines: [{ text: 'npx smokejumper auth from-chrome user' }],
       after: 'If Chrome leaves no `DevToolsActivePort` file, the command stops and names `--default-port`. Add it only after your yes, and only if a browser you started with `--remote-debugging-port=9222` is the one you mean: such a browser may hand over the sign-in with no Allow dialog.',
       afterLines: [{ text: 'npx smokejumper auth from-chrome user --default-port' }],
@@ -376,14 +376,14 @@ export const remove = {
   steps: [
     {
       label: '1. Delete the saved sign-ins',
-      body: 'If you ran `auth from-chrome` or `auth login`, a live session sits in the file named by `storageState` of each entry of `auth` in `smokejumper.config.ts` (or `.mts`), by default `.auth/<name>.json`. Delete each of those files, and any `.tmp` file beside it (a killed copy can leave `user.json.<id>.tmp`). Look in the folder first: other tools, such as Playwright setups, use `.auth/` too. Turn remote debugging off again in Chrome after the copy.',
+      body: 'If you ran `auth from-chrome` or `auth login`, a live session sits in the file named by `storageState` of each entry of `auth` in `smokejumper.config.yaml`, by default `.auth/<name>.json`. Delete each of those files, and any `.tmp` file beside it (a killed copy can leave `user.json.<id>.tmp`). Look in the folder first: other tools, such as Playwright setups, use `.auth/` too. Turn remote debugging off again in Chrome after the copy.',
       lines: [{ text: 'ls .auth' }, { text: 'rm .auth/user.json' }],
       note: 'Replace `user` with each sign-in name you saved, and with the path from `storageState` if you changed it.',
     },
     {
       label: '2. Check what git and the disk hold',
       lines: [
-        { text: 'git ls-files smokejumper .smokejumper smokejumper.config.ts smokejumper.config.mts .claude/commands' },
+        { text: 'git ls-files smokejumper .smokejumper smokejumper.config.yaml .claude/commands' },
         { text: 'ls smokejumper' },
         { text: 'ls .smokejumper' },
         { text: 'npx smokejumper skills status' },
@@ -412,9 +412,9 @@ export const remove = {
     },
     {
       label: '5. Remove what smokejumper made',
-      lines: [{ text: 'rm -r .smokejumper' }, { text: 'rm smokejumper.config.ts' }, { text: 'rm -r smokejumper' }],
+      lines: [{ text: 'rm -r .smokejumper' }, { text: 'rm smokejumper.config.yaml' }, { text: 'rm -r smokejumper' }],
       body: 'Skip a line when git printed that path, or anything under it, in step 2, or when it was there before smokejumper. If git printed anything under `.smokejumper/`, run `rm -r .smokejumper/runs` in place of the first line: the runs hold your session cookie. If you set `runsDir` in the config, they are in that folder. `smokejumper/` may hold specs you wrote.',
-      note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.ts` is the config (the file may be `smokejumper.config.mts`). `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added.',
+      note: '`.smokejumper/` holds the runs: reports, screenshots, page text and traces, and the traces hold the session cookie. `smokejumper.config.yaml` is the config. `smokejumper/` holds `init`\u2019s `specs.yaml`, its sign-in script, and every spec you or the agent added.',
     },
     {
       label: '6. Edit .gitignore last, by hand',

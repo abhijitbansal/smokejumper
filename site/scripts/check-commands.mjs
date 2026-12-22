@@ -89,21 +89,25 @@ const defaultScreens = /DEFAULT_VIEWPORTS[^=]*= (\[[^\]]*\]);/.exec(screensSrc)?
 if (!defaultScreens) problems.push('DEFAULT_VIEWPORTS is no longer a list in packages/spec/src/screens.ts');
 // the reference names the list, so its value is put in place before a default is read from it
 const referenceSrc = readFileSync(join(repoRoot, 'packages', 'spec', 'src', 'config-reference.ts'), 'utf8').replaceAll('[...DEFAULT_VIEWPORTS]', () => defaultScreens ?? '');
+// A `${...}` of the YAML stands in a template literal of config-template.ts, where it is written with a backslash.
+const templateText = templateSrc.replaceAll('\\${', '${');
+// The values `init` detects in a project; the template builds a line around them, as it did around quoted strings.
+const DETECTED = /'[^']*'|http:\/\/localhost:3000|\bgeneric\b|smokejumper\/auth\.setup\.ts/;
 let checkedConfig = 0;
 for (const raw of install.config.excerpt) {
   const text = raw.trim();
   if (!text) continue;
   checkedConfig += 1;
-  const comment = /^\/\/ ?(.*)$/.exec(text)?.[1];
+  const comment = /^# ?(.*)$/.exec(text)?.[1];
   const setting = comment === undefined ? undefined : /^(\w[\w.]*): (.+?),?$/.exec(comment);
   if (setting) {
     const row = referenceSrc.split('\n').find((l) => l.includes(`row('${setting[1]}'`));
     if (!row) problems.push(`config excerpt "${text}": no row '${setting[1]}' in packages/spec/src/config-reference.ts`);
     else if (!row.includes(setting[2])) problems.push(`config excerpt "${text}": the reference gives another default for ${setting[1]}: ${row.trim()}`);
   } else if (comment === undefined) {
-    // A line of code: the template builds it around a value (`${quote(...)}`), so its unquoted pieces must be in the template.
-    for (const piece of text.split(/'[^']*'/).map((x) => x.trim()).filter(Boolean)) {
-      if (!templateSrc.includes(piece)) problems.push(`config excerpt "${text}": "${piece}" not found in config-template.ts`);
+    // A line of code: the template builds it around a detected value, so its other pieces must be in the template.
+    for (const piece of text.split(DETECTED).map((x) => x.trim()).filter(Boolean)) {
+      if (!templateText.includes(piece)) problems.push(`config excerpt "${text}": "${piece}" not found in config-template.ts`);
     }
   } else if (!templateSrc.includes(comment) && !referenceSrc.includes(comment)) {
     problems.push(`config excerpt "${text}": not found in config-template.ts or config-reference.ts`);
