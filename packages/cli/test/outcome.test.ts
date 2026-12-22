@@ -14,18 +14,19 @@ import { buildProgram, runCli } from '../src/program';
 import { reportOf, twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
+import { configYaml } from './helpers';
 import { richReport } from './report-fixture';
 
 scrubGitEnv();
 
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 const RUN_ID = '20261206-090000-abcd';
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 /** A folder with a config (unless `withConfig` is false) and one finished run that `review`, `report`, `runs` and `spec` can read. */
 async function project(withConfig = true): Promise<string> {
   const cwd = await realpath(await makeTempDir('sj-outcome-'));
-  if (withConfig) writeFiles(cwd, { 'smokejumper.config.mjs': CONFIG });
+  if (withConfig) writeFiles(cwd, { 'smokejumper.config.yaml': CONFIG });
   const runsDir = join(cwd, '.smokejumper', 'runs');
   const dir = join(runsDir, RUN_ID);
   const report = { ...richReport(), run: { ...richReport().run, id: RUN_ID } };
@@ -268,7 +269,7 @@ describe('the outcome of each command: a command line that succeeds', () => {
   it('run --changed with no spec affected: a report with a PASS and the run it wrote, with no browser', async () => {
     const repo = await realpath(await makeTempDir('sj-outcome-git-'));
     git(repo, 'init', '-q', '-b', 'main');
-    writeFiles(repo, { 'smokejumper.config.mjs': CONFIG, 'smokejumper/specs/specs.yaml': 'about:\n  route: /about\n  purpose: Who runs the shop.\n  status: approved\n' });
+    writeFiles(repo, { 'smokejumper.config.yaml': CONFIG, 'smokejumper/specs/specs.yaml': 'about:\n  route: /about\n  purpose: Who runs the shop.\n  status: approved\n' });
     commitAll(repo, 'base');
 
     const { code, outcome } = await outcomeOf(['run', '--changed', '--base', 'HEAD'], repo);

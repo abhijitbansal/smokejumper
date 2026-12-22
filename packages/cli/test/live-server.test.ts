@@ -200,8 +200,8 @@ describe('the files of the run', () => {
   });
 
   it.each([
-    ['a path above the run', '../../../smokejumper.config.mjs'],
-    ['the same, encoded', '%2e%2e/%2e%2e/%2e%2e/smokejumper.config.mjs'],
+    ['a path above the run', '../../../smokejumper.config.yaml'],
+    ['the same, encoded', '%2e%2e/%2e%2e/%2e%2e/smokejumper.config.yaml'],
     ['an encoded slash', 'screenshots/..%2f..%2f..%2f..%2fsecret.json'],
     ['dots after a folder', 'requests/../../../../secret.json'],
     ['a backslash', 'screenshots/..%5c..%5csecret.json'],

@@ -8,6 +8,7 @@ import { type AddressAt, type CdpConnect } from '../src/auth/chrome-attach';
 import { register, type AuthDeps } from '../src/commands/auth';
 import { fakeChrome } from './fake-chrome';
 import { programWith, type FakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 export const ORIGIN = 'http://127.0.0.1:1';
 
@@ -37,7 +38,7 @@ export const cookie = (domain: string, value: string, name = 'sid') => ({
 
 export const signedIn = () => fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')] });
 
-export const USER = "{ user: { storageState: '.auth/user.json' } }";
+export const USER = { user: { storageState: '.auth/user.json' } };
 
 /** What a run without --default-port tells the agent when it found no Chrome of the port file, with the real default port. */
 export const HINT_9222 =
@@ -47,10 +48,10 @@ export const HINT_9222 =
 export const UNREADABLE_REASON =
   "this program may not read Chrome's DevToolsActivePort (permission denied; on a Mac a privacy or security setting can do this).";
 
-/** A project with a config. The default base URL is a login path, so the check is skipped and no browser is needed. */
-export async function project(auth = USER, baseURL = `${ORIGIN}/login`): Promise<string> {
+/** A project with a config whose `auth` block is `auth`. The default base URL is a login path, so the check is skipped and no browser is needed. */
+export async function project(auth: Record<string, unknown> = USER, baseURL = `${ORIGIN}/login`): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', auth: ${auth} };\n`);
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL, auth }));
   return cwd;
 }
 

@@ -1,10 +1,12 @@
 import { cp, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { entry, pageOf, reportOf, twoRuns, writeRun } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 import { OLDER_REF, NEWER_REF, TWENTY_MB, RUN_FILES, analyze, statsOf, rewriteReport, readAnalysis } from './analyze-shared';
 
 describe('analyze writes the statistics and the pack', () => {
@@ -399,11 +401,11 @@ describe('analyze reads a run directory as input', () => {
 });
 
 describe('analyze takes the purposes from the specs', () => {
-  const configText = "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n";
+  const configText = configYaml({ baseURL: 'http://localhost:3000', framework: 'generic' });
 
   it('takes the purpose of each route from the specs', async () => {
     const { cwd, newer } = await twoRuns();
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), configText);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configText);
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await writeFile(join(cwd, 'smokejumper', 'specs', 'a.md'), '---\nroute: /a\npurpose: Show A.\n---\n');
     const r = await analyze(cwd, []);
@@ -415,7 +417,7 @@ describe('analyze takes the purposes from the specs', () => {
 
   it('takes the purpose of the first spec by id for a route two specs share', async () => {
     const { cwd, newer } = await twoRuns();
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), configText);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configText);
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await writeFile(join(cwd, 'smokejumper', 'specs', 'z.md'), '---\nroute: /a\nurl: /a?variant=z\npurpose: Show Z.\n---\n');
     await writeFile(join(cwd, 'smokejumper', 'specs', 'a.md'), '---\nroute: /a\npurpose: Show A.\n---\n');
@@ -426,7 +428,7 @@ describe('analyze takes the purposes from the specs', () => {
 
   it('warns about spec files that cannot be read, and still writes the pack', async () => {
     const { cwd, newer } = await twoRuns();
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), configText);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configText);
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await writeFile(join(cwd, 'smokejumper', 'specs', 'a.md'), '---\nroute: /a\npurpose: Show A.\n---\n');
     await writeFile(join(cwd, 'smokejumper', 'specs', 'bad.md'), '---\nnot: a spec\n---\n');
@@ -446,18 +448,21 @@ describe('analyze takes the purposes from the specs', () => {
 
   it('a config that cannot be loaded is a warning, and the pack is still written', async () => {
     const { cwd, newer } = await twoRuns();
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "throw new Error('cannot reach https://ci:hunter2@internal.example/x');\n");
-    // typed as a directory: a config that throws stops every other way of naming the run (D233)
+    // a wrong value the loader quotes back in its error, so the password is in the message that becomes the warning
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'https://ci:hunter2@internal.example/x' }));
+    await expect(loadConfig(cwd)).rejects.toThrow('hunter2');
+    // typed as a directory: a config that cannot be loaded stops every other way of naming the run (D233)
     const r = await analyze(cwd, [newer]);
     expect(r.code).toBe(0);
     expect(r.stderr).toContain('warning: purposes left out of the pack: ');
+    expect(r.stderr).toContain('internal.example');
     expect(r.stderr).not.toContain('hunter2');
     expect(await readdir(join(newer, 'analysis'))).toContain('pack.md');
   });
 
   it('--print reads no config, so a config that cannot be loaded is no warning', async () => {
     const { cwd, newer } = await twoRuns();
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "throw new Error('boom');\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ notASetting: true }));
     const r = await analyze(cwd, [newer, '--print']);
     expect(r.code).toBe(0);
     // the same stderr as without the config: the table of the one flag, then what was compared
