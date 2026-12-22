@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { latestRun, page, runCli, tempProject, configYaml } from './helpers';
 
 const SPECS_FILE = 'smokejumper/specs/specs.yaml';
 const SPECS = `# two pages
@@ -29,10 +29,9 @@ describe('YAML spec files', () => {
   const project = (specs: string) =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: server.url, viewports: [1440] }),
         [SPECS_FILE]: specs,
       },
-      { linkCli: true },
     );
 
   it('run reads specs.yaml, and each finding points at its entry: the route line, or the suppression line', async () => {

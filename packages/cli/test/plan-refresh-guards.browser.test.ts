@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 // `plan --refresh` takes its targets from a new source: the `route` and `url` of the specs that exist. The guards of a visit
 // (destructive path with http access, another origin, a sign-in) belong to `visitRequest`, `visit` and `refreshTargets`; this
@@ -41,11 +41,10 @@ describe('plan --refresh requests no page that a guard refuses', () => {
     'smokejumper/specs/sso.md': spec('/sso'),
     'smokejumper/specs/secure.md': spec('/secure', 'auth: admin\n'),
   };
-  const BEARER = ", http: { headers: { authorization: 'Bearer t' } }";
-  const project = (http: string) =>
+  const BEARER = { http: { headers: { authorization: 'Bearer t' } } };
+  const project = (http: Record<string, unknown> = {}) =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440]${http} });\n`, ...SPECS },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: app.url, viewports: [1440], ...http }), ...SPECS },
     );
   const hits = (pathname: string) => app.requests.filter((q) => q.url.split('?')[0] === pathname).length;
   const packOf = async (cwd: string): Promise<{ refreshable: Array<{ specId: string }>; access?: boolean }> => {
@@ -79,7 +78,7 @@ describe('plan --refresh requests no page that a guard refuses', () => {
   });
 
   it('without http access the same delete path is requested and packed, so the guard above is what held it back (control)', async () => {
-    const cwd = await project('');
+    const cwd = await project();
 
     const r = await runCli(['plan', '--refresh'], { cwd });
 

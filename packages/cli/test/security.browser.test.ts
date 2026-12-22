@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, latestRun, page, runCli, tempProject, configYaml } from './helpers';
 import { heldFiles } from './share-copy-helpers';
 
 interface ReportFinding {
@@ -24,17 +24,16 @@ const ruleTargets = (report: { findings: ReportFinding[] }) =>
     .map((f) => [f.details?.ruleId, subjectOf(f), /parameter "([^"]+)"/.exec(f.message)?.[1]].filter(Boolean).join(' '))
     .sort();
 
-const config = (url: string, extra = '') =>
-  `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [1440]${extra} });\n`;
+const config = (url: string, extra: Record<string, unknown> = {}) =>
+  configYaml({ baseURL: url, viewports: [1440], ...extra });
 const spec = (route: string) => `---\nroute: ${route}\npurpose: test\nviewports: [1440]\nstatus: approved\n---\n`;
 
-const project = (url: string, routes: string[] = ['/'], extra = '') =>
+const project = (url: string, routes: string[] = ['/'], extra: Record<string, unknown> = {}) =>
   tempProject(
     {
-      'smokejumper.config.ts': config(url, extra),
+      'smokejumper.config.yaml': config(url, extra),
       ...Object.fromEntries(routes.map((route, i) => [`smokejumper/specs/page-${i}.md`, spec(route)])),
     },
-    { linkCli: true },
   );
 
 // One marker per channel, so a leak names its channel. Each is built at run time; the tail is what must never appear.
@@ -200,18 +199,18 @@ describe('the security check in a run', () => {
   });
 
   it('checks.security.enabled: false runs without the check', async () => {
-    const { code, report } = await run(await project(site.url, ['/'], ', checks: { security: { enabled: false } }'));
+    const { code, report } = await run(await project(site.url, ['/'], { checks: { security: { enabled: false } } }));
     expect(code).toBe(0);
     expect(report.findings).toEqual([]);
   });
 
   it('checks.security.rules switches one rule off and leaves the others', async () => {
-    const { report } = await run(await project(site.url, ['/powered'], ", checks: { security: { rules: { 'missing-headers': false } } }"));
+    const { report } = await run(await project(site.url, ['/powered'], { checks: { security: { rules: { 'missing-headers': false } } } }));
     expect(securityOf(report).map((f) => f.details?.ruleId)).toEqual(['server-disclosure']);
   });
 
   it('an unknown rule in the config is exit 2 and lists the accepted rules', async () => {
-    const cwd = await project(site.url, ['/'], ", checks: { security: { rules: { 'missing-header': false } } }");
+    const cwd = await project(site.url, ['/'], { checks: { security: { rules: { 'missing-header': false } } } });
     const r = await runCli(['run'], { cwd });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(

@@ -6,7 +6,7 @@ import { prepareRun } from '../src/commands/run';
 import { buildRunReport } from '../src/commands/shared';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { fakeIo } from './fake-io';
-import { CLEAN_PAGE, tempProject } from './helpers';
+import { CLEAN_PAGE, tempProject, configYaml } from './helpers';
 
 vi.mock('@smokejumper/core', async (importActual) => {
   const actual = await importActual<typeof import('@smokejumper/core')>();
@@ -26,7 +26,7 @@ describe('buildRunReport puts perf.longRequests in the run plan', () => {
 
   const planOf = async (perf: object) => {
     const cwd = await tempProject({
-      'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: server.url, framework: 'generic', viewports: [1440], perf })};\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL: server.url, framework: 'generic', viewports: [1440], perf }),
       'smokejumper/specs/page.md': '---\nroute: /page\npurpose: test\nviewports: [1440]\nstatus: approved\n---\n',
     });
     const f = fakeIo(cwd, { SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint') });

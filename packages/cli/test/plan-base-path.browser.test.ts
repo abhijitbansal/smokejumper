@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadSpecs, resolveSpecUrl } from '@smokejumper/spec';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 const home = (links: string): string =>
   `<!doctype html><html lang="en"><head><title>Home | Shop</title></head><body><main><h1>Home</h1>${links}</main></body></html>`;
@@ -35,10 +35,9 @@ describe('plan under a baseURL that has a path (D230)', () => {
   const project = (files: Record<string, string> = {}) =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}/app', viewports: [1440] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: `${site.url}/app`, viewports: [1440] }),
         ...files,
       },
-      { linkCli: true },
     );
   const specsDir = (cwd: string) => join(cwd, 'smokejumper', 'specs');
   const specsOf = async (cwd: string) => (await readdir(specsDir(cwd)).catch(() => [])).sort();
@@ -139,8 +138,7 @@ describe('plan and a page outside the base path (D230)', () => {
 
   const project = () =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}/app', viewports: [1440] });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: `${site.url}/app`, viewports: [1440] }) },
     );
 
   it('plan --all names a linked page that redirects out of the base path and drafts only the pages under it', async () => {
@@ -181,8 +179,7 @@ describe('plan reads a typed route as a path, or a URL, as before (D230)', () =>
 
   const project = () =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}/app', viewports: [1440] });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: `${site.url}/app`, viewports: [1440] }) },
     );
   const requested = () => site.requests.filter((q) => !q.url.includes('favicon')).map((q) => q.url);
 
@@ -236,8 +233,7 @@ describe('plan with no path in baseURL (control for D230)', () => {
 
   it('drafts routes with no url key, as before', async () => {
     const cwd = await tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440] });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440] }) },
     );
     expect((await runCli(['plan', '--all', '--no-model'], { cwd })).code).toBe(0);
     const loaded = await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd);

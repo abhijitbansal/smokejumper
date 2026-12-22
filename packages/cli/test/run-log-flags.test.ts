@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 
 const SPEC = '---\nroute: /page\npurpose: test\nstatus: approved\n---\n';
 const project = () =>
   tempProject({
-    'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: 'http://localhost:3000', framework: 'generic' })};\n`,
+    'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', framework: 'generic' }),
     'smokejumper/specs/page.md': SPEC,
   });
 

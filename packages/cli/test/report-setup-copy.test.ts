@@ -10,14 +10,14 @@ import { report } from '../../report/test/helpers';
  * (`anonymous`) nor a crawl with no config file (`noConfig`), and `runConfigOf` names a config file for a project run only.
  */
 const ROOT = '/work/project';
-const FILE = `${ROOT}/smokejumper.config.mts`;
+const FILE = `${ROOT}/smokejumper.config.yaml`;
 const config = resolveConfig({ baseURL: 'http://localhost:3000' }, ROOT, FILE);
 const READ = { git: { commit: 'a'.repeat(40), branch: 'main', dirty: false, changedFiles: 0 } };
 
 describe('what the report holds for the runs that the sentences of the Run setup speak of', () => {
   it('names the config file and holds git for a run of the project', () => {
     const setup = runSetupOf({ config, env: {}, gitRead: READ });
-    expect(setup.config.file).toBe('smokejumper.config.mts');
+    expect(setup.config.file).toBe('smokejumper.config.yaml');
     expect(setup.git).toMatchObject({ commit: 'a'.repeat(40) });
   });
 

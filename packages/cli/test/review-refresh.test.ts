@@ -16,7 +16,7 @@ describe('the pack offers the specs of its routes', () => {
 
     expect(pack.refreshable.map((s: { specId: string }) => s.specId)).toEqual(['about', 'contact', 'pricing']);
     expect(pack.refreshable.map((s: { status: string }) => s.status)).toEqual(['draft', 'approved', 'draft']);
-    expect(pack.project).toEqual({ configPath: join(fx.cwd, 'smokejumper.config.mjs'), specsDir: fx.specsDir });
+    expect(pack.project).toEqual({ configPath: join(fx.cwd, 'smokejumper.config.yaml'), specsDir: fx.specsDir });
     const md = await packMd(fx);
     expect(md).toContain('## Specs you may refresh');
     expect(md.indexOf('## Specs you may refresh')).toBeGreaterThan(md.indexOf('## Routes to review'));
@@ -537,7 +537,7 @@ about:
     const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for the wrong project' }]), [], other.cwd);
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toBe(`spec pricing: not refreshed: this pack was built for another project (${join(fx.cwd, 'smokejumper.config.mjs')})\n`);
+    expect(r.stderr).toBe(`spec pricing: not refreshed: this pack was built for another project (${join(fx.cwd, 'smokejumper.config.yaml')})\n`);
     expect(await sameText([other.yamlPath, other.mdPath, fx.yamlPath])).toEqual(before);
     expect((await readJson(join(fx.dir, 'report.json'))).review.reviewer).toEqual(REVIEWER);
     expect((await proposalsOf(fx)).proposals).toEqual([]);
@@ -545,13 +545,13 @@ about:
 
   it('refreshes nothing when another config file of the same folder, with the same specs folder, is given with --config', async () => {
     const fx = await withPack();
-    await writeFile(join(fx.cwd, 'alt.config.mjs'), CONFIG);
+    await writeFile(join(fx.cwd, 'alt.config.yaml'), CONFIG);
     const before = await sameText([fx.yamlPath]);
 
-    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for the other config' }]), ['--config', 'alt.config.mjs']);
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for the other config' }]), ['--config', 'alt.config.yaml']);
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toBe(`spec pricing: not refreshed: this pack was built for another project (${join(fx.cwd, 'smokejumper.config.mjs')})\n`);
+    expect(r.stderr).toBe(`spec pricing: not refreshed: this pack was built for another project (${join(fx.cwd, 'smokejumper.config.yaml')})\n`);
     expect(await sameText([fx.yamlPath])).toEqual(before);
   });
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 // `routes --crawl` (D253): the pages the crawl of `plan --all` reaches are crawl routes. A page nothing links to is not
 // found, which is why a crawl does not replace the adapter or a route list.
@@ -21,10 +21,9 @@ describe('smokejumper routes --crawl', () => {
   const project = () =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', framework: 'generic', viewports: [1440] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: site.url, framework: 'generic', viewports: [1440] }),
         'smokejumper/specs/specs.yaml': 'about:\n  route: /about\n  purpose: Who runs the shop.\n  status: approved\n',
       },
-      { linkCli: true },
     );
 
   it('adds the linked pages as crawl routes and cannot see an unlinked page', async () => {
@@ -70,9 +69,8 @@ describe('smokejumper routes --crawl with a credential in a linked path', () => 
   const project = () =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', framework: 'generic', viewports: [1440] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: site.url, framework: 'generic', viewports: [1440] }),
       },
-      { linkCli: true },
     );
 
   it('redacts the credential in the JSON routes and keeps the plain path (positive control)', async () => {

@@ -10,7 +10,7 @@ const UNKNOWN =
 const PLAIN_NOTE = 'note: this copy shows the screens of your app. Look at it before you send it.';
 const SIGNED = 'warning: this run was signed in, so the copy shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.';
 
-const configured = { file: 'smokejumper.config.ts', settings: [{ key: 'auth.user', value: 'set', state: 'set' }], flags: [], env: [] } as unknown as Report['run']['config'];
+const configured = { file: 'smokejumper.config.yaml', settings: [{ key: 'auth.user', value: 'set', state: 'set' }], flags: [], env: [] } as unknown as Report['run']['config'];
 
 describe('the line on the screens', () => {
   it.each<[string, Partial<Report['run']>, string]>([

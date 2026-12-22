@@ -5,7 +5,7 @@ import { loadSpecs } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 // `plan --pack` (D237): the evidence for an agent's own model to draft the specs from, written as files. It visits the
 // pages as `plan` does and makes no model call: the fake OpenAI server is configured as the model, so a call would show.
@@ -39,10 +39,10 @@ describe('plan --pack', () => {
 
   const ABOUT = '---\nroute: /about\npurpose: Hand written.\nstatus: approved\n---\n\nKeep me.\n';
   const DEALS = '---\nroute: /deals\npurpose: Hand written.\nstatus: approved\n---\n';
-  const config = () =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' } });\n`;
+  const config = (extra: Record<string, unknown> = {}, baseURL = site.url) =>
+    configYaml({ baseURL, viewports: [1440], model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5' }, ...extra });
   const project = () =>
-    tempProject({ 'smokejumper.config.ts': config(), 'smokejumper/specs/about.md': ABOUT, 'smokejumper/specs/deals.md': DEALS }, { linkCli: true });
+    tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/about.md': ABOUT, 'smokejumper/specs/deals.md': DEALS });
   const runDirOf = async (cwd: string) => {
     const runsDir = join(cwd, '.smokejumper', 'runs');
     const id = (await readdir(runsDir)).find((n) => n !== 'latest.txt') as string;
@@ -65,7 +65,7 @@ describe('plan --pack', () => {
     expect(pack).toMatchObject({
       schemaVersion: 1,
       runDir,
-      configPath: join(cwd, 'smokejumper.config.ts'),
+      configPath: join(cwd, 'smokejumper.config.yaml'),
       specsDir: join(cwd, 'smokejumper', 'specs'),
       baseURL: site.url,
       answerPath: join(runDir, 'plan', 'answer.json'),
@@ -111,7 +111,7 @@ describe('plan --pack', () => {
   it('shows text that the page hides in tag characters as codes', async () => {
     const own = await startServer({ routes: { '/': respond.html(page('<h1>Home&#xE0067;&#xE006F;</h1>')) } });
     try {
-      const cwd = await tempProject({ 'smokejumper.config.ts': config().replace(site.url, own.url) }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config({}, own.url) });
       expect((await runCli(['plan', '/', '--pack'], { cwd })).code).toBe(0);
       expect(await readFile(join(await runDirOf(cwd), 'plan', '1.yml'), 'utf8')).toContain('heading "Home\\u{E0067}\\u{E006F}"');
     } finally {
@@ -125,7 +125,7 @@ describe('plan --pack', () => {
     const packText = async (body: string) => {
       const own = await startServer({ routes: { '/': respond.html(page(body)) } });
       try {
-        const cwd = await tempProject({ 'smokejumper.config.ts': config().replace(site.url, own.url) }, { linkCli: true });
+        const cwd = await tempProject({ 'smokejumper.config.yaml': config({}, own.url) });
         expect((await runCli(['plan', '/', '--pack'], { cwd })).code).toBe(0);
         return await readFile(join(await runDirOf(cwd), 'plan', '1.yml'), 'utf8');
       } finally {
@@ -147,7 +147,7 @@ describe('plan --pack', () => {
   });
 
   it('holds only same-origin http(s) links, each clipped to 300 characters, and no other site, script or mail link', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
     const r = await runCli(['plan', '/links', '--pack'], { cwd });
 
@@ -162,7 +162,7 @@ describe('plan --pack', () => {
   });
 
   it('never writes a credential path parameter of a route into the pack, and a draft that names the redacted route is written', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
     const r = await runCli(['plan', '/cart;jsessionid=secretvalue', '--pack'], { cwd });
 
@@ -212,7 +212,7 @@ describe('plan --pack', () => {
 
   it('takes one route as `plan` does, and --no-model changes nothing', async () => {
     fake.requests.length = 0;
-    const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
     const r = await runCli(['plan', '/about', '--pack', '--no-model'], { cwd });
 
@@ -268,8 +268,7 @@ describe('plan --pack', () => {
 
     it('skips a dynamic route that a spec names by that exact route', async () => {
       const cwd = await tempProject(
-        { 'smokejumper.config.ts': config(), 'smokejumper/specs/product.md': '---\nroute: /products/[id]\nurl: /products/1\npurpose: A product.\nstatus: approved\n---\n' },
-        { linkCli: true },
+        { 'smokejumper.config.yaml': config(), 'smokejumper/specs/product.md': '---\nroute: /products/[id]\nurl: /products/1\npurpose: A product.\nstatus: approved\n---\n' },
       );
 
       const r = await runCli(['plan', '--pack', '/links', '/products/[id]=/products/1'], { cwd });
@@ -357,8 +356,7 @@ describe('plan --pack', () => {
 
     it('visits at most crawl.maxPages routes and says how many it left out', async () => {
       const cwd = await tempProject(
-        { 'smokejumper.config.ts': config().replace('viewports: [1440]', 'viewports: [1440], crawl: { maxPages: 2 }') },
-        { linkCli: true },
+        { 'smokejumper.config.yaml': config({ crawl: { maxPages: 2 } }) },
       );
 
       const r = await runCli(['plan', '--pack', '/links', '/about', '/deals'], { cwd });
@@ -372,11 +370,10 @@ describe('plan --pack', () => {
       const covered = async (maxPages: number) =>
         tempProject(
           {
-            'smokejumper.config.ts': config().replace('viewports: [1440]', `viewports: [1440], crawl: { maxPages: ${maxPages} }`),
+            'smokejumper.config.yaml': config({ crawl: { maxPages } }),
             'smokejumper/specs/about.md': ABOUT,
             'smokejumper/specs/deals.md': DEALS,
           },
-          { linkCli: true },
         );
 
       it('does not count a covered route against the cap: the uncovered routes behind it are packed', async () => {
@@ -414,7 +411,7 @@ describe('plan --pack', () => {
     });
 
     it('a route with = in its query is one static route, not a route=path pair', async () => {
-      const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
       const r = await runCli(['plan', '--pack', '/deals?token=x=y'], { cwd });
 
@@ -423,7 +420,7 @@ describe('plan --pack', () => {
     });
 
     it('ingest writes the draft of a dynamic pack route with its route and its url', async () => {
-      const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
       expect((await runCli(['plan', '--pack', '/products/[id]=/products/1'], { cwd })).code).toBe(0);
       const pack = await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'));
       await writeFile(pack.answerPath, JSON.stringify({ drafter: {}, drafts: [{ route: '/products/[id]', purpose: 'Show one product.' }] }));
@@ -458,14 +455,13 @@ describe('plan --pack', () => {
     const refreshProject = () =>
       tempProject(
         {
-          'smokejumper.config.ts': config(),
+          'smokejumper.config.yaml': config(),
           'smokejumper/specs/about.md': ABOUT,
           'smokejumper/specs/deals.md': DEALS,
           'smokejumper/specs/product.md': PRODUCT,
           'smokejumper/specs/secure.md': SECURE,
           'smokejumper/specs/gone.md': GONE,
         },
-        { linkCli: true },
       );
     const specFiles = (cwd: string) => readdir(join(cwd, 'smokejumper', 'specs'));
 
@@ -535,7 +531,7 @@ describe('plan --pack', () => {
     });
 
     it('writes no pack and exits 2 when no spec can be read', async () => {
-      const cwd = await tempProject({ 'smokejumper.config.ts': config(), 'smokejumper/specs/gone.md': GONE }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/gone.md': GONE });
 
       const r = await runCli(['plan', '--refresh'], { cwd });
 
@@ -566,7 +562,7 @@ describe('plan --pack', () => {
 
   it('a pack, an answer and the ingest command that pack.md names write a draft spec that parses, from the shell form', async () => {
     fake.requests.length = 0;
-    const cwd = await tempProject({ 'smokejumper.config.ts': config(), 'smokejumper/specs/about.md': ABOUT }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/about.md': ABOUT });
     expect((await runCli(['plan', '/deals', '--pack'], { cwd })).code).toBe(0);
     const runDir = await runDirOf(cwd);
     const pack = await readJson(join(runDir, 'plan', 'pack.json'));

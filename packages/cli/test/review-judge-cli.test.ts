@@ -6,11 +6,15 @@ import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // The invariants of a run that no model judged (D236): the review pack section, `review --judge-only` and the ingest of
 // verdicts. Split from review.test.ts, which covers the pack of routes, and review-ingest.test.ts, which covers the ingest of findings.
 
 const RUN_ID = '20261206-090000-abcd';
+/** A config that does not parse, and what the loader says of it: a key written twice is a YAML error. */
+const NOT_YAML = 'baseURL: http://127.0.0.1:1\nbaseURL: http://127.0.0.1:2\n';
+const NOT_YAML_PROBLEM = 'line 2, column 1: the same key is written twice; keep one';
 /** A 1x1 transparent PNG: the pack only names screenshot files, but a run directory holds real ones. */
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
@@ -83,7 +87,7 @@ describe('review with invariants to judge (D236)', () => {
     await writeFile(join(p.dir, 'snapshots', 'pricing-judge.yml'), '- heading "Pricing"\n');
     const original = `${JSON.stringify(rep, null, 2)}\n`;
     await writeFile(join(p.dir, 'report.json'), original);
-    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+    await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
     await mkdir(join(p.cwd, 'smokejumper', 'specs'), { recursive: true });
     await writeFile(join(p.cwd, 'smokejumper', 'specs', 'pricing.md'), specText(INVARIANTS));
     return { ...p, original };
@@ -117,7 +121,7 @@ describe('review with invariants to judge (D236)', () => {
       expect((await review(cwd, [dir])).code).toBe(0);
       const pack = await readJson(join(dir, 'review', 'pack.json'));
       expect(pack.judgeOnly).toBe(false);
-      expect(pack.configPath).toBe(join(cwd, 'smokejumper.config.mjs'));
+      expect(pack.configPath).toBe(join(cwd, 'smokejumper.config.yaml'));
       expect(pack.notJudgeable).toEqual([]);
       expect(pack.invariants).toEqual([
         {
@@ -140,10 +144,10 @@ describe('review with invariants to judge (D236)', () => {
 
     it('builds the pack and warns on stderr when there is no config, with no invariants section', async () => {
       const { cwd, dir } = await judgeProject();
-      await rm(join(cwd, 'smokejumper.config.mjs'));
+      await rm(join(cwd, 'smokejumper.config.yaml'));
       const r = await review(cwd, [dir]);
       expect(r.code).toBe(0);
-      expect(r.stderr).toBe(`warning: invariants not judged: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}\n`);
+      expect(r.stderr).toBe(`warning: invariants not judged: no smokejumper.config.yaml found in ${cwd}\n`);
       const pack = await readJson(join(dir, 'review', 'pack.json'));
       expect(pack.invariants).toEqual([]);
       expect(pack.notJudgeable).toEqual([]);
@@ -151,18 +155,19 @@ describe('review with invariants to judge (D236)', () => {
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('no invariants to judge: the config could not be loaded');
     });
 
-    it('builds the pack and warns on stderr when the config is not valid JavaScript', async () => {
+    it('builds the pack and warns on stderr when the config is not valid YAML', async () => {
       const { cwd, dir } = await judgeProject();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), NOT_YAML);
       const r = await review(cwd, [dir]);
       expect(r.code).toBe(0);
-      expect(r.stderr).toMatch(/^warning: invariants not judged: could not load .*smokejumper\.config\.mjs: .*\n$/);
+      expect(r.stderr).toBe(`warning: invariants not judged: ${join(cwd, 'smokejumper.config.yaml')}: ${NOT_YAML_PROBLEM}\n`);
       expect((await readJson(join(dir, 'review', 'pack.json'))).invariants).toEqual([]);
     });
 
     it('redacts user info in a config error before it prints the warning', async () => {
       const { cwd, dir } = await judgeProject();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), "throw new Error('cannot reach https://ci:hunter2@internal.example/x');\n");
+      // a key that is not a setting is the one place where a config error holds text of the file
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', 'https://ci:hunter2@internal.example/x': true }));
       const r = await review(cwd, [dir]);
       expect(r.code).toBe(0);
       expect(r.stderr).toMatch(/^warning: invariants not judged: .*https:\/\/REDACTED@internal\.example\/x/);
@@ -184,17 +189,17 @@ describe('review with invariants to judge (D236)', () => {
     // (moved by D332: the pack loads the config to offer specs for refresh, so only --no-spec-refresh reads none)
     it('stays quiet and loads no config for a run without judgeInputs with --no-spec-refresh, even when the config is broken', async () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), NOT_YAML);
       const r = await review(cwd, [dir, '--no-spec-refresh']);
       expect(r).toMatchObject({ code: 0, stderr: '' });
     });
 
-    it('builds the pack and warns that no spec is offered when the config of a run without judgeInputs is not valid JavaScript', async () => {
+    it('builds the pack and warns that no spec is offered when the config of a run without judgeInputs is not valid YAML', async () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), NOT_YAML);
       const r = await review(cwd, [dir]);
       expect(r.code).toBe(0);
-      expect(r.stderr).toMatch(/^warning: no spec offered for refresh: could not load .*smokejumper\.config\.mjs: .*\n$/);
+      expect(r.stderr).toBe(`warning: no spec offered for refresh: ${join(cwd, 'smokejumper.config.yaml')}: ${NOT_YAML_PROBLEM}\n`);
       expect((await readJson(join(dir, 'review', 'pack.json'))).refreshable).toEqual([]);
     });
 

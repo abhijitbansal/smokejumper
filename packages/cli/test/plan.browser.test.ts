@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadSpecs } from '@smokejumper/spec';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 describe('plan command', () => {
   let site: TestServer;
@@ -26,11 +26,11 @@ describe('plan command', () => {
     await fake.close();
   });
 
-  const config = (model = '') =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440]${model} });\n`;
+  const config = (model: Record<string, unknown> = {}) =>
+    configYaml({ baseURL: site.url, viewports: [1440], ...model });
   const EXISTING = '---\nroute: /about\npurpose: Hand written.\nstatus: approved\n---\n\nKeep me.\n';
-  const project = (files: Record<string, string> = {}, model = '') =>
-    tempProject({ 'smokejumper.config.ts': config(model), 'smokejumper/specs/about.md': EXISTING, ...files }, { linkCli: true });
+  const project = (files: Record<string, string> = {}, model: Record<string, unknown> = {}) =>
+    tempProject({ 'smokejumper.config.yaml': config(model), 'smokejumper/specs/about.md': EXISTING, ...files });
   const specsOf = async (cwd: string) => (await readdir(join(cwd, 'smokejumper', 'specs'))).sort();
 
   const idsOf = async (cwd: string) => (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.map((s) => s.id);
@@ -99,7 +99,7 @@ describe('plan command', () => {
 
   it('with a model, drafts use the planner answer, one call per page, and write llm.jsonl', async () => {
     fake.requests.length = 0;
-    const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const cwd = await project({}, { model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5' } });
     const r = await runCli(['plan', '--all'], { cwd });
     expect(r.code).toBe(0);
     expect(fake.requests).toHaveLength(2);
@@ -121,7 +121,7 @@ describe('plan command', () => {
   // F16: the folder of llm.jsonl holds no report, so `latest` keeps naming the run before it
   it('with a model it leaves latest.txt on the last run that has a report, so report with no run still finds it', async () => {
     const seeded = '20261201-100000-abcd';
-    const cwd = await project({ [`.smokejumper/runs/${seeded}/report.html`]: '<!doctype html>', '.smokejumper/runs/latest.txt': `${seeded}\n` }, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const cwd = await project({ [`.smokejumper/runs/${seeded}/report.html`]: '<!doctype html>', '.smokejumper/runs/latest.txt': `${seeded}\n` }, { model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5' } });
     const planned = await runCli(['plan', '/contact'], { cwd });
     expect(planned.code).toBe(0);
     const runsDir = join(cwd, '.smokejumper', 'runs');
@@ -145,7 +145,7 @@ describe('plan command', () => {
     afterAll(async () => {
       await flowFake.close();
     });
-    const withFlows = () => project({}, `, model: { baseURL: '${flowFake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const withFlows = () => project({}, { model: { baseURL: flowFake.baseURL, name: 'claude-haiku-4-5' } });
     const runDirOf = async (cwd: string): Promise<string> => {
       const runsDir = join(cwd, '.smokejumper', 'runs');
       const id = (await readdir(runsDir)).find((n) => n !== 'latest.txt');
@@ -199,7 +199,7 @@ describe('plan command', () => {
 
     it('a model that drafts no flow leaves no spec-proposals.json and no proposal line (control)', async () => {
       fake.requests.length = 0;
-      const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+      const cwd = await project({}, { model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5' } });
       const r = await runCli(['plan', '--all'], { cwd });
       expect(r.code).toBe(0);
       expect(fake.requests).toHaveLength(2);
@@ -218,9 +218,8 @@ describe('plan command', () => {
       try {
         const cwd = await tempProject(
           {
-            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${big.url}', viewports: [1440], crawl: { maxPages: 300 }, model: { baseURL: '${flowFake.baseURL}', name: 'claude-haiku-4-5' } });\n`,
+            'smokejumper.config.yaml': configYaml({ baseURL: big.url, viewports: [1440], crawl: { maxPages: 300 }, model: { baseURL: flowFake.baseURL, name: 'claude-haiku-4-5' } }),
           },
-          { linkCli: true },
         );
         const r = await runCli(['plan', '--all'], { cwd });
         expect(r.code).toBe(0);
@@ -259,15 +258,14 @@ describe('plan command', () => {
       await shop.close();
       await elsewhere.close();
     });
-    const shopProject = (model = '') =>
+    const shopProject = (model: Record<string, unknown> = {}) =>
       tempProject(
-        { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${shop.url}', viewports: [1440]${model} });\n` },
-        { linkCli: true },
+        { 'smokejumper.config.yaml': configYaml({ baseURL: shop.url, viewports: [1440], ...model }) },
       );
 
     it('plan --all does not draft it and sends none of its content to the model', async () => {
       fake.requests.length = 0;
-      const cwd = await shopProject(`, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+      const cwd = await shopProject({ model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5' } });
       const r = await runCli(['plan', '--all'], { cwd });
       expect(r.code).toBe(0);
       expect(await specsOf(cwd)).toEqual(['specs.yaml']);
@@ -289,8 +287,7 @@ describe('plan command', () => {
       const moved = await startServer({ routes: { '/': (req, res) => respond.redirect(`${elsewhere.url}/landing`)(req, res) } });
       try {
         const cwd = await tempProject(
-          { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${moved.url}', viewports: [1440] });\n` },
-          { linkCli: true },
+          { 'smokejumper.config.yaml': configYaml({ baseURL: moved.url, viewports: [1440] }) },
         );
         const r = await runCli(['plan', '--all', '--no-model'], { cwd });
         expect(r.code).toBe(2);
@@ -332,7 +329,7 @@ describe('plan command', () => {
 
   it('--no-model never contacts the model, even when one is configured', async () => {
     fake.requests.length = 0;
-    const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const cwd = await project({}, { model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5' } });
     await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(fake.requests).toHaveLength(0);
   });

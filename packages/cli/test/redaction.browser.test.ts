@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { latestRun, page, runCli, tempProject, configYaml } from './helpers';
 
 // Final review A8, A12, A13 (D178): a credential in a URL reaches no file of a run and no line the CLI prints.
 const TOKEN = 'tok3n-VALUE-7f3a';
@@ -24,10 +24,9 @@ describe('credentials in URLs never reach a run output', () => {
   const project = (url: string) =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [375] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: url, viewports: [375] }),
         'smokejumper/specs/page.md': '---\nroute: /page\npurpose: test\nstatus: approved\n---\n',
       },
-      { linkCli: true },
     );
   const allOutputs = async (dir: string): Promise<Record<string, string>> =>
     Object.fromEntries(await Promise.all(OUTPUTS.map(async (name) => [name, await readFile(join(dir, name), 'utf8')] as const)));
@@ -75,10 +74,9 @@ describe('credentials in URLs never reach a run output', () => {
     try {
       const cwd = await tempProject(
         {
-          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${dead.url}', viewports: [375] });\n`,
+          'smokejumper.config.yaml': configYaml({ baseURL: dead.url, viewports: [375] }),
           'smokejumper/specs/dead.md': `---\nroute: /dead\nurl: /dead?token=${TOKEN}\npurpose: test\nstatus: approved\n---\n`,
         },
-        { linkCli: true },
       );
       const r = await runCli(['run', '--verbose'], { cwd });
       // positive control: the warning that quotes the URL really was printed
@@ -122,10 +120,9 @@ describe('the values a run knows, in the files it saves from a page', () => {
   it('takes a secret header value out of the request log and the page text, and leaves an ordinary header value and the home folder', async () => {
     const cwd = await tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375], http: { headers: { 'x-api-key': '${HEADER_VALUE}', origin: '${server.url}' } } });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: server.url, viewports: [375], http: { headers: { 'x-api-key': HEADER_VALUE, origin: server.url } } }),
         'smokejumper/specs/page.md': '---\nroute: /page\npurpose: test\nstatus: approved\n---\n',
       },
-      { linkCli: true },
     );
 
     const r = await runCli(['run'], { cwd, env: { HOME } });

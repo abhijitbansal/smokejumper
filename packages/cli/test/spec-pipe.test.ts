@@ -8,7 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { respond, startServer } from '../../../test/helpers/static-server';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 
 // `plan` writes specs.yaml, so it refuses one it cannot read safely before it asks the site anything (D424)
 vi.mock('playwright', async (importOriginal) => {
@@ -23,7 +23,7 @@ describe.skipIf(process.platform === 'win32')('a specs.yaml that plan cannot rea
   ])('plan exits 2 on %s and asks the site nothing', { timeout: 10_000 }, async (_what, make, why) => {
     const site = await startServer({ routes: { '/about': respond.html('<title>About</title>') } });
     onTestFinished(() => site.close());
-    const cwd = await tempProject({ 'smokejumper.config.mjs': `export default { baseURL: '${site.url}' };\n` });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: site.url }) });
     const file = join(cwd, 'smokejumper', 'specs', 'specs.yaml');
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await make(file);
@@ -44,7 +44,7 @@ describe.skipIf(process.platform === 'win32')('a pipe in the specs folder', () =
     ['routes', ['routes']],
     ['impact', ['impact', '--base', 'HEAD']],
   ])('%s names it and exits 2 without waiting', { timeout: 5000 }, async (_name, args) => {
-    const cwd = await tempProject({ 'smokejumper.config.mjs': "export default { baseURL: 'http://127.0.0.1:1' };\n" });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: 'http://127.0.0.1:1' }) });
     const pipe = join(cwd, 'smokejumper', 'specs', 'x.md');
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await promisify(execFile)('mkfifo', [pipe]);

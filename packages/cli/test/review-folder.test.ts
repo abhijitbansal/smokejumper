@@ -10,6 +10,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { TWO_ROUTES, project, review } from './review-shared';
+import { configYaml } from './helpers';
 
 describe('review never writes through a symbolic link in the run folder (D270)', () => {
   const OUTSIDE_BYTES = 'not smokejumper\n';
@@ -201,8 +202,8 @@ describe('review never writes through a symbolic link in the run folder (D270)',
 });
 
 describe('review writes its run log (D344)', () => {
-  const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
-  const CONFIG_KEEP_0 = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', logs: { keep: 0 } };\n";
+  const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
+  const CONFIG_KEEP_0 = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic', logs: { keep: 0 } });
 
   /** a log folder that does not exist yet, of this test alone: the shared folder is written and pruned by every worker */
   const ownLogDir = async (): Promise<string> => join(await makeTempDir('sj-review-logs-'), 'logs');
@@ -232,14 +233,14 @@ describe('review writes its run log (D344)', () => {
   it('writes none and makes no folder when the config says logs.keep 0', async () => {
     // control: a project whose config has the default keep writes its log
     const writing = await project();
-    await writeFile(join(writing.cwd, 'smokejumper.config.mjs'), CONFIG);
+    await writeFile(join(writing.cwd, 'smokejumper.config.yaml'), CONFIG);
     const dir = await ownLogDir();
     expect((await reviewWith(writing.cwd, { SMOKEJUMPER_LOG_DIR: dir })).code).toBe(0);
     expect(await logFiles(dir)).toHaveLength(1);
 
     // a config file of its own folder: the loader caches a module by its path
     const quiet = await project();
-    await writeFile(join(quiet.cwd, 'smokejumper.config.mjs'), CONFIG_KEEP_0);
+    await writeFile(join(quiet.cwd, 'smokejumper.config.yaml'), CONFIG_KEEP_0);
     const stopped = await ownLogDir();
     expect(await reviewWith(quiet.cwd, { SMOKEJUMPER_LOG_DIR: stopped })).toEqual({ code: 0, stderr: '' });
     await expect(lstat(stopped)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -254,7 +255,7 @@ describe('review writes its run log (D344)', () => {
   ] as const)('%s: logs.keep 0 writes no log and makes no folder, the default writes one', async (_name, args, exitCode) => {
     const run = async (config: string) => {
       const { cwd } = await project();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), config);
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), config);
       const dir = await ownLogDir();
       const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: dir });
       return { code: await runCli([...args], f.io), dir };
@@ -286,7 +287,7 @@ describe('review writes its run log (D344)', () => {
     it('review names its own log with the user name and puts the name nowhere in the run folder', async () => {
       spyUser();
       const { cwd, dir } = await project();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
       const reportBefore = await readFile(join(dir, 'report.json'), 'utf8');
       const logDir = await ownLogDir();
       const r = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: logDir });
@@ -303,7 +304,7 @@ describe('review writes its run log (D344)', () => {
     it('with runIdHost: false review names its log with no user name', async () => {
       spyUser();
       const { cwd } = await project();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', runIdHost: false };\n");
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic', runIdHost: false }));
       const logDir = await ownLogDir();
       expect((await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: logDir })).code).toBe(0);
       expect(await logFiles(logDir)).toEqual([expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/)]);
@@ -312,7 +313,7 @@ describe('review writes its run log (D344)', () => {
     it('a review that ends on a config error logs under an id with no user name', async () => {
       spyUser();
       const { cwd } = await project();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', bogusKey: 1 };\n");
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', bogusKey: 1 }));
       const logDir = await ownLogDir();
       expect((await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: logDir })).code).toBe(2);
       expect(await logFiles(logDir)).toEqual([expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/)]);
@@ -324,7 +325,7 @@ describe('review writes its run log (D344)', () => {
     const MESSAGE = 'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave your user name out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n';
     const withEnv = async (args: (dir: string) => string[], env: Record<string, string>) => {
       const { cwd, dir } = await project();
-      await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+      await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
       const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir(), ...env });
       return { code: await runCli(args(dir), f.io), stderr: f.stderr() };
     };
@@ -347,7 +348,7 @@ describe('review writes its run log (D344)', () => {
 
   it('exits with the code it has without a malformed SMOKEJUMPER_HEADERS, and prints no error line', async () => {
     const { cwd } = await project();
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
     // control: applyEnvHeaders throws a ConfigError for this value (no colon), as `run` would exit 2 on it
     expect(() => applyEnvHeaders(resolveConfig({ baseURL: 'http://x' }, '/r', null), { SMOKEJUMPER_HEADERS: 'x-preview secret-canary-11' })).toThrow(ConfigError);
     const without = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir() });
