@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { npmReadme, REPO_FILES } from '../../../scripts/npm-readme';
@@ -100,27 +101,25 @@ function moduleSpecifiers(dts: string): string[] {
 beforeAll(ensureFreshBuild, 120_000);
 
 describe('published types (D55)', () => {
-  const CONFIG_TYPES = ['ChecksConfig', 'Flow', 'Framework', 'ModelPricing', 'SmokejumperConfig', 'SpecFrontmatter', 'SpecStatus', 'Suppression'];
+  const PUBLIC_TYPES = ['ChecksConfig', 'Flow', 'Framework', 'ModelPricing', 'SpecFrontmatter', 'SpecStatus', 'Suppression'];
 
   /**
-   * A config file in a temp project outside the workspace that imports a copy of dist/ by absolute
-   * path, so nothing can resolve through the workspace's node_modules. Both files are identical but
-   * for `extra`, and every exported type is named, so a missing export fails too.
+   * A TypeScript file in a temp project outside the workspace that imports a copy of dist/ by absolute path, so nothing can
+   * resolve through the workspace's node_modules. It names every exported type, so a missing export fails, and `extra` imports.
    */
-  async function typecheck(extra: string): Promise<{ code: number; stdout: string }> {
+  async function typecheck(extra: readonly string[]): Promise<{ code: number; stdout: string }> {
     const dir = await realpath(await makeTempDir('sj-types-'));
     await cp(join(cliDir, 'dist'), join(dir, 'dist'), { recursive: true });
     const entry = join(dir, 'dist', 'index.js');
     const source = [
-      `import { defineConfig, ${CONFIG_TYPES.map((t) => `type ${t}`).join(', ')} } from '${entry}';`,
+      `import type { ${[...PUBLIC_TYPES, ...extra].join(', ')} } from '${entry}';`,
       '',
-      `export type PublicTypes = [${CONFIG_TYPES.join(', ')}];`,
-      `export default defineConfig({ baseURL: 'http://x'${extra} });`,
+      `export type PublicTypes = [${PUBLIC_TYPES.join(', ')}];`,
       '',
     ].join('\n');
-    await writeFile(join(dir, 'smokejumper.config.ts'), source);
+    await writeFile(join(dir, 'uses-types.ts'), source);
     const tsc = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
-    const args = ['--noEmit', '--pretty', 'false', '--strict', '--skipLibCheck', 'false', '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler', 'smokejumper.config.ts'];
+    const args = ['--noEmit', '--pretty', 'false', '--strict', '--skipLibCheck', 'false', '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler', 'uses-types.ts'];
     const { code, stdout } = await run(process.execPath, [tsc, ...args], { cwd: dir });
     return { code, stdout };
   }
@@ -128,7 +127,7 @@ describe('published types (D55)', () => {
   it('dist/index.d.ts imports no module, so it needs no @smokejumper/ package', async () => {
     const dts = await readFile(join(cliDir, 'dist', 'index.d.ts'), 'utf8');
     expect(moduleSpecifiers(dts)).toEqual([]);
-    expect(dts).toMatch(/^interface SmokejumperConfig \{$/m);
+    expect(dts).toMatch(/^interface SpecFrontmatter \{$/m);
   });
 
   it('runs TypeScript 6, the version the typecheck tests below are about', () => {
@@ -136,18 +135,16 @@ describe('published types (D55)', () => {
   });
 
   // Each tsc run takes about half a second: a child process type-checks the real declaration file.
-  it('a config that imports defineConfig and the config types from dist/index.js passes tsc --noEmit', async () => {
-    expect(await typecheck('')).toEqual({ code: 0, stdout: '' });
+  it('a file that imports the public types from dist/index.js passes tsc --noEmit', async () => {
+    expect(await typecheck([])).toEqual({ code: 0, stdout: '' });
   });
 
-  it('the same config with an unknown key fails tsc with TS2353 naming the key and SmokejumperConfig', async () => {
-    const r = await typecheck(', bogus: 1');
+  it('exports no config type and no defineConfig: a config is a YAML file (D428)', async () => {
+    const r = await typecheck(['SmokejumperConfig', 'defineConfig']);
+
     expect(r.code).not.toBe(0);
-    expect(r.stdout.trim().split('\n')).toEqual([
-      expect.stringMatching(
-        /^smokejumper\.config\.ts\(4,\d+\): error TS2353: Object literal may only specify known properties, and 'bogus' does not exist in type 'SmokejumperConfig'\.$/,
-      ),
-    ]);
+    expect(r.stdout.match(/error TS2305: [^\n]*no exported member '(SmokejumperConfig|defineConfig)'/g)).toHaveLength(2);
+    expect(Object.keys((await import(pathToFileURL(join(cliDir, 'dist', 'index.js')).href)) as object)).toEqual([]);
   });
 });
 

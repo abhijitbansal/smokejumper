@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { parseSpec, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { cliDir, configYaml, latestRun, page, runCli } from './helpers';
+import { configYaml, latestRun, page, runCli } from './helpers';
 import { heldFiles } from './share-copy-helpers';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -266,9 +266,6 @@ describe('run --changed', () => {
         recursive: true,
         filter: (src) => !/[\\/](node_modules|\.next|\.auth|\.smokejumper[\\/]runs)([\\/]|$)/.test(src) && !/next-env\.d\.ts$/.test(src),
       });
-      // for the fixture's own config, which may import the package
-      await mkdir(join(target, 'node_modules'), { recursive: true });
-      await symlink(cliDir, join(target, 'node_modules', 'smokejumper'), 'dir');
       await writeFile(join(target, '.gitignore'), 'node_modules/\n.smokejumper/runs/\n');
       git(target, 'init', '-q', '-b', 'main');
       git(target, 'add', '.');

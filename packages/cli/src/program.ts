@@ -30,7 +30,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   const program = new Command('smokejumper')
     .description('QA agent for web apps: crawl or spec-run an app and gate on code checks')
     .version(cliVersion())
-    .option('--config <file>', 'path to the config file (default: smokejumper.config.* in --cwd, or in a folder above it, up to the one with .git)')
+    .option('--config <file>', 'path to the config file, .yaml or .yml (default: smokejumper.config.yaml or .yml in --cwd, or in a folder above it, up to the one with .git)')
     .option('--cwd <dir>', 'working directory (default: the current directory)')
     .option('--quiet', 'print only the verdict and the report path')
     .option('--verbose', 'print warnings and stack traces')

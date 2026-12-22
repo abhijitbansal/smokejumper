@@ -497,6 +497,6 @@ describe('the install offer of the skill (D235)', () => {
     expect(UNPINNED_BROWSER.exec('`npx -y playwright install chromium`')?.[0]).toBe('npx -y playwright install');
     expect(UNPINNED_BROWSER.exec('`npx --yes playwright@1.64.1 install chromium`')?.[0]).toBeUndefined();
     expect(UNPINNED_BROWSER.exec('`npx playwright show-trace t.zip`')?.[0]).toBeUndefined();
-    expect(stalePins('`pnpm add -D smokejumper@0`, `npx playwright@latest install`, `smokejumper.config.ts`, `@smokejumper/core`')).toEqual(['smokejumper@0', 'playwright@latest']);
+    expect(stalePins('`pnpm add -D smokejumper@0`, `npx playwright@latest install`, `smokejumper.config.yaml`, `@smokejumper/core`')).toEqual(['smokejumper@0', 'playwright@latest']);
   });
 });

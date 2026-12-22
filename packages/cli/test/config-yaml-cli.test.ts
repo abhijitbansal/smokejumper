@@ -1,9 +1,11 @@
 // The YAML config through the command line (D428): `${NAME}` is read from the environment the command was given, and a secret
 // that came from it is masked as one written in a config was (D421, D424, D427), from the loader to the terminal and the log.
 import { readdirSync, readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { loadExtrasSources } from '../src/commands/report-extras';
 import { credentialSecrets, knownSecrets } from '../src/log/secrets';
 import { runCli } from '../src/program';
 import { loadProjectConfig } from '../src/project-config';
@@ -11,6 +13,7 @@ import { scrubberFor } from '../src/provenance/known-secrets';
 import { useConfig, withSession } from '../src/session';
 import { fakeIo } from './fake-io';
 import { configYaml, tempProject } from './helpers';
+import { richReport } from './report-fixture';
 
 const HEADER = 'Canary_Header_0001';
 const PASSWORD = 'Canary_Password_0002';
@@ -107,6 +110,78 @@ describe('a secret from ${...} is a known secret', () => {
     const log = readdirSync(logs).map((name) => readFileSync(join(logs, name), 'utf8')).join('');
     expect(log).toContain('sent REDACTED and REDACTED to REDACTED');
     for (const secret of [HEADER, PASSWORD, IN_ADDRESS]) expect(log).not.toContain(secret);
+  });
+});
+
+// A load error can quote a value of the file, and an address can hold a password. Where such an error is only a warning, it is
+// redacted like the rest of what a command writes. (These three cases were once code configs that threw.)
+describe('a load error that quotes an address with a password, where it is a warning', () => {
+  const BAD = 'baseURL: http://127.0.0.1:1\nframework: https://ci:hunter2@internal.example/x\n';
+  const RUN_ID = '20261206-090000-abcd';
+
+  /** A project with the config and one finished run, and the folder of that run. */
+  async function withRun(): Promise<{ cwd: string; dir: string }> {
+    const cwd = await tempProject({ 'smokejumper.config.yaml': BAD });
+    const dir = join(cwd, '.smokejumper', 'runs', RUN_ID);
+    const report = { ...richReport(), run: { ...richReport().run, id: RUN_ID } };
+    for (const folder of ['screenshots', 'snapshots']) await mkdir(join(dir, folder), { recursive: true });
+    await writeFile(join(dir, 'report.json'), JSON.stringify(report));
+    for (const p of report.pages) {
+      if (p.screenshot) await writeFile(join(dir, p.screenshot), 'png');
+      if (p.snapshot) await writeFile(join(dir, p.snapshot), `- heading "${p.route}"\n`);
+    }
+    return { cwd, dir };
+  }
+
+  it('control: the error of the loader holds the password, so the tests below have something to hide', async () => {
+    const { cwd } = await withRun();
+
+    await expect(loadProjectConfig(fakeIo(cwd).io, {})).rejects.toThrow('(got "https://ci:hunter2@internal.example/x")');
+  });
+
+  it('of review, which then offers no spec', async () => {
+    const { cwd, dir } = await withRun();
+    const f = fakeIo(cwd);
+
+    expect(await runCli(['review', dir], f.io)).toBe(0);
+
+    expect(f.stderr()).toContain('warning: no spec offered for refresh: ');
+    expect(f.stderr()).toContain('https://REDACTED@internal.example/x');
+    expect(`${f.stdout()}${f.stderr()}`).not.toContain('hunter2');
+  });
+
+  it('of the extras of a report, which says nothing at all', async () => {
+    const { cwd } = await withRun();
+    const f = fakeIo(cwd);
+
+    expect(await loadExtrasSources(f.io, {})).toEqual({});
+
+    expect([f.stdout(), f.stderr()]).toEqual(['', '']);
+  });
+
+  it('of spec proposals for the latest run, which needs the config to find it and ends with the error', async () => {
+    const { cwd } = await withRun();
+    const f = fakeIo(cwd);
+
+    expect(await runCli(['spec', 'proposals'], f.io)).toBe(2);
+
+    expect(`${f.stdout()}${f.stderr()}`).not.toContain('hunter2');
+    expect(f.stderr()).toContain('REDACTED@internal.example');
+  });
+
+  // a typed run folder is found without the config, so this error is the one of the command itself
+  it('of spec proposals for a typed run folder, which ends with the error', async () => {
+    const { cwd, dir } = await withRun();
+    const changes = [{ field: 'purpose', after: 'A new purpose' }];
+    const proposal = { specId: 'pricing', relFile: 'pricing.md', status: 'approved', why: 'approved', base: '0'.repeat(64), changes };
+    const file = { schemaVersion: 1, source: 'review', stamp: { at: '2026-12-06' }, proposals: [proposal] };
+    await writeFile(join(dir, 'spec-proposals.json'), JSON.stringify(file));
+    const f = fakeIo(cwd);
+
+    expect(await runCli(['spec', 'proposals', dir], f.io)).toBe(2);
+
+    expect(f.stderr()).toContain('https://REDACTED@internal.example/x');
+    expect(`${f.stdout()}${f.stderr()}`).not.toContain('hunter2');
   });
 });
 

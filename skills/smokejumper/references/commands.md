@@ -40,9 +40,9 @@ QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
   -V, --version               output the version number
-  --config <file>             path to the config file (default:
-                              smokejumper.config.* in --cwd, or in a folder
-                              above it, up to the one with .git)
+  --config <file>             path to the config file, .yaml or .yml (default:
+                              smokejumper.config.yaml or .yml in --cwd, or in a
+                              folder above it, up to the one with .git)
   --cwd <dir>                 working directory (default: the current directory)
   --quiet                     print only the verdict and the report path
   --verbose                   print warnings and stack traces

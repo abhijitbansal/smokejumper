@@ -586,8 +586,8 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
 /**
  * `smokejumper review [run]`: writes `<run>/review/pack.md`, `pack.json` and `findings.schema.json` from the run's
  * `report.json` and prints the path of `pack.md`. It reads files only (the run's and the project's config and spec files, which it
- * loads and runs whenever it finds a config, to read the invariants to judge and to offer the specs of its routes for refresh;
- * with `--no-spec-refresh` and no `judgeInputs` it loads none): no browser, no network, no model (D233, D236, D332).
+ * reads whenever it finds a config, for the invariants to judge and the specs of its routes to offer for refresh;
+ * with `--no-spec-refresh` and no `judgeInputs` it reads no spec): no browser, no network, no model (D233, D236, D332).
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnswer`); exit 0, or 2 for an answer that is not accepted.
  */

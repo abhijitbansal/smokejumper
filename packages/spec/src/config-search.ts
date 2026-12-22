@@ -1,19 +1,20 @@
-// Where a config is looked for. A config decides which address is opened, what is sent with it and which sign-in script runs (and a
-// code config is itself code), and the file the lookup finds above the working directory is one that the person
-// did not point at, so the walk up is careful: it starts from the real path, goes up through folders of the current user only (that
+// Where a config is looked for. A config decides which address is opened, what is sent with it and which sign-in script runs, and
+// the file the lookup finds above the working directory is one that the person did not point at, so the walk up is careful: it starts from the real path, goes up through folders of the current user only (that
 // others cannot write to), loads only a file of the current user (a link only when its target is under the same folder), stops at the
-// folder that holds `.git` and at GIT_CEILING_DIRECTORIES, and does not walk on Windows. It never runs anything: it finds the file. `loadConfig` imports it, after the caller has said which file it is.
+// folder that holds `.git` and at GIT_CEILING_DIRECTORIES, and does not walk on Windows. It only finds the file: it reads none.
 import { existsSync } from 'node:fs';
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findGitRoot } from './git-root';
 
-/** The YAML config names (D428): these are read, never run. */
-const YAML_CONFIG_NAMES = ['smokejumper.config.yaml', 'smokejumper.config.yml'] as const;
-/** The code config names of 0.3, which are imported. */
-const CODE_CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'] as const;
-/** The names of a config file, in lookup order. */
-export const CONFIG_NAMES: readonly string[] = [...YAML_CONFIG_NAMES, ...CODE_CONFIG_NAMES];
+/** The names of a config file, in lookup order (D428). */
+export const CONFIG_NAMES: readonly string[] = ['smokejumper.config.yaml', 'smokejumper.config.yml'];
+/**
+ * The names of a config of 0.3, a code file. It is looked for after the YAML names of its folder, so that a command says that it is
+ * no longer read and does not go on without the settings; beside a YAML config it is ignored.
+ */
+export const LEFTOVER_CONFIG_NAMES: readonly string[] = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+const LOOKED_FOR: readonly string[] = [...CONFIG_NAMES, ...LEFTOVER_CONFIG_NAMES];
 
 /** What the lookup asks of the machine. Each has a default; a test gives its own, so no real second user or second platform is needed. */
 export interface ConfigSeams {
@@ -98,9 +99,9 @@ async function ceilingFolders(env: Readonly<Record<string, string | undefined>>)
   return out;
 }
 
-/** The text of the config of `dir`: the first of `CONFIG_NAMES` that is a file, or null. A folder named like a config is no config. */
+/** The config of `dir`, a leftover one too: the first looked-for name that is a file, or null. A folder named like a config is no config. */
 async function configFileIn(dir: string): Promise<string | null> {
-  for (const name of CONFIG_NAMES) {
+  for (const name of LOOKED_FOR) {
     const file = join(dir, name);
     try {
       if ((await stat(file)).isFile()) return file;
@@ -150,8 +151,8 @@ function isUnder(folder: string, path: string): boolean {
 /**
  * The sentence that says why the config `file` of `dir` is not taken, or null. A regular file of the user's that others cannot write
  * to (`writeKind`) is taken. A link is taken only when its target is such a file under the same folder, the user's as well, and no
- * folder between that folder and the target can be written to by others: a link to a file elsewhere would run code that the folder
- * does not hold, and the path the person sees would not name it (F12: the file that runs is the target, so its mode and the
+ * folder between that folder and the target can be written to by others: a link to a file elsewhere would take settings that the folder
+ * does not hold, and the path the person sees would not name it (F12: the file that is read is the target, so its mode and the
  * folders it lies in are the ones that count).
  */
 async function fileProblem(file: string, dir: string, rules: Rules): Promise<string | null> {
@@ -163,12 +164,12 @@ async function fileProblem(file: string, dir: string, rules: Rules): Promise<str
   } catch {
     return `${file} cannot be read`;
   }
-  const runs = isLink ? await realOr(file) : file;
-  const linkWhy = isLink ? await linkProblem(runs, dir, rules) : null;
+  const read = isLink ? await realOr(file) : file;
+  const linkWhy = isLink ? await linkProblem(read, dir, rules) : null;
   if (linkWhy !== null) return linkWhy;
-  const kind = await writeKind(runs, rules);
+  const kind = await writeKind(read, rules);
   if (kind === null) return null;
-  return kind === 'unreadable' ? `the mode of ${runs} cannot be read` : `it ${WRITE_WORDS[kind]}`;
+  return kind === 'unreadable' ? `the mode of ${read} cannot be read` : `it ${WRITE_WORDS[kind]}`;
 }
 
 /** Why the `target` of a config link in `dir` is not taken: not under `dir`, not the user's, or in a folder that others can write to. */
@@ -211,7 +212,7 @@ async function searchAbove(start: string, root: string, rules: Rules): Promise<C
  * - Windows has no such owner check, so there is no walk there, and none where the user id is not known.
  */
 export async function findConfig(cwd: string, seams: ConfigSeams = {}): Promise<ConfigSearch> {
-  const local = CONFIG_NAMES.map((name) => join(cwd, name)).find((file) => existsSync(file));
+  const local = LOOKED_FOR.map((name) => join(cwd, name)).find((file) => existsSync(file));
   if (local !== undefined) return { file: local, found: 'cwd', lookedUpTo: null };
 
   if ((seams.platform ?? process.platform) === 'win32') return stoppedBy('the folders above are not searched on Windows', cwd);
@@ -258,7 +259,7 @@ async function configNameAbove(from: string, root: string): Promise<boolean> {
 /**
  * A walk that did not happen, with the reason, but only when the reason matters: a repository is above `from` (a `.git` read with no
  * rule applied) and a file with a config name stands in a folder between them, up to the one that holds `.git` (names are looked for;
- * nothing is loaded or run). Where none is, the walk would have found nothing either way: a message that blamed a folder of another
+ * nothing is read). Where none is, the walk would have found nothing either way: a message that blamed a folder of another
  * user (`/Users`, `/var`) would say something about every project that has no repository, and "run it from the project root" would
  * hide `init` from a project that has no config at all. Where `from` holds the `.git` itself there is no folder above to search
  * either, and a new project there needs `init`. A folder that cannot be read is no proof that a config is there.

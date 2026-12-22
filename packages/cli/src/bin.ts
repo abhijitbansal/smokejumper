@@ -4,7 +4,7 @@ import { nodeVersionProblem } from './node-version';
 import { startCli } from './start';
 
 // Checked before the rest of the CLI loads (main is a dynamic import): an older Node would fail later, when it
-// meets a TypeScript config, with an error that does not say the Node is the cause.
+// meets a TypeScript setup file, with an error that does not say the Node is the cause.
 const problem = nodeVersionProblem(process.versions.node);
 if (problem !== null) {
   process.stderr.write(`error: ${problem}\n`);

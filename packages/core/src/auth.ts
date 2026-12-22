@@ -14,7 +14,8 @@ type AuthConfig = Pick<ResolvedConfig, 'auth' | 'root'> & Partial<Pick<ResolvedC
 type AuthOptions = { browser: Browser; baseURL: string };
 
 function entryFor(config: AuthConfig, name: string): { storageState: string; setup?: string } {
-  const entry = config.auth[name];
+  // own keys only: every object answers to `constructor` and `__proto__`
+  const entry = Object.hasOwn(config.auth, name) ? config.auth[name] : undefined;
   if (!entry) {
     throw new ConfigError(
       `unknown auth state "${name}"; accepted names (config.auth keys): ${Object.keys(config.auth).join(', ') || '(none configured)'}`,

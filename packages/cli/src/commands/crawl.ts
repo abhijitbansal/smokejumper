@@ -42,7 +42,7 @@ function usageError(io: Io, message: string): number {
  * judged: the run fails later as a spec's missing state file does.
  */
 async function signInFor(name: string | undefined, found: ResolvedConfig | null, start: URL, io: Io): Promise<string | undefined> {
-  const entry = name !== undefined && found !== null ? found.auth[name] : undefined;
+  const entry = name !== undefined && found !== null && Object.hasOwn(found.auth, name) ? found.auth[name] : undefined;
   if (name === undefined || found === null || entry === undefined) return undefined;
   if (new URL(found.baseURL).origin !== start.origin && (await stateCoversOrigin(resolve(found.root, entry.storageState), start)) === false) {
     io.err(`crawl: the saved sign-in "${name}" has no cookies for ${start.origin}; pages there are requested without it\n`);

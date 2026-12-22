@@ -2,13 +2,12 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { schemaError } from './config-issues';
 import { findConfig, type ConfigSeams } from './config-search';
 import { readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
-import { ConfigError } from './errors';
+import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
@@ -61,69 +60,6 @@ export interface SecurityCheckConfig {
   rules?: Partial<Record<SecurityRuleId, boolean>>;
 }
 
-export interface SmokejumperConfig {
-  baseURL: string;
-  framework?: Framework;
-  specsDir?: string;
-  /** The screens every page is checked at: a name (`SCREEN_NAMES`), a width in pixels, or a screen of your own with a height or a ratio (D411). One screen for a width. */
-  viewports?: ViewportEntry[];
-  /** Path globs that no command visits or checks, such as `/admin/**` (D412). `crawl.exclude` adds to it. */
-  exclude?: string[];
-  /** Findings to list as ignored, with a reason: they never fail a run (D413). `smokejumper ignore` writes single findings to `smokejumper/ignore.json`. */
-  ignore?: IgnoreRule[];
-  auth?: Record<string, { storageState: string; setup?: string }>;
-  loginPaths?: string[];
-  http?: HttpOptions;
-  /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
-  apiOrigins?: string[];
-  /** The version of the app under test, as the owner names it; `SMOKEJUMPER_APP_VERSION` wins over it (D347). Matches `APP_VERSION_PATTERN`. */
-  app?: { version?: string };
-  model?: {
-    baseURL?: string;
-    name?: string;
-    planner?: string;
-    apiKeyEnv?: string;
-    judge?: 'off' | 'advisory';
-    pricing?: Record<string, ModelPricing>;
-  };
-  cache?: { dir?: string };
-  budget?: { maxUsdPerRun?: number; maxMinutes?: number };
-  /** `auth`: a key of `auth`; every crawled page is requested with that saved sign-in (a spec's own `auth` wins). */
-  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[]; auth?: string };
-  baseline?: { file?: string };
-  impact?: { ignore?: string[]; global?: string[] };
-  /** What each page pass saves besides the viewport screenshot. */
-  capture?: { fullPage?: boolean };
-  /**
-   * Switches for a check. `security`: the check as a whole and each of its rules, all on by default. `a11y.gate`
-   * (default false; D408): whether a critical or serious accessibility violation fails a run.
-   */
-  checks?: { a11y?: { gate?: boolean }; security?: SecurityCheckConfig };
-  /**
-   * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
-   * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
-   * `slowFailMs` must be greater than `slowWarnMs`. `longRequests` (at most 50) are pathname globs, each starting with
-   * `/`, of requests that are meant to be long (polling, event streams): `slow-request` does not report them.
-   */
-  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean; longRequests?: string[] };
-  /**
-   * Opt-in Lighthouse on each route, after the checks (`--lighthouse` also turns it on). It needs the `lighthouse`
-   * package, uses one form factor (default `mobile`) and never gates.
-   */
-  lighthouse?: { enabled?: boolean; formFactor?: 'mobile' | 'desktop' };
-  /**
-   * The run log (`~/.smokejumper/logs`, shared by every project of the user): `keep` is how many of its files stay after a
-   * command ends, a whole number from 0 to 10000 (default 200). `0` stops this command writing a log and removes none.
-   */
-  logs?: { keep?: number };
-  runsDir?: string;
-  /**
-   * Whether a run id and the name of the shareable copy of its report carry your user name (default `true`; D409).
-   * `false` leaves it out, also of the name of the run log's file. The setting is named for the computer's name, which 0.3 put there.
-   */
-  runIdHost?: boolean;
-  concurrency?: number;
-}
 export interface ResolvedConfig {
   baseURL: string;
   framework: Framework;
@@ -167,10 +103,6 @@ export interface ResolvedConfig {
 
 export function defaultConcurrency(cpus: number): number {
   return Math.min(8, Math.max(2, Math.floor(cpus)));
-}
-
-export function defineConfig(config: SmokejumperConfig): SmokejumperConfig {
-  return config;
 }
 
 /** The top-level keys a config accepts, in file order. */
@@ -583,19 +515,6 @@ export function resolveConfig(input: unknown, root: string, file: string | null,
   return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
-/** A load error that names the package `smokejumper` itself, as Node words it for an import (`Cannot find package 'smokejumper' imported from ...`). */
-const MISSING_SELF = /Cannot find (?:package|module) 'smokejumper'/;
-
-/**
- * What to do when a config could not load because it imports the package `smokejumper` and none is installed where the file is
- * (`npx smokejumper` runs with nothing installed, and a 0.3 config imports `defineConfig`), or null for any other error. A type-only
- * import is erased when Node loads the file, so it needs no install.
- */
-export function missingPackageHint(message: string): string | null {
-  if (!MISSING_SELF.test(message)) return null;
-  return "install smokejumper in this project (npm install --save-dev smokejumper), or change the import to a type-only one (import type { SmokejumperConfig }), which needs no install";
-}
-
 /** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
 export function explicitConfigFile(cwd: string, explicitFile: string): string {
   const file = resolve(cwd, explicitFile);
@@ -604,6 +523,8 @@ export function explicitConfigFile(cwd: string, explicitFile: string): string {
 }
 
 const YAML_CONFIG = /\.ya?ml$/i;
+/** The endings of a code file, which a config of 0.3 was. Such a file is never read or run: its name alone is the error. */
+const CODE_CONFIG = /\.[cm]?[jt]s$/i;
 
 /** Reads a YAML config, which runs nothing, on every call. */
 async function loadYamlConfig(file: string, env: ConfigEnv): Promise<ResolvedConfig> {
@@ -618,28 +539,18 @@ async function loadYamlConfig(file: string, env: ConfigEnv): Promise<ResolvedCon
 }
 
 /**
- * Loads `file` and resolves it: a `.yaml` or `.yml` file is read, with `${NAME}` taken from `env`; a code config is imported, which
- * runs it, and its default export is resolved. Throws a `ConfigError` that names the file.
+ * Loads `file` and resolves it: a `.yaml` or `.yml` file is read, with `${NAME}` taken from `env`. Throws a `ConfigError` that
+ * names the file, a `LeftoverConfigError` for a code file.
  */
 export async function loadConfigFile(file: string, env: ConfigEnv = process.env): Promise<ResolvedConfig> {
   if (YAML_CONFIG.test(file)) return loadYamlConfig(file, env);
-  let mod: { default?: unknown };
-  try {
-    mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
-  } catch (e) {
-    const message = (e as Error).message;
-    const hint = missingPackageHint(message);
-    throw new ConfigError(`could not load ${file}: ${message}${hint === null ? '' : `. ${hint}`}`);
-  }
-  if (mod.default === undefined) {
-    throw new ConfigError(`${file} must export the config as its default export (export default defineConfig({...}))`);
-  }
-  return resolveConfig(mod.default, dirname(file), file);
+  if (CODE_CONFIG.test(file)) throw new LeftoverConfigError(`${file}: configs are YAML since 0.4.0; run \`smokejumper init\` and copy your settings into the new file`);
+  throw new ConfigError(`${file}: a config is a YAML file: its name must end in .yaml or .yml`);
 }
 
 /**
  * The config of a command run in `cwd`: the file `explicitFile` names (never searched for), else the one `findConfig` finds in `cwd`
- * or above it; null when there is none. A caller that wants to say which file runs before it runs calls `findConfig` itself and then
+ * or above it; null when there is none. A caller that wants to say which file it reads calls `findConfig` itself and then
  * `loadConfigFile`.
  */
 export async function loadConfig(cwd: string, explicitFile?: string, seams?: ConfigSeams): Promise<ResolvedConfig | null> {

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inject } from 'vitest';
@@ -34,15 +34,11 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
   });
 }
 
-export async function tempProject(files: Record<string, string> = {}, opts: { linkCli?: boolean } = {}): Promise<string> {
+export async function tempProject(files: Record<string, string> = {}): Promise<string> {
   const dir = await realpath(await makeTempDir('sj-cli-'));
   for (const [rel, content] of Object.entries(files)) {
     await mkdir(dirname(join(dir, rel)), { recursive: true });
     await writeFile(join(dir, rel), content);
-  }
-  if (opts.linkCli) {
-    await mkdir(join(dir, 'node_modules'), { recursive: true });
-    await symlink(cliDir, join(dir, 'node_modules', 'smokejumper'), 'dir');
   }
   return dir;
 }

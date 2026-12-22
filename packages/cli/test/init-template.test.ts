@@ -1,6 +1,6 @@
 // The YAML config that `init` writes (design 2026-12-21-yaml-config). It is made from CONFIG_REFERENCE, so a setting added to that
-// table shows up in the file by itself. A setting line has one comment mark (`# `), an explanation starts with `##` and stays a
-// comment when the mark is taken off, and an example has a second mark. The uncommenting below is this file's own simple code.
+// table shows up in the file by itself. An explanation and a setting have the same mark, `# `, an example has a second one, and a
+// block is switched on as a whole (config-template-text.ts).
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,37 +10,18 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runInit } from '../src/commands/init';
 import { renderConfigTemplate } from '../src/init/config-template';
 import { configTemplate } from '../src/init/templates';
+import { ACTIVE, commentedKeys, holdsExamplesOnly, openingLine, toggle, uncomment, uncommentAll, withExample } from './config-template-text';
 import { fakeIo } from './fake-io';
 
 const AUTH_FILE = 'smokejumper/auth.setup.mts';
-/** What stays on in the file: the three settings that are detected or needed for a first run, not defaults. */
-const ACTIVE = ['baseURL', 'framework', 'auth'];
 const SCHEMA_LINE = '# yaml-language-server: $schema=https://unpkg.com/smokejumper/config.schema.json';
-const MARK = '# ';
 const TEMPLATE = configTemplate('generic', AUTH_FILE);
 const lines = TEMPLATE.split('\n');
 
-/** `text` with one mark taken off every line that has one, as a person does in an editor. The first line names the schema. */
-const uncomment = (text: string): string =>
-  text
-    .split('\n')
-    .map((line, i) => (i > 0 && line.startsWith(MARK) ? line.slice(MARK.length) : line))
-    .join('\n');
-
-/** `text` with the examples switched on too: the largest config the file can make. */
-const uncommentAll = (text: string): string => uncomment(uncomment(text));
-
-/** `text` (uncommented once) with the example of `row` switched on: its line and the block lines that are still comments. */
-function withExample(text: string, row: ConfigRow): string {
-  const all = text.split('\n');
-  const explained = all.findIndex((l) => l.replace(/^## +/, '') === `Example. ${row.doc}`);
-  expect(explained, row.path).toBeGreaterThan(-1);
-  for (let i = explained + 1; (all[i] ?? '').startsWith(MARK); i += 1) all[i] = (all[i] as string).slice(MARK.length);
-  // the header of a block that holds examples only carries the second mark too
-  const header = all.indexOf(`${MARK}${row.path.split('.')[0]}:`);
-  if (row.path.includes('.') && header !== -1) all[header] = (all[header] as string).slice(MARK.length);
-  return all.join('\n');
-}
+/** A line without its marks and indentation: what it says. */
+const said = (line: string): string => line.replace(/^(?:# |  )+/, '');
+/** The line that explains `row`: its doc, after `Example. ` when it has no default. */
+const explanationOf = (row: ConfigRow): string => `${row.noDefault === true ? 'Example. ' : ''}${row.doc}`;
 
 const get = (value: unknown, path: string): unknown => path.split('.').reduce<unknown>((at, key) => (typeof at === 'object' && at !== null ? (at as Record<string, unknown>)[key] : undefined), value);
 
@@ -97,7 +78,7 @@ describe('the config init writes', () => {
     });
   });
 
-  it('with every line uncommented once, gives the value of every default row, and no example is on', () => {
+  it('with every setting switched on, gives the value of every default row, and no example is on', () => {
     const data = parse(uncomment(TEMPLATE)) as Record<string, unknown>;
 
     const wrong = defaultRows().filter((r) => JSON.stringify(get(data, r.path)) !== JSON.stringify(r.default)).map((r) => r.path);
@@ -106,7 +87,7 @@ describe('the config init writes', () => {
     expect(on).toEqual([]);
   });
 
-  it('with every line uncommented once, resolves to the same config as with none (the defaults are the defaults)', async () => {
+  it('with every setting switched on, resolves to the same config as with none (the defaults are the defaults)', async () => {
     const written = settings(await loaded(TEMPLATE));
     const all = settings(await loaded(uncomment(TEMPLATE)));
 
@@ -116,8 +97,20 @@ describe('the config init writes', () => {
     expect({ ...all, http: { ...all.http, ignoreHTTPSErrors: undefined } }).toEqual({ ...written, http: { ...written.http, ignoreHTTPSErrors: undefined } });
   });
 
+  it.each(commentedKeys().filter((key) => !holdsExamplesOnly(key)))('gives the defaults of "%s" alone when its comment marks are toggled off', async (key) => {
+    const text = toggle(TEMPLATE, [key]);
+
+    await loaded(text);
+
+    const data = parse(text) as Record<string, unknown>;
+    expect(Object.keys(data).filter((k) => !ACTIVE.includes(k))).toEqual([key]);
+    const wrong = defaultRows().filter((r) => r.path.split('.')[0] === key && JSON.stringify(get(data, r.path)) !== JSON.stringify(r.default));
+    expect(wrong.map((r) => r.path)).toEqual([]);
+    expect(exampleRows().filter((r) => get(data, r.path) !== undefined).map((r) => r.path)).toEqual([]);
+  });
+
   it.each(exampleRows().map((r) => [r.path, r] as const))('with the example "%s" switched on, loads with it and no other example', async (_path, row) => {
-    const text = withExample(uncomment(TEMPLATE), row);
+    const text = withExample(uncomment(TEMPLATE), row.path);
 
     const config = await loaded(text, variablesOf(text));
 
@@ -130,7 +123,7 @@ describe('the config init writes', () => {
     if (row.path === 'app.version') expect(config.app.version).toBe('1.4.2');
   });
 
-  it('with every mark removed, loads and holds every row of the table', async () => {
+  it('with every setting and example switched on, loads and holds every row of the table', async () => {
     const everything = uncommentAll(TEMPLATE);
 
     // the loader refuses a key written twice, so this also proves that no setting or block is repeated
@@ -141,7 +134,7 @@ describe('the config init writes', () => {
   });
 
   it('control: an example whose variable is unset stops the load, naming the variable', async () => {
-    const text = withExample(uncomment(TEMPLATE), exampleRows().find((r) => r.path === 'http.headers') as ConfigRow);
+    const text = withExample(uncomment(TEMPLATE), 'http.headers');
 
     await expect(loaded(text)).rejects.toThrow('the environment variable PREVIEW_BYPASS is not set or is empty');
   });
@@ -150,7 +143,7 @@ describe('the config init writes', () => {
     const at = lines.findIndex((l) => /Example\. Headers /.test(l));
 
     expect(lines[at]).toMatch(/Set the variable first, or every command exits 2\./);
-    expect(lines.slice(at + 1, at + 3)).toEqual(['# #   headers:', '# #     x-vercel-protection-bypass: ${PREVIEW_BYPASS}']);
+    expect(lines.slice(at + 1, at + 3)).toEqual(['#   # headers:', '#   #   x-vercel-protection-bypass: ${PREVIEW_BYPASS}']);
   });
 
   it('keeps a secret out of the file: an example names an environment variable', () => {
@@ -165,21 +158,14 @@ describe('the config init writes', () => {
 });
 
 describe('the config template is made from CONFIG_REFERENCE', () => {
-  const explanations = lines.filter((l) => l.startsWith('##')).map((l) => l.replace(/^## *(?:Example\. )?/, ''));
+  const commented = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path));
 
-  it('has the text of the doc of every row once', () => {
-    const wrong = CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path))
-      .map((r) => ({ path: r.path, count: explanations.filter((l) => l === r.doc).length }))
-      .filter((r) => r.count !== 1);
+  it('has the explanation of every row once, marked Example exactly where the row has no default', () => {
+    const wrong = commented.map((r) => ({ path: r.path, count: lines.filter((l) => said(l) === explanationOf(r)).length })).filter((r) => r.count !== 1);
 
     expect(wrong).toEqual([]);
-  });
-
-  it('marks the explanation of exactly the rows with no default as an Example', () => {
-    const marked = lines.filter((l) => /^## +Example\. /.test(l)).length;
-
-    expect(marked).toBe(exampleRows().length);
-    expect(marked).toBeGreaterThan(0);
+    expect(lines.filter((l) => said(l).startsWith('Example. '))).toHaveLength(exampleRows().length);
+    expect(exampleRows().length).toBeGreaterThan(0);
   });
 
   const ADDED: ConfigRow[] = [
@@ -192,17 +178,34 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
   it('shows a row that is added to the table, with its explanation and its value, without a change of the generator', () => {
     const text = renderWith([...CONFIG_REFERENCE, ...ADDED]);
 
-    expect(text).toContain('##   The most tool calls one run may make.\n#   maxToolCalls: 25\n');
-    expect(text).toContain("## A new top-level setting.\n# freshTopLevel: [a, '@b', 'off', '7']\n");
-    expect(text).toContain('##   Example. A note for the run.\n# #   note: x\n');
-    expect(text).toContain('## Example. A new setting with no default.\n# # freshExample: 7\n');
+    expect(text).toContain('#   # The most tool calls one run may make.\n#   maxToolCalls: 25\n');
+    expect(text).toContain("# A new top-level setting.\n# freshTopLevel: [a, '@b', 'off', '7']\n");
+    expect(text).toContain('#   # Example. A note for the run.\n#   # note: x\n');
+    expect(text).toContain('# Example. A new setting with no default.\n# # freshExample: 7\n');
   });
 
   it('writes a row added to a section inside the block of that section, never in a second block', () => {
     const text = renderWith([...CONFIG_REFERENCE, ...ADDED]);
 
     expect(text.split('\n').filter((l) => l === '# budget:')).toHaveLength(1);
-    expect(Object.keys((parse(uncommentAll(text)) as { budget: object }).budget)).toEqual(['maxUsdPerRun', 'maxMinutes', 'maxToolCalls', 'note']);
+    expect(Object.keys((parse(toggle(text, ['budget']).replace('  # note: x', '  note: x')) as { budget: object }).budget)).toEqual(['maxUsdPerRun', 'maxMinutes', 'maxToolCalls', 'note']);
+  });
+
+  it('writes a block of two examples as one block, its explanations above it, so that toggling both marks gives both', () => {
+    const two: ConfigRow[] = ['first', 'second'].map((key) => ({ path: `pair.${key}`, section: 'pair', doc: `The ${key} of two.`, report: 'value', elsewhere: 'same', noDefault: true, example: key }));
+
+    const text = renderWith([...CONFIG_REFERENCE, ...two]);
+
+    expect(text).toContain('\n\n# Example. The first of two.\n# Example. The second of two.\n# # pair:\n# #   first: first\n# #   second: second\n');
+  });
+
+  it('keeps the line of a block inside a block commented twice when that inner block holds examples only', () => {
+    const inner: ConfigRow = { path: 'budget.extra.note', section: 'budget', doc: 'A note of an inner block.', report: 'value', elsewhere: 'same', noDefault: true, example: 'x' };
+
+    const text = toggle(renderWith([...CONFIG_REFERENCE, inner]), ['budget']);
+
+    expect(text).toContain('  # Example. A note of an inner block.\n  # extra:\n  #   note: x\n');
+    expect(Object.keys((parse(text) as { budget: object }).budget)).toEqual(['maxUsdPerRun', 'maxMinutes']);
   });
 
   it('refuses a row with neither a default nor an example, so a setting is never left out silently', () => {
@@ -218,7 +221,7 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
     const keys = lines.flatMap((l, i) => (i > open && /^# {3}[A-Za-z]+:/.test(l) ? [i] : [])).slice(0, 2) as [number, number];
     const chosen = keys.map((i) => (lines[i] as string).replace(/^# {3}([A-Za-z]+):.*$/, '$1'));
 
-    const text = lines.map((l, i) => (i === open || keys.includes(i) ? l.slice(MARK.length) : l)).join('\n');
+    const text = lines.map((l, i) => (i === open || keys.includes(i) ? l.replace(/^# /, '') : l)).join('\n');
 
     expect(Object.keys((parse(text) as Record<string, object>)[section] as object)).toEqual(chosen);
   });
@@ -234,23 +237,27 @@ describe('the config template is made from CONFIG_REFERENCE', () => {
 describe('the config template reads well', () => {
   const header = lines.slice(1, lines.indexOf(''));
 
-  it('has a short comment at the top that names the docs and says the two rules', () => {
-    expect(header.length).toBeLessThanOrEqual(8);
+  it('has a short comment at the top that says how to switch a setting on, what ${NAME} does and where to read more', () => {
+    expect(header.length).toBeLessThanOrEqual(6);
     expect(header.join('\n')).toContain('docs/config.md');
-    expect(header.join('\n')).toContain("A setting inside a block needs the block's first line too.");
-    expect(header.join('\n')).toContain('A setting with no default is marked Example, and its line has a second `# `: remove that one too.');
+    expect(header.join('\n')).toContain('To switch a setting on, remove the `# ` in front of its line; for a block, toggle the comment of all its lines.');
+    expect(header.join('\n')).toContain('An Example has no default and has a second `# `: remove that one too.');
+    expect(header.join('\n')).toContain('${NAME}');
+    expect(header.join('\n')).toContain('${NAME:-text}');
   });
 
-  it('has only settings, marked settings and explanations that end as a sentence does', () => {
-    const strays = lines.slice(1).filter((l) => l.startsWith('##') && !/[.:;]$/.test(l));
+  it('marks its explanations with the one mark of a comment and nothing else', () => {
+    const doubled = lines.filter((l) => /^ *##/.test(l));
+    const unfinished = [...header, ...CONFIG_REFERENCE.map((r) => r.doc)].filter((l) => !/[.:;]$/.test(l));
 
-    expect(strays).toEqual([]);
+    expect(doubled).toEqual([]);
+    expect(unfinished).toEqual([]);
   });
 
   it('keeps every line under 120 characters, and indents by two spaces a level under its marks', () => {
     const long = lines.filter((l) => l.length >= 120);
     const odd = lines.filter((l) => {
-      const code = l.replace(/^(?:## ?|(?:# )+)/, '');
+      const code = l.replace(/^(?:# )+/, '');
       return (code.length - code.trimStart().length) % 2 === 1;
     });
 
@@ -258,12 +265,11 @@ describe('the config template reads well', () => {
     expect(odd).toEqual([]);
   });
 
-  it('puts one line of explanation above each setting of the top level', () => {
+  it('puts the explanation of each setting of the top level, with one mark, right above it', () => {
     for (const row of CONFIG_REFERENCE.filter((r) => !ACTIVE.includes(r.path) && !r.path.includes('.'))) {
-      const isExample = row.noDefault === true;
-      const at = lines.indexOf(`## ${isExample ? 'Example. ' : ''}${row.doc}`);
-      expect(at, row.path).toBeGreaterThan(-1);
-      expect(lines[at + 1], row.path).toMatch(new RegExp(`^${isExample ? '# # ' : '# '}${row.path}:`));
+      const at = openingLine(lines, row.path);
+      expect(lines[at - 1], row.path).toBe(`# ${explanationOf(row)}`);
+      expect(lines[at], row.path).toMatch(new RegExp(`^${row.noDefault === true ? '# # ' : '# '}${row.path}:`));
     }
   });
 });

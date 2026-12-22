@@ -11,6 +11,7 @@ import { parse } from 'yaml';
 import { CONFIG_REFERENCE, loadConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { configTemplate } from '../src/init/templates';
+import { uncomment, uncommentAll } from './config-template-text';
 import { cliDir } from './helpers';
 
 const execFileAsync = promisify(execFile);
@@ -80,12 +81,6 @@ const problems = (node: Schema, value: unknown, at = '$'): string[] =>
     .flatMap((keyword) => keywordProblems(node, keyword, value, at));
 
 const template = configTemplate('generic', 'smokejumper/auth.setup.mts');
-const uncomment = (text: string): string =>
-  text
-    .split('\n')
-    .map((line, i) => (i > 0 && line.startsWith('# ') ? line.slice(2) : line))
-    .join('\n');
-
 describe('config.schema.json', () => {
   it('is what scripts/gen-config-schema.ts writes now; when this fails, run gen:config-schema', async () => {
     const out = join(await makeTempDir('sj-schema-'), 'config.schema.json');
@@ -114,7 +109,7 @@ describe('config.schema.json', () => {
   it.each([
     ['as written', template],
     ['with every setting on', uncomment(template)],
-    ['with the examples on too', uncomment(uncomment(template))],
+    ['with the examples on too', uncommentAll(template)],
   ])('takes the template %s, as the loader does', async (_case, text) => {
     const env = Object.fromEntries([...text.matchAll(/\$\{([A-Z_]+)\}/g)].map((m) => [m[1] as string, 'value-of-it']));
     const dir = await makeTempDir('sj-schema-');

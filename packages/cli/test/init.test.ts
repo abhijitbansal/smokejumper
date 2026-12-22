@@ -243,18 +243,18 @@ describe('smokejumper init', () => {
   // The effective impact adapter is what `run --changed` will use; a config that already exists is not rewritten, so
   // init names its framework (a project whose config says generic on an Astro repo gets a hint).
   it('names the framework of an existing config and the file it came from', async () => {
-    const dir = await project({ 'package.json': ASTRO, 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:4321', framework: 'vite' };\n" });
+    const dir = await project({ 'package.json': ASTRO, 'smokejumper.config.yml': 'baseURL: http://localhost:4321\nframework: vite\n' });
     const r = await init(dir);
     expect(r.code).toBe(0);
     expect(r.stderr).toBe('');
-    expect(r.stdout.split('\n').slice(0, 2)).toEqual(['skipped smokejumper.config.yaml (smokejumper.config.mjs exists)', 'framework vite (from smokejumper.config.mjs)']);
+    expect(r.stdout.split('\n').slice(0, 2)).toEqual(['skipped smokejumper.config.yaml (smokejumper.config.yml exists)', 'framework vite (from smokejumper.config.yml)']);
     expect(r.stdout).not.toContain('next:');
   });
 
   // Design 2 changes what init says after an existing config: it once printed no step, and now it names the crawl, the plan and
   // the skills like after a new config, on stderr, with the baseURL of the config it found.
   it('after an existing config prints the next steps on stderr with that config\'s baseURL, and nothing on stdout', async () => {
-    const dir = await project({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:4321', framework: 'vite' };\n" });
+    const dir = await project({ 'smokejumper.config.yml': 'baseURL: http://localhost:4321\nframework: vite\n' });
     const r = await initCli(dir);
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain('next:');
@@ -269,16 +269,17 @@ describe('smokejumper init', () => {
   });
 
   it('names the framework a config that sets none resolves to (generic)', async () => {
-    const dir = await project({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000' };\n" });
+    const dir = await project({ 'smokejumper.config.yml': 'baseURL: http://localhost:3000\n' });
     const r = await init(dir);
-    expect(r.stdout.split('\n')[1]).toBe('framework generic (from smokejumper.config.mjs)');
+    expect(r.stdout.split('\n')[1]).toBe('framework generic (from smokejumper.config.yml)');
   });
 
-  it('warns on stderr, prints no framework line and still exits 0 when the existing config throws on load', async () => {
-    const dir = await project({ 'smokejumper.config.mjs': "throw new Error('boom');\n" });
+  it('warns on stderr, prints no framework line and still exits 0 when the existing config cannot be loaded', async () => {
+    const dir = await project({ 'smokejumper.config.yml': 'baseURL: http://localhost:3000\nbogus: 1\n' });
     const r = await init(dir);
     expect(r.code).toBe(0);
-    expect(r.stderr).toBe(`warning: could not read the existing config to name its framework: could not load ${join(dir, 'smokejumper.config.mjs')}: boom\n`);
+    expect(r.stderr.startsWith(`warning: could not read the existing config to name its framework: ${join(dir, 'smokejumper.config.yml')}: unknown config key "bogus"; accepted keys: `)).toBe(true);
+    expect(r.stderr.split('\n')).toHaveLength(2);
     expect(r.stdout).not.toContain('framework ');
     // init still did the rest
     expect(r.stdout).toContain('created smokejumper/specs/.gitkeep');
@@ -294,10 +295,6 @@ describe('smokejumper init', () => {
   it.each([
     ['smokejumper.config.yaml', 'skipped smokejumper.config.yaml (already exists)', 'baseURL: http://localhost:4000\n'],
     ['smokejumper.config.yml', 'skipped smokejumper.config.yaml (smokejumper.config.yml exists)', 'baseURL: http://localhost:4000\n'],
-    ['smokejumper.config.ts', 'skipped smokejumper.config.yaml (smokejumper.config.ts exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
-    ['smokejumper.config.mts', 'skipped smokejumper.config.yaml (smokejumper.config.mts exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
-    ['smokejumper.config.mjs', 'skipped smokejumper.config.yaml (smokejumper.config.mjs exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
-    ['smokejumper.config.js', 'skipped smokejumper.config.yaml (smokejumper.config.js exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
   ])('skips the config when %s exists, so it never shadows or overwrites it', async (existing, line, mine) => {
     const dir = await project({ 'package.json': MODULE, [existing]: mine });
     const r = await init(dir);
@@ -378,7 +375,7 @@ describe('smokejumper init', () => {
     const dir = await project();
     await init(dir);
     const config = await read(dir, 'smokejumper.config.yaml');
-    expect(config).toContain('## or delete `setup` and run `npx smokejumper auth from-chrome user`');
+    expect(config).toContain('\n# or delete `setup` and run `npx smokejumper auth from-chrome user`');
     // the entry itself is unchanged
     expect(config).toContain('\nauth:\n  user:\n    storageState: .auth/user.json\n    setup: smokejumper/auth.setup.mts\n');
   });
@@ -439,7 +436,7 @@ describe('smokejumper init', () => {
 
   it('exits 2 for --config and writes nothing', async () => {
     const dir = await project();
-    const r = await init(dir, { config: 'other.config.ts' });
+    const r = await init(dir, { config: 'other.config.yaml' });
     expect(r.code).toBe(2);
     expect(r.stderr).toBe('error: init writes its config file into the working directory and takes no --config; use --cwd <dir>\n');
     expect(await readdir(dir)).toEqual([]);
