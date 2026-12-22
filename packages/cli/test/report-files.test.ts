@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadConfigFile } from '@smokejumper/spec';
 import { dataValues, tab, textOf } from '../../report/test/helpers';
 import { shareCopies, shareName } from '../src/commands/run-files';
 import { failWithPartialReport, writeReportFiles } from '../src/commands/shared';
@@ -8,6 +9,7 @@ import { fakeIo } from './fake-io';
 import { tempProject } from './helpers';
 import { richReport, sheetExtras, sheetReport } from './report-fixture';
 import { heldReport } from './share-copy-helpers';
+import { DEFAULT_FOLDER } from './specs-folder-default';
 
 describe('shareName', () => {
   it.each([
@@ -54,13 +56,13 @@ describe('shareCopies', () => {
 describe('writeReportFiles', () => {
   it('writes the four report files and one shareable copy into the run directory', async () => {
     const dir = await tempProject();
-    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs');
+    await writeReportFiles(dir, richReport(), {}, DEFAULT_FOLDER);
     expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
   });
 
   it('a run writes report.html and one shareable copy named with the user, and the page names it', async () => {
     const dir = await tempProject();
-    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, 'Pat.Tester');
+    await writeReportFiles(dir, richReport(), {}, DEFAULT_FOLDER, undefined, 'Pat.Tester');
     const copies = (await readdir(dir)).filter((n) => n.startsWith('smokejumper-'));
     expect(copies).toEqual(['smokejumper-pat-tester-20261206-090000-abcd.html']);
     const page = await readFile(join(dir, 'report.html'), 'utf8');
@@ -72,18 +74,18 @@ describe('writeReportFiles', () => {
 
   it('with no user (runIdHost: false) the copy name holds no name (control)', async () => {
     const dir = await tempProject();
-    await writeReportFiles(dir, richReport(), {}, 'smokejumper/specs', undefined, null);
+    await writeReportFiles(dir, richReport(), {}, DEFAULT_FOLDER, undefined, null);
     expect((await readdir(dir)).filter((n) => n.startsWith('smokejumper-'))).toEqual(['smokejumper-20261206-090000-abcd.html']);
   });
 
   it('rejects when the run directory does not exist (control for the crash path below)', async () => {
     const dir = await tempProject();
-    await expect(writeReportFiles(join(dir, 'missing'), richReport(), {}, 'smokejumper/specs')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(writeReportFiles(join(dir, 'missing'), richReport(), {}, DEFAULT_FOLDER)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('writeReportFiles puts the extras in the page', async () => {
     const dir = await tempProject();
-    await writeReportFiles(dir, sheetReport(), {}, 'smokejumper/specs', sheetExtras());
+    await writeReportFiles(dir, sheetReport(), {}, DEFAULT_FOLDER, sheetExtras());
     const html = await readFile(join(dir, 'report.html'), 'utf8');
     // two page passes of 31 requests and 1,153,434 bytes each, both with a failed call, on a route that has a heavy-page finding
     expect(textOf(tab(html, 'network'))).toContain('2 checks made 62 requests and moved 2.2 MB.');
@@ -91,7 +93,7 @@ describe('writeReportFiles', () => {
     expect(html).not.toContain('No request-log summary is available for this report.');
     // control: without extras the page says it has no summary
     const bare = await tempProject();
-    await writeReportFiles(bare, sheetReport(), {}, 'smokejumper/specs');
+    await writeReportFiles(bare, sheetReport(), {}, DEFAULT_FOLDER);
     const without = await readFile(join(bare, 'report.html'), 'utf8');
     expect(without).toContain('No request-log summary is available for this report.');
     expect(without).not.toContain('checks made');
@@ -104,7 +106,7 @@ describe('failWithPartialReport', () => {
   it('writes the partial report, says where, and rethrows the original reason', async () => {
     const dir = await tempProject();
     const f = fakeIo(dir);
-    await expect(failWithPartialReport(f.io, dir, richReport(), {}, 'smokejumper/specs', crash)).rejects.toBe(crash);
+    await expect(failWithPartialReport(f.io, dir, richReport(), {}, DEFAULT_FOLDER, crash)).rejects.toBe(crash);
     expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
     expect(f.stderr()).toBe(`partial report (3 routes at 1 screen size, 1 check, plus 1 user journey before the run stopped): ${join(dir, 'report.html')}\n`);
   });
@@ -112,14 +114,26 @@ describe('failWithPartialReport', () => {
   it('the partial report carries the extras too', async () => {
     const dir = await tempProject();
     const f = fakeIo(dir);
-    await expect(failWithPartialReport(f.io, dir, sheetReport(), {}, 'smokejumper/specs', crash, sheetExtras())).rejects.toBe(crash);
+    await expect(failWithPartialReport(f.io, dir, sheetReport(), {}, DEFAULT_FOLDER, crash, sheetExtras())).rejects.toBe(crash);
     expect(textOf(tab(await readFile(join(dir, 'report.html'), 'utf8'), 'network'))).toContain('2 checks made 62 requests');
+  });
+
+  it('the summary.md of a partial report does not name a specs folder that came from the environment', async () => {
+    const dir = await tempProject({ 'smokejumper.config.yaml': 'baseURL: http://127.0.0.1:1\nspecsDir: ${SJ_DIR}\n' });
+    const env = { SJ_DIR: 'qa/from-the-environment' };
+    const config = await loadConfigFile(join(dir, 'smokejumper.config.yaml'), env);
+    const report = { ...richReport(), newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' as const }] };
+
+    await expect(failWithPartialReport(fakeIo(dir).io, dir, report, {}, { config, env }, crash)).rejects.toBe(crash);
+
+    const line = (await readFile(join(dir, 'summary.md'), 'utf8')).split('\n').find((l) => l.startsWith('The draft text is not shown here.'));
+    expect(line).toBe('The draft text is not shown here. Draft it again with `smokejumper plan /promo` (the spec goes in your specs folder).');
   });
 
   it('a failed write is a warning and never replaces the original reason', async () => {
     const dir = await tempProject();
     const f = fakeIo(dir);
-    await expect(failWithPartialReport(f.io, join(dir, 'missing'), richReport(), {}, 'smokejumper/specs', crash)).rejects.toBe(crash);
+    await expect(failWithPartialReport(f.io, join(dir, 'missing'), richReport(), {}, DEFAULT_FOLDER, crash)).rejects.toBe(crash);
     expect(f.stderr()).toMatch(/^warning: could not write the partial report: ENOENT: no such file or directory, open '.*report\.json'\n$/);
     expect(f.stderr()).not.toContain('partial report (');
   });

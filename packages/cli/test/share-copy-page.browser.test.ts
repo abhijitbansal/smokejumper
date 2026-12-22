@@ -10,6 +10,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { busyRun, calmRun, compareOf, historyOf } from '../../report/test/compare-fixture';
 import { ID_B, membersReport } from '../../report/test/members-shared';
 import { writeReportFiles } from '../src/commands/shared';
+import { DEFAULT_FOLDER } from './specs-folder-default';
 
 /** The pictures differ in width, so a picture of the wrong page is seen. */
 const WIDTH = { a: 320, b: 200 } as const;
@@ -33,7 +34,7 @@ describe('the page inside the copy to send', () => {
         await writeFile(join(run, rel), content);
       }
     }
-    await writeReportFiles(run, report, {}, join(run, 'specs'), { compare: compareOf([busyRun(4), calmRun(3)], { history: historyOf(4) }) }, null);
+    await writeReportFiles(run, report, {}, DEFAULT_FOLDER, { compare: compareOf([busyRun(4), calmRun(3)], { history: historyOf(4) }) }, null);
     const copy = (await readdir(run)).find((name) => name.startsWith('smokejumper-') && name.endsWith('.html'))!;
     alone = join(await makeTempDir('sj-copy-page-alone-'), 'sent.html');
     await copyFile(join(run, copy), alone);

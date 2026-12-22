@@ -9,6 +9,7 @@ import { connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { finding, report } from '../../report/test/helpers';
 import { writeReportFiles } from '../src/commands/shared';
+import { DEFAULT_FOLDER } from './specs-folder-default';
 
 const BOXED = 'screenshots/abc123def456-aaaaaaaa@375.png';
 const SHOT = 'screenshots/products@375.png';
@@ -35,7 +36,7 @@ async function copyAlone(browser: Browser): Promise<{ run: string; alone: string
   await put(run, BOXED, picture);
   await put(run, SHOT, picture);
   await put(run, LOG, '[{"url":"http://localhost:3100/api/products","status":200,"method":"GET"}]');
-  await writeReportFiles(run, sample(), {}, join(run, 'specs'), undefined, 'pat.tester');
+  await writeReportFiles(run, sample(), {}, DEFAULT_FOLDER, undefined, 'pat.tester');
   const alone = join(await makeTempDir('sj-copy-alone-'), 'sent.html');
   await copyFile(join(run, `smokejumper-pat-tester-${sample().run.id}.html`), alone);
   return { run, alone };
@@ -202,7 +203,7 @@ describe('the copy to send, alone in a folder', () => {
 
   it('report.html, which names the file to send, does not scroll sideways at 390 px for the longest user name', async () => {
     const run = await makeTempDir('sj-copy-long-');
-    await writeReportFiles(run, sample(), {}, join(run, 'specs'), undefined, 'w'.repeat(63));
+    await writeReportFiles(run, sample(), {}, DEFAULT_FOLDER, undefined, 'w'.repeat(63));
     const context = await browser.newContext({ viewport: { width: PHONE, height: 844 } });
     try {
       await context.route(/^(?:https?|wss?):/, (route) => route.abort('blockedbyclient'));

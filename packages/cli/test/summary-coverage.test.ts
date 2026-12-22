@@ -6,6 +6,7 @@ import type { ComparedRun, CoverageDiff, ReportExtras } from '@smokejumper/repor
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { writeReportFiles } from '../src/commands/shared';
 import { reportOn } from './compare-world';
+import { DEFAULT_FOLDER } from './specs-folder-default';
 
 const none = { rows: [], total: 0 };
 
@@ -26,7 +27,7 @@ function compared(ref: string, count: number): ComparedRun {
 
 async function summaryOf(extras: ReportExtras | undefined): Promise<string> {
   const dir = await makeTempDir('sj-summary-coverage-');
-  await writeReportFiles(dir, reportOn({ day: 9, over: { drafts: [], newRoutes: [] } }), {}, 'smokejumper/specs', extras);
+  await writeReportFiles(dir, reportOn({ day: 9, over: { drafts: [], newRoutes: [] } }), {}, DEFAULT_FOLDER, extras);
   return readFile(join(dir, 'summary.md'), 'utf8');
 }
 

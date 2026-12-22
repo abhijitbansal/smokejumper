@@ -11,6 +11,7 @@ import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { writeReportFiles } from '../src/commands/shared';
 import { tempProject } from './helpers';
+import { DEFAULT_FOLDER } from './specs-folder-default';
 
 // built from parts, so no committed file holds a secret-shaped string
 const GITHUB = 'gh' + 'p_' + 'a1B2'.repeat(9);
@@ -44,7 +45,7 @@ const reportOf = (findings: RawFinding[], url = 'http://app.test/a'): Report =>
 
 async function written(report: Report): Promise<Record<string, string>> {
   const dir = await tempProject();
-  await writeReportFiles(dir, report, {}, 'smokejumper/specs');
+  await writeReportFiles(dir, report, {}, DEFAULT_FOLDER);
   const names = ['report.json', 'report.html', 'junit.xml', 'summary.md'];
   return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(join(dir, name), 'utf8')])));
 }
