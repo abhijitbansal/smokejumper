@@ -39,6 +39,37 @@ describe('a header name that says its value is a secret', () => {
   });
 });
 
+const scrubbed = (name: string, value: string): string => savedTextScrubberOf(config({ http: { headers: { [name]: value } } }), {})(`at ${value} now`);
+
+describe('a value of a secret header name that is plainly no secret', () => {
+  it.each([
+    ['x-session-mode', 'anonymous'],
+    ['x-auth-provider', 'keycloak'],
+    ['x-api-env', 'production'],
+    ['x-auth-environment', 'staging-eu-west-2'],
+    ['x-auth-audience', 'acme-mobile-app'],
+    ['xAuthAudience', 'acme-mobile-app'],
+    ['x-api-key', 'https://api.acme.test'],
+    ['x-auth-server', 'http://auth.acme.test:8080/'],
+  ])('is left: %s with %s', (name, value) => {
+    expect(scrubbed(name, value)).toBe(`at ${value} now`);
+  });
+
+  it.each([
+    ['a setting name with a value that looks random', 'x-session-mode', 'a8Fk29xQ7mLp'],
+    ['a setting name with an id', 'x-auth-provider', '3f2b8c1a-9d4e-4f6a-b2c1-7e5d9a0f1b2c'],
+    ['a setting name with 32 characters and no space', 'x-api-env', 'QmFzZSsmLXZhbHVlLXRoYXQtaXMtbG9uZw'],
+    ['a name where env is only a part of a word', 'x-api-envelope', 'production'],
+    ['a secret name with no setting word', 'x-api-key', 'anonymous'],
+    ['an address with a path', 'x-api-key', 'https://api.acme.test/hooks/k9'],
+    ['an address with a query', 'x-api-key', 'https://api.acme.test?k=hidden'],
+    ['an address with user info', 'x-api-key', 'https://tok-user-1@api.acme.test'],
+    ['an address that is not of the web', 'x-api-key', 'ftp://api.acme.test'],
+  ])('is not one: %s', (_name, name, value) => {
+    expect(scrubbed(name, value)).toBe('at REDACTED now');
+  });
+});
+
 describe('the secrets in the address of the app', () => {
   const withBase = (baseURL: string) => config({ baseURL });
 

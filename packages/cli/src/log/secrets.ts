@@ -183,17 +183,41 @@ export function isSecretHeader(name: string): boolean {
   return !ORDINARY_HEADER.test(lower) && (ACCESS_CODE.test(lower) || secretWords(name.trim()).length > 0);
 }
 
+/** Words of a header name that say its value names a setting of the sign-in (`x-auth-provider`), not the sign-in itself. */
+const SETTING_WORDS = new Set(['mode', 'env', 'environment', 'provider', 'audience']);
+
+const namesASetting = (name: string): boolean => [...name.split(NO_LETTER), ...name.split(CAMEL_BREAK)].some((word) => SETTING_WORDS.has(word.toLowerCase()));
+
 /**
- * Whether a value of the header `name`, which its name says is a secret, plainly is none: the address of the app itself; or a
+ * A value that looks made by chance: 32 characters or more with no space, or a run of 12 letters and digits or more that
+ * holds both (a key, a hash, the last part of an id). `production`, `keycloak` and `staging-eu-west-2` are neither.
+ */
+function looksRandom(value: string): boolean {
+  if (/^\S{32,}$/.test(value)) return true;
+  return (value.match(/[A-Za-z0-9]{12,}/g) ?? []).some((run) => /[A-Za-z]/.test(run) && /\d/.test(run));
+}
+
+/** An `http` or `https` origin with nothing after it: a server's address, with no user info, path, query or fragment. */
+function isBareOrigin(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol, href, origin } = new URL(value);
+  return (protocol === 'http:' || protocol === 'https:') && href === `${origin}/`;
+}
+
+/**
+ * Whether a value of the header `name`, which its name says is a secret, plainly is none: the address of the app itself or any
+ * other bare origin; a value of a name that also says `mode`, `env`, `provider` or `audience`, unless it looks random; or a
  * version, when the only secret word of the name is `api`. A date can be a session value or a password, so never otherwise.
  */
 function plainlyNoSecret(baseURL: string): (name: string, value: string) => boolean {
   const { host, hostname, origin } = new URL(baseURL);
   const own = new Set([host, hostname, origin, `${origin}/`, baseURL]);
   return (name, value) => {
-    if (own.has(value.trim())) return true;
+    const plain = value.trim();
+    if (own.has(plain) || isBareOrigin(plain)) return true;
+    if (namesASetting(name) && !looksRandom(plain)) return true;
     const words = secretWords(name);
-    return words.length > 0 && words.every((word) => word === 'api') && VERSION_VALUE.test(value.trim());
+    return words.length > 0 && words.every((word) => word === 'api') && VERSION_VALUE.test(plain);
   };
 }
 
