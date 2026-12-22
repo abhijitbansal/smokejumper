@@ -8,7 +8,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 [![The report of a failing run: the verdict and the first fixes](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/site/public/captures/report-overview.png)][site]
 
 - **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [showcase site][site] shows what a run looks like.
-- **A report that says what to fix first.** A card per finding says what to do; secrets are masked. It shows how the run was set up, and what is new, fixed or slower against any earlier run.
+- **A report that says what to fix first.** A card per finding says what to do; known secrets are masked. It shows how the run was set up, and what is new, fixed or slower against any earlier run.
 - **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
