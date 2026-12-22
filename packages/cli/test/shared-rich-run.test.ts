@@ -164,6 +164,21 @@ describe('executeAndReport: no page was checked because the browser did not star
     expect(report.warnings).toContain('no draft for /x: the browser could not be started; is it installed (npx playwright install chromium)? (no second browser)');
   });
 
+  it('is INCOMPLETE, exit 3, when the browser starts and then opens no page (D427)', async () => {
+    const dying = { newContext: () => Promise.reject(new Error('Target closed')), close: async () => undefined };
+    launch.mockResolvedValueOnce(dying);
+
+    const run = await executeChanged({}, ['/x']);
+
+    const warning = 'no draft for /x: the browser could not open the page';
+    expect(run.code).toBe(3);
+    expect(run.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: no new route could be opened; no specs affected by main...HEAD');
+    expect(run.stderr).toContain(`warning: ${warning}\n`);
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(3);
+    expect(report.warnings).toContain(warning);
+  });
+
   it('writes no direction character of the base ref in the verdict line', async () => {
     const run = await executeChanged({}, [], 'ma\u202ein');
 

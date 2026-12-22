@@ -51,7 +51,7 @@ import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { runAskedOf } from '../provenance/run-asked';
 import { callsModelOf, runSetupOf, savedTextScrubberOf, faultScrubberOf } from '../provenance/run-setup';
 import { storedAddress } from '../provenance/shown';
-import { draftInOwnBrowser } from './drafts';
+import { draftInOwnBrowser, NO_BROWSER } from './drafts';
 import { scrubFound } from '../report-scrub';
 import { signedInKey, watchSignIn } from '../screens-note';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
@@ -440,8 +440,8 @@ interface Drafted {
   drafts: ReportDraft[];
   draftTexts: Record<string, string>;
   draftClient: ModelClient | null;
-  /** the browser for the drafts did not start */
-  noBrowser?: boolean;
+  /** new routes were to be drafted and no page of them was opened, for whatever reason */
+  noPage?: boolean;
 }
 
 /**
@@ -602,7 +602,7 @@ async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: Run
     config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
   });
   passes.outcome.warnings.push(...result.warnings);
-  return { drafts: result.drafts, draftTexts: result.texts, draftClient, noBrowser: result.browserFault !== undefined };
+  return { drafts: result.drafts, draftTexts: result.texts, draftClient, noPage: result.browserFault !== undefined || result.noPageOpened === true };
 }
 
 /** The specs that judge this run's pages: those it runs, or in a crawl those that cover a page it visited. */
@@ -685,8 +685,8 @@ async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder,
   );
   // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
   const signedIn = signedInKey(report, args.specs, { opened: passes.openedSignIn(), lostWithSignIn: crash !== undefined && hasSignInToUse(args) });
-  // no page was checked and the browser for the new routes did not start either: nothing passed (D424)
-  const summary = setup.nothingToRun && drafted.noBrowser ? { ...report.summary, exitCode: 3 as const } : report.summary;
+  // no page was checked and none of a new route was opened either: nothing passed (D424, D427)
+  const summary = setup.nothingToRun && drafted.noPage ? { ...report.summary, exitCode: 3 as const } : report.summary;
   return { ...report, summary, run: { ...report.run, ...signedIn } };
 }
 
@@ -846,14 +846,15 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
 }
 
 /**
- * The verdict of a `--changed` run that affected no spec: PASS, or INCOMPLETE when a browser for its new routes did not start,
- * with the warnings that say why (D424).
+ * The verdict of a `--changed` run that affected no spec: PASS, or INCOMPLETE when no page of its new routes was opened,
+ * with the warnings that say why (D424, D427).
  */
 function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report: Report): string {
   const blind = report.summary.exitCode === 3;
-  const word = blind ? 'INCOMPLETE (exit 3): no page was checked: the browser could not be started;' : 'PASS (exit 0):';
+  const cause = report.warnings.some((w) => w.includes(NO_BROWSER)) ? 'the browser could not be started' : 'no new route could be opened';
+  const word = blind ? `INCOMPLETE (exit 3): no page was checked: ${cause};` : 'PASS (exit 0):';
   const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
-  const why = blind ? report.warnings.filter((w) => w.startsWith('no draft for ')).map((w) => `warning: ${plainLine(w)}\n`) : [];
+  const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];
   return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}`;
 }
 

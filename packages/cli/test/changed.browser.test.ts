@@ -223,8 +223,9 @@ describe('run --changed', () => {
 
   describe('new routes', () => {
     it('a new page without a spec is listed in the report and in summary.md, and the run still exits 0', async () => {
+      // the app answers (with a 404): a run that can open no new route at all is INCOMPLETE (D427)
       const dir = await repo({
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:1', viewports: [1440], framework: 'nextjs-app' });\n`,
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], framework: 'nextjs-app' });\n`,
         'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
         'app/page.tsx': 'export default function Page() { return null; }\n',
       });
@@ -240,7 +241,7 @@ describe('run --changed', () => {
     // Mcli1 review #4 (D214 (3)): a route comes from a file name in the diff, which a pull request author controls
     it('a new route with a newline and a workflow command in its name is printed on one line', async () => {
       const dir = await repo({
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:1', viewports: [1440], framework: 'nextjs-app' });\n`,
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], framework: 'nextjs-app' });\n`,
         'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
         'app/page.tsx': 'export default function Page() { return null; }\n',
       });
@@ -445,6 +446,28 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     const WHY = 'the browser could not be started; is it installed (npx playwright install chromium)? (could not connect to SMOKEJUMPER_BROWSER_WS (';
     expect(report.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`no draft for /boom: ${WHY}`), expect.stringContaining(`no draft for /brand-new: ${WHY}`)]));
     expect(r.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: the browser could not be started;');
+  });
+
+  it('an app that does not answer for any new route is INCOMPLETE, and each warning says why (D427)', async () => {
+    const dir = await make();
+    await write(dir, 'app/brand-new/page.tsx', page0);
+    const gone = await startServer();
+    await gone.close();
+    // nothing listens there, and with no affected spec nothing else asks the app first
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model', '--base-url', gone.url], { cwd: dir });
+    expect(r.code).toBe(3);
+    const { report } = await latestRun(dir);
+    expect(report.summary.exitCode).toBe(3);
+    expect(report.warnings).toContainEqual(expect.stringMatching(/^no page for \/brand-new: it could not be opened \(.*ERR_CONNECTION_REFUSED/));
+    expect(r.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: no new route could be opened;');
+  });
+
+  it('a new route that opens and cannot be read is not that: the run keeps PASS (control)', async () => {
+    const dir = await make();
+    await write(dir, 'app/boom/page.tsx', page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect((await latestRun(dir)).report.warnings).toContain('no draft for /boom: the page could not be read: the browser reported an error');
   });
 
   // D304: the visit of a new route sends http.headers like a run does, so it never asks for a logout or delete path with them
@@ -673,7 +696,8 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       });
       await write(dir, 'app/hop/page.tsx', page0);
       const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
-      expect(r.code).toBe(0);
+      // no page of the one new route was opened and no spec ran: INCOMPLETE, not PASS (D427)
+      expect(r.code).toBe(3);
       const { report, dir: runDir } = await latestRun(dir);
       expect(report.newRoutes).toEqual(['/hop']);
       expect(report.drafts ?? []).toEqual([]);
