@@ -1,6 +1,7 @@
-// The config lookup of a command run in a folder below its project: the line that says which file runs, printed before the file
-// runs and once per command line; the log that records it; and the messages when no config is found or the walk stops. The rules
+// The config lookup of a command run in a folder below its project: the line that says which file is read, printed before it is
+// read and once per command line; the log that records it; and the messages when no config is found or the walk stops. The rules
 // of the walk itself (owner, ceiling, .git) are in packages/spec/test/config-search.test.ts.
+import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -27,14 +28,15 @@ interface Project {
 }
 
 /** A project with a `.git` folder, a config and one finished run at its root; the command runs in `apps/web`. */
-async function project(options: { config?: string | false; git?: boolean } = {}): Promise<Project> {
+async function project(options: { config?: string | false; name?: string; git?: boolean } = {}): Promise<Project> {
   const base = await realpath(await makeTempDir('sj-walk-'));
   const root = join(base, 'proj');
   const sub = join(root, 'apps', 'web');
   await mkdir(sub, { recursive: true });
   if (options.git !== false) await mkdir(join(root, '.git'));
-  const config = join(root, 'smokejumper.config.yaml');
-  if (options.config !== false) writeFiles(root, { 'smokejumper.config.yaml': options.config ?? CONFIG });
+  const name = options.name ?? 'smokejumper.config.yaml';
+  const config = join(root, name);
+  if (options.config !== false) writeFiles(root, { [name]: options.config ?? CONFIG });
   // the walk refuses what others can write to: modes of a plain checkout, whatever the umask of the machine is
   for (const folder of [base, root, join(root, 'apps'), sub]) await chmod(folder, 0o755);
   if (options.config !== false) await chmod(config, 0o644);
@@ -220,7 +222,7 @@ describe('when no config is found', () => {
 
     expect(code).toBe(2);
     expect(f.stderr()).toBe(
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} or in a folder above it up to ${p.root}, which holds .git. Create one with: smokejumper init\n`,
+      `error: no smokejumper.config.yaml found in ${p.sub} or in a folder above it up to ${p.root}, which holds .git. Create one with: smokejumper init\n`,
     );
   });
 
@@ -230,7 +232,7 @@ describe('when no config is found', () => {
 
     await runCli(['routes'], f.io);
 
-    expect(f.stderr()).toBe(`error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub}. Create one with: smokejumper init\n`);
+    expect(f.stderr()).toBe(`error: no smokejumper.config.yaml found in ${p.sub}. Create one with: smokejumper init\n`);
   });
 
   it('says why when the walk stopped for safety: a folder of another user', async () => {
@@ -243,7 +245,7 @@ describe('when no config is found', () => {
     expect(code).toBe(2);
     // the error says it once (R12): a warning with the same sentence before it is not printed
     expect(f.stderr()).toBe(
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.sub} is owned by another user). Run it from the project root, or pass --config <path>\n`,
+      `error: no smokejumper.config.yaml found in ${p.sub} (the folders above were not searched: ${p.sub} is owned by another user). Run it from the project root, or pass --config <path>\n`,
     );
     expect(configLines(f.stderr())).toEqual([]);
   });
@@ -255,7 +257,7 @@ describe('when no config is found', () => {
     await runCli(['routes'], f.io);
 
     expect(f.stderr()).toBe(
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root}). Run it from the project root, or pass --config <path>\n`,
+      `error: no smokejumper.config.yaml found in ${p.sub} (the folders above were not searched: GIT_CEILING_DIRECTORIES names ${p.root}). Run it from the project root, or pass --config <path>\n`,
     );
   });
 
@@ -263,10 +265,10 @@ describe('when no config is found', () => {
     const search = { file: null, found: null, lookedUpTo: '/work/a\nb', stopped: 'the folders above are not searched on Windows' } as const;
 
     expect(noConfigMessage('/work/a b/web', 'none', search)).toBe(
-      'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b/web or in a folder above it up to /work/a b, which holds .git (the folders above are not searched on Windows)',
+      'no smokejumper.config.yaml found in /work/a b/web or in a folder above it up to /work/a b, which holds .git (the folders above are not searched on Windows)',
     );
     expect(noConfigMessage('/work/a b/web', 'run-made-for', search)).toBe(
-      'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b/web or in a folder above it up to /work/a b, which holds .git (the folders above are not searched on Windows): run this command in the project the run was made for',
+      'no smokejumper.config.yaml found in /work/a b/web or in a folder above it up to /work/a b, which holds .git (the folders above are not searched on Windows): run this command in the project the run was made for',
     );
   });
 
@@ -315,7 +317,7 @@ describe('a lookup that a safety rule stopped (F10)', () => {
     await runCli(argv, f.io);
 
     const warning = `warning: the folders above were not searched: ${p.root} can be written by everyone (only ${p.sub} was searched). Run it from the project root, or pass --config <path>`;
-    const error = `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`;
+    const error = `error: no smokejumper.config.yaml found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`;
     const said = wayOutLines(f.stderr());
     expect(said).toHaveLength(1);
     expect([warning, error]).toContain(said[0]);
@@ -387,7 +389,7 @@ describe('a lookup that a safety rule stopped (F10)', () => {
 
     const lines = f.stderr().split('\n');
     expect(lines.filter((l) => l.startsWith('error: '))).toEqual([
-      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`,
+      `error: no smokejumper.config.yaml found in ${p.sub} (the folders above were not searched: ${p.root} can be written by everyone). Run it from the project root, or pass --config <path>`,
     ]);
     expect(f.stderr()).not.toContain('smokejumper init');
   });
@@ -399,7 +401,7 @@ describe('a lookup that a safety rule stopped (F10)', () => {
     const loaded = await loadProjectConfig(f.io, {}, { uid: 1, fileOwner: async (path) => (path === p.config ? 2 : 1) });
 
     expect(noConfigMessage(loaded.cwd, 'init', loaded.search)).toBe(
-      `no smokejumper.config.{ts,mts,mjs,js} found in ${p.sub} or in a folder above it up to ${p.root}, which holds .git (${p.config} was not loaded: it is owned by another user). Run it from the project root, or pass --config <path>`,
+      `no smokejumper.config.yaml found in ${p.sub} or in a folder above it up to ${p.root}, which holds .git (${p.config} was not loaded: it is owned by another user). Run it from the project root, or pass --config <path>`,
     );
     expect(stopLines(f.stderr())).toEqual([`warning: ${p.config} was not loaded: it is owned by another user. Run it from the project root, or pass --config <path>`]);
   });
@@ -450,5 +452,51 @@ describe('a lookup that a safety rule stopped (F10)', () => {
     expect(stopLines(f.stderr())).toEqual([
       `warning: the folders above were not searched: ${join(base, 'a [2Jb')} can be written by everyone (only ${sub.replace('\u001b', ' ')} was searched). Run it from the project root, or pass --config <path>`,
     ]);
+  });
+});
+
+describe('a leftover code config (D428)', () => {
+  const error = (file: string): string => `error: ${file}: configs are YAML since 0.4.0; run \`smokejumper init\` and copy your settings into the new file`;
+  const leftover = (mark: string): string => `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(mark)}, 'ran');\nexport default {};\n`;
+
+  async function withLeftover(): Promise<Project & { mark: string }> {
+    const mark = join(await makeTempDir('sj-walk-mark-'), 'ran');
+    return { ...(await project({ name: 'smokejumper.config.ts', config: leftover(mark) })), mark };
+  }
+
+  /** The commands of the table, and the ways to name a run by its folder, which go on past a config that cannot be loaded. */
+  const BY_FOLDER = ['report', 'review', 'analyze'].map((name) => ({ name: `${name} <run folder>`, argv: [name, join('.smokejumper', 'runs', RUN_ID)] }));
+
+  it.each([...WALKING, ...BY_FOLDER])('$name in the project stops on it with the one error, and does not run it', async ({ name, argv }) => {
+    const p = await withLeftover();
+    const f = await ioIn(p.root);
+
+    const code = await runCli(name === 'report <run folder>' ? [...argv, '--print'] : argv, f.io);
+
+    expect(code).toBe(2);
+    expect(f.stderr()).toBe(`${error(p.config)}\n`);
+    expect(existsSync(p.mark)).toBe(false);
+  });
+
+  it.each(WALKING)('$name below the project stops on it too', async ({ argv }) => {
+    const p = await withLeftover();
+    const f = await ioIn(p.sub);
+
+    const code = await runCli(argv, f.io);
+
+    expect(code).toBe(2);
+    expect(f.stderr().split('\n').filter((line) => line.startsWith('error: '))).toEqual([error(p.config)]);
+    expect(existsSync(p.mark)).toBe(false);
+  });
+
+  it('in a folder that the walk may not pass is the warning of the stop, not the error', async () => {
+    const p = await withLeftover();
+    await chmod(p.root, 0o777);
+    const f = await ioIn(p.sub);
+
+    expect(await runCli(['runs'], f.io)).toBe(0);
+
+    expect(stopLines(f.stderr())).toHaveLength(1);
+    expect(f.stderr()).not.toContain('configs are YAML');
   });
 });

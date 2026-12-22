@@ -17,12 +17,12 @@ type ProjectIo = Pick<Io, 'cwd' | 'invocation' | 'err' | 'env' | 'platform' | 'u
 
 /**
  * The one place a command reads its config: it finds the file (`--config` names it and is never searched for; otherwise the working
- * directory first, then the folders up to the one that holds `.git`, `findConfig`), says which file it is about to run, and only then
+ * directory first, then the folders up to the one that holds `.git`, `findConfig`), says which file it is about to read, and only then
  * loads it. It loads on every call, as the commands that read the config twice always did, and tells the invocation what it found:
  * `configFound` for the outcome, and the file in `configAnnounced` once, however many times it is loaded.
  *
- * The line `config: <path>` goes to stderr before the file runs, once per command line, and only for a file that was found above the
- * working directory (one the person did not point at, and that runs when any command is typed in a repository); `--quiet` hides the
+ * The line `config: <path>` goes to stderr before the file is read, once per command line, and only for a file that was found above
+ * the working directory (one the person did not point at, whose settings apply to any command typed below it); `--quiet` hides the
  * line and nothing else, and a command with a run log records the file whatever the flags say. A file that was found and refused
  * (another user owns it) is a warning, and the command goes on with no config. A command that cannot go on without one and ends
  * with the `'init'` form of the "no config" error (`noConfigMessage`) passes `needed`: it prints no warning, because that error says
@@ -89,7 +89,7 @@ function searched(cwd: string, search: ConfigSearch | undefined): string {
  * the rule is too (`search` is what `loadProjectConfig` returned).
  */
 export function noConfigMessage(cwd: string, ending: NoConfigEnding = 'init', search?: ConfigSearch): string {
-  const head = 'no smokejumper.config.{ts,mts,mjs,js} found in';
+  const head = 'no smokejumper.config.yaml found in';
   const where = searched(cwd, search);
   if (ending === 'none') return `${head} ${where}`;
   if (ending === 'run-made-for') return `${head} ${where}: run this command in the project the run was made for`;

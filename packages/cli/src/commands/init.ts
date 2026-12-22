@@ -1,8 +1,8 @@
 import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
-import { CONFIG_NAMES, findConfig, withLegend } from '@smokejumper/spec';
+import { CONFIG_NAMES, findConfig, LEFTOVER_CONFIG_NAMES, withLegend } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
@@ -168,19 +168,32 @@ async function updateGitignore(cwd: string): Promise<string> {
 /**
  * True when a config of the project above `cwd` is the one commands use here: init then writes nothing and names it, with the way to
  * a config of its own (`--cwd`, which is a folder chosen on purpose, as the app of a monorepo). It only looks for the file: init
- * never runs the config of another folder. A walk that a safety rule stopped where a config stands above (`search.stopped` is only
+ * never reads the config of another folder. A leftover code config above is not replaced from here: the line names the folder to
+ * run init in. A leftover in `cwd` itself is not a config for init, which writes the YAML file beside it. A walk that a safety rule stopped where a config stands above (`search.stopped` is only
  * set then) is a config that is there but not used: init writes nothing here either, says why, and names the way to a config of
  * this folder's own (R5). Where no config stands above, init goes on in `cwd`.
  */
 async function configAbove(cwd: string, io: Io, say: (line: string) => void): Promise<boolean> {
   const search = await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) });
+  // a file of `cwd` that init did not count as its config is a leftover, which the file init writes replaces
+  if (search.found === 'cwd') return false;
   if (search.file === null) {
     if (search.stopped === undefined) return false;
     say(`skipped smokejumper.config.* (one stands above, but ${plainLine(search.stopped)})`);
     return true;
   }
-  say(`skipped smokejumper.config.* (${plainLine(relative(cwd, search.file))} is the config used here)`);
+  const path = plainLine(relative(cwd, search.file));
+  if (!LEFTOVER_CONFIG_NAMES.includes(basename(search.file))) say(`skipped smokejumper.config.* (${path} is the config used here)`);
+  // above `cwd`, so the folder of the path is only `..` steps and needs no quotes
+  else say(`skipped ${CONFIG_FILE} (${path} is no longer read, configs are YAML since 0.4.0; run smokejumper init --cwd ${dirname(path)} to replace it)`);
   return true;
+}
+
+/** A config of 0.3 in the folder is not read once the YAML file is there: says so for each, and opens none. */
+async function warnLeftovers(cwd: string, io: Io): Promise<void> {
+  for (const name of LEFTOVER_CONFIG_NAMES) {
+    if (await exists(join(cwd, name))) io.err(`warning: ${name} is no longer read (configs are YAML since 0.4.0): copy your settings into ${CONFIG_FILE}, then delete it\n`);
+  }
 }
 
 type Fail = (message: string) => number;
@@ -206,7 +219,7 @@ async function workingDirectory(options: InitOptions, io: Io, fail: Fail): Promi
   return isDir ? cwd : fail(`not a directory: ${cwd}`);
 }
 
-/** The name of the first config file of any name that is in `cwd`, or null. */
+/** The name of the first config file that is in `cwd`, or null. A leftover code config is none. */
 async function existingConfigName(cwd: string): Promise<string | null> {
   for (const name of CONFIG_NAMES) {
     if (await exists(join(cwd, name))) return name;
@@ -257,8 +270,8 @@ async function createScaffold(cwd: string, say: (line: string) => void, authSetu
  * smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the legend of the spec keys and no entry, D351) and
  * smokejumper/auth.setup.mts (`.ts` in a "type": "module" package), and appends the run-directory and auth-state lines to
  * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
- * a file, and writes no config when one of any name exists; each file it leaves alone is listed as
- * skipped. Exit 0, or 2 on bad input or a file error.
+ * a file, and writes no config when a YAML one exists; each file it leaves alone is listed as
+ * skipped. A leftover code config is left, with a warning (D428). Exit 0, or 2 on bad input or a file error.
  */
 export async function runInit(options: InitOptions, io: Io): Promise<number> {
   const fail: Fail = (message) => {
@@ -296,7 +309,10 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     if (target !== null) return fail(target);
     setOutcome(io, 'init', { configExisted: existing !== null });
     if (existing !== null) await sayExistingConfig(options, io, say, existing);
-    else await createConfig(cwd, io, say, pkg, chosen, authSetupFile);
+    else {
+      await createConfig(cwd, io, say, pkg, chosen, authSetupFile);
+      await warnLeftovers(cwd, io);
+    }
     await createScaffold(cwd, say, authSetupFile);
     return 0;
   } catch (e) {

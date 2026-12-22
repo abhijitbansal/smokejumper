@@ -1,6 +1,7 @@
 import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { RUN_ID_PATTERN, runNameProblem } from '@smokejumper/core';
+import { LeftoverConfigError } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { readPlainFile } from '../plain-file';
 import { loadProjectConfig } from '../project-config';
@@ -277,7 +278,8 @@ export async function resolveRunArg(io: Io, options: GlobalOptions, ref: string 
     runsDir = await runsDirOf(io, options, session);
   } catch (e) {
     // a bad SMOKEJUMPER_RUN_ID_HOST is the user's mistake in the environment, not a config that cannot be loaded: it is refused for a typed directory too (D374 (3))
-    if (parseRunRef(ref).kind !== 'dir' || 'error' in runIdHostEnv(io.env)) throw e;
+    // a leftover code config stops every command that reads a config (D428): going on would lose its settings unseen
+    if (e instanceof LeftoverConfigError || parseRunRef(ref).kind !== 'dir' || 'error' in runIdHostEnv(io.env)) throw e;
     runsDir = resolve(cwd, '.smokejumper/runs');
   }
   return resolveRunRef({ runsDir, cwd, ref, file });

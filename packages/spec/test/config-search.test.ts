@@ -1,10 +1,10 @@
-// Where a config is looked for, and the safety rules of looking above the working directory: a config is code, and the walk
-// runs a file that the person did not point at. Each rule has a test and, where it can, the control that shows the walk works
+// Where a config is looked for, and the safety rules of looking above the working directory: a config decides where a command
+// goes and what it sends, and the walk takes a file that the person did not point at. Each rule has a test and, where it can, the control that shows the walk works
 // without it. Folders are real temp folders; who owns them is a seam, so a test can make a folder another user's.
 import { chmod, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, findConfig, findGitRoot, loadConfig, missingPackageHint, type ConfigSeams } from '../src/index';
+import { CONFIG_NAMES, findConfig, findGitRoot, LeftoverConfigError, loadConfig, type ConfigSeams } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const CONFIG = 'baseURL: http://127.0.0.1:1\n';
@@ -86,7 +86,7 @@ describe('findConfig', () => {
     expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
   });
 
-  // each row: the files of one folder, and the one that is taken; the YAML names come before every code name (D428)
+  // each row: the files of one folder, and the one that is taken; the YAML names come before every leftover code config (D428)
   it.each([
     [['smokejumper.config.yaml', 'smokejumper.config.yml', 'smokejumper.config.ts'], 'smokejumper.config.yaml'],
     [['smokejumper.config.yml', 'smokejumper.config.ts', 'smokejumper.config.mts'], 'smokejumper.config.yml'],
@@ -681,40 +681,71 @@ describe('loadConfig', () => {
   });
 });
 
-describe('missingPackageHint', () => {
-  // the messages are what Node 24 prints for an import (read from a real run in the init template test)
-  it.each([
-    ["Cannot find package 'smokejumper' imported from /work/app/smokejumper.config.ts", true],
-    ["Cannot find package 'smokejumper' imported from /work/app/smokejumper.config.mts", true],
-    ["Cannot find module 'smokejumper'\nRequire stack:\n- /work/app/smokejumper.config.cjs", true],
-    ["Cannot find package 'smokejumper-x' imported from /work/app/smokejumper.config.mjs", false],
-    ["Cannot find package 'other' imported from /work/app/smokejumper.config.mjs", false],
-    ["Cannot find module '/work/app/smokejumper' imported from /work/app/smokejumper.config.mjs", false],
-    ["Cannot find module '/work/app/nope.js' imported from /work/app/smokejumper.config.mjs", false],
-    ['boom', false],
-  ])('for %j the answer is %s', (message, hinted) => {
-    const hint = missingPackageHint(message);
+// A config of 0.3 is a code file. It is found, so that its settings are not lost unseen, and it is never read or run.
+describe('a leftover code config (D428)', () => {
+  const LEFTOVERS = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+  const says = (file: string): string => `${file}: configs are YAML since 0.4.0; run \`smokejumper init\` and copy your settings into the new file`;
 
-    expect(hint !== null).toBe(hinted);
-    if (hint !== null) {
-      expect(hint).toContain('install smokejumper in this project');
-      expect(hint).toContain('import type { SmokejumperConfig }');
-    }
+  it('has two names a config can have: the YAML ones', () => {
+    expect(CONFIG_NAMES).toEqual(['smokejumper.config.yaml', 'smokejumper.config.yml']);
   });
 
-  it('is added to the error of a config that cannot find the package, and only then', async () => {
-    const t = await tree('none');
-    const failing = (message: string): string => `throw Object.assign(new Error(${JSON.stringify(message)}), { code: 'ERR_MODULE_NOT_FOUND' });\nexport default {};\n`;
-    await put(t.sub, 'smokejumper.config.mjs', failing("Cannot find package 'smokejumper' imported from /x/smokejumper.config.ts"));
-    await put(t.root, 'other.config.mjs', failing("Cannot find package 'left-pad' imported from /x/other.config.mjs"));
+  it.each(LEFTOVERS)('finds %s in the working directory and above it, and loading it is the error', async (name) => {
+    const here = await tree();
+    await put(here.sub, name);
+    const above = await tree();
+    await put(above.root, name);
 
-    const hinted = await loadConfig(t.sub, undefined, mine).catch((e: unknown) => e);
-    const plain = await loadConfig(t.root, 'other.config.mjs', mine).catch((e: unknown) => e);
+    expect(await findConfig(here.sub, mine)).toEqual({ file: join(here.sub, name), found: 'cwd', lookedUpTo: null });
+    expect(await findConfig(above.sub, mine)).toEqual({ file: join(above.root, name), found: 'above', lookedUpTo: above.root });
+    await expect(loadConfig(here.sub, undefined, mine)).rejects.toThrow(new LeftoverConfigError(says(join(here.sub, name))));
+    await expect(loadConfig(above.sub, undefined, mine)).rejects.toThrow(says(join(above.root, name)));
+  });
 
-    expect(hinted).toBeInstanceOf(ConfigError);
-    expect((hinted as Error).message).toBe(
-      `could not load ${join(t.sub, 'smokejumper.config.mjs')}: Cannot find package 'smokejumper' imported from /x/smokejumper.config.ts. ${missingPackageHint("Cannot find package 'smokejumper' imported from /x")}`,
-    );
-    expect((plain as Error).message).toBe(`could not load ${join(t.root, 'other.config.mjs')}: Cannot find package 'left-pad' imported from /x/other.config.mjs`);
+  it('is ignored beside a YAML config, in the working directory and above it', async () => {
+    const t = await tree();
+    await put(t.root, 'smokejumper.config.ts', 'not read');
+    await put(t.root, 'smokejumper.config.yaml');
+
+    const config = await loadConfig(t.sub, undefined, mine);
+
+    expect(config?.file).toBe(join(t.root, 'smokejumper.config.yaml'));
+  });
+
+  it('in the working directory counts before a YAML config above, as any config of that folder does', async () => {
+    const t = await tree();
+    await put(t.root, 'smokejumper.config.yaml');
+    await put(t.sub, 'smokejumper.config.ts');
+
+    await expect(loadConfig(t.sub, undefined, mine)).rejects.toThrow(says(join(t.sub, 'smokejumper.config.ts')));
+  });
+
+  it('above the working directory stops the walk: a YAML config higher up is not taken instead', async () => {
+    const t = await tree();
+    await put(t.root, 'smokejumper.config.yaml');
+    await put(join(t.root, 'apps'), 'smokejumper.config.mjs');
+
+    await expect(loadConfig(t.sub, undefined, mine)).rejects.toThrow(says(join(t.root, 'apps', 'smokejumper.config.mjs')));
+  });
+
+  it('of another user is refused by the ownership rule first: not found, no error of its own', async () => {
+    const t = await tree();
+    const file = join(t.root, 'smokejumper.config.ts');
+    await put(t.root, 'smokejumper.config.ts');
+
+    const seams = { ...mine, fileOwner: async (p: string) => (p === file ? OTHER : ME) };
+
+    expect((await findConfig(t.sub, seams)).stopped).toBe(`${file} was not loaded: it is owned by another user`);
+    expect(await loadConfig(t.sub, undefined, seams)).toBeNull();
+  });
+
+  it('above a folder that a safety rule does not pass is the stop, not the leftover error', async () => {
+    const t = await tree();
+    await put(t.root, 'smokejumper.config.ts');
+
+    const found = await findConfig(t.sub, ownedByOther(join(t.root, 'apps')));
+
+    expect(found.file).toBeNull();
+    expect(found.stopped).toBe(`the folders above were not searched: ${join(t.root, 'apps')} is owned by another user`);
   });
 });

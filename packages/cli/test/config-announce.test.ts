@@ -108,9 +108,9 @@ describe('the config helper', () => {
 
 describe('noConfigMessage', () => {
   it.each([
-    { ending: 'init' as const, text: 'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b. Create one with: smokejumper init' },
-    { ending: 'none' as const, text: 'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b' },
-    { ending: 'run-made-for' as const, text: 'no smokejumper.config.{ts,mts,mjs,js} found in /work/a b: run this command in the project the run was made for' },
+    { ending: 'init' as const, text: 'no smokejumper.config.yaml found in /work/a b. Create one with: smokejumper init' },
+    { ending: 'none' as const, text: 'no smokejumper.config.yaml found in /work/a b' },
+    { ending: 'run-made-for' as const, text: 'no smokejumper.config.yaml found in /work/a b: run this command in the project the run was made for' },
   ])('ends as the commands always ended it: $ending', ({ ending, text }) => {
     expect(noConfigMessage('/work/a b', ending)).toBe(text);
   });

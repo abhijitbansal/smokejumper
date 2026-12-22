@@ -64,16 +64,16 @@ describe('a report that does not match the schema', () => {
 describe('the "no config" message', () => {
   const folder = '/work/p\u001b[2Jq';
   const above = '/work/r\nroot';
-  const search = { file: null, found: null, lookedUpTo: above, stopped: '/work/f\u001b]0;x\u0007/smokejumper.config.ts was not loaded: it is owned by another user' } as const;
+  const search = { file: null, found: null, lookedUpTo: above, stopped: '/work/f\u001b]0;x\u0007/smokejumper.config.yaml was not loaded: it is owned by another user' } as const;
 
   it.each(['init', 'none', 'run-made-for'] as const)('names the folders as plain text (ending %s)', (ending) => {
     const message = noConfigMessage(folder, ending, search);
     expect(message).not.toMatch(CONTROL);
     expect(message).toContain('/work/p [2Jq or in a folder above it up to /work/r root, which holds .git');
-    expect(message).toContain('/work/f ]0;x /smokejumper.config.ts was not loaded');
+    expect(message).toContain('/work/f ]0;x /smokejumper.config.yaml was not loaded');
   });
 
   it('is the text that tests and the skill pin when only the working directory is searched', () => {
-    expect(noConfigMessage('/work/p')).toBe('no smokejumper.config.{ts,mts,mjs,js} found in /work/p. Create one with: smokejumper init');
+    expect(noConfigMessage('/work/p')).toBe('no smokejumper.config.yaml found in /work/p. Create one with: smokejumper init');
   });
 });

@@ -1,8 +1,6 @@
-export { defineConfig } from '@smokejumper/spec';
 export type {
   Framework,
   ModelPricing,
-  SmokejumperConfig,
   ChecksConfig,
   Flow,
   SpecFrontmatter,

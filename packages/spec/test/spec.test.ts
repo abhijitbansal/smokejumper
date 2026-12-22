@@ -80,7 +80,7 @@ describe('parseSpec', () => {
   it('tells a spec that sets checks.a11y.gate that the setting goes in the config', () => {
     const err = failure(minimal('checks:\n  a11y:\n    gate: true\n'));
     expect(err.message).toContain(
-      'unknown key "gate" in checks.a11y; accepted keys: ignore (checks.a11y.gate is a setting of smokejumper.config.ts, for every spec)',
+      'unknown key "gate" in checks.a11y; accepted keys: ignore (checks.a11y.gate is a setting of smokejumper.config.yaml, for every spec)',
     );
     expect(err.line).toBe(6);
   });

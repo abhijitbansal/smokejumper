@@ -1,5 +1,5 @@
 /**
- * The oldest Node that loads the TypeScript config and setup files without a flag. Type stripping is on by default
+ * The oldest Node that loads TypeScript setup files without a flag. Type stripping is on by default
  * from 22.18, and from 23.6 on the 23 line (23.0 to 23.5 need `--experimental-strip-types`).
  */
 const MIN_MAJOR = 22;

@@ -295,10 +295,6 @@ describe('smokejumper init', () => {
   it.each([
     ['smokejumper.config.yaml', 'skipped smokejumper.config.yaml (already exists)', 'baseURL: http://localhost:4000\n'],
     ['smokejumper.config.yml', 'skipped smokejumper.config.yaml (smokejumper.config.yml exists)', 'baseURL: http://localhost:4000\n'],
-    ['smokejumper.config.ts', 'skipped smokejumper.config.yaml (smokejumper.config.ts exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
-    ['smokejumper.config.mts', 'skipped smokejumper.config.yaml (smokejumper.config.mts exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
-    ['smokejumper.config.mjs', 'skipped smokejumper.config.yaml (smokejumper.config.mjs exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
-    ['smokejumper.config.js', 'skipped smokejumper.config.yaml (smokejumper.config.js exists)', "export default { baseURL: 'http://localhost:4000' };\n"],
   ])('skips the config when %s exists, so it never shadows or overwrites it', async (existing, line, mine) => {
     const dir = await project({ 'package.json': MODULE, [existing]: mine });
     const r = await init(dir);

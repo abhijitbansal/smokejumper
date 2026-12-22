@@ -101,7 +101,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 
 /** A setting of the config that someone may write in a spec file: what to say beside the accepted keys. */
 const CONFIG_KEY_HINTS: Record<string, string> = {
-  'checks.a11y.gate': ' (checks.a11y.gate is a setting of smokejumper.config.ts, for every spec)',
+  'checks.a11y.gate': ' (checks.a11y.gate is a setting of smokejumper.config.yaml, for every spec)',
 };
 
 function rejectUnknownKeys(
