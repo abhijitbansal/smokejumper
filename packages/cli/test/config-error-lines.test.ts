@@ -81,6 +81,27 @@ async function output(argv: string[], config: string): Promise<string> {
   return `${f.stdout()}${f.stderr()}`;
 }
 
+describe('a value of the config that is a secret, in an error that comes after the load (D178)', () => {
+  const KEY = 'Canary_Key_123456';
+  // an id must be lower case, so the error quotes this one
+  const SPECS = `${KEY}:\n  route: /a\n  purpose: The page\n`;
+
+  // `run` masks through its session and is the control; `routes` and `impact` have none
+  it.each<[string, string[]]>([
+    ['routes', ['routes']],
+    ['impact', ['impact', '--base', 'HEAD']],
+    ['run', ['run']],
+  ])('%s does not print it', async (_name, argv) => {
+    const cwd = await tempProject({ 'smokejumper.config.yaml': 'baseURL: http://127.0.0.1:1\nhttp:\n  headers:\n    x-key: ${SJ_KEY}\n', 'smokejumper/specs/specs.yaml': SPECS });
+    const f = fakeIo(cwd, { SJ_KEY: KEY, SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    expect(await runCli(argv, f.io)).toBe(2);
+
+    expect(f.stderr()).toContain('spec id "REDACTED"');
+    expect(`${f.stdout()}${f.stderr()}`).not.toContain(KEY);
+  });
+});
+
 describe('the text of a config error, in every command', () => {
   let raw: string[];
   beforeAll(async () => {
