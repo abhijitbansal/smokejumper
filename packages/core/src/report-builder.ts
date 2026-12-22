@@ -350,6 +350,40 @@ function summaryOf(outcome: RunOutcome, meta: ReportMeta, findings: Finding[], s
   };
 }
 
+/** Redacted by shape, bounded, and held to the schema. */
+const finished = (report: Report) => ReportSchema.safeParse(capDeep(redactDeep(report), MAX_REPORT_STRING_CHARS));
+
+const MASK_MISFIT =
+  'the report did not fit its format after the known secrets were taken out, so its findings, pages and settings are left out: this is a bug in smokejumper, please report it';
+
+/**
+ * What is written instead of a masked report that the schema refuses (D427): the verdict, the counts and the words of the tool.
+ * It takes no text from the run, the address and the group name included, so it needs no mask and holds no secret.
+ */
+function bareReport(report: Report): Report {
+  const { id, mode, command, startedAt, durationMs, devServer, judge } = report.run;
+  return {
+    schemaVersion: 1,
+    tool: report.tool,
+    run: { id, runName: null, mode, ...(command === undefined ? {} : { command }), startedAt, durationMs, baseURL: 'REDACTED', devServer, judge },
+    summary: report.summary,
+    pages: [],
+    findings: [],
+    flows: [],
+    judgments: [],
+    newRoutes: [],
+    warnings: [MASK_MISFIT],
+  };
+}
+
+/** The report as it is written. An unmasked one is never written in place of a masked one that does not parse. */
+function written(report: Report, mask: BuildReportOptions['mask']): Report {
+  const parsed = finished(mask ? mask(report) : report);
+  if (parsed.success) return parsed.data as Report;
+  if (!mask) throw parsed.error;
+  return ReportSchema.parse(bareReport(report)) as Report;
+}
+
 /** What `buildReport` reads beside the outcome and the meta of a run. */
 export interface BuildReportOptions {
   baseline: Baseline | null;
@@ -401,6 +435,5 @@ export function buildReport(outcome: RunOutcome, meta: ReportMeta, opts: BuildRe
   // the one choke point (D178): fingerprints and statuses above came from the raw targets, and nothing a reader sees
   // in a report, or in an output rendered from it, still carries a credential from a URL. Then every string is bounded:
   // a page decides how long a URL or a message is, and one of them repeated must not make a report too long to write
-  const masked = opts.mask ? opts.mask(report) : report;
-  return ReportSchema.parse(capDeep(redactDeep(masked), MAX_REPORT_STRING_CHARS)) as Report;
+  return written(report, opts.mask);
 }

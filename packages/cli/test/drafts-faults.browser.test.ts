@@ -33,9 +33,13 @@ beforeAll(async () => {
       '/admin/swap': respond.html(page('<h1>Admin</h1>', '<script>history.replaceState(null, "", "/swaps")</script>')),
       '/frames': respond.html(page('<p>x</p><iframe src="/admin/landing"></iframe>')),
       // in the body: a client-side router shows the other page and puts the address back, with no request
+      '/opens': respond.html(page('<p>x</p>', '<script>window.open("/admin/landing")</script>')),
       '/client': respond.html(page('<p>x</p><script>history.pushState(null, "", "/admin/client"); document.querySelector("main").innerHTML = "<h1>Admin</h1>"; history.replaceState(null, "", "/client")</script>')),
       '/hops': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.assign("/hop"))</script>')),
       '/hop': respond.redirect('/admin/landing'),
+      // `localhost` is another origin than the server's own address: sent there by a script, and by the server
+      '/leaves': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.replace("http://localhost:" + location.port + "/ok"))</script>')),
+      '/away': (q, r) => respond.redirect(`http://localhost:${q.socket.localPort}/ok`)(q, r),
       '/linker': respond.html(page('<a href="/admin/landing">Admin</a>', '<script>fetch("/admin/data")</script>')),
       '/boom': respond.html(onRead("throw new Error('the page says no');")),
       '/loop': respond.html(onRead('for (;;) {}')),
@@ -81,18 +85,41 @@ describe('a new route whose page asks for or shows an excluded page, and then hi
   const settings = { exclude: ['/admin/**'] };
   const hits = (path: string): number => site.requests.filter((request) => request.url === path).length;
 
+  const MOVED = 'redirected to the excluded path';
+  // the page did not move: the words say what it did (D427)
+  const BESIDE = 'it has a frame or opens a window on the excluded path';
+
   it.each([
-    ['sends itself there, where a script would put the first address back', '/swaps', '/admin/swap'],
-    ['frames it', '/frames', '/admin/landing'],
-    ['moves its address there and back with no request', '/client', '/admin/client'],
-  ])('is not drafted when a page %s, and the excluded page is never loaded', async (_how, route, excluded) => {
+    ['sends itself there, where a script would put the first address back', '/swaps', '/admin/swap', MOVED],
+    ['frames it', '/frames', '/admin/landing', BESIDE],
+    ['opens a window on it', '/opens', '/admin/landing', BESIDE],
+    ['moves its address there and back with no request', '/client', '/admin/client', MOVED],
+  ])('is not drafted when a page %s, and the excluded page is never loaded', async (_how, route, excluded, words) => {
     const before = hits(excluded);
 
     const result = await draftsOf([route, '/ok'], 20_000, settings);
 
     expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
-    expect(result.warnings).toEqual([`no draft for ${route}: redirected to the excluded path ${excluded}`]);
+    expect(result.warnings).toEqual([`no draft for ${route}: ${words} ${excluded}`]);
     expect(hits(excluded)).toBe(before);
+  });
+
+  // the app answered and the page was loaded, then refused: the run did open something (D427)
+  it.each(['/swaps', '/frames', '/opens', '/client', '/moves', '/leaves'])('counts %s as a page that opened, though it gets no draft', async (route) => {
+    const result = await draftsOf([route], 20_000, settings);
+
+    expect(result.drafts).toEqual([]);
+    expect(result.noPageOpened).toBeUndefined();
+  });
+
+  it.each([
+    ['is refused before its page is loaded', '/hop'],
+    ['the server sends to another origin, so no page of the app is loaded', '/away'],
+  ])('counts a route that %s as not opened (control)', async (_how, route) => {
+    const result = await draftsOf([route], 20_000, settings);
+
+    expect(result.drafts).toEqual([]);
+    expect(result.noPageOpened).toBe(true);
   });
 
   it('is not drafted when a script goes there through a redirect of the server', async () => {
@@ -125,6 +152,20 @@ describe('a known secret that a new route gives back', () => {
     // control: the draft holds the words of the page
     expect(written).toContain('Key REDACTED');
     expect([written, ...Object.values(result.texts)].filter((text) => text.includes('hunter2'))).toEqual([]);
+  });
+
+  it('keeps the id of a proposed flow, which is a name, and masks its steps (D427)', async () => {
+    const runDir = await makeTempDir('sj-drafts-');
+    const config = resolveConfig({ baseURL: site.url }, runDir, null);
+    const scrub = (text: string): string => text.replaceAll('hunter2-long-value', 'REDACTED');
+    const value = { purpose: 'A page.', flows: [{ id: 'show-hunter2-long-value', steps: ['Click Show hunter2-long-value'] }], invariants: [] };
+    const client = { call: async () => ({ ok: true, value }) } as unknown as ModelClient;
+
+    await draftNewRoutes({ routes: ['/echo'], baseURL: site.url, config, browser, client, runDir, runRef: 'run', deadline: Date.now() + 60_000, scrub });
+
+    const proposals = await readFile(join(runDir, 'spec-proposals.json'), 'utf8');
+    expect(proposals).toContain('show-hunter2-long-value');
+    expect(proposals).toContain('Click Show REDACTED');
   });
 });
 

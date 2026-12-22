@@ -9,7 +9,10 @@ import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { firstLine, plainLine, redactTyped } from '../text';
+import type { Scrub } from '../provenance/known-secrets';
+import { savedTextScrubberOf } from '../provenance/run-setup';
 import type { Crawled } from './page-data';
+import { scrubbedDraft, scrubbedPage } from './plan-scrub';
 import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, specsCoveringRequest, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
 import { runPlanIngest } from './plan-ingest';
 import { proposeFlows } from './plan-ingest-flows';
@@ -160,13 +163,19 @@ function ingestFlagProblem(routes: readonly string[], options: PlanOptions): str
 
 type PlanSetup = Exclude<Awaited<ReturnType<typeof planSetup>>, { error: string }>;
 
-/** A draft for each crawled page that has no spec yet (a skeleton when there is no model). */
-async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFromConfig>['client'], config: PlanSetup['config']): Promise<Array<{ page: Crawled; draft: DraftSpecResult }>> {
+interface Planned {
+  route: string;
+  draft: DraftSpecResult;
+}
+
+/** A draft for each crawled page that has no spec yet (a skeleton when there is no model), the known secrets out of it. */
+async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFromConfig>['client'], config: PlanSetup['config'], scrub: Scrub): Promise<Planned[]> {
   return Promise.all(
-    fresh.map(async (page) => ({
-      page,
-      draft: await draftSpec({
-        route: routeOf(page),
+    fresh.map(async (crawled) => {
+      const page = scrubbedPage(crawled, scrub);
+      const route = scrub(routeOf(crawled));
+      const draft = await draftSpec({
+        route,
         url: page.url,
         title: page.title,
         ariaSnapshot: page.ariaSnapshot,
@@ -174,8 +183,9 @@ async function draftPages(fresh: Crawled[], client: ReturnType<typeof clientFrom
         ...(page.screenshot ? { screenshot: page.screenshot } : {}),
         client,
         model: config.model.planner,
-      }),
-    })),
+      });
+      return { route, draft: scrubbedDraft(draft, scrub) };
+    }),
   );
 }
 
@@ -184,7 +194,7 @@ async function writeAndReport(
   io: Io,
   setup: PlanSetup,
   options: PlanOptions,
-  drafts: Array<{ page: Crawled; draft: DraftSpecResult }>,
+  drafts: Planned[],
   skipped: number,
   client: ReturnType<typeof clientFromConfig>['client'],
   llmLogDir: string,
@@ -192,8 +202,8 @@ async function writeAndReport(
   const { config, baseURL, specsDir } = setup;
   // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
   // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
-  const planned = drafts.map(({ page, draft }) => ({
-    route: routeOf(page),
+  const planned = drafts.map(({ route, draft }) => ({
+    route,
     draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
     flows: draft.frontmatter.flows,
   }));
@@ -248,7 +258,7 @@ async function draftSpecs(io: Io, setup: PlanSetup, requests: readonly RouteRequ
   }
 
   const fresh = crawled.filter((p) => !routeCovered(specs, baseURL, p.pathname));
-  const drafts = await draftPages(fresh, client, config);
+  const drafts = await draftPages(fresh, client, config, savedTextScrubberOf(config, io.env));
   return writeAndReport(io, setup, options, drafts, crawled.length - fresh.length, client, llmLogDir);
 }
 

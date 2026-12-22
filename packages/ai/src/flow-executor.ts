@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import { guardOrigin, watchStoppedNavigation, type FlowExecutor, type FlowResult, type Logger, type OriginGuard, type StepResult } from '@smokejumper/core';
+import { guardOrigin, scrubDeep, watchStoppedNavigation, type FlowExecutor, type FlowResult, type Logger, type OriginGuard, type StepResult } from '@smokejumper/core';
 import { resolveSpecUrl, type Flow, type Spec } from '@smokejumper/spec';
 import { ActionCache } from './cache';
 import { msg, OffOriginError, SafetyStopError, settle, type Halted } from './flow-actions';
@@ -14,6 +14,8 @@ export interface FlowExecutorOptions {
   client: ModelClient | null;
   model: string;
   log: Logger;
+  /** the known secrets out of a text: an action that holds one is not kept in the action cache, which is committed (D427) */
+  scrub?: (text: string) => string;
   /** milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to settle */
   timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number };
 }
@@ -176,13 +178,22 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
   return { attempts, outcome };
 }
 
+/** The one warning for every action that was not kept; it does not say the value. */
+const SECRET_ACTION = 'an action of a flow holds a known secret, so it is not in the action cache: the next run resolves it again';
+
 /** The action cache of each spec, loaded once; what loading warns about goes to `warn`. */
 function createCacheFor(opts: FlowExecutorOptions, warn: (w: string) => void): (spec: Spec) => Promise<ActionCache> {
   const caches = new Map<string, Promise<ActionCache>>();
+  const { scrub } = opts;
+  const holdsSecret = (entry: CacheEntry): boolean => {
+    const held = scrub !== undefined && JSON.stringify(scrubDeep(entry, scrub)) !== JSON.stringify(entry);
+    if (held) warn(SECRET_ACTION);
+    return held;
+  };
   return (spec) => {
     let p = caches.get(spec.id);
     if (!p) {
-      p = ActionCache.load(opts.cacheDir, spec.id, spec.frontmatter.route).then((c) => {
+      p = ActionCache.load(opts.cacheDir, spec.id, spec.frontmatter.route, holdsSecret).then((c) => {
         for (const w of c.warnings) warn(w);
         return c;
       });

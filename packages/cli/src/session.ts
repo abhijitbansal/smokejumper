@@ -1,6 +1,6 @@
 import { arch, release } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { newRunId, type RunEvent } from '@smokejumper/core';
+import { newRunId, scrubDeep, type RunEvent } from '@smokejumper/core';
 import type { ResolvedConfig } from '@smokejumper/spec';
 import { runUser } from './commands/run-name';
 import { guarded, type GlobalOptions } from './commands/shared';
@@ -10,6 +10,7 @@ import { logDirFor } from './log/dir';
 import { fromRunEvent } from './log/events';
 import { openRunLog, type RunLog } from './log/run-log';
 import { knownSecrets, secretForms } from './log/secrets';
+import { scrubberFor, type Scrub } from './provenance/known-secrets';
 import { renderBanner, type BannerInput } from './ui/banner';
 import { renderPassLine } from './ui/live';
 import { createLiveArea, intervalTicker, type LiveArea, type Ticker, type TtyOut } from './ui/live-area';
@@ -22,7 +23,7 @@ import { cliVersion } from './version';
 export const LOGGED_COMMANDS = ['run', 'crawl', 'baseline', 'plan', 'review', 'analyze', 'auth from-chrome', 'auth login'] as const;
 
 export interface Session {
-  /** the caller's io with `err` wrapped: what is printed is unchanged, and a `warning: ` or `error: ` line is also logged */
+  /** the caller's io with `err` wrapped: the secrets the session was told are masked, and a `warning: ` or `error: ` line is also logged */
   io: Io;
   log: RunLog;
   /** how this command shows itself on stderr, decided once when it starts (D340) */
@@ -39,6 +40,11 @@ export interface Session {
    * the default `newId` reads it at `end`. The last call wins. Writes nothing, never throws.
    */
   setRunUser(user: string | null): void;
+  /**
+   * Keeps these values, in every form of them, out of what this session prints from now on: the lines of `io.err`, the errors,
+   * the banner and the live area (D427). The log is told apart, with `log.addSecrets`.
+   */
+  hide(secrets: readonly string[]): void;
 }
 
 export interface SessionDeps {
@@ -248,14 +254,29 @@ function terminalFor(io: Io, deps: SessionDeps, mode: UiMode, style: Style, now:
   });
 }
 
+/** What may not reach the terminal: the values the session was told, masked in each text on its way there. */
+function screenMask(): { hide(secrets: readonly string[]): void; mask: Scrub } {
+  let known: string[] = [];
+  let mask: Scrub = (text) => text;
+  return {
+    hide: (secrets) => {
+      known = [...new Set([...known, ...secrets])];
+      mask = scrubberFor(known);
+    },
+    mask: (text) => mask(text),
+  };
+}
+
 /** The session a command's body gets: its `err` also logs, and its events go to the log first and then to the terminal. */
 function sessionOf(io: Io, log: RunLog, mode: UiMode, style: Style, terminal: Terminal | null, stderr: { write(text: string): void }, lines: SessionLines): Session {
+  const screen = screenMask();
   return {
     io: {
       ...io,
       err: (text) => {
-        stderr.write(text);
-        logLines(log, text);
+        const shown = screen.mask(text);
+        stderr.write(shown);
+        logLines(log, shown);
       },
     },
     log,
@@ -264,13 +285,15 @@ function sessionOf(io: Io, log: RunLog, mode: UiMode, style: Style, terminal: Te
     onEvent: (event) => {
       // the log first: a listener of the terminal that throws must not cost the log an event
       log.event(fromRunEvent(event));
-      terminal?.event(event);
+      // masked before the terminal fits it to its width, so that no cut leaves a part of a value
+      terminal?.event(scrubDeep(event, screen.mask));
     },
-    banner: (input) => terminal?.banner(input),
+    banner: (input) => terminal?.banner(scrubDeep(input, screen.mask)),
     stopLive: () => terminal?.stop(),
     setRunUser: (user) => {
       lines.logUser = user;
     },
+    hide: screen.hide,
   };
 }
 
@@ -323,11 +346,13 @@ export async function withSession(
   return code;
 }
 
-/** Keeps the values of this config out of every line of the log, from now on and in what is held back. Never throws. */
+/** Keeps the values of this config out of every line of the log, from now on and in what is held back, and off the terminal. Never throws. */
 export function addConfigSecrets(session: Session | undefined, config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): void {
   if (session === undefined) return;
   try {
-    session.log.addSecrets(secretForms(knownSecrets(config, env)));
+    const secrets = knownSecrets(config, env);
+    session.log.addSecrets(secretForms(secrets));
+    session.hide(secrets);
   } catch {
     // a log that cannot learn the secrets never costs the command an exit code
   }

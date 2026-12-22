@@ -6,7 +6,9 @@ import type { Io } from '../io';
 import type { Session } from '../session';
 import { plainLine } from '../text';
 import { planRefreshJsonSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
+import { savedTextScrubberOf } from '../provenance/run-setup';
 import { CONTROL_CHARACTER, plural, routeSection, writePackRoute } from './plan-pack';
+import { scrubbedPage } from './plan-scrub';
 import { visitEach, type PlanSetup, type RequestRead, type RouteRequest } from './plan-pages';
 import { shellQuote } from './review-pack';
 import { renderRefreshMarkdown } from './review-pack-refresh';
@@ -193,8 +195,10 @@ async function writeRefreshPack(
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
   const routes: PlanPackRoute[] = [];
+  // the page's words, masked; the route is the spec's own, by which the answer is matched
+  const scrub = savedTextScrubberOf(config, io.env);
   for (const read of reads) {
-    if ('page' in read) routes.push(await writePackRoute(runDir, routes.length + 1, read.page, read.request.route ?? '', baseURL));
+    if ('page' in read) routes.push(await writePackRoute(runDir, routes.length + 1, scrubbedPage(read.page, scrub), read.request.route ?? '', baseURL));
   }
   const specs = [...new Map(readable.map((t) => [t.spec.id, t.spec])).values()];
   const answerPath = join(planDir, 'answer.json');

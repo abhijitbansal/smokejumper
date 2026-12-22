@@ -18,15 +18,52 @@ export function scrubberFor(secrets: readonly string[], homes: readonly string[]
   const known = secretForms(secrets).filter((s) => s.length >= MIN_SECRET_LENGTH).sort((a, b) => b.length - a.length);
   const home = homePattern(homes);
   if (known.length === 0 && home === null) return (text) => text;
+  const whole = known.length === 0 ? (text: string) => text : wholeMasker(known);
+  const cut = cutMasker(known);
   return (text) => {
-    const whole = known.reduce((out, secret) => out.split(secret).join(REDACTED), text);
-    const clean = known.reduce(maskCutSecret, whole);
+    const clean = cut(whole(text));
     return home === null ? clean : clean.replace(home, (match, ...rest: unknown[]) => (standsAlone(clean, rest[0] as number, match) ? '~' : match));
   };
 }
 
-/** What a text that was cut ends in: `...` (a message), `…` (a name, with or without the note of what was cut). */
-const CUT_MARKS = ['...', '…'] as const;
+const PERCENT_ESCAPE = /%([0-9A-Fa-f]{2})/g;
+
+/** `form` as a pattern that finds it: its percent escapes in either case of their letters (`%C3`, `%c3`). */
+const patternOf = (form: string): string =>
+  escapeRegExp(form).replace(PERCENT_ESCAPE, (_escape, hex: string) => `%${[...hex].map((char) => (/[a-f]/i.test(char) ? `[${char.toUpperCase()}${char.toLowerCase()}]` : char)).join('')}`);
+
+/**
+ * Every known form out of a text in one pass. At each place the longest form that starts there is found, one that starts inside
+ * another too, and places that overlap are masked as one, so that no part of a second value stays beside the first.
+ */
+function wholeMasker(known: readonly string[]): Scrub {
+  // a lookahead matches no character, so the search goes on at the next place whatever was found at this one
+  const places = new RegExp(`(?=(${known.map(patternOf).join('|')}))`, 'g');
+  return (text) => {
+    let out = '';
+    let from = 0;
+    let to = -1;
+    for (const match of text.matchAll(places)) {
+      const end = match.index + (match[1] as string).length;
+      if (match.index >= to) {
+        out += `${text.slice(from, match.index)}${REDACTED}`;
+      }
+      to = Math.max(to, end);
+      from = to;
+    }
+    return to === -1 ? text : `${out}${text.slice(from)}`;
+  };
+}
+
+/** The first parts of the forms before a cut mark (`maskCutSecret`), looked for only in a text that has a mark and such a part. */
+function cutMasker(known: readonly string[]): Scrub {
+  if (known.length === 0) return (text) => text;
+  const heads = new RegExp([...new Set(known.map((secret) => secret.slice(0, MIN_SECRET_LENGTH)))].map(escapeRegExp).join('|'));
+  return (text) => (CUT_MARKS.some((mark) => text.includes(mark)) && heads.test(text) ? known.reduce(maskCutSecret, text) : text);
+}
+
+/** What a text that was cut ends in: `...` (a message), `…` (a name, with or without the note of what was cut), a last line `[truncated]` (a page text). */
+const CUT_MARKS = ['...', '…', '\n[truncated]'] as const;
 
 /**
  * `text` with the first part of `secret` masked where it stands right before a cut mark: a text that was cut inside the value no

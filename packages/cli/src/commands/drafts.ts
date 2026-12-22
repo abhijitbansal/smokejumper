@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
-import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, ReadTimeout, redactText, scrubDeep, type ReportDraft } from '@smokejumper/core';
+import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, ReadTimeout, redactText, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import { firstLine, plainLine } from '../text';
 import { fitProposals, leftOutLine } from './plan-ingest-flows';
+import { maskedFlows } from './plan-scrub';
 import { draftText, todayUtc, type DraftWho } from './plan-write';
 import { shellQuote } from './review-pack';
 import { writeRunFiles } from './run-files';
@@ -13,6 +14,7 @@ import type { RefreshItem } from './spec-refresh-plan';
 import { PROPOSALS_FILE, proposalsFileOf, proposalsText } from './spec-refresh-write';
 import {
   DESTRUCTIVE_WITH_ACCESS,
+  EXCLUDED_BESIDE,
   OFF_ORIGIN_ERROR,
   PAGE_NOT_READ,
   REDIRECT_CHAIN_NOT_FOLLOWED,
@@ -118,17 +120,30 @@ async function visitRoutePage(opts: NewRouteDrafts, route: string, excludes: str
   }
 }
 
-/** The pages of the routes, visited; one that lands elsewhere or cannot be read is left out with a warning. */
-async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], excludes: string[], warnings: string[]): Promise<VisitedRoute[]> {
+/** Whether the app answered for the route: a page that then was refused, or could not be read or drafted, was opened all the same. */
+const wasOpened = ({ page }: VisitedRoute): boolean => 'title' in page || page.status !== null || page.opened === true;
+
+/**
+ * The pages of the routes, visited; one that lands elsewhere or cannot be read is left out with a warning. When there are
+ * routes and no page of them was opened, `made` says so: that run checked nothing of what is new (D427).
+ */
+async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], excludes: string[], made: Drafting): Promise<VisitedRoute[]> {
+  const { warnings } = made;
   const visited = await Promise.all(concrete.map((route) => visitRoutePage(opts, route, excludes)));
+  if (concrete.length > 0 && !visited.some(wasOpened)) made.noPageOpened = true;
+  const scrub = opts.scrubFault ?? opts.scrub ?? asWritten;
   // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151); nor is
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   return visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;
-    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
-    if (!starts.some((start) => error?.startsWith(start))) return true;
-    warnings.push(`no draft for ${route}: ${error}`);
-    return false;
+    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, EXCLUDED_BESIDE, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
+    if (starts.some((start) => error?.startsWith(start))) {
+      warnings.push(`no draft for ${route}: ${error}`);
+      return false;
+    }
+    // no answer of the app: the route keeps its skeleton, and the cause is said
+    if (error !== undefined && !wasOpened({ route, page })) warnings.push(`no page for ${route}: it could not be opened (${faultLine(error, scrub)}); its draft is a skeleton`);
+    return true;
   });
 }
 
@@ -190,6 +205,8 @@ export interface Drafting {
   texts: Record<string, string>;
   warnings: string[];
   browserFault?: string;
+  /** a browser started, routes were tried and no page of them was opened */
+  noPageOpened?: true;
 }
 
 /**
@@ -202,7 +219,7 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
   const taken = new Set<string>();
   const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude, ...opts.config.exclude];
   const concrete = concreteRoutes(opts, excludes, warnings);
-  const pages = await visitRoutePages(opts, concrete, excludes, warnings);
+  const pages = await visitRoutePages(opts, concrete, excludes, made);
   const planned = await draftPageSpecs(opts, pages, warnings);
   const day = todayUtc();
   const specsDir = resolve(opts.config.root, opts.config.specsDir);
@@ -219,7 +236,7 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
       await writeFile(join(opts.runDir, 'drafts', name), text);
       drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
       texts[`drafts/${name}`] = text;
-      withFlows.push({ name, text, flows: scrubDeep(draft.frontmatter.flows, scrub) });
+      withFlows.push({ name, text, flows: maskedFlows(draft.frontmatter.flows, scrub) });
     } catch (e) {
       warnings.push(`no draft for ${route}: it could not be written (${plainLine((e as NodeJS.ErrnoException).code ?? 'error')})`);
     }
@@ -228,7 +245,7 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
   return made;
 }
 
-const NO_BROWSER = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+export const NO_BROWSER = 'the browser could not be started; is it installed (npx playwright install chromium)?';
 const MAX_FAULT_CHARS = 500;
 // what `launchRunBrowser` puts around the browser's own words: `NO_BROWSER` says both already
 const LAUNCH_WRAPPING = /^could not start the browser: |\. Install it with: npx playwright install chromium$/g;

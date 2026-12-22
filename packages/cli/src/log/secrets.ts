@@ -1,5 +1,7 @@
 import { applyEnvHeaders, type ResolvedConfig } from '@smokejumper/spec';
+import { baseURLSecrets } from './base-url-secrets';
 import { MIN_SECRET_LENGTH } from './events';
+import { writtenForms } from './written-forms';
 
 const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
 
@@ -13,16 +15,6 @@ function looseHeaders(raw: string): Array<[string, string]> {
     const colon = line.indexOf(':');
     return colon === -1 ? ['', line.trim()] : [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
   });
-}
-
-/** The text of `value` percent-encoded as a URL component, or null when it cannot be (a lone surrogate) or does not change. */
-function encodedForm(value: string): string | null {
-  try {
-    const encoded = encodeURIComponent(value);
-    return encoded === value ? null : encoded;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -88,9 +80,9 @@ function cookieValues(value: string): string[] {
 
 /**
  * Each value of `values` and the other ways it shows up in a text: after a scheme word (`Bearer`, `Basic`, `token`: the part after it,
- * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it, or the key sent as its user name) and the
- * `encodeURIComponent` form of each (a password in an address). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
- * scheme word and a short token stay as they are.
+ * which a branch name, a flag or a file name may hold alone, and for `Basic` the password inside it, or the key sent as its user name), and
+ * the forms a browser and a page make of each (`writtenForms`). The consumers drop what is shorter than `MIN_SECRET_LENGTH`, so a
+ * scheme word and a short token stay as they are; a value under that length gets no written form, but the one an address holds.
  */
 export function secretForms(values: readonly string[]): string[] {
   const forms = new Set<string>();
@@ -99,11 +91,26 @@ export function secretForms(values: readonly string[]): string[] {
     const derived = scheme === null ? [] : [scheme.rest, ...(scheme.scheme === 'basic' ? basicSecret(scheme.rest) : [])];
     for (const form of [value, ...derived]) {
       forms.add(form);
-      const encoded = encodedForm(form);
-      if (encoded !== null) forms.add(encoded);
+      if (form.length >= MIN_SECRET_LENGTH) for (const written of writtenForms(form)) forms.add(written);
+      else forms.add(shortAddressForm(form));
     }
   }
   return [...forms];
+}
+
+/** The `encodeURIComponent` form of a short value, which may be long enough to replace; the value itself when it has none. */
+function shortAddressForm(value: string): string {
+  try {
+    return encodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** What a `Basic` credential of `http.credentials` holds on the wire: the pair is a secret whatever the length of the password. */
+function basicPair(credentials: ResolvedConfig['http']['credentials']): string[] {
+  if (credentials === undefined) return [];
+  return [Buffer.from(`${credentials.username}:${credentials.password}`, 'utf8').toString('base64')];
 }
 
 /**
@@ -131,7 +138,11 @@ const SECRET_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie'
 const SECRET_NAME_WORDS = new Set([
   ...['token', 'secret', 'key', 'auth', 'session', 'password', 'signature', 'api', 'bypass', 'authorization'],
   ...['authentication', 'authenticate', 'oauth', 'jwt', 'credential', 'passwd', 'assertion'],
+  // whole words only, so `x-pinned`, `x-passenger`, `x-licensed-by`, `x-signal`, `x-design` and `x-compass` say nothing
+  ...['csrf', 'xsrf', 'otp', 'pin', 'pass', 'pwd', 'sig', 'hmac', 'nonce', 'bearer', 'creds', 'sid', 'ticket', 'sso', 'vault', 'license'],
 ]);
+/** Two words that together name a secret: a code alone (`x-country-code`) does not. */
+const ACCESS_CODE = /access[-_.]?code/i;
 /** These count also at the start or the end of a longer word: `apitoken`, `csrftoken`, `sessionid`, `secretkey`. */
 const SECRET_STEMS = ['token', 'secret', 'apikey', 'accesskey', 'authkey', 'password', 'session'];
 /** A tokenizer (of a model or a parser) is no token. */
@@ -139,8 +150,11 @@ const TOKENIZER = /^tokeni[sz]/;
 const NO_LETTER = /[^A-Za-z]+/;
 /** The same, and where camel case starts a word: `xApiKey`, `clientJWTValue`. */
 const CAMEL_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
-/** Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. */
-const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?|x-forwarded-.*)$/;
+/**
+ * Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. An
+ * `x-forwarded-` header is ordinary by having no secret word: `x-forwarded-access-token` has one.
+ */
+const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?)$/;
 /** A value that is plainly a version (`2`, `v1.4.0`, `2024-01-01`, with `-beta` and the like): short runs of digits, so a long key is not one. */
 const VERSION_VALUE = /^(?:v?\d{1,4}(?:\.\d{1,4}){0,3}|\d{4}-\d{2}-\d{2})(?:-(?:alpha|beta|preview|rc)(?:\.?\d{1,3})?)?$/i;
 
@@ -166,20 +180,47 @@ export function isSecretHeader(name: string): boolean {
   const lower = name.trim().toLowerCase();
   if (lower === '') return true;
   if (SECRET_HEADERS.has(lower)) return true;
-  return !ORDINARY_HEADER.test(lower) && secretWords(name.trim()).length > 0;
+  return !ORDINARY_HEADER.test(lower) && (ACCESS_CODE.test(lower) || secretWords(name.trim()).length > 0);
+}
+
+/** Words of a header name that say its value names a setting of the sign-in (`x-auth-provider`), not the sign-in itself. */
+const SETTING_WORDS = new Set(['mode', 'env', 'environment', 'provider', 'audience']);
+/** The secret words that a setting may be about. A name that holds another one (`x-provider-secret`, `x-env-token`) names the secret itself. */
+const SETTING_SUBJECTS = new Set(['auth', 'authentication', 'session', 'api', 'oauth', 'sso']);
+
+const namesASetting = (name: string): boolean =>
+  [...name.split(NO_LETTER), ...name.split(CAMEL_BREAK)].some((word) => SETTING_WORDS.has(word.toLowerCase())) && secretWords(name).every((word) => SETTING_SUBJECTS.has(word));
+
+/**
+ * A value that looks made by chance: 32 characters or more with no space, or a run of 12 letters and digits or more that
+ * holds both (a key, a hash, the last part of an id). `production`, `keycloak` and `staging-eu-west-2` are neither.
+ */
+function looksRandom(value: string): boolean {
+  if (/^\S{32,}$/.test(value)) return true;
+  return (value.match(/[A-Za-z0-9]{12,}/g) ?? []).some((run) => /[A-Za-z]/.test(run) && /\d/.test(run));
+}
+
+/** An `http` or `https` origin with nothing after it: a server's address, with no user info, path, query or fragment. */
+function isBareOrigin(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const { protocol, href, origin } = new URL(value);
+  return (protocol === 'http:' || protocol === 'https:') && href === `${origin}/`;
 }
 
 /**
- * Whether a value of the header `name`, which its name says is a secret, plainly is none: the address of the app itself; or a
+ * Whether a value of the header `name`, which its name says is a secret, plainly is none: the address of the app itself or any
+ * other bare origin; a value of a name that says a setting (`namesASetting`), unless it looks random; or a
  * version, when the only secret word of the name is `api`. A date can be a session value or a password, so never otherwise.
  */
 function plainlyNoSecret(baseURL: string): (name: string, value: string) => boolean {
   const { host, hostname, origin } = new URL(baseURL);
   const own = new Set([host, hostname, origin, `${origin}/`, baseURL]);
   return (name, value) => {
-    if (own.has(value.trim())) return true;
+    const plain = value.trim();
+    if (own.has(plain) || isBareOrigin(plain)) return true;
+    if (namesASetting(name) && !looksRandom(plain)) return true;
     const words = secretWords(name);
-    return words.length > 0 && words.every((word) => word === 'api') && VERSION_VALUE.test(value.trim());
+    return words.length > 0 && words.every((word) => word === 'api') && VERSION_VALUE.test(plain);
   };
 }
 
@@ -193,7 +234,8 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
   const isPlain = plainlyNoSecret(config.baseURL);
   const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
     [...headers].filter(([name]) => isSecretHeader(name)).flatMap(([name, value]) => headerSecrets([[name, value]]).filter((form) => !isPlain(name, form)));
-  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, env[config.model.apiKeyEnv]];
+  const own = [config.http.credentials?.password, ...basicPair(config.http.credentials), ...baseURLSecrets(config.baseURL), env[config.model.apiKeyEnv]];
+  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), ...own];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
     try {
@@ -212,7 +254,7 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
  * `SMOKEJUMPER_HEADERS` is a `ConfigError` for the commands that read it, and no other command may get a new exit code from the log.
  */
 export function knownSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
-  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password];
+  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), ...baseURLSecrets(config.baseURL)];
   const key = env[config.model.apiKeyEnv];
   values.push(key);
   const raw = env[HEADERS_ENV];

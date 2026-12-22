@@ -7,7 +7,7 @@ function plural(n: number, singular: string, pluralForm = `${singular}s`): strin
 /** The cause of a run that skipped work for its budget, and the one named when an exit code 3 report records no cause. */
 export const BUDGET_CAUSE = 'the budget ran out before the run completed';
 
-/** The cause named when an exit code 3 report has no page pass and records no cause: the browser of a `run --changed` did not start (D424). */
+/** The cause named when an exit code 3 report has no page pass and records no cause: a `run --changed` had only new routes and opened no page of them (D424, D427). */
 export const NO_PAGE_CAUSE = 'no page was checked (see the warnings)';
 
 /** What a report records as the reasons of an exit code 3: work skipped for the budget, page passes with a check that threw, flows that need a model. */

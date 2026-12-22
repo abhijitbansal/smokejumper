@@ -7,11 +7,14 @@ import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
+import type { Scrub } from '../provenance/known-secrets';
+import { savedTextScrubberOf } from '../provenance/run-setup';
 import { useConfig, type Session } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type PlanPackRoute } from './plan-answer';
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
+import { maskedText, scrubbedDraft } from './plan-scrub';
 import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
 import { ingestRefresh } from './plan-refresh-ingest';
@@ -83,7 +86,7 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 };
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
-async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean } | string> {
+async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean; scrub: Scrub } | string> {
   const { cwd, config, search } = await loadProjectConfig(io, { ...options, needed: true });
   if (config === null) return noConfigMessage(cwd, 'init', search);
   useConfig(session, config, io.env);
@@ -95,7 +98,7 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?:
   if (unsafe !== null) return unsafe;
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
-  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env) };
+  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env), scrub: savedTextScrubberOf(config, io.env) };
 }
 
 /**
@@ -205,26 +208,29 @@ function collectDrafts(
   const todo: PlannedDraft[] = [];
   const covered = new Set<string>();
   if (!parsed.success || problems.length > 0) return { todo, covered };
-  for (const [index, item] of parsed.data.drafts.entries()) {
-    const packRoute = byRoute.get(item.route) as PlanPackRoute;
+  for (const [index, given] of parsed.data.drafts.entries()) {
+    const packRoute = byRoute.get(given.route) as PlanPackRoute;
     if (routeCovered(project.specs, project.baseURL, packRoute.route)) {
       covered.add(packRoute.route);
       continue;
     }
+    // an agent may read a known secret off a picture of the page, which is not masked: it goes into no spec and no proposal (D427)
+    const item = maskedText(given, project.scrub);
+    const route = project.scrub(packRoute.route);
     const planned = PlannerOutputSchema.parse(item);
     const draft = withFirstReview(
-      draftFromPlannerOutput({ route: packRoute.route, url: packRoute.url }, { ...planned, flows: [] }, note),
+      draftFromPlannerOutput({ route, url: project.scrub(packRoute.url) }, { ...planned, flows: [] }, note),
       item,
       mark.who,
       packDay,
     );
     try {
-      checkDraftParses(project, packRoute.route, draft, options.format, mark);
+      checkDraftParses(project, route, scrubbedDraft(draft, project.scrub), options.format, mark);
     } catch (e) {
       problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
       continue;
     }
-    todo.push({ route: packRoute.route, draft, flows: planned.flows });
+    todo.push({ route, draft: scrubbedDraft(draft, project.scrub), flows: planned.flows });
   }
   return { todo, covered };
 }
@@ -253,7 +259,8 @@ async function writeIngested(
   const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));
   for (const r of pack.routes) {
     const shown = plainLine(redactText(r.route));
-    const label = labelOf.get(r.route);
+    // a draft was written under the masked route
+    const label = labelOf.get(project.scrub(r.route));
     io.out(label !== undefined ? `drafted ${plainLine(label)} (${shown})\n` : covered.has(r.route) ? `skipped: a spec now covers ${shown}\n` : `not drafted: ${shown}\n`);
   }
   const stamp = stampOf(mark);
@@ -287,7 +294,7 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
   if (pack.kind === 'refresh') {
     const here = async () => {
       const found = await projectOf(pack, io, options, session);
-      return typeof found === 'string' ? found : { specs: found.specs, access: found.access };
+      return typeof found === 'string' ? found : { specs: found.specs, access: found.access, scrub: found.scrub };
     };
     return ingestRefresh({ pack, answer, answerFile, options, io, project: here });
   }

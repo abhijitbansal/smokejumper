@@ -15,6 +15,9 @@ export class CacheError extends Error {
   }
 }
 
+/** Whether an entry must not go into the file. */
+type Refuses = (entry: CacheEntry) => boolean;
+
 /** First 16 hex of sha256(route NUL flowId NUL stepIndex NUL stepText). `expect` uses index steps.length. */
 export function cacheKey(route: string, flowId: string, stepIndex: number, stepText: string): string {
   return createHash('sha256').update([route, flowId, String(stepIndex), stepText].join('\u0000')).digest('hex').slice(0, 16);
@@ -34,6 +37,7 @@ export class ActionCache {
   readonly warnings: readonly string[];
   readonly #entries: Map<string, CacheEntry>;
   #saved: string;
+  #refuses: Refuses = () => false;
 
   private constructor(file: string, specId: string, route: string, entries: Map<string, CacheEntry>, saved: string | null, warnings: string[]) {
     this.file = file;
@@ -44,8 +48,17 @@ export class ActionCache {
     this.#saved = saved ?? this.#serialize(); // an absent file counts as an empty cache that is already saved
   }
 
-  /** Reads `<dir>/<specId>.json`; empty when absent; throws CacheError when the file is not a valid cache. */
-  static async load(dir: string, specId: string, route: string): Promise<ActionCache> {
+  /**
+   * Reads `<dir>/<specId>.json`; empty when absent; throws CacheError when the file is not a valid cache. An entry that
+   * `refuses` is true for is never stored (D427).
+   */
+  static async load(dir: string, specId: string, route: string, refuses?: Refuses): Promise<ActionCache> {
+    const cache = await ActionCache.#read(dir, specId, route);
+    if (refuses !== undefined) cache.#refuses = refuses;
+    return cache;
+  }
+
+  static async #read(dir: string, specId: string, route: string): Promise<ActionCache> {
     const file = join(dir, `${specId}.json`);
     if (specId === '' || specId === '.' || specId === '..' || /[\\/]/.test(specId)) {
       // a spec id is a file stem; anything path-like could read or write outside the cache directory
@@ -85,7 +98,10 @@ export class ActionCache {
     return entry ? structuredClone(entry) : undefined;
   }
 
-  /** Adds or replaces the entry under `entry.key`; throws CacheError for an entry the file could not load back. */
+  /**
+   * Adds or replaces the entry under `entry.key`; throws CacheError for an entry the file could not load back. A refused
+   * entry also takes out the one of before under its key: that one did not resolve the step any more.
+   */
   set(entry: CacheEntry): void {
     const parsed = CacheEntrySchema.safeParse(entry);
     if (!parsed.success) {
@@ -95,7 +111,8 @@ export class ActionCache {
     if (entry.key !== expected) {
       throw new CacheError(this.file, `entry key "${entry.key}" does not match cacheKey(route, flowId, stepIndex, stepText) = "${expected}"`);
     }
-    this.#entries.set(entry.key, structuredClone(parsed.data));
+    if (this.#refuses(parsed.data)) this.#entries.delete(entry.key);
+    else this.#entries.set(entry.key, structuredClone(parsed.data));
   }
 
   /** Writes the file if its content changed since load or the last save; returns whether it wrote. */

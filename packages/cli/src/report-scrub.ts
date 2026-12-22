@@ -3,32 +3,45 @@
  * them replaced as they are saved; a finding, a flow, a judgment or a warning of the same words would still show the value.
  * `buildReport` runs this once the fingerprints and group keys are made, so those do not change, and before it cuts a text.
  *
- * Kept as they are: the routes, which other parts of the report, an ignore entry, a baseline and a comparison find a page by;
- * ids, digests and the words a schema holds; and the run-relative names of files, which are made from a route.
+ * What is kept follows from the report schema, not from a list here (D427): every value it takes from a closed set (`enum`,
+ * `literal`), and every string it marks as a name (`reportName`: ids, routes and paths of the app, digests, check and rule
+ * names, files of the run folder). A string held to a pattern (a commit, a file status) is kept when the masked text would no
+ * longer fit it. Everything else is free text, a part the schema says nothing of included.
  */
-import type { Report } from '@smokejumper/core';
+import { reportDetails, reportName, ReportSchema, type Report } from '@smokejumper/core';
+import { z } from 'zod';
 
 type Scrub = (text: string) => string;
 
-/** The keys whose value names, identifies or links something, wherever they stand in a report. */
-const KEPT: ReadonlySet<string> = new Set([
-  ...['route', 'newRoutes'],
-  ...['id', 'fingerprint', 'groupKey', 'specId', 'flowId', 'digest', 'runName', 'commit'],
-  ...['screenshot', 'screenshotFull', 'snapshot', 'trace', 'requestLog', 'specFile', 'relFile', 'file'],
-  ...['status', 'severity', 'source', 'verdict', 'kind', 'mode', 'command'],
-]);
-/** What is kept in the `details` of a finding: the rest is the check's own data, which may hold any text of the page. */
-const KEPT_DETAILS: ReadonlySet<string> = new Set(['ruleId', 'flowId']);
+/** The two names inside `details`, which the schema otherwise leaves to each check. */
+const DETAIL_NAMES: ReadonlySet<string> = new Set(['ruleId', 'flowId']);
 
-/** `value` with every string in it scrubbed but the kept ones; the keys of an object are the tool's own words and stay. */
-function deep(value: unknown, scrub: Scrub, key: string, kept: ReadonlySet<string>): unknown {
-  if (typeof value === 'string') return kept.has(key) ? value : scrub(value);
-  // the items of a list stand under the key of the list
-  if (Array.isArray(value)) return value.map((item) => deep(item, scrub, key, kept));
-  if (value === null || typeof value !== 'object') return value;
-  // a picture of a finding is a file of the run folder, named by `path`
-  const inside = key === 'details' ? KEPT_DETAILS : key === 'pictures' ? new Set([...kept, 'path']) : kept;
-  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, deep(item, scrub, name, inside)]));
+/** The schema of the value under `key` of an object held to `schema`; undefined where the schema says nothing. */
+function childOf(schema: z.ZodType | undefined, key: string): z.ZodType | undefined {
+  if (schema === reportDetails) return DETAIL_NAMES.has(key) ? reportName : undefined;
+  if (schema instanceof z.ZodObject) return (schema.shape as Record<string, z.ZodType>)[key];
+  return schema instanceof z.ZodRecord ? (schema.valueType as z.ZodType) : undefined;
 }
 
-export const scrubFound = (report: Report, scrub: Scrub): Report => deep(report, scrub, '', KEPT) as Report;
+/** A free text, masked; a text that a pattern holds to a form stays when the mask would break that form. */
+function maskedText(schema: z.ZodType | undefined, value: string, scrub: Scrub): string {
+  const masked = scrub(value);
+  if (masked === value || !(schema instanceof z.ZodString)) return masked;
+  return schema.safeParse(value).success && !schema.safeParse(masked).success ? value : masked;
+}
+
+/** `value` with every free string in it scrubbed, read by its place in `schema`; the keys of an object are the tool's own words and stay. */
+function deep(schema: z.ZodType | undefined, value: unknown, scrub: Scrub): unknown {
+  if (schema === reportName) return value;
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) return deep(schema.unwrap() as z.ZodType, value, scrub);
+  if (schema instanceof z.ZodEnum || schema instanceof z.ZodLiteral) return value;
+  if (typeof value === 'string') return maskedText(schema, value, scrub);
+  if (Array.isArray(value)) {
+    const item = schema instanceof z.ZodArray ? (schema.element as z.ZodType) : undefined;
+    return value.map((entry) => deep(item, entry, scrub));
+  }
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, deep(childOf(schema, key), entry, scrub)]));
+}
+
+export const scrubFound = (report: Report, scrub: Scrub): Report => deep(ReportSchema, report, scrub) as Report;
