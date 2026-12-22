@@ -112,7 +112,8 @@ function entry(key: string, node: Tree | Leaf): string[] {
 }
 
 const HEADER = [
-  'smokejumper config. Every setting is below, commented out. See docs/config.md of the smokejumper repository.',
+  'smokejumper config. Every setting is below; one that is commented out shows its default.',
+  'Each is explained in docs/config.md of the smokejumper repository.',
   'To switch a setting on, remove the `# ` in front of its line; for a block, toggle the comment of all its lines.',
   "One setting of a block needs the block's first line too.",
   'An Example has no default and has a second `# `: remove that one too.',
