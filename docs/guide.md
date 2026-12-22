@@ -54,7 +54,7 @@ A spec carries per-route suppressions (with a reason), a sign-in (`auth`), budge
 
 **New in 0.4.0.**
 
-- **`init` writes every setting**, each at its default, commented out and explained in a line. Remove the `// ` in front of the one you want to change. The file loads with nothing installed. `init --print-config` prints it, to compare with a config you have.
+- **`init` writes every setting**, each at its default, commented out and explained in a line. To change one, remove the `# ` in front of its line; a block is commented as a whole. Reading the file runs no code. `init --print-config` prints it, to compare with a config you have.
 - **Any folder of the project works.** A command looks for the config in the folder you are in, then in the folders above it, up to the one that holds `.git`. It says which file it found (`config: <path>`), and uses only files you own.
 
 Reference: [specs.md](specs.md), [config.md](config.md).
