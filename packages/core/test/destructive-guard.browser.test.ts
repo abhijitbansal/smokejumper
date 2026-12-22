@@ -68,7 +68,7 @@ describe('the destructive-path guard of a pass', () => {
             `<link rel="stylesheet" href="/assets/delete-dialog.css"><img src="/logout" alt=""><img src="/logout.php" alt=""><img src="/users/delete.php" alt="">` +
               // an image or a media file is loaded only when its name holds more than the listed word
               `<img src="/img/delete-icon.png" alt=""><img src="/img/unsubscribe_banner.webp" alt=""><img src="/img/logout.png" alt=""><img src="/users/sign_out.png" alt="">` +
-              `<img src="/logout.gif" alt=""><img src="/logout/pixel.gif" alt=""><img src="/logout%2Fdot.gif" alt=""><audio src="/sessions/logout.mp3" preload="auto"></audio>` +
+              `<img src="/logout.gif" alt=""><img src="/logout/pixel.gif" alt=""><img src="/logout%2Fdot.gif" alt=""><img src="/deleted-items/thumb.png" alt=""><audio src="/sessions/logout.mp3" preload="auto"></audio>` +
               `<script src="/signout"></script><script src="/assets/logout.js"></script><script type="module">await import('/assets/DeleteDialog-B3xK9a.js'); fetch('/assets/delete.js');</script>`,
           ),
           '/assets/DeleteDialog-B3xK9a.js': file('text/javascript', 'export default "dialog";'),
@@ -92,8 +92,10 @@ describe('the destructive-path guard of a pass', () => {
         '/img/delete-icon.png',
         '/img/unsubscribe_banner.webp',
       ]);
+      // a folder that only starts with a listed word holds its images back too: the word is not in the file name
       expect(result.page.skippedPaths).toEqual([
         '/assets/delete.js',
+        '/deleted-items/thumb.png',
         '/img/logout.png',
         '/logout',
         '/logout%2Fdot.gif',
