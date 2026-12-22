@@ -29,7 +29,6 @@ const PARSER_PROBLEMS: Readonly<Partial<Record<YAMLError['code'], string>>> = {
   BAD_SCALAR_START: 'a value cannot start with this character; put the value in quotes',
   BLOCK_AS_IMPLICIT_KEY: 'a key and its value must be on one line each: check for a second ": " on the line, or for a wrong indentation',
   BLOCK_IN_FLOW: 'inside [ ] or { } there can be no indented block',
-  DUPLICATE_KEY: 'the same key is written twice; keep one',
   KEY_OVER_1024_CHARS: 'a key is over 1024 characters long; is a ":" missing?',
   MISSING_CHAR: 'a character is missing, such as a closing quote or bracket, a comma, or a space after ":"',
   MULTILINE_IMPLICIT_KEY: 'a key must be on one line; is the space after a ":" missing?',
@@ -52,6 +51,21 @@ const MORE_ALIASES = `the file has more than ${MAX_ALIASES} aliases (*name); wri
 const MAX_VALUES = 200_000;
 const ANCHOR_IN_ITSELF ='an anchor (&name) is used inside its own value; write the values out';
 const UNREADABLE = 'the file cannot be turned into settings; check its anchors (&name) and aliases (*name), and how deeply it is nested';
+
+const DUPLICATE_KEY = 'the same key is written twice; keep one';
+const EMPTY_NAME = 'a name (a key) cannot be empty';
+const MERGE_KEY = 'merge keys (<<) are not supported; write the settings out';
+const CONTROL_NAME = 'a name (a key) cannot hold a control character';
+/** A character that moves the cursor, ends a line or ends a string. */
+export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** What is wrong with a key of one block, or null. `seen` holds the keys before it, each as `toJS` writes it: `1` and `"1"` are one. */
+function nameProblem(name: string, seen: ReadonlySet<string>): string | null {
+  if (name === '') return EMPTY_NAME;
+  if (name === '<<') return MERGE_KEY;
+  if (CONTROL_CHARACTER.test(name)) return CONTROL_NAME;
+  return seen.has(name) ? DUPLICATE_KEY : null;
+}
 
 /** `}` that closes a `${...}` are not brackets of YAML. */
 const REFERENCE_SPAN = /\$\{[^}\n]*\}/g;
@@ -78,6 +92,22 @@ function documentProblem(doc: Document, text: string, lines: LineCounter, at: At
   let problem: string | null = null;
   let aliases = 0;
   visit(doc, {
+    // checked here and not by the parser, which compares values and not texts, one key with every other
+    Map(_key, map) {
+      const seen = new Set<string>();
+      for (const { key } of map.items) {
+        // a key that is no plain text is named by `Pair`
+        if (!isScalar(key)) continue;
+        const name = key.value === null ? '' : String(key.value);
+        const what = nameProblem(name, seen);
+        if (what !== null) {
+          problem = at(key.range?.[0], what);
+          return visit.BREAK;
+        }
+        seen.add(name);
+      }
+      return undefined;
+    },
     // a key that is a list, a block or an alias would be turned into its own text, which holds values of the file
     Pair(_index, pair) {
       if (isScalar(pair.key)) return undefined;
@@ -106,7 +136,7 @@ function parsed(source: string, where: string): unknown {
   };
   try {
     // `schema` and `resolveKnownTags` keep the reading to YAML 1.2 and its plain types, also under a `%YAML 1.1` line
-    const doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, uniqueKeys: true, schema: 'core', resolveKnownTags: false, logLevel: 'error' });
+    const doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, uniqueKeys: false, schema: 'core', resolveKnownTags: false, logLevel: 'error' });
     const problem = documentProblem(doc, text, lines, at);
     if (problem !== null) throw new ConfigError(`${where}: ${problem}`);
     return doc.toJS();

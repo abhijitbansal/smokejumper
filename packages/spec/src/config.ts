@@ -4,9 +4,9 @@ import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { readConfigFile } from './config-file';
-import { schemaError } from './config-issues';
+import { PATH_HOLDS_CONTROL, schemaError } from './config-issues';
 import { findConfig, type ConfigSeams } from './config-search';
-import { readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
+import { CONTROL_CHARACTER, readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
 import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
@@ -327,6 +327,12 @@ const httpSchema = z.object({
     .optional(),
   ignoreHTTPSErrors: z.boolean().optional(),
 });
+/** A setting that names a file or a folder: a control character in it would reach the file system, or a terminal. */
+const pathText = z
+  .string()
+  .min(1)
+  .refine((v) => !CONTROL_CHARACTER.test(v), PATH_HOLDS_CONTROL);
+
 /** Exported for `configJsonSchema`; load a config with `resolveConfig`, which also refuses unknown keys and checks across settings. */
 export const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
@@ -338,11 +344,11 @@ export const ConfigSchema = z.object({
     }
   }, 'must be an absolute http(s) URL'),
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
-  specsDir: z.string().min(1).default('smokejumper/specs'),
+  specsDir: pathText.default('smokejumper/specs'),
   viewports: viewportsSchema.default([...DEFAULT_VIEWPORTS]),
   exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
   ignore: ignoreSchema.default([]),
-  auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
+  auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   http: httpSchema.prefault({}),
   apiOrigins: z
@@ -367,7 +373,7 @@ export const ConfigSchema = z.object({
       pricing: z.record(z.string(), pricing).default({}),
     })
     .prefault({}),
-  cache: z.object({ dir: z.string().min(1).default('.smokejumper/cache') }).prefault({}),
+  cache: z.object({ dir: pathText.default('.smokejumper/cache') }).prefault({}),
   budget: z
     .object({
       maxUsdPerRun: z.number().min(0).default(0.5),
@@ -382,7 +388,7 @@ export const ConfigSchema = z.object({
       auth: z.string().min(1).optional(),
     })
     .prefault({}),
-  baseline: z.object({ file: z.string().min(1).default('smokejumper/baseline.json') }).prefault({}),
+  baseline: z.object({ file: pathText.default('smokejumper/baseline.json') }).prefault({}),
   impact: z
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
@@ -413,7 +419,7 @@ export const ConfigSchema = z.object({
     })
     .prefault({}),
   logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
-  runsDir: z.string().min(1).default('.smokejumper/runs'),
+  runsDir: pathText.default('.smokejumper/runs'),
   runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
 });

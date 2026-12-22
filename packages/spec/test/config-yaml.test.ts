@@ -134,9 +134,10 @@ describe('${NAME} in a text value', () => {
     ['a value with $ patterns of a replacement', '${A}', { A: "$& $1 $$ $'" }, "$& $1 $$ $'"],
     ['a value that would be YAML', '${A}', { A: 'x\nruns: [1]' }, 'x\nruns: [1]'],
   ])('gives %s', async (_case, written, env, expected) => {
-    const config = await load(withBase(`specsDir: ${JSON.stringify(written)}\n`), env);
+    // `model.name` takes any text, a line break too; a path setting does not
+    const config = await load(withBase(`model:\n  name: ${JSON.stringify(written)}\n`), env);
 
-    expect(config.specsDir).toBe(expected);
+    expect(config.model.name).toBe(expected);
   });
 
   it('works without quotes in a block value, and in a list', async () => {
@@ -258,6 +259,44 @@ describe('a mistake in the file', () => {
 
   it('refuses an anchor that is used inside its own value', async () => {
     expect(await refused(withBase('impact: &again\n  ignore: [a]\n  again: *again\n'))).toBe('an anchor (&name) is used inside its own value; write the values out');
+  });
+
+  const EMPTY_NAME = 'a name (a key) cannot be empty';
+  const CONTROL_NAME = 'a name (a key) cannot hold a control character';
+
+  // the settings are an object, so a key is its text: `1` and `"1"` are one key, and `~` is the empty one
+  it.each([
+    ['a number and the same text', 'http:\n  headers:\n    1: a\n    "1": b\n', 'the same key is written twice; keep one'],
+    ['true and the same text', 'auth:\n  true: { storageState: a }\n  "true": { storageState: b }\n', 'the same key is written twice; keep one'],
+    ['nothing and an empty text', 'auth:\n  ~: { storageState: a }\n  "": { storageState: b }\n', EMPTY_NAME],
+    ['a sign-in named with nothing', 'auth:\n  ~: { storageState: a }\n', EMPTY_NAME],
+    ['a sign-in named with an empty text', 'auth:\n  "": { storageState: a }\n', EMPTY_NAME],
+    ['a merge key', 'auth:\n  a: &a { storageState: a }\n  b:\n    <<: *a\n', 'merge keys (<<) are not supported; write the settings out'],
+    ['an escape in a name', 'auth:\n  "a\\eb": { storageState: a }\n', CONTROL_NAME],
+    ['a line break in a name', 'model:\n  pricing:\n    "a\\nb": { inputPerMTok: 1, outputPerMTok: 1 }\n', CONTROL_NAME],
+  ])('%s: refused at its position', async (_case, text, what) => {
+    const said = await refused(withBase(text));
+
+    expect(said.replace(/^line \d+, column \d+: /, '')).toBe(what);
+    expect(said).toMatch(/^line \d+, column \d+: /);
+  });
+
+  // a name that only looks odd stays a name
+  it('control: takes a model id with a colon and a slash, and a sign-in named with digits', async () => {
+    const config = await load(withBase('model:\n  pricing:\n    llama3:8b/q4: { inputPerMTok: 1, outputPerMTok: 1 }\nauth:\n  1: { storageState: a }\n'), {});
+
+    expect([Object.keys(config.model.pricing), Object.keys(config.auth)]).toEqual([['llama3:8b/q4'], ['1']]);
+  });
+
+  it.each<[string, string]>([
+    ['specsDir', 'specsDir: "a\\0b"\n'],
+    ['runsDir', 'runsDir: "a\\eb"\n'],
+    ['cache.dir', 'cache: { dir: "a\\nb" }\n'],
+    ['baseline.file', 'baseline: { file: "a\\tb" }\n'],
+    ['auth.a.storageState', 'auth: { a: { storageState: "a\\rb" } }\n'],
+    ['auth.a.setup', 'auth: { a: { storageState: s, setup: "a\\0b" } }\n'],
+  ])('a control character in %s is refused', async (path, text) => {
+    expect(await refused(withBase(text))).toBe(`invalid config key "${path}": a path cannot hold a control character`);
   });
 
   it.each([

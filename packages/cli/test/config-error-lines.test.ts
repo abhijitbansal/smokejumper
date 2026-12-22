@@ -15,8 +15,8 @@ const RUN_DIR = join('.smokejumper', 'runs', RUN_ID);
 
 /** A value the schema refuses and quotes back, holding a password. */
 const PASSWORD = 'baseURL: http://127.0.0.1:1\nframework: https://ci:hunter2@h.example/x\n';
-/** A key with an escape, a bell and a line break, written as YAML escapes, so the file itself is plain text. */
-const CONTROLS = 'baseURL: http://127.0.0.1:1\n"\\e]0;pwn\\a\\n::error::pwned": 1\n';
+/** A refused value with an escape, a bell and a line break, written as YAML escapes, so the file itself is plain text. */
+const CONTROLS = 'baseURL: http://127.0.0.1:1\nframework: "\\e]0;pwn\\a\\n::error::pwned"\n';
 
 const COMMANDS: string[][] = [
   ['auth', 'from-chrome', 'nobody'],
