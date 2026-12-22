@@ -16,7 +16,7 @@ import {
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { Browser, BrowserContext, Page, Request } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -44,6 +44,8 @@ const redirectsIntoDestructive = (pathname: string): string =>
 /** The start of the `error` of a page that a redirect (a hop of the chain, or where it lands) leads into an excluded path; the path follows, redacted. */
 export const REDIRECTS_INTO_EXCLUDED = 'redirected to the excluded path';
 export const redirectsIntoExcluded = (pathname: string): string => `${REDIRECTS_INTO_EXCLUDED} ${redactText(pathname)}`;
+export const EXCLUDED_BESIDE = 'it has a frame or opens a window on the excluded path';
+const excludedBeside = (pathname: string): string => `${EXCLUDED_BESIDE} ${redactText(pathname)}`;
 
 /**
  * The start of the `error` of a page whose redirect chain the probe could not follow to its end (more than 5 redirects, a
@@ -108,21 +110,35 @@ async function readCrawled(page: Page, final: URL, links: string[], withScreensh
  * `history.replaceState`. A redirect hop reaches no route, so every request is looked at as well. A `fetch` or an image is no
  * document and stays as it was (D412).
  */
-async function keepOffExcluded(context: BrowserContext, origin: string, globs: readonly string[]): Promise<{ watch(page: Page): void; seen(): string | undefined }> {
+async function keepOffExcluded(context: BrowserContext, origin: string, globs: readonly string[]): Promise<{ watch(page: Page): void; refusal(): string | undefined }> {
   let first: string | undefined;
-  const isExcluded = (address: string): boolean => {
+  let visited: Page | undefined;
+  // `beside`: the page did not go there itself; it holds it in a frame or opened a window on it (D427)
+  const isExcluded = (address: string, beside: boolean): boolean => {
     if (!URL.canParse(address)) return false;
     const at = new URL(address);
     if (at.origin !== origin || !matchesExcludeGlobs(globs, at.pathname)) return false;
-    first ??= at.pathname;
+    first ??= beside ? excludedBeside(at.pathname) : redirectsIntoExcluded(at.pathname);
     return true;
   };
-  context.on('request', (request) => {
-    if (request.resourceType() === 'document') isExcluded(request.url());
-  });
+  const isBeside = (request: Request): boolean => {
+    try {
+      return request.frame().parentFrame() !== null || request.frame().page() !== visited;
+    } catch {
+      return true; // the first request of a new window has no frame yet
+    }
+  };
+  const isRefused = (request: Request): boolean => request.resourceType() === 'document' && isExcluded(request.url(), isBeside(request));
+  context.on('request', isRefused);
   // registered last, so asked first; an empty answer leaves the page or the frame as it was
-  await context.route('**/*', (route) => (route.request().resourceType() === 'document' && isExcluded(route.request().url()) ? route.fulfill({ status: 204 }) : route.fallback()));
-  return { watch: (page) => page.on('framenavigated', (frame) => isExcluded(frame.url())), seen: () => first };
+  await context.route('**/*', (route) => (isRefused(route.request()) ? route.fulfill({ status: 204 }) : route.fallback()));
+  return {
+    watch: (page) => {
+      visited = page;
+      page.on('framenavigated', (frame) => isExcluded(frame.url(), frame.parentFrame() !== null));
+    },
+    refusal: () => first,
+  };
 }
 
 /**
@@ -164,8 +180,8 @@ export async function visit(
     // what no script may lead a draft or a planner to (D412): the pages `exclude` names, and, in a run that sends http access, every excluded one (D352)
     const kept = await keepOffExcluded(context, new URL(url).origin, carriesAccess ? [...leftOut, ...excludes] : leftOut);
     const excluded = (): { status: null; error: string } | undefined => {
-      const pathname = kept.seen();
-      return pathname === undefined ? undefined : { status: null, error: redirectsIntoExcluded(pathname) };
+      const error = kept.refusal();
+      return error === undefined ? undefined : { status: null, error };
     };
     const page = await context.newPage();
     kept.watch(page);

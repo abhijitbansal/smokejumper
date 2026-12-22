@@ -33,6 +33,7 @@ beforeAll(async () => {
       '/admin/swap': respond.html(page('<h1>Admin</h1>', '<script>history.replaceState(null, "", "/swaps")</script>')),
       '/frames': respond.html(page('<p>x</p><iframe src="/admin/landing"></iframe>')),
       // in the body: a client-side router shows the other page and puts the address back, with no request
+      '/opens': respond.html(page('<p>x</p>', '<script>window.open("/admin/landing")</script>')),
       '/client': respond.html(page('<p>x</p><script>history.pushState(null, "", "/admin/client"); document.querySelector("main").innerHTML = "<h1>Admin</h1>"; history.replaceState(null, "", "/client")</script>')),
       '/hops': respond.html(page('<p>x</p>', '<script>addEventListener("load", () => location.assign("/hop"))</script>')),
       '/hop': respond.redirect('/admin/landing'),
@@ -81,17 +82,22 @@ describe('a new route whose page asks for or shows an excluded page, and then hi
   const settings = { exclude: ['/admin/**'] };
   const hits = (path: string): number => site.requests.filter((request) => request.url === path).length;
 
+  const MOVED = 'redirected to the excluded path';
+  // the page did not move: the words say what it did (D427)
+  const BESIDE = 'it has a frame or opens a window on the excluded path';
+
   it.each([
-    ['sends itself there, where a script would put the first address back', '/swaps', '/admin/swap'],
-    ['frames it', '/frames', '/admin/landing'],
-    ['moves its address there and back with no request', '/client', '/admin/client'],
-  ])('is not drafted when a page %s, and the excluded page is never loaded', async (_how, route, excluded) => {
+    ['sends itself there, where a script would put the first address back', '/swaps', '/admin/swap', MOVED],
+    ['frames it', '/frames', '/admin/landing', BESIDE],
+    ['opens a window on it', '/opens', '/admin/landing', BESIDE],
+    ['moves its address there and back with no request', '/client', '/admin/client', MOVED],
+  ])('is not drafted when a page %s, and the excluded page is never loaded', async (_how, route, excluded, words) => {
     const before = hits(excluded);
 
     const result = await draftsOf([route, '/ok'], 20_000, settings);
 
     expect(result.drafts.map((d) => d.route)).toEqual(['/ok']);
-    expect(result.warnings).toEqual([`no draft for ${route}: redirected to the excluded path ${excluded}`]);
+    expect(result.warnings).toEqual([`no draft for ${route}: ${words} ${excluded}`]);
     expect(hits(excluded)).toBe(before);
   });
 

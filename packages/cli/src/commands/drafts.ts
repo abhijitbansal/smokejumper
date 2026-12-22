@@ -13,6 +13,7 @@ import type { RefreshItem } from './spec-refresh-plan';
 import { PROPOSALS_FILE, proposalsFileOf, proposalsText } from './spec-refresh-write';
 import {
   DESTRUCTIVE_WITH_ACCESS,
+  EXCLUDED_BESIDE,
   OFF_ORIGIN_ERROR,
   PAGE_NOT_READ,
   REDIRECT_CHAIN_NOT_FOLLOWED,
@@ -134,7 +135,7 @@ async function visitRoutePages(opts: NewRouteDrafts, concrete: string[], exclude
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   return visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;
-    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
+    const starts = [OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, REDIRECTS_INTO_EXCLUDED, EXCLUDED_BESIDE, REDIRECT_CHAIN_NOT_FOLLOWED, PAGE_NOT_READ, PAGE_NOT_OPENED];
     if (starts.some((start) => error?.startsWith(start))) {
       warnings.push(`no draft for ${route}: ${error}`);
       return false;
