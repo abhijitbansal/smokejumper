@@ -1,3 +1,4 @@
+import { errorText } from './error-text';
 import { processIo } from './io';
 import { runCli } from './program';
 
@@ -8,7 +9,7 @@ export function main(): void {
       process.exitCode = code;
     },
     (e: unknown) => {
-      process.stderr.write(`error: ${(e as Error).message}\n`);
+      process.stderr.write(`error: ${errorText((e as Error).message)}\n`);
       process.exitCode = 2;
     },
   );
