@@ -1,7 +1,7 @@
 // A request the signed-in guard stopped is answered empty. When the page then has an error, the report says where to look.
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { executeRun, runPagePass, silentLogger, type Check, type FlowExecutor } from '@smokejumper/core';
+import { executeRun, runPagePass, silentLogger, type CheckPlugin, type FlowExecutor } from '@smokejumper/core';
 import { parseSpec } from '@smokejumper/spec';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -32,7 +32,7 @@ describe('the warning of a request the signed-in guard stopped', () => {
     await app.close();
   });
 
-  async function pass(path: string, checks: Check[] = [consoleCheck]) {
+  async function pass(path: string, checks: CheckPlugin[] = [consoleCheck]) {
     return runPagePass({
       browser,
       route: path,
