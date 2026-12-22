@@ -1,0 +1,508 @@
+import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
+import { isDestructivePath, maskPath } from './destructive-paths';
+import { InfraError } from './errors';
+import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
+import { redirectIntoLeftOut } from './left-out';
+import { pageLimitSentence } from './page-limit';
+import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
+import { pool, PoolFailure } from './run-pool';
+import { authFor } from './run-probes';
+import { emit } from './run-progress';
+import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
+import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
+
+/** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
+const MAX_ORIGIN_MOVES = 3;
+
+/** One crawl: the session it belongs to, where it is, and the pages it has admitted. */
+interface Crawler {
+  s: RunSession;
+  crawl: NonNullable<RunPlan['crawl']>;
+  /** The crawl origin; it moves when the start URL leads to another origin of the same site. */
+  origin: string;
+  visited: Set<string>;
+  /** Where the links led; judged at the end of a signed-in crawl. */
+  trail: LinkTrail;
+}
+
+/** The link being admitted, with what is known of it before it is probed. */
+interface Admission {
+  url: string;
+  isStart: boolean;
+  foundOnGuardedPage: boolean;
+  spec: Spec | undefined;
+  links: LinkStatusCache;
+}
+
+/** What the probes of the start URL went through: the answer, where it came from, and the origin moves and the downgrade on the way. */
+interface MoveState {
+  res: LinkStatus;
+  probedFrom: string;
+  moves: number;
+  downgraded: boolean;
+  movedOrigin: boolean;
+  /** the origin that was trusted in the loop and probed again with access: if that probe moves on, it was a hop */
+  reprobed: string | null;
+}
+
+export function normalizeUrl(raw: string, base?: string): string {
+  const u = new URL(raw, base);
+  u.hash = '';
+  return u.href; // a trailing slash is kept: some servers serve /dir/ and 404 /dir
+}
+
+function specForPath(specs: Spec[], pathname: string): Spec | undefined {
+  return specs.find((s) => s.frontmatter.route === pathname) ?? specs.find((s) => routeMatches(s.frontmatter.route, pathname));
+}
+
+/** One line per link, however many pages of the round carry it. */
+function warnOnce(s: RunSession, note: string): void {
+  if (!s.warnings.includes(note)) s.warnings.push(note);
+}
+
+/**
+ * A probe that carries the session stopped before `stopped`, a hop on the safety list or an excluded path, and
+ * requested nothing there. A start URL has nothing to crawl (an `InfraError`); a link is not visited and is named:
+ * the safety list for a logout or delete path (it wins when both match), `excludedPaths` and one warning otherwise.
+ */
+function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boolean): null {
+  const masked = maskPath(stopped.pathname);
+  if (isDestructivePath(stopped.pathname)) {
+    if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which a signed-in run never requests (logout and delete paths are skipped)`);
+    s.skippedByAdmission.add(masked);
+    return null;
+  }
+  if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
+  // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
+  const where = new URL(url);
+  warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`);
+  s.excludedByAdmission.add(masked);
+  // the link itself is left out too, when `exclude` names where it leads: a baseline or a comparison must not read its entries as gone or fixed
+  if (isLeftOut(s, stopped.pathname)) recordLeftOutByRedirect(s, maskPath(where.pathname));
+  return null;
+}
+
+/**
+ * What a re-probe of `admitted` found, when it did not end on `admitted` itself: it could not finish, left the origin,
+ * or landed on another URL (the login page, another path, a different query). Null when it ended on the landing. Origins
+ * and paths only, the paths masked: the server chose them, and an identity provider's address carries state (F13, D178).
+ */
+function reprobeBounce(s: RunSession, again: LinkStatus, admitted: string): string | null {
+  if (again.status === null) {
+    const masked = `${new URL(admitted).origin}${maskPath(new URL(admitted).pathname)}`;
+    return `cannot be followed to its end (${(again.error ?? 'network error').split(admitted).join(masked)})`;
+  }
+  const to = normalizeUrl(again.finalUrl ?? admitted);
+  if (again.leftOrigin !== true && to === admitted) return null;
+  const problem = classifyLanding(admitted, to, { loginPaths: s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: true });
+  if (again.leftOrigin === true || problem === 'redirected-offsite') return `redirects to another origin (${new URL(to).origin})`;
+  const where = maskPath(new URL(to).pathname);
+  return problem === 'redirected-to-login' ? `redirects to the login page (${where})` : `redirects to ${where}`;
+}
+
+/**
+ * A link that names an origin the crawl moved away from is the same page on the current origin; any other
+ * origin is dropped here and never probed (R6). Null when it is dropped.
+ */
+function onCrawlOrigin(c: Crawler, link: string): string | null {
+  const linkURL = new URL(link);
+  const url = linkURL.origin !== c.origin && c.s.movedFrom.has(linkURL.origin) ? normalizeUrl(linkURL.pathname + linkURL.search, c.origin) : link;
+  if (new URL(url).origin !== c.origin) {
+    warnOnce(c.s, `link to another origin ${url} not probed or visited`);
+    return null;
+  }
+  return url;
+}
+
+/**
+ * Whether a path is refused before any probe: a logout or delete path of a link that carries credentials, or an excluded
+ * path. A start URL on either has nothing to crawl (an `InfraError`).
+ */
+function refusedByPath(c: Crawler, a: Admission, pathname: string, destructive: boolean): boolean {
+  const { s } = c;
+  if (destructive && !a.isStart) {
+    s.skippedByAdmission.add(maskPath(pathname));
+    return true;
+  }
+  if (isExcludedPath(s, pathname)) {
+    if (a.isStart) {
+      // a crawl that starts on an excluded path would visit nothing and read as a pass
+      throw new InfraError(`cannot crawl ${a.url}: the start path ${maskPath(pathname)} is excluded (${excludeListsOf(s)}), so no page would be visited`);
+    }
+    s.excludedByAdmission.add(maskPath(pathname));
+    return true;
+  }
+  if (destructive) {
+    throw new InfraError(`cannot crawl ${a.url}: the start path ${maskPath(pathname)} is a logout or delete path, which a signed-in run never requests`);
+  }
+  return false;
+}
+
+/** The origin of a start URL's probe is the crawl origin: trust it and probe again with access, or stop. True to probe again. */
+async function reprobeWithAccess(c: Crawler, a: Admission, m: MoveState): Promise<boolean> {
+  const { s } = c;
+  if (m.downgraded || s.trustedOrigins.has(c.origin)) return false;
+  // trusted even when `http` holds no header: the page pass takes the TLS opt-out from the same options
+  s.trustedOrigins.add(c.origin);
+  if (!s.hasAccess) return false;
+  m.reprobed = c.origin;
+  m.res = await a.links.check(m.probedFrom);
+  return true;
+}
+
+/** The start URL's probe left the crawl origin for `to`: move the crawl there (same site only) and probe from it. */
+async function moveOrigin(c: Crawler, a: Admission, m: MoveState, to: string): Promise<void> {
+  const { s } = c;
+  // a hop that moves on only for an authorized request was trusted for that one re-probe (D198); it is not the
+  // last origin, so it stops being trusted and no later probe or page of it carries the header (D228)
+  if (m.reprobed === c.origin) {
+    s.trustedOrigins.delete(c.origin);
+    m.reprobed = null;
+  }
+  if (!isSameSiteMove(m.probedFrom, to)) {
+    throw new InfraError(`cannot crawl ${a.url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
+  }
+  if (m.moves === MAX_ORIGIN_MOVES) {
+    throw new InfraError(`cannot crawl ${a.url}: it changes origin more than ${MAX_ORIGIN_MOVES} times (the last redirect goes to ${to}); start the crawl at that URL`);
+  }
+  m.moves++;
+  // sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, not two moves
+  m.downgraded = new URL(to).protocol === 'http:' && (m.downgraded || new URL(m.probedFrom).protocol === 'https:');
+  // a saved sign-in is never sent to an origin the user did not type, and over plain http every cookie without
+  // `Secure` would be in clear text: stop before the probe of the hop (D323; D198 does the same for http.headers)
+  if (m.downgraded && (a.spec?.frontmatter.auth ?? c.crawl.auth) !== undefined) {
+    throw new InfraError(
+      `cannot crawl ${a.url}: it redirects to ${new URL(to).origin}, over plain http, and a saved sign-in is not sent after a downgrade from https to http; check the address, or start the crawl at the https address`,
+    );
+  }
+  s.movedFrom.add(c.origin);
+  c.origin = new URL(to).origin;
+  m.movedOrigin = true;
+  s.warnings.push(`crawl origin moved to ${c.origin}`);
+  m.probedFrom = to;
+  m.res = await a.links.check(to);
+}
+
+/** One step of the start URL's origin chain. True when the answer ended on another origin or was probed again, so the loop goes on. */
+async function nextHop(c: Crawler, a: Admission, m: MoveState): Promise<boolean> {
+  const to = normalizeUrl(m.res.finalUrl ?? m.probedFrom);
+  if (new URL(to).origin === c.origin) return reprobeWithAccess(c, a, m);
+  await moveOrigin(c, a, m, to);
+  return true;
+}
+
+/**
+ * A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site moves the
+ * crawl origin there and probes again from it, until the landing origin is stable (at most MAX_ORIGIN_MOVES
+ * moves, each a same-site move): `http://a.com` to `https://a.com` to `https://www.a.com` is one chain (D145,
+ * D179). Anywhere else is an error, not an empty crawl.
+ * `http.headers` and `http.credentials` go to the origin the user typed and to the one the start URL finally
+ * lands on, never to a hop it passes through and never to an origin reached by a downgrade from https to http
+ * (D198). So a moved-to origin is probed without them first: a further move shows it was a hop, and no further
+ * move shows it is the last origin, which is then trusted and probed again with them.
+ */
+async function probeAdmission(c: Crawler, a: Admission): Promise<MoveState> {
+  const m: MoveState = { res: await a.links.check(a.url), probedFrom: a.url, moves: 0, downgraded: false, movedOrigin: false, reprobed: null };
+  while (a.isStart && (await nextHop(c, a, m))) {
+    // each pass probes the next origin of the chain
+  }
+  if (m.downgraded) {
+    c.s.warnings.push(
+      // an origin the user typed stays trusted even when a chain comes back to it over http
+      `crawl origin ${c.origin} was reached by a downgrade from https to http${c.s.hasAccess && !c.s.trustedOrigins.has(c.origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
+    );
+  }
+  return m;
+}
+
+/**
+ * Whether a crawl that carries a sign-in (`crawl.auth`) was sent from `requested` to the login page: the session is lost or
+ * never worked. A link to a sign-in page itself (`/login`, or `/signin` that leads there) is no such problem.
+ */
+function sentToSignIn(c: Crawler, requested: string, landed: string): boolean {
+  if (c.crawl.auth === undefined) return false;
+  const loginPaths = c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS;
+  return classifyLanding(requested, landed, { loginPaths }) === 'redirected-to-login' && !isLoginPath(new URL(requested).pathname, loginPaths);
+}
+
+/**
+ * A link that refuses the sign-in it was asked with, its spec's or the crawl's, is loaded all the same, so that its page
+ * pass gates it: a redirect to the login page (a spec's is judged by `classifyAdmission`), or a 401 or 403 to the
+ * signed-in probe. A start URL that answers 401 or 403 stays an error.
+ */
+function refusesSignIn(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  if ((a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return false;
+  if (!a.isStart && (res.status === 401 || res.status === 403)) return true;
+  return sentToSignIn(c, a.url, res.finalUrl ?? a.url);
+}
+
+/**
+ * True when the probe has no page to admit: a start URL then has nothing to crawl (an `InfraError`), a link is not visited.
+ * A probe that stopped at an off-origin redirect has no body to judge; the landing checks decide.
+ */
+function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
+  if (refusesSignIn(c, a, res)) return false;
+  const html = (res.contentType ?? '').toLowerCase().includes('html');
+  if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
+  if (a.isStart) {
+    throw new InfraError(
+      `cannot crawl ${a.url}: ${res.status === null ? (res.error ?? 'network error') : `status ${res.status}`}${html || res.status === null ? '' : ' (not HTML)'}`,
+    );
+  }
+  return true;
+}
+
+/** Where the probe landed, and whether the page is kept as requested (a problem to report) or crawled where it landed. */
+interface Landing {
+  problem: ReturnType<typeof classifyLanding>;
+  keepRequested: boolean;
+  admitted: string;
+}
+
+/**
+ * The probe followed a redirect. For a page the spec asked for that is a problem to report, so the page is
+ * kept as requested and the page pass finds the same redirect and gates (D141). Any other link is crawled
+ * where it landed, or skipped when that is another origin (null).
+ */
+function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | null {
+  const final = normalizeUrl(m.res.finalUrl ?? m.probedFrom);
+  // After a move the page is judged as the requested path on the new origin, so a start that lands on the login
+  // page still gates there instead of becoming the crawl's first page.
+  const requested = m.movedOrigin ? normalizeUrl(new URL(new URL(a.url).pathname + new URL(a.url).search, c.origin).href) : a.url;
+  // A spec with `auth` signs in, so a landing on another path of its origin is a problem too, as in the page pass
+  // (D181): the probe carries the same saved login, and a sign-in `loginPaths` does not know must not be crawled.
+  const problem = classifyLanding(requested, final, {
+    loginPaths: c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS,
+    signedIn: a.spec?.frontmatter.auth !== undefined,
+  });
+  // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
+  // first page would read PASS for an app the crawl never got into (D173). So is any link of a signed-in crawl.
+  const keepRequested =
+    ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && a.spec !== undefined) ||
+    (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
+  if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
+  if (problem === 'redirected-offsite' && !keepRequested) {
+    // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
+    c.s.warnings.push(`cross-origin redirect from ${a.url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
+    return null;
+  }
+  return { problem, keepRequested, admitted: keepRequested ? normalizeUrl(requested) : final };
+}
+
+/**
+ * A probe that stopped before a page that `exclude` names too may have found a lost sign-in, which is asked before the
+ * globs: the login page, or for a spec with `auth` another path (D181). The page is then kept as requested. Null when the
+ * stop is what it says: a logout or delete path, an excluded page, or a page that needs no sign-in.
+ */
+function lostSignIn(c: Crawler, a: Admission, m: MoveState): Landing | null {
+  const stopped = new URL(m.res.finalUrl ?? a.url);
+  if (isDestructivePath(stopped.pathname) || (a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return null;
+  const landing = classifyAdmission(c, a, m);
+  return landing?.keepRequested === true && landing.problem !== 'redirected-offsite' ? landing : null;
+}
+
+/** Where the probe says to take the link: its landing, or null when it is not visited. */
+function landingOfProbe(c: Crawler, a: Admission, m: MoveState): Landing | null {
+  // A probe that stopped before a hop into a logout or delete path (`/bye` to `/logout`) has no body to judge, and
+  // nothing was requested at that hop: a link is not visited, a start URL has nothing to crawl.
+  if (m.res.skipped) return lostSignIn(c, a, m) ?? refuseStoppedHop(c.s, new URL(m.res.finalUrl ?? a.url), a.url, a.isStart);
+  return probeUnusable(c, a, m.res) ? null : classifyAdmission(c, a, m);
+}
+
+/**
+ * Whether the landing is refused for its path: a redirect can land on a path the requested one did not name
+ * (`/bye` to `/logout` must not be visited, F27), or on an excluded one. A start URL then has nothing to crawl.
+ */
+function refusedLanding(c: Crawler, a: Admission, admitted: string): boolean {
+  const { s } = c;
+  const landedPath = new URL(admitted).pathname;
+  // The page pass signs in with the spec of the path it is given, which is the landing's, not the requested path's:
+  // a link that an anonymous page sends to a path a spec with `auth` covers would be requested with the session.
+  const landedGuarded = a.foundOnGuardedPage || specForPath(s.plan.specs, landedPath)?.frontmatter.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
+  if (landedGuarded && isDestructivePath(landedPath)) {
+    const skippedPath = maskPath(landedPath);
+    if (a.isStart) {
+      throw new InfraError(`cannot crawl ${a.url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`);
+    }
+    s.skippedByAdmission.add(skippedPath);
+    return true;
+  }
+  // before the re-probe: an excluded path is on the user's never-visit list, so no request goes there with the session
+  if (isExcludedPath(s, landedPath)) {
+    if (a.isStart) {
+      throw new InfraError(`cannot crawl ${a.url}: it lands on ${maskPath(landedPath)}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
+    }
+    // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
+    const where = new URL(a.url);
+    const maskedLanding = maskPath(landedPath);
+    warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${maskedLanding}; not visited`);
+    s.excludedByAdmission.add(maskedLanding);
+    // as the link a probe sent to a left-out page: a landing that only a built-in list names does not leave the link out
+    if (isLeftOut(s, landedPath)) recordLeftOutByRedirect(s, maskPath(where.pathname));
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The page pass will request the landing with the landing spec's sign-in, which is not the one the probe used
+ * when the requested path has another or none: an anonymous `/go` that leads to `/account/settings` was probed
+ * without the session, and the signed-in page may send the session on into a logout or delete path (a hop the
+ * browser does not route). So the landing is asked again, with its own sign-in, before it is admitted (R2, D304).
+ * A re-probe that cannot finish (more than 5 redirects, a timeout) admits nothing, as the first probe does (B5).
+ * True when the landing is refused.
+ */
+async function refusedOnReprobe(c: Crawler, a: Admission, admitted: string): Promise<boolean> {
+  const { s } = c;
+  const landedPath = new URL(admitted).pathname;
+  const landingAuth = specForPath(s.plan.specs, landedPath)?.frontmatter.auth ?? c.crawl.auth;
+  if (landingAuth === undefined || landingAuth === (a.spec?.frontmatter.auth ?? c.crawl.auth)) return false;
+  const again = await (await authFor(s, landingAuth, a.foundOnGuardedPage)).links.check(admitted);
+  if (again.skipped) return refuseStoppedHop(s, new URL(again.finalUrl ?? admitted), a.url, a.isStart) === null;
+  // The answer is read in full (F3, D352): a re-probe that cannot finish, leaves the origin or ends anywhere but on the
+  // landing is a bounce the first probe never saw, and the page pass would follow it with the landing's session.
+  const bounce = reprobeBounce(s, again, admitted);
+  if (bounce === null) return false;
+  if (a.isStart) throw new InfraError(`cannot crawl ${a.url}: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`);
+  // The landing was asked (with the session, so it is no "path not requested") and nothing is visited: the warning names
+  // it, so a signed-in page that is never crawled is not silent (F14). It is on neither path list: the safety list holds
+  // logout and delete paths, `excludedPaths` the ones an exclude glob names (B1, D354).
+  const where = new URL(a.url);
+  warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} not visited: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`);
+  return true;
+}
+
+/**
+ * A page a spec asked for is kept although the probe saw it leave the origin, and its pass would follow the whole chain. With
+ * `exclude` set, the rest of the chain is asked by hand first: true when it leads to an excluded page of the site (D412).
+ */
+async function refusedThroughAnotherOrigin(c: Crawler, a: Admission, admitted: string): Promise<boolean> {
+  const { leftOut, deadline } = c.s.plan;
+  if (!leftOut?.length) return false;
+  const http = httpFor(c.s, admitted);
+  const auth = a.spec?.frontmatter.auth ?? c.crawl.auth;
+  const storageState = auth !== undefined && c.s.deps.auth ? await c.s.deps.auth.storageStatePath(auth) : undefined;
+  const to = await redirectIntoLeftOut(admitted, { globs: leftOut, deadline, ...(http ? { http } : {}), ...(storageState !== undefined ? { storageState } : {}) });
+  return to !== undefined && refuseStoppedHop(c.s, new URL(to, admitted), a.url, a.isStart) === null;
+}
+
+/** The page URL to visit, or null when it was visited already or the page limit is reached. */
+function admitVisit(c: Crawler, admitted: string): string | null {
+  if (c.visited.has(admitted)) return null;
+  if (c.visited.size >= c.crawl.maxPages) {
+    c.s.refusedByLimit.add(admitted);
+    return null;
+  }
+  c.visited.add(admitted);
+  return admitted;
+}
+
+/** Whether a link is crawled: probed, followed to where it lands, checked against the safety and exclude lists, and not yet visited. Its page URL, or null. */
+async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedPage = false): Promise<string | null> {
+  const { s, crawl } = c;
+  const url = onCrawlOrigin(c, link);
+  if (url === null) return null;
+  noteNamed(c.trail, url);
+  const pathname = new URL(url).pathname;
+  const spec = specForPath(s.plan.specs, pathname);
+  const { links } = await authFor(s, spec?.frontmatter.auth ?? crawl.auth, foundOnGuardedPage);
+  const a: Admission = { url, isStart, foundOnGuardedPage, spec, links };
+  // A link is probed and visited with the sign-in of its own spec or the crawl's, or the http access of the crawl's
+  // origin: when it carries credentials a logout or delete path is not requested, as in the page pass that found
+  // the link. A link found on a page that carried credentials is held to the same rule: its own probe may send
+  // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
+  const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
+  if (refusedByPath(c, a, pathname, guarded && isDestructivePath(pathname))) return null;
+  // a link back to the start page is no linked page
+  if (!isStart && url !== normalizeUrl(crawl.startURL)) noteAsked(c.trail, url);
+  const landing = landingOfProbe(c, a, await probeAdmission(c, a));
+  if (landing === null) return null;
+  if (refusedLanding(c, a, landing.admitted)) return null;
+  if (await refusedOnReprobe(c, a, landing.admitted)) return null;
+  if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return null;
+  if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);
+  if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
+    // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
+    warnOnce(s, `${new URL(url).pathname} was redirected to the login page (${new URL(landing.admitted).pathname}); the crawl checked the login page, not the page behind it`);
+  }
+  return admitVisit(c, landing.admitted);
+}
+
+/** The jobs of one round: each admitted page at each crawl viewport. */
+function roundJobs(c: Crawler, frontier: string[], round: number, widest: number): Job[] {
+  const { s, crawl } = c;
+  const jobs: Job[] = frontier.flatMap((url) => {
+    const pathname = new URL(url).pathname;
+    const spec = specForPath(s.plan.specs, pathname);
+    return crawl.viewports.map((width): Job => ({
+      route: spec ? spec.frontmatter.route : pathname,
+      url,
+      width,
+      ...(spec ? { spec } : {}),
+      discover: width === widest,
+      widest: width === widest,
+      key: keyFor(s, spec ? spec.frontmatter.route : pathname, url, width),
+    }));
+  });
+  // the first page job scheduled: the start URL at its first width
+  if (round === 1 && jobs[0]) jobs[0].readAppVersion = true;
+  if (round === 1) for (const job of jobs) if (job.discover) job.startsCrawl = true;
+  return jobs;
+}
+
+/** One round: visit the frontier, then admit the links it found, in sorted order. The next frontier. */
+async function crawlRound(c: Crawler, frontier: string[], round: number, widest: number): Promise<string[]> {
+  const { s } = c;
+  s.deps.log.info(`round ${round}: ${frontier.length} new ${frontier.length === 1 ? 'page' : 'pages'}`);
+  emit(s, { type: 'round', round, pages: frontier.length });
+  // each link found this round, and whether a page that carried credentials linked to it
+  const discovered = new Map<string, boolean>();
+  const jobs = roundJobs(c, frontier, round, widest);
+  s.scheduled += jobs.length;
+  await pool(jobs, s.plan.concurrency, async (job) => {
+    const found = await runJob(s, job);
+    for (const url of found.links) discovered.set(url, found.guarded || discovered.get(url) === true);
+  });
+  if (round === 1) markDroppedStartLinks(s);
+  const next: string[] = [];
+  for (const url of [...discovered.keys()].sort()) {
+    try {
+      const admitted = await admit(c, url, false, discovered.get(url) === true);
+      if (admitted) next.push(admitted);
+    } catch (e) {
+      // an auth state that fails to load here (first matched by a link of this round) must not lose the pages
+      // measured so far: it stops the crawl like a job that threw, and the partial report is written (D176)
+      throw new PoolFailure(e);
+    }
+  }
+  return next;
+}
+
+/** A crawl: admit the start URL, then visit round after round until no page is new. */
+export async function runCrawl(s: RunSession): Promise<void> {
+  const crawl = s.plan.crawl;
+  if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
+  const startURL = normalizeUrl(crawl.startURL);
+  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), trail: newLinkTrail() };
+  s.trustedOrigins.add(c.origin);
+  const widest = Math.max(...crawl.viewports);
+
+  let frontier: string[] = [];
+  const first = await admit(c, startURL, true);
+  if (first) {
+    frontier = [first];
+    noteNamed(c.trail, first);
+  }
+  let round = 0;
+  while (frontier.length > 0) {
+    round++;
+    frontier = await crawlRound(c, frontier, round, widest);
+  }
+  // every page that was admitted moved on to an excluded one: a crawl that checked nothing is not a pass
+  if (round > 0 && s.pages.length === 0 && s.movedToLeftOut > 0) {
+    throw new InfraError(`cannot crawl ${startURL}: every page of the crawl moves to an excluded path (${excludeListsOf(s)}), so nothing was checked`);
+  }
+  if (crawl.auth !== undefined && first) judgeLinkTrail(s, c.trail, first);
+  if (s.refusedByLimit.size > 0) s.warnings.push(pageLimitSentence(crawl.maxPages, s.refusedByLimit.size));
+}

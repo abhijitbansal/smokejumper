@@ -348,6 +348,24 @@ describe('renderJunit', () => {
     expect(root.attrs).toMatchObject({ tests: '18', failures: '0', errors: '3' });
   });
 
+  it('says of the unread links of a crawl start page that they were not read, not that a check threw', () => {
+    const base = report([], { pages: [page('/', 1440, { incomplete: ['links'] })] });
+    const root = parse(renderJunit({ ...base, summary: { ...base.summary, exitCode: 3 as const } }));
+    expect(testcase(root, '/', 'links@1440').children.map((c) => c.attrs.message)).toEqual([
+      'the links of the start page could not be read, so no other page was looked for (see the report warnings)',
+    ]);
+    expect(testcase(root, 'smokejumper', 'run').children.map((c) => c.attrs.message)).toEqual(['run did not complete: the links of the start page of a crawl could not be read']);
+  });
+
+  it('says of a signed-in crawl whose links all left the site that the sign-in may be lost, not that a check threw', () => {
+    const base = report([], { pages: [page('/', 1440, { incomplete: ['sign-in'] })] });
+    const root = parse(renderJunit({ ...base, summary: { ...base.summary, exitCode: 3 as const } }));
+    expect(testcase(root, '/', 'sign-in@1440').children.map((c) => c.attrs.message)).toEqual([
+      'every link of the signed-in crawl was sent to another origin, so no linked page was checked; the sign-in may be lost (see the report warnings)',
+    ]);
+    expect(testcase(root, 'smokejumper', 'run').children.map((c) => c.attrs.message)).toEqual(['run did not complete: every link of a signed-in crawl was sent to another origin, so the sign-in may be lost']);
+  });
+
   it('counts an incomplete check once as an error when a gating finding already fails its testcase', () => {
     const gating = make(1, { source: 'console', viewports: [375], route: '/cart', message: 'Console error' });
     const root = parse(renderJunit(report([gating], { pages: [page('/cart', 375, { incomplete: ['console'] })] })));
@@ -422,7 +440,11 @@ describe('renderJunit', () => {
     });
 
     it('still writes the run error when no cause is recorded, naming the budget', () => {
-      expect(runCase(parse(renderJunit(incomplete({ pages: [] }))))).toEqual([['error', 'incomplete', 'run did not complete: the budget ran out before the run completed']]);
+      expect(runCase(parse(renderJunit(incomplete({ pages: [page('/a', 375)] }))))).toEqual([['error', 'incomplete', 'run did not complete: the budget ran out before the run completed']]);
+    });
+
+    it('says that no page was checked, not that the budget ran out, when the report has no page (a browser that did not start, D424)', () => {
+      expect(runCase(parse(renderJunit(incomplete({ pages: [] }))))).toEqual([['error', 'incomplete', 'run did not complete: no page was checked (see the warnings)']]);
     });
 
     it.each([

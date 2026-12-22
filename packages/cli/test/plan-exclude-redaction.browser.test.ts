@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadSpecs } from '@smokejumper/spec';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 const home = (links: string): string =>
   `<!doctype html><html lang="en"><head><title>Home | Shop</title></head><body><main><h1>Home</h1>${links}</main></body></html>`;
@@ -32,9 +32,8 @@ describe('plan --all honours crawl.exclude for a link written with a trailing sl
   const project = (exclude: string[]) =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], crawl: { exclude: ${JSON.stringify(exclude)} } });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], crawl: { exclude: exclude } }),
       },
-      { linkCli: true },
     );
   // the pages asked for, once each (the reachability probe asks for `/` as well as the crawl)
   const pagesRequested = () => [...new Set(site.requests.filter((q) => q.method === 'GET' && !q.url.includes('favicon')).map((q) => q.url))].sort();
@@ -77,9 +76,8 @@ describe('plan does not draft a page that a redirect lands on an excluded path, 
   const project = (baseURL: string) =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], crawl: { exclude: ['/account/delete', '/admin'] } });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: baseURL, viewports: [1440], crawl: { exclude: ['/account/delete', '/admin'] } }),
       },
-      { linkCli: true },
     );
   const specsOf = async (cwd: string) => (await readdir(join(cwd, 'smokejumper', 'specs')).catch(() => [])).sort();
   const pagesRequested = () => [...new Set(site.requests.filter((q) => q.method === 'GET' && !q.url.includes('favicon')).map((q) => q.url))].sort();
@@ -150,7 +148,7 @@ describe('plan prints no credential from a path parameter either (D230)', () => 
   });
 
   const project = (baseURL: string) =>
-    tempProject({ 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440] });\n` }, { linkCli: true });
+    tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: baseURL, viewports: [1440] }) });
 
   it('plan <route> that fails names the path with the parameter redacted', async () => {
     const cwd = await project(site.url);
@@ -193,8 +191,7 @@ describe('plan prints no credential from a link or a page address (D230)', () =>
 
   const project = () =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440] });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440] }) },
     );
 
   it('plan --all names a skipped link and a browser error without the token', async () => {

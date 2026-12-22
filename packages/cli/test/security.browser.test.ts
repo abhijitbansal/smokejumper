@@ -2,7 +2,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, latestRun, page, runCli, tempProject, configYaml } from './helpers';
+import { heldFiles } from './share-copy-helpers';
 
 interface ReportFinding {
   source: string;
@@ -23,17 +24,16 @@ const ruleTargets = (report: { findings: ReportFinding[] }) =>
     .map((f) => [f.details?.ruleId, subjectOf(f), /parameter "([^"]+)"/.exec(f.message)?.[1]].filter(Boolean).join(' '))
     .sort();
 
-const config = (url: string, extra = '') =>
-  `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [1440]${extra} });\n`;
+const config = (url: string, extra: Record<string, unknown> = {}) =>
+  configYaml({ baseURL: url, viewports: [1440], ...extra });
 const spec = (route: string) => `---\nroute: ${route}\npurpose: test\nviewports: [1440]\nstatus: approved\n---\n`;
 
-const project = (url: string, routes: string[] = ['/'], extra = '') =>
+const project = (url: string, routes: string[] = ['/'], extra: Record<string, unknown> = {}) =>
   tempProject(
     {
-      'smokejumper.config.ts': config(url, extra),
+      'smokejumper.config.yaml': config(url, extra),
       ...Object.fromEntries(routes.map((route, i) => [`smokejumper/specs/page-${i}.md`, spec(route)])),
     },
-    { linkCli: true },
   );
 
 // One marker per channel, so a leak names its channel. Each is built at run time; the tail is what must never appear.
@@ -63,13 +63,15 @@ const BINARY = /\.(png|jpe?g|webp|zip)$/;
 /** A list of parts as a script expression that joins them, so the page's HTML never holds the whole value. */
 const joined = (parts: string[], with_ = ''): string => `${JSON.stringify(parts)}.join(${JSON.stringify(with_)})`;
 
-/** Every file of a run directory that is not an image or a trace, by its path in the directory. */
+/** Every file of a run directory that is not an image or a trace, and every file the copy to send holds packed inside it, by path. */
 async function textFiles(dir: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || BINARY.test(entry.name)) continue;
     const path = join(entry.parentPath, entry.name);
-    out[path.slice(dir.length + 1)] = await readFile(path, 'utf8');
+    const name = path.slice(dir.length + 1);
+    out[name] = await readFile(path, 'utf8');
+    for (const [held, bytes] of heldFiles(out[name])) if (!BINARY.test(held)) out[`${name}!${held}`] = bytes.toString('utf8');
   }
   return out;
 }
@@ -143,6 +145,8 @@ describe('the security check never prints a secret', () => {
 
     const files = await textFiles(dir);
     expect(Object.keys(files)).toEqual(expect.arrayContaining(['report.json', 'report.html', 'summary.md', 'junit.xml']));
+    // positive control: the request logs inside the copy to send were unpacked and are searched too
+    expect(Object.keys(files).some((name) => name.includes('!requests/'))).toBe(true);
     // positive control: the request log did record the URL that carried the encoded marker
     expect(Object.entries(files).some(([name, text]) => name.startsWith('requests/') && text.includes('/pixel.png?payload='))).toBe(true);
     expectNoTail({ ...files, stdout: r.stdout, stderr: r.stderr });
@@ -195,18 +199,18 @@ describe('the security check in a run', () => {
   });
 
   it('checks.security.enabled: false runs without the check', async () => {
-    const { code, report } = await run(await project(site.url, ['/'], ', checks: { security: { enabled: false } }'));
+    const { code, report } = await run(await project(site.url, ['/'], { checks: { security: { enabled: false } } }));
     expect(code).toBe(0);
     expect(report.findings).toEqual([]);
   });
 
   it('checks.security.rules switches one rule off and leaves the others', async () => {
-    const { report } = await run(await project(site.url, ['/powered'], ", checks: { security: { rules: { 'missing-headers': false } } }"));
+    const { report } = await run(await project(site.url, ['/powered'], { checks: { security: { rules: { 'missing-headers': false } } } }));
     expect(securityOf(report).map((f) => f.details?.ruleId)).toEqual(['server-disclosure']);
   });
 
   it('an unknown rule in the config is exit 2 and lists the accepted rules', async () => {
-    const cwd = await project(site.url, ['/'], ", checks: { security: { rules: { 'missing-header': false } } }");
+    const cwd = await project(site.url, ['/'], { checks: { security: { rules: { 'missing-header': false } } } });
     const r = await runCli(['run'], { cwd });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(

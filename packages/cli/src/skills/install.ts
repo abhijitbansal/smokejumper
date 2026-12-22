@@ -1,5 +1,7 @@
 import { lstat, mkdir, readlink, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { linkAbove } from './linked';
+import { SKILL_RELEASES } from './releases';
 import {
   SKILL_MARKER_FILE,
   readMarker,
@@ -24,7 +26,12 @@ export interface InstallResult {
   agent: SkillAgent;
   dir: string;
   outcome: InstallOutcome;
-  reason?: 'modified' | 'linked';
+  /** `folder-linked`: a folder above the skill is a link; `through` names it. */
+  reason?: 'modified' | 'linked' | 'folder-linked';
+  /** The folder above the skill that is a link. On an `unchanged` result: the skill is there through it (F15). */
+  through?: string;
+  /** What to do about a `folder-linked` target, from `settleFolderLinks`. */
+  hint?: string;
   modified: string[];
 }
 export interface InstallOptions {
@@ -33,14 +40,18 @@ export interface InstallOptions {
   force: boolean;
   dryRun: boolean;
   version: string;
+  /** Folders of the project that are links (`linkedFolders`); a skill under one is skipped. Absent for the home directory. */
+  linked?: ReadonlySet<string>;
 }
-export type SkillState = 'current' | 'outdated' | 'modified' | 'missing';
+/** `linked`: a folder above the skill is a link, so nothing was read. */
+export type SkillState = 'current' | 'outdated' | 'modified' | 'missing' | 'linked';
 export interface SkillStatus {
   skill: string;
   agent: SkillAgent;
   dir: string;
   state: SkillState;
   installedVersion: string | null;
+  through?: string;
 }
 
 type Bundle = ReadonlyMap<string, SkillTree>;
@@ -51,6 +62,9 @@ interface Target {
   dir: string;
 }
 
+/** `.claude/skills/<skill>` of a target, with `/` separators. */
+const relativeDir = (target: Target): string => `${AGENT_SKILL_DIRS[target.agent]}/${target.skill}`;
+
 /** Skill names in code-unit order, then agents in install order. */
 function targetsFor(bundle: Bundle, root: string, agents: readonly SkillAgent[]): Target[] {
   const ordered = SKILL_AGENTS.filter((agent) => agents.includes(agent));
@@ -59,26 +73,16 @@ function targetsFor(bundle: Bundle, root: string, agents: readonly SkillAgent[])
   );
 }
 
-/**
- * Skill trees an earlier release told users to copy by hand, so those copies carry no marker. Hash and paths are of
- * `git show v0.1.0:skills/smokejumper/SKILL.md` (D272). A copy that hashes to one is an old pristine copy, not an edit.
- */
-const HAND_COPY_RELEASES: Record<string, readonly SkillMarker[]> = {
-  smokejumper: [
-    { version: '0.1.0', sha256: '44961478745730aa0f9c5d9442fe267c324176914cf9e50ef238fc42cc363265', files: ['SKILL.md'] },
-  ],
-};
-
 /** The marker of the copy, or, when it has none, the release whose files it holds byte for byte (null when none). */
 function vouchingMarker(skill: string, installed: SkillTree, marker: SkillMarker | null): SkillMarker | null {
   if (marker !== null) return marker;
-  const known = HAND_COPY_RELEASES[skill] ?? [];
+  const known = SKILL_RELEASES[skill] ?? [];
   return known.find((release) => treeSha256(subTree(installed, release.files!)) === release.sha256) ?? null;
 }
 
-type PathKind = 'none' | 'link' | 'directory' | 'other';
+export type PathKind = 'none' | 'link' | 'directory' | 'other';
 
-async function pathKind(path: string): Promise<PathKind> {
+export async function pathKind(path: string): Promise<PathKind> {
   try {
     const info = await lstat(path);
     if (info.isSymbolicLink()) return 'link';
@@ -185,7 +189,7 @@ async function unlinkLinksOnPath(dir: string, path: string): Promise<void> {
 }
 
 /** Writes `dir/path`. A link at the path or above it is replaced, never written through. */
-async function writeBytes(dir: string, path: string, bytes: Buffer | string): Promise<void> {
+export async function writeBytes(dir: string, path: string, bytes: Buffer | string): Promise<void> {
   const target = join(dir, path);
   try {
     await unlinkLinksOnPath(dir, path);
@@ -197,7 +201,7 @@ async function writeBytes(dir: string, path: string, bytes: Buffer | string): Pr
 }
 
 /** Removes a file and then each parent folder it leaves empty, up to but not including `stop`. */
-async function removeFile(path: string, stop: string): Promise<void> {
+export async function removeFile(path: string, stop: string): Promise<void> {
   try {
     await unlink(path);
     for (let parent = dirname(path); parent !== stop && parent.startsWith(stop); parent = dirname(parent)) {
@@ -250,7 +254,16 @@ async function installTarget(
     return result(target, 'skipped', { reason: 'linked' });
   }
   if (kind === 'other') return result(target, 'skipped', { reason: 'modified' });
+  return updateInstalled(target, bundled, options, apply);
+}
 
+/** A skill folder that exists as a folder: left as it is, brought up to date or, for an edited one, left alone unless `force`. */
+async function updateInstalled(
+  target: Target,
+  bundled: SkillTree,
+  options: InstallOptions,
+  apply: (paths: Iterable<string>, obsolete?: Iterable<string>) => Promise<void>,
+): Promise<InstallResult> {
   const installed = (await readSkillTree(target.dir))!;
   // A file an install would write that is a link is never pristine and never written through: it counts as an edit (D272 part 4).
   const linked = await linkedPaths(target.dir, [...bundled.keys(), SKILL_MARKER_FILE]);
@@ -286,17 +299,29 @@ export async function installSkills(bundle: Bundle, options: InstallOptions): Pr
   const targets = targetsFor(bundle, options.root, options.agents);
   const runDirs = new Set(targets.map((target) => resolve(target.dir)));
   const results: InstallResult[] = [];
-  for (const target of targets) results.push(await installTarget(target, bundle.get(target.skill)!, runDirs, options));
+  for (const target of targets) {
+    const through = linkAbove(options.linked, relativeDir(target));
+    if (through !== null) {
+      results.push(result(target, 'skipped', { reason: 'folder-linked', through }));
+      continue;
+    }
+    results.push(await installTarget(target, bundle.get(target.skill)!, runDirs, options));
+  }
   return results;
 }
 
 /** Where each skill stands: `missing`, `current`, `outdated` (pristine older copy) or `modified`. A link is read through. */
 export async function skillStatus(
   bundle: Bundle,
-  options: { root: string; agents: readonly SkillAgent[] },
+  options: { root: string; agents: readonly SkillAgent[]; linked?: ReadonlySet<string> },
 ): Promise<SkillStatus[]> {
   const statuses: SkillStatus[] = [];
   for (const target of targetsFor(bundle, options.root, options.agents)) {
+    const through = linkAbove(options.linked, relativeDir(target));
+    if (through !== null) {
+      statuses.push({ ...target, state: 'linked', installedVersion: null, through });
+      continue;
+    }
     const installed = await readSkillTree(target.dir);
     if (installed === null) {
       const state = (await pathKind(target.dir)) === 'other' ? 'modified' : 'missing';
@@ -315,10 +340,16 @@ export async function skillStatus(
 }
 
 /** Absolute paths of `<root>/<agent dir>/<name>` that exist, for each OBSOLETE_SKILLS name the bundle does not hold. Deletes nothing. */
-export async function obsoleteSkillDirs(bundle: Bundle, root: string, agents: readonly SkillAgent[]): Promise<string[]> {
+export async function obsoleteSkillDirs(
+  bundle: Bundle,
+  root: string,
+  agents: readonly SkillAgent[],
+  linked?: ReadonlySet<string>,
+): Promise<string[]> {
   const found: string[] = [];
   for (const name of OBSOLETE_SKILLS.filter((skill) => !bundle.has(skill))) {
     for (const agent of SKILL_AGENTS.filter((candidate) => agents.includes(candidate))) {
+      if (linkAbove(linked, `${AGENT_SKILL_DIRS[agent]}/${name}`) !== null) continue;
       const dir = join(root, AGENT_SKILL_DIRS[agent], name);
       if ((await pathKind(dir)) !== 'none') found.push(dir);
     }

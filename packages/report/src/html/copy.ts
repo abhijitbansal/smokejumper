@@ -1,6 +1,7 @@
-import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
+import { appSourceLabel, LOST_SIGN_IN, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
-import { PREVIOUS_SCAN_LIMIT } from './extras';
+import { COMPARE_COPY } from './copy-compare';
+import { PREVIOUS_SCAN_FOLDERS } from './extras';
 
 /**
  * Every sentence the page says, in one place, from `.scratch/mocks/copy.md` (Task 5): one group per tab, then the groups the
@@ -17,23 +18,75 @@ const KEPT_URLS = 20;
 const widthsAll = 'at every screen size';
 const widthsNamed = (names: readonly string[]): string => `on ${names.join(', ')}`;
 const widthsPx = (width: number): string => `at ${width} px`;
+/** `375`, `375 and 768`, `375, 768 and 1440`. */
+const listed = (list: readonly number[]): string => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 
-/** The names of the three screen sizes a run has by default; no other size has a name. */
+/** The names of the three screen sizes a run had by default before 0.4.0, for a report that names no screen. */
 const WIDTH_NAMES: Readonly<Record<number, string>> = { 375: 'phone', 768: 'tablet', 1440: 'desktop' };
 const DEFAULT_WIDTHS = [375, 768, 1440];
 
-/**
- * Where a finding was seen, in words. `runWidths` are the screen sizes of the run. A finding at every size of a run that has
- * two or more says "at every screen size"; the three default sizes, and only those, get their names; any other set is said in pixels.
- */
-function widthsSentence(viewports: readonly number[], runWidths: readonly number[]): string {
-  const at = [...new Set(viewports)].sort((a, b) => a - b);
-  if (at.length === 0) return '';
-  if (runWidths.length > 1 && runWidths.every((w) => at.includes(w))) return widthsAll;
+/** A screen as `run.screens` records it. */
+type NamedScreen = Readonly<{ name: string; width: number; height: number }>;
+
+/** What people call the built-in screens whose name is not a word of its own; any other name is shown as it was typed (D411). */
+const SCREEN_WORDS: Readonly<Record<string, string>> = { 'windows-16': '16-inch Windows laptop', 'macbook-16': '16-inch MacBook Pro' };
+/** The most characters of a screen's name the page shows: a report is input, and a config takes no longer one. */
+const SCREEN_NAME_MAX = 32;
+
+/** A screen's name in words, or null for one that is only named after its width (`1440px`). */
+function screenName({ name, width }: NamedScreen): string | null {
+  if (name === '' || name === `${width}px`) return null;
+  if (Object.hasOwn(SCREEN_WORDS, name)) return SCREEN_WORDS[name] as string;
+  return name.length > SCREEN_NAME_MAX ? `${name.slice(0, SCREEN_NAME_MAX)}…` : name;
+}
+
+/** The name of the screen of a width among the run's, or null when it has none. */
+function nameOfWidth(width: number, screens: readonly NamedScreen[]): string | null {
+  const screen = screens.find((s) => s.width === width);
+  return screen === undefined ? null : screenName(screen);
+}
+
+/** A screen with its size, where a size is first said: `16-inch MacBook Pro (1728 x 1117)`; one with no name is its size. */
+function screenWithSize(screen: NamedScreen): string {
+  const name = screenName(screen);
+  const size = `${screen.width} x ${screen.height}`;
+  return name === null ? size : `${name} (${size})`;
+}
+
+/** The sizes of a finding, ascending: by name where the run's screens have one, else in pixels; null when none has a name. */
+function namedSizes(at: readonly number[], screens: readonly NamedScreen[]): string[] | null {
+  const names = at.map((w) => nameOfWidth(w, screens));
+  return names.every((name) => name === null) ? null : at.map((w, i) => names[i] ?? `${w} px`);
+}
+
+/** The sizes of a report that names no screen: the names of 0.3 for its three default sizes, and only for those. */
+function namesOfOldRun(at: readonly number[], runWidths: readonly number[]): string[] | null {
   const run = [...new Set(runWidths)].sort((a, b) => a - b);
   const isDefaultRun = run.length === DEFAULT_WIDTHS.length && run.every((w, i) => w === DEFAULT_WIDTHS[i]);
-  if (isDefaultRun && at.every((w) => WIDTH_NAMES[w] !== undefined)) return widthsNamed(at.map((w) => WIDTH_NAMES[w] as string));
+  return isDefaultRun && at.every((w) => WIDTH_NAMES[w] !== undefined) ? at.map((w) => WIDTH_NAMES[w] as string) : null;
+}
+
+const isEverySize = (at: readonly number[], runWidths: readonly number[]): boolean => runWidths.length > 1 && runWidths.every((w) => at.includes(w));
+
+/**
+ * Where a finding was seen, in words. `runWidths` are the screen sizes of the run and `screens` its `run.screens`, absent in a
+ * report written before 0.4.0. A finding at every size of a run that has two or more says "at every screen size"; else the sizes
+ * are named where they have a name, and said in pixels where they have none.
+ */
+function widthsSentence(viewports: readonly number[], runWidths: readonly number[], screens?: readonly NamedScreen[]): string {
+  const at = [...new Set(viewports)].sort((a, b) => a - b);
+  if (at.length === 0) return '';
+  if (isEverySize(at, runWidths)) return widthsAll;
+  const names = screens === undefined ? namesOfOldRun(at, runWidths) : namedSizes(at, screens);
+  if (names !== null) return widthsNamed(names);
   return at.length === 1 ? widthsPx(at[0] as number) : `at ${at.join(', ')} px`;
+}
+
+/** The `Screen sizes` cell of a table: the names of the sizes, "every size" for all of them; widths for a report that names none. */
+function sizesCell(viewports: readonly number[], runWidths: readonly number[], screens?: readonly NamedScreen[]): string {
+  if (screens === undefined) return viewports.join(', ');
+  if (isEverySize(viewports, runWidths)) return 'every size';
+  return (namedSizes(viewports, screens) ?? viewports.map(String)).join(', ');
 }
 
 const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${plural(n, unit)} checked`;
@@ -45,6 +98,8 @@ const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: '
 
 export const COPY = {
   widths: widthsSentence,
+  /** The names of the screen sizes (D411). */
+  sizes: { cell: sizesCell, name: nameOfWidth, withSize: screenWithSize },
   level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
   category: {
     a11y: 'Accessibility', layout: 'Layout', errors: 'Errors', network: 'Network', links: 'Links',
@@ -58,9 +113,9 @@ export const COPY = {
       must: 'Fails the run. Fix these first.',
       should: 'Does not fail the run. Fix these soon.',
       look: 'Low importance. Look when you have time.',
-      ignored: 'Hidden on purpose by your config.',
+      ignored: 'Hidden on purpose: a spec, the config or ignore.json says so.',
     } satisfies Record<Level, string>,
-    legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden by config' } satisfies Record<Level, string>,
+    legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden on purpose' } satisfies Record<Level, string>,
     legendAi: 'AI: written by a model, advisory, never fails the run.',
     /** The masthead: the address that was scanned, the run facts that stay under it, and the switch between Day and Night. */
     scanned: 'Scanned',
@@ -68,6 +123,8 @@ export const COPY = {
     runReference: 'Run reference',
     command: 'Command',
     modeToggle: 'Night mode',
+    /** The name of the arrow at the right edge of the tab strip, shown while tabs lie beyond it. */
+    tabsNext: 'Show more tabs',
     /** The stats line under the address: the run's own numbers, each with its unit, in the names of the rest of the page. */
     stat: {
       urls: (n: number) => `${plural(n, 'URL')} visited`,
@@ -81,7 +138,8 @@ export const COPY = {
     tab: {
       findings: (mustFix: number) => `${mustFix} must fix`,
       routes: (n: number) => plural(n, 'route'),
-      performance: (n: number) => plural(n, 'tip'),
+      /** What the verdict of the tab sums: the limits exceeded and the tips, so the word is not "tip". */
+      performance: (n: number) => plural(n, 'finding'),
       network: (n: number) => plural(n, 'problem'),
       reviewNotRun: 'not run',
       reviewItems: (n: number) => plural(n, 'suggestion'),
@@ -98,7 +156,9 @@ export const COPY = {
     /** An incomplete run that did not stop early: routes the run could not check, a check that threw, a flow that needs a model. */
     incompleteUnchecked: (checked: number, total: number) => `${checkedNot(checked, total)}. Fix the cause and run again.`,
     incompleteThrew: (passes: number) => `A check did not complete on ${plural(passes, 'page pass', 'page passes')}. Fix the cause and run again.`,
-    incompleteNeedModel: (flows: number) => `${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
+    incompleteLinks: 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
+    incompleteSignIn: 'Every link was sent to another site, so no linked page was checked. The sign-in may be lost: sign in again and run again.',
+    incompleteNeedModel: (flows: number) =>`${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
     failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>
@@ -128,7 +188,9 @@ export const COPY = {
     kindHead: 'Kind',
     secretTitleMany: (n: number) => `${n} secrets exposed`,
     secretLinkMany: (n: number) => `See all ${n} on Findings`,
-    limitTime: (n: number) => `${plural(n, 'check')} skipped because the time ran out.`,
+    /** A check is a page pass; a journey pass is a user journey, as the run line says (F15). */
+    limitTime: (checks: number, journeys: number) =>
+      `${[checks > 0 ? plural(checks, 'check') : '', journeys > 0 ? plural(journeys, 'user journey') : ''].filter((part) => part !== '').join(' and ')} skipped because the time ran out.`,
     /** What kept a route from being checked, after a count: "2 needs a sign-in" reads "1 needs a sign-in, 1 did not load". */
     kindWord: {
       unreachable: 'did not load',
@@ -153,14 +215,17 @@ export const COPY = {
     aiTitle: 'Did an AI look?',
     aiReview: 'Review of the pages',
     aiAnalysis: 'Anomalies in the numbers',
-    detailsTitle: 'Run details',
   },
 
   findings: {
     title: 'Findings',
-    intro: (n: number) => `${plural(n, 'finding')}. Each says what it is, where, why it matters and what to do.`,
+    /** `fixes` is the number of cards: a defect found on 20 routes is 20 findings and one fix, which the header and the tab labels count (F7). */
+    intro: (n: number, fixes: number) => `${plural(n, 'finding')}${fixes === n ? '' : `, ${plural(fixes, 'fix', 'fixes')}`}. Each says what it is, where, why it matters and what to do.`,
     where: 'Where',
     why: 'What was seen',
+    request: 'Request',
+    reason: 'Reason',
+    noAddress: 'address not recorded',
     todo: 'What to do',
     copy: 'Copy',
     copied: 'Copied',
@@ -171,10 +236,12 @@ export const COPY = {
     routes: 'Routes',
     id: 'Id',
     /** The reason a config rule gave for ignoring a finding. */
-    suppressed: (reason: string) => `suppressed: ${reason}`,
+    suppressed: (reason: string, from?: 'spec' | 'file' | 'config') =>
+      `suppressed: ${reason}${from ? ` (written in ${{ spec: 'a spec file', file: 'smokejumper/ignore.json', config: 'the config' }[from]})` : ''}`,
     ignoredToggle: (n: number) => `Show ${n} ignored`,
     /** The summary of the closed fold that holds the ignored cards. */
-    ignoredFold: (n: number) => `${plural(n, 'finding')} ignored by a rule of the config`,
+    // a spec file, the config or ignore.json can be what says so: the words name none of them
+    ignoredFold: (n: number) => `${plural(n, 'finding')} ignored on purpose`,
     /** The label of the row that says whether a finding is new, in the baseline or ignored. */
     status: 'Status',
     widthsAll,
@@ -184,6 +251,64 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
+    /** The disclosure of a card that stands for several pages (D414). */
+    alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
+    address: 'Address',
+    /** Under a page past the ones a card renders; the finding's id follows it. */
+    beyond: 'The pictures and files of this page are not on this report page. Look in report.json for the id',
+  },
+
+  /** The Ignore button of a card and the bar that builds the command (D413). The page only builds the command: it writes nothing. */
+  ignore: {
+    open: 'Ignore',
+    page: 'On this page only',
+    everywhere: 'Everywhere',
+    remove: 'Remove from the list',
+    listedPage: 'In the list: this page',
+    listedEverywhere: 'In the list: everywhere',
+    listedOther: 'In the list: another page',
+    pageNote: 'This page did not load, so there is nothing to ignore. To leave it out of runs, add it to exclude in the config.',
+    barTitle: 'Findings to ignore',
+    countOne: 'finding chosen',
+    countMany: 'findings chosen',
+    reason: 'Why ignore them? (required)',
+    needReason: 'Type a reason to see the command.',
+    dropped: 'Some characters were left out, so the command is safe to paste.',
+    explain: 'The page cannot change your project, so paste this in the project’s folder. The next run then lists them under Ignored.',
+  },
+
+  /**
+   * `report --live` (D413): `hint` is in the Ignore bar of the page on disk, the rest is what the live page writes. It is apart from
+   * `ignore`, whose whole text is part of the script of `report.html`.
+   */
+  live: {
+    hint: 'Or open the report with smokejumper report --live to save from the page.',
+    explain: 'Save writes the file smokejumper/ignore.json in your project. Nothing else changes.',
+    save: 'Save',
+    needReason: 'Type a reason, then save.',
+    undo: 'Undo',
+    ignored: 'Ignored from the next run',
+    everywhere: 'on every page',
+    reason: 'Reason',
+    savedOne: 'finding saved to',
+    savedMany: 'findings saved to',
+    removedOne: 'entry removed from',
+    removedMany: 'entries removed from',
+    effect: 'This takes effect with the next run. Commit the file.',
+    gone: 'The server did not answer. Check that smokejumper report --live is still running, then try again.',
+    trace: 'trace (open it from the run folder)',
+  },
+
+  /** The picture of a finding and what its caption says is on it (D410). */
+  picture: {
+    show: 'Show the picture',
+    showAt: (width: number) => `Show the picture at ${width} px`,
+    box: 'The box marks the element.',
+    edge: (width: number) => `The dashed line is the right edge of the ${width} px screen.`,
+    screen: (width: number) => `Screen width: ${width} px.`,
+    plain: (width: number | undefined) => `${width === undefined ? 'Nothing' : `Taken at ${width} px. Nothing`} is marked on this picture.`,
+    altBox: 'a box round the element',
+    altEdge: 'a dashed line at the right edge of the screen',
   },
 
   a11y: {
@@ -219,8 +344,9 @@ export const COPY = {
     checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
       notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
     more: 'Details',
-    /** The checks of a route that did not complete (D140), by id. */
-    incomplete: (ids: readonly string[]) => `incomplete: ${ids.join(', ')}`,
+    /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
+    incomplete: (ids: readonly string[]) =>
+      `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id === LOST_SIGN_IN ? 'links led to another site, sign-in may be lost' : id)).join(', ')}`,
     tags: 'Tags',
     tagFilter: 'Show only routes with a tag',
     /** The number after a tag in the filter: the routes of the run that hold it. */
@@ -273,6 +399,8 @@ export const COPY = {
     /** `warn` and `fail` are the limits of the run (`perf.slowWarnMs`, `perf.slowFailMs`); a limit that is not stored is named in words. */
     slowIntro: (warn: string | undefined, fail: string | undefined) =>
       `Over ${warn ?? 'the warn limit'} warns. Over ${fail ?? 'the fail limit'} on your own site fails the run. Another company's server only warns, and a request that never finished only warns.`,
+    /** The same fact as the Overview's speed line: a run with no page load time says "not measured", never "nothing slow". */
+    slowNotMeasured: 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
     slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */
@@ -293,10 +421,10 @@ export const COPY = {
     previousSummary: ({ compared, worse, newPages, gonePages }: { compared: number; worse: number; newPages: number; gonePages: number }) => {
       const lead =
         compared === 0
-          ? 'No page is in both runs, so none could be compared.'
-          : `Of ${plural(compared, 'page')} in both runs, ${worse === 0 ? 'no page' : worse} got slower or heavier than the limits.`;
+          ? 'No check is in both runs, so none could be compared.'
+          : `Of ${plural(compared, 'check')} in both runs, ${worse === 0 ? 'no check' : worse} got slower or heavier than the limits.`;
       // "not in" and not "new" or "gone": a run that did not visit every page (`run --changed`) has the others of the earlier run left over
-      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'page is' : 'pages are'} not in the earlier run.`;
+      const added = newPages === 0 ? '' : ` ${newPages} ${newPages === 1 ? 'check is' : 'checks are'} not in the earlier run.`;
       const removed = gonePages === 0 ? '' : ` ${gonePages} ${gonePages === 1 ? 'is' : 'are'} not in this run.`;
       return `${lead}${added}${removed}`;
     },
@@ -304,7 +432,7 @@ export const COPY = {
     previousLcp: (now: string, up: string) => `LCP ${now}, up ${up}`,
     previousTransfer: (now: string, up: string) => `transfer ${now}, up ${up}`,
     previousNone: {
-      'no-earlier-run': `No earlier run of this group or site is among the ${PREVIOUS_SCAN_LIMIT} newest runs.`,
+      'no-earlier-run': `No earlier run of this group or site was found in the ${PREVIOUS_SCAN_FOLDERS} newest run folders.`,
       'outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
       unreadable: 'The earlier run could not be read.',
       'no-pages': 'No page of this run was measured, so there is nothing to compare.',
@@ -314,9 +442,8 @@ export const COPY = {
   network: {
     title: 'Network problems',
     intro:
-      'Only requests that went wrong are listed: a call that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total.',
-    failed: (status: number) => `returned ${status}`,
-    suppressed: 'allowed by your config',
+      'Only requests that went wrong are listed: a request that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total. A request that the browser cancelled is not a failure and is listed apart, at the end.',
+    suppressed: 'allowed on purpose',
     slowApi: (took: string, limit: string) => `took ${took} (the limit for a call is ${limit})`,
     heavy: (transferred: string, limit: string) => `${transferred} transferred (the limit is ${limit})`,
     /** `requests` is the count already written with its thousands separators (`3,707`). */
@@ -330,8 +457,33 @@ export const COPY = {
     kind: { failed: 'Failed call', 'slow-api': 'Slow call', 'slow-request': 'Slow request', 'heavy-page': 'Heavy page' },
     /** A page pass whose failed calls the summary does not list. */
     failedNone: (n: number) => `${plural(n, 'call')} failed`,
-    failedMore: (n: number) => `and ${n} more in the request log`,
-    log: 'Request log',
+    /** Why the failed-requests check does not list a failed request (F4). Another check may list its address. */
+    leftOut: {
+      otherCall: 'The failed-requests check does not count it: it went to another site that is not one of your apiOrigins.',
+      otherSite: 'The failed-requests check does not count it: of another site it counts only scripts and stylesheets, so an image, a font or an analytics request is not reported.',
+      unlisted: 'The failed-requests check did not list it. Usual causes: the page asked for it ahead of time (a prefetch), or it failed after the page was checked.',
+      checkOff: 'The failed-requests check did not run, so it lists no failed request.',
+    },
+    /** The same in a few words, for the list of a page's failed requests, which can hold many. */
+    leftOutShort: {
+      otherCall: 'Not counted: not one of your apiOrigins.',
+      otherSite: "Not counted: another site's file.",
+      unlisted: 'Not listed: maybe a prefetch.',
+      checkOff: 'Not listed: the check was off.',
+    },
+    /** The summary of the fold of a failed row, when every failed request of the pass is in it. */
+    showFailed: (n: number) => (n === 1 ? 'Show the failed request' : `Show the ${n.toLocaleString('en-US')} failed requests`),
+    /** The same, when the list is cut. */
+    showSomeFailed: (shown: number, total: number) => `Show ${shown.toLocaleString('en-US')} of the ${total.toLocaleString('en-US')} failed requests`,
+    failedLabel: (route: string, viewport: number) => `Failed requests of ${route} at ${viewport} px`,
+    moreInFile: (n: number) => `and ${n.toLocaleString('en-US')} more in the file`,
+    moreInFiles: (n: number) => `and ${n.toLocaleString('en-US')} more in the request files`,
+    cancelledLine: (n: number) =>
+      `${n.toLocaleString('en-US')} ${n === 1 ? 'request was' : 'requests were'} cancelled by the browser. This is not a failure.`,
+    cancelledLabel: 'Cancelled requests',
+    column: { page: 'Page', method: 'Method', address: 'Address', type: 'Type', status: 'Status or browser error', reason: 'Reason', time: 'Time', size: 'Size' },
+    notRecorded: 'not recorded',
+    log: 'All requests of this page (JSON file)',
     noSummary: 'No request-log summary is available for this report.',
     noSummaryWhy: 'The summary is computed from the files in requests/ when the report is written; this report was written without them.',
     notAnalyzedTitle: 'Not analyzed',
@@ -346,7 +498,7 @@ export const COPY = {
       'Nothing recorded whether a review ran. The run was made without the smokejumper skill, or before 0.3. To add one, ask your coding agent to review this run.',
     who: 'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
     looks: 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
-    difference: 'How it differs from AI anomalies: this tab looks at pages; AI anomalies looks at numbers.',
+    difference: 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
     ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
     ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',
     /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
@@ -372,13 +524,49 @@ export const COPY = {
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
   },
 
-  /** The AI anomalies tab. */
+  /** The Anomalies tab: what the scan of the code flagged (D406), then what an AI said about the numbers. */
   anomalies: {
-    title: 'AI anomalies in the numbers',
-    who: 'Who runs it: smokejumper analyze --print computes the numbers with no model and costs nothing; the skill runs it after every QA run. An AI explains the flags only when you ask.',
-    looks: 'What it looks at: numbers only. No screenshot or page text leaves your machine for this step.',
+    title: 'Anomalies in the numbers',
+    who: 'What runs by itself: a scan at the end of every run, crawl and baseline. It is code, uses no AI and costs nothing.',
+    looks: 'What the scan reads: the request logs and timings of this run, on your computer. It sends nothing anywhere.',
+    ai: 'What does not run by itself: an AI explaining these numbers. Your agent can do that with smokejumper analyze, only after you agree, because request paths and screenshots go to its model.',
     difference: 'How it differs from AI review: this tab looks at numbers; AI review looks at pages.',
-    passes: (n: number) => `Compared ${plural(n, 'group')} of numbers.`,
+    passes: (n: number) => `Read the numbers of ${plural(n, 'page visit')}.`,
+    tooFew: 'Pages were not compared with each other: that needs 5 pages at one screen width.',
+    compared: (ref: string) => `Compared with the earlier run ${ref}.`,
+    notCompared: (why: string) => `Not compared with an earlier run: ${why}.`,
+    itemsTitle: 'What the scan flagged',
+    hints: 'These are hints to look at. They never fail the run.',
+    /** The screen sizes of a row, and the start of a sentence that only some of them say. */
+    widths: (list: readonly number[]) => `${listed(list)} px`,
+    atWidths: (list: readonly number[]) => `At ${listed(list)} px: `,
+    countOnly: 'This report holds the count only. To add the list, run smokejumper analyze --print on this run.',
+    firstOf: (shown: number, all: number) => `The table covers the first ${shown} of ${all} flagged numbers. To see them all, run smokejumper analyze --print on this run.`,
+    column: { what: 'What stands out', page: 'Page', width: 'Screen width', measured: 'What was measured', against: 'Compared with' },
+    kind: {
+      'outlier-transfer': 'Much heavier than your other pages',
+      'outlier-transfer-low': 'Much lighter than your other pages',
+      'outlier-requests': 'Many more requests than your other pages',
+      'outlier-requests-low': 'Far fewer requests than your other pages',
+      'outlier-lcp': 'Main content shows later than on your other pages',
+      'outlier-latency': 'A request is slower than it usually is',
+      'regression-transfer': 'Heavier than in the earlier run',
+      'regression-lcp': 'Main content shows later than in the earlier run',
+      'endpoint-new': 'Makes a request the earlier run did not',
+      'endpoint-gone': 'No longer makes a request the earlier run made',
+      'status-mix': 'Request errors changed since the earlier run',
+    },
+    otherPages: 'the other pages of this run at the same width',
+    sameRequest: 'the same request on the other page visits of this run',
+    earlierRun: (ref: string) => `the earlier run ${ref}`,
+    anEarlierRun: 'an earlier run',
+    /** Why a report holds no scan. */
+    why: {
+      noPages: 'The run visited no page, so there was nothing to scan.',
+      allSkipped: 'Every page was skipped, so there was nothing to scan.',
+      noLog: 'No page of this run has a request log that could be read, so there was nothing to scan.',
+      missing: 'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
+    },
   },
 
   /** One line per AI state, used on Overview, Routes and both AI tabs. */
@@ -402,7 +590,8 @@ export const COPY = {
 
   analysis: {
     nothingOdd: 'code found nothing odd',
-    flagged: (n: number) => `code flagged ${plural(n, 'number')}; the AI was not asked`,
+    /** `atLeast`: the report lists a part of the flags, so there may be more rows than it can count. */
+    flagged: (n: number, atLeast = false) => `code flagged ${atLeast ? 'at least ' : ''}${plural(n, 'thing')} to look at; the AI was not asked`,
     analysed: (odd: number) => `an AI looked at the flagged numbers and found ${plural(odd, 'odd thing')}`,
     notComputed: 'not computed for this run',
   },
@@ -424,8 +613,9 @@ export const COPY = {
   /** How the run was made: the crawl's sign-in, the commit, the app version, the tool. */
   run: {
     label: {
-      started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Mode', widths: 'Screen sizes', signIn: 'Sign-in',
+      started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Command', widths: 'Screen sizes', signIn: 'Sign-in',
       commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', notCompared: 'Not compared', git: 'Git', app: 'App', tool: 'Made by',
+      configFile: 'Config file', excluded: 'Routes left out', ignored: 'Findings ignored', changed: 'Settings changed',
     },
     crawlAuth: (key: string) => `crawled signed in as "${key}"`,
     commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),
@@ -447,16 +637,78 @@ export const COPY = {
     tool: (version: string) => `smokejumper ${version}`,
   },
 
+  /**
+   * "How this run was set up", on the Overview (v0.4): the facts that are always on screen, and under one expander every setting,
+   * the routes left out, the flags, the names of the environment variables and the git status.
+   */
+  setup: {
+    title: 'How this run was set up',
+    /** Only a setting in the state `changed` counts: baseURL and concurrency are always `set`, and are no change. */
+    changed: (n: number) => (n === 0 ? 'none' : plural(n, 'setting')),
+    uncommitted: (files: number | null) => (files === null ? 'files not committed' : `${plural(files, 'file')} not committed`),
+    cleanShort: 'no uncommitted changes',
+    unchecked: 'changes not checked',
+    widthsOnly: (widths: readonly number[]) => `${widths.join(', ')} px`,
+    /** A report may keep no path (a crawl of another address), so no path is not said to be no match. */
+    excluded: (patterns: number, paths: number) => (paths === 0 ? plural(patterns, 'pattern') : `${plural(patterns, 'pattern')}, ${plural(paths, 'path')}`),
+    ignored: (n: number) => `${plural(n, 'finding')}: show ${n === 1 ? 'it' : 'them'}`,
+    changeFile: 'To change a setting, edit',
+    changeNoFile: 'To change a setting, add it to a smokejumper config file (npx smokejumper init writes one).',
+    printShows: 'To see every setting and its default, run',
+    allSummary: (n: number) =>
+      n === 0 ? 'Show the rest of the setup' : `Show ${n === 1 ? 'the 1 setting' : `all ${n} settings`}, the flags, variables and uncommitted files`,
+    heading: { config: 'Settings', excluded: 'Left out of the run', flags: 'Flags', env: 'Environment variables', git: 'Git status' },
+    group: {
+      pages: 'Pages and screens', checks: 'Checks', speed: 'Speed limits', access: 'Sign-in and access', model: 'AI model',
+      files: 'Files and folders', run: 'Run', other: 'Other',
+    },
+    word: { on: 'on', off: 'off', none: 'none' },
+    defaultIs: 'Default:',
+    defaultNotRecorded: 'Default: not recorded in this report',
+    atDefaultNotPrinted: (n: number) => `${n} more at ${n === 1 ? 'its' : 'their'} default ${n === 1 ? 'is' : 'are'} not printed.`,
+    excludedPatterns: 'Patterns',
+    excludedPaths: 'Paths they matched',
+    /** `openRunFolder` of the CLI reads git for neither of the two crawls named here (`packages/cli/test/report-setup-copy.test.ts` holds the claim). */
+    gitNone: "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
+    detached: 'none (detached HEAD)',
+    clean: 'No uncommitted changes.',
+    filesNotRecorded: 'This report says how many files were not committed, and not which.',
+    /** Past the first 30, or outside the folder of the config (a larger repository holds files that are not the project's): never named. */
+    more: (n: number) => `and ${n} more, not listed`,
+    /** For a report that counts the files and names none: "and N more" would follow nothing. */
+    noneListed: (n: number) => (n === 1 ? '1 file, not listed by name' : `${n} files, none listed by name`),
+    /** The word beside the two status characters of a file; a state is never told by a colour alone. */
+    fileState: {
+      modified: 'modified', typeChanged: 'type changed', added: 'added', deleted: 'deleted', renamed: 'renamed', copied: 'copied',
+      untracked: 'untracked', ignored: 'ignored', conflict: 'conflict', unknown: 'unknown status',
+    },
+    noRecord: 'This report holds no record of the config, the flags or the environment variables.',
+    configNotRecorded: 'Not recorded in this report',
+    noConfigFileDefaults: 'No config file: the defaults',
+    noConfigFile: 'No config file',
+    /** A crawl of another site leaves the file name out on purpose, so "No config file" could be false there. */
+    configNotNamed: "Not named: a crawl of an address that is not the project's baseURL does not record it",
+    /** `set` is a value this run used that has no fixed default (the address, the machine's concurrency), set in the config or not. */
+    stateKey: 'changed: not the default. set: the value this run used; it has no fixed default. default: not changed.',
+    state: { default: 'default', changed: 'changed', set: 'set' },
+    emptyValue: 'empty',
+    flagsNone: 'No flags were given.',
+    envNone: 'No environment variable changed the run.',
+  },
+
+  /** The Compare tab, the trends on Performance and the tab count (v0.4), in `copy-compare.ts`. */
+  compare: COMPARE_COPY,
+
   /** The "i" hint under the heading of each panel. */
   hint: {
     label: 'About this section',
     fix: 'The most urgent things first. Each says where it is and what to do. The full list is on Findings.',
     fixSuggest: 'Nothing fails the run. These are the most useful suggestions. The full list is on Findings.',
-    kind: 'The same findings counted by kind, so you see where trouble clusters. Counts only; each row opens Findings.',
+    kind: 'The same findings counted by kind, so you see where trouble clusters. A defect counts on each route it is found; the header and the tabs count it once. Each row opens Findings.',
     route: 'The routes with the most findings. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
-    details: 'When and how this run was made.',
+    details: 'The config file, the screen sizes, the code and the settings of this run.',
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
     journeys: 'Scripted sequences of clicks and whether they worked.',
     perfVerdict: 'Did anything go over a limit, and how many tips are there. The counts match Findings.',
@@ -468,6 +720,7 @@ export const COPY = {
     reviewCoverage: 'Which routes the AI was offered and which it says it reviewed.',
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
+    scanItems: 'What the code found unusual in the numbers, without AI. Each row is a place to look.',
     notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
     judgments: 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
     drafts: 'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
@@ -478,6 +731,8 @@ export const COPY = {
     budgets: 'The limits your specs set for a route, against what was measured.',
     lighthouse: 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
     previous: 'Pages that got slower or heavier than the limits since the previous run. A small change is not listed.',
+    /** The same panel when the page also lists the pages that got faster (a comparison against the same run is in the page). */
+    previousFaster: 'Pages that got slower or heavier than the limits since the previous run, then the pages that got faster. A small change is not listed.',
   },
 } as const;
 
@@ -521,7 +776,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
   'failed-requests': {
     title: 'A request failed',
-    todo: 'Open the request log. Fix the address, the server error or the missing file, or allow the failure in the spec if it is expected.',
+    todo: 'Fix the address, the server error or the missing file that caused it, or allow the failure in the spec if it is expected.',
   },
   a11y: { title: 'Accessibility problem', todo: 'Open the how-to-fix link, then change the marked element. Fix the critical and serious ones first.' },
   'broken-links': { title: 'A link leads nowhere', todo: 'Fix the link address or add the missing page.' },

@@ -6,7 +6,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { capText, type GitReason, type RunGit } from '@smokejumper/core';
+import { capText, MAX_GIT_FILES, type GitReason, type RunGit, type RunGitFile } from '@smokejumper/core';
 import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, lfsPathsOf, regularFilesIn } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
@@ -137,22 +137,9 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
 
   const unknown = (reason: GitReason): GitRead => ({ git: { commit, branch, dirty: null, changedFiles: null }, reason });
 
-  // exit 1 is "no key matches": no filter
-  let names: string[] = [];
-  if (filters.kind === 'timeout') return unknown('timeout');
-  if (filters.kind === 'ok') {
-    names = filterNamesOf(filters.stdout);
-  } else if (filters.kind !== 'failed' || filters.code !== 1) {
-    return unknown('error');
-  }
-  const off = filterOffFlags(names);
-  if (off === null) return unknown('error');
-  if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return unknown(reasonOfSilence(topCall, 'error') ?? 'error');
-  const top = topCall.stdout.replace(/\n$/, '');
-  // exit 1 is "not set": not a sparse checkout
-  if (sparseCall.kind === 'timeout') return unknown('timeout');
-  if (sparseCall.kind !== 'ok' && !(sparseCall.kind === 'failed' && sparseCall.code === 1)) return unknown('error');
-  const sparse = sparseCall.kind === 'ok' && sparseCall.stdout.trim() === 'true';
+  const facts = repoFacts(filters, topCall, sparseCall);
+  if (typeof facts === 'string') return unknown(facts);
+  const { off, top, sparse } = facts;
 
   const ignored = (await Promise.all((opts.ignore ?? []).map((entry) => insidePath(cwd, entry)))).filter((p): p is string => p !== null);
   const counted = await countUncommitted(
@@ -169,10 +156,43 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
     ignored,
   );
   if (typeof counted === 'string') return unknown(counted);
+  return readOfCount(commit, branch, counted, await folderPrefix(top, cwd));
+}
+
+/** What the work tree is, as far as the first calls answered: the filters turned off, the top folder and whether it is sparse. */
+interface RepoFacts {
+  off: NonNullable<ReturnType<typeof filterOffFlags>>;
+  top: string;
+  sparse: boolean;
+}
+
+/** The facts of the work tree from the answers of its calls, or the reason that one of them did not give. */
+function repoFacts(filters: Call, topCall: Call, sparseCall: Call): RepoFacts | GitReason {
+  // exit 1 is "no key matches": no filter
+  let names: string[] = [];
+  if (filters.kind === 'timeout') return 'timeout';
+  if (filters.kind === 'ok') {
+    names = filterNamesOf(filters.stdout);
+  } else if (filters.kind !== 'failed' || filters.code !== 1) {
+    return 'error';
+  }
+  const off = filterOffFlags(names);
+  if (off === null) return 'error';
+  if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return reasonOfSilence(topCall, 'error') ?? 'error';
+  const top = topCall.stdout.replace(/\n$/, '');
+  // exit 1 is "not set": not a sparse checkout
+  if (sparseCall.kind === 'timeout') return 'timeout';
+  if (sparseCall.kind !== 'ok' && !(sparseCall.kind === 'failed' && sparseCall.code === 1)) return 'error';
+  const sparse = sparseCall.kind === 'ok' && sparseCall.stdout.trim() === 'true';
+  return { off, top, sparse };
+}
+
+/** The read of a count of uncommitted files: the commit and the branch stand whatever the count is. */
+function readOfCount(commit: string, branch: string | null, counted: Exclude<Awaited<ReturnType<typeof countUncommitted>>, string>, prefix: string | null): GitRead {
   const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
   // every file that reads modified is a git-lfs file: whether the tree is dirty is not known
   if (counted.changed === 0 && counted.notCompared > 0) return { git: { commit, branch, dirty: null, changedFiles: null, ...notCompared }, reason: 'filters' };
-  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared } };
+  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared, ...fileList(counted.files, prefix) } };
 }
 
 type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
@@ -180,6 +200,26 @@ type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-
 /** The tag `ls-files -v` gives an entry that is skip-worktree (`S`), or assume-unchanged (the tag in lower case: `h`, `s`, `m`, ...). */
 const SKIP_WORKTREE_TAG = 0x53;
 const isFlaggedTag = (tag: number | undefined): boolean => tag === SKIP_WORKTREE_TAG || (tag !== undefined && tag >= 0x61 && tag <= 0x7a);
+
+/**
+ * `<tag> <path>`: whether the entry hides something from `status`. A lower-case tag (assume-unchanged) does, whether its file is
+ * there or not: git never removes such a file, and does not report a deletion of it. An `S` entry does when its file is there (any
+ * kind of file: a link is a file that is there), and when its file is gone unless this is a sparse checkout, where git removes the
+ * files outside the cone. Only ENOENT and ENOTDIR mean gone: a file that cannot be looked at is not taken for gone.
+ * `prefix` is the top of the work tree and a `/`: the path of an entry is relative to it.
+ */
+function hidesFromStatus(record: Buffer, prefix: Buffer, sparse: boolean): boolean {
+  const tag = record[0];
+  if (!isFlaggedTag(tag) || record[1] !== 0x20) return false;
+  if (tag !== SKIP_WORKTREE_TAG) return true;
+  try {
+    lstatSync(Buffer.concat([prefix, record.subarray(2)]));
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return !(sparse && (code === 'ENOENT' || code === 'ENOTDIR'));
+  }
+}
 
 /**
  * Whether the index has an entry marked assume-unchanged or skip-worktree that hides an edit or a deletion: `status` does not look at
@@ -205,30 +245,12 @@ function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string
       child.kill('SIGKILL');
       settle({ kind: 'timeout' });
     }, timeoutMs);
-    /**
-     * `<tag> <path>`: whether the entry hides something from `status`. A lower-case tag (assume-unchanged) does, whether its file is
-     * there or not: git never removes such a file, and does not report a deletion of it. An `S` entry does when its file is there (any
-     * kind of file: a link is a file that is there), and when its file is gone unless this is a sparse checkout, where git removes the
-     * files outside the cone. Only ENOENT and ENOTDIR mean gone: a file that cannot be looked at is not taken for gone.
-     */
-    const hides = (record: Buffer): boolean => {
-      const tag = record[0];
-      if (!isFlaggedTag(tag) || record[1] !== 0x20) return false;
-      if (tag !== SKIP_WORKTREE_TAG) return true;
-      try {
-        lstatSync(Buffer.concat([prefix, record.subarray(2)]));
-        return true;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        return !(sparse && (code === 'ENOENT' || code === 'ENOTDIR'));
-      }
-    };
     child.stdout.on('data', (chunk: Buffer) => {
       if (settled) return;
       const data = rest.length === 0 ? chunk : Buffer.concat([rest, chunk]);
       let start = 0;
       for (let end = data.indexOf(0, start); end !== -1; end = data.indexOf(0, start)) {
-        if (hides(data.subarray(start, end))) {
+        if (hidesFromStatus(data.subarray(start, end), prefix, sparse)) {
           child.kill('SIGKILL');
           settle({ kind: 'ok', hidden: true });
           return;
@@ -260,7 +282,7 @@ async function countUncommitted(
   attrs: (paths: string[]) => Promise<Call>,
   off: string[],
   ignored: string[],
-): Promise<{ changed: number; notCompared: number } | GitReason> {
+): Promise<Counted | GitReason> {
   const statusArgs = (untracked: 'normal' | 'no', pathspecs: string[]): string[] => [
     ...off,
     'status',
@@ -283,12 +305,61 @@ async function countUncommitted(
   // `XY path`: X is the index against HEAD, Y the work tree against the index (`--no-renames`, so one path per record)
   const records = [...outside.stdout.split('\0'), ...insideTracked.stdout.split('\0')].filter((record) => record !== '');
   const workTreeOnly = records.filter((record) => record.startsWith(' M ')).map((record) => record.slice(3));
-  if (workTreeOnly.length === 0) return { changed: records.length, notCompared: 0 };
+  if (workTreeOnly.length === 0) return countedFiles(records, new Set());
   const attributes = await attrs(workTreeOnly);
   if (attributes.kind !== 'ok') return reasonOfSilence(attributes, 'error') ?? 'error';
-  const filtered = new Set(lfsPathsOf(attributes.stdout));
-  const notCompared = workTreeOnly.filter((path) => filtered.has(path)).length;
-  return { changed: records.length - notCompared, notCompared };
+  return countedFiles(records, new Set(lfsPathsOf(attributes.stdout)));
+}
+
+interface Counted {
+  changed: number;
+  notCompared: number;
+  /** every uncommitted file the count holds, sorted by path (the cut to 30 is `fileList`'s) */
+  files: RunGitFile[];
+}
+
+/** The count and the names of the same records: a git-lfs file (`lfs`) that reads modified in the work tree alone is in neither. */
+function countedFiles(records: string[], lfs: ReadonlySet<string>): Counted {
+  const files = uncommittedFiles(records, lfs);
+  return { changed: files.length, notCompared: records.length - files.length, files };
+}
+
+/**
+ * The uncommitted files of the records of `status --porcelain=v1 -z` (`XY path`), sorted by the code units of the path, with the
+ * git-lfs files left out. Only a record that is a modification of the work tree alone (` M`) is left out for being lfs: an edit
+ * that is staged is compared by git itself and counts. A path that was not UTF-8 already holds U+FFFD where the bytes were.
+ */
+export function uncommittedFiles(records: readonly string[], lfs: ReadonlySet<string>): RunGitFile[] {
+  return records
+    .filter((record) => !(record.startsWith(' M ') && lfs.has(record.slice(3))))
+    .map((record) => ({ status: record.slice(0, 2), path: record.slice(3) }))
+    .sort((a, b) => compareText(a.path, b.path) || compareText(a.status, b.status));
+}
+
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The folder of the run (`cwd`) as a prefix of the paths `status` gives, which are relative to the top of the work tree: `''` when it
+ * is the top itself, `web/` for a folder below it, null when it is not under it at all (a `core.worktree` that points elsewhere). The
+ * real paths are compared, so a link does not make a folder look inside or outside (S8).
+ */
+async function folderPrefix(top: string, cwd: string): Promise<string | null> {
+  const realOr = (path: string): Promise<string> => realpath(path).catch(() => path);
+  const rel = relative(await realOr(top), await realOr(cwd));
+  if (rel === '') return '';
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return `${rel.split(sep).join('/')}/`;
+}
+
+/**
+ * `files` and `moreFiles` of `run.git`: the first `MAX_GIT_FILES` of the sorted files that lie under the folder of the run (`prefix`),
+ * and in `moreFiles` every other file of the count, past the 30 or outside the folder, whose names a shareable report must not carry
+ * (a repository above the project holds files that are not the project's). None for a clean tree, so it reads as before.
+ */
+function fileList(files: readonly RunGitFile[], prefix: string | null): Pick<RunGit, 'files' | 'moreFiles'> {
+  if (files.length === 0) return {};
+  const listed = (prefix === null ? [] : files.filter((file) => file.path.startsWith(prefix))).slice(0, MAX_GIT_FILES);
+  return { files: listed, ...(files.length > listed.length ? { moreFiles: files.length - listed.length } : {}) };
 }
 
 const files = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;

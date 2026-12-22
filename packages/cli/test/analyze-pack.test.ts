@@ -22,9 +22,11 @@ function page(over: Partial<PageStats> = {}): PageStats {
     transferBytes: 409_600,
     unsizedRequests: 0,
     thirdParty: { requests: 0, transferBytes: 0, share: null, hosts: [] },
-    statusMix: { '2xx': 30, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0 },
+    statusMix: { '2xx': 30, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, cancelled: 0, other: 0 },
     failedCount: 0,
     failed: [],
+    cancelledCount: 0,
+    cancelled: [],
     slowest: [],
     largest: [],
     duplicates: [],
@@ -308,6 +310,14 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(lines).toContain('  - GET `/api/dup`: 4 times');
     expect(lines).toContain('  - GET `/api/items`: 9 times with 9 different queries');
     expect(md).not.toContain('narrow-only');
+  });
+
+  it.each([
+    ['cancelled', { status: 200, failure: 'net::ERR_ABORTED' }, '  - GET `/api/c`: status 200, cancelled: net::ERR_ABORTED'],
+    ['failed', { failure: 'net::ERR_CONNECTION_RESET' }, '  - GET `/api/c`: failed: net::ERR_CONNECTION_RESET'],
+  ])('words a slow call with a browser error as %s', (_word, over, line) => {
+    const lines = markdown(statsOf([page({ slowest: [call({ path: '/api/c', ...over })] })])).split('\n');
+    expect(lines).toContain(line);
   });
 
   it('says none for a list of calls that is empty', () => {

@@ -2,7 +2,6 @@ import { resolve } from 'node:path';
 import { DEFAULT_EXCLUDES, hasHttpAccess, InfraError, isDestructivePath, maskPath, redactText } from '@smokejumper/core';
 import {
   applyEnvHeaders,
-  loadConfig,
   loadSpecs,
   matchesExcludeGlobs,
   resolveSpecUrl,
@@ -11,11 +10,15 @@ import {
   type Spec,
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { errorText, warnLine } from '../error-text';
+import { excludeProblem } from '../exclude';
 import type { Io } from '../io';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
 import { useConfig, type Session } from '../session';
 import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
 import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, redirectsIntoExcluded, visit, type Crawled } from './page-data';
+import { specsYamlProblem } from './plan-write';
 import type { GlobalOptions } from './shared';
 
 // The part of `plan` that reads the app: which pages a route or `--all` selects and how each is visited. `plan` drafts
@@ -52,15 +55,18 @@ const isInBase = (prefix: string, pathname: string): boolean => prefix === '' ||
 
 const redirectedOutside = (prefix: string): string => `redirected outside the base path ${prefix}`;
 
-/** The built-in and configured exclude globs. They match the full path of a page, base path included (D230). */
-const excludesOf = (config: ResolvedConfig): string[] => [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
+/** The built-in and configured exclude globs, `exclude` and `--exclude` among them (D412). They match the full path of a page, base path included (D230). */
+const excludesOf = (config: ResolvedConfig): string[] => [...DEFAULT_EXCLUDES, ...config.crawl.exclude, ...config.exclude];
+
+/** Which list a glob comes from, for the refusal of a page that it names. */
+export const excludeListOf = (config: ResolvedConfig, glob: string): string => (config.exclude.includes(glob) ? 'exclude or --exclude' : 'a built-in exclude or crawl.exclude');
 
 /** The first exclude glob that names `pathname`, or undefined. */
 const excludingGlob = (excludes: readonly string[], pathname: string): string | undefined => excludes.find((g) => matchesExcludeGlobs([g], pathname));
 
 /** The refusal of a page that an exclude names: it is never visited, as in a crawl (run.ts, D129). */
-const excludedMessage = (pathname: string, glob: string): string =>
-  `cannot plan ${redactText(pathname)}: it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited`;
+const excludedMessage = (pathname: string, glob: string, list: string): string =>
+  `cannot plan ${redactText(pathname)}: it matches the exclude glob ${glob} (${list}), so it is not visited`;
 
 /** The refusal of a page on a logout or delete path when http.headers or http.credentials would go with the request (D304). */
 const destructiveMessage = (pathname: string): string => `cannot plan ${maskPath(pathname)}: ${DESTRUCTIVE_WITH_ACCESS}`;
@@ -89,6 +95,71 @@ export const routeOf = (page: Crawled): string => new URL(page.url).pathname;
 
 const trimSlash = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
 
+/** What a crawl keeps while it walks: where it may go, what it has seen and what it did not request or could not read. */
+interface CrawlState {
+  start: URL;
+  /** the base path: a page outside it is not the app being planned (D230) */
+  prefix: string;
+  excludes: string[];
+  /** a crawl that sends http.headers or http.credentials never requests a logout or delete path, as a run does (D304) */
+  carriesAccess: boolean;
+  unrequested: Map<string, SkippedPage>;
+  /** links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page */
+  seen: Set<string>;
+  failed: Array<{ path: string; skip: SkippedPage }>;
+}
+
+/** Visits the URLs of a frontier, `CONCURRENCY` at a time; a page that cannot be read is recorded in `state.failed`, the start page that cannot be read ends the crawl. */
+async function visitFrontier(
+  browser: Browser,
+  frontier: string[],
+  state: CrawlState,
+  config: ResolvedConfig,
+  withScreenshot: boolean,
+  haveRead: boolean,
+): Promise<Array<Crawled | null>> {
+  const results: Array<Crawled | null> = new Array(frontier.length).fill(null);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < frontier.length; i = next++) {
+      const url = frontier[i] as string;
+      const visited = await visit(browser, url, withScreenshot, config.http, state.excludes, config.exclude);
+      const refused = 'title' in visited ? refusal(state.prefix, state.excludes, routeOf(visited)) : null;
+      const r = refused === null ? visited : { status: null, error: refused };
+      if ('title' in r) results[i] = r;
+      else if (i === 0 && !haveRead && url === state.start.href) throw new InfraError(`cannot plan ${redactText(state.start.href)}: ${planFailure(r)}`);
+      else {
+        const skip = skippedPage(url, r);
+        if (skip) state.failed.push({ path: trimSlash(new URL(url).pathname), skip });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, frontier.length) }, worker));
+  return results;
+}
+
+/** The links of a page that the crawl follows next, added to `found` and to `state.seen`; a destructive one is noted, not requested. */
+function followLinks(page: Crawled, state: CrawlState, found: string[]): void {
+  for (const link of page.links) {
+    let u: URL;
+    try {
+      u = normalize(link);
+    } catch {
+      continue;
+    }
+    if (u.origin !== state.start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
+    if (!isInBase(state.prefix, u.pathname)) continue;
+    if (state.carriesAccess && isDestructivePath(u.pathname)) {
+      const target = maskPath(trimSlash(u.pathname));
+      state.unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
+      continue;
+    }
+    if (matchesExcludeGlobs(state.excludes, u.pathname) || state.seen.has(u.href)) continue;
+    state.seen.add(u.href);
+    found.push(u.href);
+  }
+}
+
 export async function crawlAll(
   browser: Browser,
   start: URL,
@@ -96,65 +167,33 @@ export async function crawlAll(
   withScreenshot: boolean,
 ): Promise<{ pages: Crawled[]; skipped: SkippedPage[] }> {
   const excludes = excludesOf(config);
-  // a page outside the base path is not the app being planned (D230)
-  const prefix = basePathOf(start.href);
-  // a crawl that sends http.headers or http.credentials never requests a logout or delete path, as a run does (D304)
-  const carriesAccess = hasHttpAccess(config.http);
-  if (carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
+  const state: CrawlState = {
+    start,
+    prefix: basePathOf(start.href),
+    excludes,
+    carriesAccess: hasHttpAccess(config.http),
+    unrequested: new Map(),
+    seen: new Set<string>([start.href]),
+    failed: [],
+  };
+  if (state.carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
   const startGlob = excludingGlob(excludes, start.pathname);
-  if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob));
-  const unrequested = new Map<string, SkippedPage>();
-  // links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page
-  const seen = new Set<string>([start.href]);
+  if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob, excludeListOf(config, startGlob)));
   const pages: Crawled[] = [];
-  const failed: Array<{ path: string; skip: SkippedPage }> = [];
   let frontier = [start.href];
   while (frontier.length > 0 && pages.length < config.crawl.maxPages) {
-    const results: Array<Crawled | null> = new Array(frontier.length).fill(null);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      for (let i = next++; i < frontier.length; i = next++) {
-        const url = frontier[i] as string;
-        const visited = await visit(browser, url, withScreenshot, config.http, excludes);
-        const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
-        const r = refused === null ? visited : { status: null, error: refused };
-        if ('title' in r) results[i] = r;
-        else if (i === 0 && pages.length === 0 && url === start.href) throw new InfraError(`cannot plan ${redactText(start.href)}: ${planFailure(r)}`);
-        else {
-          const skip = skippedPage(url, r);
-          if (skip) failed.push({ path: trimSlash(new URL(url).pathname), skip });
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, frontier.length) }, worker));
+    const results = await visitFrontier(browser, frontier, state, config, withScreenshot, pages.length > 0);
     const found: string[] = [];
     for (const page of results) {
       if (!page || pages.length >= config.crawl.maxPages) continue;
       if (pages.some((p) => p.pathname === page.pathname)) continue;
       pages.push(page);
-      for (const link of page.links) {
-        let u: URL;
-        try {
-          u = normalize(link);
-        } catch {
-          continue;
-        }
-        if (u.origin !== start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
-        if (!isInBase(prefix, u.pathname)) continue;
-        if (carriesAccess && isDestructivePath(u.pathname)) {
-          const target = maskPath(trimSlash(u.pathname));
-          unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
-          continue;
-        }
-        if (matchesExcludeGlobs(excludes, u.pathname) || seen.has(u.href)) continue;
-        seen.add(u.href);
-        found.push(u.href);
-      }
+      followLinks(page, state, found);
     }
     frontier = found.sort();
   }
   // a form of a link that failed while the other form of the same page was read is not a lost page
-  const skipped = [...failed.filter((f) => !pages.some((p) => p.pathname === f.path)).map((f) => f.skip), ...unrequested.values()].sort((a, b) =>
+  const skipped = [...state.failed.filter((f) => !pages.some((p) => p.pathname === f.path)).map((f) => f.skip), ...state.unrequested.values()].sort((a, b) =>
     a.target.localeCompare(b.target),
   );
   return { pages: pages.sort((a, b) => a.pathname.localeCompare(b.pathname)), skipped };
@@ -172,6 +211,8 @@ export interface PlanSetup {
 export interface PlanFlags extends GlobalOptions {
   all?: boolean;
   baseUrl?: string;
+  /** path globs of pages to leave out, added to the config's `exclude` (repeatable, D412) */
+  exclude?: string[];
 }
 
 /**
@@ -179,12 +220,13 @@ export interface PlanFlags extends GlobalOptions {
  * warnings and the specs, in that order. `{ error }` is a message for exit 2.
  */
 export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, session?: Session): Promise<PlanSetup | { error: string }> {
-  const cwd = resolve(io.cwd, options.cwd ?? '.');
-  const found = await loadConfig(cwd, options.config);
+  const { cwd, config: found, search } = await loadProjectConfig(io, { ...options, needed: true });
   // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
   if (found !== null) useConfig(session, found, io.env);
   const config = found === null ? null : applyEnvHeaders(found, io.env);
-  if (!config) return { error: `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init` };
+  if (!config) return { error: noConfigMessage(cwd, 'init', search) };
+  const badExclude = excludeProblem(options.exclude);
+  if (badExclude !== null) return { error: badExclude };
   if (!hasRoute && !options.all) return { error: 'give a route or URL to plan (for example /checkout), or use --all to crawl for routes without a spec' };
   let baseURL = config.baseURL;
   if (options.baseUrl !== undefined) {
@@ -196,12 +238,15 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
       return { error: `--base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL` };
     }
   }
-  for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  for (const w of config.warnings) warnLine(io, w);
 
   const specsDir = resolve(config.root, config.specsDir);
+  const unsafe = await specsYamlProblem(specsDir, config.root);
+  if (unsafe !== null) return { error: unsafe };
   const loaded = await loadSpecs(specsDir, config.root);
-  for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${err.message}\n`);
-  return { config, baseURL, specsDir, specs: loaded.specs };
+  for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${errorText(err.message)}\n`);
+  // `plan` only visits and drafts, so `--exclude` is one more entry of the config's `exclude` here
+  return { config: { ...config, exclude: [...config.exclude, ...(options.exclude ?? [])] }, baseURL, specsDir, specs: loaded.specs };
 }
 
 /**
@@ -356,8 +401,11 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
     return { error: destructiveMessage(url.pathname), why: DESTRUCTIVE_WITH_ACCESS };
   }
   const glob = excludingGlob(excludes, url.pathname);
-  if (glob !== undefined) return { error: excludedMessage(url.pathname, glob), why: `it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited` };
-  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes);
+  if (glob !== undefined) {
+    const list = excludeListOf(config, glob);
+    return { error: excludedMessage(url.pathname, glob, list), why: `it matches the exclude glob ${glob} (${list}), so it is not visited` };
+  }
+  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes, config.exclude);
   const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
   if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}`, why: refused };
   if (!('title' in visited)) {

@@ -99,6 +99,11 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** A setting of the config that someone may write in a spec file: what to say beside the accepted keys. */
+const CONFIG_KEY_HINTS: Record<string, string> = {
+  'checks.a11y.gate': ' (checks.a11y.gate is a setting of smokejumper.config.yaml, for every spec)',
+};
+
 function rejectUnknownKeys(
   obj: Record<string, unknown>,
   accepted: readonly string[],
@@ -108,10 +113,8 @@ function rejectUnknownKeys(
 ): void {
   for (const key of Object.keys(obj)) {
     if (!accepted.includes(key)) {
-      fail(
-        `unknown key "${key}" in ${where}; accepted keys: ${accepted.join(', ')}`,
-        path === '' ? key : `${path}.${key}`,
-      );
+      const at = path === '' ? key : `${path}.${key}`;
+      fail(`unknown key "${key}" in ${where}; accepted keys: ${accepted.join(', ')}${CONFIG_KEY_HINTS[at] ?? ''}`, at);
     }
   }
 }
@@ -192,37 +195,23 @@ export interface SpecDataContext {
   entry?: { id: string; line: number };
 }
 
-/**
- * Checks the keys and values of one spec (the frontmatter of a `.md` file, or one entry of a YAML file) and returns
- * them with their warnings. Throws a SpecError at the line of the first problem.
- */
-export function validateSpecData(
-  data: unknown,
-  ctx: SpecDataContext,
-): { frontmatter: SpecFrontmatter; warnings: SpecWarning[] } {
-  const { display, lines } = ctx;
-  const failAt = (message: string, path: string): never => {
-    throw new SpecError(message, { file: display, line: lineFor(lines, path, ctx.entry?.line), path });
-  };
-  checkUnknownKeys(data, ctx.acceptedKeys, ctx.where, failAt);
+type FailAt = (message: string, path: string) => never;
 
-  const result = FrontmatterSchema.safeParse(data);
-  if (!result.success) {
-    const issue = result.error.issues[0];
-    if (issue) {
-      const path = issue.path.map(String).join('.');
-      let missing = false;
-      let cursor: unknown = data;
-      for (const seg of issue.path) {
-        cursor = isPlainObject(cursor) || Array.isArray(cursor) ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
-      }
-      missing = cursor === undefined;
-      const inEntry = ctx.entry === undefined ? '' : ` in spec "${ctx.entry.id}"`;
-      failAt(missing ? `missing required key "${path}"${inEntry}` : `${path}: ${issue.message}`, path);
-    }
+/** The problem with the first schema issue: a missing key or a bad value, at the line of its key. */
+function failOnSchemaIssue(issue: { path: PropertyKey[]; message: string }, data: unknown, ctx: SpecDataContext, failAt: FailAt): never {
+  const path = issue.path.map(String).join('.');
+  let cursor: unknown = data;
+  for (const seg of issue.path) {
+    cursor = isPlainObject(cursor) || Array.isArray(cursor) ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
   }
-  const frontmatter: SpecFrontmatter = result.data!;
+  const missing = cursor === undefined;
+  const inEntry = ctx.entry === undefined ? '' : ` in spec "${ctx.entry.id}"`;
+  return failAt(missing ? `missing required key "${path}"${inEntry}` : `${path}: ${issue.message}`, path);
+}
 
+/** Fails on a suppression the check cannot take; one with no reason is a warning. */
+function checkSuppressions(frontmatter: SpecFrontmatter, ctx: SpecDataContext, failAt: FailAt): SpecWarning[] {
+  const { display, lines } = ctx;
   const warnings: SpecWarning[] = [];
   const checks = frontmatter.checks;
   for (const id of CHECK_ID_LIST) {
@@ -244,7 +233,11 @@ export function validateSpecData(
       }
     });
   }
+  return warnings;
+}
 
+/** A dynamic route needs a concrete url to visit; a flow id appears once. */
+function checkRouteAndFlows(frontmatter: SpecFrontmatter, failAt: FailAt): void {
   if (isDynamicRoute(frontmatter.route) && frontmatter.url === undefined) {
     failAt(`route "${frontmatter.route}" is dynamic: add a "url" key with a concrete path to visit`, 'route');
   }
@@ -253,6 +246,30 @@ export function validateSpecData(
     if (seen.has(flow.id)) failAt(`duplicate flow id "${flow.id}"`, `flows.${i}.id`);
     seen.add(flow.id);
   });
+}
+
+/**
+ * Checks the keys and values of one spec (the frontmatter of a `.md` file, or one entry of a YAML file) and returns
+ * them with their warnings. Throws a SpecError at the line of the first problem.
+ */
+export function validateSpecData(
+  data: unknown,
+  ctx: SpecDataContext,
+): { frontmatter: SpecFrontmatter; warnings: SpecWarning[] } {
+  const { display, lines } = ctx;
+  const failAt: FailAt = (message, path) => {
+    throw new SpecError(message, { file: display, line: lineFor(lines, path, ctx.entry?.line), path });
+  };
+  checkUnknownKeys(data, ctx.acceptedKeys, ctx.where, failAt);
+
+  const result = FrontmatterSchema.safeParse(data);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    if (issue) failOnSchemaIssue(issue, data, ctx, failAt);
+  }
+  const frontmatter: SpecFrontmatter = result.data!;
+  const warnings = checkSuppressions(frontmatter, ctx, failAt);
+  checkRouteAndFlows(frontmatter, failAt);
   return { frontmatter, warnings };
 }
 

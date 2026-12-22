@@ -43,6 +43,13 @@ html:not(.js) .try .cmd__copy {
 .try .note {
   max-width: 40rem;
 }
+/* at 320 px a long address in a checklist is wider than its card: let it break there */
+@media (max-width: 24rem) {
+  .try .try-check .try-code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 .try .note .try-code {
   font-size: 0.95em;
 }
@@ -257,6 +264,27 @@ html:not(.js) .try .cmd__copy {
   height: 0.8rem;
   border: 2px solid var(--cool);
   border-radius: var(--r-tag);
+}
+
+/* slash commands */
+
+.try-slash {
+  display: grid;
+  gap: 1.1rem;
+}
+.try-slash li {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--line-soft);
+}
+.try-slash li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.try-card .names {
+  margin-top: 0;
 }
 
 /* option B, remove */

@@ -21,6 +21,7 @@ export {
   ownerOf,
   readMarks,
   withLegend,
+  writeEntryMarks,
   writeMarks,
   type FieldMark,
   type FieldSource,
@@ -29,6 +30,7 @@ export {
   type SpecMarks,
 } from './spec-comments';
 export { listSpecIds, loadSpecs } from './load';
+export { readSpecFile, readSpecFileBytes } from './spec-file';
 export { serializeSpec, specEntry } from './serialize';
 export { routeMatches, specFileName, specIdForRoute, isDynamicRoute } from './routes';
 export {
@@ -42,12 +44,22 @@ export {
   matchesPathGlobs,
   pathGlobMatcher,
   matchesExcludeGlobs,
+  decodeUnreserved,
+  matchesRouteGlobs,
+  isExcludeGlob,
   BLANKET_REASON,
   type ParsedRequestPattern,
 } from './patterns';
+export { matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS } from './regex-limit';
 export * from './perf';
 export * from './security';
+export { sayingWhy, shownName, shownPath } from './shown-name';
+export * from './screens';
+export * from './ignore';
 export * from './config';
+export * from './config-search';
+export * from './git-root';
+export * from './config-reference';
 export * from './app-version';
 export * from './git-env';
 export { resolveSpecUrl } from './url';

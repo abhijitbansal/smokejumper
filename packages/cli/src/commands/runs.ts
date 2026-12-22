@@ -1,9 +1,12 @@
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
-import { plainLine } from '../text';
-import { runsDirOf, scanRuns, type RunLocation } from './run-ref';
-import { readRunFile } from './run-files';
+import { setOutcome } from '../outcome';
+import { jsonText, plainLine } from '../text';
+import { scanFor } from '../compare/extras';
+import { placeOf } from './report-previous';
+import { resolveRunRef, runsDirOf, scanRuns, type RunLocation } from './run-ref';
+import { readReport, readRunFile } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface RunEntry extends RunLocation {
@@ -87,17 +90,20 @@ type Found = { kind: 'entry'; entry: RunEntry; value: unknown } | { kind: 'warni
 async function readRun(location: RunLocation): Promise<Found> {
   const report = await readJson(location.dir, 'report.json');
   if (report.state !== 'missing') {
-    const entry = report.state === 'ok' ? entryFromReport(location, report.value) : null;
-    return entry === null || report.state !== 'ok'
-      ? { kind: 'warning', text: `${location.ref}: report.json could not be read` }
-      : { kind: 'entry', entry, value: report.value };
+    const got = entryOfRead(report, (value) => entryFromReport(location, value));
+    return got === null ? { kind: 'warning', text: `${location.ref}: report.json could not be read` } : { kind: 'entry', ...got };
   }
   const pack = await readJson(location.dir, join('plan', 'pack.json'));
   if (pack.state === 'missing') return { kind: 'skip' };
-  const entry = pack.state === 'ok' ? entryFromPack(location, pack.value) : null;
-  return entry === null || pack.state !== 'ok'
-    ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` }
-    : { kind: 'entry', entry, value: pack.value };
+  const got = entryOfRead(pack, (value) => entryFromPack(location, value));
+  return got === null ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` } : { kind: 'entry', ...got };
+}
+
+/** The entry and the JSON it came from, or null when the file could not be read or holds no entry. */
+function entryOfRead(read: Read, make: (value: unknown) => RunEntry | null): { entry: RunEntry; value: unknown } | null {
+  if (read.state !== 'ok') return null;
+  const entry = make(read.value);
+  return entry === null ? null : { entry, value: read.value };
 }
 
 export interface ListRunsOptions {
@@ -146,6 +152,35 @@ function renderTable(runs: RunEntry[]): string {
   return rows.map((row) => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  ')).join('\n') + '\n';
 }
 
+/**
+ * The run `report` with no argument opens: the lookup it makes (the latest run that has a report.html, or the one `latest.txt` names).
+ * Null when it finds none, as for a folder that holds only a plan pack, or when the folder cannot be read (H2).
+ */
+async function latestReportOf(io: Io, runsDir: string): Promise<string | null> {
+  try {
+    const found = await resolveRunRef({ runsDir, cwd: io.cwd, ref: undefined, file: 'report.html' });
+    return found.ok ? found.ref : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `compare` with no argument would find an earlier run for the latest one: the same scan that command and the report make
+ * (the group, else the same command and address), so two runs of two sites are not "two runs to compare" (M10). False when it cannot be read.
+ */
+async function latestHasEarlier(io: Io, runsDir: string): Promise<boolean> {
+  try {
+    const found = await resolveRunRef({ runsDir, cwd: io.cwd, ref: undefined, file: 'report.json' });
+    if (!found.ok) return false;
+    const read = await readReport(found.dir);
+    if ('error' in read) return false;
+    return (await scanFor(placeOf(found), read.report)).runs.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function runRuns(options: RunsOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
     let limit = DEFAULT_LIMIT;
@@ -160,8 +195,14 @@ export async function runRuns(options: RunsOptions, io: Io): Promise<number> {
     const runsDir = await runsDirOf(io, options);
     const { runs, warnings } = await listRuns(runsDir, { limit });
     for (const warning of warnings) io.err(`warning: ${plainLine(warning)}\n`);
+    setOutcome(io, 'runs', {
+      runs: runs.length,
+      comparable: !options.json && runs.length > 0 && (await latestHasEarlier(io, runsDir)),
+      latestReport: await latestReportOf(io, runsDir),
+      unreadable: warnings.length,
+    });
     if (options.json) {
-      io.out(`${JSON.stringify({ runsDir, runs }, null, 2)}\n`);
+      io.out(`${jsonText({ runsDir, runs })}\n`);
     } else if (runs.length === 0) {
       io.err(`no runs found in ${plainLine(runsDir)}\n`);
     } else {

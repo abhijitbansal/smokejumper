@@ -1,15 +1,17 @@
 // A saved sign-in in a git work tree that does not ignore it is said, on one line of stderr.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { Browser } from 'playwright';
 import { describe, expect, it } from 'vitest';
+import { GIT_GUARDS } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { isExposedToGit } from '../src/auth/git-ignore';
 import { register } from '../src/commands/auth';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith } from './fake-io';
+import { configYaml } from './helpers';
 
 const noBrowser = async (): Promise<Browser> => {
   throw new Error('no browser in a unit test');
@@ -22,10 +24,7 @@ const chrome = () =>
 /** stderr of a `from-chrome` that saved, in a project with `gitignore` (none: not a git work tree). */
 async function saved(gitignore: string | undefined, stateFile = '.auth/user.json'): Promise<string> {
   const cwd = await makeTempDir('sj-auth-git-');
-  await writeFile(
-    join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: 'http://127.0.0.1:1/login', auth: { user: { storageState: '${stateFile}' } } };\n`,
-  );
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1/login', auth: { user: { storageState: stateFile } } }));
   if (gitignore !== undefined) {
     execFileSync('git', ['init', '--quiet'], { cwd });
     await writeFile(join(cwd, '.gitignore'), gitignore);
@@ -102,6 +101,23 @@ describe('isExposedToGit', () => {
     expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env: { PATH: process.env.PATH } })).toBe(true);
 
     expect(existsSync(marker)).toBe(false);
+  });
+
+  // the same guards as every other git the tool starts in a folder it did not make: no monitor, hook, pager, index write or transport
+  it.skipIf(process.platform === 'win32')('starts git with the guards of the run\'s own git', async () => {
+    const root = await workTree();
+    const bin = await makeTempDir('sj-auth-git-bin-');
+    // a stand-in for git on PATH that writes down what it was given, one argument a line, one file a process
+    await writeFile(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(bin, 'call')}.$$"\nexit 0\n`);
+    await chmod(join(bin, 'git'), 0o755);
+    const state = join(root, '.auth', 'user.json');
+
+    await isExposedToGit(state, { env: { PATH: `${bin}${delimiter}${process.env.PATH}` } });
+
+    const made = (await readdir(bin)).filter((name) => name.startsWith('call.'));
+    const calls = await Promise.all(made.map(async (name) => (await readFile(join(bin, name), 'utf8')).trimEnd().split('\n')));
+    const asked = (path: string): string[] => [...GIT_GUARDS, 'check-ignore', '--quiet', '--', path];
+    expect(calls.sort()).toEqual([asked(state), asked(`${state}.0.tmp`)].sort());
   });
 
   // the folder of the state file is where git is started: a program named git in it, and a PATH entry `.`, must not make it the git that runs

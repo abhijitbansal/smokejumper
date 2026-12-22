@@ -43,7 +43,7 @@ describe('the header names what was scanned, right under the title', () => {
     expect(textOf(/<a class="scanned-url"[^>]*>([\s\S]*?)<\/a>/.exec(head)?.[1] ?? '')).toBe('https://shop.example.test:8443/app');
     expect(head.indexOf('<h1>')).toBeLessThan(head.indexOf('data-part="scanned"'));
     expect(head.indexOf('data-part="scanned"')).toBeLessThan(head.indexOf('data-part="run-stats"'));
-    expect(head.indexOf('data-part="run-stats"')).toBeLessThan(head.indexOf('<dl class="specimen">'));
+    expect(head.indexOf('data-part="run-stats"')).toBeLessThan(head.indexOf('data-part="mode-toggle"')); // the stats end the title block; the side column follows
   });
 
   it('opens the link in a new tab without handing the page its opener', () => {
@@ -143,18 +143,22 @@ describe('the stats line under the URL', () => {
     expect(headerOf(odd)).not.toContain('<b>soon</b>');
   });
 
-  it('colours no level: a run with nothing to fix shows no level mark in the header', () => {
-    expect(headerOf(renderHtml(report([])))).not.toContain('data-level');
+  it('colours no level: the header of a run with a Must fix and a Should fix finding shows the words and no level mark (F18)', () => {
+    const run = report([finding({ id: 'must00000001', gating: true }), finding({ id: 'should0000002', fingerprint: 's'.repeat(64), groupKey: 's'.repeat(64), gating: false, severity: 'medium' })]);
+    const html = renderHtml(run);
+    expect(statOf(html, 'must')).toBe('1 Must fix'); // control: the header does count the findings, so a mark could have been drawn
+    expect(statOf(html, 'should')).toBe('1 Should fix');
+    expect(headerOf(html)).not.toContain('data-level');
+    expect(headerOf(html)).not.toContain('<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="M5.2 1h5.6'); // the Must fix chip icon
   });
 });
 
-describe('the run facts left in the specimen', () => {
-  it('keep the run reference and the command, and no longer repeat the address, the date or the duration', () => {
+describe('the run reference and the command', () => {
+  // they took two rows of the header until 0.4; the Overview's "How this run was set up" holds them now (html-run-setup.test.ts)
+  it('are no longer in the header, which holds the address, the stats, the switch and the verdict only', () => {
     const head = headerOf(renderHtml(withBase('http://localhost:3100')));
-    const specimen = /<dl class="specimen">([\s\S]*?)<\/dl>/.exec(head)?.[1] ?? '';
-    expect(specimen).toContain('<dt>Run reference</dt><dd><code>20261203-120000-abcd</code></dd>');
-    expect(specimen).toContain('<dt>Command</dt><dd>crawl</dd>');
-    for (const word of ['Base URL', 'Collected', 'Duration']) expect(specimen).not.toContain(word);
+    for (const word of ['Run reference', 'Command', 'specimen', 'Base URL', 'Collected', 'Duration']) expect(head).not.toContain(word);
+    expect(dataValues(head, 'part')).toEqual(['scanned', 'run-stats', 'mode-toggle', 'verdict']);
   });
 });
 

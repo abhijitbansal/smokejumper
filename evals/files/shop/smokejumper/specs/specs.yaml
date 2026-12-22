@@ -1,0 +1,20 @@
+# --- smokejumper legend: what each key is for. smokejumper rewrites this block; your other comments are kept. ---
+# `# from: ai` and `# from: plan` mark a value a tool wrote: a refresh may change it in a draft.
+# `# from: you`, or no mark, marks a value of yours: a refresh proposes a change and never makes it.
+# route: the page's path. Filled by plan. A refresh never changes it.
+# url: the path and query to load. Filled by plan. A refresh never changes it.
+# purpose: what the page is for. Filled by plan or the AI review. A refresh may change it.
+# summary: what the page shows and does. Filled by plan or the AI review. A refresh may change it.
+# criticality: high, normal or low. Filled by plan or the AI review. A refresh may change it.
+# tags: labels that group routes. Filled by plan or the AI review. A refresh may change them.
+# auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.
+# viewports: widths to test, when not the config default. Yours; no refresh changes it.
+# sources: code globs for the impact map. Filled by plan. A refresh never changes it.
+# flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.
+# invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.
+# checks: suppressions of findings for this page. Yours; no refresh changes it.
+# budgets: performance limits for this page. Yours; no refresh changes it.
+# status: draft or approved; only approved specs gate. Filled by plan. A refresh never changes it.
+# reviewed: written by the CLI when an AI refresh changed the spec. Do not edit.
+# notes: yours (a compact entry), or the text under the front matter. No refresh changes it.
+# --- end of the smokejumper legend ---

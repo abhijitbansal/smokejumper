@@ -1,4 +1,5 @@
 import {
+  bounded,
   captureAriaSnapshot,
   createSkippedPaths,
   guardDestructiveRequests,
@@ -7,12 +8,15 @@ import {
   httpContextOptions,
   isDestructivePath,
   maskPath,
+  READ_TIMEOUT_MS,
+  ReadTimeout,
   redactText,
+  redirectIntoLeftOut,
   refuseBeforeLoad,
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import type { Browser } from 'playwright';
+import type { Browser, BrowserContext, Page, Request } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -40,6 +44,8 @@ const redirectsIntoDestructive = (pathname: string): string =>
 /** The start of the `error` of a page that a redirect (a hop of the chain, or where it lands) leads into an excluded path; the path follows, redacted. */
 export const REDIRECTS_INTO_EXCLUDED = 'redirected to the excluded path';
 export const redirectsIntoExcluded = (pathname: string): string => `${REDIRECTS_INTO_EXCLUDED} ${redactText(pathname)}`;
+export const EXCLUDED_BESIDE = 'it has a frame or opens a window on the excluded path';
+const excludedBeside = (pathname: string): string => `${EXCLUDED_BESIDE} ${redactText(pathname)}`;
 
 /**
  * The start of the `error` of a page whose redirect chain the probe could not follow to its end (more than 5 redirects, a
@@ -72,6 +78,77 @@ async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, exc
 }
 
 /**
+ * The start of the `error` of a page that loaded and could not be read. Fixed words follow it, never the browser's own: the
+ * error goes into the report and the copy that is sent, and a message of the browser may quote the page or a path.
+ */
+export const PAGE_NOT_READ = 'the page could not be read';
+function notRead(e: unknown): string {
+  if (e instanceof ReadTimeout) return `${PAGE_NOT_READ}: it gave no answer in time`;
+  const moved = /context was destroyed|navigat/i.test((e as Error).message);
+  return `${PAGE_NOT_READ}: ${moved ? 'it reloaded or moved while it was read' : 'the browser reported an error'}`;
+}
+
+/** A visit that gives no page. `opened`: the app answered and the page loaded, and was refused after that (D427). */
+export interface NotCrawled {
+  status: number | null;
+  error?: string;
+  opened?: true;
+}
+
+/** One read of the page, given at most this long: the page may keep its own thread busy without end. */
+type Read = <T>(work: Promise<T>) => Promise<T>;
+
+/** What the planner reads of a loaded page: its URL, title, the whole accessibility snapshot, its links and, when asked, a screenshot. */
+async function readCrawled(page: Page, final: URL, links: string[], withScreenshot: boolean, read: Read): Promise<Crawled> {
+  return {
+    url: page.url(),
+    pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
+    title: await read(page.title()),
+    // the whole text: a caller that writes it somewhere redacts first and cuts after (a cut first can split user info before its "@", D232); the planner prompts cut it themselves
+    ariaSnapshot: await read(captureAriaSnapshot(page, Infinity)),
+    links,
+    ...(withScreenshot ? { screenshot: await read(page.screenshot({ type: 'png' })) } : {}),
+  };
+}
+
+/**
+ * Keeps a visit off the excluded paths of `origin` (D424). No document of one is loaded, in the page or a frame; and the
+ * first one that was asked for, or that the page showed as its address, is remembered, so a script cannot hide it again with
+ * `history.replaceState`. A redirect hop reaches no route, so every request is looked at as well. A `fetch` or an image is no
+ * document and stays as it was (D412).
+ */
+async function keepOffExcluded(context: BrowserContext, origin: string, globs: readonly string[]): Promise<{ watch(page: Page): void; refusal(): string | undefined }> {
+  let first: string | undefined;
+  let visited: Page | undefined;
+  // `beside`: the page did not go there itself; it holds it in a frame or opened a window on it (D427)
+  const isExcluded = (address: string, beside: boolean): boolean => {
+    if (!URL.canParse(address)) return false;
+    const at = new URL(address);
+    if (at.origin !== origin || !matchesExcludeGlobs(globs, at.pathname)) return false;
+    first ??= beside ? excludedBeside(at.pathname) : redirectsIntoExcluded(at.pathname);
+    return true;
+  };
+  const isBeside = (request: Request): boolean => {
+    try {
+      return request.frame().parentFrame() !== null || request.frame().page() !== visited;
+    } catch {
+      return true; // the first request of a new window has no frame yet
+    }
+  };
+  const isRefused = (request: Request): boolean => request.resourceType() === 'document' && isExcluded(request.url(), isBeside(request));
+  context.on('request', isRefused);
+  // registered last, so asked first; an empty answer leaves the page or the frame as it was
+  await context.route('**/*', (route) => (isRefused(route.request()) ? route.fulfill({ status: 204 }) : route.fallback()));
+  return {
+    watch: (page) => {
+      visited = page;
+      page.on('framenavigated', (frame) => isExcluded(frame.url(), frame.parentFrame() !== null));
+    },
+    refusal: () => first,
+  };
+}
+
+/**
  * Loads `url` in a context of its own. With `http.headers` or `http.credentials` the page is never a logout or delete path
  * (the caller refuses it first, and it is refused here too) and the context never requests one for the page, as a pass of
  * `run` does (D304): a script that fetches or navigates to such a path gets an empty answer.
@@ -82,50 +159,77 @@ export async function visit(
   withScreenshot: boolean,
   http?: HttpOptions,
   excludes: readonly string[] = [],
-): Promise<Crawled | { status: number | null; error?: string }> {
+  leftOut: readonly string[] = [],
+  /** `Date.now()` after which the probe of a redirect asks nothing; a caller that has the time budget of a run passes its end */
+  deadline?: number,
+  /** how long each read of the loaded page, and the close of its context, may take */
+  readMs: number = READ_TIMEOUT_MS,
+): Promise<Crawled | NotCrawled> {
+  const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
   if (carriesAccess) {
     const refused = await refusalBeforeLoad(url, http, excludes);
     if (refused !== undefined) return { status: null, error: refused };
+  } else if (leftOut.length > 0) {
+    // a page that `exclude` names is not requested through a redirect either (D412)
+    const to = await redirectIntoLeftOut(url, { globs: leftOut, ...(http ? { http } : {}), ...(deadline !== undefined ? { deadline } : {}) });
+    if (to !== undefined) return { status: null, error: redirectsIntoExcluded(to) };
   }
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });
+  // no service worker: its requests pass the guards below, and it may answer one address with another page (D427)
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', ...httpContextOptions(http) });
   try {
     // the protected preview's headers and credentials go to the visited page's origin only (D154)
     await sendAccessTo(context, http, new URL(url).origin);
     if (carriesAccess) await guardDestructiveRequests(context, new URL(url).origin, createSkippedPaths());
     // a page that sends the visitor to another origin is never opened: the planner would draft the other site
     const guard = await guardOrigin(context, new URL(url).origin);
+    // what no script may lead a draft or a planner to (D412): the pages `exclude` names, and, in a run that sends http access, every excluded one (D352)
+    const kept = await keepOffExcluded(context, new URL(url).origin, carriesAccess ? [...leftOut, ...excludes] : leftOut);
+    const excluded = (): { status: null; error: string } | undefined => {
+      const error = kept.refusal();
+      return error === undefined ? undefined : { status: null, error };
+    };
     const page = await context.newPage();
+    kept.watch(page);
     const elsewhere = (origin: string) => ({ status: null, error: `${OFF_ORIGIN_ERROR} (${origin})` });
     let response;
     try {
       response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
     } catch (e) {
       const blocked = guard.takeBlocked();
-      return blocked !== null ? elsewhere(blocked) : { status: null, error: (e as Error).message.split('\n')[0] as string };
+      return excluded() ?? (blocked !== null ? elsewhere(blocked) : { status: null, error: (e as Error).message.split('\n')[0] as string });
     }
-    const status = response?.status() ?? null;
-    const type = (response?.headers()['content-type'] ?? '').toLowerCase();
-    if (status === null || status >= 400 || !type.includes('html')) return { status };
-    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
-    const links = await page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href));
-    // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
-    const foreign = guard.foreignOrigin(page);
-    if (foreign !== null) return elsewhere(foreign);
-    const final = new URL(page.url());
-    // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
-    if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
-    return {
-      url: page.url(),
-      pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
-      title: await page.title(),
-      // the whole text: a caller that writes it somewhere redacts first and cuts after (a cut first can split user info before its "@", D232); the planner prompts cut it themselves
-      ariaSnapshot: await captureAriaSnapshot(page, Infinity),
-      links,
-      ...(withScreenshot ? { screenshot: await page.screenshot({ type: 'png' }) } : {}),
+    /** The loaded page, read; or why nothing of it is handed on. */
+    const readLoaded = async (): Promise<Crawled | NotCrawled> => {
+      const status = response?.status() ?? null;
+      const type = (response?.headers()['content-type'] ?? '').toLowerCase();
+      if (status === null || status >= 400 || !type.includes('html')) return excluded() ?? { status };
+      await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
+      try {
+        const links = await read(page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)));
+        // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
+        const foreign = guard.foreignOrigin(page);
+        if (foreign !== null) return elsewhere(foreign);
+        const final = new URL(page.url());
+        // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
+        if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
+        const hidden = excluded();
+        if (hidden !== undefined) return hidden;
+        const crawled = await readCrawled(page, final, links, withScreenshot, read);
+        // a page that moved while it was read is not the one that was asked about: nothing of it is handed on
+        return excluded() ?? crawled;
+      } catch (e) {
+        // one route that cannot be read is said so and costs nothing else: not the other routes, not the report of the run
+        return { status: null, error: notRead(e) };
+      }
     };
+    const result = await readLoaded();
+    // a server's redirect to another origin loads the other site: no page of the app was opened
+    const loadedOwn = response !== null && new URL(response.url()).origin === new URL(url).origin;
+    return 'title' in result || !loadedOwn ? result : { ...result, opened: true };
   } finally {
-    await context.close();
+    // a page that is stuck may never let its context close: it is given the same time, and the browser takes it down later
+    await bounded(context.close(), readMs).catch(() => undefined);
   }
 }

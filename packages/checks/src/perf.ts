@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import { DEFAULT_PERF, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
+import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
 import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
@@ -114,6 +114,7 @@ class PerfSession implements CheckSession {
         this.notes.push(`perf: page metrics could not be read: ${firstLine(e)}`);
       }
     }
+    // the JS coverage that `unused-js` reads: a dev server is not asked for it, and `unused-js` is in `DEV_SERVER_SKIPPED`
     if (this.ctx.perf?.widest !== true || this.ctx.devServer) return;
     try {
       await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
@@ -173,9 +174,14 @@ class PerfSession implements CheckSession {
     return [...this.notes];
   }
 
-  /** The load time the slow-load audit judged, in whole milliseconds, or null when the page could not give one. */
+  /** `perf` when the check ran on part of what the page holds (a read that failed leaves a note), so a rule it did not report may have had data. */
+  capped(): string[] {
+    return this.notes.length > 0 ? ['perf'] : [];
+  }
+
+  /** The load time the slow-load audit judged, in whole milliseconds, or null when the page could not give one or the load had not ended (0). */
   metrics(): Record<string, number | null> {
-    return { loadMs: this.loadMs === null || !Number.isFinite(this.loadMs) ? null : Math.round(this.loadMs) };
+    return { loadMs: this.loadMs === null || !Number.isFinite(this.loadMs) || this.loadMs <= 0 ? null : Math.round(this.loadMs) };
   }
 
   async evaluate(): Promise<RawFinding[]> {
@@ -213,5 +219,7 @@ export const perf: CheckPlugin = {
   listener: false,
   // advisory: a read that fails is a warning, and the audits of the request log stand without the page (D292)
   needsPage: false,
+  // the audits a dev server is not asked for: the list `auditRequests` skips, which includes `unused-js` (the JS coverage of `setup`)
+  rulesOff: (run) => (run.devServer ? [...DEV_SERVER_SKIPPED] : []),
   create: (ctx) => new PerfSession(ctx),
 };

@@ -2,8 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright';
 import { captureAriaSnapshot } from './aria';
+import { savedPageText } from './page-text';
 import { SNAPSHOT_MAX_CHARS, SNAPSHOT_TIMEOUT_MS } from './page-pass';
-import { redactText } from './redact';
 import type { JudgeInput, Judgment } from './types';
 
 /** The reason prefix the CLI judge writes when its model call failed (an `unsure` verdict); `agentJudgeReason` reads it back. */
@@ -26,13 +26,11 @@ export function agentJudgeReason(judgments: Judgment[]): JudgeInput['reason'] | 
  * Saves what the judge would see on `page`: the screenshot (as `createJudge` takes it) and the redacted accessibility
  * snapshot (as the page pass saves it, D232), under the run directory. Returns the two paths relative to it.
  */
-export async function saveJudgeInput(page: Page, specId: string, runDir: string): Promise<Pick<JudgeInput, 'screenshot' | 'snapshot'>> {
+export async function saveJudgeInput(page: Page, specId: string, runDir: string, scrub?: (text: string) => string): Promise<Pick<JudgeInput, 'screenshot' | 'snapshot'>> {
   const screenshot = `screenshots/${specId}-judge.png`;
   const snapshot = `snapshots/${specId}-judge.yml`;
   const png = await page.screenshot({ type: 'png' });
-  // Redact the whole text, then cut: a cut first could split user info before its "@" (D232).
-  const redacted = redactText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS));
-  const text = redacted.length > SNAPSHOT_MAX_CHARS ? `${redacted.slice(0, SNAPSHOT_MAX_CHARS)}\n[truncated]` : redacted;
+  const text = savedPageText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS, scrub);
   await Promise.all(['screenshots', 'snapshots'].map((d) => mkdir(join(runDir, d), { recursive: true })));
   await writeFile(join(runDir, screenshot), png);
   await writeFile(join(runDir, snapshot), text);

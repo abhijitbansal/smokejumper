@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { scrubDeep } from '@smokejumper/core';
 import type { ContentPart, ModelPurpose } from './provider';
 
 /** One provider attempt, as the model client reports it (image parts still carry their base64). */
@@ -41,13 +42,14 @@ export interface LlmLogger {
 /**
  * JSONL logger for `<runDir>/llm.jsonl`: one line per provider attempt, appended in call order.
  * Image parts are replaced here, at the sink, by `{ type, mediaType, ref, sha256, bytes }`, so no
- * caller can write base64 to disk by accident. The logger never sees an API key.
+ * caller can write base64 to disk by accident. The logger never sees an API key. With `scrub` (the caller's known secrets)
+ * every text of a line goes through it as it is written (D424); what is sent to the model is not changed.
  */
-export function createLlmLogger(file: string): LlmLogger {
+export function createLlmLogger(file: string, scrub?: (text: string) => string): LlmLogger {
   let tail: Promise<void> = Promise.resolve();
   return {
     append(entry: LlmLogEntry): Promise<void> {
-      const line = `${JSON.stringify(toLine(entry))}\n`;
+      const line = `${JSON.stringify(scrub ? scrubDeep(toLine(entry), scrub) : toLine(entry))}\n`;
       const write = tail.then(async () => {
         await mkdir(dirname(file), { recursive: true });
         await appendFile(file, line, 'utf8');

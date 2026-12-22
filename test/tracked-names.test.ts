@@ -9,15 +9,16 @@ import { root } from './helpers/cli-docs';
 const run = promisify(execFile);
 
 /**
- * No computer name in a tracked file (D339). The id of a run and the name of a shareable report carry the short name of the
- * computer that made them, so a real one that is pasted into a doc, a plan or a test would publish it. This test does not read
- * the name of the computer it runs on (it would then be a different test on every computer): it finds the shape of an id with a
- * computer part and of a shareable file name, and allows the made-up names below. A new made-up name is added to the list in
- * the same commit. What it cannot catch: a computer name written outside an id or a file name (in prose, in a path).
+ * No computer or user name in a tracked file (D339, D409). The id of a run and the name of a shareable report carry the short
+ * name of the user who made them (of the computer, in 0.3), so a real one that is pasted into a doc, a plan or a test would
+ * publish it. This test does not read a name of the computer it runs on (it would then be a different test on every computer):
+ * it finds the shape of an id with a name part and of a shareable file name, and allows the made-up names below. A new made-up
+ * name is added to the list in the same commit. What it cannot catch: a name written outside an id or a file name (in prose,
+ * in a path).
  */
 // made-up names used by docs, plans and tests; `reference` is the computer part of the pinned ids of the reference report;
 // `pr-42` is the group name in the action's artifact name `smokejumper-<group>-<run id>` (test/action.test.ts), which has the shape of a shareable name
-export const ALLOWED_COMPUTER_SLUGS = ['dev-macbook-pro', 'dev-mbp', 'build-box-7', 'runner-7', 'nightly', 'reference', 'pr-42'] as const;
+export const ALLOWED_COMPUTER_SLUGS = ['dev-macbook-pro', 'dev-mbp', 'build-box-7', 'runner-7', 'nightly', 'reference', 'pr-42', 'pat-tester'] as const;
 const ID_WITH_COMPUTER = /\b\d{8}-\d{6}-([a-z0-9](?:[a-z0-9-]{0,18}[a-z0-9])?)-[0-9a-f]{4}\b/g;
 const SHARE_NAME = /\bsmokejumper-([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)-\d{8}-\d{6}-/g;
 const ONE_CHARACTER_REPEATED = /^([a-z0-9])\1*$/;

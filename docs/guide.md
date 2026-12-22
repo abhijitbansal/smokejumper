@@ -1,13 +1,13 @@
 # The whole tool on one page
 
-Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and desktop widths, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
+Smokejumper is a QA agent for web apps. It opens the pages of your app in a real browser at phone, tablet and 16-inch laptop sizes, runs code checks on every one, and fails the build on what is broken. Code decides pass or fail: no model and no API key is needed for the verdict. A model, or your coding agent's own model, is used only where a rule cannot decide: to draft specs, to run written flows, and to review the pages like a manual tester, and what it says never fails a build.
 
-This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
+This page covers everything the tool does today, part by part. A part marked **New in 0.3.0** or **New in 0.4.0** changed or arrived in that release. Each part ends with where the full reference is. For the first run, go to the [quickstart](quickstart.md), or to the [Try it page](https://abhijitbansal.github.io/smokejumper/try.html) of the [showcase site](https://abhijitbansal.github.io/smokejumper/), which walks through a first run with your coding agent; for an index of every doc, to [docs/README.md](README.md).
 
 | Part | What it is |
 | --- | --- |
 | [1. Check a site](#1-check-a-site-crawl) | `crawl`: no setup |
-| [2. Specs](#2-specs) | One file per page, or many in one `specs.yaml` |
+| [2. Specs and the config](#2-specs) | One file per page, or many in one `specs.yaml`; `init` and its config |
 | [3. Run the specs](#3-run-the-specs-run) | `run`, tags, `impact` and `run --changed` |
 | [4. Draft and refresh specs](#4-draft-and-refresh-specs-plan-and-spec) | `plan`, `plan --refresh`, `spec` |
 | [5. Existing apps](#5-existing-apps-baseline) | `baseline` |
@@ -18,7 +18,7 @@ This page covers everything the tool does today, part by part. A part marked **N
 | [10. The terminal and the run log](#10-the-terminal-and-the-run-log) | The live bar, `logs` |
 | [11. Pull requests and CI](#11-pull-requests-and-ci) | `comment`, exit codes |
 | [12. The agent skill](#12-the-agent-skill) | `skills install`, how an agent uses it |
-| [13. Coming in 0.4.0](#13-coming-in-040) | Performance history and trends, and two held items |
+| [13. Compare runs](#13-compare-runs-compare-and-history) | What is new, fixed, slower and faster since any earlier run |
 
 ## 1. Check a site: `crawl`
 
@@ -26,9 +26,11 @@ This page covers everything the tool does today, part by part. A part marked **N
 npx smokejumper crawl http://localhost:3000 --dev-server
 ```
 
-`crawl <url>` follows the same-origin links from the start page (up to 50 pages, `--max-pages` changes it), loads each page at 375, 768 and 1440 px (`--viewports`), and runs every check. It needs no config and no spec, and it never clicks or submits anything. `--dev-server` marks a development server, where React fires effects twice and a slow page only warns. The run ends with a verdict line, the path of `report.html` and an exit code ([part 11](#11-pull-requests-and-ci)).
+`crawl <url>` follows the same-origin links from the start page (up to 50 pages, `--max-pages` changes it), loads each page at four sizes: phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro (`--viewports`, or your own list in the config's [`viewports`](config.md#viewports)), and runs every check. It needs no config and no spec, and it never clicks or submits anything. `--dev-server` marks a development server, where React fires effects twice and a slow page only warns. The run ends with a verdict line, the path of `report.html` and an exit code ([part 11](#11-pull-requests-and-ci)).
 
 **New in 0.3.0.** A crawl says when it stopped at its page limit and how many more pages it found (`run.crawl` in `report.json`); the CLI reports and never asks to raise the limit. `crawl --auth <name>` crawls signed in with one saved sign-in ([part 6](#6-signed-in-pages-auth)).
+
+**New in 0.4.0.** In a subfolder of a project, a crawl uses the project's config and its runs folder ([part 2](#2-specs)).
 
 Reference: [cli.md, crawl](cli.md#crawl).
 
@@ -49,6 +51,11 @@ A spec carries per-route suppressions (with a reason), a sign-in (`auth`), budge
 
 - Four fields that describe a route for people and for the report: `summary`, `criticality` (`high`, `normal` or `low`), `tags` and `reviewed` (who refreshed the spec, and when). The report shows them, and a high criticality route comes first among equal fixes.
 - A legend at the top of a spec file and a `# from:` comment on a field say what each key is and who wrote it (you, the plan, an AI). A field that is yours is never changed in place; a change to it is a proposal ([part 4](#4-draft-and-refresh-specs-plan-and-spec)). `init` writes the legend, and every first draft carries it.
+
+**New in 0.4.0.**
+
+- **`init` writes every setting**, each at its default, commented out and explained in a line. To change one, remove the `# ` in front of its line; a block is commented as a whole. Reading the file runs no code. `init --print-config` prints it, to compare with a config you have.
+- **Any folder of the project works.** A command looks for the config in the folder you are in, then in the folders above it, up to the one that holds `.git`. It says which file it found (`config: <path>`), and uses only files you own.
 
 Reference: [specs.md](specs.md), [config.md](config.md).
 
@@ -84,7 +91,7 @@ Reference: [cli.md, plan](cli.md#plan), [cli.md, spec](cli.md#spec), [specs.md](
 
 ## 5. Existing apps: `baseline`
 
-On an app that already has problems, `smokejumper baseline` records today's findings in a file, so that later runs fail only on new ones. A baselined finding is shown and never gates. Findings on one route that you accept for a reason are suppressed in its spec instead, and stay in the report as suppressed.
+On an app that already has problems, `smokejumper baseline` records today's findings in a file, so that later runs fail only on new ones. A baselined finding is shown and never gates. Findings on one route that you accept for a reason are suppressed in its spec instead, and stay in the report as suppressed. `smokejumper ignore <id> --reason "..."` ignores one finding you have seen, on its page or everywhere, and the config's `ignore` takes rules; the report's Ignore button writes the command for you (and saves it itself under `smokejumper report --live`). A page you do not want looked at goes in `exclude` ([config](config.md#exclude)).
 
 Reference: [cli.md, baseline](cli.md#baseline).
 
@@ -109,7 +116,7 @@ Reference: [cli.md, auth](cli.md#auth), [cli.md, signed-in safety](cli.md#signed
 | `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
-| `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
+| `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
@@ -124,16 +131,23 @@ Reference: [checks.md](checks.md).
 
 Every `run`, `crawl` and `baseline` writes `report.json` (the schema is versioned), `report.html`, `junit.xml`, `summary.md` and the evidence of each finding (screenshot, trace, request log) into `.smokejumper/runs/<run id>/`. Known secret shapes are masked in all of it. `--run-id <name>` groups the runs of one task, `smokejumper runs` lists them and `smokejumper report` opens one.
 
-`report.html` is one self-contained file that opens from disk, with no network at view time. Its tabs: Overview, Findings, Routes, Performance, Network, Anomalies and Review.
+`report.html` is one self-contained file that opens from disk, with no network at view time. Its tabs: Overview, Findings, Compare, Routes, Performance, Network, Anomalies and Review.
 
 **New in 0.3.0.**
 
 - **A new page.** The first screen answers four questions: did it pass, what to fix first, is it slow, and did an AI look. Under the title it shows the address that was scanned, large, and one line of numbers: URLs visited, routes, screen sizes, checks, Must fix, Should fix, how long it took and when.
 - **Four levels**, the same words in the report, the terminal box, `summary.md` and the pull request comment: Must fix (gates), Should fix, Worth a look, Ignored. A level is a word, a shape and a colour, never a colour alone. Findings are cards that say what to do for every rule.
 - **Day and Night.** The page is Day by default, whatever the computer prefers. A button switches to Night and remembers the choice in the browser; a printed page is Day.
-- **Routes as rows**, with a mark for each screen size, the criticality, tags and summary of a spec, and the date of its last AI refresh. The Performance tab says what is slow and, in "Since the previous run", which pages got slower or heavier than the run before, with the same limits `analyze` uses. The Network tab lists problems only.
-- **A shareable copy.** A run id carries the short name of the computer, and the page is also written as `smokejumper-<computer>-<run id>.html` for sending. `runIdHost: false` in the config, or `SMOKEJUMPER_RUN_ID_HOST=0` for any one command, leaves the name out. Read a page before you send it: a signed-in run shows what the session saw.
+- **Routes as rows**, with a mark for each screen size, the criticality, tags and summary of a spec, and the date of its last AI refresh. The Performance tab says what is slow and, in "Since the previous run", which pages got slower or heavier than the earlier run, with the same limits `analyze` uses. The Network tab lists problems only, each failed request with the reason in plain words; requests that the browser cancelled are listed apart. The Anomalies tab lists the numbers that stand out, from a scan without a model that every run makes.
+- **A shareable copy.** A run id carries your user name, and the page is also written as `smokejumper-<run id>.html` for sending, since 0.4.0 with its screenshots and logs inside, so that one file is enough. `runIdHost: false` in the config, or `SMOKEJUMPER_RUN_ID_HOST=0` for any one command, leaves the name out. Read a page before you send it: a signed-in run shows what the session saw. `smokejumper report --zip` writes a run as one zip, without the browser traces and the comparison with an earlier run.
 - `report.json` has no schema change for the new page.
+
+**New in 0.4.0.**
+
+- **How this run was set up.** A block of the Overview, under the fix list, shows the config file, the screen sizes, the git state and how many settings differ from the default. Open it for every setting with its value (or how many entries it has) and, when changed, its default, then the flags you typed, the names of the environment variables that changed the run, the commit, the branch and the uncommitted files under the folder of the config (up to 30, with their status; the rest of the repository is a number). The values of headers, credentials and keys are never stored. This list is in the report and its shareable copy, and not in `summary.md` or the pull request comment, where `run --changed` names only the changed files that selected a spec. A crawl of an address that is not your project's `baseURL` records less: no git state and no config file name.
+- **A card shows the page you filtered to.** Filter the Findings tab by a route, a screen size or a word, and each card shows that page's own message, pictures and files; "Also on" lists the others. Before, a card always showed the first page it was seen on.
+- **Ignore.** A button on each card collects findings you accept and writes the `smokejumper ignore` command to paste, for this page or everywhere, with your reason.
+- **The Compare tab** ([part 13](#13-compare-runs-compare-and-history)), and pages that got faster beside the ones that got slower.
 
 Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#reporthtml), [report-schema.md](report-schema.md).
 
@@ -158,11 +172,13 @@ Reference: [cli.md, review](cli.md#review), [review.md](review.md), [analyze.md]
 
 `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth` (`from-chrome` and `login`) write a private log of what they did in `~/.smokejumper/logs` (`logs.keep` files stay; `SMOKEJUMPER_LOG_DIR` moves the folder). A line holds no header, cookie, body or page text. `smokejumper logs` lists them, and `smokejumper logs show --slowest 5` shows the slowest passes of one run.
 
+**New in 0.4.0.** A command ends with up to three suggestions for what to do next, most with a command to paste: inside the closing box on a terminal, as `next:` lines otherwise. They go to stderr, never appear with `--json`, `--quiet` or in CI, and are for a person: an agent follows the steps of the skill.
+
 Reference: [cli.md, the run log](cli.md#the-run-log), [cli.md, logs](cli.md#logs).
 
 ## 11. Pull requests and CI
 
-`smokejumper comment` posts `summary.md` as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). A GitHub Action is planned and not released: until then a CI job runs `npx smokejumper run --changed --base origin/main` itself ([docs/action.md](action.md)).
+`smokejumper comment` posts the summary of a report as a pull request comment, redacted. Exit codes: 0 pass, 1 a gating finding, 2 a config, spec or usage error, 3 a run that did not complete and nothing gates (a budget ran out, or a check threw). A GitHub Action is planned and not released: until then a CI job runs `npx smokejumper run --changed --base origin/main` itself ([docs/action.md](action.md)).
 
 **New in 0.3.0.** `summary.md` and the comment use the four levels of the report, and carry one line for the commit and the dirty state, one for the version of the app, and one for the AI review. `comment` posts the redacted report, so a hand-edited `report.json` cannot put a secret into a comment.
 
@@ -170,7 +186,7 @@ Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-c
 
 ## 12. The agent skill
 
-`npx smokejumper skills install` copies a skill for Claude Code, Codex, Cursor and others into your repository. It never overwrites a file you edited, and `skills status` says whether it is current. The skill runs the CLI, reads `report.json`, fixes the gating findings, and reviews the pages afterwards.
+`npx smokejumper skills install` copies a skill for Claude Code, Codex and others (Cursor: unconfirmed) into your repository. It never overwrites a file you edited, and `skills status` says whether it is current. The skill runs the CLI, reads `report.json`, fixes the gating findings, and reviews the pages afterwards.
 
 **New in 0.3.0.**
 
@@ -178,14 +194,25 @@ Reference: [cli.md, comment](cli.md#comment), [cli.md, exit codes](cli.md#exit-c
 - It defines what a public site is, and asks before a signed-in crawl. A host is public only if anyone on the internet can open it without a VPN, tunnel or sign-in.
 - It opens a screenshot only for a public run that did not sign in, or after the yes, and never a trace.
 
+**New in 0.4.0.**
+
+- **Slash commands in Claude Code**, one for each job: `setup`, `qa`, `crawl`, `ai-review`, `compare` and `specs`. `skills install` writes them as `/smokejumper-qa` and so on, into `.claude/commands`; the plugin has them as `/smokejumper:qa`. In any agent with the skill, `/smokejumper qa` does the same, and in Codex `$smokejumper qa`. A command you edited is never overwritten. Typing one is a yes to that job only: the skill still asks before pages go to a model.
+- The questions come after `impact`, when it is known that something will run.
+
 Reference: [review.md](review.md), the skill's own [SKILL.md](../skills/smokejumper/SKILL.md).
 
-## 13. Coming in 0.4.0
+## 13. Compare runs: `compare` and `history`
 
-Planned, not built. These are the notes for the next design, not promises of a shape.
+**New in 0.4.0.** Every run stays on your disk under `.smokejumper/runs/`, and the report compares the new one with the ones before it.
 
-- **Performance history and trends.** Today every run is kept under `.smokejumper/runs/<id>/` and `analyze` compares one run with one earlier run. 0.4.0 is for keeping the performance of past runs and comparing across many of them: per route and screen size, LCP, CLS, INP, transfer and slow requests over time; a trend chart in the report; and comparing any two runs by id. Open questions: how long to keep runs, history across machines and CI, and how many samples a trend needs before it calls a change.
-- **A findings list of what is new and what is fixed.** A list of the findings that are new since the last run, and of those that were fixed since the last run. Held for 0.4.0 on the owner's ruling of 2026-12-20.
-- **Pages that got faster.** "Since the previous run" in the Performance tab lists only the pages that got slower or heavier; showing the ones that got faster waits for 0.4.0 too, with the trends.
+- **The Compare tab** of `report.html` says what is new, what is fixed, what fails the run now and did not then, which pages got slower or faster, and which settings differ. A list picks the earlier run: up to 10 of the group, else of the same command and address. The file still opens with no network, because every comparison is written into it.
+- **Checked less.** A run can pass because it looked at less: a new `exclude`, a deleted step, a budget that was removed, a check that no longer gates. The tab says so at the top, names what is gone and why, and shows the lines that changed in each spec and each list setting. The Overview, the terminal, `summary.md` and the pull request comment say it too. Each problem that failed the earlier run and is gone without being fixed is named, with the reason: accepted in the baseline, ignored, or not looked for. It never changes the verdict. Both runs must be made by 0.4.0 or later to see changes inside a spec.
+- **Any past run.** `smokejumper compare --with <run>` compares the latest run with any other, prints the result and draws the report again with it. Two run names compare any two: `smokejumper compare <run> --with <run>`. The older one is always "then".
+- **Charts.** The tab draws the problems and the median load time of each run, before and now for the pages that changed most, and one page over the runs. The same numbers are in the tables below.
+- **"Fixed" means looked for and gone.** A run records which checks it ran, on which pages and screen sizes. A problem that is gone is called fixed only when the later run looked for it there, inside a user journey too. Else it is "not checked in this run", so a crawl of one page never "fixes" the other forty. The tab also says what this run left out: pages, screen sizes, checks, rules that are now off, journeys that stopped earlier.
+- **Over time.** `smokejumper history` lists the runs of the group, with problems counted as the page header counts them, and `history --route /checkout` shows LCP, CLS, INP and transfer of one page for each screen size. The Performance tab holds each page's LCP against the median of its own earlier runs, from three earlier runs on.
+- `run`, `crawl` and `baseline` print one `compare:` line when there is an earlier run. There is none right after an upgrade to a new minor version, when the earlier run was made by the old one.
 
-Design notes: [the 0.4 notes](superpowers/specs/2026-12-19-v0.4-notes.md).
+One comparison is one sample: a page can be slower once for no reason. AI review results are not compared, a run made before 0.4.0 did not record what it looked at (the page says that the comparison is weaker), and there is no history across computers.
+
+Reference: [cli.md, compare](cli.md#compare), [cli.md, history](cli.md#history), [analyze.md, comparing runs](analyze.md#comparing-runs).

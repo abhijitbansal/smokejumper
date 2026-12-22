@@ -209,7 +209,9 @@ describe.skipIf(!POSIX)('a filter named in the config of a submodule', () => {
   /**
    * A repository with the submodule `sub` (its `.gitattributes` is `* filter=subprobe`). The filter is set in the config of the
    * submodule, which lives in `<repository>/.git/modules/sub/config`, once `before` has run (a commit in the submodule must not
-   * run it), and `f.txt` of the submodule is then edited to another size, so git must hash it again.
+   * run it), and `f.txt` of the submodule is then edited to text of the same size with another time stamp, so git must hash it to
+   * know whether it changed, and hashing runs the filter. A size that differs is an answer by itself: git then runs the filter only
+   * when the time stamps happen to be too close to trust, and the controls below failed now and then.
    */
   function submoduleRepo(before: (dir: string) => void = () => undefined): { dir: string; marker: string } {
     const source = makeTempDir('sj-impact-sub-src-');
@@ -226,7 +228,8 @@ describe.skipIf(!POSIX)('a filter named in the config of a submodule', () => {
     before(dir);
     const { script, marker } = markerFilter();
     git(join(dir, 'sub'), 'config', 'filter.subprobe.clean', script);
-    writeFile(dir, 'sub/f.txt', 'edited, and longer\n');
+    writeFile(dir, 'sub/f.txt', 'two\n');
+    utimesSync(join(dir, 'sub/f.txt'), new Date(2001, 0, 1), new Date(2001, 0, 1));
     return { dir, marker };
   }
 

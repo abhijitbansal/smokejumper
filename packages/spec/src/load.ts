@@ -1,8 +1,9 @@
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { ConfigError, SpecError, type SpecWarning } from './errors';
-import { parseSpec } from './parse';
+import { parseSpec, toPosix } from './parse';
 import type { Spec } from './schema';
+import { readSpecFile } from './spec-file';
 import { parseSpecsYaml, yamlSpecIds } from './yaml-specs';
 
 const SPEC_FILE = /\.(md|ya?ml)$/;
@@ -25,7 +26,12 @@ export async function loadSpecs(
   for (const name of names) {
     const file = join(dir, name);
     try {
-      const text = await readFile(file, 'utf8');
+      const read = await readSpecFile(file);
+      if ('refused' in read) {
+        errors.push(new SpecError(read.refused, { file: toPosix(relative(root, file)) }));
+        continue;
+      }
+      const { text } = read;
       if (isYamlFile(name)) {
         const parsed = parseSpecsYaml(text, file, root);
         specs.push(...parsed.specs);
@@ -64,7 +70,8 @@ export async function listSpecIds(dir: string): Promise<Set<string>> {
       ids.add(name.replace(/\.md$/, ''));
       continue;
     }
-    for (const id of yamlSpecIds(await readFile(join(dir, name), 'utf8'))) ids.add(id);
+    const read = await readSpecFile(join(dir, name));
+    for (const id of 'refused' in read ? [] : yamlSpecIds(read.text)) ids.add(id);
   }
   return ids;
 }

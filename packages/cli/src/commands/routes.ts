@@ -2,9 +2,12 @@ import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
 import { listRoutes, type RouteListing } from '@smokejumper/impact';
-import { applyEnvHeaders, loadConfig, loadSpecs, resolveSpecUrl, type ResolvedConfig } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, resolveSpecUrl, type ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
-import { plainLine, redactTyped } from '../text';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig, noConfigMessage } from '../project-config';
+import { errorText, specWarningText, warnLine } from '../error-text';
+import { jsonText, plainLine, redactTyped } from '../text';
 import { rows } from './impact';
 import { crawlAll } from './plan-pages';
 import { checkReachable, guarded, launchBrowser, type GlobalOptions } from './shared';
@@ -52,14 +55,13 @@ async function crawledPaths(io: Io, config: ResolvedConfig, baseURL: string): Pr
 export async function runRoutes(options: RoutesOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
     const fail = (message: string): number => {
-      io.err(`error: ${message}\n`);
+      io.err(`error: ${errorText(message)}\n`);
       return 2;
     };
     if (options.baseUrl !== undefined && options.crawl !== true) return fail('--base-url only applies together with --crawl');
 
-    const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const found = await loadConfig(cwd, options.config);
-    if (!found) return fail(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`);
+    const { cwd, config: found, search } = await loadProjectConfig(io, { ...options, needed: true });
+    if (!found) return fail(noConfigMessage(cwd, 'init', search));
     const config = applyEnvHeaders(found, io.env);
     let baseURL = config.baseURL;
     if (options.baseUrl !== undefined) {
@@ -71,15 +73,15 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
         return fail(`--base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL`);
       }
     }
-    for (const w of config.warnings) io.err(`warning: ${w}\n`);
+    for (const w of config.warnings) warnLine(io, w);
 
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) {
       io.err(`error: ${loaded.errors.length} spec file(s) are invalid:\n`);
-      for (const err of loaded.errors) io.err(`  ${err.message}\n`);
+      for (const err of loaded.errors) io.err(`  ${errorText(err.message)}\n`);
       return 2;
     }
-    for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+    for (const w of loaded.warnings) io.err(`warning: ${specWarningText(w)}\n`);
 
     const crawled = options.crawl === true ? await crawledPaths(io, config, baseURL) : undefined;
     let listing: RouteListing;
@@ -90,7 +92,8 @@ export async function runRoutes(options: RoutesOptions, io: Io): Promise<number>
       return fail((e as Error).message);
     }
     for (const w of listing.warnings) io.err(`warning: ${plainLine(w)}\n`);
-    io.out(options.json ? `${JSON.stringify(listing, null, 2)}\n` : table(listing));
+    setOutcome(io, 'routes', { routes: listing.routes.length, withoutSpec: listing.routes.filter((r) => r.specId === null).length });
+    io.out(options.json ? `${jsonText(listing)}\n` : table(listing));
     return 0;
   });
 }

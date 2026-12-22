@@ -5,15 +5,30 @@
  * (the script opens it with the toggle); the controls, the Copy buttons and the data are inert text then (`hidden`
  * controls and buttons, a JSON block). A finding is listed once.
  */
-import { countRun, type Finding, type PageResult, type Report, type Severity } from '@smokejumper/core';
+import type { Finding, Severity } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, LEVELS, levelOf, type Category, type Level } from '../classify';
-import { escapeHtml as e, relativeHref } from '../escape';
-import { seenOn, type FindingGroup } from '../groups';
+import { escapeHtml as e } from '../escape';
+import type { FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { dataBlock } from './embed';
-import { evidenceLinks, isRunPath, levelChip, panel } from './parts';
+import { canIgnore, ignoreBar, ignoreControl } from './finding-ignore';
+import { alsoOn, anchorsOf, beyondBlock, perField, proofBlock, renderedOf, ruleIdOf, seenFields, sizesOf, urlsOf } from './finding-members';
+import { levelChip, panel } from './parts';
 import { ruleOf as copyRuleOf } from './overview-fix';
+
+/** One member of a row of several, as the script chooses and writes it. */
+export interface FindingRowMember {
+  id: string;
+  route: string;
+  widths: number[];
+  /** lower case: what the search of the page reads for this member alone */
+  text: string;
+  /** set when this member gets no Ignore button */
+  off?: true;
+  /** set for a member past the ones the card renders: what the script writes for it */
+  far?: { sizes: string; message: string; url: string; selector: string };
+}
 
 export interface FindingRow {
   /** the id of the group's first finding; the card is `<article id="finding-<id>" data-finding="<id>">` */
@@ -33,6 +48,8 @@ export interface FindingRow {
   sup: boolean;
   /** lower case: every distinct route, the check, the rule, every distinct message and every distinct URL of the group (`url`, `request.url`), joined by one space; an empty part is left out */
   text: string;
+  /** the members, for a group of two or more: a filter shows the first that passes it (D414) */
+  members?: FindingRowMember[];
 }
 
 /** The severities in the order a reader scans them; the select lists those the rows hold. */
@@ -41,54 +58,44 @@ const SEVERITY_ORDER: readonly Severity[] = ['critical', 'high', 'medium', 'low'
 /** A crawl keeps at most this many URLs of a grouped finding; so does the page. */
 const LISTED_URLS = 20;
 
-const ruleOf = (f: Finding): string => (typeof f.details?.ruleId === 'string' ? f.details.ruleId : '');
+/** The words the search reads: routes, the check, the rule, messages and URLs, each once, lower case. */
+function searchText(routes: readonly string[], members: readonly Finding[]): string {
+  const first = members[0] as Finding;
+  const messages = new Set(members.map((m) => m.message));
+  const urls = new Set(members.flatMap((m) => [m.url, m.request?.url ?? '']));
+  return [...routes, first.source, ruleIdOf(first), ...messages, ...urls].filter((part) => part !== '').join(' ').toLowerCase();
+}
 
-function rowOf(g: FindingGroup): FindingRow {
+function memberOf(ctx: PageCtx, m: Finding, isFar: boolean): FindingRowMember {
+  const member: FindingRowMember = { id: m.id, route: m.route, widths: m.viewports, text: searchText([m.route], [m]) };
+  if (!canIgnore(m)) member.off = true;
+  if (isFar) member.far = { sizes: sizesOf(ctx, m), message: m.message, url: m.url, selector: m.selector ?? '' };
+  return member;
+}
+
+function rowOf(ctx: PageCtx, g: FindingGroup): FindingRow {
   const f = g.first;
-  const rule = ruleOf(f);
-  // the group key is the check, the target and the rule, not the message: members can word one defect differently
-  const messages = new Set(g.members.map((m) => m.message));
-  const urls = new Set(g.members.flatMap((m) => [m.url, m.request?.url ?? '']));
-  const parts = [...g.routes, f.source, rule, ...messages, ...urls].filter((part) => part !== '');
+  const rendered = renderedOf(ctx, g);
   return {
     id: f.id,
     routes: g.routes,
     widths: g.viewports,
     sev: g.severity,
     check: f.source,
-    rule,
+    rule: ruleIdOf(f),
     gate: g.gating ? 'gating' : 'advisory',
     level: levelOf(g),
     cat: categoryOf(f),
     sup: g.status === 'suppressed',
-    text: parts.join(' ').toLowerCase(),
+    // the group key is the check, the target and the rule, not the message: members can word one defect differently
+    text: searchText(g.routes, g.members),
+    ...(g.members.length < 2 ? {} : { members: g.members.map((m, i) => memberOf(ctx, m, i >= rendered)) }),
   };
 }
 
 /** One row per group, in report order: what the script filters and sorts by. */
 export function findingRows(ctx: PageCtx): FindingRow[] {
-  return ctx.groups.map(rowOf);
-}
-
-/** What every card reads from the run: its screen sizes, and the first page pass of each route and width. */
-interface RunFacts {
-  widths: number[];
-  passes: Map<string, PageResult>;
-}
-
-const FACTS = new WeakMap<Report, RunFacts>();
-
-function factsOf(report: Report): RunFacts {
-  const known = FACTS.get(report);
-  if (known !== undefined) return known;
-  const passes = new Map<string, PageResult>();
-  for (const p of report.pages) {
-    const key = `${p.viewport} ${p.route}`;
-    if (p.kind === 'page' && !passes.has(key)) passes.set(key, p);
-  }
-  const facts = { widths: countRun(report).widths, passes };
-  FACTS.set(report, facts);
-  return facts;
+  return ctx.groups.map((g) => rowOf(ctx, g));
 }
 
 /**
@@ -101,67 +108,10 @@ export function urlList(urls: readonly string[]): string {
   return `<ul data-part="urls">${items.join('')}</ul>`;
 }
 
-/** A URL says more than its route when it is not just the route (path and query) on some origin. */
-function addsToRoute(url: string, route: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.pathname}${parsed.search}` !== route;
-  } catch {
-    return true;
-  }
-}
-
-/** Every distinct URL of the group that is worth listing, sorted: `urls` of a member that has them, else its `url` when it says more than its route. */
-function urlsOf(g: FindingGroup): string[] {
-  const all = g.members.flatMap((m) => (m.urls !== undefined && m.urls.length > 0 ? m.urls : addsToRoute(m.url, m.route) ? [m.url] : []));
-  return [...new Set(all)].filter((url) => url !== '').sort();
-}
-
-function whereOf(ctx: PageCtx, g: FindingGroup, urlCount: number): string {
-  const words = COPY.widths(g.viewports, factsOf(ctx.report).widths);
-  const parts = [words, urlCount > g.routes.length ? COPY.findings.onUrls(urlCount) : '', seenOn(g) ?? ''].filter((part) => part !== '');
-  const said = parts.length === 0 ? '' : ` <span class="muted">${e(parts.join(' · '))}</span>`;
-  return `<p data-field="where"><b>${e(COPY.findings.where)}</b> <code>${e(g.first.route)}</code>${said}</p>`;
-}
-
-/**
- * The screenshot of the finding's own route at its smallest width (the first member's smallest), else the one the finding names.
- * The full page of the same pass is linked; a path outside the run is neither linked nor shown.
- */
-function evidenceOf(ctx: PageCtx, g: FindingGroup): string {
-  const f = g.first;
-  const smallest = f.viewports.length === 0 ? undefined : Math.min(...f.viewports);
-  const pass = smallest === undefined ? undefined : factsOf(ctx.report).passes.get(`${smallest} ${f.route}`);
-  const passShot = pass?.screenshot;
-  const shot = isRunPath(passShot) ? passShot : f.evidence.screenshot;
-  const links = evidenceLinks({ ...f.evidence, screenshot: shot }, true, pass?.screenshotFull);
-  return `<div data-field="evidence">${links}${previewOf(f.route, smallest, shot)}</div>`;
-}
-
-/** A screenshot of the run, one click away; a path outside the run gets none. */
-function previewOf(route: string, width: number | undefined, shot: string | undefined): string {
-  if (!isRunPath(shot)) return '';
-  const alt = `Screenshot of ${route}${width === undefined ? '' : ` at ${width} px`}`;
-  const href = relativeHref(shot);
-  return `<details class="shot"><summary>preview</summary><a href="${href}"><img loading="lazy" alt="${e(alt)}" src="${href}"></a></details>`;
-}
-
-const field = (name: string, label: string, body: string): string => `<p data-field="${name}"><b>${e(label)}</b> ${body}</p>`;
-
-/** The axe fields: impact, the element, and the help sentence with its guide, a link only for an https address. */
-function a11yFields(f: Finding): string {
-  const d = f.details ?? {};
-  const impact = typeof d.impact === 'string' ? d.impact : undefined;
-  const words = impact === undefined ? undefined : (COPY.a11y.impact as Record<string, string>)[impact] ?? impact;
-  const helpUrl = typeof d.helpUrl === 'string' && /^https:\/\//i.test(d.helpUrl) ? d.helpUrl : undefined;
-  const ruleId = typeof d.ruleId === 'string' && d.ruleId !== '' ? d.ruleId : 'this rule';
-  const guide = helpUrl === undefined ? '' : ` <a href="${e(helpUrl)}" rel="noopener noreferrer">${e(COPY.a11y.helpLink(ruleId))}</a>`;
-  const help = typeof d.help === 'string' && d.help !== '' ? d.help : undefined;
-  return [
-    words === undefined ? '' : `<p data-field="impact">${e(words)}</p>`,
-    f.selector === undefined ? '' : field('element', COPY.a11y.element, `<code>${e(f.selector)}</code>`),
-    help === undefined && guide === '' ? '' : field('help', COPY.a11y.help, `${help === undefined ? '' : e(help)}${guide}`),
-  ].join('');
+/** The routes of a group, each with its widths and the id of its finding. */
+function routeList(g: FindingGroup): string {
+  const items = g.members.map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px, id <code>${e(m.id)}</code></span></li>`);
+  return `<ul>${items.join('')}</ul>`;
 }
 
 /** The selector or the request a finding is about. */
@@ -171,48 +121,53 @@ function targetOf(f: Finding): string {
   return `<code>${e(f.request.method)} ${e(f.request.url)}${f.request.status ? ` ${e(f.request.status)}` : ''}</code>`;
 }
 
-/** The routes of a group, each with its widths and the id of its finding. */
-function routeList(g: FindingGroup): string {
-  const items = g.members.map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px, id <code>${e(m.id)}</code></span></li>`);
-  return `<ul>${items.join('')}</ul>`;
+const row = (term: string, body: string): string => (body === '' ? '' : `<dt>${e(term)}</dt><dd>${body}</dd>`);
+
+function htmlRow(f: Finding): string {
+  const html = f.details?.html;
+  return typeof html === 'string' && html !== '' ? `<dt>${e(COPY.a11y.html)}</dt><dd data-field="html"><pre><code>${e(html)}</code></pre></dd>` : '';
 }
 
+const noteOf = (f: Finding): string => (f.suppression ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern, f.suppression.by ?? 'spec'))}</p>` : '');
+
 /** What a reader opens when the card is not enough: the check and rule, how important, the target, the ids, the URLs, the HTML. */
-function moreFold(g: FindingGroup, urls: readonly string[]): string {
+function moreFold(ctx: PageCtx, g: FindingGroup): string {
   const f = g.first;
-  const rule = ruleOf(f);
-  const row = (term: string, body: string): string => (body === '' ? '' : `<dt>${e(term)}</dt><dd>${body}</dd>`);
-  const html = typeof f.details?.html === 'string' && f.details.html !== '' ? `<dt>${e(COPY.a11y.html)}</dt><dd data-field="html"><pre><code>${e(f.details.html)}</code></pre></dd>` : '';
-  const shown = urls.slice(0, LISTED_URLS);
+  const rule = ruleIdOf(f);
+  const urls = urlsOf(g.members);
+  const each = (body: (m: Finding) => string): string => perField(ctx, g, body);
   const more = urls.length > LISTED_URLS ? `<p class="muted">${e(COPY.findings.urlsMore(urls.length))}</p>` : '';
-  // the note belongs to the first member; on a group whose status is not `suppressed` it would contradict the status
-  const note = f.suppression && g.status === 'suppressed' ? `<p class="muted">${e(COPY.findings.suppressed(f.suppression.reason ?? f.suppression.pattern))}</p>` : '';
   const body = [
     row(COPY.findings.check, `<code>${e(f.source)}</code>${rule === '' ? '' : ` <code>${e(rule)}</code>`}`),
     row(COPY.findings.severity, e(g.severity)),
     row(COPY.findings.status, e(g.status)),
-    f.source === 'a11y' ? '' : row(COPY.findings.target, targetOf(f)),
-    g.routes.length > 1 ? row(COPY.findings.routes, routeList(g)) : row(COPY.findings.id, `<code>${e(f.id)}</code>`),
-    row(COPY.findings.urls(urls.length), `${urlList(shown)}${more}`),
-    html,
+    f.source === 'a11y' ? '' : each((m) => row(COPY.findings.target, targetOf(m))),
+    g.routes.length > 1 ? row(COPY.findings.routes, routeList(g)) : each((m) => row(COPY.findings.id, `<code>${e(m.id)}</code>`)),
+    row(COPY.findings.urls(urls.length), `${urlList(urls.slice(0, LISTED_URLS))}${more}`),
+    each(htmlRow),
   ].join('');
+  // a note on a group whose status is not `suppressed` would contradict the status
+  const note = g.status === 'suppressed' ? each(noteOf) : '';
   return `<details class="more"><summary>${e(COPY.findings.more)}</summary><dl>${body}</dl>${note}</details>`;
 }
 
-/** One finding as a card: what it is, where, what was seen, what to do, its evidence, and a fold for the rest. */
+/**
+ * One finding as a card: what it is, where, what was seen, what to do, its evidence, the other pages and a fold for the
+ * rest. What differs between the pages of a group is written once per member (`finding-members.ts`).
+ */
 export function findingItem(ctx: PageCtx, g: FindingGroup): string {
   const f = g.first;
   const rule = copyRuleOf(g);
-  const urls = urlsOf(g);
-  const a11y = f.source === 'a11y' ? a11yFields(f) : '';
   return `<article id="finding-${e(f.id)}" data-finding="${e(f.id)}" data-level="${levelOf(g)}" data-category="${categoryOf(f)}">`
+    + anchorsOf(g)
     + `<h5 data-field="title">${e(titleOf(f.source, rule))}</h5>`
-    + whereOf(ctx, g, urls.length)
-    + field('why', COPY.findings.why, e(f.message))
-    + field('todo', COPY.findings.todo, e(whatToDo(f.source, rule)))
-    + a11y
-    + evidenceOf(ctx, g)
-    + moreFold(g, urls)
+    + seenFields(ctx, g)
+    + beyondBlock(ctx, g)
+    + `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule))}</p>`
+    + perField(ctx, g, (m) => proofBlock(ctx, m), ' data-slot="proof"')
+    + alsoOn(g)
+    + moreFold(ctx, g)
+    + ignoreControl(ctx, g)
     + '</article>';
 }
 
@@ -261,7 +216,7 @@ export function renderFindings(ctx: PageCtx): string {
   const { report, groups } = ctx;
   if (report.findings.length === 0) return panel(COPY.findings.title, '<p>No findings.</p>', { hint: COPY.hint.findings });
   const rows = findingRows(ctx);
-  const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length))}</p>`;
-  const body = intro + a11yLink(groups) + controls(rows) + LEVELS.map((level) => levelGroup(ctx, level)).join('') + dataBlock('sj-findings', rows);
+  const intro = `<p class="intro">${e(COPY.findings.intro(report.findings.length, groups.length))}</p>`;
+  const body = intro + a11yLink(groups) + controls(rows) + LEVELS.map((level) => levelGroup(ctx, level)).join('') + ignoreBar(ctx) + dataBlock('sj-findings', rows);
   return panel(COPY.findings.title, body, { hint: COPY.hint.findings });
 }

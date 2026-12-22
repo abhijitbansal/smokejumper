@@ -84,7 +84,7 @@ export function collectWorkspace(root: string): PackageInfo[] {
         ...(manifest.devDependencies as Record<string, string> | undefined),
         ...(manifest.peerDependencies as Record<string, string> | undefined),
       });
-      const srcDirs = group === 'packages' ? ['src'] : ['app', 'lib', 'src', 'smokejumper.config.ts', 'vite.config.js', 'vite.config.ts', 'next.config.ts'];
+      const srcDirs = group === 'packages' ? ['src'] : ['app', 'lib', 'src', 'vite.config.js', 'vite.config.ts', 'next.config.ts'];
       const imports = new Set<string>();
       for (const sub of srcDirs) {
         const target = join(pkgDir, sub);

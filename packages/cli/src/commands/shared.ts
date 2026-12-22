@@ -31,7 +31,9 @@ import {
   writeBaseline,
   silentLogger,
   pageLimitSentence,
+  leftOutPaths,
   type AuthStates,
+  type Baseline,
   type FlowExecutor,
   type ImpactSummary,
   type ReportDraft,
@@ -41,17 +43,30 @@ import {
   type RunOutcome,
   type RunPlan,
   type SpecTarget,
+  type ReportMeta,
 } from '@smokejumper/core';
-import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
+import { chosenRun, renderHtml, renderJson, renderJunit, renderMarkdown, withSendNote, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
-import { draftNewRoutes } from './drafts';
-import { buildReportExtras } from './report-extras';
-import { runHost } from './run-name';
+import { runAskedOf } from '../provenance/run-asked';
+import { callsModelOf, runSetupOf, savedTextScrubberOf, faultScrubberOf } from '../provenance/run-setup';
+import { storedAddress } from '../provenance/shown';
+import { draftInOwnBrowser, NO_BROWSER } from './drafts';
+import { scrubFound } from '../report-scrub';
+import { signedInKey, watchSignIn } from '../screens-note';
+import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
+import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
+import { buildReportExtras, readRunReads } from './report-extras';
+import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
+import { runUser } from './run-name';
+import { scanRun } from './run-scan';
 import { shareName } from './run-files';
-import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { shareCopyOf } from './share-copy';
+import { ConfigError, matchesExcludeGlobs, resolveSpecUrl, SpecError, type HttpOptions, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
+import type { GivenFlag } from '../given-flags';
 import type { Io } from '../io';
+import { runFactsOf, setOutcome } from '../outcome';
 import { DEFAULT_LOG_KEEP } from '../log/dir';
 import { findingEvents } from '../log/events';
 import type { Session } from '../session';
@@ -66,9 +81,14 @@ import {
   SKIP_NO_PORT,
   type LighthouseRun,
 } from '../lighthouse';
-import { incompleteLines, incompleteReasons } from '../incomplete';
+import { incompleteReasons } from '../incomplete';
+import { compareText } from '../compare/line';
+import { nextLines } from '../next-steps/print';
+import { runHintFacts, runNextSteps } from './run-hints';
+import { errorText, warnLine } from '../error-text';
 import { firstLine, plainLine } from '../text';
 import { renderSummaryBox } from '../ui/summary-box';
+import { anomalyLine, summary } from './summary';
 
 export interface GlobalOptions {
   config?: string;
@@ -99,13 +119,20 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
 /**
  * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials` never requests a logout or
  * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
- * the origin's root answers instead, and admission then refuses the start with its own message.
+ * the origin's root answers instead, and admission then refuses the start with its own message. A page that `exclude` names
+ * is not asked for either, with or without access (D412): the root, or else a page of the run (`pages`), answers for it.
+ * When all of them are left out, the root is asked.
  */
-export function reachableTarget(url: string, config: ResolvedConfig): string {
-  if (!hasHttpAccess(config.http)) return url;
-  const { origin, pathname } = new URL(url);
-  const skipped = isDestructivePath(pathname) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], pathname);
-  return skipped ? `${origin}/` : url;
+export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = [], pages: readonly string[] = []): string {
+  const { origin } = new URL(url);
+  const sends = hasHttpAccess(config.http);
+  const skipped = (path: string): boolean => sends && (isDestructivePath(path) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], path));
+  const mayAsk = (candidate: string): boolean => {
+    const at = new URL(candidate);
+    return at.origin === origin && !matchesExcludeGlobs(leftOut, at.pathname) && !skipped(at.pathname);
+  };
+  if (mayAsk(url)) return url;
+  return [`${origin}/`, ...pages].find(mayAsk) ?? `${origin}/`;
 }
 
 /** A free loopback port: bind port 0, read it, close. Another process could take it before Chromium does; the launch then fails and says so. */
@@ -170,10 +197,10 @@ export async function launchBrowser(io: Io): Promise<Browser> {
  */
 export function logger(io: Io, opts: GlobalOptions, rich = false): Logger {
   return {
-    debug: (m) => opts.verbose && io.err(`debug: ${redactText(m)}\n`),
-    info: (m) => !opts.quiet && !rich && io.err(`${redactText(m)}\n`),
-    warn: (m) => io.err(`warning: ${redactText(m)}\n`),
-    error: (m) => io.err(`error: ${redactText(m)}\n`),
+    debug: (m) => opts.verbose && io.err(`debug: ${errorText(m)}\n`),
+    info: (m) => !opts.quiet && !rich && io.err(`${errorText(m)}\n`),
+    warn: (m) => warnLine(io, m),
+    error: (m) => io.err(`error: ${errorText(m)}\n`),
   };
 }
 
@@ -188,7 +215,7 @@ export function runLogger(io: Io, opts: GlobalOptions, session?: Pick<Session, '
  */
 export function lighthouseProgress(session: Pick<Session, 'mode' | 'style' | 'io'> | undefined, log: Logger, route: string): void {
   if (session !== undefined && session.mode.layout === 'rich') {
-    session.io.err(`${session.style.tone('dim', `lighthouse: ${redactText(route)}`)}\n`);
+    session.io.err(`${session.style.tone('dim', `lighthouse: ${errorText(route)}`)}\n`);
     return;
   }
   log.info(`lighthouse: ${route}`);
@@ -209,17 +236,25 @@ export interface ExecuteArgs {
   targets: SpecTarget[];
   /** a crawl of a URL that is not the project's baseURL: it reads no baseline (specs and auth are already left out) */
   anonymous?: boolean;
+  /** what `exclude`, `--exclude` and, in a crawl, `crawl.exclude` leave out (D412); absent when nothing tells the run to leave anything out */
+  exclusion?: Exclusion;
+  /** `--spec`, `--tag` or `--changed` picked a part of the specs: an ignore entry that matched nothing then says nothing */
+  narrowed?: boolean;
   /** a crawl with no config file: `config.root` is the working directory, not a project, so its git state is not the run's (D346 (8)) */
   noConfig?: boolean;
-  /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
+  /** a crawl of another origin than the project's baseURL (also with `--project`): that origin, which the crawl is not of (`baseline` names it in its refusal) */
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  /** the screens `--viewports` named; absent, the run's are the config's */
+  screens?: Screen[];
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
   /** the run log of the command (D344); `io` is then the session's io */
   session?: Session;
+  /** the flags the user typed, not Commander's defaults; `opts` also holds what a command adds (`baseline` sets `model: false`) */
+  flags?: readonly GivenFlag[];
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -259,7 +294,8 @@ export function clientFromConfig(
   const client = createModelClient({
     provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
     budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
-    logger: createLlmLogger(llmLog()),
+    // the log holds the page text that went to the model: the known secrets are taken out of the file, not out of the call
+    logger: createLlmLogger(llmLog(), savedTextScrubberOf(config, io.env)),
     baseURL: config.model.baseURL,
     pricing: config.model.pricing,
   });
@@ -270,58 +306,22 @@ export function clientFromConfig(
 function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   const { io, opts, config } = args;
   const { client, warnings } = clientFromConfig(io, config, opts, () => join(runDir, 'llm.jsonl'));
-  const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log });
+  const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log, scrub: savedTextScrubberOf(config, io.env) });
   const wantsJudge = opts.judge !== false && config.model.judge !== 'off';
   const judge = client && wantsJudge ? createJudge({ client, model: config.model.name }) : null;
   return { client, flows, judge, captureJudgeInputs: wantsJudge, warnings };
 }
 
-/** `  dirty: 3 files are not committed (commit a1b2c3d on main)`, or null when the tree was clean or not checked. */
-function dirtyLineOf(git: Report['run']['git']): string | null {
-  if (!git || git.dirty !== true || git.changedFiles === null) return null;
-  const files = `${git.changedFiles} ${git.changedFiles === 1 ? 'file is' : 'files are'} not committed`;
-  const commit = git.commit.slice(0, 7);
-  const where = git.branch === null ? `commit ${commit}, detached` : `commit ${commit} on ${plainLine(git.branch)}`;
-  return `  dirty: ${files} (${where})`;
-}
-
-/**
- * The text a run prints to stderr. With `shareablePath` (the copy of the report for sharing, D339) and no `--quiet`, a
- * `shareable copy: <path>` line comes just before `report:`, which stays last: the skill reads it.
- */
-export function summary(report: Report, reportPath: string, opts: GlobalOptions, shareablePath?: string): string {
-  const s = report.summary;
-  const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
-  const lines = [
-    `smokejumper ${verdict} (exit ${s.exitCode}): ${countPhrase(countRun(report))}; ${s.findings} findings (${s.gating} fail the run, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
-  ];
-  lines.push(...incompleteLines(report));
-  if (!opts.quiet) {
-    const gating = report.findings.filter((f) => f.gating);
-    for (const f of gating.slice(0, 10)) {
-      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`);
-    }
-    if (gating.length > 10) lines.push(`  ... and ${gating.length - 10} more gating findings`);
-    if (report.warnings.length > 0) {
-      lines.push(`  ${report.warnings.length} warning(s)${opts.verbose ? ':' : ' (see the report, or use --verbose)'}`);
-      if (opts.verbose) for (const w of report.warnings) lines.push(`    ${plainLine(w)}`);
-    }
-  }
-  const dirtyLine = opts.quiet ? null : dirtyLineOf(report.run.git);
-  if (dirtyLine !== null) lines.push(dirtyLine);
-  if (!opts.quiet && shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
-  lines.push(`report: ${reportPath}`);
-  return lines.join('\n') + '\n';
-}
+export { summary, type SummaryOptions } from './summary';
 
 /**
  * The findings of a spec with `status: draft` (also the default when `status` is absent, D19) never gate, so a project that
  * commits the specs `plan` wrote as they are gets a green run that tests nothing: the warning says so, with the counts.
  */
-function draftSpecsWarning(targets: SpecTarget[]): string | null {
-  const drafts = targets.filter((t) => t.spec.frontmatter.status === 'draft').length;
+function draftSpecsWarning(specs: readonly Spec[]): string | null {
+  const drafts = specs.filter((spec) => spec.frontmatter.status === 'draft').length;
   if (drafts === 0) return null;
-  const total = `${drafts} of ${targets.length} ${targets.length === 1 ? 'spec' : 'specs'}`;
+  const total = `${drafts} of ${specs.length} ${specs.length === 1 ? 'spec' : 'specs'}`;
   return drafts === 1
     ? `${total} is status: draft, so its findings do not gate; set status: approved if it should`
     : `${total} are status: draft, so their findings do not gate; set status: approved on the ones that should`;
@@ -405,34 +405,85 @@ export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly un
   return `up to ${plural(maxPages, 'page', 'pages')} at ${plural(viewports.length, 'screen size', 'screen sizes')}`;
 }
 
-export async function buildRunReport(
-  args: ExecuteArgs,
-  opts: { useBaseline: boolean },
-): Promise<{ report: Report; runDir: string; shareablePath: string }> {
+/** What the checks before the run decide. Nothing is written to the project until they have passed. */
+interface RunSetup {
+  cli: ExecuteArgs['opts'];
+  log: Logger;
+  /** the user's name, read once for this run: the run folder's id, the shareable copy's name and, for a run that ends before the folder, the log's name (D339, D409) */
+  user: string | null;
+  nothingToRun: boolean;
+  lighthouse: LighthouseRun | null;
+  blockedByHttp: boolean;
+  ignores: RunIgnores;
+  /** the baseline the findings are compared with, or null for a run that reads none or has no file */
+  baseline: Baseline | null;
+}
+
+/** The run folder and what was read from git for it. */
+interface RunFolder {
+  gitRead: GitRead | null;
+  runId: string;
+  runRef: string;
+  runDir: string;
+}
+
+/** What the page passes made: the outcome, the crash that cut them short, and the model parts that took part. */
+interface Passes {
+  outcome: RunOutcome;
+  crash: { reason: unknown; message: string } | undefined;
+  ai: Ai | null;
+  /** whether a pass was handed a saved sign-in (`watchSignIn`) */
+  openedSignIn: () => boolean;
+}
+
+/** The specs a run drafted for the new routes of its diff, with the texts the markdown report shows, and the model client that wrote them. */
+interface Drafted {
+  drafts: ReportDraft[];
+  draftTexts: Record<string, string>;
+  draftClient: ModelClient | null;
+  /** new routes were to be drafted and no page of them was opened, for whatever reason */
+  noPage?: boolean;
+}
+
+/**
+ * The checks that can stop the command with nothing written: the config's warnings, the app version (D347), Lighthouse's package
+ * and the reachability of the site. Lighthouse is imported before the reachability check and before any browser starts: a
+ * missing package is an exit 2 up front. `baseline` records findings, which Lighthouse never makes, so it never runs it.
+ */
+async function checkRunSetup(args: ExecuteArgs, useBaseline: boolean): Promise<RunSetup> {
   const { io, opts: cli, config, session } = args;
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
-  // the one reading of the computer's name for this run: the run folder's id, the shareable copy's name and, for a run that ends before the folder, the log's name (D339)
-  const host = runHost(config, io.env);
-  session?.setRunHost(host);
+  const user = runUser(config, io.env);
+  session?.setRunUser(user);
   const log = runLogger(io, cli, session);
-  if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  if (!cli.quiet) for (const w of config.warnings) warnLine(io, w);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   // a version the owner gave that cannot be stored is an exit 2 before any browser starts (D347)
   appVersionFromEnv(io.env);
   assertConfigAppVersion(config);
-  // Lighthouse is imported before the reachability check and before any browser starts: a missing package is an exit 2 up front.
-  // `baseline` records findings, which Lighthouse never makes, so it never runs it.
   const lighthouseOn = args.command !== 'baseline' && (cli.lighthouse === true || config.lighthouse.enabled);
   const lighthouse = lighthouseOn && !nothingToRun ? await loadLighthouse() : null;
   // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
   // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
   const blockedByHttp = hasHttpAccess(config.http);
-  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config), config.http);
+  // an ignore file that cannot be used stops the command before a browser starts (D413)
+  const ignores = await runIgnores(args);
+  // the same for a baseline that cannot be read: found after the passes it would cost the report of the whole run
+  const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
+  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
+  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs, pages), config.http);
+  return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores, baseline };
+}
 
-  // after the checks that can stop the command and before anything is written: the run's own files are left out of the count
-  // A crawl of another site, and a crawl with no config of its own, are not runs of this folder: its commit, its branch and its dirty
-  // count are not theirs, and the branch name must not travel in a report about another site (D346 (8)). Git is not read for them.
+/**
+ * After the checks that can stop the command and before anything else is written: git is read (the run's own files are left out of
+ * the count), the banner and the dirty warning are printed, and the run folder is made. A crawl of another site, and a crawl with
+ * no config of its own, are not runs of this folder: its commit, its branch and its dirty count are not theirs, and the branch
+ * name must not travel in a report about another site (D346 (8)). Git is not read for them.
+ */
+async function openRunFolder(args: ExecuteArgs, setup: RunSetup): Promise<RunFolder> {
+  const { io, config, session } = args;
   const gitRead: GitRead | null =
     args.anonymous === true || args.noConfig === true ? null : await readRunGit(config.root, { env: io.env, ignore: [config.runsDir, config.cache.dir] });
   session?.banner({
@@ -443,9 +494,9 @@ export async function buildRunReport(
     git: gitRead?.git ?? null,
   });
   const dirty = dirtyWarning(gitRead?.git);
-  if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
+  if (dirty !== null && !setup.cli.quiet) io.err(`warning: ${dirty}\n`);
 
-  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { host, root: config.root });
+  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { user: setup.user, root: config.root });
   if (session) {
     session.log.adopt(runId);
     session.log.event({
@@ -453,50 +504,68 @@ export async function buildRunReport(
       ...(gitRead?.reason ? { gitReason: gitRead.reason } : {}),
     });
   }
-  const launched = nothingToRun ? null : await launchRunBrowser(io, lighthouse !== null && !blockedByHttp);
+  return { gitRead, runId, runRef, runDir };
+}
+
+/** The plan of the page passes, from the config. */
+function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan {
+  const { config, opts: cli } = args;
+  return {
+    mode: args.mode,
+    baseURL: args.baseURL,
+    targets: args.targets,
+    ...(args.crawl ? { crawl: args.crawl } : {}),
+    screens: args.screens ?? config.screens,
+    specs: args.specs,
+    excludes: [...config.crawl.exclude, ...(args.exclusion?.globs ?? [])],
+    ...(args.exclusion?.globs.length ? { leftOut: args.exclusion.globs } : {}),
+    concurrency: config.concurrency,
+    loginPaths: config.loginPaths,
+    http: config.http,
+    apiOrigins: config.apiOrigins,
+    capture: config.capture,
+    perf: planPerf(config.perf),
+    security: { rules: config.checks.security.rules },
+    a11y: config.checks.a11y,
+    devServer: cli.devServer === true,
+    runDir,
+    deadline,
+  };
+}
+
+/**
+ * The page passes, and Lighthouse after them in the browser they used. A job that threw (the browser disconnected) keeps what the
+ * run measured: it is written as a report by the caller, which then reports the original error and exits 2. The area of the live
+ * display is gone before the lines that follow the run (the summary, a partial report path).
+ */
+async function runPasses(args: ExecuteArgs, setup: RunSetup, folder: RunFolder): Promise<Passes> {
+  const { io, config, session } = args;
+  const launched = setup.nothingToRun ? null : await launchRunBrowser(io, setup.lighthouse !== null && !setup.blockedByHttp);
   const browser = launched?.browser ?? null;
-  const auth = browser ? createAuthStates(config, { browser, baseURL: args.baseURL }) : undefined;
-  const ai = args.mode === 'run' && !nothingToRun ? buildAi(args, runDir, log) : null;
+  const signIn = browser ? watchSignIn(createAuthStates(config, { browser, baseURL: args.baseURL })) : undefined;
+  const auth = signIn?.states;
+  const ai = args.mode === 'run' && !setup.nothingToRun ? buildAi(args, folder.runDir, setup.log) : null;
   let outcome: RunOutcome;
-  let crash: { reason: unknown; message: string } | undefined;
+  let crash: Passes['crash'];
   try {
-    if (nothingToRun || !browser) {
+    if (setup.nothingToRun || !browser) {
       outcome = { pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
     } else {
-    // one deadline for the page passes and for Lighthouse after them
-    const deadline = Date.now() + config.budget.maxMinutes * 60_000;
-    outcome = await executeRun(
-      {
-        mode: args.mode,
-        baseURL: args.baseURL,
-        targets: args.targets,
-        ...(args.crawl ? { crawl: args.crawl } : {}),
-        specs: args.specs,
-        excludes: config.crawl.exclude,
-        concurrency: config.concurrency,
-        loginPaths: config.loginPaths,
-        http: config.http,
-        apiOrigins: config.apiOrigins,
-        capture: config.capture,
-        perf: planPerf(config.perf),
-        security: { rules: config.checks.security.rules },
-        devServer: cli.devServer === true,
-        runDir,
-        deadline,
-      },
-      {
+      // one deadline for the page passes and for Lighthouse after them
+      const deadline = Date.now() + config.budget.maxMinutes * 60_000;
+      outcome = await executeRun(runPlanOf(args, folder.runDir, deadline), {
         checks: config.checks.security.enabled ? defaultChecks : defaultChecks.filter((c) => c.id !== 'security'),
         browser,
         ...(auth ? { auth } : {}),
-        log,
+        log: setup.log,
         ...(session ? { onEvent: session.onEvent } : {}),
+        scrubSaved: savedTextScrubberOf(config, io.env),
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
-      },
-    );
-    // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
-    if (lighthouse && launched) {
-      outcome = await addLighthouse({ args, run: lighthouse, blockedByHttp, cdpPort: launched.cdpPort, runDir, deadline, log, outcome });
-    }
+      });
+      // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
+      if (setup.lighthouse && launched) {
+        outcome = await addLighthouse({ args, run: setup.lighthouse, blockedByHttp: setup.blockedByHttp, cdpPort: launched.cdpPort, runDir: folder.runDir, deadline, log: setup.log, outcome });
+      }
     }
   } catch (e) {
     // a job threw (the browser disconnected): keep what the run measured and write it as a report below
@@ -508,32 +577,62 @@ export async function buildRunReport(
     session?.stopLive();
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
+  return { outcome, crash, ai, openedSignIn: signIn?.opened ?? (() => false) };
+}
 
-  let drafts: ReportDraft[] = [];
-  let draftTexts: Record<string, string> = {};
-  let draftClient: ModelClient | null = null;
-  if (!crash && args.changed && args.mode === 'run' && args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) {
-    const made = clientFromConfig(io, config, cli, () => join(runDir, 'llm.jsonl'));
-    draftClient = ai ? ai.client : made.client;
-    const draftBrowser = await launchBrowser(io);
-    try {
-      const result = await draftNewRoutes({ routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir, runRef });
-      drafts = result.drafts;
-      draftTexts = result.texts;
-      outcome.warnings.push(...result.warnings);
-    } finally {
-      await draftBrowser.close();
-    }
-  }
+/** Whether the run was asked to sign in somewhere: what a crashed run that recorded no pass cannot deny. */
+function hasSignInToUse(args: ExecuteArgs): boolean {
+  const specs = args.mode === 'run' ? args.targets.map((t) => t.spec) : args.specs;
+  return args.crawl?.auth !== undefined || specs.some((spec) => spec.frontmatter.auth !== undefined);
+}
 
-  if (args.mode === 'run') {
-    const draftWarning = draftSpecsWarning(args.targets);
-    if (draftWarning !== null) outcome.warnings.push(draftWarning);
-  }
+/** Drafts a spec for each new route of the diff that is not a dynamic one, in a browser of its own; a crash of the passes drafts none. */
+async function draftForNewRoutes(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes): Promise<Drafted> {
+  const { io, config } = args;
+  const none: Drafted = { drafts: [], draftTexts: {}, draftClient: null };
+  if (passes.crash || !args.changed || args.mode !== 'run' || !args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) return none;
+  const made = clientFromConfig(io, config, setup.cli, () => join(folder.runDir, 'llm.jsonl'));
+  const draftClient = passes.ai ? passes.ai.client : made.client;
+  const result = await draftInOwnBrowser(() => launchBrowser(io), {
+    routes: args.changed.impact.newRoutes, baseURL: args.baseURL, client: draftClient, runDir: folder.runDir, runRef: folder.runRef,
+    scrub: savedTextScrubberOf(config, io.env),
+    scrubFault: faultScrubberOf(config, io.env),
+    // the budget of the run, counted from its start: a slow redirect chain cannot take more time than the run was given
+    deadline: Date.parse(passes.outcome.startedAt) + config.budget.maxMinutes * 60_000,
+    // a draft's page is not visited either when `--exclude` names it, or a redirect of it (D412)
+    config: args.exclusion ? { ...config, exclude: args.exclusion.globs } : config,
+  });
+  passes.outcome.warnings.push(...result.warnings);
+  return { drafts: result.drafts, draftTexts: result.texts, draftClient, noPage: result.browserFault !== undefined || result.noPageOpened === true };
+}
+
+/** The specs that judge this run's pages: those it runs, or in a crawl those that cover a page it visited. */
+function coveringSpecs(args: ExecuteArgs, outcome: RunOutcome): Spec[] {
+  if (args.mode === 'run') return args.targets.map((t) => t.spec);
+  const visited = new Set(outcome.pages.map((page) => page.specId));
+  return args.specs.filter((spec) => visited.has(spec.id));
+}
+
+/** The run's own warnings, after the model's: what the run left out, so a PASS is not read as the project's. */
+function addRunWarnings(args: ExecuteArgs, passes: Passes): void {
+  const { outcome, ai } = passes;
+  const draftWarning = draftSpecsWarning(coveringSpecs(args, outcome));
+  if (draftWarning !== null) outcome.warnings.push(draftWarning);
   if (ai) outcome.warnings.push(...ai.warnings);
   outcome.warnings.push(...(args.notices ?? []));
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
+}
 
+/** What the report is told was left out (D412), known secrets taken out. */
+function excludedOf(exclusion: Exclusion, scrub: (text: string) => string): NonNullable<ReportMeta['excluded']> {
+  const { patterns, paths, patternCount } = exclusion;
+  return { patterns: patterns.map(scrub), paths: paths.map(scrub), ...(patternCount !== undefined ? { patternCount } : {}) };
+}
+
+/** The report of the run: the app version is read, and everything the run and the CLI know goes into `buildReport`. */
+async function makeReport(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes, drafted: Drafted): Promise<Report> {
+  const { io, config } = args;
+  const { outcome, ai, crash } = passes;
   const app = await resolveAppVersion({
     env: io.env,
     config,
@@ -541,68 +640,152 @@ export async function buildRunReport(
     ...(outcome.appVersion ? { page: outcome.appVersion } : {}),
     ...(args.anonymous === true ? { anonymous: true } : {}),
   });
-  const baseline = opts.useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
+  // the setup of the run (v0.4): the config, the flags and the git names by the allowlist, known secrets taken out first (provenance/run-setup.ts)
+  const own = runSetupOf({ config, anonymous: args.anonymous, noConfig: args.noConfig, flags: args.flags, env: io.env, gitRead: folder.gitRead, impact: args.changed?.impact, callsModel: callsModelOf(args) });
+  // what the specs asked for (D419); a crawl's own exclude is in its pass, a run's in `args.exclusion`
+  const asked = runAskedOf(
+    { specs: args.specs, targets: args.targets, mode: args.mode, excludes: args.crawl?.excludes ?? args.exclusion?.globs ?? [], baseURL: args.baseURL, scrub: own.scrub, anonymous: args.anonymous, noConfig: args.noConfig },
+    (text) => setup.log.warn(text),
+  );
+  const secrets = savedTextScrubberOf(config, io.env);
   const report = buildReport(
     outcome,
     {
+      ...(asked === undefined ? {} : { asked }),
       toolVersion: cliVersion(),
-      runId,
+      runId: folder.runId,
       runName: args.runName ?? null,
       mode: args.mode,
       command: args.command ?? args.mode,
-      baseURL: args.baseURL,
-      devServer: cli.devServer === true,
+      // origin and path only: a query may hold a token under a name no rule knows (S12)
+      baseURL: storedAddress(args.baseURL, own.scrubSecrets),
+      devServer: setup.cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
       // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)
       ...(hasHttpAccess(config.http) ? { httpAccess: true as const } : {}),
       // absent, not null, when git was not read: null says it was read and nothing is known
-      ...(gitRead !== null ? { git: gitRead.git } : {}),
-      ...(gitRead?.reason ? { gitReason: gitRead.reason } : {}),
+      ...(own.git !== undefined ? { git: own.git } : {}),
+      ...(folder.gitRead?.reason ? { gitReason: folder.gitRead.reason } : {}),
+      config: own.config,
+      screens: args.screens ?? config.screens,
       ...(app !== null ? { app } : {}),
-      modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
-      costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
-      ...(drafts.length > 0 ? { drafts } : {}),
-      ...(args.changed ? { changed: { base: args.changed.base }, impact: args.changed.impact } : {}),
+      modelCalls: (ai?.client ?? drafted.draftClient)?.calls ?? 0,
+      costUsd: (ai?.client ?? drafted.draftClient)?.spentUsd ?? 0,
+      ...(drafted.drafts.length > 0 ? { drafts: drafted.drafts } : {}),
+      ...(args.changed ? { changed: { base: own.scrub(args.changed.base) }, impact: own.impact ?? args.changed.impact } : {}),
       ...(crash ? { crash: crash.message } : {}),
+      ...(args.exclusion ? { excluded: excludedOf(args.exclusion, own.scrub) } : {}),
+      ...(args.anonymous === true ? { anonymous: true as const } : {}),
     },
-    { baseline, specs: args.specs },
+    {
+      baseline: setup.baseline,
+      specs: args.specs,
+      ...(setup.ignores.ignoring ? { ignore: { ...setup.ignores.ignoring, scrub: own.scrub } } : {}),
+      mask: (built) => scrubFound(built, secrets),
+    },
   );
+  // what the run did, not what the config holds: the copy and the zip say from this whether they may show an account
+  const signedIn = signedInKey(report, args.specs, { opened: passes.openedSignIn(), lostWithSignIn: crash !== undefined && hasSignInToUse(args) });
+  // no page was checked and none of a new route was opened either: nothing passed (D424, D427)
+  const summary = setup.nothingToRun && drafted.noPage ? { ...report.summary, exitCode: 3 as const } : report.summary;
+  return { ...report, summary, run: { ...report.run, ...signedIn } };
+}
+
+/** The result of `buildRunReport`: the report, its folder, the shareable copy, the run's reference and the extras the page was drawn with. */
+export interface RunReportResult {
+  report: Report;
+  runDir: string;
+  shareablePath: string;
+  /** `<name>/<id>` for a run filed under `--run-id`, else `<id>`: what `report` and `review` take */
+  runRef: string;
+  extras: ReportExtras;
+  /** the paths the run itself left out (a redirect into an excluded page, a crawl's links), all of them: `report.run.excluded.paths` is cut */
+  metLeftOut: readonly string[];
+  /** the paths of `metLeftOut` that a redirect or a script took to a left-out page */
+  metByRedirect: readonly string[];
+}
+
+/**
+ * The error that stopped a run, with the known secrets out of what is printed of it (D424): its message, and its stack for
+ * `--verbose`. The object stays the same, so `guarded` still knows its kind.
+ */
+function withoutSecrets(reason: unknown, scrub: (text: string) => string): unknown {
+  if (!(reason instanceof Error)) return reason;
+  const { stack } = reason;
+  reason.message = scrub(reason.message);
+  if (stack !== undefined) reason.stack = scrub(stack);
+  return reason;
+}
+
+/**
+ * The log, the page limit of a crawl, the anomaly scan, the request-log extras and the files. A crash writes the partial report and
+ * throws the error that stopped the run, for the caller to report as exit 2.
+ */
+async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, passes: Passes, drafted: Drafted, report: Report): Promise<RunReportResult> {
+  const { io, config, session } = args;
+  const { runDir } = folder;
   if (session) logResult(session, report, runDir);
   // a crawl cut short by its page limit says so and by how much (also one that stopped early, and `baseline --crawl`);
   // it reports and never asks (D309)
   const limit = report.run.crawl;
-  if (limit && limit.moreFound > 0 && !cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
-  // the request logs are on disk by now; building the extras never throws and prints nothing, so the run's output is as it was
-  const extras = await buildReportExtras(runDir, report, {
-    specs: args.specs,
-    perf: config.perf,
-    place: { runsDir: resolve(config.root, config.runsDir), id: runId, name: args.runName ?? null },
-  });
+  if (limit && limit.moreFound > 0 && !setup.cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
+  // how much was left out on purpose, so that a PASS is not read as covering it (D412)
+  const leftOut = excludedSentence(report.run.excluded, args.exclusion?.by ?? '');
+  if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
+  const stale = unusedIgnoreLine(setup.ignores.unused, report, { narrowed: args.narrowed, specs: args.specs.length });
+  if (stale !== undefined && !setup.cli.quiet) io.err(`${stale}\n`);
+  // the request logs are on disk by now; they are read once, for the anomaly scan and for the page
+  const place = { runsDir: resolve(config.root, config.runsDir), id: folder.runId, name: args.runName ?? null };
+  const reads = await readRunReads(runDir, report, place);
+  // the report with what the scan flagged (D406): every file and `--json` are written from it. Neither step throws.
+  const scanned = await scanRun(report, { runDir, place, ref: folder.runRef, reads, warn: (text) => setup.log.warn(text) });
+  const extras = await buildReportExtras(runDir, scanned, { specs: args.specs, perf: config.perf, place, reads });
   // the caller reports the original error and exits 2
-  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason, extras, host);
-  await writeReportFiles(runDir, report, draftTexts, config.specsDir, extras, host);
-  return { report, runDir, shareablePath: join(runDir, shareName(report.run.id, host)) };
+  if (passes.crash) {
+    const reason = withoutSecrets(passes.crash.reason, savedTextScrubberOf(config, io.env));
+    return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, { config, env: io.env }, reason, extras, setup.user);
+  }
+  const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, { config, env: io.env }, extras, setup.user);
+  if (warning !== undefined) setup.log.warn(warning);
+  const metLeftOut = passes.outcome.excludedPaths ?? [];
+  const metByRedirect = passes.outcome.leftOutByRedirect ?? [];
+  return { report: scanned, runDir, shareablePath: join(runDir, shareName(scanned.run.id, setup.user)), runRef: folder.runRef, extras, metLeftOut, metByRedirect };
+}
+
+export async function buildRunReport(args: ExecuteArgs, opts: { useBaseline: boolean }): Promise<RunReportResult> {
+  const setup = await checkRunSetup(args, opts.useBaseline);
+  const folder = await openRunFolder(args, setup);
+  const passes = await runPasses(args, setup, folder);
+  const drafted = await draftForNewRoutes(args, setup, folder, passes);
+  addRunWarnings(args, passes);
+  const report = await makeReport(args, setup, folder, passes, drafted);
+  return finishRun(args, setup, folder, passes, drafted, report);
 }
 
 /**
  * The files of a run directory: `report.json`, `report.html` (with the request-log summary of `extras`), `junit.xml`, `summary.md`
- * and, beside the page with the same bytes, the shareable copy `shareName(run id, host)` (D339). `host` is the raw computer name, or
- * null for a copy with no name in it.
+ * and, beside the page, the shareable copy `shareName(run id, user)` (D339): the same page holding its pictures and logs
+ * (D416). `user` is the raw user name, or null for a copy with no name in it. Resolves to the warning of the copy, if any.
  */
 export async function writeReportFiles(
   runDir: string,
   report: Report,
   draftTexts: Record<string, string>,
-  specsDir: string,
+  specs: SpecsFolder,
   extras?: ReportExtras,
-  host: string | null = null,
-): Promise<void> {
-  await writeFile(join(runDir, 'report.json'), renderJson(report));
+  user: string | null = null,
+): Promise<string | undefined> {
+  const json = renderJson(report);
+  await writeFile(join(runDir, 'report.json'), json);
   const page = renderHtml(report, extras);
-  await writeFile(join(runDir, 'report.html'), page);
-  await writeFile(join(runDir, shareName(report.run.id, host)), page);
+  const name = shareName(report.run.id, user);
+  const copy = await shareCopyOf(runDir, page, report, json);
+  await writeFile(join(runDir, 'report.html'), withSendNote(page, name, Buffer.byteLength(copy.html), copy.held > 0));
+  await writeFile(join(runDir, name), copy.html);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
-  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
+  const comparison = chosenRun(extras?.compare);
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir: postedSpecsDir(specs), ...(comparison === undefined ? {} : { comparison }) }));
+  return copy.warning;
 }
 
 /**
@@ -614,37 +797,66 @@ export async function failWithPartialReport(
   runDir: string,
   report: Report,
   draftTexts: Record<string, string>,
-  specsDir: string,
+  specs: SpecsFolder,
   reason: unknown,
   extras?: ReportExtras,
-  host: string | null = null,
+  user: string | null = null,
 ): Promise<never> {
   try {
-    await writeReportFiles(runDir, report, draftTexts, specsDir, extras, host);
+    const warning = await writeReportFiles(runDir, report, draftTexts, specs, extras, user);
+    if (warning !== undefined) io.err(`warning: ${warning}\n`);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
-    io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
+    warnLine(io, `could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}`);
   }
   throw reason;
 }
 
+/** Where a finished run is, and how many specs the project holds: a crawl reads none (`null`), as a crawl of another site is no project's. */
+function factsWhere(args: ExecuteArgs, runDir: string, runRef: string): Parameters<typeof runFactsOf>[1] {
+  // a crawl of the project's own app has read its specs too; another site's crawl, and a crawl with no config, has none to count
+  const readSpecs = args.mode === 'run' || (args.anonymous !== true && args.noConfig !== true);
+  return { runRef, reportPath: join(runDir, 'report.html'), specs: readSpecs ? args.specs.length : null, anonymous: args.anonymous === true };
+}
+
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
-  const { report, runDir, shareablePath } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  const { report, runDir, shareablePath, runRef, extras } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  setOutcome(args.io, args.mode, { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
+  // one line from the comparison the page was drawn with (no second scan); none with --quiet, with no earlier run, or when the tool's version differs
+  const compare = args.opts.quiet ? undefined : compareText(extras.compare);
+  // the next steps come before `report:`, which stays the last line (the installed skill reads it)
+  const next = await runNextSteps(args, report.summary.exitCode);
   if (args.changed && args.targets.length === 0) {
-    const head = args.changed.head ?? 'HEAD';
-    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
+    args.io.err(`${unaffectedVerdict(args.changed, report)}${nextLines(next).map((l) => `${l}\n`).join('')}report: ${join(runDir, 'report.html')}\n`);
   } else if (args.session?.mode.layout === 'rich') {
     // the box prints the plain `shareable copy:` line itself after the box (and not with --quiet, where the box does not run)
+    const rows = args.io.stderrRows?.();
     const box = renderSummaryBox(
-      { report, reportPath: join(runDir, 'report.html'), shareablePath, ...(args.opts.verbose ? { verbose: true } : {}) },
+      {
+        report, reportPath: join(runDir, 'report.html'), shareablePath, next,
+        ...(rows === undefined ? {} : { rows }), ...(compare === undefined ? {} : { compare }), ...(args.opts.verbose ? { verbose: true } : {}),
+      },
       args.session.style,
     );
     args.io.err(`${box.join('\n')}\n`);
   } else {
-    args.io.err(summary(report, join(runDir, 'report.html'), args.opts, shareablePath));
+    args.io.err(summary(report, join(runDir, 'report.html'), { ...args.opts, shareablePath, next, ...(compare === undefined ? {} : { compare }) }));
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
+}
+
+/**
+ * The verdict of a `--changed` run that affected no spec: PASS, or INCOMPLETE when no page of its new routes was opened,
+ * with the warnings that say why (D424, D427).
+ */
+function unaffectedVerdict(changed: NonNullable<ExecuteArgs['changed']>, report: Report): string {
+  const blind = report.summary.exitCode === 3;
+  const cause = report.warnings.some((w) => w.includes(NO_BROWSER)) ? 'the browser could not be started' : 'no new route could be opened';
+  const word = blind ? `INCOMPLETE (exit 3): no page was checked: ${cause};` : 'PASS (exit 0):';
+  const routes = report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : '';
+  const why = blind ? report.warnings.filter((w) => /^no (draft|page) for /.test(w)).map((w) => `warning: ${plainLine(w)}\n`) : [];
+  return `smokejumper ${word} no specs affected by ${plainLine(changed.base)}...${plainLine(changed.head ?? 'HEAD')}${routes}\n${why.join('')}`;
 }
 
 const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);
@@ -661,20 +873,30 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);
-  const { report } = await buildRunReport(args, { useBaseline: false });
+  const { report, runDir, runRef, extras, metLeftOut, metByRedirect } = await buildRunReport(args, { useBaseline: false });
+  setOutcome(args.io, 'baseline', { ...runFactsOf(report, factsWhere(args, runDir, runRef)), ...runHintFacts(args, report, extras) });
   const reasons = incompleteReasons(report);
   if (reasons.length > 0) {
     args.io.err(`error: baseline not written: the run did not complete (${reasons.join('; ')}). The baseline file was not changed.\n`);
     return 3;
   }
   const visited = new Set(report.pages.map((p) => p.route));
-  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true);
+  // a route that was left out on purpose is not gone: --prune keeps its entries (D412)
+  const allLeftOut = args.exclusion === undefined ? [] : leftOutPaths(args.exclusion, metLeftOut, metByRedirect);
+  const isLeftOut = leftOutRoute(args.exclusion, args.targets, allLeftOut, args.baseURL);
+  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true, isLeftOut);
   // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
   const n = baseline.entries.length;
+  setOutcome(args.io, 'baseline', { entries: n });
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
   if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
   if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
+  // baseline prints no summary, so the compare and anomalies lines are plain lines here, as in the summary of a run
+  const compare = args.opts.quiet ? undefined : compareText(extras.compare);
+  if (compare !== undefined) args.io.err(`compare: ${plainLine(compare)}\n`);
+  const anomalies = args.opts.quiet ? undefined : anomalyLine(report);
+  if (anomalies !== undefined) args.io.err(`${anomalies}\n`);
   return 0;
 }
 
@@ -684,12 +906,13 @@ export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<num
   } catch (e) {
     // an error message may quote a URL (`cannot reach http://user:pw@host`): a credential in it is not printed (D178)
     if (e instanceof InfraError || e instanceof ConfigError || (e instanceof Error && e.name === 'CacheError')) {
-      io.err(`error: ${redactText(e.message)}\n`);
+      io.err(`error: ${errorText(e.message)}\n`);
     } else if (e instanceof SpecError) {
-      io.err(`error: ${redactText(e.message)}\n`);
+      io.err(`error: ${errorText(e.message)}\n`);
     } else {
-      io.err(`error: unexpected failure: ${redactText((e as Error).message)}\n`);
-      if (opts.verbose) io.err(`${redactText((e as Error).stack ?? '')}\n`);
+      io.err(`error: unexpected failure: ${errorText((e as Error).message)}\n`);
+      // the stack keeps its lines; each one is plain
+      if (opts.verbose) io.err(`${redactText((e as Error).stack ?? '').split('\n').map(plainLine).join('\n')}\n`);
     }
     return 2;
   }

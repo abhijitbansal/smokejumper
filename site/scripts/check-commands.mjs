@@ -1,39 +1,35 @@
-// Checks that every command the site shows exists in the CLI docs (docs/cli.md, docs/review.md).
+// Checks that every command the site shows exists in the CLI docs (docs/cli.md): the command, its subcommand, and each
+// flag, which counts only when the help block of that command lists it (scripts/cli-docs.mjs; the self-test is
+// scripts/check-commands.selftest.mjs).
 // Run from site/:  npm run check:commands
 // Node 22.18+ runs the TypeScript content file directly.
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkCleanup } from './check-cleanup.mjs';
+import { checkCliLine, readCliDocs } from './cli-docs.mjs';
+import { checkBlock, checkExcerpt, readConfigSources } from './config-settings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const docsDir = join(here, '..', '..', 'docs');
-const cliDoc = readFileSync(join(docsDir, 'cli.md'), 'utf8');
-const reviewDoc = readFileSync(join(docsDir, 'review.md'), 'utf8');
-const all = `${cliDoc}\n${reviewDoc}`;
+const repoRoot = join(here, '..', '..');
+const docsDir = join(repoRoot, 'docs');
+const cliDocs = readCliDocs(docsDir);
 
 const quickstart = readFileSync(join(docsDir, 'quickstart.md'), 'utf8');
-const readme = readFileSync(join(here, '..', '..', 'README.md'), 'utf8');
-const skillMd = readFileSync(join(here, '..', '..', 'skills', 'smokejumper', 'SKILL.md'), 'utf8');
+const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
+const skillMd = readFileSync(join(repoRoot, 'skills', 'smokejumper', 'SKILL.md'), 'utf8');
 
-const { commandLines, promptLines } = await import('../src/content.ts');
+const { commandLines, promptLines, slash, install } = await import('../src/content.ts');
+const tryContent = await import('../src/try-content.ts');
+const { tryCommandLines, trySlashLines, tryPrompts, PIN, PLAYWRIGHT, remove } = tryContent;
 
-const headings = new Set([...cliDoc.matchAll(/^## (\S+)/gm)].map((m) => m[1]));
 const problems = [];
 let checked = 0;
 let checkedOther = 0;
 
-/** One `npx smokejumper <rest>` line: its command has a section in docs/cli.md, its subcommand and flags are in the docs. */
+/** One `npx smokejumper <rest>` line: the docs give its command, its subcommand and each of its flags. */
 function checkCli(line, rest) {
-  const words = rest.split(/\s+/);
-  const sub = words[0];
-  if (!headings.has(sub)) problems.push(`${line}: no "## ${sub}" section in docs/cli.md`);
-  const second = words[1];
-  if (second && !second.startsWith('-') && !second.startsWith('http') && !/^[./<]/.test(second)) {
-    if (!all.includes(`${sub} ${second}`)) problems.push(`${line}: "${sub} ${second}" not found in the docs`);
-  }
-  for (const flag of words.filter((w) => w.startsWith('--'))) {
-    if (!all.includes(flag)) problems.push(`${line}: flag ${flag} not found in the docs`);
-  }
+  problems.push(...checkCliLine(cliDocs, line, rest));
 }
 
 for (const line of commandLines) {
@@ -43,8 +39,9 @@ for (const line of commandLines) {
     if (!quickstart.includes(line)) problems.push(`${line}: not found word for word in docs/quickstart.md`);
     continue;
   }
+  if (/^npx playwright(?!@)/.test(line)) problems.push(`${line}: not pinned; write npx playwright@${PLAYWRIGHT} (F13)`);
   const m = /^npx smokejumper\s+(.*)$/.exec(line);
-  if (!m) continue; // npm i -D smokejumper, npx playwright install chromium: not this CLI
+  if (!m) continue; // npm i -D smokejumper, npx playwright@x install chromium: not this CLI
   checked += 1;
   checkCli(line, m[1]);
 }
@@ -60,8 +57,41 @@ for (const p of promptLines) {
 
 // The Try it page (src/try-content.ts): the same checks for its commands, plus its prompts, its version pin and
 // the Playwright version it names, against the skill and the quickstart.
-const tryContent = await import('../src/try-content.ts');
-const { tryCommandLines, tryPrompts, PIN, PLAYWRIGHT, remove } = tryContent;
+const commandsDir = join(repoRoot, 'commands');
+
+// The slash commands (0.4.0): the names, the one-line jobs and the first words must be the ones of commands/ and the skill.
+let checkedSlash = 0;
+for (const name of slash.names) {
+  checkedSlash += 1;
+  const file = join(commandsDir, `${name}.md`);
+  if (!existsSync(file)) {
+    problems.push(`slash command "${name}": commands/${name}.md does not exist`);
+    continue;
+  }
+  const description = /^description:\s*(.+)$/m.exec(readFileSync(file, 'utf8'))?.[1]?.trim();
+  if (description !== slash.jobs[name]) problems.push(`slash command "${name}": the site says "${slash.jobs[name]}", commands/${name}.md says "${description}"`);
+  if (!new RegExp(`^\\|\\s*\`${name}[\\s\`]`, 'm').test(skillMd)) problems.push(`slash command "${name}": no row for it in the "Jobs by first word" table of SKILL.md`);
+}
+for (const f of readdirSync(commandsDir).filter((x) => x.endsWith('.md'))) {
+  if (!slash.names.includes(f.replace(/\.md$/, ''))) problems.push(`commands/${f} exists, but the site does not name it in slash.names`);
+}
+for (const line of trySlashLines) {
+  checkedSlash += 1;
+  const name = /^\/smokejumper-([\w-]+)/.exec(line)?.[1];
+  if (!name || !slash.names.includes(name)) problems.push(`try page shows "${line}": not one of the commands ${slash.names.join(', ')}`);
+}
+if (!skillMd.includes('`/smokejumper-<job>` (`skills install`)')) problems.push('SKILL.md no longer says that skills install gives /smokejumper-<job>');
+
+// The config the site shows (scripts/config-settings.mjs). The two excerpts of the main page are runs of the file
+// `init` writes: a setting that is off must be at its default. The blocks of the How it works page and of the README
+// are example configs: each setting they name must exist.
+const sources = readConfigSources(repoRoot);
+let checkedConfig = 0;
+for (const run of [install.config.excerpt, install.config.block ?? []]) {
+  checkedConfig += run.filter((line) => line.trim()).length;
+  if (!run.length) problems.push('content.ts: install.config has an empty excerpt');
+  problems.push(...checkExcerpt(sources, run).map((p) => `config excerpt ${p}`));
+}
 const skillDir = join(here, '..', '..', 'skills', 'smokejumper');
 let checkedTry = 0;
 /** Lines the page shows that nothing here can check against the docs: they are counted apart and printed (T27). */
@@ -86,6 +116,7 @@ for (const line of tryCommandLines) {
   if (pw && pw !== PLAYWRIGHT) problems.push(`${line}: Playwright ${pw} is not ${PLAYWRIGHT}`);
   const m = /^npx smokejumper\s+(.*)$/.exec(line);
   if (!m) {
+    if (/^npx playwright(?!@)/.test(line)) problems.push(`${line}: not pinned; write npx playwright@${PLAYWRIGHT} (pnpm and Yarn can resolve another version, F13)`);
     // npm, npx playwright, npx skills remove, rm, git, ls: not this CLI, so nothing here can check them.
     uncheckedTry.push(line);
     continue;
@@ -102,37 +133,52 @@ for (const p of tryPrompts) {
   if (!readFileSync(file, 'utf8').toLowerCase().includes(p.ground.phrase.toLowerCase())) {
     problems.push(`prompt "${p.say}": "${p.ground.phrase}" not found in skills/smokejumper/${p.ground.file}`);
   }
-  if (!p.say.toLowerCase().includes(p.ground.phrase.toLowerCase())) weakPrompts.push(p);
+  if (!p.say.toLowerCase().includes(p.ground.phrase.toLowerCase())) {
+    weakPrompts.push(p);
+    problems.push(`prompt "${p.say}": the words the user says do not hold the phrase "${p.ground.phrase}" that the skill routes on (T27)`);
+  }
 }
 
-// The clean-up (T1, T2, T9): the saved sign-ins go first, the config and the .gitignore lines last, what git holds
-// is looked at before anything is removed, and no command can drop a folder or an unsaved edit the reader did not name.
-const signIns = remove.steps.findIndex((s) => /delete the saved sign-ins/i.test(s.label));
-const checkGit = remove.steps.findIndex((s) => s.lines.some((l) => l.text.startsWith('git ls-files')));
-const removeConfig = remove.steps.findIndex((s) => s.lines.some((l) => /^rm\b.*smokejumper\.config/.test(l.text)));
-const removeFolders = remove.steps.findIndex((s) => s.lines.some((l) => /^rm\b.*\bsmokejumper\b(?!\.config)/.test(l.text) && !l.text.includes('rm .auth')));
-const gitignore = remove.steps.findIndex((s) => /\.gitignore/.test(s.label));
-if (signIns < 0) problems.push('clean-up: no step "Delete the saved sign-ins"');
-if (signIns >= 0 && !remove.steps[signIns].lines.some((l) => l.text.startsWith('rm .auth/'))) {
-  problems.push('clean-up: the sign-in step has no command that deletes a named file under .auth/');
+// The How it works page (src/how-content.ts): its commands exist, its version and Playwright pins are the try page's.
+const { howCommandLines, HOW_PIN, ...howContent } = await import('../src/how-content.ts');
+if (HOW_PIN !== PIN) problems.push(`how page describes ${HOW_PIN}, but the try page pins ${PIN}`);
+const howText = JSON.stringify([howContent, howCommandLines]);
+for (const [name, pinned] of [['smokejumper', PIN], ['playwright', PLAYWRIGHT]]) {
+  for (const m of howText.matchAll(new RegExp(`\\b${name}@([0-9][0-9.]*[0-9])`, 'g'))) {
+    if (m[1] !== pinned) problems.push(`how page: ${name}@${m[1]} is not the pinned ${pinned}`);
+  }
 }
-if (checkGit < 0) problems.push('clean-up: no step runs "git ls-files" to see what git already holds');
-if (gitignore < 0) problems.push('clean-up: no step edits .gitignore');
-if (signIns >= 0 && removeConfig >= 0 && signIns > removeConfig) problems.push('clean-up: the saved sign-ins are deleted after the config that names their path');
-if (signIns >= 0 && gitignore >= 0 && signIns > gitignore) problems.push('clean-up: the saved sign-ins are deleted after the .gitignore line that hides them');
-if (gitignore >= 0 && gitignore !== remove.steps.length - 1) problems.push('clean-up: the .gitignore step is not the last step');
-if (checkGit >= 0 && [removeConfig, removeFolders].some((i) => i >= 0 && i < checkGit)) {
-  problems.push('clean-up: something is removed before "git ls-files" shows what git already holds');
+let checkedHow = 0;
+for (const line of howCommandLines) {
+  const m = /^npx smokejumper\s+(.*)$/.exec(line);
+  if (m) {
+    checkedHow += 1;
+    checkCli(line, m[1]);
+  } else if (/^npx playwright(?!@)/.test(line)) {
+    problems.push(`${line}: not pinned; write npx playwright@${PLAYWRIGHT}`);
+  }
 }
-const wholePage = JSON.stringify(tryContent);
-if (/git checkout\s+--\s+\.gitignore/.test(wholePage)) problems.push('the page tells the reader to run "git checkout -- .gitignore"');
-if (/\brm\s+-\w*r\w*f|\brm\s+-\w*f\w*r/.test(wholePage)) problems.push('the page shows an "rm -rf" command: name each path with its own rm line');
+
+// The example configs: the How it works page (section "The config") and the README (section "Config").
+const readmeBlock = /^## Config\n[\s\S]*?^```yaml\n([\s\S]*?)^```/m.exec(readme)?.[1];
+if (!readmeBlock) problems.push('README.md has no YAML block in its Config section');
+const blocks = [
+  ...(howContent.config?.cards ?? []).filter((c) => c.yaml).map((c) => [`how page, "${c.name}"`, c.yaml]),
+  ...(readmeBlock ? [['README.md Config', readmeBlock.split('\n')]] : []),
+];
+if (blocks.length < 2) problems.push('how-content.ts: config.cards shows no YAML block');
+for (const [where, lines] of blocks) problems.push(...checkBlock(sources, lines).map((p) => `${where}: ${p}`));
+
+// The clean-up (T1, T2, T9, and the slash commands): order and exact paths, in scripts/check-cleanup.mjs.
+problems.push(...checkCleanup(remove, slash.names, JSON.stringify(tryContent)));
 console.log(`checked ${checked} smokejumper command lines against docs/cli.md and docs/review.md`);
 console.log(`checked ${checkedTry} commands and prompts of the Try it page against the docs, SKILL.md and the pin ${PIN}`);
 console.log(`NOT checked against anything: ${uncheckedTry.length} lines of the Try it page (shell, git, npm and installer lines), and the clean-up order only by the rules above:`);
 for (const line of uncheckedTry) console.log(`  ${line}`);
-console.log(`${weakPrompts.length} of ${tryPrompts.length} prompts are grounded by a phrase of the skill, not by the words the user says:`);
-for (const p of weakPrompts) console.log(`  "${p.say}" (grounded on "${p.ground.phrase}")`);
+console.log(`${tryPrompts.length - weakPrompts.length} of ${tryPrompts.length} prompts hold a phrase of the skill in the words the user says`);
+console.log(`checked ${checkedSlash} slash command names and lines, and ${checkedConfig} lines of the config excerpt, against commands/, SKILL.md and the config sources`);
+console.log(`checked the setting names of ${blocks.length} example configs against packages/spec/src/config-reference.ts`);
+console.log(`checked ${checkedHow} smokejumper command lines and the version pins of the How it works page`);
 console.log(`checked ${checkedOther} skill install lines and agent prompts against quickstart.md, SKILL.md and README.md`);
 if (problems.length) {
   console.error(problems.join('\n'));

@@ -1,8 +1,9 @@
-import { writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { availableParallelism } from 'node:os';
-import { APP_VERSION_RULE, applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, perfPatternProblem, resolveConfig } from '../src/index';
+import { APP_VERSION_RULE, applyEnvHeaders, ConfigError, defaultConcurrency, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, LeftoverConfigError, perfPatternProblem, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
@@ -105,7 +106,8 @@ describe('resolveConfig', () => {
 
   it('fills defaults', () => {
     const c = resolveConfig({ baseURL: 'http://localhost:3100' }, '/r', null);
-    expect(c.viewports).toEqual([375, 768, 1440]);
+    expect(c.viewports).toEqual(['phone', 'tablet', 'windows-16', 'macbook-16']);
+    expect(c.screens.map((s) => `${s.width}x${s.height}`)).toEqual(['375x812', '768x1024', '1536x960', '1728x1117']);
     expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
     expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [] });
     expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
@@ -128,7 +130,7 @@ describe('resolveConfig', () => {
 
   it('accepts the PLAN.md config', () => {
     const c = resolveConfig(
-      defineConfig({
+      {
         baseURL: 'http://localhost:3000',
         framework: 'nextjs-app',
         auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
@@ -136,7 +138,7 @@ describe('resolveConfig', () => {
         cache: { dir: '.smokejumper/cache' },
         budget: { maxUsdPerRun: 0.5, maxMinutes: 10 },
         crawl: { maxPages: 50, sameOrigin: true },
-      }),
+      },
       '/r',
       null,
     );
@@ -387,9 +389,9 @@ describe('concurrency default (D93c)', () => {
 });
 
 describe('loadConfig', () => {
-  const body = `export default { baseURL: 'http://localhost:4000', framework: 'generic' };\n`;
+  const body = 'baseURL: http://localhost:4000\nframework: generic\n';
 
-  it.each(['smokejumper.config.ts', 'smokejumper.config.mjs', 'smokejumper.config.js'])('loads %s', async (name) => {
+  it.each(['smokejumper.config.yaml', 'smokejumper.config.yml'])('loads %s', async (name) => {
     const dir = await makeTempDir('sj-config-');
     await writeFile(join(dir, name), body);
     const c = await loadConfig(dir);
@@ -402,19 +404,50 @@ describe('loadConfig', () => {
     expect(await loadConfig(await makeTempDir('sj-config-'))).toBeNull();
   });
 
-  it('throws ConfigError for a missing explicit file, a bad export and a throwing file', async () => {
+  it('throws ConfigError for an explicit file that is not there', async () => {
     const dir = await makeTempDir('sj-config-');
-    await expect(loadConfig(dir, 'nope.config.ts')).rejects.toBeInstanceOf(ConfigError);
-    await writeFile(join(dir, 'a.mjs'), 'export const x = 1;\n');
-    await expect(loadConfig(dir, 'a.mjs')).rejects.toThrow(/default export/);
-    await writeFile(join(dir, 'b.mjs'), `throw new Error('boom');\n`);
-    await expect(loadConfig(dir, 'b.mjs')).rejects.toThrow(/boom/);
+
+    await expect(loadConfig(dir, 'nope.yaml')).rejects.toBeInstanceOf(ConfigError);
+  });
+
+  it.each(['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js', 'other.cjs', 'other.CTS', 'other.TS'])(
+    'refuses the code config %s named explicitly: it says configs are YAML, and never runs the file',
+    async (name) => {
+      const dir = await makeTempDir('sj-config-');
+      const mark = join(dir, 'ran');
+      await writeFile(join(dir, name), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(mark)}, 'x');\n`);
+
+      const error = await loadConfig(dir, name).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(LeftoverConfigError);
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as Error).message).toBe(`${join(dir, name)}: configs are YAML since 0.4.0; run \`smokejumper init\` and copy your settings into the new file`);
+      expect(existsSync(mark)).toBe(false);
+    },
+  );
+
+  it.each(['config.json', 'config', 'config.yaml.bak', 'config.toml'])('refuses an explicit %s, naming the endings it takes, without reading it', async (name) => {
+    const dir = await makeTempDir('sj-config-');
+    await mkdir(join(dir, name));
+
+    const error = await loadConfig(dir, name).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error).not.toBeInstanceOf(LeftoverConfigError);
+    expect((error as Error).message).toBe(`${join(dir, name)}: a config is a YAML file: its name must end in .yaml or .yml`);
+  });
+
+  it('takes a YAML name in any letter case (control)', async () => {
+    const dir = await makeTempDir('sj-config-');
+    await writeFile(join(dir, 'other.YML'), body);
+
+    expect((await loadConfig(dir, 'other.YML'))?.baseURL).toBe('http://localhost:4000');
   });
 
   it('honours an explicit file', async () => {
     const dir = await makeTempDir('sj-config-');
-    await writeFile(join(dir, 'custom.mjs'), body);
-    expect((await loadConfig(dir, 'custom.mjs'))?.baseURL).toBe('http://localhost:4000');
+    await writeFile(join(dir, 'custom.yaml'), body);
+    expect((await loadConfig(dir, 'custom.yaml'))?.baseURL).toBe('http://localhost:4000');
   });
 });
 
@@ -468,7 +501,8 @@ describe('http and apiOrigins (protected previews, D154)', () => {
   });
 
   it.each([
-    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers.x bypass'],
+    // a name with a space may be `key value` written as one, so it is not printed
+    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers.\\(not shown\\)'],
     ['an empty header name', { '': 'v' }, 'http.headers.'],
     ['a header value with a line break', { 'x-bypass': 'v\r\nx-injected: 1' }, 'http.headers.x-bypass'],
     ['a header value that is not a string', { 'x-bypass': 5 }, 'http.headers.x-bypass'],
@@ -519,6 +553,12 @@ describe('http and apiOrigins (protected previews, D154)', () => {
       message = (e as Error).message;
     }
     for (const key of keys) expect(message, message).toContain(`invalid config key "${key}":`);
+  });
+
+  it('says what is wrong with the second bad header in the words of the first', () => {
+    expect(() => resolve({ http: { headers: { host: 'x', Cookie: 'a=b' } } })).toThrow(
+      'invalid config key "http.headers.host": host cannot be set here, the browser sets it; also invalid config key "http.headers.Cookie": Cookie cannot be set here, the browser manages it (use auth.storageState)',
+    );
   });
 
   it('reports one bad header as it always did (no "also" clause)', () => {

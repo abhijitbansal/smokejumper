@@ -53,15 +53,24 @@ export async function flowsTarget(answerFile: string, stamp: RefreshStamp): Prom
 const MAX_LEFT_OUT_NAMED = 5;
 
 /**
- * What a proposals file can hold: at most `MAX_SPEC_UPDATES`, counting the proposals of an earlier answer that stay. `fresh` (in
- * the order of spec ids) are taken up to the room that is left; the others are `leftOut`. `all` is the file's list, sorted.
+ * What a proposals file can hold: at most `MAX_SPEC_UPDATES`, counting every proposal of an earlier answer. A fresh proposal for
+ * a spec that has an earlier one takes its place, so it needs no room and is always taken: an earlier proposal is never dropped
+ * for a fresh one that is then left out. A fresh proposal for any other spec (taken in the order of spec ids) needs a free
+ * place, and the ones that find none are `leftOut`. `taken` and `all` are sorted by spec id.
  */
 export function fitProposals(earlier: readonly SpecProposal[], fresh: readonly SpecProposal[]): { all: SpecProposal[]; taken: SpecProposal[]; leftOut: string[] } {
-  const added = new Set(fresh.map((p) => p.specId));
-  const kept = earlier.filter((p) => !added.has(p.specId));
-  const room = Math.max(0, MAX_SPEC_UPDATES - kept.length);
-  const taken = [...fresh].sort(bySpecId).slice(0, room);
-  return { all: [...kept, ...taken].sort(bySpecId), taken, leftOut: [...fresh].sort(bySpecId).slice(room).map((p) => p.specId) };
+  const earlierIds = new Set(earlier.map((p) => p.specId));
+  const sorted = [...fresh].sort(bySpecId);
+  const replacing = sorted.filter((p) => earlierIds.has(p.specId));
+  const added = sorted.filter((p) => !earlierIds.has(p.specId));
+  const room = Math.max(0, MAX_SPEC_UPDATES - earlier.length);
+  const taken = [...replacing, ...added.slice(0, room)].sort(bySpecId);
+  const replaced = new Set(replacing.map((p) => p.specId));
+  return {
+    all: [...earlier.filter((p) => !replaced.has(p.specId)), ...taken].sort(bySpecId),
+    taken,
+    leftOut: added.slice(room).map((p) => p.specId),
+  };
 }
 
 /** The sentence about the drafts whose flows did not fit: up to five named. */
@@ -71,26 +80,8 @@ export function leftOutLine(leftOut: readonly string[], left: string): string {
   return `warning: ${PROPOSALS_FILE} holds at most ${MAX_SPEC_UPDATES} proposals; the flows of ${leftOut.length} ${leftOut.length === 1 ? 'draft were' : 'drafts were'} left out (spec ${named}${more > 0 ? `, and ${more} more` : ''}): they are ${left}`;
 }
 
-/**
- * Proposes the flows of the drafts just written: one proposal per draft that had flows, against the spec as `loadSpecs` reads it now
- * (its id, which a taken name may have changed, and its fingerprint are those of the file). The file holds at most
- * `MAX_SPEC_UPDATES` proposals, counting those of an earlier answer: the ones that do not fit are left out and named (the file
- * would not pass its own schema, and `spec proposals` could not read it). The file is written first; only when that worked is one
- * line printed per proposal on stderr, in the words of the refresh ingest, then the left-out line. `left` says where the flows
- * of a draft without a proposal are (`only in the answer file`). Returns the exit code: 0, or 2 with the drafts already written
- * and the readable proposals in the file (a draft that could not be read back is named), or with no proposal written.
- */
-export async function proposeFlows(input: {
-  specsDir: string;
-  root: string;
-  todo: ReadonlyArray<{ flows: Flow[] }>;
-  written: readonly WrittenDraft[];
-  stamp: RefreshStamp;
-  target: Extract<FlowsTarget, { ok: true }>;
-  left: string;
-  io: Io;
-}): Promise<number> {
-  const { io, stamp, target, left } = input;
+/** One proposal for the flows of each draft that had some, against the spec as it is read now; the drafts that could not be read back are in `unread`. */
+async function flowItems(input: { specsDir: string; root: string; todo: ReadonlyArray<{ flows: Flow[] }>; written: readonly WrittenDraft[] }): Promise<{ items: RefreshItem[]; unread: string[] }> {
   const specs = new Map((await loadSpecs(input.specsDir, input.root)).specs.map((s) => [s.id, s]));
   const items: RefreshItem[] = [];
   const unread: string[] = [];
@@ -113,6 +104,30 @@ export async function proposeFlows(input: {
       patch: { flows },
     });
   });
+  return { items, unread };
+}
+
+/**
+ * Proposes the flows of the drafts just written: one proposal per draft that had flows, against the spec as `loadSpecs` reads it now
+ * (its id, which a taken name may have changed, and its fingerprint are those of the file). The file holds at most
+ * `MAX_SPEC_UPDATES` proposals, counting those of an earlier answer: the ones that do not fit are left out and named (the file
+ * would not pass its own schema, and `spec proposals` could not read it). The file is written first; only when that worked is one
+ * line printed per proposal on stderr, in the words of the refresh ingest, then the left-out line. `left` says where the flows
+ * of a draft without a proposal are (`only in the answer file`). Returns the exit code: 0, or 2 with the drafts already written
+ * and the readable proposals in the file (a draft that could not be read back is named), or with no proposal written.
+ */
+export async function proposeFlows(input: {
+  specsDir: string;
+  root: string;
+  todo: ReadonlyArray<{ flows: Flow[] }>;
+  written: readonly WrittenDraft[];
+  stamp: RefreshStamp;
+  target: Extract<FlowsTarget, { ok: true }>;
+  left: string;
+  io: Io;
+}): Promise<number> {
+  const { io, stamp, target, left } = input;
+  const { items, unread } = await flowItems(input);
   const fresh = proposalsFileOf('plan', stamp, items);
   const { all, taken, leftOut } = fitProposals(target.earlier?.proposals ?? [], fresh.proposals);
   const lost = `the drafts were written without their flows, which are ${left}`;

@@ -5,6 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // A field becomes the user's between the moment the ingest planned an update and the moment it writes it (D332): the write
 // refuses it with `marked-yours`, and the update is then a proposal against the file as it is, not a lost update. The race is
@@ -40,14 +41,14 @@ describe('review --ingest when a field becomes the user\'s after the plan', () =
     const cwd = await makeTempDir('sj-review-race-');
     const dir = join(cwd, '.smokejumper', 'runs', RUN_ID);
     const base = richReport();
-    const page = { route: '/home', url: 'http://localhost:3100/home', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {}, screenshot: 'screenshots/home.png', snapshot: 'snapshots/home.yml' };
+    const page = { route: '/home', url: 'http://localhost:3100/home', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {}, screenshot: 'screenshots/home@375.png', snapshot: 'snapshots/home@375.yml' };
     await mkdir(join(dir, 'screenshots'), { recursive: true });
     await mkdir(join(dir, 'snapshots'), { recursive: true });
     await writeFile(join(dir, 'report.json'), JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, pages: [page], findings: [] }));
     await writeFile(join(dir, page.screenshot), TINY_PNG);
     await writeFile(join(dir, page.snapshot), '- heading "Home"\n');
     await writeFile(join(cwd, '.smokejumper', 'runs', 'latest.txt'), `${RUN_ID}\n`);
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     const specFile = join(cwd, 'smokejumper', 'specs', 'specs.yaml');
     await writeFile(specFile, SPEC);

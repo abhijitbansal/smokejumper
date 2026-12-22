@@ -1,9 +1,12 @@
 import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactText } from '@smokejumper/core';
-import { loadConfig, withLegend } from '@smokejumper/spec';
+import { CONFIG_NAMES, findConfig, isConfigEntry, LEFTOVER_CONFIG_NAMES, withLegend } from '@smokejumper/spec';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig } from '../project-config';
 import {
   AUTH_SETUP_TEMPLATE,
   configTemplate,
@@ -13,15 +16,15 @@ import {
   INIT_FRAMEWORKS,
   type InitFramework,
 } from '../init/templates';
+import { refusedTarget } from '../init/targets';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
 export interface InitOptions extends GlobalOptions {
   framework?: string;
+  printConfig?: boolean;
 }
 
-/** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
-const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
 const SPECS_YAML_FILE = 'smokejumper/specs/specs.yaml';
 
@@ -71,15 +74,17 @@ async function readPackageJson(cwd: string): Promise<PackageJson> {
   }
 }
 
+/** The config `init` writes, whatever the package says: a YAML file is read and never run (D428). */
+const CONFIG_FILE = 'smokejumper.config.yaml';
+
 /**
- * smokejumper.config.ts when package.json says "type": "module", else smokejumper.config.mts (D109).
- * Node loads a .ts file in a package without that field as an ES module only after a
- * MODULE_TYPELESS_PACKAGE_JSON warning, on every run (and as CommonJS, which fails, under
- * "type": "commonjs"); an .mts file is always an ES module.
+ * The sign-in script is code: `.ts` when package.json says "type": "module", else `.mts` (D109). Node loads a .ts file in a
+ * package without that field as an ES module only after a MODULE_TYPELESS_PACKAGE_JSON warning, on every run (and as CommonJS,
+ * which fails, under "type": "commonjs"); an .mts file is always an ES module.
  */
-function configFileFor(pkg: PackageJson): string {
+function authSetupFileFor(pkg: PackageJson): string {
   const type = pkg.state === 'parsed' && typeof pkg.value === 'object' && pkg.value !== null ? (pkg.value as Record<string, unknown>).type : undefined;
-  return type === 'module' ? 'smokejumper.config.ts' : 'smokejumper.config.mts';
+  return type === 'module' ? 'smokejumper/auth.setup.ts' : 'smokejumper/auth.setup.mts';
 }
 
 interface Detection {
@@ -100,7 +105,7 @@ async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection
     return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${pkg.reason}); using framework generic` };
   }
   if (pkg.state === 'invalid') {
-    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${pkg.message}); using framework generic` };
+    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${errorText(pkg.message)}); using framework generic` };
   }
   const lists = (name: string): boolean =>
     ['dependencies', 'devDependencies'].some((field) => {
@@ -161,28 +166,49 @@ async function updateGitignore(cwd: string): Promise<string> {
 }
 
 /**
- * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
- * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the
- * legend of the spec keys and no entry, D351) and smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
- * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
- * a file, and writes no config when one of any name exists; each file it leaves alone is listed as
- * skipped. Exit 0, or 2 on bad input or a file error.
+ * True when a config of the project above `cwd` is the one commands use here: init then writes nothing and names it, with the way to
+ * a config of its own (`--cwd`, which is a folder chosen on purpose, as the app of a monorepo). It only looks for the file: init
+ * never reads the config of another folder. A leftover code config above is not replaced from here: the line names the folder to
+ * run init in. A leftover in `cwd` itself is not a config for init, which writes the YAML file beside it. A walk that a safety rule stopped where a config stands above (`search.stopped` is only
+ * set then) is a config that is there but not used: init writes nothing here either, says why, and names the way to a config of
+ * this folder's own (R5). Where no config stands above, init goes on in `cwd`.
  */
-export async function runInit(options: InitOptions, io: Io): Promise<number> {
-  const fail = (message: string): number => {
-    io.err(`error: ${message}\n`);
-    return 2;
-  };
-  if (options.config !== undefined) {
-    return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
+async function configAbove(cwd: string, io: Io, say: (line: string) => void): Promise<boolean> {
+  const search = await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }) });
+  // a file of `cwd` that init did not count as its config is a leftover, which the file init writes replaces
+  if (search.found === 'cwd') return false;
+  if (search.file === null) {
+    if (search.stopped === undefined) return false;
+    say(`skipped smokejumper.config.* (one stands above, but ${plainLine(search.stopped)})`);
+    return true;
   }
-  let chosen: InitFramework | undefined;
-  if (options.framework !== undefined) {
-    if (!(INIT_FRAMEWORKS as readonly string[]).includes(options.framework)) {
-      return fail(`--framework must be one of ${INIT_FRAMEWORKS.join(', ')} (got "${options.framework}")`);
-    }
-    chosen = options.framework as InitFramework;
+  const path = plainLine(relative(cwd, search.file));
+  if (!LEFTOVER_CONFIG_NAMES.includes(basename(search.file))) say(`skipped smokejumper.config.* (${path} is the config used here)`);
+  // above `cwd`, so the folder of the path is only `..` steps and needs no quotes
+  else say(`skipped ${CONFIG_FILE} (${path} is no longer read, configs are YAML since 0.4.0; run smokejumper init --cwd ${dirname(path)} to replace it)`);
+  return true;
+}
+
+/** A config of 0.3 in the folder is not read once the YAML file is there: says so for each, and opens none. */
+async function warnLeftovers(cwd: string, io: Io): Promise<void> {
+  for (const name of LEFTOVER_CONFIG_NAMES) {
+    if (await isConfigEntry(join(cwd, name))) io.err(`warning: ${name} is no longer read (configs are YAML since 0.4.0): copy your settings into ${CONFIG_FILE}, then delete it\n`);
   }
+}
+
+type Fail = (message: string) => number;
+
+/** The framework `--framework` names, or none when it is not given; an exit code for a name that is not one. */
+function chosenFramework(options: InitOptions, fail: Fail): { chosen: InitFramework | undefined } | number {
+  if (options.framework === undefined) return { chosen: undefined };
+  if (!(INIT_FRAMEWORKS as readonly string[]).includes(options.framework)) {
+    return fail(`--framework must be one of ${INIT_FRAMEWORKS.join(', ')} (got "${options.framework}")`);
+  }
+  return { chosen: options.framework as InitFramework };
+}
+
+/** The directory init writes into; an exit code when it is not there or not a directory. */
+async function workingDirectory(options: InitOptions, io: Io, fail: Fail): Promise<string | number> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   let isDir: boolean;
   try {
@@ -190,56 +216,108 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
   } catch {
     return fail(`directory not found: ${cwd}`);
   }
-  if (!isDir) return fail(`not a directory: ${cwd}`);
+  return isDir ? cwd : fail(`not a directory: ${cwd}`);
+}
+
+/** The name of the first config file that is in `cwd`, or null. A leftover code config is none. */
+async function existingConfigName(cwd: string): Promise<string | null> {
+  for (const name of CONFIG_NAMES) {
+    if (await isConfigEntry(join(cwd, name))) return name;
+  }
+  return null;
+}
+
+/** Says that the config exists and is not rewritten, and which adapter `run --changed` will use. Never fails init. */
+async function sayExistingConfig(options: InitOptions, io: Io, say: (line: string) => void, existing: string): Promise<void> {
+  say(existing === CONFIG_FILE ? `skipped ${CONFIG_FILE} (already exists)` : `skipped ${CONFIG_FILE} (${existing} exists)`);
+  // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
+  try {
+    const { config } = await loadProjectConfig(io, { cwd: options.cwd, config: existing });
+    if (config !== null) {
+      say(`framework ${config.framework} (from ${existing})`);
+      setOutcome(io, 'init', { framework: config.framework, startURL: config.baseURL });
+    }
+  } catch (e) {
+    io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
+  }
+}
+
+/** Writes the starter config for the chosen or the detected framework, and says so. */
+async function createConfig(cwd: string, io: Io, say: (line: string) => void, pkg: PackageJson, chosen: InitFramework | undefined, authSetupFile: string): Promise<void> {
+  const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
+  if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
+  const configCreated = await create(cwd, CONFIG_FILE, configTemplate(detection.framework, authSetupFile));
+  setOutcome(io, 'init', { configCreated, framework: detection.framework, startURL: configCreated ? defaultBaseUrl(detection.framework) : null });
+  say(configCreated ? `created ${CONFIG_FILE} (framework ${detection.framework}: ${detection.why})` : `skipped ${CONFIG_FILE} (already exists)`);
+}
+
+/** Writes the specs folder, the legend and the auth setup stub that init always offers, and the `.gitignore` lines. */
+async function createScaffold(cwd: string, say: (line: string) => void, authSetupFile: string): Promise<void> {
+  for (const [rel, content] of [
+    [GITKEEP_FILE, ''],
+    // the legend and no entry: the first `plan` appends its draft under it, and a file with only comments loads as no spec (D351)
+    [SPECS_YAML_FILE, withLegend('', 'yaml', SPECS_YAML_FILE)],
+    [authSetupFile, AUTH_SETUP_TEMPLATE],
+  ] as const) {
+    say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
+  }
+
+  say(await updateGitignore(cwd));
+}
+
+/**
+ * `smokejumper init`: writes smokejumper.config.yaml (framework detected, or --framework),
+ * smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the legend of the spec keys and no entry, D351) and
+ * smokejumper/auth.setup.mts (`.ts` in a "type": "module" package), and appends the run-directory and auth-state lines to
+ * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
+ * a file, and writes no config when a YAML one exists; each file it leaves alone is listed as
+ * skipped. A leftover code config is left, with a warning (D428). Exit 0, or 2 on bad input or a file error.
+ */
+export async function runInit(options: InitOptions, io: Io): Promise<number> {
+  const fail: Fail = (message) => {
+    io.err(`error: ${errorText(message)}\n`);
+    return 2;
+  };
+  if (options.config !== undefined) {
+    return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
+  }
+  const framework = chosenFramework(options, fail);
+  if (typeof framework === 'number') return framework;
+  const { chosen } = framework;
+  const cwd = await workingDirectory(options, io, fail);
+  if (typeof cwd === 'number') return cwd;
 
   const say = (line: string) => io.out(`${line}\n`);
   try {
+    const linked = await refusedTarget(cwd, ['package.json']);
+    if (linked !== null) return fail(linked);
     const pkg = await readPackageJson(cwd);
-    const configFile = configFileFor(pkg);
-    // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
-    const authSetupFile = configFile.endsWith('.mts') ? 'smokejumper/auth.setup.mts' : 'smokejumper/auth.setup.ts';
-    let createdFramework: InitFramework | null = null;
-    let existing: string | null = null;
-    for (const name of CONFIG_NAMES) {
-      if (await exists(join(cwd, name))) {
-        existing = name;
-        break;
-      }
-    }
-    if (existing !== null) {
-      say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
-      // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
-      try {
-        const config = await loadConfig(cwd, existing);
-        if (config !== null) say(`framework ${config.framework} (from ${existing})`);
-      } catch (e) {
-        io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
-      }
-    } else {
+    const authSetupFile = authSetupFileFor(pkg);
+    if (options.printConfig === true) {
       const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
       if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-      const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
-      if (configCreated) createdFramework = detection.framework;
-      say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
+      io.out(configTemplate(detection.framework, authSetupFile));
+      return 0;
     }
-
-    for (const [rel, content] of [
-      [GITKEEP_FILE, ''],
-      // the legend and no entry: the first `plan` appends its draft under it, and a file with only comments loads as no spec (D351)
-      [SPECS_YAML_FILE, withLegend('', 'yaml', SPECS_YAML_FILE)],
-      [authSetupFile, AUTH_SETUP_TEMPLATE],
-    ] as const) {
-      say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
+    const existing = await existingConfigName(cwd);
+    if (existing === null && options.cwd === undefined && (await configAbove(cwd, io, say))) {
+      setOutcome(io, 'init', { configExisted: true, configAbove: true });
+      return 0;
     }
-
-    say(await updateGitignore(cwd));
-
-    if (createdFramework !== null && options.quiet !== true) {
-      const url = defaultBaseUrl(createdFramework);
-      say(`next: start your app, then run npx smokejumper crawl ${url}`);
-      say(`next: or draft a spec for a page with npx smokejumper plan ${url}`);
-      say('next: install the agent skills: npx smokejumper skills install');
+    // a folder of the name is no config, and nothing can be written over it
+    if (existing === null && (await isDirectory(join(cwd, CONFIG_FILE)))) {
+      return fail(`${CONFIG_FILE} is a folder, so init cannot write the config there: move or remove it. Nothing was written.`);
     }
+    // every path the scaffold reads or writes, before the first write
+    const target = await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore']);
+    if (target !== null) return fail(target);
+    setOutcome(io, 'init', { configExisted: existing !== null });
+    if (existing !== null) await sayExistingConfig(options, io, say, existing);
+    else {
+      await createConfig(cwd, io, say, pkg, chosen, authSetupFile);
+      await warnLeftovers(cwd, io);
+    }
+    await createScaffold(cwd, say, authSetupFile);
     return 0;
   } catch (e) {
     return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);
@@ -251,6 +329,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('init')
     .description('write a starter config, the specs folder, an auth setup stub and .gitignore lines (never overwrites)')
     .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
+    .option('--print-config', 'print the starter config to stdout and write nothing')
     .action(async (_opts: InitOptions, cmd: Command) => {
       setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
     });

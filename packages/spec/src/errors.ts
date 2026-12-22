@@ -24,3 +24,6 @@ export class ConfigError extends Error {
     this.name = 'ConfigError';
   }
 }
+
+/** A config of 0.3, a code file, where a command reads its config (D428). A command that goes on without a config must not. */
+export class LeftoverConfigError extends ConfigError {}

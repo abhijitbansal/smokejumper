@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,7 +8,8 @@ import { parseSpec, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { cliDir, latestRun, page, runCli } from './helpers';
+import { configYaml, latestRun, page, runCli } from './helpers';
+import { heldFiles } from './share-copy-helpers';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -24,8 +25,6 @@ async function write(root: string, rel: string, content: string): Promise<void> 
 async function repo(files: Record<string, string>): Promise<string> {
   const dir = await realpath(await makeTempDir('sj-chg-'));
   for (const [rel, content] of Object.entries(files)) await write(dir, rel, content);
-  await mkdir(join(dir, 'node_modules'), { recursive: true });
-  await symlink(cliDir, join(dir, 'node_modules', 'smokejumper'), 'dir');
   await write(dir, '.gitignore', 'node_modules/\n.smokejumper/runs/\n');
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'add', '.');
@@ -55,7 +54,7 @@ describe('run --changed', () => {
     const spec = (id: string) => `---\nroute: /${id}.html\npurpose: ${id}\nsources:\n  - site/${id}.html\nstatus: approved\n---\n`;
     const make = async () =>
       repo({
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${pages.url}', viewports: [1440], framework: 'generic' });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: pages.url, viewports: [1440], framework: 'generic' }),
         'smokejumper/specs/a.md': spec('a'),
         'smokejumper/specs/b.md': spec('b'),
         'site/a.html': '<h1>a</h1>',
@@ -114,7 +113,7 @@ describe('run --changed', () => {
       const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
       expect(r.code).toBe(0);
       const warning ="unmapped change: site/extra.txt (no spec's sources glob matches it); running all specs";
-      // node itself may print a module-type notice for the .ts config first; only smokejumper's lines count
+      // only smokejumper's lines count
       const lines = r.stderr.split('\n').filter((l) => /^(impact|warning):/.test(l));
       expect(lines).toEqual([
         'impact: 2 of 2 specs affected (a, b); framework generic',
@@ -158,7 +157,7 @@ describe('run --changed', () => {
       expect(r.stderr).toContain(`  dirty: 1 file is not committed (commit ${head.slice(0, 7)} on main)\n`);
       const { report } = await latestRun(dir);
       // the files of the run folder (report.json, screenshots) are not counted
-      expect(report.run.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+      expect(report.run.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1, files: [{ status: ' M', path: 'README.md' }] });
       expect(report.run).not.toHaveProperty('gitReason');
     });
 
@@ -222,8 +221,9 @@ describe('run --changed', () => {
 
   describe('new routes', () => {
     it('a new page without a spec is listed in the report and in summary.md, and the run still exits 0', async () => {
+      // the app answers (with a 404): a run that can open no new route at all is INCOMPLETE (D427)
       const dir = await repo({
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:1', viewports: [1440], framework: 'nextjs-app' });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], framework: 'nextjs-app' }),
         'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
         'app/page.tsx': 'export default function Page() { return null; }\n',
       });
@@ -239,7 +239,7 @@ describe('run --changed', () => {
     // Mcli1 review #4 (D214 (3)): a route comes from a file name in the diff, which a pull request author controls
     it('a new route with a newline and a workflow command in its name is printed on one line', async () => {
       const dir = await repo({
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:1', viewports: [1440], framework: 'nextjs-app' });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], framework: 'nextjs-app' }),
         'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
         'app/page.tsx': 'export default function Page() { return null; }\n',
       });
@@ -266,8 +266,6 @@ describe('run --changed', () => {
         recursive: true,
         filter: (src) => !/[\\/](node_modules|\.next|\.auth|\.smokejumper[\\/]runs)([\\/]|$)/.test(src) && !/next-env\.d\.ts$/.test(src),
       });
-      await mkdir(join(target, 'node_modules'), { recursive: true });
-      await symlink(cliDir, join(target, 'node_modules', 'smokejumper'), 'dir');
       await writeFile(join(target, '.gitignore'), 'node_modules/\n.smokejumper/runs/\n');
       git(target, 'init', '-q', '-b', 'main');
       git(target, 'add', '.');
@@ -335,6 +333,8 @@ describe('junit.xml and summary.md next to every report', () => {
 
   it('crawl writes a junit.xml and a summary.md that agree with report.json (FAIL with a gating finding, PASS without)', async () => {
     const dir = await realpath(await makeTempDir('sj-junit-'));
+    // the unlabelled input of `/bug` gates only where the config says so (D408)
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: site.url, checks: { a11y: { gate: true } } }));
     const fail = await runCli(['crawl', `${site.url}/bug`, '--viewports', '1440'], { cwd: dir });
     expect(fail.code).toBe(1);
     const { report, dir: runDir } = await latestRun(dir);
@@ -368,6 +368,8 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
         '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
         '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
         '/bye': (q, r) => respond.redirect('/logout')(q, r),
+        // a page whose read throws: `visit` asks it for its anchors
+        '/boom': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>boom</p>', '<script>document.querySelectorAll = () => { throw new Error("no") }</script>')); },
         // a redirect into a path that `crawl.exclude` names (F2, D352)
         '/fwd': (q, r) => respond.redirect('/admin/reset')(q, r),
         '/admin/reset': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Reset</h1>')); },
@@ -383,9 +385,12 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
   });
 
   const page0 = 'export default function Page() { return null; }\n';
-  const make = (model = '', extra = '') =>
+  const AUTH_HEADER = { http: { headers: { authorization: 'Bearer t' } } };
+  const modelOf = (f: FakeOpenAI) => ({ model: { baseURL: f.baseURL, name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } } });
+  /** A project of the draft tests; `more` adds settings to its config. */
+  const make = (more: Record<string, unknown> = {}) =>
     repo({
-      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], framework: 'nextjs-app'${model}${extra} });\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], framework: 'nextjs-app', ...more }),
       'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
       'app/page.tsx': page0,
     });
@@ -417,6 +422,55 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(report.summary.gating).toBe(0);
   });
 
+  it('a new route whose page cannot be read costs its own draft only: the run is reported and the other new route is drafted', async () => {
+    const dir = await make();
+    for (const p of ['brand-new', 'boom']) await write(dir, `app/${p}/page.tsx`, page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.drafts.map((d: { route: string }) => d.route)).toEqual(['/brand-new']);
+    expect(report.warnings).toContain('no draft for /boom: the page could not be read: the browser reported an error');
+    expect(['report.html', 'summary.md'].map((name) => existsSync(join(runDir, name)))).toEqual([true, true]);
+  });
+
+  it('a browser that does not start for the drafts, with no page to check, is INCOMPLETE and a warning that names the routes and the cause', async () => {
+    const dir = await make();
+    for (const p of ['brand-new', 'boom']) await write(dir, `app/${p}/page.tsx`, page0);
+    // the diff affects no spec, so the only browser of this run is the one of the drafts; port 1 refuses the connection
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir, env: { SMOKEJUMPER_BROWSER_WS: 'ws://127.0.0.1:1' } });
+    expect(r.code).toBe(3);
+    const { report } = await latestRun(dir);
+    expect(report.pages).toEqual([]);
+    expect(report.summary.exitCode).toBe(3);
+    const WHY = 'the browser could not be started; is it installed (npx playwright install chromium)? (could not connect to SMOKEJUMPER_BROWSER_WS (';
+    expect(report.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`no draft for /boom: ${WHY}`), expect.stringContaining(`no draft for /brand-new: ${WHY}`)]));
+    expect(r.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: the browser could not be started;');
+  });
+
+  it('an app that does not answer for any new route is INCOMPLETE, and each warning says why (D427)', async () => {
+    const dir = await make();
+    await write(dir, 'app/brand-new/page.tsx', page0);
+    const gone = await startServer();
+    await gone.close();
+    // nothing listens there, and with no affected spec nothing else asks the app first
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model', '--base-url', gone.url], { cwd: dir });
+    expect(r.code).toBe(3);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.summary.exitCode).toBe(3);
+    // the files a reader opens name the cause too, and point to the warnings
+    for (const name of ['summary.md', 'junit.xml', 'report.html']) expect(await readFile(join(runDir, name), 'utf8'), name).toContain('no page was checked (see the warnings)');
+    expect(report.warnings).toContainEqual(expect.stringMatching(/^no page for \/brand-new: it could not be opened \(.*ERR_CONNECTION_REFUSED/));
+    expect(r.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: no new route could be opened;');
+  });
+
+  it('a new route that opens and cannot be read is not that: the run keeps PASS (control)', async () => {
+    const dir = await make();
+    await write(dir, 'app/boom/page.tsx', page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect((await latestRun(dir)).report.warnings).toContain('no draft for /boom: the page could not be read: the browser reported an error');
+  });
+
   // D304: the visit of a new route sends http.headers like a run does, so it never asks for a logout or delete path with them
   describe('a new route on a logout or delete path', () => {
     const WHY = 'it is a logout or delete path, which a run that sends http.headers or http.credentials never requests';
@@ -427,7 +481,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     };
 
     it('is not visited when http.headers are sent: no draft, a warning that says why, and the ordinary new route is drafted with the header', async () => {
-      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      const dir = await make(AUTH_HEADER);
       await newPages(dir);
       const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
       expect(r.code).toBe(0);
@@ -441,7 +495,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     });
 
     it('a new route that the server redirects into one is not followed there when http.headers are sent: no draft, a warning that says why (R1)', async () => {
-      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      const dir = await make(AUTH_HEADER);
       for (const p of ['brand-new', 'bye']) await write(dir, `app/${p}/page.tsx`, page0);
       site.requests.length = 0;
       const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
@@ -454,7 +508,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     });
 
     it('a new route whose redirect chain the probe cannot follow to its end is not loaded when http.headers are sent: no draft, a warning that says why (B1)', async () => {
-      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      const dir = await make(AUTH_HEADER);
       for (const p of ['brand-new', 'long1']) await write(dir, `app/${p}/page.tsx`, page0);
       site.requests.length = 0;
       const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
@@ -471,7 +525,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
 
     // F2 (D352): an exclude glob is the user's never-visit list, so a draft visit that sends the header stops before such a hop
     it('a new route that the server redirects into an excluded path is not followed there when http.headers are sent: no draft, a warning that says why (F2)', async () => {
-      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }, crawl: { exclude: ['/admin/reset*'] }");
+      const dir = await make({ ...AUTH_HEADER, crawl: { exclude: ['/admin/reset*'] } });
       for (const p of ['brand-new', 'fwd']) await write(dir, `app/${p}/page.tsx`, page0);
       site.requests.length = 0;
       const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
@@ -484,7 +538,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     });
 
     it('the same new route is drafted where it lands when no exclude names it (control for the row above)', async () => {
-      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      const dir = await make(AUTH_HEADER);
       for (const p of ['brand-new', 'fwd']) await write(dir, `app/${p}/page.tsx`, page0);
       site.requests.length = 0;
       const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
@@ -520,7 +574,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
 
   it('with a model the draft is model-written, costs one call and stays inside the budget; a spent budget gives a skeleton with no call', async () => {
     fake.requests.length = 0;
-    const model = `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
+    const model = modelOf(fake);
     const dir = await make(model);
     await write(dir, 'app/brand-new/page.tsx', page0);
     await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
@@ -533,7 +587,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8')).toContain('Model drafted purpose.');
 
     fake.requests.length = 0;
-    const broke = await make(model, ', budget: { maxUsdPerRun: 0.000001 }');
+    const broke = await make({ ...model, budget: { maxUsdPerRun: 0.000001 } });
     await write(broke, 'app/brand-new/page.tsx', page0);
     await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: broke });
     expect((await latestRun(broke)).report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
@@ -551,7 +605,6 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     afterAll(async () => {
       await flowFake.close();
     });
-    const modelOf = (f: FakeOpenAI) => `, model: { baseURL: '${f.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
 
     it('writes the draft with no flow, proposes the flows in the run folder, and names the proposal in a warning', async () => {
       const dir = await make(modelOf(flowFake));
@@ -582,11 +635,17 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(JSON.stringify(report)).not.toContain(dir);
       expect(await readFile(join(runDir, 'summary.md'), 'utf8')).not.toContain(dir);
       expect(await readFile(join(runDir, 'report.html'), 'utf8')).not.toContain(dir);
+      const copy = await readFile(join(runDir, `smokejumper-${report.run.id}.html`), 'utf8');
+      expect(copy).not.toContain(dir);
+      for (const [name, bytes] of heldFiles(copy)) expect(bytes.toString('utf8'), name).not.toContain(dir);
       const ref = /smokejumper spec proposals '?([^'\s]+)'?$/.exec(warning)?.[1] as string;
       expect(ref).toBe(report.run.id);
       const listed = await runCli(['spec', 'proposals', ref, '--json'], { cwd: dir });
       expect(listed.code).toBe(0);
-      expect((JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals[0]).toMatchObject({ specId: 'brand-new', why: 'flows' });
+      const [item] = (JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals;
+      // the draft is not a spec of the project yet, and a reason is read from the spec, never from the file (D422)
+      expect(item).toMatchObject({ specId: 'brand-new', state: 'stale' });
+      expect(item).not.toHaveProperty('why');
     });
 
     it('once the draft is copied into the specs folder, spec proposals lists the flows as pending and spec accept writes them after the yes', async () => {
@@ -609,7 +668,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
 
     it('a model that drafts no flow leaves no spec-proposals.json and no warning about one (control)', async () => {
       fake.requests.length = 0;
-      const dir = await make(`, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`);
+      const dir = await make(modelOf(fake));
       await write(dir, 'app/brand-new/page.tsx', page0);
       await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
       const { report, dir: runDir } = await latestRun(dir);
@@ -629,15 +688,16 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     });
     try {
       fake.requests.length = 0;
-      const model = `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
+      const model = modelOf(fake);
       const dir = await repo({
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${shop.url}', viewports: [1440], framework: 'nextjs-app'${model} });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: shop.url, viewports: [1440], framework: 'nextjs-app', ...model }),
         'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
         'app/page.tsx': page0,
       });
       await write(dir, 'app/hop/page.tsx', page0);
       const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
-      expect(r.code).toBe(0);
+      // no page of the one new route was opened and no spec ran: INCOMPLETE, not PASS (D427)
+      expect(r.code).toBe(3);
       const { report, dir: runDir } = await latestRun(dir);
       expect(report.newRoutes).toEqual(['/hop']);
       expect(report.drafts ?? []).toEqual([]);
@@ -682,7 +742,7 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
   /** The repo of a basePath app, the new page added in the working tree, and the draft the changed run wrote for it. */
   async function draftIn(baseURL: string): Promise<{ dir: string; text: string; report: any }> {
     const dir = await repo({
-      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], framework: 'nextjs-app' });\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL, viewports: [1440], framework: 'nextjs-app' }),
       'next.config.mjs': NEXT_CONFIG,
       'app/page.tsx': page0,
     });

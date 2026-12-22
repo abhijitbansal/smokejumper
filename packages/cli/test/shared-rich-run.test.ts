@@ -4,18 +4,22 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { executeRun, type RunEvent, type RunOutcome } from '@smokejumper/core';
-import { resolveConfig } from '@smokejumper/spec';
+import { executeRun, type Report, type RunEvent, type RunOutcome } from '@smokejumper/core';
+import { loadSpecs, resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { buildRunReport, executeAndReport } from '../src/commands/shared';
 import { withSession } from '../src/session';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
+
+const launch = vi.hoisted(() => vi.fn(async () => ({ close: async () => undefined })));
 
 vi.mock('playwright', async (importOriginal) => {
   const actual = await importOriginal<typeof import('playwright')>();
-  return { ...actual, chromium: { ...actual.chromium, launch: async () => ({ close: async () => undefined }) } };
+  return { ...actual, chromium: { ...actual.chromium, launch } };
 });
 
 vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
@@ -44,14 +48,15 @@ function runnerThat(failure?: Error): void {
     deps.onEvent?.(passStart);
     deps.onEvent?.(passEnd);
     if (failure) throw failure;
-    return outcome;
+    // a copy: the run adds to the warnings of the outcome it is given
+    return { ...outcome, warnings: [] };
   });
 }
 
 async function build(layout: 'rich' | 'plain') {
   const project = await makeTempDir('sj-shared-rich-run-');
   const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
-  const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1' });
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1' });
   if (layout === 'rich') {
     fake.io.stderrIsTTY = true;
     fake.io.stderrColumns = () => 100;
@@ -82,10 +87,10 @@ async function build(layout: 'rich' | 'plain') {
 }
 
 /** `executeAndReport` of the run `runnerThat` sets up, in a session on a terminal or on a pipe: the exit code and everything on stderr */
-async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}, configExtra: object = {}) {
+async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}, configExtra: object = {}, env: Record<string, string> = {}) {
   const project = await makeTempDir('sj-shared-rich-exec-');
   const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
-  const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, NO_COLOR: '1' });
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: logDir, NO_COLOR: '1', ...env });
   if (layout === 'rich') {
     fake.io.stderrIsTTY = true;
     fake.io.stderrColumns = () => 100;
@@ -98,46 +103,184 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
       io: session.io, opts, config, mode: 'crawl', baseURL, reachableURL: baseURL, specs: [], targets: [],
       crawl: { startURL: baseURL, maxPages: 5, excludes: [], viewports: [375] }, session,
     }), deps);
-  return { code, stderr: fake.stderr() };
+  return { code, stderr: fake.stderr(), hintsShown: fake.invocation.hintsShown };
 }
 
-describe('executeAndReport: the closing lines', () => {
-  // the computer gets a made-up name: the run id and the copy carry it, and no test reads the real one (D339)
+/** `executeAndReport` of `run --changed` in a project that holds a config file, with no affected spec unless `affected` adds one */
+async function executeChanged(env: Record<string, string> = {}, newRoutes: string[] = [], base = 'main', affected = false) {
+  const project = await makeTempDir('sj-shared-changed-');
+  await writeFile(join(project, 'smokejumper.config.yaml'), configYaml({ baseURL: baseURL }));
+  await mkdir(join(project, 'smokejumper', 'specs'), { recursive: true });
+  if (affected) await writeFile(join(project, 'smokejumper', 'specs', 'home.md'), '---\nroute: /\npurpose: The home page.\nstatus: approved\n---\n');
+  const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-shared-log-'), 'logs'), NO_COLOR: '1', ...env });
+  const config = resolveConfig({ baseURL }, project, null);
+  const specs = (await loadSpecs(join(project, 'smokejumper', 'specs'), project)).specs;
+  const targets = specs.map((spec) => ({ spec, url: '/', viewports: [375], flowViewport: null }));
+  const impact = { affected: specs.map((s) => s.id), reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes, warnings: [] };
+  const code = await withSession(fake.io, {}, 'run', (session) =>
+    executeAndReport({
+      io: session.io, opts: {}, config, mode: 'run', baseURL, reachableURL: baseURL, specs, targets,
+      changed: { base, impact }, session,
+    }), { ticker: { start: () => () => undefined } });
+  const report = async (): Promise<Report> => {
+    const runs = join(project, '.smokejumper', 'runs');
+    const [id] = (await readdir(runs)).filter((name) => /^\d{8}-/.test(name));
+    return JSON.parse(await readFile(join(runs, id!, 'report.json'), 'utf8')) as Report;
+  };
+  return { code, stderr: fake.stderr(), report };
+}
+
+describe('executeAndReport: no page was checked because the browser did not start (D424)', () => {
+  it('is INCOMPLETE, exit 3, says why with the first line of the error, and writes the home folder as ~', async () => {
+    launch.mockRejectedValueOnce(new Error("Executable doesn't exist at /home/tester/.cache/chrome\nsecond line of the error"));
+
+    const run = await executeChanged({ HOME: '/home/tester' }, ['/x']);
+
+    const why = 'the browser could not be started; is it installed (npx playwright install chromium)?';
+    const warning = `no draft for /x: ${why} (Executable doesn't exist at ~/.cache/chrome)`;
+    expect(run.code).toBe(3);
+    expect(run.stderr.replace(/^report: .*$/m, 'report: <file>')).toBe(
+      [
+        'smokejumper INCOMPLETE (exit 3): no page was checked: the browser could not be started; no specs affected by main...HEAD; 1 new route(s) without a spec: /x',
+        `warning: ${warning}`,
+        'next: 1 new route has no spec: npx smokejumper plan /x',
+        'report: <file>',
+        '',
+      ].join('\n'),
+    );
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(3);
+    expect(report.warnings).toContain(warning);
+  });
+
+  it('keeps the verdict of a run that did check pages when the browser of the drafts does not start', async () => {
+    runnerThat();
+    launch.mockResolvedValueOnce({ close: async () => undefined }).mockRejectedValueOnce(new Error('no second browser'));
+
+    const run = await executeChanged({}, ['/x'], 'main', true);
+
+    expect(run.code).toBe(0);
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(0);
+    expect(report.warnings).toContain('no draft for /x: the browser could not be started; is it installed (npx playwright install chromium)? (no second browser)');
+  });
+
+  it('is INCOMPLETE, exit 3, when the browser starts and then opens no page (D427)', async () => {
+    const dying = { newContext: () => Promise.reject(new Error('Target closed')), close: async () => undefined };
+    launch.mockResolvedValueOnce(dying);
+
+    const run = await executeChanged({}, ['/x']);
+
+    const warning = 'no draft for /x: the browser could not open the page';
+    expect(run.code).toBe(3);
+    expect(run.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: no new route could be opened; no specs affected by main...HEAD');
+    expect(run.stderr).toContain(`warning: ${warning}\n`);
+    const report = await run.report();
+    expect(report.summary.exitCode).toBe(3);
+    expect(report.warnings).toContain(warning);
+  });
+
+  it('writes no direction character of the base ref in the verdict line', async () => {
+    const run = await executeChanged({}, [], 'ma\u202ein');
+
+    expect(run.stderr).toContain('no specs affected by main...HEAD\n');
+  });
+
+  it('is still PASS, exit 0, with no new route: no browser was needed (control)', async () => {
+    launch.mockClear();
+
+    const run = await executeChanged();
+
+    expect(run.code).toBe(0);
+    expect(launch).not.toHaveBeenCalled();
+  });
+});
+
+describe('executeAndReport: a --changed run with no affected spec', () => {
   afterEach(() => vi.restoreAllMocks());
-  const COPY_NAME = 'smokejumper-build-box-7-\\d{8}-\\d{6}-build-box-7-[0-9a-f]{4}\\.html';
+
+  it('prints its verdict line, then the next steps, and ends with report: (control: none in CI)', async () => {
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
+    const person = await executeChanged();
+    const runner = await executeChanged({ CI: 'true' });
+
+    expect(person.code).toBe(0);
+    const lines = person.stderr.trimEnd().split('\n');
+    expect(lines.slice(-3)).toEqual([
+      'smokejumper PASS (exit 0): no specs affected by main...HEAD',
+      'next: no specs yet; draft some for the pages found: npx smokejumper plan --all',
+      expect.stringMatching(/^report: .+report\.html$/) as unknown as string,
+    ]);
+    expect(runner.stderr).not.toContain('next:');
+    expect(runner.stderr.trimEnd().split('\n').at(-2)).toBe('smokejumper PASS (exit 0): no specs affected by main...HEAD');
+  });
+});
+
+describe('executeAndReport: the closing lines', () => {
+  // the process gets a made-up user: the run id and the copy carry it, and no test reads the real one (D339, D409)
+  afterEach(() => vi.restoreAllMocks());
+  // the run id holds the user's name, so the file name says it once (D416)
+  const COPY_NAME = 'smokejumper-\\d{8}-\\d{6}-build-box-7-[0-9a-f]{4}\\.html';
 
   it('on a terminal prints the summary box after the area is erased, and ends with the shareable copy line and the report line', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     runnerThat();
 
     const { code, stderr } = await execute('rich');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
+    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ Next +│\\n│ {3}to keep specs, a baseline and the history of runs for this app, make a config +│\\n│ {5}npx smokejumper init +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nnote: this copy shows the screens of your app\\. Look at it before you send it\\.\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toContain('smokejumper PASS');
     // printed once: the box holds its own `copy` line, and the plain line follows the box
     expect(stderr.match(/^shareable copy: /gm)).toHaveLength(1);
   });
 
   it('on a pipe prints the plain summary and no box', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     runnerThat();
 
     const { code, stderr } = await execute('plain');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(new RegExp(`smokejumper PASS \\(exit 0\\): 0 routes checked; 0 findings \\(0 fail the run, 0 suppressed, 0 baseline\\)\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
+    expect(stderr).toMatch(new RegExp(`smokejumper PASS \\(exit 0\\): 0 routes checked; 0 findings \\(0 fail the run, 0 suppressed, 0 baseline\\)\\nnext: to keep specs, a baseline and the history of runs for this app, make a config: npx smokejumper init\\nnote: this copy shows the screens of your app\\. Look at it before you send it\\.\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toMatch(/[╭│╰\u001b]/);
   });
 
-  it('with runIdHost: false the run id and the copy hold no computer name (control)', async () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+  it('marks the next steps as shown, so runCli prints none after the run (they came before report:)', async () => {
+    runnerThat();
+
+    const shown = await execute('plain');
+    runnerThat();
+    const inCi = await execute('plain', {}, {}, { CI: 'true' });
+
+    expect(shown.hintsShown).toBe(true);
+    expect(shown.stderr.match(/^next: /gm)).toHaveLength(1);
+    // the mark is set by the run itself, in CI too: runCli must not print what the run left out there
+    expect(inCi.hintsShown).toBe(true);
+  });
+
+  it.each([
+    ['rich', 'true'],
+    ['plain', 'true'],
+  ] as const)('prints no next step on a %s run in CI (CI=%s), and the closing lines are the same as without them (control: CI empty prints them)', async (layout, ci) => {
+    runnerThat();
+
+    const inCi = await execute(layout, {}, {}, { CI: ci });
+    runnerThat();
+    const outside = await execute(layout, {}, {}, { CI: '' });
+
+    expect(inCi.stderr).not.toMatch(/next:|Next|npx smokejumper init/);
+    expect(outside.stderr).toMatch(/npx smokejumper init/);
+  });
+
+  it('with runIdHost: false the run id and the copy hold no user name (control)', async () => {
+    vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'Build.Box-7' } as ReturnType<typeof os.userInfo>);
     runnerThat();
 
     const { code, stderr } = await execute('plain', {}, { runIdHost: false });
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(/\nshareable copy: \S+smokejumper-\d{8}-\d{6}-[0-9a-f]{4}\.html\nreport: \S+report\.html\n$/);
+    expect(stderr).toMatch(/\nnote: this copy shows the screens of your app\. Look at it before you send it\.\nshareable copy: \S+smokejumper-\d{8}-\d{6}-[0-9a-f]{4}\.html\nreport: \S+report\.html\n$/);
     expect(stderr).not.toContain('build-box-7');
   });
 });

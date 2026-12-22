@@ -9,7 +9,7 @@ export interface CommandHelp {
 
 /** One line of advice per leaf command path ('run', 'skills install'), in the order of the file. A new command needs a line here. */
 export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
-  init: 'Run once per project, from the app folder. It never overwrites a file, so running it again is safe.',
+  init: 'Run once per project, from the app folder. It writes `smokejumper.config.yaml` and overwrites no file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.',
   'auth from-chrome':
     "Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential), also for `--origin` (a host the CLI names), `--default-port` and `--endpoint` (no dialog may show).",
   'auth login':
@@ -19,9 +19,11 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',
   routes:
     'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',
-  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the computer name from the run id.',
+  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the user name from the run id.',
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
-  report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
+  ignore:
+    "Only when the user asks: `smokejumper ignore <id> --reason <why>` keeps a finding from failing runs (`--everywhere <id>`: on every page). Ids are `findings[].id`. `--list` shows them, `--undo <id>` takes one back.",
+  report: 'Opens `report.html` for the user; `--print` prints its path only. `--zip` writes one zip to send, without traces: only when the user asks. Never run `--live`: it serves until Ctrl-C. Tell the user the command.',
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
   'logs list':
     "Lists the run logs in the user's home folder, newest first; `--json` is for you. A log is written by `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth`.",
@@ -31,6 +33,10 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
     'No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
+  compare:
+    'No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.',
+  history:
+    "Lists the runs of the latest run's group over time (`--limit <n>`, at most 200); `--route <route>` shows LCP, CLS, INP and transfer per screen size. It reads files only and never gates.",
   plan: 'Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.',
   'spec proposals':
     'Lists the spec edits a review proposed (an approved spec, a field the user wrote, a flow change) as now and proposed. It writes nothing. Show every one to the user.',
@@ -39,11 +45,14 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   comment:
     'For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.',
   'skills install':
-    'Copies this skill into the project for Claude Code and for agents that read `.agents/skills`. A file the user edited is skipped and listed; use `--force` only after the user agrees.',
-  'skills status': 'Says whether the installed copy of this skill is current, outdated, modified or missing. Run it after the package is upgraded.',
+    'Writes only this project\'s `.claude/skills`, `.agents/skills`, `.claude/commands`; no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user\'s yes. See `--dry-run`.',
+  'skills status': 'Says whether the installed copy of this skill and its commands is current, outdated, modified or missing. Run it after the package is upgraded.',
 };
 
 const FENCE = '```';
+
+/** The anchor Markdown viewers give a heading: lowercase, spaces to hyphens, other signs dropped. */
+const anchor = (heading: string): string => heading.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
 
 /**
  * The text of references/commands.md. `helps` holds the program (path '') and every command; a group (a path that
@@ -66,10 +75,13 @@ export function renderSkillCommands(helps: readonly CommandHelp[], guidance: Rea
 
   const block = (help: string): string => `${FENCE}text\n${help.trimEnd()}\n${FENCE}`;
   const sections = leaves.map((h) => `## ${h.path}\n\n${guidance[h.path]}\n\n${block(h.help)}`);
+  // the file is long, so it opens with its sections: a reader of the first lines sees every command there is
+  const contents = ['Global options', ...leaves.map((h) => h.path)].map((heading) => `- [${heading}](#${anchor(heading)})`).join('\n');
   return [
     '# Smokejumper commands',
     "<!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->",
-    'Run every command as `npx --no-install smokejumper <command>`, from the folder that holds the config. A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
+    'Run every command as `npx --no-install smokejumper <command>`, from the project (the folder of its config or one below it). A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
+    `## Contents\n\n${contents}`,
     `## Global options\n\n${block(program.help)}`,
     ...sections,
   ].join('\n\n') + '\n';

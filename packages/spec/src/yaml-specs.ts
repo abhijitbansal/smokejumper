@@ -12,6 +12,74 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+type SpecsDocument = ReturnType<typeof parseDocument>;
+
+/** Where one YAML file is read from: its path for messages and the parsed document with its line counter. */
+interface FileCtx {
+  absFile: string;
+  relFile: string;
+  display: string;
+  doc: SpecsDocument;
+  lc: LineCounter;
+}
+
+const lineAt = (fc: FileCtx, offset: number): number => fc.lc.linePos(offset).line;
+const fileError = (fc: FileCtx, message: string, line: number): SpecError[] => [new SpecError(message, { file: fc.display, line })];
+
+/** The first YAML error that stops the file as a whole, or undefined. */
+function blockingError(doc: SpecsDocument): SpecsDocument['errors'][number] | undefined {
+  const topKeyStarts = new Set<number>();
+  if (isMap(doc.contents)) {
+    for (const pair of doc.contents.items) {
+      const start = isNode(pair.key) ? pair.key.range?.[0] : undefined;
+      if (start !== undefined) topKeyStarts.add(start);
+    }
+  }
+  // An id written twice is for loadSpecs to name; a duplicate key inside an entry is still a YAML error.
+  return doc.errors.find((e) => !(e.code === 'DUPLICATE_KEY' && topKeyStarts.has(e.pos[0])));
+}
+
+/** One entry of the file as a spec, or a SpecError at its key. */
+function specOfEntry(fc: FileCtx, pair: Pair): { spec: Spec; warnings: SpecWarning[] } {
+  const { display, doc, lc } = fc;
+  const key = pair.key;
+  const keyLine = isNode(key) && key.range ? lineAt(fc, key.range[0]) : 1;
+  const id = isScalar(key) ? (key.source ?? String(key.value)) : String(key);
+  if (!SPEC_ID_PATTERN.test(id)) {
+    throw new SpecError(`spec id "${id}" must match ${SPEC_ID_PATTERN}`, { file: display, line: keyLine });
+  }
+  if (!isMap(pair.value)) {
+    throw new SpecError(
+      `spec "${id}" must be a mapping with at least route and purpose; accepted keys: ${YAML_SPEC_KEYS.join(', ')}`,
+      { file: display, line: keyLine },
+    );
+  }
+  const lines: Record<string, number> = {};
+  collectLines(pair.value, '', lc, lines, 0);
+  const data: unknown = pair.value.toJS(doc);
+  const validated = validateSpecData(data, {
+    display,
+    lines,
+    acceptedKeys: YAML_SPEC_KEYS,
+    where: `spec "${id}"`,
+    entry: { id, line: keyLine },
+  });
+  const notes = isPlainObject(data) ? data.notes : undefined;
+  if (notes !== undefined && typeof notes !== 'string') {
+    throw new SpecError('notes: must be a string', { file: display, line: lines.notes ?? keyLine, path: 'notes' });
+  }
+  const spec: Spec = {
+    id,
+    file: fc.absFile,
+    relFile: fc.relFile,
+    frontmatter: validated.frontmatter,
+    body: notes ?? '',
+    lines,
+    line: keyLine,
+  };
+  return { spec, warnings: validated.warnings };
+}
+
 /**
  * Reads one YAML file of specs: a mapping of spec id to spec, each entry the keys of a `.md` frontmatter plus `notes`
  * (the body). A problem in the file as a whole (bad YAML, several documents, a root that is not a mapping) is one
@@ -28,73 +96,30 @@ export function parseSpecsYaml(
   const warnings: SpecWarning[] = [];
   const absFile = resolve(file);
   const relFile = toPosix(relative(root, absFile));
-  const display = relFile || file;
 
   const normalized = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   const lc = new LineCounter();
   const doc = parseDocument(normalized, { lineCounter: lc, prettyErrors: false, uniqueKeys: true });
-  const lineAt = (offset: number): number => lc.linePos(offset).line;
-  const fileError = (message: string, line: number): SpecError[] => [new SpecError(message, { file: display, line })];
+  const fc: FileCtx = { absFile, relFile, display: relFile || file, doc, lc };
 
-  const topKeyStarts = new Set<number>();
-  if (isMap(doc.contents)) {
-    for (const pair of doc.contents.items) {
-      const start = isNode(pair.key) ? pair.key.range?.[0] : undefined;
-      if (start !== undefined) topKeyStarts.add(start);
-    }
-  }
-  // An id written twice is for loadSpecs to name; a duplicate key inside an entry is still a YAML error.
-  const blocking = doc.errors.find((e) => !(e.code === 'DUPLICATE_KEY' && topKeyStarts.has(e.pos[0])));
+  const blocking = blockingError(doc);
   if (blocking) {
     const message =
       blocking.code === 'MULTIPLE_DOCS'
         ? 'a specs file must be one YAML document'
         : `invalid YAML: ${blocking.message.split('\n')[0]}`;
-    return { specs, errors: fileError(message, lineAt(blocking.pos[0])), warnings };
+    return { specs, errors: fileError(fc, message, lineAt(fc, blocking.pos[0])), warnings };
   }
   if (doc.contents === null) return { specs, errors, warnings };
   if (!isMap(doc.contents)) {
-    return { specs, errors: fileError('a specs file must be a mapping of spec id to spec', 1), warnings };
+    return { specs, errors: fileError(fc, 'a specs file must be a mapping of spec id to spec', 1), warnings };
   }
 
   for (const pair of doc.contents.items as Pair[]) {
-    const key = pair.key;
-    const keyLine = isNode(key) && key.range ? lineAt(key.range[0]) : 1;
-    const id = isScalar(key) ? (key.source ?? String(key.value)) : String(key);
     try {
-      if (!SPEC_ID_PATTERN.test(id)) {
-        throw new SpecError(`spec id "${id}" must match ${SPEC_ID_PATTERN}`, { file: display, line: keyLine });
-      }
-      if (!isMap(pair.value)) {
-        throw new SpecError(
-          `spec "${id}" must be a mapping with at least route and purpose; accepted keys: ${YAML_SPEC_KEYS.join(', ')}`,
-          { file: display, line: keyLine },
-        );
-      }
-      const lines: Record<string, number> = {};
-      collectLines(pair.value, '', lc, lines, 0);
-      const data: unknown = pair.value.toJS(doc);
-      const validated = validateSpecData(data, {
-        display,
-        lines,
-        acceptedKeys: YAML_SPEC_KEYS,
-        where: `spec "${id}"`,
-        entry: { id, line: keyLine },
-      });
-      const notes = isPlainObject(data) ? data.notes : undefined;
-      if (notes !== undefined && typeof notes !== 'string') {
-        throw new SpecError('notes: must be a string', { file: display, line: lines.notes ?? keyLine, path: 'notes' });
-      }
-      specs.push({
-        id,
-        file: absFile,
-        relFile,
-        frontmatter: validated.frontmatter,
-        body: notes ?? '',
-        lines,
-        line: keyLine,
-      });
-      warnings.push(...validated.warnings);
+      const entry = specOfEntry(fc, pair);
+      specs.push(entry.spec);
+      warnings.push(...entry.warnings);
     } catch (e) {
       if (e instanceof SpecError) errors.push(e);
       else throw e;

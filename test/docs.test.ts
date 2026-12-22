@@ -5,6 +5,7 @@ import { redactText } from '../packages/core/src/redact';
 import { runCli } from '../packages/cli/src/program';
 import { checkMarkdown, cliSurface, commandHelps, describeProblems, root, silentIo, type DocCheck } from './helpers/cli-docs';
 import { brokenLinks } from './helpers/links';
+import { withoutChanges } from './helpers/readme-changes';
 
 /** The decision logs and the product spec record history and plans, so they may name commands that do not exist yet. */
 const EXCLUDED_DOCS = ['docs/DECISIONS.md', 'docs/decisions-pending.md', 'docs/PLAN.md'];
@@ -22,7 +23,7 @@ function markdownUnder(dir: string): string[] {
 
 /**
  * README.md, CONTRIBUTING.md and docs/*.md without the excluded files (docs/superpowers/ is a subdirectory, never read),
- * and every Markdown file under skills/ (the skill is read by agents, so a command it names must exist).
+ * and every Markdown file under skills/ and commands/ (agents read both, so a command they name must exist).
  */
 function userDocs(): string[] {
   const docs = readdirSync(join(root, 'docs'), { withFileTypes: true })
@@ -30,7 +31,7 @@ function userDocs(): string[] {
     .map((entry) => `docs/${entry.name}`)
     .filter((file) => !EXCLUDED_DOCS.includes(file))
     .sort();
-  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills')];
+  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills'), ...markdownUnder('commands')];
 }
 
 let scanned: { files: string[]; checks: DocCheck[] } | undefined;
@@ -66,7 +67,7 @@ describe('the docs checker', () => {
       'npx smokejumper impact --base main --no-working-tree | jq -r .affected',
       '```',
       'Use `smokejumper run --print --no-working-tree` for the path.',
-      'Not invocations: .smokejumper/runs, smokejumper.config.ts, @smokejumper/core, `uses: smokejumper/action@v1`, the smokejumper Action.',
+      'Not invocations: .smokejumper/runs, smokejumper.config.yaml, @smokejumper/core, `uses: smokejumper/action@v1`, the smokejumper Action.',
       'Placeholders: `npx smokejumper <command> --help`, `smokejumper [options] [command]`, `npx smokejumper`.',
       '```yaml',
       '- run: npx smokejumper comment --report "$SJ_REPORT" # --unchecked-in-a-comment',
@@ -99,7 +100,7 @@ describe('the docs checker', () => {
     const sample = [
       '```sh',
       'npx smokejumper --cwd apps/web --quiet run --spec checkout --json',
-      'npx smokejumper run --config ./smokejumper.config.mts --verbose',
+      'npx smokejumper run --config ./smokejumper.config.yaml --verbose',
       'smokejumper crawl <url> [--max-pages <n>] [--viewports <w,w>] [--dev-server] [--json]',
       'smokejumper impact --base <ref> [--head <ref>] [--no-working-tree] [--json]',
       'smokejumper report latest --print && smokejumper --version',
@@ -110,6 +111,27 @@ describe('the docs checker', () => {
     const { problems, invocations } = checkMarkdown(sample, 'sample.md', cli);
     expect(describeProblems(problems)).toBe('');
     expect(invocations.map((i) => i.command)).toEqual(['run', 'run', 'crawl', 'impact', 'report', 'help', 'init', 'baseline']);
+  });
+
+  // `$smokejumper <job>` is how Codex names a skill, so it is a skill call and no CLI call (plan review 68)
+  it('reads $smokejumper <job> as a skill call, and a shell prompt before a command as a command', () => {
+    const sample = [
+      'In Codex type `$smokejumper qa`, `$smokejumper crawl http://localhost:3000` or $smokejumper specs.',
+      '```sh',
+      '$smokejumper setup',
+      '$ smokejumper frob',
+      '$ smokejumper run --nope-flag',
+      'echo $(smokejumper deploy)',
+      '```',
+    ].join('\n');
+    const { problems, invocations } = checkMarkdown(sample, 'sample.md', cli);
+    expect(problems.map(({ line, kind, command, name }) => ({ line, kind, command, name }))).toEqual([
+      { line: 4, kind: 'command', command: undefined, name: 'frob' },
+      { line: 5, kind: 'flag', command: 'run', name: '--nope-flag' },
+      { line: 6, kind: 'command', command: undefined, name: 'deploy' },
+    ]);
+    // positive control: the checker ran on this text, and the one invocation it kept is the real one (line 5)
+    expect(invocations.map((i) => ({ line: i.line, command: i.command }))).toEqual([{ line: 5, command: 'run' }]);
   });
 
   it('reads nested commands with the flags of the subcommand', () => {
@@ -156,6 +178,8 @@ describe('README.md, CONTRIBUTING.md, docs/*.md and skills/**/*.md', () => {
         'docs/specs.md',
         'skills/smokejumper/SKILL.md',
         'skills/smokejumper/references/commands.md',
+        'commands/qa.md',
+        'commands/compare.md',
       ]),
     );
     for (const excluded of EXCLUDED_DOCS) expect(files).not.toContain(excluded);
@@ -273,8 +297,9 @@ describe('guide prose that states a fact about the product', () => {
       }
     });
 
-    it('says to send the copy and `screenshots/`, and never `traces/`', () => {
-      expect(paragraph).toContain('send the copy and the `screenshots/` folder');
+    it('says that the copy shows the screens, offers the zip for every file, and never `traces/`', () => {
+      expect(paragraph).toContain('SHOWS the screens of your app');
+      expect(paragraph).toContain('send the zip of [`report --zip`]');
       expect(paragraph).toContain('never `traces/`');
       expect(paragraph).toContain('session cookie');
       expect(paragraph).toContain('authorization');
@@ -354,8 +379,9 @@ describe('the README and the quickstart', () => {
     return found;
   };
 
-  it('README.md is at most 120 lines and has no long paragraph', () => {
-    expect(readmeLines.length).toBeLessThanOrEqual(120);
+  it('README.md is at most 120 lines, its release notes aside, and has no long paragraph', () => {
+    // "What changed" grows by one block per release; test/readme-changes.test.ts bounds each block
+    expect(withoutChanges(readme).length).toBeLessThanOrEqual(120);
     let fenced = false;
     const long: string[] = [];
     for (const line of readmeLines) {
@@ -367,7 +393,7 @@ describe('the README and the quickstart', () => {
 
   it('README.md has its sections in order', () => {
     expect(readmeLines[0]).toBe('# smokejumper');
-    expect(headings(readme, '## ')).toEqual(['What it catches', 'Install', 'Quickstart', 'Commands', 'Specs', 'Output', 'With a coding agent', 'Exit codes', 'Docs', 'License']);
+    expect(headings(readme, '## ')).toEqual(['What it catches', 'Install', 'Quickstart', 'Config', 'Commands','Specs', 'Output', 'With a coding agent', 'Exit codes', 'What changed', 'Docs', 'License']);
   });
 
   it('the README Commands table has one row per command', () => {

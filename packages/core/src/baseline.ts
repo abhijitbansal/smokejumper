@@ -29,15 +29,19 @@ export type BaselineEntry = Baseline['entries'][number];
  * What a run leaves of the baseline already on disk, keyed by route (D160). A run replaces the entries of
  * every route it visited, so a fixed finding drops out and a re-baselined route never keeps a stale one.
  * The entries of routes it did not visit stay (a `--spec` run is narrow), unless `prune` drops them too:
- * pruning is for a run that visited every route there is. `pruned` counts only what `prune` dropped.
+ * pruning is for a run that visited every route there is. A route that was left out on purpose (`isLeftOut`, D412)
+ * is not gone, so `prune` keeps it. `pruned` counts only what `prune` dropped.
  */
 export function carryOverEntries(
   existing: Baseline | null,
   visitedRoutes: ReadonlySet<string>,
   prune: boolean,
+  isLeftOut: (route: string) => boolean = () => false,
 ): { kept: BaselineEntry[]; pruned: number } {
   const unvisited = (existing?.entries ?? []).filter((e) => !visitedRoutes.has(e.route));
-  return prune ? { kept: [], pruned: unvisited.length } : { kept: unvisited, pruned: 0 };
+  if (!prune) return { kept: unvisited, pruned: 0 };
+  const kept = unvisited.filter((e) => isLeftOut(e.route));
+  return { kept, pruned: unvisited.length - kept.length };
 }
 
 /** Writes the findings and the entries to keep, one per fingerprint (a finding wins), sorted by fingerprint. */

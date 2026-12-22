@@ -1,17 +1,19 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { clipLine } from '@smokejumper/ai';
-import { createRunDir, redactText } from '@smokejumper/core';
+import { createRunDir, redactText, savedPageText } from '@smokejumper/core';
 import { MAX_SUMMARY_CHARS, MAX_TAGS } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { savedTextScrubberOf } from '../provenance/run-setup';
 import type { Session } from '../session';
 import { plainLine } from '../text';
 import type { Crawled } from './page-data';
+import { scrubbedPage } from './plan-scrub';
 import { planAnswerJsonSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import { requestCovered, routeCovered, routeOf, visitPages, visitRoutes, type PlanFlags, type PlannedPage, type PlanSetup, type RouteRequest } from './plan-pages';
 import { shellQuote } from './review-pack';
 import { siteValue } from './review-paths';
-import { runHost } from './run-name';
+import { runUser } from './run-name';
 import { launchBrowser } from './shared';
 
 /** The links of a route and the length of each, as many as the planner prompt of the model path holds (`prompts/planner.ts`). */
@@ -20,12 +22,6 @@ const MAX_LINE_CHARS = 300;
 const MAX_TITLE_SHOWN = 300;
 /** The longest page text file of the pack, as many characters as the planner prompt of the model path holds; a longer text is cut and ends with `[truncated]`. */
 const MAX_PAGE_TEXT_CHARS = 12_000;
-
-/** The page text as the pack stores it: redacted whole, then cut (D232: a cut first could end inside user info, before its "@", and the redaction would no longer see it). */
-function packPageText(text: string): string {
-  const redacted = redactText(text);
-  return redacted.length > MAX_PAGE_TEXT_CHARS ? `${redacted.slice(0, MAX_PAGE_TEXT_CHARS)}\n[truncated]` : redacted;
-}
 
 /**
  * The links of a page that go into the pack: http(s) links to the origin of the base URL (no `mailto:`, `javascript:` or
@@ -61,7 +57,7 @@ export async function writePackRoute(runDir: string, n: number, page: Crawled, r
   const screenshot = join('plan', `${n}.png`);
   const snapshot = join('plan', `${n}.yml`);
   if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
-  await writeFile(join(runDir, snapshot), `${packPageText(page.ariaSnapshot)}\n`);
+  await writeFile(join(runDir, snapshot), `${savedPageText(page.ariaSnapshot, MAX_PAGE_TEXT_CHARS)}\n`);
   return {
     route: redactText(route),
     url: redactText(page.url),
@@ -102,6 +98,7 @@ const RULES = [
   '- `criticality` (optional): `high`, `normal` or `low`, how much it matters when this page breaks. Leave it out when you cannot tell; a spec without it reads as `normal`.',
   `- \`tags\` (optional): at most ${MAX_TAGS} short labels that group the routes of this site, such as \`billing\` or \`account\`. Each is lowercase letters, digits and hyphens, 1 to 32 characters, starting with a letter or a digit, and none is repeated. Leave it out when no label fits.`,
   '- Write each step in one of these forms where you can, with the exact visible text from the page text file: `Click <button or link text>`, `Fill <field label> with <value>`, `Select <option>` or `Select <option> from <field label>`, `Check <checkbox label>`, `Uncheck <checkbox label>`, `Press Enter` (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Space, Backspace) and `Go to /<path>`. Put a name in double quotes when it contains "with", "as", "into", "in" or "from". Write `expect` as `shows "<exact visible text>"` or `URL contains /<path>`, joined with "and" when both apply.',
+  '- A code such as `\\u{200B}` in a page text file stands for a hidden character of the page. Never put one into a step or an `expect`: the page does not show it, so a run would not find that text. Use other visible words.',
   '- Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real people or change account security settings. Leave a flow out rather than guess at one.',
   '- A route you cannot say anything useful about may be left out of the answer: it is reported as `not drafted`. Do not invent a purpose to have something to write.',
 ];
@@ -179,24 +176,16 @@ export function renderPlanPackMarkdown(pack: PlanPack): string {
   return `${out.join('\n').trimEnd()}\n`;
 }
 
-/**
- * `plan --pack [routes...] [--routes-file <file>] [--all]`: visits the pages as `plan` does and writes the evidence for an agent's own model to draft the
- * specs from, in a new run directory (`<run>/plan/`): `pack.md`, `pack.json`, `drafts.schema.json`, and per route the
- * screenshot (`<n>.png`) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
- * call and writes no spec (D237). A route a spec covers is skipped, as in `plan`. A dynamic route is given as
- * `<route>=<path>` and is packed under its pattern, read at the path (D251).
- */
-export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly RouteRequest[], options: PlanFlags, runName?: string, session?: Session): Promise<number> {
-  const { config, baseURL, specsDir, specs } = setup;
-  // a route a spec already covers is not visited and does not count against crawl.maxPages (a rerun of a bootstrap lists them first)
-  const toVisit = options.all ? requests : requests.filter((r) => !requestCovered(setup, r));
-  const coveredBefore = requests.length - toVisit.length;
-  if (!options.all && toVisit.length === 0 && coveredBefore > 0) {
-    io.err(`plan --pack: no route to pack, ${coveredBefore} ${plural(coveredBefore, 'page already has', 'pages already have')} a spec\n`);
-    return 0;
-  }
+/** The pages the pack is made from, visited in one browser; an exit code when there is no route left to pack or none could be read. */
+async function visitForPack(
+  io: Io,
+  setup: PlanSetup,
+  requests: readonly RouteRequest[],
+  toVisit: readonly RouteRequest[],
+  coveredBefore: number,
+  options: PlanFlags,
+): Promise<PlannedPage[] | number> {
   const browser = await launchBrowser(io);
-  let planned: PlannedPage[];
   try {
     let visited: PlannedPage[] | { error: string };
     if (options.all) {
@@ -214,33 +203,20 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
       io.err(`error: ${visited.error}\n`);
       return 2;
     }
-    planned = visited;
+    return visited;
   } finally {
     await browser.close();
   }
+}
 
-  // two requests can end on one page (`/about` and its full URL): the pack holds a route once, as an answer names it once
-  const crawled = planned.filter((p, i) => planned.findIndex((q) => q.route === p.route) === i);
-  const covered = (p: PlannedPage): boolean => specs.some((s) => s.frontmatter.route === p.route) || routeCovered(specs, baseURL, p.page.pathname);
-  const fresh = crawled.filter((p) => !covered(p));
-  const skipped = coveredBefore + crawled.length - fresh.length;
-  if (fresh.length === 0) {
-    io.err(`plan --pack: no route to pack, ${skipped} ${plural(skipped, 'page already has', 'pages already have')} a spec\n`);
-    return 0;
-  }
-
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config, io.env), root: config.root });
-  // the log of a pack is named by the run folder it makes (D344)
-  session?.log.adopt(runId);
-  // the pack names this path in lines of pack.md and in a shell block: a newline would break them
-  if (CONTROL_CHARACTER.test(runDir)) {
-    io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);
-    return 2;
-  }
+/** Writes the pack of the pages into the plan folder of a new run, says what was packed and prints the path of `pack.md`. */
+async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPage[], runDir: string, skipped: number): Promise<number> {
+  const { config, baseURL, specsDir } = setup;
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
   const routes: PlanPackRoute[] = [];
-  for (const [i, { page, route }] of fresh.entries()) routes.push(await writePackRoute(runDir, i + 1, page, route, baseURL));
+  const scrub = savedTextScrubberOf(config, io.env);
+  for (const [i, { page, route }] of fresh.entries()) routes.push(await writePackRoute(runDir, i + 1, scrubbedPage(page, scrub), scrub(route), baseURL));
   const answerPath = join(planDir, 'answer.json');
   const pack: PlanPack = {
     schemaVersion: 1,
@@ -261,4 +237,44 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
   io.err(`plan --pack: packed ${routes.length} ${plural(routes.length, 'route', 'routes')}${skipped > 0 ? `, skipped ${skipped} that already ${plural(skipped, 'has', 'have')} a spec` : ''}\n`);
   io.out(`${join(planDir, 'pack.md')}\n`);
   return 0;
+}
+
+/**
+ * `plan --pack [routes...] [--routes-file <file>] [--all]`: visits the pages as `plan` does and writes the evidence for an agent's own model to draft the
+ * specs from, in a new run directory (`<run>/plan/`): `pack.md`, `pack.json`, `drafts.schema.json`, and per route the
+ * screenshot (`<n>.png`) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
+ * call and writes no spec (D237). A route a spec covers is skipped, as in `plan`. A dynamic route is given as
+ * `<route>=<path>` and is packed under its pattern, read at the path (D251).
+ */
+export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly RouteRequest[], options: PlanFlags, runName?: string, session?: Session): Promise<number> {
+  const { config, baseURL, specs } = setup;
+  // a route a spec already covers is not visited and does not count against crawl.maxPages (a rerun of a bootstrap lists them first)
+  const toVisit = options.all ? requests : requests.filter((r) => !requestCovered(setup, r));
+  const coveredBefore = requests.length - toVisit.length;
+  if (!options.all && toVisit.length === 0 && coveredBefore > 0) {
+    io.err(`plan --pack: no route to pack, ${coveredBefore} ${plural(coveredBefore, 'page already has', 'pages already have')} a spec\n`);
+    return 0;
+  }
+  const planned = await visitForPack(io, setup, requests, toVisit, coveredBefore, options);
+  if (typeof planned === 'number') return planned;
+
+  // two requests can end on one page (`/about` and its full URL): the pack holds a route once, as an answer names it once
+  const crawled = planned.filter((p, i) => planned.findIndex((q) => q.route === p.route) === i);
+  const covered = (p: PlannedPage): boolean => specs.some((s) => s.frontmatter.route === p.route) || routeCovered(specs, baseURL, p.page.pathname);
+  const fresh = crawled.filter((p) => !covered(p));
+  const skipped = coveredBefore + crawled.length - fresh.length;
+  if (fresh.length === 0) {
+    io.err(`plan --pack: no route to pack, ${skipped} ${plural(skipped, 'page already has', 'pages already have')} a spec\n`);
+    return 0;
+  }
+
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { user: runUser(config, io.env), root: config.root });
+  // the log of a pack is named by the run folder it makes (D344)
+  session?.log.adopt(runId);
+  // the pack names this path in lines of pack.md and in a shell block: a newline would break them
+  if (CONTROL_CHARACTER.test(runDir)) {
+    io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);
+    return 2;
+  }
+  return writePlanPack(io, setup, fresh, runDir, skipped);
 }

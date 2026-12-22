@@ -31,7 +31,7 @@ describe('the destructive-path guard of a pass', () => {
     other = await startServer({
       routes: {
         '/pixel.png': respond.text(200, 'x', 'image/png'),
-        '/users/sign_out.png': respond.text(200, 'x', 'image/png'),
+        '/users/sign_out': respond.text(200, 'x', 'image/png'),
         '/api/auth/signout': respond.json(200, { signedOut: true }),
       },
     });
@@ -57,6 +57,58 @@ describe('the destructive-path guard of a pass', () => {
       timeouts: { networkIdleMs: 1500, settleMs: 50 },
       ...over,
     });
+
+  describe('a static file with a destructive name', () => {
+    let app: TestServer;
+    beforeAll(async () => {
+      const file = (type: string, body = 'x') => respond.text(200, body, type);
+      app = await startServer({
+        routes: {
+          '/': html(
+            `<link rel="stylesheet" href="/assets/delete-dialog.css"><img src="/logout" alt=""><img src="/logout.php" alt=""><img src="/users/delete.php" alt="">` +
+              // an image or a media file is loaded only when its name holds more than the listed word
+              `<img src="/img/delete-icon.png" alt=""><img src="/img/unsubscribe_banner.webp" alt=""><img src="/img/logout.png" alt=""><img src="/users/sign_out.png" alt="">` +
+              `<img src="/logout.gif" alt=""><img src="/logout/pixel.gif" alt=""><img src="/logout%2Fdot.gif" alt=""><img src="/deleted-items/thumb.png" alt=""><audio src="/sessions/logout.mp3" preload="auto"></audio>` +
+              `<script src="/signout"></script><script src="/assets/logout.js"></script><script type="module">await import('/assets/DeleteDialog-B3xK9a.js'); fetch('/assets/delete.js');</script>`,
+          ),
+          '/assets/DeleteDialog-B3xK9a.js': file('text/javascript', 'export default "dialog";'),
+          '/assets/delete-dialog.css': file('text/css', 'h1{color:red}'),
+          '/assets/logout.js': file('text/javascript', ''),
+          '/img/delete-icon.png': file('image/png'),
+          '/img/unsubscribe_banner.webp': file('image/webp'),
+          '/assets/delete.js': file('text/javascript'),
+        },
+      });
+    });
+    afterAll(() => app.close());
+
+    it('is loaded by what it is, and every other request to such a path is still stopped', async () => {
+      const result = await pass(`${app.url}/`, { storageState: stateFile, guardDestructive: true });
+      expect([...new Set(paths(app))].sort()).toEqual([
+        '/',
+        '/assets/DeleteDialog-B3xK9a.js',
+        '/assets/delete-dialog.css',
+        '/assets/logout.js',
+        '/img/delete-icon.png',
+        '/img/unsubscribe_banner.webp',
+      ]);
+      // a folder that only starts with a listed word holds its images back too: the word is not in the file name
+      expect(result.page.skippedPaths).toEqual([
+        '/assets/delete.js',
+        '/deleted-items/thumb.png',
+        '/img/logout.png',
+        '/logout',
+        '/logout%2Fdot.gif',
+        '/logout.gif',
+        '/logout.php',
+        '/logout/pixel.gif',
+        '/sessions/logout.mp3',
+        '/signout',
+        '/users/delete.php',
+        '/users/sign_out.png',
+      ]);
+    });
+  });
 
   describe('the pass own navigation', () => {
     let app: TestServer;
@@ -90,9 +142,9 @@ describe('the destructive-path guard of a pass', () => {
     beforeAll(async () => {
       app = await startServer({
         routes: {
-          '/embeds': html(`<img src="${other.url}/pixel.png" alt=""><img src="${other.url}/users/sign_out.png" alt="">`),
+          '/embeds': html(`<img src="${other.url}/pixel.png" alt=""><img src="${other.url}/users/sign_out" alt="">`),
           // the same host written as `localhost`: the saved cookie is for 127.0.0.1, so no cookie reaches it
-          '/embeds-localhost': html(`<img src="http://localhost:${other.port}/users/sign_out.png" alt="">`),
+          '/embeds-localhost': html(`<img src="http://localhost:${other.port}/users/sign_out" alt="">`),
         },
       });
     });
@@ -104,19 +156,19 @@ describe('the destructive-path guard of a pass', () => {
     it('is not asked for a logout path, while its other requests go on', async () => {
       const result = await pass(`${app.url}/embeds`, { storageState: stateFile, guardDestructive: true });
       expect(paths(other)).toContain('/pixel.png'); // positive control: the page loaded its images
-      expect(paths(other)).not.toContain('/users/sign_out.png');
-      expect(result.page.skippedPaths).toEqual(['/users/sign_out.png']);
+      expect(paths(other)).not.toContain('/users/sign_out');
+      expect(result.page.skippedPaths).toEqual(['/users/sign_out']);
     });
 
     it('is asked for the same path when no saved cookie reaches it (a headers-only pass sends its header to the page origin only)', async () => {
       const result = await pass(`${app.url}/embeds`, { http: { headers: { 'x-bypass': 't' } }, guardDestructive: true });
-      expect(paths(other)).toContain('/users/sign_out.png');
+      expect(paths(other)).toContain('/users/sign_out');
       expect(result.page.skippedPaths).toBeUndefined();
     });
 
     it('is asked for the same path on a host that no cookie of the state names', async () => {
       const result = await pass(`${app.url}/embeds-localhost`, { storageState: stateFile, guardDestructive: true });
-      expect(paths(other)).toContain('/users/sign_out.png');
+      expect(paths(other)).toContain('/users/sign_out');
       expect(result.page.skippedPaths).toBeUndefined();
     });
   });

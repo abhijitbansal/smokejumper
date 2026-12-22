@@ -6,12 +6,12 @@ Nine code checks run on every page at every viewport, with no model. Eight of th
 
 A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) at one viewport width:
 
-1. A fresh browser context opens with the viewport (below 768 px a phone: mobile viewport, touch, 812 px high; from 768 up a desktop window 900 px high), the spec's sign-in state when it names one, and tracing on.
+1. A fresh browser context opens with the viewport (the width and height of the screen of that width, see [`viewports`](config.md#viewports); below 768 px a phone: mobile viewport, touch), the spec's sign-in state when it names one, and tracing on.
 2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A navigation that fails is tried once more on a fresh page. If it fails again, the pass reports a gating `page` finding, `Page did not load: <error>` (see [Page findings](#page-findings)), together with what the listener checks saw.
 3. The pass waits for the network to go idle, for at most 10 s (a timeout is a warning, not a failure), then 500 ms more.
 4. If the page landed on another origin, or on a login path it did not ask for, the pass reports a gating `page` finding and runs no check on the page it landed on (below).
 5. Each check measures the page. Overflow measures twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
-6. Evidence is saved in the run directory: a screenshot of the viewport, a cropped screenshot of the element for each finding that has one (the element's box plus 16 px, at most 20 per pass, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
+6. Evidence is saved in the run directory: a screenshot of the viewport, a picture of the element for each finding that names one, in its surroundings and with a box round it (a sideways scroll also has a dashed line at the right edge of the screen; at most 20 per pass, layout findings first, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
 
 A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
 
@@ -23,13 +23,28 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `duplicate-requests` | medium | yes, except with `--dev-server`; only requests to the page's origin and `apiOrigins` count by default |
 | `console` | high for uncaught exceptions and unhandled rejections, medium for `console.error` and for an exception thrown by another origin's script | yes, except an exception thrown by another origin's script |
 | `failed-requests` | high for document, script, stylesheet, fetch and XHR requests and CORS blocks; medium for other resource types; low for `/favicon.ico` | yes, except `/favicon.ico` |
-| `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
+| `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | none by default; critical and high with `checks.a11y.gate: true` |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
 | `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` and a finished `slow-request` to the app's own origin or an `apiOrigins` origin, over the fail limit (10 s by default); a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
 | `security` | info to high, by rule ([security](#security)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
+
+## Ways to silence a finding
+
+| Way | Where | Use it when | In the report |
+| --- | --- | --- | --- |
+| Spec file | `checks.<check>` in the spec ([specs.md](specs.md)) | it belongs to one page you have a spec for | `suppressed`, with the pattern |
+| Config rule | [`ignore`](config.md#ignore) | it is a kind of finding (a text, a rule, a set of routes), findings to come included, also in a crawl with no specs | `suppressed`, by the config |
+| Ignore file | `smokejumper/ignore.json`, written by [`smokejumper ignore`](cli.md#ignore) | it is this one finding you have seen, on its page or everywhere | `suppressed`, by the file |
+| Baseline | [`smokejumper baseline`](cli.md#baseline) | an app with many old findings: record them all, fail on new ones | `baseline`: known, not ignored |
+
+- When several apply, the spec file wins, then the ignore file, then the config rule. An ignored finding that is also in the baseline is ignored, and `baseline` does not record an ignored finding.
+- An ignored finding never gates and counts as suppressed everywhere: the exit code, the counts, `summary.md`, the pull request comment, `junit.xml` and a comparison ("ignored now").
+- Ignore one finding only when you know why it is fine; say so in the reason. To stop looking at a page altogether, use [`exclude`](config.md#exclude) instead: an excluded page is not checked at all.
+- A page that did not load is never ignorable. A secret in a URL or a page, and a page that scrolls sideways as a whole, are ignorable on their own page only.
+- To write the ignore file from `report.html`: the **Ignore** button collects findings and writes the `smokejumper ignore` command to paste; [`smokejumper report --live`](cli.md#report---live) serves the page on your computer with a **Save** button that writes the file.
 
 ## Page findings
 
@@ -46,7 +61,7 @@ No check measures a page that landed somewhere else (`collect` and `evaluate` ar
 
 ## One row per fix: a defect that a template repeats
 
-A footer with a contrast problem is one defect on every route, and it has one fix; so is a header that no route sends, which the `security` check reports as one row. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (`details.ruleId`: the axe rule id of `a11y`, the rule of `perf` and `security`; empty for a check that sets none), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
+A footer with a contrast problem is one defect on every route, and it has one fix; so is a header that no route sends, which the `security` check reports as one row. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (`details.ruleId`: the axe rule id of `a11y`, the rule of `perf` and `security`; empty for a check that sets none), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order, except that a card of `report.html` under a route filter, a width or a search takes them from the first finding that passes all of those. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
 
 ## One finding across viewports
 
@@ -63,11 +78,11 @@ Built-in false-positive rules:
 
 - Horizontal only: text clipped vertically (a "read more" box, a collapsed accordion) is never flagged.
 - Skipped: anything inside a carousel (`[aria-roledescription*="carousel"]`), `pre` or `code`; form controls (`input`, `select`, `textarea`, `button`); screen-reader-only elements (boxes of 1 px or less, or absolutely positioned and clipped with `clip: rect(0 0 0 0)` or `clip-path: inset(50%)`); anything inside a horizontal scroll container (`overflow-x: auto` or `scroll`); text truncated on purpose (`text-overflow: ellipsis`, `-webkit-line-clamp`). For page scroll, elements that are hidden, `position: fixed`, or inside a clipping ancestor are skipped too.
-- The re-check after 1 s drops anything that was not there both times.
+- The re-check after 1 s drops anything that was not there both times. A page that scrolls sideways both times, but by no element that is in both (a ticker that is drawn anew, say), is reported as one finding on `html`; that one is suppressed only when `ignore` entries cover every element of both scans.
 
 Suppress with CSS selectors in `checks.overflow.ignore` ([specs.md](specs.md#overflowignore-css-selectors)). `details` holds `kind` (`page-scroll` or `clip`), `viewportWidth` and the measured widths.
 
-Limits: at most 5000 elements are examined per page; on a larger page the rest are skipped, the pass warns `overflow examined 5000 of N elements`, and findings carry `details.capped`. The page-level finding on `html` cannot be suppressed.
+Limits: at most 5000 elements are examined per page; on a larger page the rest are skipped, the pass warns `overflow examined 5000 of N elements`, and findings carry `details.capped`. The page-level finding on `html` cannot be suppressed by naming `html`, except in the case above.
 
 ## duplicate-requests
 
@@ -98,7 +113,7 @@ Built-in ignores:
 - Messages from browser extensions (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`).
 - The opaque cross-origin `Script error.`.
 
-Suppress with message patterns in `checks.console.ignore`.
+Suppress with message patterns in `checks.console.ignore`. A pattern covers only the texts it matches: digits are folded out of a finding's identity, so two texts that differ only in digits are one finding, and it stays open, and shows the other text, while one of them is not matched.
 
 Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, as medium non-gating findings. **Known limit:** a bundle that the app serves from another origin (a Next.js `assetPrefix`, CloudFront or S3, a Vite `base` on a CDN) is "another origin" too, so every uncaught exception it throws is medium and the run passes until that host is listed in `apiOrigins`. The top frame is read from the stack of the error, so an exception that a third-party script throws from inside an app callback (the app's frame on top) still gates, and one thrown with no readable stack counts as the app's. `console.error` lines are not attributed to a script origin.
 
@@ -128,7 +143,7 @@ Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wc
 
 There is one finding per rule and element, so a suppression or the baseline can target one element. The report lists every `new` element and caps the rest, those in the baseline or suppressed, so that a rule has at most 10 elements per route (`details.omittedNodes` counts the ones left out); a new element is never cut, however many known ones come before it in the page (D174). Message: `<help text> (<rule id>) at <selector>`; `details` holds `ruleId`, `impact`, `helpUrl` and the element's HTML (first 200 characters).
 
-Critical and serious violations gate; moderate and minor ones are reported only.
+No violation fails a run by default (D408): critical, serious and moderate ones are listed as Should fix, minor ones as Worth a look. With [`checks.a11y.gate: true`](config.md#checks) in the config, critical and serious violations gate.
 
 Suppress with `rule-id` or `rule-id <selector>` in `checks.a11y.ignore`.
 
@@ -140,7 +155,7 @@ Checks every same-origin `a[href]` on the page (http and https, hash removed, ea
 
 Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 
-Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude` are never requested, in `crawl` and in `run`.
+Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude`, the config's `exclude` or `--exclude` are never requested, in `crawl` and in `run`.
 
 Suppress with path globs in `checks.broken-links.ignore`.
 
@@ -156,6 +171,8 @@ Records page metrics and makes no finding itself, so it never gates. A spec's [`
 | `cls` | Cumulative Layout Shift: the largest session window (gaps under 1 s, at most 5 s long), 4 decimals. |
 | `inpMs` | Interaction to Next Paint: the slowest interaction, in ms; `null` without interactions. Page passes never interact, so it is `null` today. |
 | `ttfbMs` | Time to first byte: the navigation's `responseStart`, in ms. |
+
+The `perf` check adds one more to the same `metrics`: `loadMs`, the page load time in ms that [`slow-load`](#slow-loads-and-slow-requests) judges; `null` when the load had not ended or could not be read.
 
 The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). There is no default threshold: only a spec's `budgets` give one.
 
@@ -223,7 +240,7 @@ A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every vi
 
 `run --lighthouse` and `crawl --lighthouse` (or `lighthouse.enabled: true` in the config, [config.md](config.md#lighthouse)) run Lighthouse on each route after all page passes, one route at a time, on the same Chromium the run used. It adds scores and advice to the report. It never gates and never changes the exit code, and `baseline` never runs it.
 
-- **Install.** `lighthouse` is an optional peer of the CLI. It accepts Lighthouse 13.x from 13.8.0 (`>=13.8.0 <14`) and is tested with 13.8.0, which is the version to install: `npm i -D lighthouse@13.8.0`. Without it, `--lighthouse` exits 2 before any browser starts, with that line. Lighthouse 13.8.0 needs Node 22.19 or later, while Smokejumper needs only 22.18, which is one reason it is optional.
+- **Install.** `lighthouse` is an optional peer of the CLI. `--lighthouse` accepts Lighthouse 13.x from 13.8.0 and is tested with 13.8.0, which is the version to install: `npm i -D lighthouse@13.8.0`. Without it, or with another version, `--lighthouse` exits 2 before any browser starts, with that line. Another version in your project never blocks the install of Smokejumper: only `--lighthouse` needs this one. Lighthouse 13.8.0 needs Node 22.19 or later, while Smokejumper needs only 22.18, which is one reason it is optional.
 - **What it does.** One Lighthouse run per route, not a median: scores vary between runs. The form factor is `lighthouse.formFactor` (`mobile`, the default, or `desktop`). The result goes on one page entry of the route: the narrowest viewport's for `mobile` and the widest's for `desktop`. `pages[].lighthouse` holds the four category scores (0 to 1, `null` when Lighthouse gave none) and up to five opportunities, the audits with the largest saving (`details.overallSavingsMs`, else the largest of the LCP, FCP and TBT savings, in ms). The whole Lighthouse result is `lighthouse/<key>.json` in the run directory with the URL credentials and sensitive query values replaced by `REDACTED`, and `report.html` has a `Lighthouse (advisory)` panel in its Performance tab. A page that did not load, a skipped pass and a flow pass get none. One route per distinct URL.
 - **Skips.** Each is a line in `report.warnings` and never a different exit code:
   - `lighthouse: skipped: the browser was connected through SMOKEJUMPER_BROWSER_WS and SMOKEJUMPER_BROWSER_CDP_PORT is not set`: a connected browser needs its DevTools port from the environment ([cli.md](cli.md#environment-variables)). A browser the CLI launches gets a port of its own.
@@ -292,7 +309,7 @@ Every rule looks for a secret in the text as it was written, and the text is rew
 
 The check does not fail a run. What it cannot read is a warning: a response, or a DOM read that gives no answer in 5 seconds or an unexpected one. A rule that throws is a warning that names it, and the other rules still report.
 
-A page that stops its own main thread (a loop that never ends) cannot answer any read. Every read of the page that a page pass makes (the list of links, the crop of a finding, the size of the page) is given 20 seconds. A check's `collect` and `evaluate` may be long on purpose (`broken-links` probes links), so when one is still running after 20 seconds the pass asks the page for a trivial read, and only a page that does not answer that within 20 seconds is stalled. When a page stalls, the pass closes it and writes one warning, `the page did not answer a read within 20 s (…); it was closed and its other reads were skipped`. Checks that read nothing from the page still report. So do `perf` and `security`: they are advisory, say in their warnings what they could not read, and report from the request log and the responses they hold, so a stall never makes either of them `incomplete` (D292; a plugin says so with `needsPage: false`). Every other check that could not finish its read (the one that stalled, and each that read the page after it: `overflow`, `a11y`, `broken-links` and `vitals`) is listed in the page pass's `incomplete`, as a check that threw is, so the page is not shown as clean: no finding of that check is reported for it, the run exits 3 when nothing gates (1 when something does), JUnit writes the check's testcase at that width as an `<error type="incomplete">`, and the stall warning comes first among the pass warnings in `report.json`, in the Warnings table of `summary.md` and in the Warnings panel of `report.html`; it is also printed as a warning line, not at `--verbose` only. The result does not depend on which timer fires first: a check that gives up on its own (axe after 15 s) is incomplete in the same way as one that waits for the stall bound. A page that only stalls on the list of links, the size of the page or the crop of a finding leaves every check complete, so it keeps exit 0. A page that is closed or that navigates answers a read with an error at once and is not a stall: a check that cannot finish because the page was closed is incomplete, with its own warning. A page that makes every read that returns an object or an array wait for ever (it gives `Object.prototype` a `then` method) is stalled too: the read that asks whether the page answers returns an array. A check that is still running after 30 times the read bound (10 minutes) while the page answers is stopped and counted incomplete, and all the checks of one page pass together are waited for 45 times the read bound (15 minutes). The screenshot, the page text and the crops are skipped, a trace that cannot be saved within the bound is dropped with a warning, and the run goes on to the next page. The flows of a spec are a separate pass: they run only the checks that read nothing from the page, and this bound is not applied to their steps.
+A page that stops its own main thread (a loop that never ends) cannot answer any read. Every read of the page that a page pass makes (the list of links, the picture of a finding, the size of the page) is given 20 seconds. A check's `collect` and `evaluate` may be long on purpose (`broken-links` probes links), so when one is still running after 20 seconds the pass asks the page for a trivial read, and only a page that does not answer that within 20 seconds is stalled. When a page stalls, the pass closes it and writes one warning, `the page did not answer a read within 20 s (…); it was closed and its other reads were skipped`. Checks that read nothing from the page still report. So do `perf` and `security`: they are advisory, say in their warnings what they could not read, and report from the request log and the responses they hold, so a stall never makes either of them `incomplete` (D292; a plugin says so with `needsPage: false`). Every other check that could not finish its read (the one that stalled, and each that read the page after it: `overflow`, `a11y`, `broken-links` and `vitals`) is listed in the page pass's `incomplete`, as a check that threw is, so the page is not shown as clean: no finding of that check is reported for it, the run exits 3 when nothing gates (1 when something does), JUnit writes the check's testcase at that width as an `<error type="incomplete">`, and the stall warning comes first among the pass warnings in `report.json`, in the Warnings table of `summary.md` and in the Warnings panel of `report.html`; it is also printed as a warning line, not at `--verbose` only. The result does not depend on which timer fires first: a check that gives up on its own (axe after 15 s) is incomplete in the same way as one that waits for the stall bound. A page that only stalls on the list of links, the size of the page or the picture of a finding leaves every check complete, so it keeps exit 0. The one exception is the start page of a `crawl`: without its links no other page is found, so the run is incomplete ([cli.md](cli.md#crawl)). A page that is closed or that navigates answers a read with an error at once and is not a stall: a check that cannot finish because the page was closed is incomplete, with its own warning. A page that makes every read that returns an object or an array wait for ever (it gives `Object.prototype` a `then` method) is stalled too: the read that asks whether the page answers returns an array. A check that is still running after 30 times the read bound (10 minutes) while the page answers is stopped and counted incomplete, and all the checks of one page pass together are waited for 45 times the read bound (15 minutes). The screenshot, the page text and the pictures of findings are skipped, a trace that cannot be saved within the bound is dropped with a warning, and the run goes on to the next page. The flows of a spec are a separate pass: they run only the checks that read nothing from the page, and this bound is not applied to their steps.
 
 ### Not recognised
 
@@ -326,5 +343,5 @@ Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<
 - Overflow is horizontal only (D21).
 - A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).
 - Fingerprints ignore the viewport (D18): a known finding that spreads to a new viewport is not new.
-- Caps: 5000 elements per page for overflow, 10 known (baseline or suppressed) elements per rule per route for a11y, with no cap on new ones, 20 element screenshots per page pass.
+- Caps: 5000 elements per page for overflow, 10 known (baseline or suppressed) elements per rule per route for a11y, with no cap on new ones, 20 pictures of findings per page pass, layout findings first, from at most 40 tries, and none started after 60 seconds.
 - Only Chromium is used.

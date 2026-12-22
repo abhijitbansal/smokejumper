@@ -16,3 +16,12 @@ The videos and the stills are not committed. Every `src` in the specs is relativ
 Then run `node <make-motion>/scripts/make.mjs <spec> --json --out <file>.mp4`.
 
 The 0.4.0 cards say only what `docs/superpowers/specs/2026-12-19-v0.4-notes.md` lists, as planned and not built. The signed-in crawl shot (`safe`) shows output copied from a real run: `smokejumper crawl --auth me --verbose` against a local signed-in test app, which printed the safety warning and the three skipped paths. The warning's second line is wrapped to fit the 80-column code box; the command is shortened to `$APP_URL`.
+
+## 0.4.0
+
+- `walkthrough-0.4.0.film.json`: 243 s, 38 shots, the same look and voice. The tour, then the part that is new, then a before and after: the checkout bug is fixed and another link broke. After it comes a run that passes only because it checked less, then the charts, `exclude`, ignoring from the report, the one file to send and the zip.
+- Every picture of a new feature carries a red "NEW IN 0.4.0" bar. `frame-0.4.0.py` draws it into the first set of pictures and the `compare` clip. The seven later pictures (`new-less`, `new-charts`, `new-send`, `new-zip`, `new-ignore`, `new-exclude`, `new-sizes`) have the same bar in the same font (Archivo, from the site), drawn when they were taken.
+- The pictures come from real runs of copies of `fixtures/buggy-shop` with 0.4.0, at its four default screen sizes, with `SMOKEJUMPER_RUN_ID_HOST=0`. Between the last two crawls, the Email field got its label and `/about` got a link to a page that is not there. The typing in the `compare` clip is animated; its output is real.
+- `new-config`, `new-setup` and `new-exclude` were taken again, from later runs on demo copies with the YAML config, so the run reference, the commit, the start time and the duration in `new-setup` are not those of the other pictures. `new-config` shows the first lines of `smokejumper init --print-config`, soft-wrapped as an editor wraps them. `new-exclude` shows the `exclude:` lines of the config of its run. Each keeps the bar of the picture it replaced.
+- `new-less` compares a run that fails with a run that passes after `/blog` was excluded, a flow lost its expectation and a budget was removed. `new-less` and `new-ignore` leave out a band in the middle of the page. Nothing in them is retyped.
+- Screens are shown in their own colours (`"treatment": "none"`): the look's duotone made their text unreadable.

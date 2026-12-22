@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { redactText, type Report } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
-import { checkRunPath, OUTSIDE_PATH, siteValue, type PathProblem } from './review-paths';
+import { checkNamedPath, OUTSIDE_PATH, siteValue, type PathProblem } from './review-paths';
 import { readRunFile } from './run-files';
 
 /** One spec whose invariants an agent judges: what the pack holds, frozen at pack time (the ingest reads this, not the spec file). */
@@ -68,8 +68,12 @@ const capNotes =(text: string): string => {
   return characters.length <= MAX_NOTES_CHARACTERS ? characters.join('') : `${characters.slice(0, MAX_NOTES_CHARACTERS).join('')}…`;
 };
 
-/** A path the report names: `checkRunPath` answers `undefined` only for a file the report does not name, which `JudgeInput` always does. */
-const checked = (file: string): { path: string } | { problem: PathProblem } => checkRunPath(file) ?? { problem: OUTSIDE_PATH };
+/**
+ * A path the report names: `checkNamedPath` answers `undefined` only for a file the report does not name, which `JudgeInput`
+ * always does. `own` is the path `saveJudgeInput` builds from the id of the project's spec.
+ */
+const checked = (file: string, kind: 'screenshot' | 'snapshot', own: string): { path: string } | { problem: PathProblem } =>
+  checkNamedPath(file, kind, own) ?? { problem: OUTSIDE_PATH };
 
 const describeProblem = (what: 'screenshot' | 'snapshot', problem: PathProblem): string =>
   problem === OUTSIDE_PATH ? `${what} path outside the run directory` : problem;
@@ -97,8 +101,8 @@ export function buildJudgeSection(report: Report, runDir: string, specs: Spec[] 
     seen.add(input.specId);
     const skip = (reason: string): void => void notJudgeable.push({ specId: input.specId, route: input.route, reason });
     const spec = byId.get(input.specId);
-    const shot = checked(input.screenshot);
-    const text = checked(input.snapshot);
+    const shot = checked(input.screenshot, 'screenshot', `screenshots/${input.specId}-judge.png`);
+    const text = checked(input.snapshot, 'snapshot', `snapshots/${input.specId}-judge.yml`);
     if (spec === undefined) skip('the spec file was not found');
     else if (spec.frontmatter.invariants.length === 0) skip('the spec has no invariants');
     else if ('problem' in shot) skip(describeProblem('screenshot', shot.problem));

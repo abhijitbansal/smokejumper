@@ -5,7 +5,7 @@ import type { PageResult } from '@smokejumper/core';
 import { ConfigError } from '@smokejumper/spec';
 import { launchRunBrowser } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
-import { cdpPortFromEnv, lighthouseTargets, loadLighthouse, runLighthouse, summarizeLhr, type LighthouseRun } from '../src/lighthouse';
+import { cdpPortFromEnv, installedLighthouseVersion, lighthouseTargets, loadLighthouse, runLighthouse, summarizeLhr, type LighthouseRun } from '../src/lighthouse';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('cdpPortFromEnv', () => {
@@ -52,6 +52,26 @@ describe('loadLighthouse', () => {
     // a missing package gets the install line alone
     const missing = await loadLighthouse(() => Promise.reject(new Error("Cannot find package 'lighthouse' imported from x"))).catch((e: Error) => e.message);
     expect(missing).toBe('--lighthouse needs the lighthouse package, which is not installed. Install it with: npm i -D lighthouse@13.8.0');
+  });
+
+  it.each(['12.0.0', '13.7.9', '14.0.0', '13.8.0-beta.1'])('refuses Lighthouse %s by name before it loads it', async (version) => {
+    let loaded = false;
+    const importer = () => {
+      loaded = true;
+      return Promise.resolve({ default: () => Promise.resolve({ lhr: {} }) });
+    };
+    await expect(loadLighthouse(importer, () => version)).rejects.toThrow(
+      `--lighthouse needs Lighthouse 13.8.0 or a later 13.x, and ${version} is installed. Install it with: npm i -D lighthouse@13.8.0`,
+    );
+    expect(loaded).toBe(false);
+  });
+
+  it.each(['13.8.0', '13.8.1', '13.10.0', null])('loads Lighthouse %s (null: the version cannot be read)', async (version) => {
+    await expect(loadLighthouse(() => Promise.resolve({ default: () => Promise.resolve({ lhr: {} }) }), () => version)).resolves.toBeTypeOf('function');
+  });
+
+  it('reads the version of the installed package when none is given', () => {
+    expect(installedLighthouseVersion()).toBe('13.8.0');
   });
 
   it('names the install line when the module has no default function', async () => {

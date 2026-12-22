@@ -450,7 +450,9 @@ describe('the legend text', () => {
   it('tells who fills each key and whether a refresh may change it', () => {
     const line = (key: string) => lines.find((l) => l.startsWith(`# ${key}:`)) ?? '';
     for (const key of ['route', 'url', 'sources', 'status']) expect(line(key), key).toMatch(/Filled by plan\.? .*never changes/);
-    for (const key of ['purpose', 'summary', 'criticality', 'tags', 'flows', 'invariants']) expect(line(key), key).toMatch(/plan or the AI review.*may change/);
+    for (const key of ['purpose', 'summary', 'criticality', 'tags', 'invariants']) expect(line(key), key).toMatch(/plan or the AI review.*may change/);
+    // a flow is a step that a later run performs: every change of one is a proposal, in a draft too (D368, D372)
+    expect(line('flows')).toBe('# flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.');
     for (const key of ['auth', 'viewports', 'checks', 'budgets']) expect(line(key), key).toMatch(/Yours/);
     expect(line('reviewed')).toMatch(/written by the CLI when an AI refresh changed the spec/);
     expect(line('notes')).toMatch(/yours/i);
@@ -496,6 +498,19 @@ describe('withLegend on a compact file', () => {
     expect(withLegend(old, 'yaml', YAML_FILE)).toBe(`${legendText()}\n\n# my header\nhome:\n  route: /\n  purpose: P\n`);
     const tight = [LEGEND_BEGIN, '# old', LEGEND_END, 'home:', '  route: /', '  purpose: P', ''].join('\n');
     expect(withLegend(tight, 'yaml', YAML_FILE)).toBe(`${legendText()}\nhome:\n  route: /\n  purpose: P\n`);
+  });
+
+  // files written by 0.3.0 to 0.4.0 hold this legend: it must stay the tool's block, never a comment of the user's
+  it('replaces the legend of 0.4.0, which said a refresh may change flows, in a compact file and in a .md spec', () => {
+    const old = legendText()
+      .split('\n')
+      .map((l) => (l.startsWith('# flows:') ? '# flows: steps run on the page. Filled by plan or the AI review. A refresh may change them.' : l))
+      .join('\n');
+    const compact = (legend: string) => `${legend}\n\n# mine\nhome:\n  route: /\n  purpose: P\n`;
+    const md = (legend: string) => `---\n${legend}\n# mine\nroute: /\npurpose: P\n---\nbody\n`;
+
+    expect(withLegend(compact(old), 'yaml', YAML_FILE)).toBe(compact(legendText()));
+    expect(withLegend(md(old), 'md', MD_FILE)).toBe(md(legendText()));
   });
 
   it('keeps the blank lines before a legend that is the first comment, and the lines after it', () => {

@@ -25,6 +25,51 @@ function json(status: number, value: unknown): Response {
   return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 }
 
+interface FakeGitHubOptions {
+  comments?: Comment[];
+  base?: string;
+  login?: string;
+  /** `GET /user` answers this status instead of 403 (or 200 with `login`). */
+  userStatus?: number;
+  fail?: { method: string; status: number; body: string };
+  transient?: { method: string; statuses: number[]; headers?: Record<string, string> };
+}
+
+/** The comments the fake holds and the id the next one gets. */
+interface CommentStore {
+  comments: Comment[];
+  nextId: number;
+}
+
+/** The routes of the comments API under `base`: `GET /user`, then the list, create and update of issue comments. */
+function serveComments(store: CommentStore, opts: FakeGitHubOptions, base: string, method: string, url: URL, body: { body?: string } | undefined): Response {
+  if (!url.pathname.startsWith(`${base}/`)) return json(404, { message: 'Not Found' });
+  const path = url.pathname.slice(base.length);
+  if (path === '/user' && method === 'GET') {
+    if (opts.userStatus !== undefined) return json(opts.userStatus, { message: 'user lookup failed' });
+    return opts.login === undefined ? json(403, { message: 'Resource not accessible by integration' }) : json(200, { login: opts.login });
+  }
+  const list = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.exec(path);
+  const one = /^\/repos\/[^/]+\/[^/]+\/issues\/comments\/(\d+)$/.exec(path);
+  if (list && method === 'GET') {
+    const perPage = Number(url.searchParams.get('per_page') ?? '30');
+    const page = Number(url.searchParams.get('page') ?? '1');
+    return json(200, store.comments.slice((page - 1) * perPage, page * perPage));
+  }
+  if (list && method === 'POST') {
+    const created = { id: store.nextId++, body: body?.body ?? '', user: { login: opts.login ?? BOT.login } };
+    store.comments.push(created);
+    return json(201, created);
+  }
+  if (one && method === 'PATCH') {
+    const target = store.comments.find((c) => c.id === Number(one[1]));
+    if (!target) return json(404, { message: 'Not Found' });
+    target.body = body?.body ?? '';
+    return json(200, target);
+  }
+  return json(404, { message: 'Not Found' });
+}
+
 /**
  * A stateful stand-in for the GitHub issue comments API. It serves the routes
  * upsertPrComment uses under `base` (the apiUrl path, '' for api.github.com) and
@@ -33,22 +78,11 @@ function json(status: number, value: unknown): Response {
  * it creates are authored by `login` or else by `github-actions[bot]`.
  * `transient` answers the first matching calls with the given statuses, in order.
  */
-function fakeGitHub(
-  opts: {
-    comments?: Comment[];
-    base?: string;
-    login?: string;
-    /** `GET /user` answers this status instead of 403 (or 200 with `login`). */
-    userStatus?: number;
-    fail?: { method: string; status: number; body: string };
-    transient?: { method: string; statuses: number[]; headers?: Record<string, string> };
-  } = {},
-) {
-  const comments: Comment[] = (opts.comments ?? []).map((c) => ({ ...c }));
+function fakeGitHub(opts: FakeGitHubOptions = {}) {
+  const store: CommentStore = { comments: (opts.comments ?? []).map((c) => ({ ...c })), nextId: 9000 };
   const calls: Call[] = [];
   const base = opts.base ?? '';
   const transient = opts.transient === undefined ? undefined : { ...opts.transient, statuses: [...opts.transient.statuses] };
-  let nextId = 9000;
   const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -58,33 +92,9 @@ function fakeGitHub(
     if (transient && transient.method === method && transient.statuses.length > 0) {
       return new Response('try later', { status: transient.statuses.shift() as number, headers: transient.headers ?? {} });
     }
-    if (!url.pathname.startsWith(`${base}/`)) return json(404, { message: 'Not Found' });
-    const path = url.pathname.slice(base.length);
-    if (path === '/user' && method === 'GET') {
-      if (opts.userStatus !== undefined) return json(opts.userStatus, { message: 'user lookup failed' });
-      return opts.login === undefined ? json(403, { message: 'Resource not accessible by integration' }) : json(200, { login: opts.login });
-    }
-    const list = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.exec(path);
-    const one = /^\/repos\/[^/]+\/[^/]+\/issues\/comments\/(\d+)$/.exec(path);
-    if (list && method === 'GET') {
-      const perPage = Number(url.searchParams.get('per_page') ?? '30');
-      const page = Number(url.searchParams.get('page') ?? '1');
-      return json(200, comments.slice((page - 1) * perPage, page * perPage));
-    }
-    if (list && method === 'POST') {
-      const created = { id: nextId++, body: body?.body ?? '', user: { login: opts.login ?? BOT.login } };
-      comments.push(created);
-      return json(201, created);
-    }
-    if (one && method === 'PATCH') {
-      const target = comments.find((c) => c.id === Number(one[1]));
-      if (!target) return json(404, { message: 'Not Found' });
-      target.body = body?.body ?? '';
-      return json(200, target);
-    }
-    return json(404, { message: 'Not Found' });
+    return serveComments(store, opts, base, method, url, body);
   }) as typeof fetch;
-  return { fetch: fetchImpl, calls, comments };
+  return { fetch: fetchImpl, calls, comments: store.comments };
 }
 
 function plain(n: number, from = 1): Comment[] {

@@ -18,14 +18,14 @@ import { buildRunReport, logResult, type ExecuteArgs } from '../src/commands/sha
 import { runCli } from '../src/program';
 import { withSession, type Session } from '../src/session';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 import { passReport, richReport, sheetReport } from './report-fixture';
 
 const SPEC = '---\nroute: /page\npurpose: test\nstatus: approved\n---\n';
 
 const projectWith = (extra: object) =>
   tempProject({
-    'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: 'http://localhost:3000', framework: 'generic', auth: { user: { storageState: '.auth/user.json' } }, ...extra })};\n`,
+    'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', auth: { user: { storageState: '.auth/user.json' } }, ...extra }),
     'smokejumper/specs/page.md': SPEC,
   });
 
@@ -33,7 +33,7 @@ const projectWith = (extra: object) =>
 const missingLogDir = async (): Promise<string> => join(await makeTempDir('sj-wiring-'), 'logs');
 
 /** a plan pack that names the project, so `plan --ingest` gets as far as its config; `configPath` of another project makes the ingest refuse it */
-async function packFor(cwd: string, configPath = join(cwd, 'smokejumper.config.mjs')): Promise<string> {
+async function packFor(cwd: string, configPath = join(cwd, 'smokejumper.config.yaml')): Promise<string> {
   const planDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd', 'plan');
   await mkdir(planDir, { recursive: true });
   const answerPath = join(planDir, 'answer.json');
@@ -76,7 +76,7 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
     const [file, ...rest] = readdirSync(logDir);
     expect(rest).toEqual([]);
     const lines = readFileSync(join(logDir, file as string), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { event: string });
-    expect(lines.map((l) => l.event)).toEqual(['start', 'error', 'end']);
+    expect(lines.map((l) => l.event)).toEqual(['start', 'config', 'error', 'end']);
   });
 
   it('a crawl of another site uses the default keep, as the config says, and the refusal is logged', async () => {
@@ -89,7 +89,7 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
     const [file, ...rest] = readdirSync(logDir);
     expect(rest).toEqual([]);
     const lines = readFileSync(join(logDir, file as string), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { event: string });
-    expect(lines.map((l) => l.event)).toEqual(['start', 'error', 'end']);
+    expect(lines.map((l) => l.event)).toEqual(['start', 'config', 'error', 'end']);
   });
 });
 
@@ -98,7 +98,7 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
 describe('every command that reads the config gives it its session, at the call (D344)', () => {
   const ROWS: Array<[string, (cwd: string) => Promise<string[]>, string]> = [
     ['plan', async () => ['plan'], 'give a route or URL to plan'],
-    ['plan --ingest', async (cwd) => ['plan', '--ingest', await packFor(cwd, join(cwd, 'elsewhere.config.mjs'))], 'this pack was built for'],
+    ['plan --ingest', async (cwd) => ['plan', '--ingest', await packFor(cwd, join(cwd, 'elsewhere.config.yaml'))], 'this pack was built for'],
     ['auth login', async () => ['auth', 'login', 'nope'], 'unknown auth state "nope"'],
     ['auth from-chrome', async () => ['auth', 'from-chrome', 'nope'], 'unknown auth state "nope"'],
     ['baseline --spec', async () => ['baseline', '--spec', 'nope'], 'matches no spec'],
@@ -124,7 +124,7 @@ describe('every command that reads the config gives it its session, at the call 
     expect(await runCli(await argvOf(cwd), f.io)).toBe(2);
 
     expect(f.stderr()).toContain(message);
-    expect(linesOf(logDir).lines.map((l) => l['event'])).toEqual(['start', 'error', 'end']);
+    expect(linesOf(logDir).lines.map((l) => l['event'])).toEqual(['start', 'config', 'error', 'end']);
   });
 
   // `baseline --crawl` of another site stops at `prepareCrawl`'s result with no browser; the origin of the crawl URL is in its notice and
@@ -136,11 +136,12 @@ describe('every command that reads the config gives it its session, at the call 
 
     expect(await runCli(['baseline', '--crawl', `http://${SECRET}:3001/`], f.io)).toBe(2);
 
-    // the terminal gets the value (control: the lines do quote it) and the file does not
-    expect(f.stderr()).toContain(`${SECRET}:3001 is not this project's baseURL`);
+    // the lines do quote the value (control: the mark stands where the host was), and neither the terminal nor the file holds it
+    expect(f.stderr()).toContain("http://REDACTED:3001 is not this project's baseURL");
     expect(f.stderr()).toContain("would record another site's findings");
+    expect(f.stderr()).not.toContain(SECRET);
     const { lines } = linesOf(logDir);
-    expect(lines.map((l) => l['event'])).toEqual(['start', 'error', 'end']);
+    expect(lines.map((l) => l['event'])).toEqual(['start', 'config', 'error', 'end']);
     expect(JSON.stringify(lines)).not.toContain(SECRET);
     expect(lines.find((l) => l['event'] === 'error')?.['text']).toContain("would record another site's findings");
   });

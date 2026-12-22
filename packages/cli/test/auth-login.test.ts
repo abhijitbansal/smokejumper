@@ -18,6 +18,7 @@ import {
 import { DEBUG_REFUSAL, NODE_DEBUG_REFUSAL, runAuthLogin, type AuthDeps } from '../src/commands/auth';
 import { fakeIo, type FakeIo } from './fake-io';
 import { hangingCheck } from './hanging-check';
+import { configYaml } from './helpers';
 
 const ORIGIN = 'http://127.0.0.1:1';
 const MARKER = 'SJ-MARKER-7f3a9c';
@@ -33,10 +34,7 @@ const SIGNED_IN = {
 
 async function project(baseURL = `${ORIGIN}/login`): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
-  await writeFile(
-    join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${baseURL}', auth: { user: { storageState: '.auth/user.json' } } };\n`,
-  );
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL, auth: { user: { storageState: '.auth/user.json' } } }));
   return cwd;
 }
 
@@ -48,7 +46,8 @@ async function withOldState(cwd: string): Promise<string> {
 }
 
 const onADisplay = (cwd: string, env: Record<string, string | undefined> = {}): FakeIo => {
-  const f = fakeIo(cwd, env);
+  // a person's display: no CI, which the window of `auth login` refuses (fakeIo sets CI like a GitHub runner)
+  const f = fakeIo(cwd, { CI: '', ...env });
   f.io.platform = 'darwin';
   return f;
 };
@@ -225,7 +224,7 @@ describe('runAuthLogin refuses before a window opens', () => {
     ['with NODE_DEBUG set', 'darwin', { NODE_DEBUG: 'stream' }, NODE_DEBUG_REFUSAL],
   ] as const)('%s it exits 2 and opens nothing', async (_when, platform, env, sentence) => {
     const window = fakeWindow();
-    const f = fakeIo(await project(), env);
+    const f = fakeIo(await project(), { CI: '', ...env });
     f.io.platform = platform;
 
     expect(await login(f, { openWindow: window.openWindow })).toBe(2);

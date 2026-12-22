@@ -29,8 +29,19 @@ describe('a11y check', () => {
   });
   afterAll(() => env.close());
 
+  // the tests of this file run with the gate on (`checks.a11y.gate: true`), except where one says the default
   const run = (path: string, extra: Partial<Parameters<Env['run']>[0]> = {}) =>
-    env.run({ path: `/a11y/${path}`, checks: [a11y], ...extra });
+    env.run({ path: `/a11y/${path}`, checks: [a11y], a11y: { gate: true }, ...extra });
+
+  it.each([
+    ['with no setting', undefined],
+    ['with gate: false', { gate: false }],
+  ])('by default a critical and a serious violation keep their severity and do not gate: %s', async (_name, setting) => {
+    const critical = await run('trigger-unlabelled-input.html', { a11y: setting });
+    expect(critical.findings.map((f) => [f.target, f.severity, f.gating])).toEqual([['label #email', 'critical', false]]);
+    const serious = await run('trigger-contrast.html', { a11y: setting });
+    expect(serious.findings.find((f) => f.target.startsWith('color-contrast'))).toMatchObject({ severity: 'high', gating: false });
+  });
 
   it('flags an unlabelled input as critical and gating, with a selector', async () => {
     const r = await run('trigger-unlabelled-input.html');

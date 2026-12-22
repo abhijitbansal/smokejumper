@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 const UNLABELLED = '<form><input id="email" name="email" type="email"></form>';
 const WIDE_TABLE = '<table style="width:900px"><tr><td>wide</td></tr></table>';
@@ -22,11 +22,11 @@ describe('baseline command and baseline-aware runs', () => {
   });
   afterAll(() => server.close());
 
-  const config = (url: string) =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [375] });\n`;
+  // the gate is on unless a test says otherwise (D408): most tests here need the accessibility finding to fail the run
+  const config = (url: string, gate = true) => configYaml({ baseURL: url, viewports: [375], checks: { a11y: { gate } } });
   const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: test\n${extra}status: approved\n---\n`;
   const project = (files: Record<string, string> = {}) =>
-    tempProject({ 'smokejumper.config.ts': config(server.url), 'smokejumper/specs/page.md': spec('/page'), ...files }, { linkCli: true });
+    tempProject({ 'smokejumper.config.yaml': config(server.url), 'smokejumper/specs/page.md': spec('/page'), ...files });
 
   it('records the current findings, exits 0 and tells how many; a later run exits 0 with them marked baseline', async () => {
     extraBug = false;
@@ -45,6 +45,21 @@ describe('baseline command and baseline-aware runs', () => {
     const { report } = await latestRun(cwd);
     expect(report.findings.map((f: { source: string; status: string; gating: boolean }) => [f.source, f.status, f.gating])).toEqual([['a11y', 'baseline', false]]);
     expect(report.summary).toMatchObject({ baseline: 1, new: 0, gating: 0, exitCode: 0 });
+  });
+
+  // D408: a baseline accepts a finding by its fingerprint, which does not say whether the finding gates
+  it.each([
+    ['recorded with the gate on, read with the default', true, false],
+    ['recorded with the default, read with the gate on', false, true],
+  ])('an accepted accessibility finding stays accepted: %s', async (_name, recorded, read) => {
+    extraBug = false;
+    const cwd = await project({ 'smokejumper.config.yaml': config(server.url, recorded) });
+    expect((await runCli(['baseline'], { cwd })).code).toBe(0);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), config(server.url, read));
+
+    expect((await runCli(['run'], { cwd })).code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.findings.map((f: { source: string; status: string; gating: boolean }) => [f.source, f.status, f.gating])).toEqual([['a11y', 'baseline', false]]);
   });
 
   it('a new bug after the baseline exits 1 and only that finding is new', async () => {
@@ -71,6 +86,18 @@ describe('baseline command and baseline-aware runs', () => {
     const r = await runCli(['crawl', `${server.url}/page`, '--viewports', '375'], { cwd });
     expect(r.code).toBe(0);
     expect((await latestRun(cwd)).report.summary).toMatchObject({ baseline: 1, gating: 0 });
+  });
+
+  // H7: a baseline and a crawl make no model client, so their report does not list the key variable as read, though it is set
+  it('lists no model key variable in the report of a baseline or a crawl, which call no model', async () => {
+    extraBug = false;
+    const cwd = await project();
+    const env = { SMOKEJUMPER_API_KEY: 'a-key-that-is-never-sent' };
+
+    expect((await runCli(['baseline'], { cwd, env })).code).toBe(0);
+    expect((await latestRun(cwd)).report.run.config.env).not.toContain('SMOKEJUMPER_API_KEY');
+    expect((await runCli(['crawl', `${server.url}/page`, '--viewports', '375'], { cwd, env })).code).toBe(0);
+    expect((await latestRun(cwd)).report.run.config.env).not.toContain('SMOKEJUMPER_API_KEY');
   });
 
   it('--spec records only the findings of the matching specs', async () => {
@@ -139,10 +166,10 @@ describe('baseline command and baseline-aware runs', () => {
 
     // maxMinutes must be positive, and 1e-300 minutes is added to the clock as nothing at all: the deadline is the
     // moment the run starts, so every page pass is skipped for the time budget, however fast the machine is.
-    const noTime = (): string => `export default { baseURL: '${server.url}', viewports: [375], budget: { maxMinutes: 1e-300 } };\n`;
+    const noTime = (): string => configYaml({ baseURL: server.url, viewports: [375], budget: { maxMinutes: 1e-300 } });
 
     it('a run that did not complete exits 3 and never rewrites the file', async () => {
-      const cwd = await project({ 'smokejumper.config.ts': noTime(), 'smokejumper/baseline.json': JSON.stringify(GONE) });
+      const cwd = await project({ 'smokejumper.config.yaml': noTime(), 'smokejumper/baseline.json': JSON.stringify(GONE) });
       const before = await readFile(baselineFile(cwd), 'utf8');
       const r = await runCli(['baseline', '--prune'], { cwd });
       expect(r.code).toBe(3);
@@ -153,7 +180,7 @@ describe('baseline command and baseline-aware runs', () => {
     });
 
     it('a run that did not complete creates no baseline file when there was none', async () => {
-      const cwd = await project({ 'smokejumper.config.ts': noTime() });
+      const cwd = await project({ 'smokejumper.config.yaml': noTime() });
       const r = await runCli(['baseline'], { cwd });
       expect(r.code).toBe(3);
       await expect(readFile(baselineFile(cwd), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
@@ -201,7 +228,7 @@ describe('baseline command and baseline-aware runs', () => {
       const dead = await startServer();
       const deadUrl = dead.url;
       await dead.close();
-      const cwd = await tempProject({ 'smokejumper.config.ts': config(deadUrl), 'smokejumper/specs/page.md': spec('/page') }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config(deadUrl), 'smokejumper/specs/page.md': spec('/page') });
       const without = await runCli(['baseline'], { cwd });
       expect(without.code).toBe(2);
       expect(without.stderr).toContain(`cannot reach ${deadUrl}`);
@@ -252,7 +279,7 @@ describe('baseline command and baseline-aware runs', () => {
 
   describe('--crawl of a URL that is not the config baseURL (narrows D152)', () => {
     // the same server under another host name: another origin, so a crawl of it is foreign to this project
-    const foreignProject = () => tempProject({ 'smokejumper.config.ts': config(server.url.replace('127.0.0.1', 'localhost')), 'smokejumper/specs/page.md': spec('/page') }, { linkCli: true });
+    const foreignProject = () => tempProject({ 'smokejumper.config.yaml': config(server.url.replace('127.0.0.1', 'localhost')), 'smokejumper/specs/page.md': spec('/page') });
 
     it('exits 2 without a browser run and leaves the baseline file alone, naming both origins and --project', async () => {
       const existing = '{\n  "version": 1,\n  "entries": []\n}\n';
@@ -299,13 +326,10 @@ describe('baseline command and baseline-aware runs', () => {
     afterAll(() => gated.close());
 
     const signedIn = (crawlAuth: boolean) =>
-      tempProject(
-        {
-          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${gated.url}', viewports: [375], auth: { user: { storageState: 'auth/user.json' } }${crawlAuth ? ", crawl: { auth: 'user' }" : ''} });\n`,
-          'auth/user.json': `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`,
-        },
-        { linkCli: true },
-      );
+      tempProject({
+        'smokejumper.config.yaml': configYaml({ baseURL: gated.url, viewports: [375], auth: { user: { storageState: 'auth/user.json' } }, ...(crawlAuth ? { crawl: { auth: 'user' } } : {}) }),
+        'auth/user.json': `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`,
+      });
     const recorded = async (cwd: string) =>
       (JSON.parse(await readFile(join(cwd, 'smokejumper', 'baseline.json'), 'utf8')).entries as { source: string; route: string }[]).map((e) => `${e.source} ${e.route}`);
     const LOGIN_REDIRECT =

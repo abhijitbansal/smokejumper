@@ -1,11 +1,15 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
+import { chosenRun, type CompareExtras, type ComparedRun, type CoverageDiff } from '@smokejumper/report';
 import { parseSpec } from '@smokejumper/spec';
-import { register, runComment, type CommentOptions } from '../src/commands/comment';
+import { compareBeside, register, runComment, type CommentOptions } from '../src/commands/comment';
+import { pageOf } from './analyze-fixture';
+import { overflow, refOf, writeDays } from './compare-world';
 import { fakeIo, programWith } from './fake-io';
+import { configYaml } from './helpers';
 
 const TOKEN = 'ghs_commentTestToken0123456789';
 const MARKER = '<!-- smokejumper:report -->';
@@ -420,6 +424,35 @@ function copiedFromPre(body: string): string {
   return (match[1] as string).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
+describe('smokejumper comment: what an error quotes of the report file', () => {
+  // the message of the JSON parser quotes a short file whole, as it is, and only its first characters of a longer one (D424):
+  // this one is short, so its password is in the message
+  it('is one plain line, with no control character, no second line and no password', async () => {
+    const { dir, env } = await workspace({ report: '\u001b\u0007\nx://u:Zq9Zq9@h' });
+
+    const r = await comment(dir, { report: 'report.json' }, env);
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('report.json is not JSON: ');
+    expect(r.stderr).not.toContain('Zq9Zq9');
+    expect(r.stderr).toContain('x://REDACTED@h');
+    expect(r.stderr.slice(0, -1)).not.toMatch(/[\u0000-\u001f\u007f]/);
+  });
+
+  // a character that the cleaning removes can split a token from every pattern that reads the report
+  it('holds no token in the warning about a skipped draft, whose route and file come from the report', async () => {
+    const split = `ghs_Ab3dE6fG9h\u200eJ2kL5mN8pQ1rS4tU7vW0xY3zA6b`;
+    const report = JSON.stringify({ ...sampleReport(false), newRoutes: [`/${split}`], drafts: [{ route: `/${split}`, file: `drafts/${split}.md`, drafted: 'model' }] });
+    const { dir, env } = await workspace({ report });
+
+    const r = await comment(dir, { report: 'report.json', fetch: fakeGitHub().fetch }, env);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toMatch(/^warning: skipped the draft for \/ghs_…REDACTED \(drafts\/ghs_…REDACTED\.md\): .+\n$/);
+    expect(r.stderr).not.toContain('J2kL5mN8pQ1rS4tU7vW0xY3zA6b');
+  });
+});
+
 describe('smokejumper comment: drafts of new routes', () => {
   it('posts the draft read from the run directory, escaped for HTML, with the adopt line', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
@@ -505,7 +538,7 @@ describe('smokejumper comment: drafts of new routes', () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
     await mkdir(join(dir, 'drafts'));
     await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
-    await writeFile(join(dir, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', specsDir: 'qa/specs' };\n");
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir: 'qa/specs' }));
     const gh = fakeGitHub();
     expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).code).toBe(0);
     const posted = gh.comments[0]?.body ?? '';
@@ -513,14 +546,63 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(posted).not.toContain('smokejumper/specs/');
   });
 
+  // the comment is public and GitHub masks secrets in job logs, not in comments (D428)
+  const SHAPED = 'ghs_Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b';
+
+  /** A posted comment of a report with a draft that is shown and one whose file is gone, so both sentences name the folder. */
+  async function postedWith(specsDir: string, extra: Record<string, string> = {}, settings: object = {}): Promise<string> {
+    const drafts = [
+      { route: '/promo', file: 'drafts/promo.md', drafted: 'model' },
+      { route: '/gone', file: 'drafts/gone.md', drafted: 'model' },
+    ];
+    const { dir, env } = await workspace({ report: JSON.stringify({ ...sampleReport(false), newRoutes: ['/promo', '/gone'], drafts }) });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', specsDir, ...settings }));
+    const gh = fakeGitHub();
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).code).toBe(0);
+    return gh.comments[0]?.body ?? '';
+  }
+
+  it.each<[string, string, Record<string, string>]>([
+    ['a token-shaped value of the environment', '${SJ_DIR}', { SJ_DIR: SHAPED }],
+    ['a plain value of the environment', '${SJ_DIR}', { SJ_DIR: 'plain-deploy-key-0099' }],
+    ['the default of ${NAME:-text}', '${SJ_DIR:-plain-deploy-key-0099}', {}],
+    ['a value of the environment inside a longer text', 'qa/${SJ_DIR}', { SJ_DIR: 'plain-deploy-key-0099' }],
+  ])('never posts a specs folder that holds %s', async (_case, specsDir, extra) => {
+    const posted = await postedWith(specsDir, extra);
+
+    expect(posted).toContain('\nAdopt it: copy it into your specs folder or run `smokejumper plan /promo`.\n');
+    expect(posted).toContain('Draft it again with `smokejumper plan /gone` (the spec goes in your specs folder).');
+    expect(posted).not.toContain('Ab3dE6');
+    expect(posted).not.toContain('plain-deploy-key');
+  });
+
+  // no shape gives this one away: only the config says that it is a secret
+  it('masks a known secret of the config in a specs folder written in the file', async () => {
+    const posted = await postedWith('qa/plain-deploy-key-0099', { SJ_KEY: 'plain-deploy-key-0099' }, { http: { headers: { 'x-api-key': '${SJ_KEY}' } } });
+
+    expect(posted).toContain('(the spec goes in qa/REDACTED/).');
+    expect(posted).not.toContain('plain-deploy-key');
+  });
+
+  it('redacts a specs folder written in the file as it redacts the rest of the comment, in both sentences', async () => {
+    const posted = await postedWith(`qa/${SHAPED}`);
+
+    // the token keeps its prefix, which says what kind it was; the comment escapes the `_`
+    expect(posted).toContain('\nAdopt it: copy it into qa/ghs\\_…REDACTED/ or run `smokejumper plan /promo`.\n');
+    expect(posted).toContain('(the spec goes in qa/ghs\\_…REDACTED/).');
+    expect(posted).not.toContain('Ab3dE6');
+  });
+
   it('exits 2 naming the key when the config is invalid, before any request', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
-    await writeFile(join(dir, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', specsFolder: 'qa' };\n");
+    await writeFile(join(dir, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', specsFolder: 'qa' }));
     const gh = fakeGitHub();
     const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
     expect(r.code).toBe(2);
     expect(r.stdout).toBe('');
-    expect(r.stderr).toMatch(new RegExp(`^error: ${join(dir, 'smokejumper.config.mjs').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: unknown config key "specsFolder"; accepted keys: `));
+    expect(r.stderr).toMatch(new RegExp(`^error: ${join(dir, 'smokejumper.config.yaml').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: unknown config key "specsFolder"; accepted keys: `));
     expect(gh.calls).toEqual([]);
   });
 
@@ -618,5 +700,124 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toBe('');
     expect(gh.comments[0]?.body ?? '').toContain('<summary>/promo: draft spec (model)</summary>');
+  });
+});
+
+/** A comparison that left one route out by `exclude` (D419). */
+function comparisonWithCoverage(name = '/blog'): CompareExtras {
+  const none = { rows: [], total: 0 };
+  const coverage: CoverageDiff = {
+    changes: [{ effect: 'less', kind: 'route', subject: '', count: 1, names: [name], cause: 'exclude' }],
+    totals: { less: 1, softer: 0, narrowed: 0, more: 0, stricter: 0, neutral: 0 }, comparable: true, specsRecorded: { then: true, now: true },
+    specs: [], specsTotal: 0, softened: none, ignoredNow: none,
+  };
+  const run = { ref: 'then', verdict: 'FAIL', coverage } as ComparedRun;
+  return { runs: [run], selected: null, history: [], historyCut: false, trends: [], trendsTotal: 0 };
+}
+
+describe('smokejumper comment: what a run of the runs folder checked less', () => {
+  const HEADLINE = '**This run checked less than the earlier run.** 1 route was left out by exclude.';
+
+  /** A project whose newest run is day 9 of the group, and a stand-in for its comparison. */
+  async function project(made: () => Promise<CompareExtras> = async () => comparisonWithCoverage()) {
+    // no drafts: the comment would read their files and the config of the project
+    const over = { drafts: [], newRoutes: [] };
+    const world = await writeDays([{ day: 3, over }, { day: 9, findings: [overflow(1)], over }]);
+    await writeFile(join(world.runsDir, 'latest.txt'), `${refOf(9)}\n`); // as a run leaves the runs folder
+    const asked: string[] = [];
+    const compare: CommentOptions['compare'] = async (_report, runDir) => {
+      asked.push(runDir);
+      return made();
+    };
+    return { ...world, compare, asked, run: world.dirs.get(9) as string, env: { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop' } };
+  }
+
+  async function posted(cwd: string, report: string, env: Record<string, string>, compare: CommentOptions['compare']) {
+    const gh = fakeGitHub();
+    const r = await comment(cwd, { report, pr: '7', fetch: gh.fetch, ...(compare === undefined ? {} : { compare }) }, env);
+    return { ...r, body: gh.comments[0]?.body ?? '' };
+  }
+
+  it('writes the headline when the report is the report.json of a run in the runs folder', async () => {
+    const p = await project();
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.compare);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(p.asked).toEqual([p.run]);
+    expect(r.body).toContain(HEADLINE);
+    expect(r.body).toContain('- checked less: 1 route was left out by exclude: /blog');
+  });
+
+  // no stand-in: a wrong place would be swallowed, and would look like a run with nothing to compare with
+  it('builds the comparison with the earlier run of the group the way the report page does', async () => {
+    const p = await project();
+    let chosen: string | undefined;
+    const real: CommentOptions['compare'] = async (...args) => {
+      const made = await compareBeside(...args);
+      chosen = chosenRun(made)?.ref;
+      return made;
+    };
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, real);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(chosen).toBe(refOf(3));
+  });
+
+  it('redacts what the comparison says, since a comment may be public', async () => {
+    const p = await project(async () => comparisonWithCoverage('http://admin:hunter2@host.test/x'));
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.compare);
+    expect(r.body).toContain(HEADLINE);
+    expect(r.body).not.toContain('hunter2');
+  });
+
+  it.each<[string, string]>([
+    ['a copy outside the runs folder', 'copy/report.json'],
+    ['a file of another name in the run folder', 'other.json'],
+  ])('says nothing of an earlier run for %s', async (_name, where) => {
+    const p = await project();
+    const file = where === 'other.json' ? join(p.run, where) : join(p.cwd, where);
+    await mkdir(join(p.cwd, 'copy'), { recursive: true });
+    await copyFile(join(p.run, 'report.json'), file);
+    const r = await posted(p.cwd, file, p.env, p.compare);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(p.asked).toEqual([]);
+    expect(r.body).toContain('## smokejumper: FAIL');
+    expect(r.body).not.toContain('than the earlier run');
+  });
+
+  // a run folder can be a download: its earlier runs are the ones beside it, not the ones in the runs folder a config names
+  it('finds the earlier run from the folder alone, whatever runsDir the config of the project names', async () => {
+    const over = { drafts: [], newRoutes: [] };
+    // the earlier run checked /b too, so the comparison has something to say in the comment
+    const world = await writeDays([{ day: 3, pages: [pageOf('/a', 375), pageOf('/b', 375)], over }, { day: 9, findings: [overflow(1)], over }]);
+    await writeFile(join(world.runsDir, 'latest.txt'), `${refOf(9)}\n`);
+    await writeFile(join(world.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3100', runsDir: 'elsewhere' }));
+    const env = { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop' };
+    const r = await posted(world.cwd, join(world.dirs.get(9) as string, 'report.json'), env, undefined);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(r.body).toContain('**This run checked less than the earlier run.**');
+  });
+
+  it('posts the comment as before when the comparison cannot be built', async () => {
+    const p = await project(async () => {
+      throw new Error('the runs folder went away');
+    });
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.compare);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(p.asked).toEqual([p.run]);
+    expect(r.body).toContain('## smokejumper: FAIL');
+    expect(r.body).not.toContain('than the earlier run');
+  });
+
+  it('builds the comparison of a real runs folder and posts, with nothing printed to stderr', async () => {
+    const p = await project();
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, undefined);
+    expect({ code: r.code, stdout: r.stdout, stderr: r.stderr }).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+  });
+
+  it('does not fail for a config that cannot be loaded', async () => {
+    const p = await project();
+    await writeFile(join(p.cwd, 'smokejumper.config.yaml'), configYaml({ nonsense: true }));
+    const r = await posted(p.cwd, join(p.run, 'report.json'), p.env, p.compare);
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    expect(r.body).toContain('## smokejumper: FAIL');
   });
 });

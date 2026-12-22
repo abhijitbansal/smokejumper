@@ -163,7 +163,7 @@ describe('pack.md (D351)', () => {
   const pack: PlanPack = {
     schemaVersion: 1,
     runDir: '/run',
-    configPath: '/p/smokejumper.config.mjs',
+    configPath: '/p/smokejumper.config.yaml',
     specsDir: '/p/smokejumper/specs',
     baseURL: 'http://localhost:3100',
     routes: [{ route: '/pricing', url: 'http://localhost:3100/pricing', title: 'Pricing', links: [], snapshot: 'plan/1.yml' }],
@@ -179,6 +179,12 @@ describe('pack.md (D351)', () => {
     expect(rule('criticality')).toContain('`high`, `normal` or `low`');
     expect(rule('tags')).toContain('at most 10');
     for (const key of ['summary', 'criticality', 'tags']) expect(rule(key)).toMatch(/[Ll]eave it out/);
+  });
+
+  it('says that the code of a hidden character does not belong in a step, because the page does not show it', () => {
+    const line = text.split('\n').find((l) => l.includes('\\u{200B}')) ?? '';
+    expect(line).toMatch(/hidden character/);
+    expect(line).toMatch(/never put one into a step or an `expect`/i);
   });
 
   it('shows an example answer that the ingest accepts, with the three keys in it', () => {

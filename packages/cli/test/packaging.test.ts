@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { npmReadme, REPO_FILES } from '../../../scripts/npm-readme';
@@ -40,24 +41,26 @@ async function run(file: string, args: string[], options: { cwd: string; env?: N
 }
 
 const SKILLS_DIR = join(repoRoot, 'skills');
+const COMMANDS_DIR = join(repoRoot, 'commands');
 const LICENSE_FILE = join(repoRoot, 'LICENSE');
 const README_FILE = join(repoRoot, 'README.md');
 
 /**
  * What the build reads: every package's sources, the tsup config, the CLI manifest, and the
- * skills and LICENSE it copies. Directories count too, so a deleted file makes the build stale.
+ * skills, commands and LICENSE it copies. Directories count too, so a deleted file makes the build stale.
  */
 async function buildInputs(): Promise<string[]> {
   const packages = await readdir(join(repoRoot, 'packages'));
-  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR];
+  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR, COMMANDS_DIR];
   const trees = await Promise.all(roots.map(async (r) => [r, ...(await under(r, { dirs: true }))]));
   return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE, README_FILE];
 }
 
-/** What the build writes: the bundles, the declaration file, and a copy of every skill file and of LICENSE. */
+/** What the build writes: the bundles, the declaration file, and a copy of every skill file, every command and LICENSE. */
 async function buildOutputs(): Promise<string[]> {
   const skills = (await under(SKILLS_DIR)).map((f) => join(cliDir, 'skills', relative(SKILLS_DIR, f)));
-  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills];
+  const commands = (await under(COMMANDS_DIR)).map((f) => join(cliDir, 'commands', relative(COMMANDS_DIR, f)));
+  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills, ...commands];
 }
 
 /**
@@ -98,27 +101,25 @@ function moduleSpecifiers(dts: string): string[] {
 beforeAll(ensureFreshBuild, 120_000);
 
 describe('published types (D55)', () => {
-  const CONFIG_TYPES = ['ChecksConfig', 'Flow', 'Framework', 'ModelPricing', 'SmokejumperConfig', 'SpecFrontmatter', 'SpecStatus', 'Suppression'];
+  const PUBLIC_TYPES = ['ChecksConfig', 'Flow', 'Framework', 'ModelPricing', 'SpecFrontmatter', 'SpecStatus', 'Suppression'];
 
   /**
-   * A config file in a temp project outside the workspace that imports a copy of dist/ by absolute
-   * path, so nothing can resolve through the workspace's node_modules. Both files are identical but
-   * for `extra`, and every exported type is named, so a missing export fails too.
+   * A TypeScript file in a temp project outside the workspace that imports a copy of dist/ by absolute path, so nothing can
+   * resolve through the workspace's node_modules. It names every exported type, so a missing export fails, and `extra` imports.
    */
-  async function typecheck(extra: string): Promise<{ code: number; stdout: string }> {
+  async function typecheck(extra: readonly string[]): Promise<{ code: number; stdout: string }> {
     const dir = await realpath(await makeTempDir('sj-types-'));
     await cp(join(cliDir, 'dist'), join(dir, 'dist'), { recursive: true });
     const entry = join(dir, 'dist', 'index.js');
     const source = [
-      `import { defineConfig, ${CONFIG_TYPES.map((t) => `type ${t}`).join(', ')} } from '${entry}';`,
+      `import type { ${[...PUBLIC_TYPES, ...extra].join(', ')} } from '${entry}';`,
       '',
-      `export type PublicTypes = [${CONFIG_TYPES.join(', ')}];`,
-      `export default defineConfig({ baseURL: 'http://x'${extra} });`,
+      `export type PublicTypes = [${PUBLIC_TYPES.join(', ')}];`,
       '',
     ].join('\n');
-    await writeFile(join(dir, 'smokejumper.config.ts'), source);
+    await writeFile(join(dir, 'uses-types.ts'), source);
     const tsc = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
-    const args = ['--noEmit', '--pretty', 'false', '--strict', '--skipLibCheck', 'false', '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler', 'smokejumper.config.ts'];
+    const args = ['--noEmit', '--pretty', 'false', '--strict', '--skipLibCheck', 'false', '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler', 'uses-types.ts'];
     const { code, stdout } = await run(process.execPath, [tsc, ...args], { cwd: dir });
     return { code, stdout };
   }
@@ -126,7 +127,7 @@ describe('published types (D55)', () => {
   it('dist/index.d.ts imports no module, so it needs no @smokejumper/ package', async () => {
     const dts = await readFile(join(cliDir, 'dist', 'index.d.ts'), 'utf8');
     expect(moduleSpecifiers(dts)).toEqual([]);
-    expect(dts).toMatch(/^interface SmokejumperConfig \{$/m);
+    expect(dts).toMatch(/^interface SpecFrontmatter \{$/m);
   });
 
   it('runs TypeScript 6, the version the typecheck tests below are about', () => {
@@ -134,18 +135,16 @@ describe('published types (D55)', () => {
   });
 
   // Each tsc run takes about half a second: a child process type-checks the real declaration file.
-  it('a config that imports defineConfig and the config types from dist/index.js passes tsc --noEmit', async () => {
-    expect(await typecheck('')).toEqual({ code: 0, stdout: '' });
+  it('a file that imports the public types from dist/index.js passes tsc --noEmit', async () => {
+    expect(await typecheck([])).toEqual({ code: 0, stdout: '' });
   });
 
-  it('the same config with an unknown key fails tsc with TS2353 naming the key and SmokejumperConfig', async () => {
-    const r = await typecheck(', bogus: 1');
+  it('exports no config type and no defineConfig: a config is a YAML file (D428)', async () => {
+    const r = await typecheck(['SmokejumperConfig', 'defineConfig']);
+
     expect(r.code).not.toBe(0);
-    expect(r.stdout.trim().split('\n')).toEqual([
-      expect.stringMatching(
-        /^smokejumper\.config\.ts\(4,\d+\): error TS2353: Object literal may only specify known properties, and 'bogus' does not exist in type 'SmokejumperConfig'\.$/,
-      ),
-    ]);
+    expect(r.stdout.match(/error TS2305: [^\n]*no exported member '(SmokejumperConfig|defineConfig)'/g)).toHaveLength(2);
+    expect(Object.keys((await import(pathToFileURL(join(cliDir, 'dist', 'index.js')).href)) as object)).toEqual([]);
   });
 });
 
@@ -154,6 +153,14 @@ describe('files the build copies into the package', () => {
     const source = await treeHashes(SKILLS_DIR);
     expect(Object.keys(source)).toContain('smokejumper/SKILL.md');
     expect(await treeHashes(join(cliDir, 'skills'))).toEqual(source);
+  });
+
+  it('packages/cli/commands/ holds the same files as commands/, byte for byte, and commands/ is not inside the skill folder', async () => {
+    const source = await treeHashes(COMMANDS_DIR);
+    expect(Object.keys(source)).toEqual(['ai-review.md', 'compare.md', 'crawl.md', 'qa.md', 'setup.md', 'specs.md']);
+    expect(await treeHashes(join(cliDir, 'commands'))).toEqual(source);
+    // plan review 65: a folder inside the skill is copied by `skills install` and `npx skills add`, where no agent reads it as commands
+    expect(Object.keys(await treeHashes(SKILLS_DIR)).filter((f) => f.split('/').slice(0, -1).includes('commands'))).toEqual([]);
   });
 
   it('packages/cli/LICENSE is the root LICENSE, byte for byte', async () => {
@@ -196,13 +203,15 @@ describe('files the build copies into the package', () => {
     const project = await makeTempDir('sj-skills-pkg-');
     await mkdir(join(project, '.git'));
     // HOME is an empty temp dir, so `status` has no home copy to list and the real home is never touched.
-    const env = { ...process.env, HOME: await makeTempDir('sj-skills-home-') };
+    // CI is set as on a runner, so no next-step hint (design 2) lands in the stderr this test pins; the hints of the built CLI are checked in the next test
+    const env = { ...process.env, CI: 'true', HOME: await makeTempDir('sj-skills-home-') };
     const cli = join(cliDir, 'dist', 'cli.js');
 
     const first = await run(process.execPath, [cli, 'skills', 'install'], { cwd: project, env });
     expect({ code: first.code, stderr: first.stderr }).toEqual({ code: 0, stderr: '' });
-    // positive control: one `installed` line per skill and agent folder, so the comparisons below ran against real copies
-    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2);
+    // positive control: one `installed` line per skill and agent folder, and one for the commands, so the comparisons below ran against real copies
+    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2 + 1);
+    expect(first.stdout).toContain('installed .claude/commands (6 commands: /smokejumper-ai-review, ');
 
     for (const name of names) {
       const bundled = await treeHashes(join(SKILLS_DIR, name));
@@ -219,17 +228,50 @@ describe('files the build copies into the package', () => {
       }
     }
 
+    // the commands: each bundled commands/<name>.md is .claude/commands/smokejumper-<name>.md, and only the marker is added
+    const bundledCommands = await treeHashes(COMMANDS_DIR);
+    const { '.smokejumper.json': commandsMarker, ...commandFiles } = await treeHashes(join(project, '.claude', 'commands'));
+    expect(commandsMarker).toEqual(expect.any(String));
+    expect(commandFiles).toEqual(Object.fromEntries(Object.entries(bundledCommands).map(([file, hash]) => [`smokejumper-${file}`, hash])));
+    expect(Object.keys((JSON.parse(await readFile(join(project, '.claude', 'commands', '.smokejumper.json'), 'utf8')) as { commands: object }).commands)).toEqual(Object.keys(commandFiles));
+    expect(await readdir(join(project, '.agents'))).toEqual(['skills']);
+
     const status = await run(process.execPath, [cli, 'skills', 'status', '--json'], { cwd: project, env });
     expect({ code: status.code, stderr: status.stderr }).toEqual({ code: 0, stderr: '' });
-    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }> };
+    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }>; commands: Array<{ state: string }> };
     expect(doc.skills).toHaveLength(names.length * 2);
     expect(doc.skills.map((s) => s.state)).toEqual(doc.skills.map(() => 'current'));
+    expect(doc.commands).toHaveLength(Object.keys(bundledCommands).length);
+    expect(doc.commands.map((c) => c.state)).toEqual(doc.commands.map(() => 'current'));
+  });
+
+  it('the built CLI prints its next steps on stderr after `skills install`, and none with CI set, --quiet or --json (design 2)', async () => {
+    const project = await makeTempDir('sj-skills-hints-');
+    await mkdir(join(project, '.git'));
+    const home = await makeTempDir('sj-skills-home-');
+    const cli = join(cliDir, 'dist', 'cli.js');
+    const at = (ci: string) => ({ cwd: project, env: { ...process.env, CI: ci, HOME: home } });
+
+    const person = await run(process.execPath, [cli, 'skills', 'install'], at(''));
+    expect(person.code).toBe(0);
+    expect(person.stdout).not.toContain('next:');
+    expect(person.stderr).toMatch(/^next: start your agent again so that it loads the skills\nnext: this folder has no smokejumper config yet: (npx )?smokejumper init\n$/);
+
+    // each of these leaves the same install with no hint; the person's run above is the control that hints exist
+    const runner = await run(process.execPath, [cli, 'skills', 'install'], at('true'));
+    const quiet = await run(process.execPath, [cli, 'skills', 'install', '--quiet'], at(''));
+    expect([runner.stderr, quiet.stderr]).toEqual(['', '']);
   });
 
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
-    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
+    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/commands/qa.md', 'packages/cli/package.json'];
     const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
-    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md']);
+    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual([
+      'packages/cli/LICENSE',
+      'packages/cli/README.md',
+      'packages/cli/skills/smokejumper/SKILL.md',
+      'packages/cli/commands/qa.md',
+    ]);
   });
 });
 
@@ -265,7 +307,7 @@ describe('npm pack --dry-run --json', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it('lists the bundles, the declaration file, the skill, LICENSE and package.json, and nothing from src/ or test/', async () => {
+  it('lists the bundles, the declaration file, the skill, the six commands, LICENSE and package.json, and nothing from src/ or test/', async () => {
     expect({ code: pack.code, stderr: pack.stderr }).toEqual({ code: 0, stderr: '' });
     const [entry, ...others] = JSON.parse(pack.stdout) as Array<{ name: string; files: Array<{ path: string }> }>;
     expect(others).toEqual([]);
@@ -276,6 +318,14 @@ describe('npm pack --dry-run --json', () => {
     expect(paths.filter((p) => !chunks.includes(p))).toEqual([
       'LICENSE',
       'README.md',
+      'commands/ai-review.md',
+      'commands/compare.md',
+      'commands/crawl.md',
+      'commands/qa.md',
+      'commands/setup.md',
+      'commands/specs.md',
+      'config.schema.json',
+      'dist/THIRD-PARTY-LICENSES.txt',
       'dist/cli.js',
       'dist/index.d.ts',
       'dist/index.js',
@@ -352,7 +402,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
   });
 
   // D266: the one documented non-exact entry. Everything else in dependencies, devDependencies and peerDependencies stays exact (D6).
-  const DOCUMENTED_PEER_RANGES: Record<string, string> = { lighthouse: '>=13.8.0 <14' };
+  const DOCUMENTED_PEER_RANGES: Record<string, string> = { lighthouse: '*' };
   const isExact = (v: string): boolean => /^\d+\.\d+\.\d+$/.test(v);
   const nonExactPeers = (peers: Record<string, string> | undefined): [string, string][] =>
     Object.entries(peers ?? {}).filter(([k, v]) => !isExact(v) && DOCUMENTED_PEER_RANGES[k] !== v);
@@ -367,28 +417,87 @@ describe('the package manifest (packages/cli/package.json)', () => {
   });
 
   it('still rejects any other non-exact peer, and a different range for lighthouse', () => {
-    expect(nonExactPeers({ lighthouse: '>=13.8.0 <14' })).toEqual([]);
+    expect(nonExactPeers({ lighthouse: '*' })).toEqual([]);
     expect(nonExactPeers({ lighthouse: '^13.8.0' })).toEqual([['lighthouse', '^13.8.0']]);
     expect(nonExactPeers({ lighthouse: '>=13.0.0' })).toEqual([['lighthouse', '>=13.0.0']]);
     expect(nonExactPeers({ playwright: '>=1.0.0 <2' })).toEqual([['playwright', '>=1.0.0 <2']]);
   });
 
-  it('declares lighthouse as an optional peer accepting 13.x from 13.8.0, the tested version', async () => {
+  // D403: a range here fails a strict install of a project with another Lighthouse, also one that never uses --lighthouse.
+  it('declares lighthouse as an optional peer that no version conflicts with; the CLI checks the version when --lighthouse runs', async () => {
     const m = await manifest();
-    expect(m.peerDependencies).toEqual({ lighthouse: '>=13.8.0 <14' });
+    expect(m.peerDependencies).toEqual({ lighthouse: '*' });
     expect(m.peerDependenciesMeta).toEqual({ lighthouse: { optional: true } });
     expect(Object.keys(m.dependencies ?? {})).not.toContain('lighthouse');
   });
 
-  it('publishes dist/ and skills/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
+  /** Every package that an install of `names` brings, with the peers it declares, optional ones included: a strict install checks those too. */
+  async function peersBroughtBy(names: string[]): Promise<Record<string, string[]>> {
+    const peers: Record<string, string[]> = {};
+    const visit = async (name: string, from: string): Promise<void> => {
+      const candidates = [join(from, 'node_modules', name), join(from, '..', name), join(from, '..', '..', name)];
+      const found = await Promise.all(candidates.map((c) => realpath(c).catch(() => null)));
+      const dir = found.find((c) => c !== null);
+      if (dir === undefined || dir === null) throw new Error(`${name} is not installed next to ${from}`);
+      const m = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as Manifest;
+      if (peers[name] !== undefined) return;
+      peers[name] = Object.keys(m.peerDependencies ?? {});
+      for (const dep of Object.keys(m.dependencies ?? {})) await visit(dep, dir);
+    };
+    for (const name of names) await visit(name, cliDir);
+    return peers;
+  }
+
+  it('brings no package that declares a peer, so an install with strict peer checks cannot conflict with the project (D403)', async () => {
+    const brought = await peersBroughtBy(Object.keys((await manifest()).dependencies ?? {}));
+    // positive controls: the walk reaches a dependency of a dependency, and it sees the optional peers of a package that has them
+    expect(Object.keys(brought)).toContain('playwright-core');
+    const openai = JSON.parse(await readFile(join(repoRoot, 'packages', 'ai', 'node_modules', 'openai', 'package.json'), 'utf8')) as Manifest;
+    expect(Object.keys(openai.peerDependencies ?? {})).toContain('ws');
+    expect(Object.entries(brought).filter(([, peers]) => peers.length > 0)).toEqual([]);
+  });
+
+  it('carries the openai package inside the bundle, with its licence and the licences it carries itself (D403)', async () => {
+    const chunks = (await under(join(cliDir, 'dist'))).filter((f) => f.endsWith('.js'));
+    const imported = (await Promise.all(chunks.map((f) => readFile(f, 'utf8')))).flatMap(moduleSpecifiers);
+    expect(imported).toContain('playwright'); // control: an external import is seen
+    expect(imported.filter((s) => s === 'openai' || s.startsWith('openai/'))).toEqual([]);
+    const openaiDir = join(repoRoot, 'packages', 'ai', 'node_modules', 'openai');
+    const licences = await readFile(join(cliDir, 'dist', 'THIRD-PARTY-LICENSES.txt'), 'utf8');
+    expect(licences).toContain('openai 7.64.0');
+    for (const file of (await under(await realpath(openaiDir))).filter((f) => /^licen[cs]e(\.\w+)?$/i.test(f.split(sep).at(-1) as string))) {
+      expect(licences, file).toContain((await readFile(file, 'utf8')).trim());
+    }
+  });
+
+  it('carries Chart.js as text for the report, with its licences, and asks no install for it (D415)', async () => {
+    const chunks = (await under(join(cliDir, 'dist'))).filter((f) => f.endsWith('.js'));
+    const sources = await Promise.all(chunks.map((f) => readFile(f, 'utf8')));
+    expect(sources.some((s) => s.includes('SJChart'))).toBe(true); // control: the bundle is in the package
+    const imported = sources.flatMap(moduleSpecifiers);
+    expect(imported.filter((s) => s === 'chart.js' || s.startsWith('chart.js/') || s.startsWith('@kurkle/'))).toEqual([]);
+    const m = await manifest();
+    expect(Object.keys({ ...m.dependencies, ...m.peerDependencies, ...m.optionalDependencies }).filter((d) => d === 'chart.js' || d.startsWith('@kurkle/'))).toEqual([]);
+    const chartDir = await realpath(join(repoRoot, 'node_modules', 'chart.js'));
+    const licences = await readFile(join(cliDir, 'dist', 'THIRD-PARTY-LICENSES.txt'), 'utf8');
+    for (const [name, dir] of [['chart.js', chartDir], ['@kurkle/color', join(dirname(chartDir), '@kurkle', 'color')]] as const) {
+      const { version } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as { version: string };
+      const file = (await readdir(dir)).find((f) => /^licen[cs]e(\.\w+)?$/i.test(f)) as string;
+      expect(licences, name).toContain(`${name} ${version}`);
+      expect(licences, name).toContain((await readFile(join(dir, file), 'utf8')).trim());
+    }
+  });
+
+  it('publishes dist/, skills/ and commands/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
     const m = await manifest();
     expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
       type: 'module',
-      files: ['dist', 'skills'],
+      files: ['dist', 'skills', 'commands', 'config.schema.json'],
       bin: { smokejumper: './dist/cli.js' },
       // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
       publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },
-      scripts: { prepack: 'tsup' },
+      // `prepublishOnly` runs before a publish only, never on an install: it stops `npm publish` (D171, D41)
+      scripts: { prepack: 'tsup', prepublishOnly: 'node scripts/prepublish-guard.mjs' },
     });
   });
 });

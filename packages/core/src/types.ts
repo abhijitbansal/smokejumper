@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { Flow, HttpOptions, PerfThresholds, Screen, Spec, Suppression } from '@smokejumper/spec';
 import type { RunApp } from './app-version';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
@@ -75,6 +75,12 @@ export interface CheckContext {
   readonly perf?: PerfContext;
   /** The rule switches of the config, for the `security` check. */
   readonly security?: SecurityContext;
+  /** Config `checks.a11y`, for the `a11y` check. Absent means nothing of it gates. */
+  readonly a11y?: A11yContext;
+}
+/** `checks.a11y` of the config: with `gate`, a critical or serious violation fails the run (D408). */
+export interface A11yContext {
+  readonly gate: boolean;
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -86,6 +92,11 @@ export interface RawFinding {
   request?: RequestRef;
   details?: Record<string, unknown>;
   suppressedBy?: Suppression;
+  /**
+   * The other distinct texts that the check folded into this finding (one target), each with what is its own. The report
+   * builder reads each as a finding of its own, so a rule of the config must cover every one of them.
+   */
+  alsoSeen?: Array<Omit<RawFinding, 'checkId' | 'target' | 'alsoSeen'>>;
 }
 export interface CheckSession {
   setup(page: Page): Promise<void>;
@@ -93,10 +104,29 @@ export interface CheckSession {
   evaluate(): Promise<RawFinding[]>;
   metrics?(): Record<string, number | null>;
   warnings?(): string[];
+  /**
+   * The rule ids, or the check's own id where the cut is not by rule, whose findings on this page are not all there: a list was cut
+   * (security: 20 a rule, 60 a page; overflow: 5000 elements, 10 page-scroll findings), or the check answered from part of its
+   * data (the page HTML past 2 MB, response headers it could not read). Read after `evaluate`; it becomes `pages[].capped`.
+   */
+  capped?(): string[];
+}
+/** What a check is told about the run when it is asked which of its rules the run leaves out (`CheckPlugin.rulesOff`). */
+export interface RunScope {
+  readonly devServer: boolean;
+  /** The rule switches of the config, as `CheckContext.security` has them. */
+  readonly security?: SecurityContext;
 }
 export interface CheckPlugin {
   readonly id: CheckId;
   readonly listener: boolean;
+  /**
+   * The rules of this check that the run leaves out, by the config or by `--dev-server` (v0.4 design, section 4): a finding of such
+   * a rule is never made, so its absence says nothing. An entry is a rule id (`unused-js`), or `<rule id>:<subject>` for one part of
+   * a rule that has parts (`missing-headers:content-security-policy`, the `details.ruleId` and `details.subject` of its findings).
+   * The check answers from the lists and conditions it applies itself, never from a copy. Absent: it leaves none out.
+   */
+  rulesOff?(run: RunScope): string[];
   /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
@@ -113,7 +143,43 @@ export interface Evidence {
   requestLog?: string;
   specFile?: string;
   specLine?: number;
+  /** The pictures of the element the finding names, one for each screen width that has one, narrowest first (D410). */
+  pictures?: FindingPicture[];
 }
+/** A picture of a finding with marks drawn on it (D410). */
+export interface FindingPicture {
+  /** Relative to the run folder. */
+  path: string;
+  viewport: number;
+  /** A box is drawn round the element. */
+  box: boolean;
+  /** A dashed line is drawn at the right edge of the screen, which is this many px wide. */
+  edge?: number;
+}
+/**
+ * Why a finding is ignored. `by` says where it was written (D413): `config` for the config's `ignore`, `file` for `smokejumper/ignore.json`,
+ * absent for a spec file and in a report written before 0.4.0.
+ */
+export interface FindingSuppression extends Suppression {
+  by?: 'config' | 'file';
+}
+
+/** A screen size of a run (D411). `viewport` and `viewports` everywhere else in the report hold its `width`. */
+export interface RunScreen {
+  name: string;
+  width: number;
+  height: number;
+}
+
+/** What a run was told to leave out (D412): the globs of the config and the command line, and the first paths they matched, sorted; `more` counts the rest. */
+export interface RunExcluded {
+  patterns: string[];
+  paths: string[];
+  more: number;
+  /** how many globs there were, written only when `patterns` may not list them: a crawl of another site */
+  patternCount?: number;
+}
+
 export interface Finding {
   id: string;
   fingerprint: string;
@@ -135,7 +201,7 @@ export interface Finding {
   selector?: string;
   request?: RequestRef;
   evidence: Evidence;
-  suppression?: Suppression;
+  suppression?: FindingSuppression;
   details?: Record<string, unknown>;
 }
 
@@ -233,8 +299,15 @@ export interface RunPlan {
   targets: SpecTarget[];
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
+  screens?: Screen[];
   specs: Spec[];
   excludes: string[];
+  /**
+   * The globs of `exclude` and `--exclude` (D412), which `excludes` and `crawl.excludes` hold as well: a page that a redirect
+   * leads into one of them is not checked, and no probe follows a redirect into one.
+   */
+  leftOut?: string[];
   concurrency: number;
   devServer: boolean;
   runDir: string;
@@ -251,6 +324,8 @@ export interface RunPlan {
   perf?: { thresholds: PerfThresholds; gateBudgets?: boolean; longRequests?: readonly string[] };
   /** Config `checks.security.rules`. Absent means every rule is on. */
   security?: SecurityContext;
+  /** Config `checks.a11y`. Absent means accessibility findings do not gate. */
+  a11y?: A11yContext;
 }
 /**
  * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
@@ -285,6 +360,12 @@ export interface RunDeps {
   log: Logger;
   /** Called with each `RunEvent`. A listener that throws is ignored: it never stops a run (D341). */
   onEvent?: (event: RunEvent) => void;
+  /**
+   * Applied to every text the run saves in its folder that a page can fill (the strings of a request log, the text of a page, the
+   * input of a judge): the caller's known secrets and home folder, which `core` does not know. Only the files change: a finding,
+   * its fingerprint and what a check reads are made from the text as the page gave it.
+   */
+  scrubSaved?: (text: string) => string;
 }
 export interface PageResult {
   route: string;
@@ -312,6 +393,18 @@ export interface PageResult {
   skippedPaths?: string[];
   /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
   incomplete?: string[];
+  /**
+   * The checks that did not finish on this pass: the same as `incomplete`, but kept on the pages of a draft spec too, where
+   * `buildReport` drops `incomplete` (their findings never gate). `incomplete` and the exit code are unchanged. Absent when every
+   * check finished. `buildReport` writes it from `incomplete` when the pass wrote none.
+   */
+  unfinished?: string[];
+  /**
+   * The rule ids, or check ids where the cut is not by rule, whose findings on this page are not all there: a list was cut here,
+   * or a check answered from part of its data (see `CheckSession.capped`; also a check that needs no page and ran after a stall).
+   * Sorted, distinct. `buildReport` adds the a11y rules it cut for the route. Absent when nothing was.
+   */
+  capped?: string[];
 }
 export interface ReportDraft {
   route: string;
@@ -346,6 +439,8 @@ export interface RunOutcome {
    * A path in `skippedPaths` is not listed here. Absent when none; `buildReport` writes one warning, no report field.
    */
   excludedPaths?: string[];
+  /** the paths of `excludedPaths` that a page was asked for and a redirect or a script took to an excluded page: kept whatever their own name is (D412) */
+  leftOutByRedirect?: string[];
   /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
   crawlAuth?: string;
   /**
@@ -359,6 +454,8 @@ export interface RunOutcome {
    * `cleanAppVersion` (D347). Absent when none was asked or none was found.
    */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
+  /** What the run looked at, written by the run itself from what it did (`lookedOf`); `buildReport` writes it as `run.looked`. */
+  looked?: RunLooked;
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -390,11 +487,19 @@ export interface ImpactSummary {
   warnings: string[];
 }
 
+/** One uncommitted file: `status` is the two characters of `git status --porcelain` (`^[ MADRCUT?!]{2}$`), `path` as git gives it. */
+export interface RunGitFile {
+  status: string;
+  path: string;
+}
+
 /**
- * The git state of the working tree a run read (D346). `changedFiles` is a count, never a list of names. `dirty: null` with
+ * The git state of the working tree a run read (D346). `changedFiles` is a count. `dirty: null` with
  * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed). `notCompared`: how many
  * git-lfs files (`filter=lfs`) read modified in the work tree and were not compared, so are not in `changedFiles` (D346 (6));
  * absent when there are none, and set only with `dirty` true or with `dirty` null and the reason `filters`.
+ * `files` (v0.4) names the first 30 uncommitted files, `moreFiles` how many more there were (at least 1, absent when none): a path
+ * is redacted and cut at 200 characters, and a folder may stand for the files in it. Both are absent in a report of 0.3.
  */
 export interface RunGit {
   commit: string;
@@ -402,6 +507,80 @@ export interface RunGit {
   dirty: boolean | null;
   changedFiles: number | null;
   notCompared?: number;
+  files?: RunGitFile[];
+  moreFiles?: number;
+}
+
+/** What a run looked at (v0.4 design, section 4). `checks`: the ids of the checks that ran. `rulesOff`: see `CheckPlugin.rulesOff`. */
+export interface RunLooked {
+  checks: string[];
+  rulesOff: string[];
+}
+
+/**
+ * One setting of `RunConfig`. `items`: the entries of a setting that is a list (`exclude`, `ignore`), each cut by itself, so that a
+ * comparison can say which entry came or went although `value` is one cut line; `moreItems` counts the entries past the limit. Both
+ * are absent for a setting that is no list or that is stored as a count, and in a report written before 0.4.0 (D419).
+ */
+export interface RunSetting {
+  key: string;
+  value: string;
+  state: 'default' | 'changed' | 'set';
+  default?: string;
+  items?: string[];
+  moreItems?: number;
+}
+
+/** A flow as its spec asks for it. */
+export interface AskedFlow {
+  id: string;
+  steps: string[];
+  expect?: string;
+}
+
+/**
+ * What one spec asked for when the run read it (D419): only what decides what is checked and how it is judged. `run`: `yes`, or why
+ * the spec did not run (`not-chosen` by `--spec`, `--tag` or `--changed`; `excluded` by `exclude`). `digest`: a SHA-256 of the whole
+ * masked content, so that a text that was cut still reads as changed. `cut`: the text was left out because the report holds enough
+ * of it; the digest still tells a change.
+ */
+export interface AskedSpec {
+  id: string;
+  route: string;
+  run: 'yes' | 'not-chosen' | 'excluded';
+  status: 'draft' | 'approved';
+  viewports?: number[];
+  flows: AskedFlow[];
+  invariants: string[];
+  /** the `ignore` and `allow` entries of the spec's `checks` */
+  ignores: Array<{ check: string; pattern: string; reason?: string }>;
+  budgets?: { lcpMs?: number; cls?: number; transferKb?: number; requests?: number };
+  /** the spec's `url`, `auth` (the name of the state) and `checks.duplicate-requests.crossOrigin: true`; absent when the spec sets none (D423) */
+  url?: string;
+  auth?: string;
+  crossOrigin?: true;
+  digest: string;
+  cut?: true;
+}
+
+/** Every spec the run read, by id, also those it did not run; `more` counts the specs past the limit. */
+export interface RunAsked {
+  specs: AskedSpec[];
+  more: number;
+}
+
+/**
+ * The config and the command line of a run as a report stores them (v0.4 design, section 3). The setting values are text, made
+ * by the allowlist of `CONFIG_REFERENCE` (`report`) and `FLAG_REFERENCE`, then redacted and cut to 200 characters by `buildReport`.
+ * `file` is the name of the config file, never its path; `null`: there was none. `env` holds the names of the environment
+ * variables that changed the run, never their values.
+ */
+export interface RunConfig {
+  file: string | null;
+  /** `default`: the default of the tool that made the run, as `value` is written; only on a `changed` setting, and absent in a report written before 0.4.0. */
+  settings: RunSetting[];
+  flags: Array<{ name: string; value: string }>;
+  env: string[];
 }
 /**
  * Why something about the git state is not known (`ReportMeta.gitReason`). `index-flags`: an entry of the index is marked
@@ -432,9 +611,19 @@ export interface ReportMeta {
   gitReason?: GitReason;
   /** The version of the app under test and where it came from; absent when nothing gave one (D347). */
   app?: RunApp;
+  /** The config and flags snapshot; `buildReport` writes it as `run.config`. Absent when the caller made none. */
+  config?: RunConfig;
+  /** What the specs asked for (D419), already scrubbed of the known secrets; `buildReport` cuts it and writes it as `run.asked`. Absent when the caller made none. */
+  asked?: RunAsked;
+  /** The screens the run had (D411); `buildReport` writes those of the widths its pages have as `run.screens`. */
+  screens?: readonly Screen[];
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
+  /** What the run was told to leave out (D412): the globs to store and the paths left out before it started; `buildReport` writes `run.excluded`. */
+  excluded?: { patterns: string[]; paths: string[]; patternCount?: number };
+  /** A crawl of a site that is not the project's own; `buildReport` writes `run.anonymous`. */
+  anonymous?: true;
   modelCalls: number;
   costUsd: number;
   /** the message of the error that stopped the run early; the report then has exit code 2 */
@@ -463,6 +652,8 @@ export interface Report {
     crawlAuth?: string;
     /** `true` when the run sent `http.headers` or `http.credentials` (`SMOKEJUMPER_HEADERS` included) to the site (D357). Absent otherwise, and in a report written before 0.3.0. */
     httpAccess?: true;
+    /** Whether the run used a sign-in: headers or basic auth, a crawl's saved sign-in, or a pass of a spec with `auth`. Absent in a report written before 0.4.0. */
+    signedIn?: boolean;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
     /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */
@@ -471,6 +662,18 @@ export interface Report {
     gitReason?: GitReason;
     /** The version of the app under test and where it came from (D347). Absent when nothing gave one, and in a report written before 0.3.0. */
     app?: RunApp;
+    /** The config and the flags of the run, as it ran (v0.4). Absent in a report written before 0.4.0 and where the caller stored none. */
+    config?: RunConfig;
+    /** What the run looked at, so a later comparison can tell "fixed" from "not looked for" (v0.4). Absent in a report written before 0.4.0. */
+    looked?: RunLooked;
+    /** What the specs of the project asked for (D419). Absent for a crawl of another site, a run with no config, and in a report written before 0.4.0. */
+    asked?: RunAsked;
+    /** The screen sizes of the run, narrowest first (D411). Absent in a report written before 0.4.0: read the widths from `pages`. */
+    screens?: RunScreen[];
+    /** The routes the run was told to leave out (D412). Absent when it was told of none, and in a report written before 0.4.0. */
+    excluded?: RunExcluded;
+    /** A crawl of a site that is not the project's own (D152): it read no specs, baseline or ignore file (D413). Absent otherwise, and in a report written before 0.4.0. */
+    anonymous?: true;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;
@@ -538,15 +741,35 @@ export interface Report {
     anomalies: StoredAnomaly[];
   };
   /**
-   * what `smokejumper analyze --print` counted, recorded so the report can say the code found nothing odd without a model (D318):
-   * `passes` is the number of page passes with a request log it read, `flags` the number of flagged items. Never gates.
+   * what the anomaly scan of the code counted and flagged, without a model: at the end of every `run`, `crawl` and `baseline`
+   * (D406) and by `smokejumper analyze --print` (D318). `passes` is the number of page passes with a request log it read,
+   * `flags` the number of flagged items, `items` the first 100 of them. Never gates.
    */
   analysisStats?: {
     /** ISO time */
     computedAt: string;
     passes: number;
     flags: number;
+    items?: AnalysisItem[];
+    /** the earlier run the flags about change were measured against (a run reference or a run id) */
+    comparedWith?: string;
+    /** why no earlier run was compared */
+    compareNote?: string;
   };
+}
+
+/** One flagged item of the anomaly scan (D406): a place to look, never a finding. */
+export interface AnalysisItem {
+  /** `F1`, `F2`, ... as in `analysis/stats.json` */
+  id: string;
+  /** which rule flagged it, such as `outlier-transfer`; free text, so that a later kind still reads */
+  kind: string;
+  route: string;
+  viewport: number;
+  /** `METHOD path` of the call the item is about */
+  endpoint?: string;
+  /** what was measured, as one sentence */
+  message: string;
 }
 
 export const silentLogger: Logger = {

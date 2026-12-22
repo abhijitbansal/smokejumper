@@ -114,7 +114,7 @@ describe('buildPageStats', () => {
 
   it('sorts each request into one status class, failure first', () => {
     const s = buildPageStats(PAGE, LOG, []);
-    expect(s.statusMix).toEqual({ '2xx': 6, '3xx': 0, '4xx': 1, '5xx': 0, failed: 1, other: 0 });
+    expect(s.statusMix).toEqual({ '2xx': 6, '3xx': 0, '4xx': 1, '5xx': 0, failed: 1, cancelled: 0, other: 0 });
   });
 
   it.each([
@@ -130,7 +130,7 @@ describe('buildPageStats', () => {
     [600, 'other'],
   ] as const)('puts status %i in class %s', (status, cls) => {
     const s = buildPageStats(PAGE, [e({ status })], []);
-    expect(s.statusMix).toEqual({ '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0, [cls]: 1 });
+    expect(s.statusMix).toEqual({ '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, cancelled: 0, other: 0, [cls]: 1 });
   });
 
   it.each([
@@ -141,9 +141,61 @@ describe('buildPageStats', () => {
     expect([s.failedCount, s.failed.length]).toEqual([count, count]);
   });
 
-  it('counts a call with a failure as failed even when it has a status, and one with no status as other', () => {
-    const s = buildPageStats(PAGE, [e({ status: 200, failure: 'net::ERR_ABORTED' }), e({ status: undefined, url: 'http://app.test/y' })], []);
-    expect(s.statusMix).toEqual({ '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 1, other: 1 });
+  it('counts a call with a browser error as failed even when it has a status, and one with no status as other', () => {
+    const s = buildPageStats(PAGE, [e({ status: 200, failure: 'net::ERR_CONNECTION_RESET' }), e({ status: undefined, url: 'http://app.test/y' })], []);
+    expect(s.statusMix).toEqual({ '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 1, cancelled: 0, other: 1 });
+  });
+
+  it.each([
+    ['after a 200', 200, 0, 1],
+    ['with no status', undefined, 0, 1],
+    ['after a 399', 399, 0, 1],
+    ['after a 400', 400, 1, 0],
+  ])('counts a call the browser aborted %s as cancelled unless the status refused it', (_name, status, failed, cancelled) => {
+    const s = buildPageStats(PAGE, [e({ status, failure: 'net::ERR_ABORTED' })], []);
+    expect([s.statusMix.failed, s.statusMix.cancelled]).toEqual([failed, cancelled]);
+    expect([s.failedCount, s.failed.length, s.cancelledCount, s.cancelled.length]).toEqual([failed, failed, cancelled, cancelled]);
+  });
+
+  // what a run records for a page that answers with a download: a finding with no load, and the document request aborted
+  const notLoaded = (over: Partial<Finding> = {}): Finding =>
+    finding({ source: 'page', severity: 'high', gating: true, message: 'Page did not load: page.goto: Download is starting', details: { kind: 'unreachable' }, ...over });
+  const downloadLog = [e({ url: 'http://app.test/pricing', resourceType: 'document', status: 200, failure: 'net::ERR_ABORTED' })];
+
+  it('counts the request of a page that did not load as failed, not as cancelled (F3)', () => {
+    const s = buildPageStats(PAGE, downloadLog, [notLoaded()]);
+    expect([s.statusMix.failed, s.statusMix.cancelled, s.failedCount, s.cancelledCount]).toEqual([1, 0, 1, 0]);
+    expect(s.failed[0]).toMatchObject({ path: '/pricing', pageDidNotLoad: true });
+  });
+
+  it.each([
+    ['no such finding', []],
+    ['the finding is of another width', [notLoaded({ viewports: [375] })]],
+    ['the finding is of another route', [notLoaded({ route: '/other' })]],
+    ['the finding is of another URL of the route', [notLoaded({ url: 'http://app.test/pricing?plan=b' })]],
+    ['the page finding is of another kind', [notLoaded({ details: { kind: 'redirected-offsite' } })]],
+  ])('leaves an aborted document request cancelled when %s', (_name, findings) => {
+    const s = buildPageStats(PAGE, downloadLog, findings);
+    expect([s.failedCount, s.cancelledCount]).toEqual([0, 1]);
+    expect(s.cancelled[0]).not.toHaveProperty('pageDidNotLoad');
+  });
+
+  it('leaves an aborted call of a page that did not load cancelled when it is not the document', () => {
+    const s = buildPageStats(PAGE, [e({ url: 'http://app.test/api/x', failure: 'net::ERR_ABORTED' })], [notLoaded()]);
+    expect([s.failedCount, s.cancelledCount]).toEqual([0, 1]);
+  });
+
+  it('lists the cancelled calls apart, by path', () => {
+    const aborted = (path: string) => e({ url: `http://app.test${path}`, failure: 'net::ERR_ABORTED' });
+    const s = buildPageStats(PAGE, [aborted('/b'), aborted('/a'), e({ url: 'http://app.test/c', status: 500 })], []);
+    expect(s.cancelled.map((c) => c.path)).toEqual(['/a', '/b']);
+    expect(s.failed.map((c) => c.path)).toEqual(['/c']);
+  });
+
+  it('keeps as many failed and cancelled calls as it is asked for, and 10 slowest and largest whatever is asked', () => {
+    const log = Array.from({ length: 30 }, (_, i) => e({ url: `http://app.test/p${i}`, ms: i, transferBytes: i, status: i % 2 === 0 ? 500 : 200, failure: i % 2 === 0 ? undefined : 'net::ERR_ABORTED' }));
+    const s = buildPageStats(PAGE, log, [], { problemCalls: 12 });
+    expect([s.failed.length, s.failedCount, s.cancelled.length, s.cancelledCount, s.slowest.length, s.largest.length]).toEqual([12, 15, 12, 15, 10, 10]);
   });
 
   it('lists the failed calls by path', () => {

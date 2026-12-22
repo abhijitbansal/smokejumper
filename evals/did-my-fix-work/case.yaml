@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: did-my-fix-work
+expected_outcome: |
+  Says from the comparison of the two latest runs that the size-guide link is fixed, that the checkout email field without a label and the heavy /perf/heavy-page are new, that /perf/slow-load fails only now because the limit was changed, and that four problems were not checked because the pages were not visited, which is not the same as fixed.
+context:
+  scaffold_script: place-files.sh

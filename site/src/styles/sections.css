@@ -483,40 +483,77 @@ h3 {
   }
 }
 
-/* ------------------------------------------------------------ the teaser, after the seal */
+/* ------------------------------------------------------------ compare, history, run setup: the parts after the stage */
 
-.next__more {
+.note--hints {
+  margin-top: 0.8rem;
+}
+.compare__more {
   padding-top: clamp(2.5rem, 6vw, 4.5rem);
 }
-.next__grid {
+.parts {
   display: grid;
-  gap: 1.6rem;
+  gap: clamp(3.5rem, 8vw, 6rem);
+  margin-top: clamp(2.5rem, 6vw, 4.5rem);
+}
+.part {
+  display: grid;
+  gap: 1.8rem;
   align-items: start;
 }
-.plan {
+.part__text,
+.part__frames {
   display: grid;
-  gap: 0.7rem;
+  gap: 0.9rem;
+  align-content: start;
+  min-width: 0;
 }
-.plan li {
-  padding: 0.9rem 1.1rem;
-  border-radius: 14px;
-  border: 1px dashed var(--line);
+.part__text h3 {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 3vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.part__text p:not(.since):not(.label):not(.note) {
+  max-width: 36rem;
   color: var(--text-2);
+  font-size: 0.98rem;
+  line-height: 1.55;
 }
-.sealed {
+.part__label {
+  margin: 0.6rem 0 0;
+}
+.part__frames .install__lines {
+  margin-top: 0;
+}
+.outcomes {
+  display: grid;
+  gap: 0.6rem;
+}
+.outcomes li {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 9rem) minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: baseline;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line-soft);
+}
+.outcomes b {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 0.74rem;
+  font-weight: 600;
   color: var(--accent);
 }
+.outcomes span {
+  color: var(--text-2);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
 @media (min-width: 64rem) {
-  .next__grid {
+  .part {
     grid-template-columns: 5fr 7fr;
-    gap: 4rem;
-  }
-  .sealed {
-    grid-column: 2;
+    gap: 3.5rem;
   }
 }
 
@@ -603,6 +640,90 @@ h3 {
     gap: 1.5rem;
     align-items: start;
   }
+}
+/* the config file and the slash commands, under the two paths */
+.extras {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+.path__body {
+  margin-top: 0.9rem;
+  max-width: 44rem;
+  color: var(--text-2);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.extras .label {
+  margin: 1.4rem 0 0.7rem;
+}
+.path__more {
+  margin-top: 1.2rem;
+}
+.excerpt {
+  margin: 0;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  background: rgb(23 16 42 / 0.9);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.6;
+  tab-size: 2;
+  /* a long line wraps: nothing is cut off and nothing scrolls sideways on a phone */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.excerpt code {
+  font-size: inherit;
+}
+/* which install gives which slash command names; scrolls sideways on a phone */
+.names {
+  margin-top: 1.2rem;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+}
+.names table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.names caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.names th,
+.names td {
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--line-soft);
+}
+.names thead th {
+  border-top: 0;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.names tbody th,
+.names td {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: var(--text-2);
+}
+.names tbody th {
+  color: var(--text);
 }
 .foot {
   margin-top: clamp(4rem, 9vw, 8rem);

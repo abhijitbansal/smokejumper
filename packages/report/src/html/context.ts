@@ -3,12 +3,13 @@ import { groupFindings, type FindingGroup } from '../groups';
 import type { ReportExtras } from './extras';
 
 /** The tabs in the order of the index; each id is also the id of its section. */
-export const TAB_IDS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+export const TAB_IDS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 export type TabId = (typeof TAB_IDS)[number];
 
 export const TAB_LABELS: Record<TabId, string> = {
   overview: 'Overview',
   findings: 'Findings',
+  compare: 'Compare',
   routes: 'Routes',
   performance: 'Performance',
   network: 'Network',
@@ -35,5 +36,7 @@ export interface Tab {
   count: number | null;
   /** the phrase the tab shows for its count, number included, from `COPY.shell.tab` (such as "9 must fix"); with none, the tab shows `count` alone */
   countLabel?: string;
+  /** the count in full words for a screen reader, when `countLabel` is a short form of it; it starts with the tab's label, so the name holds the visible words */
+  countName?: string;
   body: string;
 }

@@ -22,6 +22,8 @@ export interface CallRef {
   contentEncoding?: string;
   cacheControl?: string;
   fromCache?: boolean;
+  /** the request for a page that did not load, stopped by the browser: it counts as failed (D407) */
+  pageDidNotLoad?: true;
 }
 
 export interface StatusMix {
@@ -30,6 +32,8 @@ export interface StatusMix {
   '4xx': number;
   '5xx': number;
   failed: number;
+  /** stopped by the browser with no status of 400 or more: not a failure (D407) */
+  cancelled: number;
   other: number;
 }
 
@@ -42,9 +46,12 @@ export interface PageStats {
   path: string;
   viewport: number;
   specId?: string;
+  /** '' when the report's name for the log is not one the tool writes (`unusableName`): the pack then names no log */
   requestLog: string;
   screenshot?: string;
   screenshotFull?: string;
+  /** a file of the page has a name the tool does not write: it is not named here or in the pack */
+  unusableName?: true;
   requests: number;
   /** the sum over the entries that have a size; null when none has one */
   transferBytes: number | null;
@@ -59,6 +66,8 @@ export interface PageStats {
   statusMix: StatusMix;
   failedCount: number;
   failed: CallRef[];
+  cancelledCount: number;
+  cancelled: CallRef[];
   slowest: CallRef[];
   largest: CallRef[];
   duplicates: Array<{ method: string; path: string; count: number }>;

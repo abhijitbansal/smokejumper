@@ -46,9 +46,9 @@ describe('the Anomalies tab', () => {
     expect(dataValues(html, 'part').filter((p) => p === 'analysis')).toHaveLength(1);
   });
 
-  it('says how many groups of numbers the code compared, when it computed them', () => {
+  it('says of how many page visits the code read the numbers, when it computed them', () => {
     expect(textOf(tab(renderHtml(report([], { analysisStats: stats(2) })), 'anomalies'))).toContain(COPY.anomalies.passes(6));
-    expect(textOf(tab(renderHtml(report([])), 'anomalies'))).not.toContain('Compared');
+    expect(textOf(tab(renderHtml(report([])), 'anomalies'))).not.toContain('Read the numbers of');
   });
 
   it('says who runs it and what it looks at, for a run made without the skill too', () => {
@@ -67,10 +67,97 @@ describe('the Anomalies tab', () => {
   });
 
   it('every panel has a hint', () => {
-    const html = tab(renderHtml(report([], { analysis })), 'anomalies');
+    const html = tab(renderHtml(report([], { analysis, analysisStats: { ...stats(1), items: [item()] } })), 'anomalies');
     const { panels, hinted } = panelHints(html);
-    expect(panels).toBeGreaterThanOrEqual(2);
+    expect(panels).toBeGreaterThanOrEqual(3);
     expect(hinted).toBe(panels);
+  });
+});
+
+type Item = NonNullable<NonNullable<Report['analysisStats']>['items']>[number];
+const item = (over: Partial<Item> = {}): Item => ({ id: 'F1', kind: 'outlier-transfer', route: '/pricing', viewport: 375, message: 'transfers 488.3 KB; the median of 5 pages at 375 px is 1.0 KB', ...over });
+const scanned = (over: Partial<NonNullable<Report['analysisStats']>> = {}): string =>
+  tab(renderHtml(report([], { analysisStats: { ...stats(1), items: [item()], ...over } })), 'anomalies');
+/** the cells of each row of the scan table, as a reader sees them */
+const rowsOf = (html: string): string[][] =>
+  [...html.matchAll(/<tr data-part="scan-item"[^>]*>(.*?)<\/tr>/g)].map((row) => [...row[1]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((cell) => textOf(cell[1]!)));
+
+describe('the Anomalies tab lists what the scan flagged (D406)', () => {
+  it.each([
+    ['outlier-transfer', 'Much heavier than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-transfer-low', 'Much lighter than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-requests', 'Many more requests than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-requests-low', 'Far fewer requests than your other pages', 'the other pages of this run at the same width'],
+    ['outlier-lcp', 'Main content shows later than on your other pages', 'the other pages of this run at the same width'],
+    ['outlier-latency', 'A request is slower than it usually is', 'the same request on the other page visits of this run'],
+    ['regression-transfer', 'Heavier than in the earlier run', 'the earlier run pr-42/r1'],
+    ['regression-lcp', 'Main content shows later than in the earlier run', 'the earlier run pr-42/r1'],
+    ['endpoint-new', 'Makes a request the earlier run did not', 'the earlier run pr-42/r1'],
+    ['endpoint-gone', 'No longer makes a request the earlier run made', 'the earlier run pr-42/r1'],
+    ['status-mix', 'Request errors changed since the earlier run', 'the earlier run pr-42/r1'],
+  ])('a row for %s says it in plain words, with the route, the width and what it was compared with', (kind, name, against) => {
+    expect(rowsOf(scanned({ items: [item({ kind })], comparedWith: 'pr-42/r1' }))).toEqual([
+      [name, '/pricing', '375 px', 'transfers 488.3 KB; the median of 5 pages at 375 px is 1.0 KB', against],
+    ]);
+  });
+
+  it('shows a kind it does not know as it is, escaped, and takes no name from Object', () => {
+    const rows = rowsOf(scanned({ items: [item({ kind: '<b>x</b>' }), item({ id: 'F2', kind: 'constructor' })] }));
+    expect(rows.map((cells) => cells[0])).toEqual(['<b>x</b>', 'constructor']);
+    expect(scanned({ items: [item({ kind: '<b>x</b>' })] })).not.toContain('<b>x</b>');
+  });
+
+  it('escapes what a run folder holds', () => {
+    const markup = '<img src=x onerror=alert(1)>';
+    const html = scanned({ items: [item({ route: markup, message: markup })], comparedWith: markup });
+    expect(html).not.toContain('<img');
+    expect(rowsOf(html)[0]?.[1]).toBe(markup); // control: it is on the page, as text
+  });
+
+  it('says they are hints that never fail the run, and what compared means', () => {
+    const text = textOf(scanned({ comparedWith: 'pr-42/r1' }));
+    expect(text).toContain(COPY.anomalies.hints);
+    expect(text).toContain('Compared with the earlier run pr-42/r1.');
+  });
+
+  it('gives the reason when nothing was compared', () => {
+    expect(textOf(scanned({ compareNote: 'no earlier run to compare with' }))).toContain('Not compared with an earlier run: no earlier run to compare with.');
+  });
+
+  it('lists at most 100 rows and says how many there are', () => {
+    const items = Array.from({ length: 101 }, (_, i) => item({ id: `F${i + 1}`, route: `/p${i}` }));
+    const html = scanned({ flags: 250, items });
+    expect(rowsOf(html)).toHaveLength(100);
+    expect(textOf(html)).toContain('The table covers the first 100 of 250 flagged numbers.');
+  });
+
+  it('says nothing is left out when every item is listed (control)', () => {
+    expect(textOf(scanned())).not.toContain('The table covers');
+  });
+
+  it('a report with the count and no items says how to get the list', () => {
+    const html = tab(renderHtml(report([], { analysisStats: stats(3) })), 'anomalies');
+    expect(textOf(html)).toContain(COPY.analysis.flagged(3));
+    expect(textOf(html)).toContain(COPY.anomalies.countOnly);
+    expect(rowsOf(html)).toEqual([]);
+  });
+
+  const page: Report['pages'][number] = { route: '/a', url: 'http://localhost/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: { lcpMs: null, cls: 0, inpMs: null, ttfbMs: null } };
+  it.each<[string, Report['pages'], string]>([
+    ['visited no page', [], 'The run visited no page, so there was nothing to scan.'],
+    ['skipped every page', [{ ...page, skipped: 'time' }], 'Every page was skipped, so there was nothing to scan.'],
+    ['has no request log', [page], 'No page of this run has a request log that could be read, so there was nothing to scan.'],
+    ['has a log and no scan', [{ ...page, requestLog: 'requests/a@375.json' }], COPY.anomalies.why.missing],
+  ])('without a scan, a run that %s says so', (_name, pages, sentence) => {
+    const html = tab(renderHtml(report([], { pages })), 'anomalies');
+    expect(html).toContain('data-state="not-computed"');
+    expect(textOf(html)).toContain(sentence);
+  });
+
+  it('says there was nothing to scan when no log could be read', () => {
+    const pages = [{ ...page, requestLog: 'requests/a@375.json' }];
+    const html = renderHtml(report([], { pages }), { network: { pages: [], notAnalyzed: [{ route: '/a', viewport: 375, reason: 'request log not found' }] } });
+    expect(textOf(tab(html, 'anomalies'))).toContain('No page of this run has a request log that could be read, so there was nothing to scan.');
   });
 });
 

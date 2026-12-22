@@ -1,0 +1,209 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { matchesExcludeGlobs } from '@smokejumper/spec';
+import { captureAriaSnapshot } from './aria';
+import { savedPageText } from './page-text';
+import { cleanAppVersion } from './app-version';
+import { isDestructivePath, maskPath } from './destructive-paths';
+import type { PagePassResult } from './page-pass';
+import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
+import type { RequestLogEntry } from './request-log';
+
+/** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
+export const SNAPSHOT_MAX_CHARS = 50_000;
+export const SNAPSHOT_TIMEOUT_MS = 10_000;
+
+/** The full-page screenshot is cut at this height (px) and given this long to take. */
+export const FULL_PAGE_MAX_HEIGHT = 12_000;
+export const FULL_PAGE_TIMEOUT_MS = 15_000;
+
+/**
+ * The most characters of a version the page pass takes from a page or a response header (D347). The page cuts what it
+ * reads to this, and Node tests the length again, because a page can replace `slice`: what is longer is not a version.
+ */
+export const MAX_PAGE_VERSION_CHARS = 256;
+/** The page's version values, in the order they are tried, with the source each one has when `cleanAppVersion` takes it. */
+const PAGE_VERSION_SOURCES = ['meta', 'meta', 'meta', 'next-data'] as const;
+
+/** What one entry of the page's answer counts as: a string of at most `MAX_PAGE_VERSION_CHARS`, else nothing. */
+function boundedText(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= MAX_PAGE_VERSION_CHARS ? value : null;
+}
+
+/** The first value `cleanAppVersion` takes, from the page's four values and then the header of the document response. */
+function firstAppVersion(fromPage: unknown, header: unknown): PagePassResult['appVersion'] {
+  const values: Array<[string | null, 'meta' | 'next-data' | 'header']> = [];
+  if (Array.isArray(fromPage) && fromPage.length === PAGE_VERSION_SOURCES.length) {
+    PAGE_VERSION_SOURCES.forEach((source, i) => values.push([boundedText(fromPage[i]), source]));
+  }
+  values.push([boundedText(header), 'header']);
+  for (const [raw, source] of values) {
+    const version = cleanAppVersion(raw);
+    if (version !== null) return { version, source };
+  }
+  return undefined;
+}
+
+/** The same-origin links the page lists, without fragments; a logout or delete link and an excluded one are named, not kept. */
+function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<string>): string[] {
+  const { input, excludes, guard } = st;
+  const pageOrigin = new URL(st.page.url()).origin;
+  const seen = new Set<string>();
+  for (const href of hrefs) {
+    let u: URL;
+    try {
+      u = new URL(href);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+    if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
+    u.hash = '';
+    // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
+    // on the safety list, also when a built-in exclude matches it too (D304): that list is checked first
+    if (guard && isDestructivePath(u.pathname)) {
+      st.skippedPaths.add(u.pathname);
+      continue;
+    }
+    if (matchesExcludeGlobs(excludes, u.pathname)) {
+      excludedLinks.add(maskPath(u.pathname));
+      continue;
+    }
+    seen.add(u.href);
+  }
+  return [...seen];
+}
+
+/**
+ * The page's links, and the paths of the links an exclude glob dropped. Nothing from a page that did not load, landed
+ * elsewhere or stalled, or whose read failed: `unread` says so.
+ */
+export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[]; excludedLinks: Set<string>; unread: boolean }> {
+  let pageLinks: string[] = [];
+  const excludedLinks = new Set<string>();
+  let unread = true;
+  if (st.navigated && st.landing === null && !st.stalled) {
+    try {
+      const hrefs = await bounded(
+        st.page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)),
+        st.readMs,
+      );
+      pageLinks = pageLinksOf(st, hrefs, excludedLinks);
+      unread = false;
+    } catch (e) {
+      if (e instanceof ReadTimeout) await stall(st, 'the links');
+      else if (!st.stalled) st.warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
+    }
+  }
+  return { pageLinks, excludedLinks, unread };
+}
+
+/** The screenshot of the page, relative to the run folder. */
+export async function takePageScreenshot(st: PagePassState): Promise<string | undefined> {
+  if (!(st.navigated && !st.stalled)) return undefined;
+  const rel = `screenshots/${st.input.key}.png`;
+  try {
+    await st.page.screenshot({ path: join(st.input.runDir, rel), timeout: 10_000 });
+    return rel;
+  } catch (e) {
+    st.warnings.push(`screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+    return undefined;
+  }
+}
+
+/**
+ * The whole page, taken only on the page the spec asked for, like the text snapshot below. A full-page capture
+ * resizes the viewport, which starts lazy loads: the request log is frozen first, so what the capture caused is
+ * in no request log entry (a deep copy, because a late response would still write into the live entries).
+ */
+export async function takeFullPageScreenshot(st: PagePassState): Promise<{ screenshotFull: string | undefined; frozenLog: RequestLogEntry[] | undefined }> {
+  const { input } = st;
+  if (!(input.fullPage === true && st.navigated && st.landing === null && !st.stalled)) return { screenshotFull: undefined, frozenLog: undefined };
+  const fullRel = `screenshots/${input.key}-full.png`;
+  let screenshotFull: string | undefined;
+  await st.recorder.settle();
+  const frozenLog = structuredClone(st.recorder.entries);
+  try {
+    const doc = await bounded(
+      st.page.evaluate(() => ({
+        width: Math.max(document.documentElement.scrollWidth, window.innerWidth),
+        height: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+      })),
+      st.readMs,
+    );
+    await st.page.screenshot({
+      path: join(input.runDir, fullRel),
+      fullPage: true,
+      scale: 'css',
+      clip: { x: 0, y: 0, width: doc.width, height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) },
+      timeout: FULL_PAGE_TIMEOUT_MS,
+    });
+    screenshotFull = fullRel;
+  } catch (e) {
+    if (e instanceof ReadTimeout) await stall(st, 'the size of the page');
+    else if (!st.stalled) st.warnings.push(`full-page screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+  }
+  return { screenshotFull, frozenLog };
+}
+
+/**
+ * The page text for the review pack (D232). Not taken on a page that landed elsewhere (another origin, the login
+ * page): that is not the page the spec asked for. The same redaction as every other run artifact (D178).
+ */
+export async function takeSnapshot(st: PagePassState): Promise<string | undefined> {
+  if (!(st.navigated && st.landing === null && !st.stalled)) return undefined;
+  const rel = `snapshots/${st.input.key}.yml`;
+  try {
+    const text = savedPageText(await captureAriaSnapshot(st.page, Infinity, SNAPSHOT_TIMEOUT_MS), SNAPSHOT_MAX_CHARS, st.input.scrub);
+    await mkdir(join(st.input.runDir, 'snapshots'), { recursive: true });
+    await writeFile(join(st.input.runDir, rel), text);
+    return rel;
+  } catch (e) {
+    st.warnings.push(`snapshot failed: ${(e as Error).message.split('\n')[0]}`);
+    return undefined;
+  }
+}
+
+/**
+ * The app's version (D347), the last read before the trace stops; only the pictures of the findings come after it, and a
+ * page which makes this read hang is closed and has none. The read is an array of four values, each cut in the page and tested again in Node (`firstAppVersion`);
+ * the header of the document response needs no page. It makes no request. It is optional, so it has one read bound and
+ * not the stall guard's patience: a page can make this one read, and no other, wait for ever while it answers every probe
+ * (a `then` method that only an array of four entries has), and `guarded` would wait for a phase. A failure, a stall
+ * included, gives no result, no warning and no `incomplete` entry; a read that did not end closes the page.
+ */
+export async function readAppVersion(st: PagePassState): Promise<PagePassResult['appVersion']> {
+  if (!(st.input.readAppVersion === true && st.navigated && st.landing === null && !st.stalled && new URL(st.page.url()).origin === st.origin)) return undefined;
+  try {
+    const fromPage = await bounded(
+      st.page.evaluate((max): Array<string | null> => {
+        const found: Array<string | null> = [null, null, null, null];
+        const names = ['version', 'app-version', 'build'];
+        for (let i = 0; i < names.length; i++) {
+          try {
+            const content = document.querySelector(`meta[name="${names[i]}"]`)?.getAttribute('content');
+            if (typeof content === 'string') found[i] = content.slice(0, max);
+          } catch {
+            found[i] = null;
+          }
+        }
+        try {
+          const text = document.querySelector('script#__NEXT_DATA__')?.textContent;
+          if (typeof text === 'string') {
+            const buildId: unknown = JSON.parse(text)?.buildId;
+            if (typeof buildId === 'string') found[3] = buildId.slice(0, max);
+          }
+        } catch {
+          found[3] = null;
+        }
+        return found;
+      }, MAX_PAGE_VERSION_CHARS),
+      st.readMs,
+    );
+    return firstAppVersion(fromPage, st.documentVersionHeader);
+  } catch (e) {
+    // the page is stuck, or answers this read with a promise that never ends: close it, as a stall does, but record nothing
+    if (e instanceof ReadTimeout) await bounded(st.page.close(), st.readMs).catch(() => undefined);
+    return undefined;
+  }
+}

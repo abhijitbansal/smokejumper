@@ -41,8 +41,8 @@ flowchart BT
   cli["smokejumper (packages/cli): the only built package"]
   fixture["fixtures/buggy-shop, fixtures/held-out-vite"]
   core --> spec
-  checks --> core
-  ai --> core
+  checks --> core & spec
+  ai --> core & spec
   report --> core
   impact --> spec
   cli --> spec & core & checks & ai & report & impact
@@ -66,14 +66,14 @@ flowchart TD
   E --> G["runFlowPass at the widest viewport: flow executor + judge"]
   F --> H["raw findings"]
   G --> H
-  H --> I["buildReport: merge viewports, suppressions, baseline, draft specs, gating, exit code"]
+  H --> I["buildReport: merge viewports, suppressions, ignores, baseline, draft specs, gating, exit code"]
   I --> J["renderers: json, html, junit, summary.md"]
   C --> K["draftNewRoutes: drafts for new routes"]
   K --> J
   J --> L["comment: upsert one PR comment"]
 ```
 
-`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
+`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. A viewport is a width. The run's screens (the config's [`viewports`](config.md#viewports), or `--viewports`) give each width its height ([viewport.ts](../packages/core/src/viewport.ts)), and the report records them in `run.screens`. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions, `smokejumper/ignore.json` and the config's `ignore` ([ignore-apply.ts](../packages/core/src/ignore-apply.ts)) and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
 
 ## 4. One page pass
 
@@ -92,11 +92,11 @@ sequenceDiagram
   R->>R: landing checked again: a script may have sent the page on
   R->>C: collect(page): in-page scans, overflow measures twice and keeps what is stable
   R->>C: evaluate(): raw findings
-  R->>B: screenshot, element crops for findings
+  R->>B: screenshot, then after the trace a marked picture of each finding
   R->>B: stop tracing, keep the trace only when a finding is not suppressed
 ```
 
-[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, an element crop per finding (at most 20) and a Playwright trace that is written only when there is a finding that is not suppressed.
+[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, a Playwright trace that is written only when there is a finding that is not suppressed, and then a picture for each finding that names an element, with a box round it (at most 20, layout findings first).
 
 ## 5. One flow step
 
@@ -196,11 +196,115 @@ flowchart LR
   O --> F["~/.smokejumper/logs/run id.jsonl, newest 200 kept"]
   F --> LG["logs list, logs show --slowest n"]
   C --> G["readRunGit and resolveAppVersion: commit, branch, dirty, app version"]
-  G --> RJ["report.json: run.git, run.app"]
+  G --> RJ["report.json: run.git, run.app, run.config, run.looked"]
+  C --> S["runSetup: config, flags and names of environment variables, through two allowlists"]
+  S --> RJ
   RJ --> OUT["report.html, summary.md, terminal box, PR comment"]
 ```
 
 The eight commands that write a run log open it at the start ([packages/cli/src/log/run-log.ts](../packages/cli/src/log/run-log.ts)); a line holds no header, cookie, body or page text ([secrets.ts](../packages/cli/src/log/secrets.ts)), and a log that cannot be written turns itself off with one warning and never changes an exit code. `logs` ([logs.ts](../packages/cli/src/commands/logs.ts)) only reads. The commit, the branch, whether the working tree was dirty and the version of the app under test ([provenance/](../packages/cli/src/provenance)) go into `report.json` as `run.git` and `run.app`, and the report, `summary.md`, the terminal box and the pull request comment mark a dirty tree and never fail a run for it. A run that carries credentials skips logout and delete paths ([destructive-paths.ts](../packages/core/src/destructive-paths.ts)) and records what it skipped in `run.safety`. See [cli.md](cli.md#the-run-log).
+
+## 10. Comparing runs
+
+```mermaid
+flowchart LR
+  N["the run being drawn"] --> SC["scanEarlier: at most 60 folders, 20 matching runs, 60 MB"]
+  SC --> D["one digest per run: findings, pages, what it looked at"]
+  D --> RU["rule: still, ignored, fixed, not checked, not compared, new, not seen before"]
+  D --> H["history and trends: median of at least 3 earlier runs"]
+  RU --> X["CompareExtras, redacted"]
+  H --> X
+  X --> P["report.html: Compare tab, Performance tab"]
+  X --> T["the compare: line of run, crawl and baseline"]
+  K["compare --with: any run"] --> D
+  K --> CJ["compare.json in the newer run"]
+  CJ --> P
+```
+
+A run records what it looked at (`run.looked`, `pages[].unfinished`, `pages[].capped`), so the rule can tell a fixed problem from one that was not looked for (D394). The rule is a pure module ([rule.ts](../packages/cli/src/compare/rule.ts), [looked.ts](../packages/cli/src/compare/looked.ts)) with property tests. One scan ([scan.ts](../packages/cli/src/compare/scan.ts)) serves the tab, "Since the previous run", the terminal line, `analyze` and `history`. An earlier run is input: it is read by the bounded reader that never follows a link, redacted, and escaped on the page (D270, D395). `report` gets plain data and reads no file.
+
+The charts of the Compare tab are drawn by Chart.js, which is inside the page and never loaded (D415). `npx -y pnpm@12.23.0 gen:chart-bundle` ([scripts/chart-bundle.ts](../scripts/chart-bundle.ts)) builds [scripts/chart-entry.ts](../scripts/chart-entry.ts), the parts of Chart.js the page uses, with `tsup` into one minified script, and writes it with its versions and licences to [vendor/chart-bundle.ts](../packages/report/src/html/vendor/chart-bundle.ts), which is committed. A unit test fails when that file differs from what the generator makes, so run the generator after a change of the `chart.js` version or of the entry. `chart.js` is a development dependency only: the published package holds the text, and `dist/THIRD-PARTY-LICENSES.txt` holds the licences. [chart-data.ts](../packages/report/src/html/chart-data.ts) makes what the charts show, as a pure function of the same comparison the tables are made from. [chart-draw.ts](../packages/report/src/html/chart-draw.ts) draws it. The bundle and the drawing code are one second `<script>` with its own hash in the page's policy, and a page with nothing to draw has neither.
+
+## 11. How a crawl finds and visits pages
+
+```mermaid
+sequenceDiagram
+  participant C as runCrawl
+  participant Q as Probe (HTTP request, no page)
+  participant B as Page passes (Chromium)
+  participant A as App
+  C->>Q: the start URL, and only it
+  Q->>A: HEAD, then GET when HEAD fails
+  A-->>Q: status, content type, redirects
+  Q-->>C: admitted, or the crawl stops with an error
+  loop a round, until no page is new
+    C->>B: each new page at each screen size, concurrency at a time
+    B->>A: load the page, run the checks
+    B-->>C: the links of the widest screen size pass
+    loop each link, in sorted order
+      C->>Q: probe it when its origin and path are allowed
+      Q->>A: HEAD, then GET when HEAD fails
+      A-->>Q: status, content type, redirects
+      alt HTML under 400, not visited yet, under the page limit
+        C->>C: add it to the next round
+      else over the page limit
+        C->>C: count it for the warning
+      else
+        C->>C: not visited
+      end
+    end
+  end
+```
+
+[packages/core/src/run-crawl.ts](../packages/core/src/run-crawl.ts) is a breadth-first walk from the start URL:
+
+- **Only links lead anywhere.** The links are the `a[href]` elements of the loaded page, read by the pass at the widest screen size ([page-pass-reads.ts](../packages/core/src/page-pass-reads.ts)). Nothing is clicked or submitted. The routes of your specs are not added: a page that no other page links to is visited by `run`, not by a crawl. A crawled page that a spec covers is judged with that spec's suppressions and sign-in.
+- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, the `exclude` of the config and `--exclude` (specs left out before the run, redirects into them stopped by a probe), and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
+- **The probe** ([link-status.ts](../packages/core/src/link-status.ts)) follows at most 5 redirects by hand and never requests another origin. A link that answers 400 or more, or that is not HTML, is not visited.
+- **Redirects.** The start URL may move to another scheme or `www.` name of the same site, at most 3 times; a move to another site is an error. A link that redirects to another origin is not visited, unless a spec covers it: then the page is kept and the redirect is a finding.
+- **The same page** is the same URL without its `#` part. A query or a trailing slash makes another page.
+- **The limit** is `crawl.maxPages` or `--max-pages` (50 by default). The warning says how many more pages were found.
+
+## 12. What is written on disk
+
+```text
+your project/                                  made by                                  git
+  smokejumper.config.yaml                      init                                     commit
+  .gitignore                                   init (adds two lines)                    commit
+  smokejumper/
+    specs/                                     init, plan, spec accept, review --ingest commit
+    auth.setup.ts                              init                                     commit
+    baseline.json                              baseline                                 commit
+    ignore.json                                ignore, report --live                    commit
+  .auth/<name>.json                            auth, or a setup script during a run     ignored by init
+  .claude/skills/  .agents/skills/             skills install                           your choice
+  .claude/commands/smokejumper-*.md            skills install                           your choice
+  .smokejumper/
+    cache/<spec id>.json                       run and baseline: the actions of a flow  commit
+    runs/                                                                               ignored by init
+      latest.txt                               the last run or plan pack
+      <name>/latest.txt, <name>/<run id>/      --run-id <name>: a group of runs
+      <run id>/
+        report.json, report.html               run, crawl, baseline
+        smokejumper-<run id>.html              run, crawl, baseline: the copy to send, files inside
+        junit.xml, summary.md                  run, crawl, baseline
+        screenshots/ snapshots/ requests/      run, crawl, baseline
+        traces/                                a pass with a finding; holds the session
+        lighthouse/                            --lighthouse
+        llm.jsonl                              a model call
+        drafts/                                run --changed
+        review/                                review
+        analysis/                              analyze
+        plan/                                  plan --pack, plan --refresh (a folder of its own)
+        spec-proposals.json                    review --ingest, plan, run --changed
+        compare.json                           compare
+
+~/.smokejumper/logs/<run id>.jsonl             run, crawl, baseline, plan, review, analyze, auth
+```
+
+The folders under your project are the defaults; `specsDir`, `runsDir`, `cache.dir` and `baseline.file` move them ([config.md](config.md)). `init` adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore` and nothing else, so the action cache is committed with the specs. `routes`, `impact`, `report`, `runs`, `logs` and `history` write nothing into the project, except that `report --zip` writes one zip of a run into the current folder. A `plan` pack takes `latest.txt` although it holds no report: name the run for `report`, `review`, `analyze` or `compare` after one. The files of a run folder are listed one by one in [cli.md](cli.md#the-run-directory).
+
+**The copy to send** is `report.html` with the pictures, request logs, page snapshots, draft specs and `report.json` in it as base64 elements that a script of the page opens (at most 25 MB, counted as the file is written; [cli.md](cli.md#the-run-directory)). Its logs and page texts are masked for secret shapes when they are added (a JSON file keeps the layout it had). A run replaces the secret values it knows (the values of headers whose name says they are secrets, the password, the model key) in the request logs and snapshots it writes, and in the free text and addresses of the report's findings and pages (after the fingerprints are made); it does not write the home folder as `~` there (the run id holds the user name on purpose, D409). It holds no trace, no Lighthouse report and no model log. It shows the screens of the app to whoever gets it, and the terminal says so each time it names the copy.
 
 ## Design principles in code
 

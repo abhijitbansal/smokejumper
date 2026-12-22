@@ -62,7 +62,7 @@ describe('one footer defect on 20 routes renders as one row', () => {
     expect(html).toContain('<details class="more">');
     for (const route of routes) expect(html).toContain(`<code>${route}</code>`);
     for (const f of r.findings) expect(html).toContain(f.id);
-    expect(html).toContain('20 findings. Each says');
+    expect(html).toContain('20 findings, 1 fix. Each says'); // F7: the intro says the unit of the cards too
   });
 
   it('in the PR comment: one table row that says seen on 20 routes and lists every route', () => {

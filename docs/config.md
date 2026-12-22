@@ -1,29 +1,128 @@
 # Config
 
-The config is one file at the root of your app, `smokejumper.config.ts`, which `npx smokejumper init` writes for you. Only `baseURL` is required; every other key has a default.
+The config is one YAML file at the root of your app, `smokejumper.config.yaml`, which `npx smokejumper init` writes for you. Only `baseURL` is required; every other key has a default.
 
 ## The config file
 
-- Names, in lookup order: `smokejumper.config.ts`, `smokejumper.config.mts`, `smokejumper.config.mjs`, `smokejumper.config.js`. They are looked for in the working directory only (`--cwd`, default the current directory), never in parent directories.
-- `--config <file>` names the file instead, relative to the working directory. A file that does not exist is an error.
+- Names, in lookup order: `smokejumper.config.yaml`, `smokejumper.config.yml`. They are looked for in the working directory first (`--cwd`, default the current directory). Then, only inside a git repository, in each folder above it up to the one that holds `.git` (see [Finding the config from a subfolder](#finding-the-config-from-a-subfolder)).
+- `--config <file>` names the file instead, relative to the working directory. It takes any name that ends in `.yaml` or `.yml`. A file that does not exist is an error, and nothing is searched for.
 - The directory that holds the config is the project root. `specsDir`, `runsDir`, `cache.dir`, `baseline.file`, the `auth` paths and the impact map's paths are all relative to it.
-- The file must default-export the config. `defineConfig` returns its argument unchanged and only adds types.
-- Node loads the file with a dynamic import and strips TypeScript types itself (Node 22.18 or later, or 23.6 or later on the 23 line), so write only TypeScript that can be erased: types and interfaces are fine, `enum`, `namespace` and constructor parameter properties are not.
-- The `init` template imports `defineConfig` from `smokejumper`, so the package has to be installed in the project.
-- If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
+- The file is settings (`key: value`) in YAML 1.2. Lines that start with `#` are comments. Loading it runs no code.
+- It is a regular file (a link to one is fine) of at most 256 KB, with at most 100 aliases (`*name`). A folder with a config name is no config and hides no other name. In the working directory, a link to nothing with a config name is a config that cannot be read, so a command does not go on without its settings. In a folder above it, such a link stops the search with a warning, like the other files that are refused there (see [Finding the config from a subfolder](#finding-the-config-from-a-subfolder)).
+- A name (a key) counts as its text, so `1` and `"1"` are the same key and writing both is an error. An empty name, the merge key `<<` (not part of YAML 1.2) and a control character in a name or in a setting that is a path are errors too.
+- What the file says can still do things. It decides which address is opened, which headers are sent, which environment variables are read and which sign-in script [`auth`](#auth-sign-in-states) runs. Look at a config from a stranger before you run it.
 
-`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
+`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl`, `report`, `runs`, `compare` and `history` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`. A [config in the old TypeScript form](#coming-from-a-typescript-config) with no YAML file beside it is not the same as no config: it stops a command that reads a config, these ones too. `init` is the exception.
 
-This is the config `init` writes, without its comments (the framework is `nextjs-app`, `astro`, `vite` or `generic`, as detected):
+### Editor help
 
-```ts
-import { defineConfig } from 'smokejumper';
+The first line of the file that `init` writes names a JSON Schema:
 
-export default defineConfig({
-  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
-  framework: 'nextjs-app',
-  auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
-});
+```yaml
+# yaml-language-server: $schema=https://unpkg.com/smokejumper/config.schema.json
+```
+
+An editor with the YAML language server (in VS Code, the YAML extension) reads that line, then completes the setting names and marks a wrong one while you type. The schema is the file `config.schema.json` of the package. The address works from the publish of 0.4.0 on and gives the newest version. Only the editor fetches it; Smokejumper does not.
+
+## Environment variables
+
+Keep secrets and preview addresses in environment variables. A text value in the config can read one:
+
+```yaml
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
+```
+
+- `${NAME}` is the value of the variable. When the variable is unset or empty, the command exits 2 with an error that names the setting and the variable.
+- `${NAME:-text}` is `text` when the variable is unset or empty. `text` may be empty, and it may not hold `}` or `${`.
+- `$${` is a literal `${`. A `$` with no brace after it is plain text.
+- `${` with no closing brace, or with a name that is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`), is an error.
+- They work anywhere inside a text value, more than once in one value, and never in a key.
+- They are replaced after the file is parsed, once. A value can therefore not add settings, and a `${...}` inside it is not read again.
+- In `baseURL` and `model.baseURL`, a value in the user name or the password of the address (between the `//` and the `@` that the file writes) may not hold `/`, `\`, `?` or `#`: it would end the password early and send the command to another host. The command exits 2 and names the variable. A user name that is an e-mail address and a password with `@` are fine. When the start of the address is itself a variable (`${URL}`), nothing of this is checked. Write such a password percent-encoded (`%2F` for `/`), or give the password of the app in [`http.credentials`](#http).
+- The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
+- They are read from the environment that the command was given.
+
+Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, and the model key, each only when it has 8 characters or more. Any other setting is stored in the report as its value, so a secret does not belong there.
+
+## Quoting
+
+Most values need no quotes. Put a value in single quotes in these cases:
+
+- It starts with `*`, as a glob often does. Without quotes YAML reads it as a reference to another value: `'**/login'`.
+- It holds `${...}` and stands inside `[ ]` or `{ }`: `['${API_ORIGIN}']`.
+- It is a number that the setting wants as text: `version: '1.4'`.
+- It is the word `true`, `false` or `null` and you mean the text.
+- It starts with a sign that YAML reads its own way, such as `[`, `{`, `!`, `&`, `|`, `>`, `%`, `@` or `#`, or it holds `: ` or ` #`.
+
+In single quotes a backslash stays as written, which a regular expression needs: `match: '/item \d+/'`. Write a single quote inside them twice: `'it''s'`. A value that comes from `${...}` needs no quoting, whatever it holds.
+
+## Coming from a TypeScript config
+
+Before 0.4.0 the config was `smokejumper.config.ts` (or `.mts`, `.mjs`, `.js`). Those files are no longer read, never opened and never run. A command that finds one, and no YAML file beside it, exits 2 with an error that says configs are YAML since 0.4.0, and to run `smokejumper init` and copy your settings into the new file. `--config` that names one gives the same error. `init` writes `smokejumper.config.yaml` and warns that the old file is no longer read. Copy your settings, then delete the old file.
+
+| In the TypeScript file | In the YAML file |
+| --- | --- |
+| `export default { ... }`, `defineConfig`, `satisfies SmokejumperConfig`, the import | nothing: write the settings at the left edge |
+| `process.env.NAME` | `${NAME}` |
+| `process.env.NAME ?? 'text'` | `${NAME:-text}` (an empty variable also gives `text`) |
+| an object or a list | indented lines, one setting or one `- ` entry each |
+| code that works out a value | no form: set an environment variable before the command and read it |
+
+The package no longer exports `defineConfig` or the type `SmokejumperConfig`. The sign-in script of `auth` is still TypeScript.
+
+### Finding the config from a subfolder
+
+A command typed in a folder below the project finds the project's config, as `git` finds its repository. The order:
+
+1. The working directory. A config there is used, with no other check: it is read as it was before the search existed, whoever owns the folder or the file, and whatever the folder's mode. You typed the command there, so you chose that folder (in a folder that another user can write to, such as `/tmp`, that is a choice to look at first).
+2. If there is none, each folder above, nearest first, up to the folder that holds `.git` (a folder, or the file a worktree has). The nearest config wins, and nothing above the `.git` folder is searched. With no `.git` above the working directory, nothing is searched above it.
+3. `--config` skips all of this.
+
+An old TypeScript config in a folder above counts as a config for this search: the walk stops there, with the error of [Coming from a TypeScript config](#coming-from-a-typescript-config). Beside a YAML file it is ignored.
+
+The search is a walk to a parent, and a config decides which address is opened, which headers are sent, which environment variables are read and which sign-in script runs, so the search follows the rules git uses for `safe.directory` (CVE-2022-24765). It starts from the real path of the working directory, and it stops, and says why, when:
+
+- a folder on the way, or the config file itself, is not owned by the user who runs the command;
+- a folder on the way can be written by everyone (the sticky bit is no excuse), or by its group when that is not your own private group: the group id equals your user id and is the group of the process, as on systems that give each user a group of their own. A shared group such as `staff` on macOS has other members, so a folder it can write to stops the walk;
+- the config file can be written by everyone, or by a group that is not your own private group (the same rule as for a folder; a file of mode 0644 or 0600 is taken, and so is 0664 in your private group with umask 002);
+- the config file is a link to a file that is not under the folder that holds the link, or to a file of another user, or the target (or a folder between the folder that holds the link and the target) can be written by everyone or by a group that is not your own (a link to a file of yours in the same folder or below it is taken, and the path printed is the link's);
+- the folder above is named in `GIT_CEILING_DIRECTORIES`;
+- the platform is Windows (it is never searched there).
+
+When the config is found above the working directory, the command writes `config: <path>` to stderr before it uses the file, once per command line. Stdout is never changed, `--json` included, and `--quiet` leaves the line out. The run log records the file used with a `config` line. The project root is the folder of that config, so a command typed in `apps/web` reads and writes the runs, specs and cache of the project, not of `apps/web`. For a second app of a monorepo that needs its own config, run `npx smokejumper init --cwd apps/web`, or `npx smokejumper init --cwd .` from inside it: a config in the working directory itself is always the one used.
+
+When one of these rules stops the search, or refuses a file that was found, and a file with a config name stands in a folder above (the names are looked for; nothing is read or run), a command that goes on with the defaults (`crawl`, `runs`) prints one warning on stderr. It names the folder, the reason and the way out. This holds also with `--json` (stdout stays clean JSON). A command that needs a config says the same once, in its error (below); `spec` and `review`, whose errors name no way out, keep the warning. There is no warning when nothing stopped the search, where no config stands above, and none with `--config`:
+
+```text
+warning: the folders above were not searched: /work/proj can be written by everyone (only /work/proj/apps/web was searched). Run it from the project root, or pass --config <path>
+```
+
+A common cause is a checkout that everyone can write to (mode 0777: some CI runners, WSL drives and shared VM folders). The way out is the one in the warning: run the command from the project root, where the config is used as it is, or pass `--config <path>`.
+
+When no config is found, the message names the folder it looked in and, when it searched above, the folder it went up to and why it stopped:
+
+For example, it says that it found no config in `/work/proj/apps/web` or in a folder above it up to `/work/proj`, which holds `.git`, and to create one with `smokejumper init`.
+
+When a rule stopped the search or refused the file, and a config stands above, the message does not advise `init` (it would make a second config in the subfolder), and the hints after a command advise none either. It ends with the way out: `Run it from the project root, or pass --config <path>`. `init` with no `--cwd` writes nothing there, says why and names `init --cwd .`, as it does for a config that is used. Where no config stands above, there is no warning and the message advises `init` as before.
+
+### What init writes
+
+`npx smokejumper init` writes `smokejumper.config.yaml`, whatever `package.json` says. The file is made from the settings table below, so a setting added to the tool shows up in a new file by itself. `npx smokejumper init --print-config` prints it and writes nothing, also where a config exists: use it to see the settings an older config does not list. Three settings are on (`baseURL`, `framework`, `auth`). Every other setting follows once, in the order of the table, with a line that explains it, commented out at its default. Everything that is off has one `# ` in front: remove it from a setting's line to switch that setting on. A section (`http`, `model`, `crawl` and so on) is commented as a whole, with its explanations as comments inside it: toggle the comment of all its lines, or remove the mark from the line you want and from each line that opens a block around it. A section with nothing under it is an error, because it has no value. A setting with no default (headers, credentials, `app.version`, `model.pricing`, `crawl.auth`, `concurrency`) stands in its place, marked `Example`: it has a second `# `, so remove that one too and give it your own value. A key written twice in one block is an error.
+
+The `setup` line of `auth` names the sign-in script that `init` wrote: `smokejumper/auth.setup.ts` in a package with `"type": "module"`, else `smokejumper/auth.setup.mts`. Without that field Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` script, and an `.mts` file is always an ES module.
+
+The three settings that are on:
+
+```yaml
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+framework: nextjs-app
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.ts
 ```
 
 `framework` picks the impact-map adapter that `npx smokejumper impact` and `npx smokejumper run --changed` use to map a diff to specs (see [`framework`](#framework)).
@@ -33,13 +132,28 @@ export default defineConfig({
 Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
-error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
-error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
-error: /app/smokejumper.config.ts: missing required config key "baseURL"
+error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, exclude, ignore, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
+error: /app/smokejumper.config.yaml: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
+error: /app/smokejumper.config.yaml: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
+error: /app/smokejumper.config.yaml: missing required config key "baseURL"
 ```
 
-An `auth` entry with a key other than `storageState` and `setup` is an error too (`invalid config key "auth.user": Unrecognized key: "script"`). A config that throws while loading, or has no default export, is an error that names the file.
+An `auth` entry with a key other than `storageState` and `setup` is an error too (`invalid config key "auth.user": Unrecognized key: "script"`).
+
+A mistake in the YAML itself is also one error that names the file, with the line and the column where there is one:
+
+| What is wrong | What the error says |
+| --- | --- |
+| YAML that does not parse, a key written twice, a tab, a second document, an unknown tag | the line and column, and what is wrong |
+| `${NAME}` inside `[ ]` or `{ }` without quotes | put quotes around `${...}` there |
+| a value that starts with `*` | a glob that starts with `*` needs quotes |
+| a setting or a block with nothing after the colon | it has no value: give it one, or remove the line |
+| a number where text is needed (`version: 1.4`) | put it in quotes |
+| an empty file, a list or a plain text | the config must be settings (`key: value`), with the accepted keys |
+| a variable that is unset or empty | the setting, the variable and the `${NAME:-text}` form |
+| an old TypeScript config and no YAML file | configs are YAML since 0.4.0 (see [Coming from a TypeScript config](#coming-from-a-typescript-config)) |
+
+No error prints a line of the file or a message of the YAML parser, and none prints a value that came from the environment or a value under `http` or `apiOrigins`. `(not shown)` in an error stands for a name (a key) that holds a space, `:` or `=`: it may be a `key: value` pair written as a name, so it may hold a secret.
 
 ## Keys
 
@@ -48,7 +162,9 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup, `auth from-chrome`, `auth login` |
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
-| `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
+| `viewports` | (number, name or screen)[] | `['phone', 'tablet', 'windows-16', 'macbook-16']` | `run`, `crawl`, `baseline` |
+| `exclude` | string[] | `[]` | `run`, `crawl`, `baseline`, `plan`, `impact`, `routes`: pages to leave out (see [`exclude`](#exclude)) |
+| `ignore` | `{ check, rule?, route?, match?, reason }[]` | `[]` | `run`, `crawl`, `baseline`: findings that are reported but never fail a run (see [`ignore`](#ignore)) |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
 | `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
@@ -73,6 +189,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.a11y.gate` | boolean | `false` | `run`, `crawl`, `baseline`: a critical or serious accessibility violation fails the run (see [`checks`](#checks)) |
 | `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
 | `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
@@ -92,13 +209,13 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
 | `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
-| `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
-| `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry the short name of this computer (see [`runIdHost`](#runidhost)) |
+| `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log); `report`, `runs`, `review`, `analyze`, `compare`, `history` and `spec` (where runs are read); `impact` and `run --changed` (never counted as a change) |
+| `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry your user name (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
 ### `baseURL`
 
-The app under test: an absolute `http://` or `https://` URL. `run --base-url <url>` overrides it (trailing slashes are dropped), and `crawl <url>` replaces it with the origin of `<url>`. The config is a module, so an expression such as `process.env.PREVIEW_URL ?? 'http://localhost:3000'` works.
+The app under test: an absolute `http://` or `https://` URL. `run --base-url <url>` overrides it (trailing slashes are dropped), and `crawl <url>` replaces it with the origin of `<url>`. `${PREVIEW_URL:-http://localhost:3000}` takes the address of a preview from the environment, and the local one when the variable is unset.
 
 Before any browser starts, `run` and `baseline` request this URL (a crawl requests its start URL instead; both send the [`http`](#http) options) with a 10 s timeout and follow no redirect. Any HTTP answer counts as reachable; no answer exits 2 (`cannot reach http://localhost:3000: ECONNREFUSED`). Spec URLs are relative to its path: `url: /checkout` against `https://host/app` loads `https://host/app/checkout` (see [specs.md](specs.md#url)).
 
@@ -112,16 +229,105 @@ The folder of spec files. See [specs.md](specs.md#files).
 
 ### `viewports`
 
-Default widths for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). Integers from 200 to 4000, at least one. Below 768 a page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
+The screen sizes every page is checked at: for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). At least one entry. An entry takes one of three forms, and a list may mix them:
+
+```yaml
+viewports:
+  - phone                                        # a built-in name
+  - 1440                                         # a width in pixels
+  - { name: kiosk, width: 1080, height: 1920 }   # your own screen, with a height
+  - { name: wall, width: 2560, ratio: '21:9' }   # your own screen, with a width:height ratio
+```
+
+The built-in screens, in CSS pixels. The default is all four:
+
+| Name | Width x height | The report calls it |
+|---|---|---|
+| `phone` | 375 x 812 | phone |
+| `tablet` | 768 x 1024 | tablet |
+| `windows-16` | 1536 x 960 | 16-inch Windows laptop |
+| `macbook-16` | 1728 x 1117 | 16-inch MacBook Pro |
+
+These are the sizes of the whole screen, not of a browser window with its toolbars.
+
+- A width is a whole number from 200 to 4000, and so is a height, given or worked out from a ratio.
+- A width of a built-in screen gets that screen's height (`768` is 768 x 1024). Any other width is 812 px high below 768 and 900 px high from 768 up.
+- A screen narrower than 768 px is emulated as a phone (mobile viewport, touch); from 768 up it is a desktop window.
+- Your own screen has a `name` (1 to 32 lower-case letters, digits or hyphens, not a built-in name) and a `width`, and a `height` or a `ratio` or neither. The report shows the name as you wrote it.
+- **The width tells sizes apart.** Findings, screenshots, file names and comparisons between runs are keyed by width, so two different entries of one width are refused (the same width or name written twice counts once). A change of height alone keeps the same key; `compare` says when a height changed, for runs that recorded it.
+- Every page is loaded and checked once at each size, so each size adds one page pass for every page and makes the run longer; by how much depends on the app. List fewer for a quicker run.
+
+### `exclude`
+
+Pages that no command visits or checks, as path globs that start with `/` or `*`. Use it for a page you do not want looked at; to keep looking and only quiet one finding, use [`ignore`](#ignore).
+
+```yaml
+exclude:
+  - '/admin/**'
+  - /reports/live
+  - '/products/[id]'
+```
+
+- A glob matches the path of the page as [`crawl.exclude`](#crawl) does (with or without a trailing slash, any letter case, the base path included, and with a percent-coded letter or digit read as it is written, so `/%61dmin` is `/admin`). It also matches the route of a spec as written, so `/products/[id]` names that spec, and `/products/*` names it by the page it loads.
+- `--exclude <glob>` on `run`, `crawl`, `baseline` and `plan` adds to it for one command. `crawl.exclude` adds to it in a crawl.
+- A matching spec does not run, and a matching page is not crawled, probed by the link check, visited by `plan` or drafted.
+- A redirect into a matching page that a `HEAD` request shows is not followed. With `exclude` set, a page that a run loads (a spec page, the pages of a changed run, a page of `plan`) is asked by hand before it is loaded, through up to 20 redirects, also ones that pass through another site or go from http to https, for at most 20 seconds in all (the run's time limit counts too); the `http` options and the saved sign-in go to the page's own origin only (so when a signed-in chain passes through another scheme or `www.` of the site, which is asked without them, a redirect behind it leaves no page out: the page is loaded and judged by where it lands). A request that fails as a `HEAD` is repeated as a `GET` at that hop, which reads the headers and asks for one byte of the body. The ordinary link probe of a crawl, and `plan` with `http` access, is another probe: it follows up to 5 redirects and stops at a hop to another origin, as without `exclude`; it also stops at a hop that a glob names. A server that redirects only a `GET` of a page it was not asked about, a chain that could not be seen to its end (longer, a timeout, an error), and a script of the page can still request the matching page once: it gets no page entry and no finding.
+- An excluded path never hides a problem of a page you did ask to check. A page that ends up on another origin is a `page` finding that gates, whatever the globs say: only a move within the page's own site (its origin, or another scheme or `www.` of its host) can be left out. A landing on a login path gates too, and so does a page of a spec with `auth` that is sent to any other path: that is most likely the sign-in page after the saved login expired.
+- Before a run starts, one request checks that the site answers. It asks no excluded page: the base URL, else the root, else a page of the run. When all of those are excluded it asks the root (`/`).
+- The report has `run.excluded` (the globs and the paths) and the terminal says how many routes were left out. A crawl of another site keeps the paths only.
+- `baseline --prune` keeps the entries of a page that was left out, and a comparison counts its problems as "not checked", never as fixed.
+- A page that a redirect or a script takes to an excluded page of the site is not checked, and the flows of its spec do not run there.
+- Not covered: a step of a flow that itself goes to an excluded page, and a request that a page's own script or markup makes to such a path (an image, a fetch).
+
+### `ignore`
+
+Findings that are checked and reported but never fail a run: a console message of a vendor script, a known overflow of one page. A finding a rule matches has the status `suppressed` in the report, with the rule and your reason.
+
+```yaml
+ignore:
+  - check: console
+    match: ResizeObserver loop
+    reason: harmless browser message
+  - check: a11y
+    rule: color-contrast
+    route: '/legal/**'
+    reason: legal text, redesign planned
+  - check: failed-requests
+    match: GET https://stats.example.com/
+    reason: blocked by ad blockers
+  - check: overflow
+    route: /reports
+    match: .data-grid
+    reason: the grid scrolls on purpose
+```
+
+| Field | Matches |
+| --- | --- |
+| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `flow` |
+| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security` |
+| `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
+| `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |
+| `reason` | required: why, in one line of up to 200 characters |
+
+- Every field that is given must match. At least one of `rule`, `route` and `match` is needed, and none may mean "everything", so a rule never switches a whole check off: for that, see [`checks`](#checks).
+- "Everything" is judged by what a pattern matches, not by how it is written. Each `route` and `match` is tried on a dozen ordinary routes (the home page and routes of one, two and three segments) and a dozen ordinary messages, requests and selectors. One that matches 80 percent or more of them is refused, with `matches nearly every route` or `matches nearly every text`: `/**`, `/!(admin)/**`, `/./`, `/\w/`, `e`. This catches a mistake; it is no guarantee, and a rule that is broad in other ways is taken. `/*/*/**` (two segments or more) and `/(\d+\.)+\d+/` are taken.
+- One finding can stand for several things: the same problem at several addresses of a route, at several screen sizes, or with texts that differ only in digits. A rule covers it only when it covers every one of them: every address for `route`, and the text at every screen size and page for `match`. Otherwise the finding stays and shows one that the rule does not cover, and it gates and is as severe as what is left open: it gates as before unless all that gated is covered. Two rules that cover a part each do not add up: write one that covers all, such as a wider glob. An entry of the ignore file names the finding as a whole. A page hands on at most 50 different texts of one finding. A finding with more says so (`details.moreTexts`), no `match` covers it, and the report has a warning that names the rule: ignore it with `route` alone, or with an entry of the ignore file.
+- A `/regular expression/` is run under a time limit of a quarter of a second for one text and two seconds for all the texts of a run together, and reads the whole text. One that runs longer on a text, or has spent its two seconds, is switched off for the rest of the process: its rule ignores nothing in that run, also no finding it had matched before (so the result does not depend on the order of the findings), and the report has one warning that names the rule. One that is too slow already on the ordinary texts above is refused when the config is read. Write it without a repeated group inside a repeated group (`/(a+)+$/`) to avoid both. Plain text is looked for in all of the text.
+- A secret the run knows (a header value, the password, the model key) is shown as `REDACTED` in the reason and the pattern of the report. The rule still matches as you wrote it.
+- **Refused:** `check: 'page'` (a page that did not load was not checked: leave it out with [`exclude`](#exclude)). A rule without `route` holds for every page, so it is not applied to a secret in a URL or a page, nor to a page that scrolls sideways as a whole: name the page with `route`. The report then has a warning.
+- A rule that matched nothing in a run that covered everything is named in one line of the terminal: it may be out of date.
+- A crawl of another site reads no rules.
+- To ignore one finding you have seen, without writing a rule: [`smokejumper ignore`](cli.md#ignore). Which way to use when: [checks.md](checks.md#ways-to-silence-a-finding).
 
 ### `auth`: sign-in states
 
 Named sign-in states. A spec opts in with `auth: <name>`.
 
-```ts
-auth: {
-  user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' },
-},
+```yaml
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.ts
 ```
 
 Three ways to get the state file:
@@ -141,7 +347,7 @@ An entry needs no `setup` for the two commands. **With `setup` present, an expir
 - Page passes of a spec with `auth` use the state, and so do the link checks made from that spec's page. In a crawl, a link whose path matches such a spec is also checked with that session before it is followed.
 - These exit 2: a spec naming a state that is not in `auth`; a missing state file with no `setup` (the message ends `Run smokejumper auth from-chrome <name> to save one, or add a setup script`); a `setup` file that does not exist; a script without a default-exported function.
 - `init` adds `.auth/` to `.gitignore`. Never commit a session.
-- A pass that uses a state, and a pass that sends `http.headers` or `http.credentials`, never requests a logout or delete path: `/users/sign_out`, `/Account/LogOff`, `/account/delete`, `/unsubscribe/...` (not `/blog/how-to-delete-x`). A path segment that starts with `logout`, `logoff`, `signout`, `signoff`, `delete`, `destroy`, `deactivate` or `unsubscribe` is on the list, after it is decoded, lower-cased and stripped of `-` and `_`. The report names every path it skipped: the warning `signed-in safety: N path(s) were not requested: ...` and `run.safety`. The rule, where it applies and its limits (the path only, not the method or the query; a copied Chrome session can be logged out or rotated by the app; trace files hold the session cookie, so use a test account): [cli.md](cli.md#signed-in-safety). A run that only sends `http.headers` skips paths that 0.2 requested.
+- A pass that uses a state, and a pass that sends `http.headers` or `http.credentials`, never requests a logout or delete path: `/users/sign_out`, `/Account/LogOff`, `/account/delete`, `/unsubscribe/...` (not `/blog/how-to-delete-x`). A path segment that starts with `logout`, `logoff`, `signout`, `signoff`, `delete`, `destroy`, `deactivate` or `unsubscribe` is on the list, after it is decoded, lower-cased and stripped of `-` and `_`. A script, stylesheet or font file with its extension is loaded whatever it is called; an image or media file only when its name holds more than the listed word (`delete-icon.png`, not `sign_out.png` or `/logout/pixel.gif`). The report names every path it skipped: the warning `signed-in safety: N path(s) were not requested: ...` and `run.safety`. The rule, where it applies and its limits (the path only, not the method or the query; a copied Chrome session can be logged out or rotated by the app; trace files hold the session cookie, so use a test account): [cli.md](cli.md#signed-in-safety). A run that only sends `http.headers` skips paths that 0.2 requested.
 
 The script `init` writes, without its header comment. Change the steps to match your sign-in page, and keep credentials in environment variables, never in the file:
 
@@ -178,27 +384,31 @@ In `crawl`, the link check follows redirects before a page is visited. A page th
 
 Access to a protected preview (a Vercel Deployment Protection bypass, a header token, HTTP basic auth), applied to everything Smokejumper requests from the app: every page and flow context, the sign-in `setup` script's context, the link probes, the reachability check, and `plan` and the drafts of `run --changed`.
 
-```ts
-http: {
-  headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' },
-  credentials: { username: 'ci', password: process.env.PREVIEW_PASSWORD ?? '' },
-  ignoreHTTPSErrors: false,
-},
+```yaml
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
+  credentials:
+    username: ci
+    password: ${PREVIEW_PASSWORD}
+  ignoreHTTPSErrors: false
 ```
 
-- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. An empty or blank value, the names `Host`, `Cookie`, `Content-Length` and `Connection` (in any letter case; the browser manages them, and a login cookie goes through `auth.storageState`), and two names that differ only in letter case are config errors (exit 2) that name the header and never its value, in `http.headers` and in `SMOKEJUMPER_HEADERS` alike; the `process.env.X ?? ''` pattern therefore fails loudly when the variable is unset instead of sending an empty header. The first load of the page of a run pass (a page pass or a flow pass) is first asked by hand, hop by hop, and the page is not loaded when its redirect chain leaves the app's origin (a `redirected-offsite` finding, with nothing requested at the other origin; see [cli.md](cli.md#signed-in-safety) for the loads that are not asked first). **Known limit:** when the app itself answers any other request (an image, a fetch, a script) with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and puts the configured headers back on every later hop, so that origin receives them, and so does every origin the chain is redirected on to after it (an `Authorization` you put in `headers` included; `credentials` below are not affected). The fix would be to answer each request through the test runner, but the hop after a redirect it answers is not routed, so a same-origin redirect would reach the protected app without the header. A pinned test (`KNOWN LIMIT` in `http-access.browser.test.ts`) shows it for an image and a fetch. Do not put a secret in `headers` that an identity provider must not see.
+- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. An empty or blank value, the names `Host`, `Cookie`, `Content-Length` and `Connection` (in any letter case; the browser manages them, and a login cookie goes through `auth.storageState`), and two names that differ only in letter case are config errors (exit 2) that name the header and never its value, in `http.headers` and in `SMOKEJUMPER_HEADERS` alike. A header written `${NAME}` therefore never goes out empty: with the variable unset or empty, the command exits 2 and names the variable. `${NAME:-}` gives an empty text, which is refused the same way. The example that `init` writes (commented out, marked `Example`) names a variable, `PREVIEW_BYPASS`, that must be set before you turn it on. The first load of the page of a run pass (a page pass or a flow pass) is first asked by hand, hop by hop, and the page is not loaded when its redirect chain leaves the app's origin (a `redirected-offsite` finding, with nothing requested at the other origin; see [cli.md](cli.md#signed-in-safety) for the loads that are not asked first). **Known limit:** when the app itself answers any other request (an image, a fetch, a script) with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and puts the configured headers back on every later hop, so that origin receives them, and so does every origin the chain is redirected on to after it (an `Authorization` you put in `headers` included; `credentials` below are not affected). The fix would be to answer each request through the test runner, but the hop after a redirect it answers is not routed, so a same-origin redirect would reach the protected app without the header. A pinned test (`KNOWN LIMIT` in `http-access.browser.test.ts`) shows it for an image and a fetch. Do not put a secret in `headers` that an identity provider must not see.
 - `credentials`: HTTP basic auth, offered to the app's own origin only after it answers 401 with a Basic challenge (Playwright's origin-scoped credentials, set after the trace starts so that the trace's context options carry no password). The password is never sent up front, so an app redirect to another origin cannot carry it there, and an app that answers 401 without a `WWW-Authenticate: Basic` challenge is not signed in (D155: send `Authorization: Basic <base64 of user:password>` through `headers` instead; it goes to the app's own origin only and is subject to the known limit above). The `username` may not contain `:`. The link probes and the reachability check have no redirect to leak to and send it up front.
 - `ignoreHTTPSErrors`: accept a self-signed or otherwise invalid certificate. It applies to the pages and the probes.
 - The app's own origin is the origin of `baseURL` (after `--base-url`), and for a crawl the origin the start URL is typed on plus the origin it finally lands on after a scheme or `www.` redirect (D198). A hop the start URL only passes through is probed without `http.headers` and `http.credentials`, and an origin reached by a downgrade from `https` to `http` never gets them (the crawl follows the redirect, warns, and reads that origin anonymously). A spec page whose own `url` is on another origin gets none of it, and `crawl <url>` on a URL that is not the config's `baseURL` is anonymous (D152): it takes none of the project's `http` values.
 - The Action's `headers` input, and any run, can add headers with the `SMOKEJUMPER_HEADERS` environment variable: one `Name: value` per line, merged over `http.headers` (the variable wins on the same name, in any letter case, and it applies to a crawl of any URL because you gave it for that run). A bad line exits 2 naming its number, never its text.
 
-A credential carried in a URL is redacted too (D178). User info (`https://ci:secret@preview.example.com`, from `--base-url`, `baseURL`, a crawl URL or a link) is written as `REDACTED@host`, and the value of a query parameter whose name contains `token`, `key`, `secret`, `sig`, `code`, `auth`, `session`, `passw`, `pwd`, `credential`, `jwt`, `bearer`, `otp` or `nonce` (any letter case) is written as `REDACTED`, with the name kept (`/api/export?access_token=REDACTED`). This applies to every string of `report.json` (findings, pages, flow errors, warnings, `run.baseURL`), so to the HTML report, `junit.xml`, `summary.md`, the PR comment and the CLI's output, to `requests/*.json` and to every line the CLI prints to stderr while it runs (progress, warnings, errors and the `--verbose` debug lines, D182). Prefer `http.credentials` to user info in a URL: the browser may not accept it. The fingerprint of a finding is still computed from the unredacted target, so a baseline matches as before.
+A credential carried in a URL is redacted too (D178). User info (`https://ci:secret@preview.example.com`, from `--base-url`, `baseURL`, a crawl URL or a link) is written as `REDACTED@host`, and the value of a query parameter whose name contains `token`, `key`, `secret`, `sig`, `code`, `auth`, `session`, `passw`, `pwd`, `credential`, `jwt`, `bearer`, `otp`, `nonce` or `bypass` (any letter case) is written as `REDACTED`, with the name kept (`/api/export?access_token=REDACTED`). This applies to every string of `report.json` (findings, pages, flow errors, warnings, `run.baseURL`), so to the HTML report, `junit.xml`, `summary.md`, the PR comment and the CLI's output, to `requests/*.json` and to every line the CLI prints to stderr while it runs (progress, warnings, errors and the `--verbose` debug lines, D182). Prefer `http.credentials` to user info in a URL: the browser may not accept it. The fingerprint of a finding is still computed from the unredacted target, so a baseline matches as before.
 
-What is and is not recorded. The values are written to no `report.json`, `report.html`, `junit.xml`, `summary.md`, `requests/*.json`, `llm.jsonl`, log line or error message (a rejected value is not echoed). A **Playwright trace** (`traces/*.zip`, written when a page has a finding) records every request as it was sent, headers included, in its network log and its action log, so treat a trace as holding the secret: the Action leaves traces out of the artifact by default (`upload-traces: 'false'`), and a trace's recorded context options carry no header or password. The screenshot and the page's own text can show what the page itself displays.
+What is and is not recorded. The values are written to no `report.json`, `report.html`, `junit.xml`, `summary.md`, `requests/*.json`, `llm.jsonl`, log line or error message (a rejected value is not echoed). A **Playwright trace** (`traces/*.zip`, written when a page has a finding) records every request as it was sent, headers included, in its network log and its action log, so treat a trace as holding the secret: the Action leaves traces out of the artifact by default (`upload-traces: 'false'`), and a trace's recorded context options carry no header or password. The screenshot and the page's own text can show what the page itself displays. A run also replaces the secret values it knows where it writes a page's words; which values, and what stays (routes, pictures, traces, the cookies of a saved sign-in), is in [cli.md](cli.md#known-secrets).
 
-```ts
-// Vercel: the bypass secret from the project's settings (Protection Bypass for Automation)
-http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
+```yaml
+# Vercel: the bypass secret from the project's settings (Protection Bypass for Automation)
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
 ```
 
 ### `apiOrigins`
@@ -228,8 +438,8 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 - `maxPages` (default 50, an integer from 1 to 1000): how many distinct URLs a crawl visits. `crawl --max-pages` overrides it for one crawl. It is the limit that the sentence `page limit reached: checked <maxPages> pages and found at least <moreFound> more` names, and `report.json` records it with the count as `run.crawl` (D309).
 - `sameOrigin`: only `true` is accepted. A crawl never leaves the origin it starts on; that is the start URL's origin, or the origin a scheme or `www.` redirect of the start URL moves it to.
-- `auth` (optional, a key of [`auth`](#auth); an unknown name is a config error that lists the accepted ones, `invalid config key "crawl.auth": unknown auth "x"; accepted: user`): every crawled page is requested with that saved sign-in, so a crawl of an app behind a login checks the pages and not the login page (D322). A page that a spec with its own `auth` covers keeps that spec's sign-in. It applies to a crawl of the config's `baseURL` origin, and to another origin only with `--project`; on any other crawl it is dropped and the anonymous notice says `(crawl.auth "<name>" is not used)`. `crawl --auth <name>` replaces it for one crawl. A crawl signed in this way follows the [signed-in safety](cli.md#signed-in-safety) list, writes `run.crawlAuth` in `report.json` and prints `crawling signed in as "<name>"` on stderr. The session can be logged out or rotated by the app mid-crawl (the pages after that gate as `redirected-to-login`), and the trace files hold the session cookie, so use a test account. See [cli.md](cli.md#crawl).
-- `exclude`: path globs added to the built-in `**/logout*`, `**/log-out*`, `**/signout*` and `**/sign-out*`. A path is matched with and without its leading slash, and `*` does not cross a `/`, so `**/logout*` matches `/logout` and `/account/logout` but not `/logout/now`. A link is matched as written and without its trailing slashes, so `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). A glob matches the full path of the page, base path included: under a `baseURL` of `https://host/app`, `/app/admin` or `**/admin` excludes `/app/admin/`, and `/admin` does not. A glob matches in any letter case, so `**/logout*` matches `/Logout` and `/admin/**` matches `/Admin/users` (changes D230). Excluded paths are never visited by a crawl, and the broken-links check never requests a link whose own path is excluded, in `crawl` and in `run`. A redirect **hop** into an excluded path is stopped only in a few places: by the probe of a crawl that carries credentials (a saved sign-in, `http.headers` or `http.credentials`), and by the visits of `plan`, `routes` and the drafts of `run --changed` when `http.headers` or `http.credentials` are sent. In `run` mode, and for a crawl probe that carries no credentials, a link or a page that redirects through an excluded path is followed to its end (with the session when the pass has one), so `exclude` is not a way to keep a request away from a state-changing endpoint that a redirect leads to (D354). A crawl names the links it did not visit for this reason in one warning, `excluded: N path(s) matched an exclude glob and were not visited: ...`.
+- `auth` (optional, a key of [`auth`](#auth); an unknown name is a config error that lists the accepted ones, `invalid config key "crawl.auth": unknown auth "x"; accepted: user`): every crawled page is requested with that saved sign-in, so a crawl of an app behind a login checks the pages and not the login page (D322). A page that a spec with its own `auth` covers keeps that spec's sign-in. It applies to a crawl of the config's `baseURL` origin, and to another origin only with `--project`; on any other crawl it is dropped and the anonymous notice says `(crawl.auth "<name>" is not used)`. `crawl --auth <name>` replaces it for one crawl. A crawl signed in this way follows the [signed-in safety](cli.md#signed-in-safety) list, writes `run.crawlAuth` in `report.json` and prints `crawling signed in as "<name>"` on stderr. A sign-in that the app does not accept, or ends mid-crawl (the session can be logged out or rotated), fails the run: a link that leads to a login path gates as `redirected-to-login`, and one that answers 401 or 403 gates as a failed request. The trace files hold the session cookie, so use a test account. See [cli.md](cli.md#crawl).
+- `exclude`: path globs added to the built-in `**/logout*`, `**/log-out*`, `**/signout*` and `**/sign-out*`. A path is matched with and without its leading slash, and `*` does not cross a `/`, so `**/logout*` matches `/logout` and `/account/logout` but not `/logout/now`. A link is matched as written and without its trailing slashes, so `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). A glob matches the full path of the page, base path included: under a `baseURL` of `https://host/app`, `/app/admin` or `**/admin` excludes `/app/admin/`, and `/admin` does not. A glob matches in any letter case, so `**/logout*` matches `/Logout` and `/admin/**` matches `/Admin/users` (changes D230). Excluded paths are never visited by a crawl, and the broken-links check never requests a link whose own path is excluded, in `crawl` and in `run`. A redirect **hop** into an excluded path is stopped only in a few places: by the probe of a crawl that carries credentials (a saved sign-in, `http.headers` or `http.credentials`), and by the visits of `plan`, `routes` and the drafts of `run --changed` when `http.headers` or `http.credentials` are sent. In `run` mode, and for a crawl probe that carries no credentials, a link or a page that redirects through an excluded path is followed to its end (with the session when the pass has one), so `crawl.exclude` is not a way to keep a request away from a state-changing endpoint that a redirect leads to (D354). The top-level [`exclude`](#exclude) does stop a redirect before such a page. A crawl names the links it did not visit for this reason in one warning, `excluded: N path(s) matched an exclude glob and were not visited: ...`.
 
 ### `baseline`
 
@@ -237,23 +447,40 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `impact`
 
-`ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So `ignore: ['lib/**']` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
+`ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So an `impact.ignore` entry `lib/**` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
 
 ### `capture`
 
-`capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture: { fullPage: false }` to save only the viewport screenshot.
+`capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture.fullPage` to `false` to save only the viewport screenshot.
 
 ### `checks`
 
-Switches for a check as a whole and for its single rules. Only the `security` check has them; its findings are advisory and never gate.
+Switches for the `a11y` and `security` checks.
 
-```ts
-checks: {
-  security: {
-    enabled: true,
-    rules: { 'missing-headers': false },
-  },
-},
+#### `checks.a11y`
+
+Accessibility findings do not fail a run by default. The report lists a critical or serious violation as "Should fix" (and a moderate one; a minor one is "Worth a look"), with the severity axe gave it. To fail the run on critical and serious violations, as 0.3 did:
+
+```yaml
+checks:
+  a11y:
+    gate: true
+```
+
+- `gate` (boolean, default `false`): `true` makes a critical or serious violation "Must fix": the run exits 1. A draft spec's violations never gate, and neither do accepted (baseline) or ignored ones. A crawl of a site with no config uses the default.
+- To ignore a violation on one route, use that spec's [`checks.a11y.ignore`](specs.md#a11yignore-axe-rule-ids). The spec file holds that list; this config does not take it.
+- Comparing a run with an earlier one, a violation that failed the run then and is only reported now is still there, not fixed.
+
+#### `checks.security`
+
+The `security` check has a switch for the whole check and one for each rule; its findings are advisory and never gate.
+
+```yaml
+checks:
+  security:
+    enabled: true
+    rules:
+      missing-headers: false
 ```
 
 - `enabled` (boolean, default `true`): `false` removes the check from the run.
@@ -262,20 +489,30 @@ checks: {
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security
-error: /app/smokejumper.config.ts: unknown config key "checks.security.rule"; accepted keys: enabled, rules
-error: /app/smokejumper.config.ts: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
+error: /app/smokejumper.config.yaml: unknown config key "checks.perf"; accepted keys: security, a11y
+error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
+error: /app/smokejumper.config.yaml: unknown config key "checks.security.rule"; accepted keys: enabled, rules
+error: /app/smokejumper.config.yaml: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
 ```
 
 The config switches a rule off for every page. To accept one finding on one route, use that spec's [`checks.security.ignore`](specs.md#securityignore-rule-ids), which keeps the finding in the report as suppressed.
 
 ### `perf`
 
-The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` and `longRequests` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the fourteen accepted names. 1 KB is 1,024 bytes.
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` and `longRequests` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so setting only `perf.slowApiMs` to `2500` changes one threshold. An unknown key is an error that lists the fourteen accepted names. 1 KB is 1,024 bytes.
 
 `slowWarnMs` and `slowFailMs` are the two limits of the `slow-load` and `slow-request` rules ([checks.md](checks.md#perf)); `slowFailMs` must be greater than `slowWarnMs`, or the config is an error.
 
-`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for; list the long-polling paths of your app here. It works for a crawl, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
+`longRequests` is a list of pathname globs (no query). List the long-polling paths of your app here:
+
+```yaml
+perf:
+  longRequests:
+    - /api/notifications/poll
+    - '/api/live/**'
+```
+
+A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for. The list works for a crawl too, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
 
 Two rules look at a listed path differently, on purpose:
 
@@ -306,7 +543,9 @@ Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>
 
 ### `runIdHost`
 
-`true` by default: a run id carries the short name of the computer that made the run, between the time and the four random characters (`20261219-221500-dev-macbook-pro-a1b2`), and the report is also written as a file for sharing, `smokejumper-<computer>-<run id>.html`, beside `report.html` (see [The run directory](cli.md#the-run-directory)). The short name is the first part of the host name (before the first `.`), lowercase, with every other character turned to `-`, cut at 20 characters in the id and at 63 in the file name. On a CI runner it is the runner's name. That name is then in `report.json`, the report page, `summary.md`, the pull request comment and, for the name of a log file, in the log folder in your home folder (see [The run log](cli.md#the-run-log)). `runIdHost: false` leaves it out of all of these: ids are `<time>-<4 hex>`, the shareable copy is `smokejumper-<run id>.html`, and a log file is named with the time and four random characters only. The environment variable `SMOKEJUMPER_RUN_ID_HOST=0` does the same for one command, with a config or without one, and wins over `runIdHost: true`; unset or empty leaves the config in charge; any other value (`1` and `false` included) exits 2 ([cli.md](cli.md#environment-variables), D374). Only the command that makes a run puts the name into a run folder; `review` and `analyze` read it for their own log file and write it nowhere in a run folder that exists.
+`true` by default: a run id carries your user name (what `whoami` prints) between the time and the four random characters (`20261219-221500-pat-tester-a1b2`), and the report is also written as a file for sharing, `smokejumper-<run id>.html`, beside `report.html` (see [The run directory](cli.md#the-run-directory)). The name of the setting is from 0.3, which put the computer's name there; a run made by 0.3 keeps its id and is still listed, compared and updated. The name is written lowercase, with every other character turned to `-` (`Pat.Tester` becomes `pat-tester`; of `DOMAIN\user` only `user`), cut at 20 characters in the id and at 63 in the file name. On a CI runner it is the user the job runs as. Where the user id has no entry in the password file (some containers), or the name has no letter from `a` to `z` and no digit, the id has no name, with no warning.
+
+**A user name is personal, and it travels with a file you send.** It is in `report.json`, the report page, `summary.md`, the pull request comment and, for the name of a log file, in the log folder in your home folder (see [The run log](cli.md#the-run-log)). `runIdHost: false` leaves it out of all of these: ids are `<time>-<4 hex>`, the shareable copy is `smokejumper-<run id>.html`, and a log file is named with the time and four random characters only. The environment variable `SMOKEJUMPER_RUN_ID_HOST=0` does the same for one command, with a config or without one, and wins over `runIdHost: true`; unset or empty leaves the config in charge; any other value (`1` and `false` included) exits 2 ([cli.md](cli.md#environment-variables), D374). Only the command that makes a run puts the name into a run folder; `review` and `analyze` read it for their own log file and write it nowhere in a run folder that exists.
 
 ### `concurrency`
 
@@ -314,69 +553,96 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ## A config with every key
 
-Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`:
+Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`. `VERCEL_AUTOMATION_BYPASS_SECRET` must be set, or a command exits 2. This block is written by hand; `npx smokejumper init --print-config` prints the same settings, each with its explanation, made from the table above, so it is always current.
 
-```ts
-import { defineConfig } from 'smokejumper';
-
-export default defineConfig({
-  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
-  framework: 'nextjs-app',
-  specsDir: 'smokejumper/specs',
-  viewports: [375, 768, 1440],
-  auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
-  loginPaths: ['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**'],
-  http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
-  apiOrigins: ['https://api.example.com'],
-  app: { version: '1.4.2' },
-  model: {
-    baseURL: 'https://api.anthropic.com/v1',
-    name: 'claude-haiku-5-5',
-    planner: 'claude-sonnet-5-5',
-    apiKeyEnv: 'SMOKEJUMPER_API_KEY',
-    judge: 'advisory',
-    pricing: {},
-  },
-  cache: { dir: '.smokejumper/cache' },
-  budget: { maxUsdPerRun: 0.5, maxMinutes: 10 },
-  crawl: { maxPages: 50, sameOrigin: true, exclude: ['/admin/**'] },
-  baseline: { file: 'smokejumper/baseline.json' },
-  impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
-  capture: { fullPage: true },
-  checks: {
-    security: {
-      enabled: true,
-      rules: {
-        'secret-in-url': true,
-        'secret-in-page': true,
-        'mixed-content': true,
-        'cookie-flags': true,
-        'missing-headers': true,
-        'open-cors': true,
-        'server-disclosure': true,
-      },
-    },
-  },
-  perf: {
-    oversizedImageRatio: 4,
-    oversizedImageMinKb: 50,
-    uncompressedTextMinKb: 10,
-    largeJsKb: 300,
-    heavyPageKb: 3072,
-    slowApiMs: 1000,
-    slowWarnMs: 5000,
-    slowFailMs: 10000,
-    longRequests: [],
-    renderBlockingCssKb: 20,
-    lazyImageMinKb: 10,
-    unusedJsPercent: 60,
-    unusedJsMinKb: 250,
-    gateBudgets: false,
-  },
-  lighthouse: { enabled: false, formFactor: 'mobile' },
-  logs: { keep: 200 },
-  runsDir: '.smokejumper/runs',
-  runIdHost: true,
-  concurrency: 4,
-});
+```yaml
+# yaml-language-server: $schema=https://unpkg.com/smokejumper/config.schema.json
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+framework: nextjs-app
+specsDir: smokejumper/specs
+viewports: [phone, tablet, windows-16, macbook-16]
+exclude: []
+ignore: []
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.ts
+loginPaths:
+  - '**/login'
+  - '**/log-in'
+  - '**/signin'
+  - '**/sign-in'
+  - '**/sign_in'
+  - /auth
+  - '/auth/**'
+  - '/api/auth/signin/**'
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
+apiOrigins:
+  - https://api.example.com
+app:
+  version: '1.4.2'
+model:
+  baseURL: https://api.anthropic.com/v1
+  name: claude-haiku-5-5
+  planner: claude-sonnet-5-5
+  apiKeyEnv: SMOKEJUMPER_API_KEY
+  judge: advisory
+  pricing: {}
+cache:
+  dir: .smokejumper/cache
+budget:
+  maxUsdPerRun: 0.5
+  maxMinutes: 10
+crawl:
+  maxPages: 50
+  sameOrigin: true
+  exclude:
+    - '/admin/**'
+baseline:
+  file: smokejumper/baseline.json
+impact:
+  ignore:
+    - 'storybook/**'
+  global:
+    - src/styles/tokens.ts
+capture:
+  fullPage: true
+checks:
+  a11y:
+    gate: false
+  security:
+    enabled: true
+    rules:
+      secret-in-url: true
+      secret-in-page: true
+      mixed-content: true
+      cookie-flags: true
+      missing-headers: true
+      open-cors: true
+      server-disclosure: true
+perf:
+  oversizedImageRatio: 4
+  oversizedImageMinKb: 50
+  uncompressedTextMinKb: 10
+  largeJsKb: 300
+  heavyPageKb: 3072
+  slowApiMs: 1000
+  slowWarnMs: 5000
+  slowFailMs: 10000
+  longRequests: []
+  renderBlockingCssKb: 20
+  lazyImageMinKb: 10
+  unusedJsPercent: 60
+  unusedJsMinKb: 250
+  gateBudgets: false
+lighthouse:
+  enabled: false
+  formFactor: mobile
+logs:
+  keep: 200
+runsDir: .smokejumper/runs
+runIdHost: true
+concurrency: 4
 ```

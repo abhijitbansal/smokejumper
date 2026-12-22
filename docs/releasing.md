@@ -20,18 +20,20 @@ Publishing needs the owner. The name `smokejumper` is registered: `smokejumper@0
 | --- | --- |
 | `dist/cli.js` | the `smokejumper` command |
 | `dist/main-*.js` | the CLI proper: `dist/cli.js` checks the Node version, then imports it |
-| `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
-| `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
+| `dist/index.js`, `dist/chunk-*.js` | the package entry and the code the two entry points share |
+| `dist/index.d.ts` | the exported types, inlined: the file imports no `@smokejumper/*` package (D55) |
+| `config.schema.json` | the JSON Schema of the config file, for editor help |
 | `skills/smokejumper/SKILL.md` | the skill, copied from `skills/` by the build |
-| `skills/smokejumper/references/*.md` | the seven reference files of the skill (D234, D242, D269), copied the same way; `commands.md` is generated from the CLI's `--help` (`npx -y pnpm@12.23.0 gen:skill-commands`) |
+| `skills/smokejumper/references/*.md` | the eight reference files of the skill (D234, D242, D269), copied the same way; `commands.md` is generated from the CLI's `--help` (`npx -y pnpm@12.23.0 gen:skill-commands`) |
+| `commands/*.md` | the six Claude Code commands (`ai-review`, `compare`, `crawl`, `qa`, `setup`, `specs`), copied from `commands/` at the repo root by the build. They sit beside `skills/`, not inside it, so `npx skills add` and the skill copy never carry them. `skills install` writes them to `.claude/commands/smokejumper-<name>.md`. |
 | `LICENSE` | Apache-2.0, copied from the repo root by the build |
 | `README.md` | the repository README, copied from the repo root by the build |
 | `package.json` | the manifest as pnpm packs it |
 
 Three things to know before you publish:
 
-- **Publish with pnpm, never npm.** In the repo, `exports["."].types` points at `src/index.ts`; `publishConfig.exports` replaces it with `dist/index.d.ts`. pnpm applies `publishConfig` when it packs or publishes. npm does not, so an `npm publish` would point the types at a file the package does not contain.
-- **Every pack builds.** The `prepack` script runs `tsup`, so `pack` and `publish` ship a fresh `dist/`, `skills/`, `LICENSE` and `README.md` even from a clean checkout. pnpm drops the script from the published manifest.
+- **Publish with pnpm, never npm.** In the repo, `exports["."].types` points at `src/index.ts`; `publishConfig.exports` replaces it with `dist/index.d.ts`. pnpm applies `publishConfig` when it packs or publishes. npm does not, so an `npm publish` would point the types at a file the package does not contain. The `prepublishOnly` script (`scripts/prepublish-guard.mjs`) stops a plain `npm publish` of `packages/cli` and names the right command. It runs before a publish only, never on an install or a pack, and `--ignore-scripts` skips it.
+- **Every pack builds.** The `prepack` script runs `tsup`, so `pack` and `publish` ship a fresh `dist/`, `skills/`, `commands/`, `LICENSE` and `README.md` even from a clean checkout. pnpm drops the script from the published manifest.
 - **The version is bundled.** `dist/cli.js` reads `package.json` at build time for `--version`, so build after `changeset version`, never before.
 
 pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approval. After `pnpm approve smokejumper`, pnpm links the skill into the project's agent skill directories, such as `.claude/skills`. In this workspace the fixture depends on `smokejumper`, so after a build `pnpm install` lists it too. The notice never fails an install.
@@ -40,16 +42,16 @@ pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approva
 
 The skill pins the CLI version (D235), and the pins move only at release (step 3). The skill of a new version can route to commands that the published CLI does not have: the 0.2.0 skill routes to `skills status`, `skills install`, `auth`, `routes`, `analyze`, `runs`, `--run-id` and YAML specs, none of which 0.1.0 has. Between the merge to `main` and the publish, a user who installs the skill from git (the Claude Code plugin, a copy from GitHub, and `npx skills add` once the repository is public) gets that skill, and when the CLI is missing it installs the older pinned version, where those commands fail with exit 2. So merge the release pull request to `main` and publish within the same sitting: do not leave the merged `main` unreleased, and do not merge a skill change that needs a newer CLI before that CLI is on npm.
 
-## The 0.3.0 release: what is already done
+## The 0.4.0 release: what is already done
 
-The version, the changelog and the pins of 0.3.0 are set in pull request #5 on `feat/v0.3` (the owner's ruling of 2026-12-21, D383): the release commit `chore(release): smokejumper 0.3.0` ran `changeset version` and moved the other pins, and the gate, the build and the package check of steps 1 to 5 below passed on that branch. So steps 2 to 5 are done there, and the worked example below (0.2.0) is the pattern, not a to-do list. What is left for the owner is, in this order:
+The version, the changelog and the pins of 0.4.0 are set in pull request #6 on `feat/v0.4`, the way 0.3.0 did it (D383, D400): the release commit `chore(release): smokejumper 0.4.0` ran `changeset version` and moved the other pins, and the gate, the build and the package check of steps 1 to 5 below passed on that branch. So steps 2 to 5 are done there, and the worked example below (0.2.0) is the pattern, not a to-do list. What is left for the owner is, in this order:
 
-1. Switch GitHub Pages on: Settings, Pages, Source: GitHub Actions. The `pages` workflow runs on the merge because the pull request changes `site/`, and its deploy fails while Pages is off ([the site](../site/README.md), D375).
-2. Squash merge pull request #5 (step 6 below: the `verify` check must be green, then `gh pr merge 5 --squash --admin`). Check that the merged tree is the branch's (`git switch main && git pull --ff-only`, then `git diff --quiet origin/feat/v0.3 main` exits 0), as step 6 says for `release/v0.2.0`. On any other exit code do not tag. Look at `git diff origin/feat/v0.3 main`: when the only difference is another pull request that landed first, run steps 1, 4 and 5 on `main` and tag when they pass; otherwise stop and fix it in a new pull request from `main`. Do not rebase the branch, because `main` already holds it as one commit.
-3. Tag the merge: `git tag v0.3.0`, then `git push origin v0.3.0` (step 6). The tag holds the untested `action/` folder, like `v0.1.0` and `v0.2.0`, and must not be referenced as a GitHub action.
-4. Publish from `main` at `v0.3.0` with a clean tree, logged in to npm: `npx -y pnpm@12.23.0 changeset publish`, with `--otp <code>` when npm asks for a code (step 7). It creates the git tag `smokejumper@0.3.0`.
-5. Push that tag: `git push origin smokejumper@0.3.0` (step 8).
-6. Verify (step 9, with 0.3.0 for 0.2.0): `npm view smokejumper@0.3.0 version` prints `0.3.0`, `npm view smokejumper@0.3.0 maintainers` names only the owner, `npm view smokejumper@0.3.0 gitHead`, when it prints a commit, prints the one `v0.3.0` names, and in an empty directory `npx -y smokejumper@0.3.0 --version` prints `0.3.0`. A publish that says it skipped `smokejumper` is a failure, not a release (step 9). Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page, `try.html`: the pin on them is `0.3.0`.
+1. Squash merge pull request #6 (step 6 below: the `verify` check must be green, then `gh pr merge 6 --squash --admin`). Check that the merged tree is the branch's (`git switch main && git pull --ff-only`, then `git diff --quiet origin/feat/v0.4 main` exits 0), as step 6 says for `release/v0.2.0`. On any other exit code do not tag. Look at `git diff origin/feat/v0.4 main`: when the only difference is another pull request that landed first, run steps 1, 4 and 5 on `main` and tag when they pass; otherwise stop and fix it in a new pull request from `main`. Do not rebase the branch, because `main` already holds it as one commit. The merge deploys the site, because the pull request changes `site/`.
+2. Tag the merge: `git tag v0.4.0`, then `git push origin v0.4.0` (step 6). The tag holds the untested `action/` folder, like the release tags before it, and must not be referenced as a GitHub action.
+3. Publish from `main` at `v0.4.0` with a clean tree, logged in to npm: `npx -y pnpm@12.23.0 changeset publish`, with `--otp <code>` when npm asks for a code (step 7). It creates the git tag `smokejumper@0.4.0`.
+4. Push that tag: `git push origin smokejumper@0.4.0` (step 8).
+5. Verify (step 9, with 0.4.0 for 0.2.0): `npm view smokejumper@0.4.0 version` prints `0.4.0`, `npm view smokejumper@0.4.0 maintainers` names only the owner, `npm view smokejumper@0.4.0 gitHead`, when it prints a commit, prints the one `v0.4.0` names, and in an empty directory `npx -y smokejumper@0.4.0 --version` prints `0.4.0`. A publish that says it skipped `smokejumper` is a failure, not a release (step 9). Then open `https://abhijitbansal.github.io/smokejumper/` and its Try it page, `try.html`: the pin on them is `0.4.0`.
+6. Create the GitHub release for the tag `v0.4.0` ("After the release" below).
 
 Merge and publish in one sitting (the section above): until the publish, the skill and the Try it page on `main` name a version that npm does not have.
 
@@ -87,17 +89,21 @@ Run these from the repo root, with a clean tree, on the release branch `release/
    - `.claude-plugin/plugin.json`: `version`.
    - `skills/smokejumper/SKILL.md`, in "Check the CLI is there": the three `smokejumper@` install commands, and the words "pinned to version 0.2.0". No test reads those words, so check them yourself. The sentence about a copy made by hand from 0.1.0 names an old skill, not a pin: leave it.
    - `docs/review.md`: the `smokejumper@` install command. Its note that 0.1.0 had no size limit is history: leave it.
-   - The site: `PIN` in `site/src/try-content.ts`, the titles of `site/index.html` and `site/try.html`, `site/src/content.ts` (`site.version`, `kicker`, `badge`) and `site/package.json` (`version`, `description`). `npm run check:commands` in `site/` fails on a pin that differs from `SKILL.md`; it does not read the titles.
+   - `README.md`: a block for the new version at the top of its list of releases: what is new, the user-facing problems that are fixed, what behaves differently (`AGENTS.md`). A test fails while the version of the package has none.
+   - `packages/cli/src/skills/releases.ts`: the skill of the release **before** this one (D401), so that a copy `npx skills add` made of it is updated and not called edited. For 0.5.0 that is 0.4.0: `mkdir packages/cli/test/fixtures/skill-0.4.0`, then `git archive "v0.4.0:skills/smokejumper" | tar -x -C packages/cli/test/fixtures/skill-0.4.0` (keep the quotes: zsh changes an unquoted `$tag:s`), and add its hash and paths. `skills-release-copies.test.ts` fails until both are there, for each version of the changelog.
+   - The site: `PIN` in `site/src/try-content.ts`, the titles of `site/index.html` and `site/try.html`, `HOW_PIN` in `site/src/how-content.ts` and the title of `site/how.html`, `site/src/content.ts` (`site.version`, `kicker`, `badge`) and `site/package.json` (`version`, `description`). `npm run check:commands` in `site/` fails on a pin that differs from `SKILL.md`; it does not read the titles.
 
    The `playwright@` pins move only when the `playwright` dependency of the package does. Run `npx -y pnpm@12.23.0 test` again, because step 1 ran on the old version: the tests fail until `plugin.json` and the `smokejumper@` pins name the new one. Review the changelog, then commit:
 
    ```sh
-   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json skills/smokejumper/SKILL.md docs/review.md site/src/try-content.ts site/index.html site/try.html site/src/content.ts site/package.json
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .claude-plugin/plugin.json README.md skills/smokejumper/SKILL.md docs/review.md packages/cli/src/skills/releases.ts packages/cli/test/fixtures/skill-<the release before> site/src/try-content.ts site/src/how-content.ts site/how.html site/index.html site/try.html site/src/content.ts site/package.json
    git add -u .changeset
    git commit
    ```
 
    Use the message `chore(release): smokejumper 0.2.0`, with no attribution trailer.
+
+   `openai` is bundled into `dist/` (D403), so `npm audit` in a user's project does not see it. Before a release, look for a security fix of it (`npm view openai version` and its advisories) and take it into the build.
 
 4. **Build.** `npx -y pnpm@12.23.0 build`, then `node packages/cli/dist/cli.js --version` must print `0.2.0`.
 
@@ -116,8 +122,8 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
      Note the directory `echo` prints: the optional install below uses `smokejumper-0.2.0.tgz` from it.
 
-     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/analyze.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/bootstrap-specs.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/commands.md`, `skills/smokejumper/references/qa-change.md`, `skills/smokejumper/references/refresh-specs.md` and `skills/smokejumper/references/review.md` (the nine skill files). In its `package.json`, `version` is `0.2.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
-   - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
+     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `dist/THIRD-PARTY-LICENSES.txt`, `config.schema.json`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/analyze.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/bootstrap-specs.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/commands.md`, `skills/smokejumper/references/qa-change.md`, `skills/smokejumper/references/refresh-specs.md` and `skills/smokejumper/references/review.md` (the nine skill files), then `commands/ai-review.md`, `commands/compare.md`, `commands/crawl.md`, `commands/qa.md`, `commands/setup.md` and `commands/specs.md` (the six commands). In its `package.json`, `version` is the one set in step 3 (`0.4.0` for 0.4.0; the file names in this step keep 0.2.0, the worked example), `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+   - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.yaml` and `smokejumper/auth.setup.mts`.
 
      ```sh
      cd "$(mktemp -d)"
@@ -142,5 +148,6 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
 ## After the release
 
+- Create the GitHub release, with the owner's yes, once the version is on npm. Write the notes for a user, from the README block and the changelog entry of the version: new, fixed, changed, how to upgrade (the CLI, and the skill for both ways to install it), known issues. Then `gh release create v0.4.0 --verify-tag --title "smokejumper 0.4.0" --notes-file <file>` and `gh release view v0.4.0`. `--verify-tag` stops when the tag is not on GitHub, so the command never makes one. No workflow runs on a release event; look again before you create one (`grep -n 'release:' .github/workflows/*.yml`). No attribution line.
 - CI support (the Action and the workflow `init` writes) comes in a later release. D196 lists what that branch must verify on a real runner first.
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.

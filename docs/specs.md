@@ -5,7 +5,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 ## Files
 
 - Specs live in the config's `specsDir`, `smokejumper/specs/` by default, relative to the directory that holds the config.
-- Only `.md`, `.yaml` and `.yml` files directly in that folder are read, in file-name order; the entries of a YAML file keep their order in the file. Subfolders are not read.
+- Only `.md`, `.yaml` and `.yml` files directly in that folder are read, in file-name order; the entries of a YAML file keep their order in the file. Subfolders are not read. A link to an ordinary file is followed. A pipe or another special file, and a file over 5 MiB, is not read and is a spec error that names it: `smokejumper/specs/x.md: is not a regular file, so it was not read`. No more than the limit is ever read, also from a file that grows while it is read. When the file is `specs.yaml`, the file that `plan` writes, then `plan`, `plan --ingest` and `spec accept` stop with exit 2 before they visit a page, ask a model or write anything.
 - The id of a `.md` spec is the file name without `.md`: `checkout.md` has the id `checkout`. The id of a YAML entry is its key (see [Compact file](#compact-file)). `--spec` matches ids or files (the path of a YAML file selects every entry in it), the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
 - An id defined twice, in any files of either kind, stops every command that reads specs with exit 2: `spec id "about" is defined twice: smokejumper/specs/about.md and smokejumper/specs/specs.yaml:4; rename one of them`. A location is the file, plus `:<line>` of the id key for a YAML entry.
 - Any file name works for a `.md` spec. The convention, which a generated `.md` draft follows, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped. A generated draft without flows is an entry of `specs.yaml` instead: see [Where drafts are written](#where-drafts-are-written).
@@ -22,7 +22,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `criticality` | `high`, `normal` or `low` | none; a reader takes it as `normal` | How much a break on this route matters (see [`criticality`](#criticality)). |
 | `tags` | list of strings | none | At most 10, each lowercase letters, digits and `-` (1 to 32 characters, starting with a letter or digit), none twice (see [`tags`](#tags)). |
 | `auth` | string | none | A key of the config's `auth`. |
-| `viewports` | list of integers | the config's `viewports` (`[375, 768, 1440]`) | At least one; each from 200 to 4000. |
+| `viewports` | list of integers | the widths of the config's `viewports` (by default 375, 768, 1536 and 1728) | At least one; each from 200 to 4000. |
 | `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
 | `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
 | `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
@@ -65,7 +65,7 @@ The name of a sign-in state from the config's `auth` (see [config.md](config.md#
 
 ### `viewports`
 
-Widths in CSS pixels. Below 768 the page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
+Widths in CSS pixels only; a spec takes no screen names. The height of a width comes from the screen of that width in the config's [`viewports`](config.md#viewports), so a spec that lists `1600` next to a config screen `{ name: 'wall', width: 1600, height: 1200 }` is loaded at 1600 x 1200. With no such screen it is the built-in screen of that width, else 812 px high below 768 and 900 px high from 768 up. Below 768 the page is emulated as a phone (mobile viewport, touch).
 
 ### `sources`
 
@@ -178,7 +178,7 @@ A draft of `plan --pack` may also carry `summary` (what the page shows and does,
 
 ## Draft and approved
 
-A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a `run` that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
+A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a run that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. A `run` counts the specs it runs; a `crawl` counts the specs that cover a page it visited. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
 
 ## Comments in a spec file
 
@@ -196,7 +196,7 @@ Every spec file the tool writes or refreshes carries a legend, a block of commen
 # auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.
 # viewports: widths to test, when not the config default. Yours; no refresh changes it.
 # sources: code globs for the impact map. Filled by plan. A refresh never changes it.
-# flows: steps run on the page. Filled by plan or the AI review. A refresh may change them.
+# flows: steps run on the page. Filled by plan or the AI review. A refresh only proposes a change.
 # invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.
 # checks: suppressions of findings for this page. Yours; no refresh changes it.
 # budgets: performance limits for this page. Yours; no refresh changes it.
@@ -304,7 +304,7 @@ The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a
 
 ### `overflow.ignore`: CSS selectors
 
-A finding is suppressed when its element, or any ancestor of it, matches the selector (`Element.closest`). A selector the browser cannot parse matches nothing. The page-level finding on `html`, raised when the page scrolls sideways but no element can be named, cannot be suppressed.
+A finding is suppressed when its element, or any ancestor of it, matches the selector (`Element.closest`). A selector the browser cannot parse matches nothing. The page-level finding on `html`, raised when the page scrolls sideways but no element can be named, cannot be suppressed. An ignored element covers itself only: when other wide elements are drawn anew beside it, so that none of them is there in both scans, the page-level finding is raised.
 
 ```yaml
 checks:

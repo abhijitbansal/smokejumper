@@ -1,5 +1,6 @@
 import picomatch from 'picomatch';
 import { PERF_RULES } from './perf';
+import { matchTexts, REGEX_PATTERN } from './regex-limit';
 import { SECURITY_RULES } from './security';
 
 export const BLANKET_REASON =
@@ -62,8 +63,6 @@ export function matchesRequestPattern(
   return picomatch.isMatch(target, p.pathGlob, { dot: true });
 }
 
-const REGEX_PATTERN = /^\/(.+)\/([a-z]*)$/s;
-
 export function matchesTextPattern(pattern: string, text: string): boolean {
   const m = REGEX_PATTERN.exec(pattern);
   if (m) {
@@ -84,18 +83,59 @@ export function isBlanketGlob(glob: string): boolean {
   return BLANKET_GLOBS.has(glob.trim());
 }
 
+// What a rule of the config's `ignore` may match: a pattern or glob that matches this share of ordinary texts or routes, or more, hides
+// nearly the whole check, however it is written. The sets are a safeguard against a mistake, no guarantee: a rule can match fewer of
+// these and still match nearly everything of one app.
+const NEARLY_EVERY = 0.8;
+// The home page, then routes of one, two and three segments
+const PROBE_ROUTES = [
+  '/', '/pricing', '/about', '/login', '/checkout', '/products/shoes', '/blog/hello-world', '/docs/getting-started',
+  '/account/settings', '/admin/users/42', '/products/shoes/reviews', '/blog/2024/launch',
+];
+// What `match` reads: a console message, a failed request, an a11y message, a selector
+const PROBE_TEXTS = [
+  "TypeError: Cannot read properties of undefined (reading 'map')",
+  'Uncaught ReferenceError: analytics is not defined',
+  'Failed to load resource: the server responded with a status of 404 ()',
+  'ResizeObserver loop completed with undelivered notifications.',
+  'GET https://cdn.example.com/assets/app.3f9c1.js 404',
+  'POST https://api.example.com/v1/orders 500',
+  'Refused to connect to https://stats.example.com/collect because it violates the Content Security Policy',
+  'Elements must have sufficient color contrast',
+  'div.card > img',
+  '#root > main > section:nth-child(2)',
+  '.data-grid',
+  'a[href="/pricing"]',
+];
+
+const isNearlyEvery = (hits: readonly boolean[]): boolean => hits.filter(Boolean).length >= hits.length * NEARLY_EVERY;
+
+/** Whether a route glob of an `ignore` rule of the config matches nearly every ordinary route (D413). */
+export function matchesNearlyEveryRoute(glob: string): boolean {
+  return isNearlyEvery(PROBE_ROUTES.map((route) => matchesRouteGlobs([glob], route)));
+}
+
+export const TOO_SLOW = 'took too long on a short text (more than a quarter of a second); write it so that it does not backtrack, for example without a repeated group inside a repeated group';
+
+/** What a `match` of an `ignore` rule of the config does with ordinary texts (D413): it matches nearly all of them, or an expression is too slow even on these. */
+export function probeTexts(pattern: string): 'nearly-every' | 'too-slow' | null {
+  const { hits, timedOut } = matchTexts(pattern, PROBE_TEXTS);
+  if (timedOut) return 'too-slow';
+  return isNearlyEvery(hits) ? 'nearly-every' : null;
+}
+
 export function textPatternProblem(pattern: string): string | null {
   if (pattern.trim() === '') return 'pattern is empty';
   const m = REGEX_PATTERN.exec(pattern);
   if (!m) return null;
-  let re: RegExp;
   try {
-    re = new RegExp(m[1] as string, m[2]);
+    new RegExp(m[1] as string, m[2]);
   } catch (e) {
     return `invalid regular expression: ${(e as Error).message}`;
   }
-  if (re.test('')) return BLANKET_REASON;
-  return null;
+  const { hits, timedOut } = matchTexts(pattern, ['']);
+  if (timedOut) return TOO_SLOW;
+  return hits[0] === true ? BLANKET_REASON : null;
 }
 
 /** `<rule>` or `<rule> <glob>`, split at the first run of whitespace. */
@@ -140,9 +180,38 @@ export function securityPatternProblem(pattern: string): string | null {
  * `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
  */
 export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
+  const decoded = decodeUnreserved(pathname);
+  // many servers answer `//admin` as they answer `/admin` (D427)
+  const folded = decoded.replace(/\/{2,}/g, '/');
+  return [...new Set([pathname, decoded, folded])].some((form) => matchesTrimmed(globs, form));
+}
+
+/** The path with the escapes of unreserved characters (letters, digits, `-`, `.`, `_`, `~`) written as those characters, which a server reads the same: `/%61dmin` is `/admin`. */
+export function decodeUnreserved(pathname: string): string {
+  if (!pathname.includes('%')) return pathname;
+  return pathname.replace(/%([0-9a-f]{2})/gi, (escape, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /[A-Za-z0-9._~-]/.test(char) ? char : escape;
+  });
+}
+
+function matchesTrimmed(globs: readonly string[], pathname: string): boolean {
   const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
   const nocase = { nocase: true };
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
+}
+
+/** What `exclude` and `--exclude` take (D412): a path glob that starts with `/` or `*`. */
+export function isExcludeGlob(glob: string): boolean {
+  return /^[/*]/.test(glob);
+}
+
+/**
+ * Whether a glob names a route (D412, D413): the route as a spec writes it (`/products/[id]`, where `[id]` is text and not a
+ * character class), or the path of the page, when there is one. Matched as `matchesExcludeGlobs` matches.
+ */
+export function matchesRouteGlobs(globs: readonly string[], route: string, pathname?: string): boolean {
+  return globs.includes(route) || matchesExcludeGlobs(globs, route) || (pathname !== undefined && matchesExcludeGlobs(globs, pathname));
 }
 
 /**

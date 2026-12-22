@@ -1,18 +1,22 @@
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { chmod, mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
 import { proposeFlows } from '../src/commands/plan-ingest-flows';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 // `plan --ingest` (D237): an agent's drafts for a pack become `status: draft` specs. The pack is written by hand here, so
 // no browser runs; the file `pack.md` tells an agent to write is `<run>/plan/answer.json`, beside `pack.json`.
 
 const NOTE = 'Drafted by claude-code from smokejumper plan --pack. Review it, then set status to approved in a pull request.';
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 const ROUTES = ['/pricing', '/about', '/contact'];
 
 const FLOW = { id: 'pick-plan', steps: ['Click Choose Pro'], expect: 'shows "Checkout"' };
@@ -31,13 +35,13 @@ async function packed(over: Partial<PlanPack> = {}, routes: string[] = ROUTES): 
   const runDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd');
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
   const specsDir = join(cwd, 'smokejumper', 'specs');
   const answerPath = join(planDir, 'answer.json');
   const pack: PlanPack = {
     schemaVersion: 1,
     runDir,
-    configPath: join(cwd, 'smokejumper.config.mjs'),
+    configPath: join(cwd, 'smokejumper.config.yaml'),
     specsDir,
     baseURL: 'http://localhost:3100',
     routes: routes.map((route, i) => ({
@@ -197,8 +201,8 @@ describe('plan --ingest', () => {
 
     // m10 of the re-review: ProposalsFileSchema holds at most MAX_SPEC_UPDATES (200) proposals. A file over it was written, exit 0,
     // and then neither `spec proposals` nor the next ingest could read it.
-    // each row writes and reads back 200 draft specs (about 8 s here, 25 to 35 s on a GitHub runner): the limit is the schema's, so the
-    // rows cannot be smaller, and they get more than the 30 s of the other tests
+    // each row writes and reads back 200 draft specs (the whole file runs in about 2 s since the marks are written in one pass, D385; the longer timeout stays for a slow
+    // runner): the limit is the schema's, so the rows cannot be smaller
     describe('a run that would hold more than 200 proposals', { timeout: 120_000 }, () => {
       const routesOf = (n: number): string[] => Array.from({ length: n }, (_, i) => `/r${String(i).padStart(3, '0')}`);
       const withFlow = (routes: string[]) => routes.map((route) => draft(route, { flows: [FLOW] }));
@@ -420,10 +424,10 @@ describe('plan --ingest', () => {
 
   describe('a pack that does not fit', () => {
     it('exits 2 from another project, naming both config paths, and writes nothing', async () => {
-      const p = await packed({ configPath: '/elsewhere/app/smokejumper.config.mjs' });
+      const p = await packed({ configPath: '/elsewhere/app/smokejumper.config.yaml' });
       const r = await ingest(p, answerOf([draft('/pricing')]));
       expect(r.code).toBe(2);
-      expect(r.stderr).toBe(`error: this pack was built for /elsewhere/app/smokejumper.config.mjs; the current project is ${join(p.cwd, 'smokejumper.config.mjs')}\n`);
+      expect(r.stderr).toBe(`error: this pack was built for /elsewhere/app/smokejumper.config.yaml; the current project is ${join(p.cwd, 'smokejumper.config.yaml')}\n`);
       expect(await specFiles(p.specsDir)).toEqual([]);
     });
 
@@ -706,5 +710,36 @@ describe('plan --ingest', () => {
       const spec = (await loadSpecs(p.specsDir, p.cwd)).specs[0];
       expect([spec?.frontmatter.status, spec?.frontmatter.reviewed?.harness]).toEqual(['draft', 'h\nstatus: approved # (x)']);
     });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('plan --ingest beside a specs.yaml that cannot be read safely (D424)', () => {
+  it.each([
+    ['a pipe', (file: string) => promisify(execFile)('mkfifo', [file]), 'is not a regular file, so it was not read'],
+    ['over 5 MiB', (file: string) => writeFile(file, `# ${'x'.repeat(5 * 1024 * 1024)}\n`), 'is larger than 5 MiB, so it was not read'],
+  ])('exits 2 on %s without waiting, and writes nothing, also for .md drafts', { timeout: 10_000 }, async (_what, make, why) => {
+    const p = await packed();
+    const file = join(p.specsDir, 'specs.yaml');
+    await mkdir(p.specsDir, { recursive: true });
+    await make(file);
+    onTestFinished(() => open(file, constants.O_WRONLY | constants.O_NONBLOCK).then((h) => h.close(), () => undefined));
+
+    const result = await ingest(p, answerOf([draft('/about')]), ['--format', 'md']);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(`error: smokejumper/specs/specs.yaml ${why}`);
+    expect(await specFiles(p.specsDir)).toEqual(['specs.yaml']);
+  });
+});
+
+describe('plan --ingest outcome', () => {
+  it('counts the spec files the ingest wrote, and says the mode', async () => {
+    const p = await packed();
+    await writeFile(p.answerPath, JSON.stringify(answerOf([draft('/contact'), draft('/pricing')])));
+    const f = fakeIo(p.cwd);
+
+    const code = await runCli(['plan', '--ingest', p.answerPath], f.io);
+
+    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2 } });
   });
 });

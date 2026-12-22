@@ -16,8 +16,8 @@ import {
   withUnreadDirty,
 } from './reference-fixture';
 
-/** The seven tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
-const TAB_IDS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+/** The eight tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
+const TAB_IDS = ['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
 /** The page's one `<link>`: its own icon, a `data:` URL (D319). */
 const ICON_LINK = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]*">/;
@@ -163,7 +163,7 @@ it('the Routes tab of buggy-shop orders the high-criticality route first among i
   expect(dataValues(routes, 'tag')).toEqual(expect.arrayContaining(['checkout', 'payments']));
 });
 
-// no computer name in a committed file
+// no computer or user name in a committed file
 const ID_SHAPED = /\b\d{8}-\d{6}-(?:[a-z0-9-]+-)?[0-9a-f]{4}\b/g;
 it.each([
   ['buggy-shop.report.json', [REFERENCE_RUN_ID]],
@@ -250,26 +250,27 @@ describe('the report whose uncommitted changes were not read', () => {
   });
 });
 
-// the run details of the Overview (Task 10): which provenance rows each reference report shows
+// the facts of "How this run was set up" (Task 10, v0.4): which provenance facts each reference report shows
 const PROVENANCE = ['commit', 'branch', 'dirty', 'git-unknown', 'app-version'];
 it.each([
-  ['buggy-shop', ['commit', 'branch', 'dirty', 'app-version']],
-  ['buggy-shop-pass', ['commit', 'branch', 'dirty', 'app-version']],
+  ['buggy-shop', ['commit', 'app-version']], // the branch is in the commit fact, and the dirty sentence under the expander (v0.4)
+  ['buggy-shop-pass', ['commit', 'app-version']],
   ['v02', []],
   ['catch-all', ['git-unknown', 'app-version']],
-  ['catch-all-4-widths', ['commit', 'branch']], // a clean tree with a hostile branch name, no app version
-] as const)('the run details of the reference report %s hold exactly the provenance rows %j', (name, want) => {
+  ['catch-all-4-widths', ['commit']], // a clean tree with a hostile branch name, no app version
+] as const)('the run facts of the reference report %s hold exactly the provenance facts %j', (name, want) => {
   const { report, extras } = referenceReport(name);
-  const overview = tab(renderHtml(report, extras), 'overview'); // `data-fact` stands only inside run-details, so the tab is enough
+  const overview = tab(renderHtml(report, extras), 'overview'); // `data-fact` stands only inside that block, so the tab is enough
   expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(want);
   // the mark of a dirty tree: buggy-shop and buggy-shop-pass only
   expect(dataValues(overview, 'part').includes('dirty')).toBe(name === 'buggy-shop' || name === 'buggy-shop-pass');
 });
-it('the reference report whose uncommitted changes were not read has the commit, branch and dirty rows, the "not checked" sentence and no mark', () => {
+it('the reference report whose uncommitted changes were not read has the commit fact, the "not checked" sentence under the expander and no mark', () => {
   const { report: base, extras } = referenceReport('buggy-shop-pass');
-  const overview = tab(renderHtml(withUnreadDirty(base), extras), 'overview');
-  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'branch', 'dirty', 'app-version']);
-  expect(textOf(overview)).toContain(COPY.run.dirtyUnknown('timeout'));
+  const html = renderHtml(withUnreadDirty(base), extras);
+  const overview = tab(html, 'overview');
+  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'app-version']);
+  expect(textOf(overview.slice(overview.indexOf('<details class="rs-all"'), overview.indexOf('<div class="rs-print"')))).toContain(COPY.run.dirtyUnknown('timeout'));
   expect(dataValues(overview, 'part')).not.toContain('dirty');
   expect(dataValues(overview, 'level')).not.toContain('must'); // still a green run: nothing reads Must fix
   expect(dataValues(tab(renderHtml(base, extras), 'overview'), 'part')).toContain('dirty'); // control: the report it was built from is dirty and has the mark

@@ -1,6 +1,6 @@
 {
   "name": "smokejumper",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A QA agent for web apps: it crawls or spec-runs your app in Chromium, lets code checks decide pass or fail, calls a model only for cache misses and advisory judgments, and on a pull request tests only what the diff touched.",
   "keywords": [
     "qa",
@@ -39,7 +39,9 @@
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "commands",
+    "config.schema.json"
   ],
   "exports": {
     ".": {
@@ -56,12 +58,12 @@
     }
   },
   "scripts": {
-    "prepack": "tsup"
+    "prepack": "tsup",
+    "prepublishOnly": "node scripts/prepublish-guard.mjs"
   },
   "dependencies": {
     "axe-core": "4.14.1",
     "commander": "15.1.0",
-    "openai": "7.64.0",
     "picomatch": "4.0.7",
     "playwright": "1.64.1",
     "typescript": "6.0.3",
@@ -69,7 +71,7 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "lighthouse": ">=13.8.0 <14"
+    "lighthouse": "*"
   },
   "peerDependenciesMeta": {
     "lighthouse": {

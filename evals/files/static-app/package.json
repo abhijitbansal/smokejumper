@@ -1,0 +1,7 @@
+{
+  "name": "corner-cafe",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node server.mjs" }
+}

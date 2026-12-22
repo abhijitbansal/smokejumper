@@ -16,7 +16,7 @@ const HEADER = [
   '',
   "<!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->",
   '',
-  'Run every command as `npx --no-install smokejumper <command>`, from the folder that holds the config. A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
+  'Run every command as `npx --no-install smokejumper <command>`, from the project (the folder of its config or one below it). A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
   '',
 ].join('\n');
 
@@ -24,7 +24,7 @@ describe('renderSkillCommands', () => {
   it('writes the program help, then one section per leaf with its guidance line and help', () => {
     const text = renderSkillCommands(HELPS, { run: 'Run it.', 'skills install': 'Copy it.' });
     expect(text).toBe(
-      `${HEADER}\n## Global options\n\n\`\`\`text\nP\n\`\`\`\n\n## run\n\nRun it.\n\n\`\`\`text\nR\n\`\`\`\n\n## skills install\n\nCopy it.\n\n\`\`\`text\nI\n\`\`\`\n`,
+      `${HEADER}\n## Contents\n\n- [Global options](#global-options)\n- [run](#run)\n- [skills install](#skills-install)\n\n## Global options\n\n\`\`\`text\nP\n\`\`\`\n\n## run\n\nRun it.\n\n\`\`\`text\nR\n\`\`\`\n\n## skills install\n\nCopy it.\n\n\`\`\`text\nI\n\`\`\`\n`,
     );
     expect(text).not.toContain('\nG\n');
     expect(text).not.toContain('## skills\n');
@@ -59,7 +59,7 @@ describe('renderSkillCommands', () => {
 });
 
 describe('SKILL_COMMAND_GUIDANCE', () => {
-  it('has one line of at most 240 characters for each of the 18 leaf commands, in the order of the CLI', () => {
+  it('has one line of at most 240 characters for each of the 21 leaf commands, in the order of the CLI', () => {
     expect(Object.keys(SKILL_COMMAND_GUIDANCE)).toEqual([
       'init',
       'auth from-chrome',
@@ -69,12 +69,15 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
       'routes',
       'run',
       'baseline',
+      'ignore',
       'report',
       'runs',
       'logs list',
       'logs show',
       'review',
       'analyze',
+      'compare',
+      'history',
       'plan',
       'spec proposals',
       'spec accept',

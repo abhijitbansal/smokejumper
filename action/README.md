@@ -6,7 +6,7 @@
 A composite action that runs `smokejumper run` against your app on a pull request, uploads the run directory, upserts one pull request comment (findings table plus links), and fails the job when smokejumper fails.
 
 > [!WARNING]
-> Never run this action on `pull_request_target` with code from a fork. That event runs in the base repository with its secrets and a write-capable `GITHUB_TOKEN`; checking out and building the fork's code there (and running its `smokejumper.config.ts`, specs or `npm` scripts) hands both to whoever opened the pull request. Use the `pull_request` event: a fork's run then gets a read-only token and no secrets, and the comment step fails without failing the job.
+> Never run this action on `pull_request_target` with code from a fork. That event runs in the base repository with its secrets and a write-capable `GITHUB_TOKEN`; checking out and building the fork's code there (and running its `npm` scripts or sign-in script, or smokejumper with its `smokejumper.config.yaml`, which picks the address that is opened, the headers and the variables that are read) hands both to whoever opened the pull request. Use the `pull_request` event: a fork's run then gets a read-only token and no secrets, and the comment step fails without failing the job.
 
 ## Usage
 
@@ -75,7 +75,7 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | `github-token` | no | `${{ github.token }}` | Token for the comment. It needs `pull-requests: write`. |
 | `specs-dir` | no | `smokejumper/specs` | The config's `specsDir`, relative to `working-directory`; part of the cache key. |
 | `runs-dir` | no | `.smokejumper/runs` | The config's `runsDir`, relative to `working-directory`; the run step reads `latest.txt` there and only the run this job wrote (`<runs-dir>/<run-id>`, see the `run-id` output) is uploaded as the artifact, never the whole folder. |
-| `working-directory` | no | `.` | Directory that holds `smokejumper.config.ts` (or `.mts`). |
+| `working-directory` | no | `.` | Directory that holds `smokejumper.config.yaml` (or `.yml`). |
 | `wait-timeout` | no | `'300'` | Seconds to wait for `base-url`. |
 | `upload-traces` | no | `'false'` | `'true'` also uploads the Playwright traces. A trace holds every request and response of the page, cookies and authorization headers included, so the default leaves the `traces/` folder out. Any other value fails with exit 2. |
 | `retention-days` | no | `'7'` | Days the artifact is kept, a whole number from 1 to 90. Any other value fails with exit 2. |

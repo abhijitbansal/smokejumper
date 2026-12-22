@@ -69,6 +69,30 @@ describe('createLlmLogger', () => {
     ]);
   });
 
+  it('puts every text of a line through the scrub it was given, and hashes an image as it was', async () => {
+    const file = await tempFile();
+    const png = Buffer.from('png bytes');
+    const scrub = (text: string): string => text.replaceAll('hunter2-long-value', 'REDACTED');
+    await createLlmLogger(file, scrub).append(
+      entry({
+        request: {
+          system: 'key hunter2-long-value',
+          user: [{ type: 'text', text: 'page hunter2-long-value' }, { type: 'image', mediaType: 'image/png', base64: png.toString('base64') }],
+          correction: 'you said hunter2-long-value',
+        },
+        response: { text: 'the page shows hunter2-long-value' },
+        error: 'bad answer: hunter2-long-value',
+      }),
+    );
+    const raw = await readFile(file, 'utf8');
+    expect(raw).not.toContain('hunter2');
+    expect(JSON.parse(raw)).toMatchObject({
+      request: { system: 'key REDACTED', correction: 'you said REDACTED', user: [{ text: 'page REDACTED' }, { sha256: createHash('sha256').update(png).digest('hex') }] },
+      response: { text: 'the page shows REDACTED' },
+      error: 'bad answer: REDACTED',
+    });
+  });
+
   it('keeps every line whole under concurrent appends', async () => {
     const file = await tempFile();
     const logger = createLlmLogger(file);

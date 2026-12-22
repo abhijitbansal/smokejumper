@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { ANOMALY_KINDS } from '@smokejumper/core';
+import { requestOutcome } from '@smokejumper/report';
 import { shellQuote } from '../commands/review-pack';
 import { siteValue } from '../commands/review-paths';
 import { readRunFile } from '../commands/run-files';
@@ -26,9 +27,10 @@ export interface AnalysisPackRoute {
     requests: number;
     transferBytes: number | null;
     lcpMs: number | null;
-    requestLog: string;
+    requestLog?: string;
     screenshot?: string;
     screenshotFull?: string;
+    unusableName?: true;
   }>;
 }
 
@@ -78,16 +80,17 @@ function packRoute(route: string, pages: readonly PageStats[], flags: readonly F
       requests: p.requests,
       transferBytes: p.transferBytes,
       lcpMs: p.vitals.lcpMs,
-      requestLog: p.requestLog,
+      ...(p.requestLog === '' ? {} : { requestLog: p.requestLog }),
       ...(p.screenshot === undefined ? {} : { screenshot: p.screenshot }),
       ...(p.screenshotFull === undefined ? {} : { screenshotFull: p.screenshotFull }),
+      ...(p.unusableName === undefined ? {} : { unusableName: p.unusableName }),
     })),
   };
 }
 
 /** The files an answer may cite, in the order of the pack: the flag ids, the stats file, then each page's files in stats order; no file twice. */
 function citableOf(stats: AnalysisStats): string[] {
-  const files = stats.pages.flatMap((p) => [p.requestLog, ...(p.screenshot === undefined ? [] : [p.screenshot]), ...(p.screenshotFull === undefined ? [] : [p.screenshotFull])]);
+  const files = stats.pages.flatMap((p) => [...(p.requestLog === '' ? [] : [p.requestLog]), ...(p.screenshot === undefined ? [] : [p.screenshot]), ...(p.screenshotFull === undefined ? [] : [p.screenshotFull])]);
   return [...new Set([...stats.flags.map((f) => f.id), 'analysis/stats.json', ...files])];
 }
 
@@ -153,8 +156,11 @@ const HOW_WORDS: Record<CompareHow, string> = {
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 const kb = (bytes: number): string => `${(bytes / BYTES_PER_KB).toFixed(1)} KB`;
-/** A word from the page's data (a method) outside a code span: control characters and backticks cannot start a line or open a span. */
-const word = (text: string): string => plainLine(text).replace(/`/g, "'");
+// the method and the failure of a request log are text of the run folder: outside a code span only in these shapes
+const HTTP_METHOD = /^[A-Z-]{1,20}$/;
+const BROWSER_ERROR = /^net::ERR_[A-Z0-9_]{1,80}$/;
+const plainIf = (shape: RegExp, text: string): string => (shape.test(text) ? text : siteValue(text));
+const method = (text: string): string => plainIf(HTTP_METHOD, text);
 
 function attachLines(pack: AnalysisPack): string[] {
   return [
@@ -239,11 +245,11 @@ function flagLines(pack: AnalysisPack): string[] {
 function callLine(call: CallRef): string {
   const parts = [
     ...(call.status === undefined ? [] : [`status ${call.status}`]),
-    ...(call.failure === undefined ? [] : [`failed: ${plainLine(call.failure)}`]),
+    ...(call.failure === undefined ? [] : [`${requestOutcome(call) === 'cancelled' ? 'cancelled' : 'failed'}: ${plainIf(BROWSER_ERROR, call.failure)}`]),
     ...(call.ms === undefined ? [] : [`${call.ms} ms`]),
     ...(call.transferBytes === undefined ? [] : [kb(call.transferBytes)]),
   ];
-  return `  - ${word(call.method)} ${siteValue(call.path)}${parts.length === 0 ? '' : `: ${parts.join(', ')}`}`;
+  return `  - ${method(call.method)} ${siteValue(call.path)}${parts.length === 0 ? '' : `: ${parts.join(', ')}`}`;
 }
 
 function listLines(title: string, items: string[]): string[] {
@@ -260,6 +266,7 @@ function pageLines(pack: AnalysisPack, p: AnalysisPackRoute['pages'][number]): s
     ...file('Request log', p.requestLog),
     ...file('Screenshot', p.screenshot),
     ...file('Full-page screenshot', p.screenshotFull),
+    ...(p.unusableName ? ['  - A file name report.json gives for this page was not usable: that file is not in this pack.'] : []),
   ];
 }
 
@@ -273,8 +280,8 @@ function routeLines(pack: AnalysisPack, route: AnalysisPackRoute, stats: Analysi
     out.push(
       ...listLines(`Slowest calls at ${at}`, detail.slowest.slice(0, CALLS_SHOWN).map(callLine)),
       ...listLines(`Largest calls at ${at}`, detail.largest.slice(0, CALLS_SHOWN).map(callLine)),
-      ...listLines(`Duplicate calls at ${at}`, detail.duplicates.map((d) => `  - ${word(d.method)} ${siteValue(d.path)}: ${d.count} times`)),
-      ...listLines(`Near-duplicate calls at ${at}`, detail.nearDuplicates.map((d) => `  - ${word(d.method)} ${siteValue(d.path)}: ${d.count} times with ${d.queries} different queries`)),
+      ...listLines(`Duplicate calls at ${at}`, detail.duplicates.map((d) => `  - ${method(d.method)} ${siteValue(d.path)}: ${d.count} times`)),
+      ...listLines(`Near-duplicate calls at ${at}`, detail.nearDuplicates.map((d) => `  - ${method(d.method)} ${siteValue(d.path)}: ${d.count} times with ${d.queries} different queries`)),
     );
   }
   out.push(`- Flags: ${route.flags.length === 0 ? 'none' : route.flags.map(plainLine).join(', ')}`, '');

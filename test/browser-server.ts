@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import type { TestProject } from 'vitest/node';
+import { LOOPBACK_ONLY_ARG } from './helpers/loopback-only';
 
 /** A free loopback port: bind port 0, read it, close. */
 function freeLoopbackPort(): Promise<number> {
@@ -22,7 +23,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
   execFileSync(join(cliDir, 'node_modules', '.bin', 'tsup'), { cwd: cliDir, stdio: 'pipe' });
   // A known DevTools port, so the one real Lighthouse test can attach to the browser the run uses (SMOKEJUMPER_BROWSER_CDP_PORT).
   const cdpPort = await freeLoopbackPort();
-  const server = await chromium.launchServer({ headless: true, args: [`--remote-debugging-port=${cdpPort}`] });
+  // The resolver rule stops what the route of `blockNonLoopback` cannot see: the later hops of a redirect and WebSockets (D385).
+  const server = await chromium.launchServer({ headless: true, args: [`--remote-debugging-port=${cdpPort}`, LOOPBACK_ONLY_ARG] });
   project.provide('wsEndpoint', server.wsEndpoint());
   project.provide('cdpPort', cdpPort);
   return async () => {

@@ -49,6 +49,12 @@ describe('matchesTextPattern', () => {
     expect(matchesTextPattern('Loop', 'a loop b')).toBe(false);
     expect(matchesTextPattern('', 'anything')).toBe(false);
   });
+  it('reads the whole of a long text, as 0.3 did: an anchored expression sees the end, and the end only', () => {
+    const long = `${'x'.repeat(2100)}needle`;
+    expect(matchesTextPattern('/needle$/', long)).toBe(true);
+    expect(matchesTextPattern('/needle/', long)).toBe(true);
+    expect(matchesTextPattern('/^x+$/', `${'x'.repeat(2000)} TypeError`)).toBe(false);
+  });
 });
 
 describe('matchesPathGlobs', () => {
@@ -107,6 +113,28 @@ describe('matchesExcludeGlobs (an exclude names a page, with or without its trai
     expect(matchesExcludeGlobs(['**/logout*'], '/Account/Logout')).toBe(true);
     expect(matchesExcludeGlobs(['/Admin/**'], '/admin/users')).toBe(true);
     expect(matchesExcludeGlobs(['**/logout*'], '/account/login')).toBe(false);
+  });
+
+  it.each([
+    ['a letter that is written as an escape', ['/admin/**'], '/%61dmin/x', true],
+    ['an escape in a middle segment, in capitals', ['/admin/users'], '/admin/%75sers', true],
+    ['a hyphen, a dot and a digit written as escapes', ['/a-b.c/1'], '/a%2Db%2Ec/%31', true],
+    ['a built-in logout glob read through an escape', ['**/logout*'], '/%6cogout', true],
+    ['a slash that is written as an escape is no separator, so it names no deeper page', ['/admin/**'], '/%2Fadmin/x', false],
+    ['a path with an escape that is not excluded', ['/admin/**'], '/%61bout/x', false],
+    ['an escape that is no escape', ['/admin/**'], '/%zzadmin', false],
+  ] as const)('reads %s as the page it names, once as written and once with the unreserved characters decoded', (_name, globs, pathname, expected) => {
+    expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
+  });
+
+  it.each([
+    ['a doubled slash at the start', ['/admin/**'], '//admin/x', true],
+    ['runs of slashes inside the path', ['/admin/users'], '/admin///users', true],
+    ['a doubled slash before a letter that is written as an escape', ['/admin/**'], '//%61dmin/x', true],
+    ['a doubled slash in a path that is not excluded', ['/admin/**'], '//about/x', false],
+    ['a slash that is written as an escape beside a real one', ['/admin/**'], '//%2Fadmin/x', false],
+  ] as const)('reads %s as a server that folds runs of slashes does', (_name, globs, pathname, expected) => {
+    expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
   });
 
   it('leaves matchesPathGlobs as it was: the slash form is not the page without it', () => {

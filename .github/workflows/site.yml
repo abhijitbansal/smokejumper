@@ -11,6 +11,9 @@ on:
       - 'docs/quickstart.md'
       - 'README.md'
       - 'skills/smokejumper/SKILL.md'
+      - 'commands/**'
+      - 'packages/cli/src/init/config-template.ts'
+      - 'packages/spec/src/config-reference.ts'
       - '.github/workflows/site.yml'
 permissions:
   contents: read

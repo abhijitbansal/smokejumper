@@ -2,7 +2,34 @@
 
 <!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->
 
-Run every command as `npx --no-install smokejumper <command>`, from the folder that holds the config. A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.
+Run every command as `npx --no-install smokejumper <command>`, from the project (the folder of its config or one below it). A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.
+
+## Contents
+
+- [Global options](#global-options)
+- [init](#init)
+- [auth from-chrome](#auth-from-chrome)
+- [auth login](#auth-login)
+- [crawl](#crawl)
+- [impact](#impact)
+- [routes](#routes)
+- [run](#run)
+- [baseline](#baseline)
+- [ignore](#ignore)
+- [report](#report)
+- [runs](#runs)
+- [logs list](#logs-list)
+- [logs show](#logs-show)
+- [review](#review)
+- [analyze](#analyze)
+- [compare](#compare)
+- [history](#history)
+- [plan](#plan)
+- [spec proposals](#spec-proposals)
+- [spec accept](#spec-accept)
+- [comment](#comment)
+- [skills install](#skills-install)
+- [skills status](#skills-status)
 
 ## Global options
 
@@ -13,8 +40,9 @@ QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
   -V, --version               output the version number
-  --config <file>             path to the config file (default:
-                              smokejumper.config.* in --cwd)
+  --config <file>             path to the config file, .yaml or .yml (default:
+                              smokejumper.config.yaml or .yml in --cwd, or in a
+                              folder above it, up to the one with .git)
   --cwd <dir>                 working directory (default: the current directory)
   --quiet                     print only the verdict and the report path
   --verbose                   print warnings and stack traces
@@ -35,6 +63,9 @@ Commands:
                               the specs in the config
   baseline [options]          record the current findings so that later runs
                               fail only on new ones
+  ignore [options] [ids...]   record findings to ignore in
+                              smokejumper/ignore.json, take them back, or list
+                              them; an ignored finding never fails a run
   report [options] [run]      open the HTML report of a run (prints its path
                               with --print, in CI, or when stdout is not a
                               terminal)
@@ -46,6 +77,12 @@ Commands:
   analyze [options] [run]     compute network and performance statistics for a
                               run, compare them with an earlier run, and write a
                               pack for an agent to find anomalies
+  compare [options] [run]     compare a run with an earlier one, print what is
+                              new, fixed and slower, and draw the report again
+                              with that comparison first
+  history [options]           list the runs of the latest run's group (or site)
+                              over time, or one route with LCP, CLS, INP and
+                              transfer per screen size
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
   spec                        show or accept the spec edits that a review
@@ -60,7 +97,7 @@ Commands:
 
 ## init
 
-Run once per project, from the app folder. It never overwrites a file, so running it again is safe.
+Run once per project, from the app folder. It writes `smokejumper.config.yaml` and overwrites no file. Below a project that has a config it writes nothing; `--cwd .` makes it write there. `--print-config` prints the config only.
 
 ```text
 Usage: smokejumper init [options]
@@ -71,6 +108,7 @@ lines (never overwrites)
 Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
                       (default: detected from package.json and app/)
+  --print-config      print the starter config to stdout and write nothing
   -h, --help          display help for command
 ```
 
@@ -134,7 +172,8 @@ Arguments:
 
 Options:
   --max-pages <n>    stop after this many pages (default 50)
-  --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
+  --viewports <w,w>  screen sizes, comma-separated: widths or names such as
+                     phone, macbook-16 (default: the config's viewports)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      the perf audits that measure the build are skipped, and the
                      security check does not ask for a CSP or HSTS, a slow page
@@ -148,6 +187,8 @@ Options:
                      every page
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>   leave out the pages this path glob matches, such as
+                     /admin/** (repeat it for more; adds to the config)
   -h, --help         display help for command
 ```
 
@@ -189,7 +230,7 @@ Options:
 
 ## run
 
-The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the computer name from the run id.
+The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the user name from the run id.
 
 ```text
 Usage: smokejumper run [options]
@@ -215,10 +256,12 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
-  --allow-empty     with --changed and --spec or --tag: exit 0, not 2, when they
-                    leave out every affected spec
+  --allow-empty     with --changed and --spec, --tag or an exclude: exit 0, not
+                    2, when they leave out every affected spec
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>  leave out the pages this path glob matches, such as
+                    /admin/** (repeat it for more; adds to the config)
   -h, --help        display help for command
 ```
 
@@ -247,12 +290,40 @@ Options:
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>  leave out the pages this path glob matches, such as
+                    /admin/** (repeat it for more; adds to the config)
   -h, --help        display help for command
+```
+
+## ignore
+
+Only when the user asks: `smokejumper ignore <id> --reason <why>` keeps a finding from failing runs (`--everywhere <id>`: on every page). Ids are `findings[].id`. `--list` shows them, `--undo <id>` takes one back.
+
+```text
+Usage: smokejumper ignore [options] [ids...]
+
+record findings to ignore in smokejumper/ignore.json, take them back, or list
+them; an ignored finding never fails a run
+
+Arguments:
+  ids                    ids of findings to ignore on their own page
+                         (findings[].id of report.json)
+
+Options:
+  --everywhere <ids...>  ids of findings to ignore on every page
+  --reason <text>        why they are ignored: one line of up to 200 characters;
+                         required when adding
+  --run <run>            the run the ids are from: a run id, <name>/<id>, a run
+                         name or a run folder (default: the latest run)
+  --undo <ids...>        take back the entries of these ids
+  --list                 list what smokejumper/ignore.json ignores
+  --json                 print the result as JSON on stdout
+  -h, --help             display help for command
 ```
 
 ## report
 
-Opens `report.html` for the user; `--print` prints its path and opens nothing.
+Opens `report.html` for the user; `--print` prints its path only. `--zip` writes one zip to send, without traces: only when the user asks. Never run `--live`: it serves until Ctrl-C. Tell the user the command.
 
 ```text
 Usage: smokejumper report [options] [run]
@@ -261,12 +332,20 @@ open the HTML report of a run (prints its path with --print, in CI, or when
 stdout is not a terminal)
 
 Arguments:
-  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
-              (default)
+  run            a run directory, a run id, <name>, <name>/<id>, or "latest"
+                 (default)
 
 Options:
-  --print     print the report path instead of opening it
-  -h, --help  display help for command
+  --print        print the report path instead of opening it
+  --live         serve the report on this computer until Ctrl-C, with a Save
+                 button that writes smokejumper/ignore.json
+  --zip [file]   write one zip of the run to send, without browser traces
+                 (default: smokejumper-<run id>.zip here)
+  --force        with --zip: write over a file that is there
+  --with-traces  with --zip: add the browser traces, which hold the sign-in of
+                 the test session
+  --json         with --zip: print { file, bytes, files, leftOut }
+  -h, --help     display help for command
 ```
 
 ## runs
@@ -335,8 +414,9 @@ Arguments:
 
 Options:
   --max-pages <n>     review at most this many routes (default 25)
-  --widths <w,w>      viewport widths to review, comma-separated (default: the
-                      smallest and the largest of the run)
+  --widths <w,w>      screen sizes to review, comma-separated: widths or names
+                      of the run's screens (default: the smallest and the
+                      largest of the run)
   --variants <n>      offer up to this many URLs of a route that has several, 1
                       to 5 (default 1)
   --judge-only        write a pack of the invariants the run could not judge
@@ -380,6 +460,46 @@ Options:
   -h, --help       display help for command
 ```
 
+## compare
+
+No browser, model call or gate: it compares a run with an earlier one by problem (new, fixed, still there, slower) and redraws the report. `--with <run>` picks any past run and the choice is kept.
+
+```text
+Usage: smokejumper compare [options] [run]
+
+compare a run with an earlier one, print what is new, fixed and slower, and draw
+the report again with that comparison first
+
+Arguments:
+  run           a run directory, a run id, <name>, <name>/<id>, or "latest"
+                (default)
+
+Options:
+  --with <run>  the run to compare with (default: the one the report would
+                pick); the older of the two is always "then"
+  --json        print the comparison as JSON on stdout
+  -h, --help    display help for command
+```
+
+## history
+
+Lists the runs of the latest run's group over time (`--limit <n>`, at most 200); `--route <route>` shows LCP, CLS, INP and transfer per screen size. It reads files only and never gates.
+
+```text
+Usage: smokejumper history [options]
+
+list the runs of the latest run's group (or site) over time, or one route with
+LCP, CLS, INP and transfer per screen size
+
+Options:
+  --route <route>  show LCP, CLS, INP and the transfer of this route for each
+                   screen size, run by run
+  --limit <n>      list at most this many runs, the latest included (default 20,
+                   at most 200)
+  --json           print the result as JSON on stdout
+  -h, --help       display help for command
+```
+
 ## plan
 
 Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.
@@ -413,6 +533,8 @@ Options:
                         (repeat it for more: any of them)
   --run-id <name>       with --pack or --refresh: file the pack run under
                         <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
+  --exclude <glob>      leave out the pages this path glob matches, such as
+                        /admin/** (repeat it for more; adds to the config)
   --format <format>     write every draft as a .md file or as an entry of
                         specs.yaml (default: specs.yaml); a draft has no flow,
                         its flows are a proposal (choices: "md", "yaml")
@@ -479,13 +601,13 @@ Options:
 
 ## skills install
 
-Copies this skill into the project for Claude Code and for agents that read `.agents/skills`. A file the user edited is skipped and listed; use `--force` only after the user agrees.
+Writes only this project's `.claude/skills`, `.agents/skills`, `.claude/commands`; no system setting, service or shell profile. `--global` (home directory) and `--force` (replaces edits: name the files) need the user's yes. See `--dry-run`.
 
 ```text
 Usage: smokejumper skills install [options]
 
-copy the bundled skills into .claude/skills and .agents/skills (never overwrites
-a file you edited)
+copy the bundled skills into .claude/skills and .agents/skills, and the Claude
+Code commands into .claude/commands (never overwrites a file you edited)
 
 Options:
   --agent <name>  the agents to install for: claude, agents or all (default:
@@ -499,13 +621,13 @@ Options:
 
 ## skills status
 
-Says whether the installed copy of this skill is current, outdated, modified or missing. Run it after the package is upgraded.
+Says whether the installed copy of this skill and its commands is current, outdated, modified or missing. Run it after the package is upgraded.
 
 ```text
 Usage: smokejumper skills status [options]
 
-compare each installed skill with the bundled one: current, outdated, modified
-or missing
+compare each installed skill and command with the bundled one: current,
+outdated, modified or missing
 
 Options:
   --json      print the result as JSON on stdout

@@ -3,7 +3,7 @@ import { levelOf } from '../classify';
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { fmtCollected, fmtDuration, runRef, verdictOf } from './parts';
+import { fmtCollected, fmtDuration, verdictOf } from './parts';
 
 /** Only an address a browser opens as a page is a link: a hand-edited report may hold `javascript:` or `data:` text. */
 function isWebAddress(text: string): boolean {
@@ -49,16 +49,14 @@ function stats(ctx: PageCtx): string {
   return `<ul class="stats" data-part="run-stats">${items.map(([name, text]) => `<li data-stat="${name}">${e(text)}</li>`).join('')}</ul>`;
 }
 
-/** The masthead: the tool, the title, the address that was scanned, the run in numbers, the run's reference, the Day and Night switch and the verdict. */
+/** The masthead: the tool, the title, the address that was scanned, the run in numbers, the Day and Night switch and the verdict. The run's reference and command are in "How this run was set up" on the Overview. */
 export function header(ctx: PageCtx): string {
   const { report, groups } = ctx;
   const v = verdictOf(report);
   const gating = groups.filter((g) => g.gating).length;
-  const command = report.run.command ?? report.run.mode;
   return `<header class="top"><div class="ident"><p class="mark">smokejumper</p><h1>Run result report</h1>
 ${scanned(report.run.baseURL)}
 ${stats(ctx)}</div>
 <div class="side"><button type="button" class="mode no-print" data-part="mode-toggle" aria-pressed="false" hidden>${e(COPY.shell.modeToggle)}</button>
-<p class="verdict verdict-${v.cls}" data-part="verdict" data-verdict="${v.cls}"><strong>${v.label}</strong> <span>exit ${e(report.summary.exitCode)} · ${e(gating)} gating</span></p>
-<dl class="specimen"><div><dt>${e(COPY.shell.runReference)}</dt><dd><code>${e(runRef(report))}</code></dd></div><div><dt>${e(COPY.shell.command)}</dt><dd>${e(command)}</dd></div></dl></div></header>`;
+<p class="verdict verdict-${v.cls}" data-part="verdict" data-verdict="${v.cls}"><strong>${v.label}</strong> <span>exit ${e(report.summary.exitCode)} · ${e(gating)} gating</span></p></div></header>`;
 }

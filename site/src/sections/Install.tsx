@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
-import { footer, install, site, type InstallStep } from '../content';
+import { SlashTable } from '../components/SlashTable';
+import { configNav, footer, howNav, install, site, slash, type InstallStep } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 
@@ -86,12 +87,54 @@ export function Install() {
           <InstallPath path={install.skill} titleId="install-skill" delay={1} />
           <InstallPath path={install.cli} titleId="install-cli" delay={2} />
         </div>
+        <div className="extras">
+          <section className="path" aria-labelledby="install-config" data-reveal>
+            <p className="path__tag">
+              <span>{install.config.since}</span>
+            </p>
+            <h3 id="install-config" className="path__title">
+              {install.config.title}
+            </h3>
+            <p className="path__body">{install.config.body}</p>
+            <p className="label step__label">{install.config.excerptLabel}</p>
+            <pre className="excerpt" tabIndex={0}>
+              <code>{install.config.excerpt.join('\n')}</code>
+            </pre>
+            <p className="label step__label">{install.config.blockLabel}</p>
+            <pre className="excerpt" tabIndex={0}>
+              <code>{install.config.block.join('\n')}</code>
+            </pre>
+            <p className="label step__label">{install.config.printLabel}</p>
+            <div className="install__lines">
+              <Cmd line={install.config.printLine} copy />
+            </div>
+            <p className="path__more">
+              <a className="btn btn--ghost btn--sm" href={configNav.href}>
+                {install.config.guide}
+              </a>
+            </p>
+          </section>
+          <section className="path" aria-labelledby="install-commands" data-reveal style={stagger(1)}>
+            <p className="path__tag">
+              <span>{install.commands.since}</span>
+            </p>
+            <h3 id="install-commands" className="path__title">
+              {install.commands.title}
+            </h3>
+            <p className="path__body">{install.commands.body}</p>
+            <SlashTable />
+            <p className="note">{slash.note}</p>
+          </section>
+        </div>
         <p className="note" data-reveal>
           {install.needs}
         </p>
-        <p data-reveal>
+        <p className="row" data-reveal>
           <a className="btn btn--solid" href={site.repo} rel="noopener">
             {install.repoLabel}
+          </a>
+          <a className="btn btn--ghost" href={howNav.href}>
+            {howNav.label}
           </a>
         </p>
       </div>

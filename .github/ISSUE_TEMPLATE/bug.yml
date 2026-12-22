@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version
       description: What `npx smokejumper --version` prints, your Node.js version and your operating system.
-      placeholder: smokejumper 0.3.0, Node 24.7, macOS 15
+      placeholder: smokejumper 0.4.0, Node 24.7, macOS 15
     validations:
       required: true
   - type: textarea
@@ -39,5 +39,5 @@ body:
     id: config
     attributes:
       label: Config and spec
-      description: The parts of `smokejumper.config.ts` and of the spec that matter.
+      description: The parts of `smokejumper.config.yaml` and of the spec that matter.
       render: text

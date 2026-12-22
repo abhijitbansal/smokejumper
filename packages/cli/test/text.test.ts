@@ -59,7 +59,6 @@ describe('plainLine', () => {
     ['newline, carriage return and tab', 'a\r\n\tb', 'a b'],
     ['a run of controls', 'a\u0000\u0007\u001b\u007fb', 'a b'],
     ['an ANSI colour escape', '\u001b[31mred\u001b[0m', ' [31mred [0m'],
-    ['a line separator is not a control and stays', 'a b', 'a b'],
   ])('replaces %s', (_label, input, expected) => {
     expect(plainLine(input)).toBe(expected);
   });
@@ -69,6 +68,9 @@ describe('plainLine', () => {
     ['a run of C1 controls becomes one space', 'a\u0085\u0090b', 'a b'],
     ['the bidi overrides and isolates are removed', 'a\u202eb\u2066c\u2069', 'abc'],
     ['every bidi control of both ranges is removed', '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069x', 'x'],
+    ['the direction marks are removed', 'a\u200eb\u200fc\u061cd', 'abcd'],
+    ['the line and paragraph separators are removed', 'a\u2028b\u2029c', 'abc'],
+    ['a zero-width joiner, which emoji need, is kept (control)', 'a\u200db', 'a\u200db'],
     ['text above U+00A0 is kept (control)', 'día ñ 日本', 'día ñ 日本'],
     ['U+00A0, the first character after the C1 range, is kept (boundary)', 'a\u00a0b', 'a\u00a0b'],
   ])('%s', (_label, input, expected) => {
@@ -99,9 +101,10 @@ describe('jsonText', () => {
     ['every bidi embedding, override and isolate', { a: '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069' }],
     ['a control in a key', { 'k\u009b': 1 }],
     ['a control in a nested array', { a: [{ b: ['\u0085'] }] }],
+    ['the direction marks', { a: '\u200e\u200f\u061c' }],
   ])('escapes %s', (_label, input) => {
     const out = jsonText(input);
-    expect(out).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    expect(out).not.toMatch(/[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
     expect(JSON.parse(out)).toEqual(input);
   });
 

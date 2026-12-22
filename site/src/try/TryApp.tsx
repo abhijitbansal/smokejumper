@@ -1,12 +1,14 @@
-import { Fragment, type ReactNode } from 'react';
-import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
-import { TryNav } from '../components/TryNav';
+import { PageNav } from '../components/PageNav';
+import { Lines, Rich, Section } from '../components/Prose';
+import { SlashTable } from '../components/SlashTable';
+import { slash } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 import { Still } from '../scene/Still';
 import {
   cliOnly,
+  commands,
   fallback,
   feedback,
   hero,
@@ -17,72 +19,7 @@ import {
   steps,
   toc,
   tryFooter,
-  type Line,
 } from '../try-content';
-import type { Head } from '../content';
-
-/** Text with `code` spans: a backtick pair marks a file, a flag or a command inside a sentence. */
-function Rich({ text }: { text: string }) {
-  return (
-    <>
-      {text.split('`').map((part, i) =>
-        i % 2 === 1 ? (
-          <code key={i} className="try-code">
-            {part}
-          </code>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        ),
-      )}
-    </>
-  );
-}
-
-function Lines({ lines, say = false }: { lines: readonly Line[]; say?: boolean }) {
-  return (
-    <div className="install__lines">
-      {lines.map((l) => (
-        <Cmd key={l.text} line={l.text} copy say={say} />
-      ))}
-    </div>
-  );
-}
-
-/** A section: the eyebrow and headline on the left, the working part on the right (stacked on a phone). */
-function Section({
-  id,
-  kicker,
-  title,
-  body,
-  children,
-}: {
-  id: string;
-  kicker: string;
-  title: Head;
-  body?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section id={id} className="block try-sec" aria-labelledby={`${id}-title`}>
-      <div className="wrap try-sec__grid">
-        <div className="try-sec__head">
-          <div data-reveal>
-            <Eyebrow>{kicker}</Eyebrow>
-          </div>
-          <div data-reveal style={stagger(1)}>
-            <Headline head={title} id={`${id}-title`} className="display display--try" />
-          </div>
-          {body ? (
-            <p className="try-p" data-reveal style={stagger(2)}>
-              <Rich text={body} />
-            </p>
-          ) : null}
-        </div>
-        <div className="try-sec__body">{children}</div>
-      </div>
-    </section>
-  );
-}
 
 function Hero() {
   return (
@@ -203,6 +140,12 @@ function Prompts() {
                 <span>{`Prompt ${i + 1}`}</span> {p.part}
               </p>
               <Lines lines={[{ text: p.say }]} say />
+              {'command' in p && p.command ? (
+                <>
+                  <p className="label">{prompts.commandLabel}</p>
+                  <Lines lines={[{ text: p.command }]} say />
+                </>
+              ) : null}
               <p className="try-p">
                 <Rich text={p.what} />
               </p>
@@ -224,6 +167,45 @@ function Prompts() {
   );
 }
 
+/** The six commands: each with the job line of its file in commands/ and the prompt it stands for. */
+function SlashCommands() {
+  return (
+    <Section id={commands.id} kicker={commands.kicker} title={commands.title} body={commands.body}>
+      <ol className="try-labelled try-card" data-reveal>
+        {commands.steps.map((s) => (
+          <li key={s.label} className="step">
+            <p className="label step__label">{s.label}</p>
+            <Lines lines={s.lines} />
+            <p className="note">
+              <Rich text={s.note} />
+            </p>
+          </li>
+        ))}
+      </ol>
+      <div className="try-card" data-reveal>
+        <h3 className="try-card__title">{commands.listLabel}</h3>
+        <ul className="try-slash">
+          {slash.names.map((name) => {
+            const at = prompts.items.findIndex((p) => 'command' in p && p.command?.startsWith(`/smokejumper-${name}`));
+            return (
+              <li key={name}>
+                <Lines lines={[{ text: `/smokejumper-${name}` }]} say />
+                <p className="try-p">{slash.jobs[name as keyof typeof slash.jobs]}</p>
+                <p className="note">{at >= 0 ? commands.forPrompt(at + 1) : commands.noPrompt}</p>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="try-card" data-reveal>
+        <h3 className="try-card__title">{commands.tableLabel}</h3>
+        <SlashTable />
+        <p className="note">{slash.note}</p>
+      </div>
+    </Section>
+  );
+}
+
 function CliOnly() {
   return (
     <Section id={cliOnly.id} kicker={cliOnly.kicker} title={cliOnly.title} body={cliOnly.body}>
@@ -235,6 +217,13 @@ function CliOnly() {
             {s.note ? (
               <p className="note">
                 <Rich text={s.note} />
+              </p>
+            ) : null}
+            {s.link ? (
+              <p>
+                <a className="btn btn--ghost btn--sm" href={s.link.href}>
+                  {s.link.label}
+                </a>
               </p>
             ) : null}
           </li>
@@ -339,13 +328,14 @@ export function TryApp() {
   const root = useReveals<HTMLElement>();
   return (
     <>
-      <TryNav />
+      <PageNav current="try" />
       <main id="top" ref={root} className="try">
         <Hero />
         <Toc />
         <Laptop />
         <Steps />
         <Prompts />
+        <SlashCommands />
         <CliOnly />
         <Fallback />
         <Snags />

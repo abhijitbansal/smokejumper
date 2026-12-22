@@ -6,7 +6,7 @@ import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { logger } from '../src/commands/shared';
 import { knownSecrets } from '../src/log/secrets';
-import { LOGGED_COMMANDS, withSession, type Session, type SessionDeps } from '../src/session';
+import { addConfigSecrets, LOGGED_COMMANDS, withSession, type Session, type SessionDeps } from '../src/session';
 import { cliVersion } from '../src/version';
 import { fakeIo } from './fake-io';
 
@@ -30,7 +30,7 @@ function clock(startMs = 0): { now: () => number; advance: (ms: number) => void 
 async function setup(env: Record<string, string | undefined> = {}): Promise<{ dir: string; fake: ReturnType<typeof fakeIo>; deps: SessionDeps; time: ReturnType<typeof clock> }> {
   const dir = join(await makeTempDir('sj-session-'), 'logs');
   const time = clock(Date.parse('2026-12-19T10:15:00Z'));
-  return { dir, fake: fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: dir, ...env }), deps: { now: time.now, newId: () => OWN_ID }, time };
+  return { dir, fake: fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: dir, ...env }), deps: { now: time.now, newId: () => OWN_ID }, time };
 }
 
 describe('withSession', () => {
@@ -38,11 +38,11 @@ describe('withSession', () => {
     expect([...LOGGED_COMMANDS]).toEqual(['run', 'crawl', 'baseline', 'plan', 'review', 'analyze', 'auth from-chrome', 'auth login']);
   });
 
-  describe('the computer name in the name of a log with no run folder (D339)', () => {
+  describe('the user name in the name of a log with no run folder (D339, D409)', () => {
     const START = Date.UTC(2026, 11, 19, 22, 15, 0); // 2026-12-19T22:15:00Z
     const logNames = async (set: (s: Session) => void, deps: Partial<SessionDeps> = {}): Promise<string[]> => {
       const dir = join(await makeTempDir('sj-session-'), 'logs');
-      const io = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: dir }).io;
+      const io = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: dir }).io;
       await withSession(io, {}, 'review', async (s) => {
         set(s);
         return 0;
@@ -50,30 +50,30 @@ describe('withSession', () => {
       return readdirSync(dir);
     };
 
-    it('after setRunHost the log of a command with no run folder is named with the computer name', async () => {
-      const names = await logNames((s) => s.setRunHost('Dev-MacBook-Pro.local'));
+    it('after setRunUser the log of a command with no run folder is named with the user name', async () => {
+      const names = await logNames((s) => s.setRunUser('Pat.Tester'));
       expect(names).toHaveLength(1);
-      expect(names[0]).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}\.jsonl$/);
+      expect(names[0]).toMatch(/^20261219-221500-pat-tester-[0-9a-f]{4}\.jsonl$/);
     });
 
-    it('the last setRunHost wins', async () => {
+    it('the last setRunUser wins', async () => {
       const names = await logNames((s) => {
-        s.setRunHost('First-Box');
-        s.setRunHost('Second-Box');
+        s.setRunUser('First.User');
+        s.setRunUser('Second.User');
       });
-      expect(names[0]).toMatch(/^20261219-221500-second-box-[0-9a-f]{4}\.jsonl$/);
+      expect(names[0]).toMatch(/^20261219-221500-second-user-[0-9a-f]{4}\.jsonl$/);
     });
 
     it.each([
       ['no call', (_s: Session) => {}],
-      ['setRunHost(null), as runIdHost: false gives', (s: Session) => s.setRunHost(null)],
-      ['a name with no letter or digit', (s: Session) => s.setRunHost('---')],
+      ['setRunUser(null), as runIdHost: false gives', (s: Session) => s.setRunUser(null)],
+      ['a name with no letter or digit', (s: Session) => s.setRunUser('---')],
     ] as const)('with %s the log has the short name (control)', async (_name, set) => {
       expect(await logNames(set)).toEqual([expect.stringMatching(/^20261219-221500-[0-9a-f]{4}\.jsonl$/)]);
     });
 
-    it('a newId given to withSession is used as it is, also after setRunHost', async () => {
-      const names = await logNames((s) => s.setRunHost('Dev-MacBook-Pro.local'), { newId: () => '20261219-221500-a1b2' });
+    it('a newId given to withSession is used as it is, also after setRunUser', async () => {
+      const names = await logNames((s) => s.setRunUser('Pat.Tester'), { newId: () => '20261219-221500-a1b2' });
       expect(names).toEqual(['20261219-221500-a1b2.jsonl']);
     });
   });
@@ -175,7 +175,7 @@ describe('withSession', () => {
     // control: the same call with a folder wrote a file
     expect(readdirSync(withHome.dir)).toEqual([`${OWN_ID}.jsonl`]);
 
-    const none = fakeIo('/work/project', {});
+    const none = fakeIo('/work/project', { CI: '' });
     const code = await withSession(none.io, {}, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
     expect(code).toBe(0);
     expect(none.stderr()).toBe('');
@@ -185,7 +185,7 @@ describe('withSession', () => {
     const parent = await makeTempDir('sj-session-');
     const inTheWay = join(parent, 'a-file');
     writeFileSync(inTheWay, 'not a folder');
-    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
+    const fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
     const code = await withSession(fake.io, {}, 'review', async (s) => {
       s.io.err('plan: done\n');
       return 1;
@@ -198,14 +198,14 @@ describe('withSession', () => {
     const parent = await makeTempDir('sj-session-');
     const inTheWay = join(parent, 'a-file');
     writeFileSync(inTheWay, 'not a folder');
-    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
+    const fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
     const code = await withSession(fake.io, { quiet: true }, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
     expect(code).toBe(0);
     expect(fake.stderr()).toBe('');
   });
 
   it('warns that a relative SMOKEJUMPER_LOG_DIR is refused, and runs the body', async () => {
-    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: 'relative/logs' });
+    const fake = fakeIo('/work/project', { CI: '', SMOKEJUMPER_LOG_DIR: 'relative/logs' });
     const code = await withSession(fake.io, {}, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
     expect(code).toBe(0);
     expect(fake.stderr()).toBe('warning: run log is off: SMOKEJUMPER_LOG_DIR must be an absolute path\n');
@@ -213,9 +213,14 @@ describe('withSession', () => {
 
   it('logs the names of the options and never a value', async () => {
     const { dir, fake, deps } = await setup();
-    await withSession(fake.io, { baseUrl: 'http://u:pw@h', maxPages: '9', json: undefined } as never, 'crawl', async () => 0, deps);
+    const given = [
+      { flag: '<url>', value: 'http://u:pw@h' },
+      { flag: '--base-url', value: 'http://u:pw@h' },
+      { flag: '--max-pages', value: '9' },
+    ] as const;
+    await withSession(fake.io, { baseUrl: 'http://u:pw@h', maxPages: '9', json: undefined } as never, 'crawl', async () => 0, { ...deps, given });
     const start = events(dir, OWN_ID)[0];
-    expect(start).toMatchObject({ event: 'start', flags: ['baseUrl', 'maxPages'] });
+    expect(start).toMatchObject({ event: 'start', flags: ['--base-url', '--max-pages'] });
     const text = readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8');
     expect(text).not.toContain('pw@');
     expect(text).not.toContain('http://u');
@@ -259,6 +264,54 @@ describe('withSession', () => {
 });
 
 const ERASE_2 = '\u001b[2A\r\u001b[0J';
+
+const KEYED = resolveConfig({ baseURL: 'http://x', http: { headers: { 'x-api-key': CANARY } } }, '/r', null);
+
+describe('a known secret on the terminal (D427)', () => {
+  const say = async (s: Session): Promise<number> => {
+    s.io.err(`warning: GET /data/${CANARY}/list 500\n`);
+    s.io.err(`lighthouse: /data/${CANARY}/list\n`);
+    throw new Error(`refused ${CANARY}`);
+  };
+
+  it('is masked in the live lines and in the error, the stack of --verbose included, as in the run log', async () => {
+    const { dir, fake, deps } = await setup();
+
+    await withSession(fake.io, { verbose: true }, 'run', async (s) => {
+      addConfigSecrets(s, KEYED, {});
+      return say(s);
+    }, deps);
+
+    expect(fake.stderr()).toContain('warning: GET /data/REDACTED/list 500\nlighthouse: /data/REDACTED/list\nerror: unexpected failure: refused REDACTED\n');
+    expect(fake.stderr()).not.toContain(CANARY);
+    expect(readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8')).not.toContain(CANARY);
+  });
+
+  it('control: with no secret told, the same lines stand as they were written', async () => {
+    const { fake, deps } = await setup();
+
+    await withSession(fake.io, {}, 'run', say, deps);
+
+    expect(fake.stderr()).toBe(`warning: GET /data/${CANARY}/list 500\nlighthouse: /data/${CANARY}/list\nerror: unexpected failure: refused ${CANARY}\n`);
+  });
+
+  it('is masked in the banner, the live area and the pass lines of a terminal', async () => {
+    const { fake, deps } = await richSetup();
+    const route = `/${CANARY}`;
+
+    await withSession(fake.io, {}, 'run', async (s) => {
+      addConfigSecrets(s, KEYED, {});
+      s.banner({ version: '0.4.0', command: 'run', target: `http://localhost:3000${route}` });
+      s.onEvent({ ...passStart(`${route}@375`), route, url: `http://localhost${route}` } as RunEvent);
+      s.onEvent(passEnd(`${route}@375`, { route, url: `http://localhost${route}` }));
+      return 0;
+    }, deps);
+
+    expect(fake.stderr()).toContain('http://localhost:3000/REDACTED');
+    expect(fake.stderr()).toContain('/REDACTED@375');
+    expect(fake.stderr()).not.toContain(CANARY);
+  });
+});
 
 /** a terminal on stderr, colour off, and a ticker the test counts instead of a timer */
 async function richSetup() {
@@ -465,7 +518,7 @@ describe('withSession on a terminal: the header and the result line of a command
 describe('logger on a terminal', () => {
   it('prints no info line when rich, and the same warn, error and debug lines as before', () => {
     const lines: string[] = [];
-    const io = fakeIo('/work/project').io;
+    const io = fakeIo('/work/project', { CI: '' }).io;
     const capture = { ...io, err: (t: string) => void lines.push(t) };
     const rich = logger(capture, { verbose: true }, true);
     rich.info('[1/3] /a@375 0 findings 1.0s');
@@ -479,12 +532,24 @@ describe('logger on a terminal', () => {
   });
 });
 
+describe('addConfigSecrets (S6)', () => {
+  it('gives the log the part of a header value after its scheme word and the percent-encoded form, besides the value', () => {
+    const seen: string[] = [];
+    const session = { log: { addSecrets: (values: readonly string[]) => seen.push(...values) } } as unknown as Session;
+    const config = resolveConfig({ baseURL: 'http://x', http: { headers: { authorization: 'Bearer supersecrettoken99', 'x-pw': 'p@ss w0rd/long' } } }, '/r', null);
+
+    addConfigSecrets(session, config, {});
+
+    expect(seen).toEqual(expect.arrayContaining(['Bearer supersecrettoken99', 'supersecrettoken99', 'p@ss w0rd/long', 'p%40ss%20w0rd%2Flong']));
+  });
+});
+
 describe('knownSecrets', () => {
   const resolved = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
 
   it.each([
     [{ http: { headers: { 'x-preview': 'header-value-1' } } }, {}, ['header-value-1']],
-    [{ http: { credentials: { username: 'u', password: 'pass-word-2' } } }, {}, ['pass-word-2']],
+    [{ http: { credentials: { username: 'u', password: 'pass-word-2' } } }, {}, ['dTpwYXNzLXdvcmQtMg==', 'pass-word-2']],
     [{}, { SMOKEJUMPER_HEADERS: 'x-a: env-value-3', SMOKEJUMPER_API_KEY: 'key-value-4' }, ['env-value-3', 'key-value-4']],
     [{ http: { headers: { 'x-a': 'from-config-5' } } }, { SMOKEJUMPER_HEADERS: 'X-A: from-env-6' }, ['from-config-5', 'from-env-6']],
     [{}, {}, []],

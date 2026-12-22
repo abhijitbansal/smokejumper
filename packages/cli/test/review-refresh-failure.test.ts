@@ -5,6 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // The spec files are written before the page is rendered and the run's files are written (D332), so the page shows what the
 // refresh changed. A render that throws then leaves refreshed specs and no stored review: the command says so, and the same
@@ -45,14 +46,14 @@ async function project(): Promise<{ cwd: string; dir: string; specFile: string; 
   const cwd = await makeTempDir('sj-review-failure-');
   const dir = join(cwd, '.smokejumper', 'runs', RUN_ID);
   const base = richReport();
-  const page = { route: '/home', url: 'http://localhost:3100/home', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {}, screenshot: 'screenshots/home.png', snapshot: 'snapshots/home.yml' };
+  const page = { route: '/home', url: 'http://localhost:3100/home', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {}, screenshot: 'screenshots/home@375.png', snapshot: 'snapshots/home@375.yml' };
   await mkdir(join(dir, 'screenshots'), { recursive: true });
   await mkdir(join(dir, 'snapshots'), { recursive: true });
   await writeFile(join(dir, 'report.json'), JSON.stringify({ ...base, run: { ...base.run, id: RUN_ID }, pages: [page], findings: [] }));
   await writeFile(join(dir, page.screenshot), TINY_PNG);
   await writeFile(join(dir, page.snapshot), '- heading "Home"\n');
   await writeFile(join(cwd, '.smokejumper', 'runs', 'latest.txt'), `${RUN_ID}\n`);
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
   await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
   const specFile = join(cwd, 'smokejumper', 'specs', 'specs.yaml');
   await writeFile(specFile, SPEC);

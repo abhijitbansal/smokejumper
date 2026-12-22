@@ -31,6 +31,50 @@ export function isDestructivePath(pathname: string): boolean {
   });
 }
 
+/** The request types that load a file and do nothing else. */
+const FILE_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
+/** The extensions of such a file; a development server serves source files (`.tsx`, `.vue`, `.scss`) as scripts. */
+const FILE_EXTENSION = /\.(?:[cm]?js|jsx|tsx?|vue|svelte|css|s[ac]ss|less|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avif|svg|ico|bmp|mp4|m4[av]|webm|og[gva]|mp3|wav|aac|flac|vtt)$/i;
+
+/**
+ * Whether the destructive word of a path is only part of its file name: `delete-icon.png`, not `sign_out.png`,
+ * `logout.gif`, or a file below a folder that carries such a word (`/logout/pixel.gif`).
+ */
+function namesMoreThanTheWord(pathname: string): boolean {
+  const folders = pathname.split('/').map(decodeSegment).join('/').split('/');
+  const name = (folders.pop() ?? '').replace(FILE_EXTENSION, '').toLowerCase().replace(/[-_]/g, '');
+  return !isDestructivePath(folders.join('/')) && !(DESTRUCTIVE_WORDS as readonly string[]).includes(name);
+}
+
+/**
+ * Whether a request loads a static file, told by what it is and not by its name: a lazy component is often called
+ * `DeleteDialog-B3xK9a.js`. An image request to `/logout`, with no extension, can end the session and is not one. An
+ * image or a media address is also the one a sign-out pixel is written as, so its name must hold more than the word.
+ */
+function loadsStaticFile(request: Request, pathname: string): boolean {
+  const type = request.resourceType();
+  if (!FILE_TYPES.has(type) || !FILE_EXTENSION.test(pathname)) return false;
+  return (type !== 'image' && type !== 'media') || namesMoreThanTheWord(pathname);
+}
+
+/** The most stopped paths a warning or a flow error names. */
+const MAX_NAMED_PATHS = 5;
+
+/** The paths as a message names them: the first five, and how many more. */
+export function namedPaths(paths: readonly string[]): string {
+  const more = paths.length > MAX_NAMED_PATHS ? ` and ${paths.length - MAX_NAMED_PATHS} more` : '';
+  return `${paths.slice(0, MAX_NAMED_PATHS).join(', ')}${more}`;
+}
+
+/**
+ * What a pass says when a `fetch` or a script that the guard stopped may be why its page has an error: the request was
+ * answered empty, so reading it as JSON or as a module throws. Undefined when nothing was stopped or the page has none.
+ */
+export function stoppedRequestWarning(stopped: ReadonlySet<string>, findings: ReadonlyArray<{ checkId: string }>): string | undefined {
+  if (stopped.size === 0 || !findings.some((finding) => finding.checkId === 'console')) return undefined;
+  return `${SAFETY_STOP_MARK} ${namedPaths([...stopped].sort())} and answered it empty; an error on this page may come from that`;
+}
+
 /**
  * Whether a path segment may hold a token or personal data: a run of 16 letters and digits; an email (`@`, also as
  * `%40`); or, once `-` `_` `.` `~` and percent escapes are taken out (a UUID, base64url, base64 with its `+` and `/`
@@ -168,6 +212,8 @@ export interface GuardOptions {
    * navigation to exactly this URL is let through even when its path looks destructive (`/deleted-items`).
    */
   allowNavigationTo?: string;
+  /** Told the path (masked) of each `fetch` and script request the guard stops: see `stoppedRequestWarning`. */
+  stoppedRequests?: Set<string>;
 }
 
 /**
@@ -203,8 +249,8 @@ function corsHeaders(request: Request): Record<string, string> {
 
 /**
  * Ends every request of `context` whose path is destructive (a framework prefetch of a sign-out link, a script
- * navigation) and that goes to `origin` or to any other origin that the context's cookies reach, and passes every other
- * request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
+ * navigation) and that goes to `origin` or to any other origin that the context's cookies reach, unless it loads a static
+ * file (`loadsStaticFile`), and passes every other request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
  * the header route of `sendAccessTo` and a test context's blocker.
  * A stopped request is answered with an empty 204 and never reaches the server. An abort would show up in the run as
  * `net::ERR_BLOCKED_BY_CLIENT` and a rejected `fetch`, a defect the tool itself caused. A 204 to a navigation leaves
@@ -230,10 +276,11 @@ export async function guardDestructiveRequests(
     } catch {
       return route.fallback();
     }
-    if (!isDestructivePath(url.pathname)) return route.fallback();
+    if (!isDestructivePath(url.pathname) || loadsStaticFile(request, url.pathname)) return route.fallback();
     if (url.origin !== origin && !(await cookieReaches(context, url))) return route.fallback();
     if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
+    if (['fetch', 'xhr', 'script'].includes(request.resourceType())) options.stoppedRequests?.add(maskPath(url.pathname));
     const navigating = topLevelPageOf(request);
     if (navigating !== undefined) for (const watcher of [...watching]) if (watcher.page === null || watcher.page === navigating) watcher.stop(maskPath(url.pathname));
     return route.fulfill({ status: GUARDED_STATUS, headers: corsHeaders(request) });

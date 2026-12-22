@@ -9,6 +9,7 @@ import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { panel } from './parts';
+import { slowestLoad } from './speed-facts';
 
 const MS_PER_SECOND = 1000;
 
@@ -70,18 +71,28 @@ export function slowLimits(ctx: PageCtx): SlowLimits {
  * The line under the verdict: the run fails (a gating page or request), or nothing went over the fail limit. It is said only when
  * it is true: a fail-band row that does not gate (a dev server) and a budget that gates each leave it out.
  */
-function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLimits): string {
+function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLimits, measured: boolean): string {
   if (rows.some((r) => r.finding.gating)) return COPY.performance.verdictBad;
-  if (exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk(limits.fail);
+  // "nothing went over" is a claim about a measure: with no page load time recorded (a 0.2 report) it is not made
+  if (measured && exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk(limits.fail);
   return '';
+}
+
+/**
+ * The one count of the speed findings that are not ignored, for the verdict and for the label of the Performance tab (F6 of the 0.3
+ * review): `exceeded` are the ones that must be fixed (a gating page, request or budget), `tips` the rest, `routes` the routes they are on.
+ */
+export function speedCounts(report: Report): { exceeded: number; tips: number; routes: number } {
+  const live = speedFindings(report);
+  const exceeded = live.filter((f) => levelOf(f) === 'must').length;
+  return { exceeded, tips: live.length - exceeded, routes: new Set(live.map((f) => f.route)).size };
 }
 
 /** `limits exceeded, tips, routes`, and whether the run fails or nothing went over the fail limit. */
 export function perfVerdict(ctx: PageCtx): string {
-  const live = speedFindings(ctx.report);
-  const exceeded = live.filter((f) => levelOf(f) === 'must').length;
-  const sentence = COPY.performance.verdict({ exceeded, tips: live.length - exceeded, routes: new Set(live.map((f) => f.route)).size });
-  const long = longSentence(slowRows(ctx.report), exceeded, slowLimits(ctx));
+  const { exceeded, tips, routes } = speedCounts(ctx.report);
+  const sentence = COPY.performance.verdict({ exceeded, tips, routes });
+  const long = longSentence(slowRows(ctx.report), exceeded, slowLimits(ctx), slowestLoad(ctx.report) !== null);
   return `<div data-part="perf-verdict" data-state="${exceeded > 0 ? 'bad' : 'ok'}"><p><strong>${e(sentence)}</strong></p>${long === '' ? '' : `<p>${e(long)}</p>`}<p data-part="hint">${e(COPY.hint.perfVerdict)}</p></div>`;
 }
 
@@ -154,7 +165,7 @@ export const runWidths = (report: Report): number[] => [...new Set(report.pages.
 
 /** The page of a row and the screen sizes it was seen at. */
 function pageLine(finding: Finding, ctx: PageCtx): string {
-  const widths = COPY.widths(finding.viewports, runWidths(ctx.report));
+  const widths = COPY.widths(finding.viewports, runWidths(ctx.report), ctx.report.run.screens);
   return `<div><code>${e(pathOf(finding.url, finding.route))}</code>${widths === '' ? '' : ` <span class="muted">${e(widths)}</span>`}</div>`;
 }
 
@@ -179,7 +190,7 @@ export function slowPanel(ctx: PageCtx): string {
   const limits = slowLimits(ctx);
   const body =
     rows.length === 0
-      ? `<p>${e(COPY.performance.slowNone(limits.warn))}</p>`
+      ? `<p>${e(slowestLoad(ctx.report) === null ? COPY.performance.slowNotMeasured : COPY.performance.slowNone(limits.warn))}</p>`
       : `<p class="intro">${e(COPY.performance.slowIntro(limits.warn, limits.fail))}</p><ul class="slowlist">${items.join('')}</ul>`;
   return `<div data-part="slow">${panel(COPY.performance.slowTitle, body, { hint: COPY.hint.slow(limits.warn) })}</div>`;
 }

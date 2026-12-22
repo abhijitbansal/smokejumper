@@ -1,21 +1,38 @@
 import { lstat, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
+import { fc, it } from '@fast-check/vitest';
 import type { Finding } from '../src/index';
-import { carryOverEntries, createRunDir, hostSlug, InfraError, newRunId, pageKey, readBaseline, routeSlug, RUN_ID_PATTERN, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
+import { carryOverEntries, createRunDir, InfraError, newRunId, pageKey, readBaseline, routeSlug, RUN_ID_PATTERN, RUN_NAME_RULE, runNameProblem, userSlug, writeBaseline } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
-describe('hostSlug', () => {
+describe('userSlug', () => {
   it.each([
-    ['Dev-MacBook-Pro.local', 20, 'dev-macbook-pro'],
-    ['BUILD_BOX 7.example.test', 20, 'build-box-7'],
+    ['Pat.Tester', 20, 'pat-tester'], // the whole name, not the part before the first dot
+    ['CORP\\Pat.Tester', 20, 'pat-tester'], // a Windows account name: the user part only
+    ['CORP\\', 20, null],
+    ['BUILD_USER 7', 20, 'build-user-7'],
+    ['_svc.ci_', 20, 'svc-ci'],
     ['a'.repeat(19) + '-' + 'b'.repeat(20), 20, 'a'.repeat(19)], // cut at 20 leaves a trailing "-", which is trimmed
     ['a'.repeat(21), 20, 'a'.repeat(20)],
     ['---', 20, null],
     ['', 20, null],
     ['ноутбук', 20, null], // no ASCII letter or digit is left
     ['café-01', 20, 'caf-01'],
-  ] as const)('hostSlug(%j, %i) is %j', (name, max, want) => expect(hostSlug(name, max)).toBe(want));
+  ] as const)('userSlug(%j, %i) is %j', (name, max, want) => expect(userSlug(name, max)).toBe(want));
+
+  // weighted to what a cut, a trim or the `DOMAIN\` rule can go wrong on, next to any text at all: short words with one
+  // separator between them, long enough that a separator often falls where a cut is made
+  const words = fc.array(fc.string({ unit: fc.constantFrom('a', 'B', '7'), minLength: 1, maxLength: 4 }), { minLength: 1, maxLength: 30, size: 'max' });
+  const userName = fc.oneof(
+    fc.string(),
+    fc.tuple(words, fc.constantFrom('.', '-', '_', ' ', '\\', 'é')).map(([parts, separator]) => parts.join(separator)),
+  );
+
+  it.prop([userName])('any name gives a run id and a name part of a shareable copy that the patterns accept', (name) => {
+    expect(RUN_ID_PATTERN.test(newRunId(new Date('2026-12-19T22:15:00Z'), name))).toBe(true);
+    expect(userSlug(name, 63) ?? 'no-name').toMatch(/^[a-z0-9-]{1,63}$/); // what `shareCopies` matches
+  });
 });
 
 describe('RUN_ID_PATTERN and the group-name rule', () => {
@@ -36,7 +53,7 @@ describe('RUN_ID_PATTERN and the group-name rule', () => {
     expect(runNameProblem('20261219-221500-a1b2')).toBe(RUN_NAME_RULE);
     expect(runNameProblem('pr-42')).toBeNull();
     expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-xxxx');
-    expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-<computer>-xxxx');
+    expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-<user>-xxxx');
   });
 });
 
@@ -61,17 +78,17 @@ describe('newRunId', () => {
     expect(newRunId(new Date('2027-01-02T03:04:05Z'))).toMatch(/^20270102-030405-[0-9a-f]{4}$/);
   });
 
-  it('puts the computer name between the time and the random part, and leaves it out with no host', () => {
+  it('puts the user name between the time and the random part, and leaves it out with none', () => {
     const now = new Date('2026-12-19T22:15:00Z');
-    const withHost = newRunId(now, 'Dev-MacBook-Pro.local');
-    expect(withHost).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}$/);
-    expect(RUN_ID_PATTERN.test(withHost)).toBe(true);
+    const named = newRunId(now, 'Pat.Tester');
+    expect(named).toMatch(/^20261219-221500-pat-tester-[0-9a-f]{4}$/);
+    expect(RUN_ID_PATTERN.test(named)).toBe(true);
     expect(newRunId(now)).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
     expect(newRunId(now, null)).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
     expect(newRunId(now, '---')).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
   });
 
-  it('cuts the computer part of the id at 20 characters', () => {
+  it('cuts the name part of the id at 20 characters', () => {
     expect(newRunId(new Date('2026-12-19T22:15:00Z'), 'a'.repeat(30))).toMatch(/^20261219-221500-a{20}-[0-9a-f]{4}$/);
   });
 });
@@ -115,17 +132,17 @@ describe('createRunDir', () => {
     expect(await readdir(runsDir)).toEqual([]);
   });
 
-  it('puts the computer name between the time and the random part', async () => {
+  it('puts the user name between the time and the random part', async () => {
     const runsDir = await makeTempDir('sj-runs-');
-    const run = await createRunDir(runsDir, undefined, { host: 'Dev-MacBook-Pro.local', now: new Date('2026-12-19T22:15:00Z') });
-    expect(run.runId).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}$/);
+    const run = await createRunDir(runsDir, undefined, { user: 'Pat.Tester', now: new Date('2026-12-19T22:15:00Z') });
+    expect(run.runId).toMatch(/^20261219-221500-pat-tester-[0-9a-f]{4}$/);
     expect(run.runDir).toBe(join(runsDir, run.runId));
     expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
   });
 
-  it.each([[null], [undefined], ['---']] as const)('with host %j it makes an id of the old shape (control)', async (host) => {
+  it.each([[null], [undefined], ['---']] as const)('with user %j it makes an id with no name (control)', async (user) => {
     const runsDir = await makeTempDir('sj-runs-');
-    const run = await createRunDir(runsDir, undefined, { host, now: new Date('2026-12-19T22:15:00Z') });
+    const run = await createRunDir(runsDir, undefined, { user, now: new Date('2026-12-19T22:15:00Z') });
     expect(run.runId).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
   });
 
@@ -138,6 +155,30 @@ describe('createRunDir', () => {
     const second = await createRunDir(runsDir);
     expect(second.runId).not.toBe(runId);
     expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${second.runId}\n`);
+  });
+
+  // F16: a folder that holds no report (the model log of a plain `plan`) must not become what `report` and `review` take as the latest run
+  it('with pointer: false it makes the folder and leaves latest.txt as it was', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const first = await createRunDir(runsDir);
+    const quiet = await createRunDir(runsDir, undefined, { pointer: false });
+    expect(quiet.runId).not.toBe(first.runId);
+    expect((await stat(quiet.runDir)).isDirectory()).toBe(true);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${first.runId}\n`);
+  });
+
+  it('with pointer: false and no run before it writes no latest.txt at all', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const quiet = await createRunDir(runsDir, undefined, { pointer: false });
+    expect(await readdir(runsDir)).toEqual([quiet.runId]);
+  });
+
+  it('with pointer: false a named run leaves both latest.txt files as they were', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const first = await createRunDir(runsDir, 'pr-42');
+    await createRunDir(runsDir, 'pr-42', { pointer: false });
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${first.runId}\n`);
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${first.runId}\n`);
   });
 });
 

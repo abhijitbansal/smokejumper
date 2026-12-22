@@ -80,8 +80,7 @@ async function probeBeforeLoad(
   }
 }
 
-/** One visit of baseURL in a fresh context of `browser` that holds `state`. */
-export async function verifySignIn(input: {
+interface VisitInput {
   browser: Browser;
   baseURL: string;
   state: StorageState;
@@ -92,8 +91,53 @@ export async function verifySignIn(input: {
   timeouts?: { navigationMs?: number; networkIdleMs?: number };
   /** The probe of the redirect chain (default `refuseBeforeLoad`): a unit test with a fake browser has no app to ask. */
   refuse?: typeof refuseBeforeLoad;
-}): Promise<VerifyOutcome> {
-  const { browser, baseURL, state, loginPaths, http, indexedDB = false, timeouts, refuse = refuseBeforeLoad } = input;
+}
+
+/** The outcome the redirect chain alone settles, before the page is loaded, or `null` when the chain was seen to its end inside the origin. */
+async function outcomeBeforeLoad(input: VisitInput): Promise<VerifyOutcome | null> {
+  const { browser, baseURL, state, http, timeouts, refuse = refuseBeforeLoad } = input;
+  // The person's session goes only to a page whose redirect chain was seen to its end: asked by hand first, it never leaves the
+  // origin and never reaches a logout or delete path (F4, D352). The browser would not hand a redirect hop to the guard.
+  const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse);
+  if (before === 'unsafe-redirect') return { kind: 'unconfirmed', why: 'unsafe-redirect' };
+  if (before === 'unseen') return wentAway(browser, undefined) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
+  if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed), via: 'probe' };
+  return null;
+}
+
+/** Loads baseURL in `page` and says what the landing shows: the state is kept only for a page that took the person in. */
+async function outcomeOfLanding(input: VisitInput, context: BrowserContext, page: Page): Promise<VerifyOutcome> {
+  const { browser, baseURL, loginPaths, indexedDB = false, timeouts } = input;
+  let status: number | undefined;
+  try {
+    status = (await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs }))?.status();
+  } catch (e) {
+    // a browser that went away fails the visit like a page that does not load, but says nothing of the page
+    return wentAway(browser, e) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
+  }
+  // no `signedIn`: a canonical redirect (`/` to `/dashboard`) is not a refusal
+  const classify = () => classifyLanding(baseURL, page.url(), { loginPaths });
+  let landing = classify();
+  if (landing === null) {
+    // a page that never goes idle is checked as it is
+    await page.waitForLoadState('networkidle', { timeout: timeouts?.networkIdleMs ?? NETWORK_IDLE_MS }).catch(() => {});
+    // a script (a client-side auth guard) may send the page on after load
+    landing = classify();
+  }
+  if (landing === 'redirected-to-login') return { kind: 'refused', why: 'login' };
+  if (landing === 'redirected-offsite') return { kind: 'refused', ...offsiteRefusal(baseURL, page.url()), via: 'load' };
+  if (status !== undefined && DENIED.has(status)) return { kind: 'refused', why: 'denied' };
+  if (status !== undefined && status >= FIRST_ERROR_STATUS) return { kind: 'unconfirmed', why: 'error-status' };
+  try {
+    return { kind: 'ok', state: await context.storageState({ indexedDB }) };
+  } catch (e) {
+    return wentAway(browser, e) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'unreadable' };
+  }
+}
+
+/** One visit of baseURL in a fresh context of `browser` that holds `state`. */
+export async function verifySignIn(input: VisitInput): Promise<VerifyOutcome> {
+  const { browser, baseURL, state, http } = input;
   let context: BrowserContext | undefined;
   try {
     let page: Page;
@@ -107,37 +151,7 @@ export async function verifySignIn(input: {
       // the state itself could not be loaded: it is not saved (D277)
       return { kind: 'unloadable' };
     }
-    // The person's session goes only to a page whose redirect chain was seen to its end: asked by hand first, it never leaves the
-    // origin and never reaches a logout or delete path (F4, D352). The browser would not hand a redirect hop to the guard.
-    const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse);
-    if (before === 'unsafe-redirect') return { kind: 'unconfirmed', why: 'unsafe-redirect' };
-    if (before === 'unseen') return wentAway(browser, undefined) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
-    if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed), via: 'probe' };
-    let status: number | undefined;
-    try {
-      status = (await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs }))?.status();
-    } catch (e) {
-      // a browser that went away fails the visit like a page that does not load, but says nothing of the page
-      return wentAway(browser, e) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
-    }
-    // no `signedIn`: a canonical redirect (`/` to `/dashboard`) is not a refusal
-    const classify = () => classifyLanding(baseURL, page.url(), { loginPaths });
-    let landing = classify();
-    if (landing === null) {
-      // a page that never goes idle is checked as it is
-      await page.waitForLoadState('networkidle', { timeout: timeouts?.networkIdleMs ?? NETWORK_IDLE_MS }).catch(() => {});
-      // a script (a client-side auth guard) may send the page on after load
-      landing = classify();
-    }
-    if (landing === 'redirected-to-login') return { kind: 'refused', why: 'login' };
-    if (landing === 'redirected-offsite') return { kind: 'refused', ...offsiteRefusal(baseURL, page.url()), via: 'load' };
-    if (status !== undefined && DENIED.has(status)) return { kind: 'refused', why: 'denied' };
-    if (status !== undefined && status >= FIRST_ERROR_STATUS) return { kind: 'unconfirmed', why: 'error-status' };
-    try {
-      return { kind: 'ok', state: await context.storageState({ indexedDB }) };
-    } catch (e) {
-      return wentAway(browser, e) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'unreadable' };
-    }
+    return (await outcomeBeforeLoad(input)) ?? (await outcomeOfLanding(input, context, page));
   } finally {
     await context?.close().catch(() => {});
   }

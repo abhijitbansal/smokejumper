@@ -1,4 +1,5 @@
 import { redactText, type Finding, type PageResult, type RequestLogEntry } from '@smokejumper/core';
+import { requestOutcome, type RequestOutcome } from '@smokejumper/report';
 import { ANALYZE, type CallRef, type PageStats, type StatusMix } from './types';
 
 const MAX_THIRD_PARTY_HOSTS = 5;
@@ -48,7 +49,7 @@ export function parseRequestLog(raw: unknown): { entries: RequestLogEntry[]; dro
     const timing = parseTiming(item.timing);
     if (timing) out.timing = timing;
     // Free text that pack.md prints (the failure, the method) is redacted like the URL.
-    for (const k of ['url', 'method', 'failure'] as const) if (typeof out[k] === 'string') out[k] = redactText(out[k]);
+    for (const k of ['url', 'method', 'failure', 'resourceType'] as const) if (typeof out[k] === 'string') out[k] = redactText(out[k]);
     // `phase` is absent from an item that lacks it; nothing in `analyze` reads it.
     entries.push(out as unknown as RequestLogEntry);
   }
@@ -68,15 +69,31 @@ export function callPath(url: string, pageOrigin: string, opts?: { query?: boole
   return u.origin === pageOrigin ? tail : u.host + tail;
 }
 
+/** A log entry, and whether it is the request of a page that did not load (`markUnloaded`). */
+type Entry = RequestLogEntry & { pageDidNotLoad?: true };
+
 interface Call {
-  entry: RequestLogEntry;
+  entry: Entry;
   path: string;
   pathNoQuery: string;
   host: string;
   thirdParty: boolean;
 }
 
-function toCalls(log: readonly RequestLogEntry[], pageOrigin: string): Call[] {
+/**
+ * The browser stops the request for a page that answers with a download: the log has an abort, and the run has a `page` finding
+ * that the page did not load. Such a document request is a failure, not a cancelled request. A page that did not load has no
+ * frames, so every aborted document request of its pass is the page's own, through redirects too.
+ */
+function markUnloaded(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[]): readonly Entry[] {
+  const unloaded = findings.some(
+    (f) => f.source === 'page' && f.details?.kind === 'unreachable' && f.route === page.route && f.viewports.includes(page.viewport) && (f.url === page.url || (f.urls ?? []).includes(page.url)),
+  );
+  if (!unloaded) return log;
+  return log.map((e): Entry => (e.resourceType === 'document' && e.failure?.includes('ERR_ABORTED') === true ? { ...e, pageDidNotLoad: true } : e));
+}
+
+function toCalls(log: readonly Entry[], pageOrigin: string): Call[] {
   const calls: Call[] = [];
   for (const entry of log) {
     const path = callPath(entry.url, pageOrigin);
@@ -98,10 +115,14 @@ function toRef({ entry, path }: Call): CallRef {
   if (entry.contentEncoding !== undefined) ref.contentEncoding = entry.contentEncoding;
   if (entry.cacheControl !== undefined) ref.cacheControl = entry.cacheControl;
   if (entry.fromCache !== undefined) ref.fromCache = entry.fromCache;
+  if (entry.pageDidNotLoad === true) ref.pageDidNotLoad = true;
   return ref;
 }
 
 const byPathThenMethod = (a: CallRef, b: CallRef): number => cmp(a.path, b.path) || cmp(a.method, b.method);
+
+const withOutcome = (calls: readonly Call[], outcome: RequestOutcome): CallRef[] =>
+  calls.filter((c) => requestOutcome(c.entry) === outcome).map(toRef).sort(byPathThenMethod);
 
 function topBy(calls: readonly Call[], field: 'ms' | 'transferBytes'): CallRef[] {
   return calls
@@ -111,7 +132,8 @@ function topBy(calls: readonly Call[], field: 'ms' | 'transferBytes'): CallRef[]
     .slice(0, ANALYZE.topCalls);
 }
 
-function statusClass(e: RequestLogEntry): keyof StatusMix {
+function statusClass(e: Entry): keyof StatusMix {
+  if (requestOutcome(e) === 'cancelled') return 'cancelled';
   if (e.failure !== undefined) return 'failed';
   const s = e.status;
   if (s === undefined) return 'other';
@@ -216,17 +238,24 @@ function pageOriginOf(url: string): { origin: string; path: string | null } {
 export const passId = (page: Pick<PageResult, 'route' | 'url' | 'viewport'>): string =>
   `${page.route}\n${pageOriginOf(page.url).path ?? page.route}\n${page.viewport}`;
 
+/** `problemCalls`: how many failed and how many cancelled calls are listed; the counts are always whole. */
+export interface PageStatsOptions {
+  problemCalls?: number;
+}
+
 /** The statistics of one page pass from its (already parsed) request log and the run's findings. Pure. */
-export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[]): PageStats {
+export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[], findings: readonly Finding[], options: PageStatsOptions = {}): PageStats {
+  const problemCalls = options.problemCalls ?? ANALYZE.topCalls;
   const { origin, path } = pageOriginOf(page.url);
-  const calls = toCalls(log, origin);
+  const calls = toCalls(markUnloaded(page, log, findings), origin);
   const sized = calls.filter((c) => c.entry.transferBytes !== undefined);
   const transferBytes = sized.length === 0 ? null : sized.reduce((sum, c) => sum + (c.entry.transferBytes as number), 0);
 
-  const statusMix: StatusMix = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0 };
+  const statusMix: StatusMix = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, cancelled: 0, other: 0 };
   for (const c of calls) statusMix[statusClass(c.entry)]++;
 
-  const failedAll = calls.filter((c) => c.entry.failure !== undefined || (c.entry.status ?? 0) >= 400).map(toRef).sort(byPathThenMethod);
+  const failedAll = withOutcome(calls, 'failed');
+  const cancelledAll = withOutcome(calls, 'cancelled');
 
   const duplicates = [...groupCount(calls.map((c) => ({ method: c.entry.method, path: c.path }))).values()]
     .filter((g) => g.count >= 2)
@@ -251,7 +280,9 @@ export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[]
     thirdParty: thirdParty(calls, transferBytes),
     statusMix,
     failedCount: failedAll.length,
-    failed: failedAll.slice(0, ANALYZE.topCalls),
+    failed: failedAll.slice(0, problemCalls),
+    cancelledCount: cancelledAll.length,
+    cancelled: cancelledAll.slice(0, problemCalls),
     slowest: topBy(calls, 'ms'),
     largest: topBy(calls, 'transferBytes'),
     duplicates,

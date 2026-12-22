@@ -7,6 +7,7 @@ import { resolveRunRef } from '../src/commands/run-ref';
 import { listRuns } from '../src/commands/runs';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 const BASE_URL = 'http://localhost:3000';
 
@@ -57,6 +58,54 @@ async function listFixture(): Promise<{ cwd: string; runsDir: string }> {
 const HEADER = 'ID                    NAME   COMMAND   VERDICT  EXIT  PAGES  FINDINGS  STARTED';
 const ROW_BASELINE = '20261213-101500-a1b2  pr-42  baseline  FAIL     1     12     3         2026-12-13T10:15:00.000Z';
 
+/** What `runs --json` prints for `listFixture()`: the runs directory and every field of each run, newest first. */
+function listedRuns(runsDir: string): { runsDir: string; runs: Array<Record<string, unknown>> } {
+  return {
+    runsDir,
+    runs: [
+      {
+        id: '20261213-101500-a1b2',
+        name: 'pr-42',
+        ref: 'pr-42/20261213-101500-a1b2',
+        dir: join(runsDir, 'pr-42/20261213-101500-a1b2'),
+        command: 'baseline',
+        verdict: 'FAIL',
+        exitCode: 1,
+        pages: 12,
+        findings: 3,
+        startedAt: '2026-12-13T10:15:00.000Z',
+        baseURL: BASE_URL,
+      },
+      {
+        id: '20261212-090000-0002',
+        name: null,
+        ref: '20261212-090000-0002',
+        dir: join(runsDir, '20261212-090000-0002'),
+        command: 'plan',
+        verdict: null,
+        exitCode: null,
+        pages: 2,
+        findings: null,
+        startedAt: '2026-12-12T09:00:00.000Z',
+        baseURL: BASE_URL,
+      },
+      {
+        id: '20261211-080000-0001',
+        name: null,
+        ref: '20261211-080000-0001',
+        dir: join(runsDir, '20261211-080000-0001'),
+        command: 'crawl',
+        verdict: 'PASS',
+        exitCode: 0,
+        pages: 4,
+        findings: 0,
+        startedAt: '2026-12-11T08:00:00.000Z',
+        baseURL: BASE_URL,
+      },
+    ],
+  };
+}
+
 describe('smokejumper runs', () => {
   it('lists runs newest first as a table, with a warning for the report it cannot read', async () => {
     const { cwd } = await listFixture();
@@ -79,51 +128,20 @@ describe('smokejumper runs', () => {
     const f = fakeIo(cwd);
     expect(await runCli(['runs', '--json'], f.io)).toBe(0);
     expect(f.stdout().endsWith('}\n')).toBe(true);
-    expect(JSON.parse(f.stdout())).toEqual({
-      runsDir,
-      runs: [
-        {
-          id: '20261213-101500-a1b2',
-          name: 'pr-42',
-          ref: 'pr-42/20261213-101500-a1b2',
-          dir: join(runsDir, 'pr-42/20261213-101500-a1b2'),
-          command: 'baseline',
-          verdict: 'FAIL',
-          exitCode: 1,
-          pages: 12,
-          findings: 3,
-          startedAt: '2026-12-13T10:15:00.000Z',
-          baseURL: BASE_URL,
-        },
-        {
-          id: '20261212-090000-0002',
-          name: null,
-          ref: '20261212-090000-0002',
-          dir: join(runsDir, '20261212-090000-0002'),
-          command: 'plan',
-          verdict: null,
-          exitCode: null,
-          pages: 2,
-          findings: null,
-          startedAt: '2026-12-12T09:00:00.000Z',
-          baseURL: BASE_URL,
-        },
-        {
-          id: '20261211-080000-0001',
-          name: null,
-          ref: '20261211-080000-0001',
-          dir: join(runsDir, '20261211-080000-0001'),
-          command: 'crawl',
-          verdict: 'PASS',
-          exitCode: 0,
-          pages: 4,
-          findings: 0,
-          startedAt: '2026-12-11T08:00:00.000Z',
-          baseURL: BASE_URL,
-        },
-      ],
-    });
+    expect(JSON.parse(f.stdout())).toEqual(listedRuns(runsDir));
     expect(f.stderr()).toBe('warning: 20261210-070000-0003: report.json could not be read\n');
+  });
+
+  it('--json writes what a terminal acts on as escapes, and the value parses back', async () => {
+    const cwd = await makeTempDir('sj-runs-');
+    const baseURL = `${BASE_URL}/\u009b2K\u202e`;
+    await writeReport(join(cwd, '.smokejumper', 'runs'), '20261213-101500-a1b2', { baseURL });
+    const f = fakeIo(cwd);
+
+    expect(await runCli(['runs', '--json'], f.io)).toBe(0);
+
+    expect(f.stdout()).not.toMatch(/[\u009b\u202e]/);
+    expect((JSON.parse(f.stdout()) as { runs: Array<{ baseURL: string }> }).runs[0]!.baseURL).toBe(baseURL);
   });
 
   it.each([[2], [3]])('exit %i reads INCOMPLETE', async (exitCode) => {
@@ -216,7 +234,7 @@ describe('smokejumper runs', () => {
 
   it('reads the config\'s runsDir', async () => {
     const cwd = await makeTempDir('sj-runs-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', runsDir: 'qa-runs' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', runsDir: 'qa-runs' }));
     await writeReport(join(cwd, 'qa-runs'), '20261213-101500-a1b2', { command: 'run', pages: 7 });
     const f = fakeIo(cwd);
     expect(await runCli(['runs'], f.io)).toBe(0);

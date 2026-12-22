@@ -16,10 +16,10 @@ import {
 } from './types';
 
 const BYTES_PER_KB = 1024;
-const WATCHED_STATUS = ['4xx', '5xx', 'failed'] as const;
+export const WATCHED_STATUS = ['4xx', '5xx', 'failed'] as const;
 const kb = (bytes: number): string => (bytes / BYTES_PER_KB).toFixed(1);
 /** ` (+62.5 percent)` of growth; nothing when the previous value is 0, because a percent of nothing is undefined */
-const percent = (change: NumberDelta): string => (change.previous === 0 ? '' : ` (+${((change.delta / change.previous) * 100).toFixed(1)} percent)`);
+export const percent = (change: NumberDelta): string => (change.previous === 0 ? '' : ` (+${((change.delta / change.previous) * 100).toFixed(1)} percent)`);
 
 function outlierMessage(outlier: Outlier): string {
   const pool = `the median of ${outlier.samples} pages at ${outlier.viewport} px is`;
@@ -40,39 +40,58 @@ function statusMixMessage(delta: PageDelta): string {
   return `status mix changed: ${changed.map((klass) => `${klass} ${delta.statusMix.previous[klass]} to ${delta.statusMix.current[klass]}`).join(', ')}`;
 }
 
+/** How each flag is said. `stats.json` has the analyst's words; the items of `report.json` have plain ones (`scan-words.ts`). */
+export interface FlagWords {
+  outlier: (outlier: Outlier) => string;
+  transferGrew: (change: NumberDelta) => string;
+  lcpGrew: (change: NumberDelta) => string;
+  endpointNew: (endpoint: string) => string;
+  endpointGone: (endpoint: string) => string;
+  statusMix: (delta: PageDelta) => string;
+}
+
+const ANALYST_WORDS: FlagWords = {
+  outlier: outlierMessage,
+  transferGrew: (change) => `transfer grew from ${kb(change.previous)} KB to ${kb(change.current)} KB${percent(change)}`,
+  lcpGrew: (change) => `LCP grew from ${change.previous} ms to ${change.current} ms${percent(change)}`,
+  endpointNew: (endpoint) => `${endpoint} is new (the compare run did not call it)`,
+  endpointGone: (endpoint) => `${endpoint} is gone (the compare run called it)`,
+  statusMix: statusMixMessage,
+};
+
 type Draft = Omit<Flag, 'id'>;
 
-function deltaDrafts(delta: PageDelta, rule: CompareFlag): Draft[] {
+function deltaDrafts(delta: PageDelta, rule: CompareFlag, words: FlagWords): Draft[] {
   const base = { route: delta.route, viewport: delta.viewport, page: delta.page };
   switch (rule) {
     case 'regression-transfer': {
       const change = delta.transferBytes;
-      return change === null ? [] : [{ ...base, kind: rule, message: `transfer grew from ${kb(change.previous)} KB to ${kb(change.current)} KB${percent(change)}` }];
+      return change === null ? [] : [{ ...base, kind: rule, message: words.transferGrew(change) }];
     }
     case 'regression-lcp': {
       const change = delta.lcpMs;
-      return change === null ? [] : [{ ...base, kind: rule, message: `LCP grew from ${change.previous} ms to ${change.current} ms${percent(change)}` }];
+      return change === null ? [] : [{ ...base, kind: rule, message: words.lcpGrew(change) }];
     }
     case 'endpoint-new':
-      return delta.endpointsNew.map((endpoint) => ({ ...base, kind: rule, endpoint, message: `${endpoint} is new (the compare run did not call it)` }));
+      return delta.endpointsNew.map((endpoint) => ({ ...base, kind: rule, endpoint, message: words.endpointNew(endpoint) }));
     case 'endpoint-gone':
-      return delta.endpointsGone.map((endpoint) => ({ ...base, kind: rule, endpoint, message: `${endpoint} is gone (the compare run called it)` }));
+      return delta.endpointsGone.map((endpoint) => ({ ...base, kind: rule, endpoint, message: words.endpointGone(endpoint) }));
     case 'status-mix':
-      return [{ ...base, kind: rule, message: statusMixMessage(delta) }];
+      return [{ ...base, kind: rule, message: words.statusMix(delta) }];
   }
 }
 
 /** The outliers in their order, then each delta's rules in the order of `CompareFlag`, under the ids `F1`, `F2`, ... */
-export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDelta[]): Flag[] {
+export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDelta[], words: FlagWords = ANALYST_WORDS): Flag[] {
   const drafts: Draft[] = outliers.map((outlier) => ({
     kind: `outlier-${outlier.metric}`,
     route: outlier.route,
     viewport: outlier.viewport,
     page: outlier.page,
     ...(outlier.endpoint === undefined ? {} : { endpoint: outlier.endpoint }),
-    message: outlierMessage(outlier),
+    message: words.outlier(outlier),
   }));
-  for (const delta of deltas) for (const rule of delta.flags) drafts.push(...deltaDrafts(delta, rule));
+  for (const delta of deltas) for (const rule of delta.flags) drafts.push(...deltaDrafts(delta, rule, words));
   return drafts.map((draft, index) => ({ id: `F${index + 1}`, ...draft }));
 }
 

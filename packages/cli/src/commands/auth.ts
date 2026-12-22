@@ -33,6 +33,7 @@ import { listenForInterrupt } from '../auth/interrupt';
 import { preflightLine, preflightSignIn } from '../auth/preflight';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
+import { specCountOf } from './spec-count';
 import {
   keptSentence,
   lostSentence,
@@ -55,7 +56,9 @@ import {
   WS_REFUSAL,
 } from '../auth/window';
 import { DEBUG_VARIABLES } from '../debug-env';
+import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
+import { setOutcome } from '../outcome';
 import { plainLine } from '../text';
 import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
@@ -167,18 +170,36 @@ async function save(
   // there it would be saved as "could not confirm". No await lies between this line and the write.
   if (signal.aborted) return nothingSaved(io, INTERRUPTED);
   const origin = new URL(baseURL).origin;
-  if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin, outcome.landed, origins, outcome.via));
+  const checked = refusedBy(outcome, target, source, io);
+  if (typeof checked === 'number') return checked;
+  // after a passed check the state of the check is saved: a site that rotates its session has spent the one read before
+  const saved = checked.kind === 'ok' ? cutState(checked.state, origins) : state;
+  if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
+  await writeStorageState(target.statePath, saved);
+  setOutcome(io, 'auth', { saved: true, specs: await specCountOf(config, name) });
+  io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
+  return warnAfterSave(checked, target, origin, io);
+}
+
+type Outcome = Awaited<ReturnType<typeof verifyBeforeSave>>;
+/** What the check may say of a sign-in that is saved. */
+type Passable = Exclude<Outcome, { kind: 'refused' | 'unloadable' | 'lost' }>;
+
+/** The exit code, after saying why, when the check says the sign-in must not be saved (and not replace a file that is there); else the outcome. */
+function refusedBy(outcome: Outcome, target: AuthTarget, source: 'chrome' | 'window', io: Io): Passable | number {
+  const origin = new URL(target.baseURL).origin;
+  if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin, outcome.landed, target.origins, outcome.via));
   if (outcome.kind === 'unloadable') return nothingSaved(io, unloadableSentence(origin));
   if (outcome.kind === 'lost') return nothingSaved(io, lostSentence(origin));
   // only a sign-in that passed the check may replace a file that is there
   if (outcome.kind !== 'ok' && isThere(target.statePath)) {
     return nothingSaved(io, keptSentence(outcome, origin, plainLine(target.stateFile)));
   }
-  // after a passed check the state of the check is saved: a site that rotates its session has spent the one read before
-  const saved = outcome.kind === 'ok' ? cutState(outcome.state, origins) : state;
-  if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
-  await writeStorageState(target.statePath, saved);
-  io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
+  return outcome;
+}
+
+/** The warnings after a save (a check that did not pass, a file git would commit) and the exit code. */
+async function warnAfterSave(outcome: Passable, target: AuthTarget, origin: string, io: Io): Promise<number> {
   // a check that did not run at all (baseURL is a login page) is the person's config, not a failed check: exit 0
   const isUnconfirmed = outcome.kind === 'unconfirmed';
   if (outcome.kind !== 'ok') {
@@ -343,7 +364,63 @@ async function readChrome(
   }
 }
 
-export async function runAuthFromChrome(name: string, options: FromChromeOptions, callerIo: Io, givenDeps: AuthDeps = {}): Promise<number> {
+/** What is said of Chrome before the read: a browser on the default port may show no Allow dialog (D306). The exit code when Chrome is not there to be asked. */
+async function expectationFor(found: Exclude<ReturnType<typeof findEndpoint>, number>, deps: AuthDeps, io: Io): Promise<string | number> {
+  if (found.via === 'default-port') {
+    const port = deps.defaultPort ?? DEFAULT_DEBUG_PORT;
+    const why = found.why === 'unreadable' ? 'could not be read' : 'was not found';
+    const line = await defaultPortLine(deps.addressAt ?? browserVersionAt, port, `using port ${port} (DevToolsActivePort ${why})`);
+    return line === null ? refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT) : line;
+  }
+  if (found.via === 'typed') {
+    try {
+      return (await typedEndpointLine(deps.addressAt ?? browserVersionAt, found.endpoint)) ?? ALLOW_PROMPT;
+    } catch (e) {
+      // nothing was connected to: no hint to turn remote debugging off, and no line about reading the sign-in
+      if (e instanceof NothingSaved) return nothingSaved(io, e.why);
+      throw e;
+    }
+  }
+  return ALLOW_PROMPT;
+}
+
+/** The advice before the read, the read of Chrome and the save. `onRead` is told whether the socket to Chrome did not close. */
+async function readAndSave(
+  target: AuthTarget,
+  found: Exclude<ReturnType<typeof findEndpoint>, number>,
+  expectation: string,
+  useDefaultPort: boolean,
+  io: Io,
+  deps: AuthDeps,
+  signal: AbortSignal,
+  onRead: (hung: boolean) => void,
+): Promise<number> {
+  // advice only, before the Allow dialog: what baseURL does with no sign-in (D306). A baseURL that is itself a login
+  // page is not visited, as the check after the copy does not visit it either.
+  if (shouldVerify(target.baseURL, target.config.loginPaths)) {
+    const preflight = await preflightSignIn({
+      baseURL: target.baseURL,
+      loginPaths: target.config.loginPaths,
+      http: target.config.http,
+      launch: launchedUntil(signal, deps.launch ?? launchCheckBrowser),
+      ...(deps.refuseBeforeLoad ? { refuse: deps.refuseBeforeLoad } : {}),
+    });
+    // no still means no: a signal in the preflight ends the command before Chrome is asked
+    if (signal.aborted) return nothingSaved(io, INTERRUPTED);
+    io.err(`${preflightLine(preflight, target.baseURL, target.origins)}\n`);
+  }
+  io.err(`${expectation}\n`);
+  const read = await readChrome(found, target, useDefaultPort, io, deps, signal);
+  if (typeof read === 'number') return read;
+  onRead(read.hung);
+  io.err(`${TURN_OFF_HINT}\n`);
+  // a signal that arrived after the read, while the tab was closed or Chrome disconnected: no still means no
+  if (signal.aborted) return nothingSaved(io, INTERRUPTED);
+  if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
+  return await save(target, read, 'chrome', io, deps, signal);
+}
+
+export async function runAuthFromChrome(name: string, options: FromChromeOptions, callerIo: Io, givenDeps: AuthDeps = {}, flags?: readonly GivenFlag[]): Promise<number> {
   /** the read succeeded and the socket to Chrome did not close */
   let hung = false;
   /** the exit a failed read asks for: made below, once the run log has its `end`, so a log is never cut off by the exit */
@@ -352,6 +429,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
   const code = await withSession(callerIo, options, 'auth from-chrome', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'auth', { name });
     const target = await authSetup(name, options, io, session);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const debugging = debugRefusal(io.env);
@@ -364,23 +442,8 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     const useDefaultPort = options.defaultPort === true;
     const found = findEndpoint(options.endpoint, io, deps, { defaultPort: useDefaultPort });
     if (typeof found === 'number') return found;
-    // what Chrome will do, said as it is: a browser on the default port may show no Allow dialog (D306)
-    let expectation = ALLOW_PROMPT;
-    if (found.via === 'default-port') {
-      const port = deps.defaultPort ?? DEFAULT_DEBUG_PORT;
-      const why = found.why === 'unreadable' ? 'could not be read' : 'was not found';
-      const line = await defaultPortLine(deps.addressAt ?? browserVersionAt, port, `using port ${port} (DevToolsActivePort ${why})`);
-      if (line === null) return refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
-      expectation = line;
-    } else if (found.via === 'typed') {
-      try {
-        expectation = (await typedEndpointLine(deps.addressAt ?? browserVersionAt, found.endpoint)) ?? ALLOW_PROMPT;
-      } catch (e) {
-        // nothing was connected to: no hint to turn remote debugging off, and no line about reading the sign-in
-        if (e instanceof NothingSaved) return nothingSaved(io, e.why);
-        throw e;
-      }
-    }
+    const expectation = await expectationFor(found, deps, io);
+    if (typeof expectation === 'number') return expectation;
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
     // The first signal closes the preflight browser, then the tab the read opened, and later the check browser; a second
@@ -388,33 +451,13 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     // "did not load".
     const interrupt = listenForInterrupt();
     try {
-      // advice only, before the Allow dialog: what baseURL does with no sign-in (D306). A baseURL that is itself a login
-      // page is not visited, as the check after the copy does not visit it either.
-      if (shouldVerify(target.baseURL, target.config.loginPaths)) {
-        const preflight = await preflightSignIn({
-          baseURL: target.baseURL,
-          loginPaths: target.config.loginPaths,
-          http: target.config.http,
-          launch: launchedUntil(interrupt.signal, deps.launch ?? launchCheckBrowser),
-          ...(deps.refuseBeforeLoad ? { refuse: deps.refuseBeforeLoad } : {}),
-        });
-        // no still means no: a signal in the preflight ends the command before Chrome is asked
-        if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
-        io.err(`${preflightLine(preflight, target.baseURL, target.origins)}\n`);
-      }
-      io.err(`${expectation}\n`);
-      const read = await readChrome(found, target, useDefaultPort, io, deps, interrupt.signal);
-      if (typeof read === 'number') return read;
-      hung = read.hung;
-      io.err(`${TURN_OFF_HINT}\n`);
-      // a signal that arrived after the read, while the tab was closed or Chrome disconnected: no still means no
-      if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
-      if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
-      return await save(target, read, 'chrome', io, deps, interrupt.signal);
+      return await readAndSave(target, found, expectation, useDefaultPort, io, deps, interrupt.signal, (isHung) => {
+        hung = isHung;
+      });
     } finally {
       interrupt.release();
     }
-  });
+  }, flags === undefined ? {} : { given: flags });
   // out here, so the process is also ended when the save failed, and only once `guarded` has said why
   if (exitWith !== undefined) (givenDeps.exit ?? exitOnceDrained)(exitWith);
   else if (hung) (givenDeps.exit ?? exitOnceDrained)(code);
@@ -428,10 +471,11 @@ function noWindowHere(io: Io): string | null {
   return debugRefusal(io.env);
 }
 
-export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, deps: AuthDeps = {}): Promise<number> {
+export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, deps: AuthDeps = {}, flags?: readonly GivenFlag[]): Promise<number> {
   return withSession(callerIo, options, 'auth login', async (session) => {
     // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
     const { io } = session;
+    setOutcome(io, 'auth', { name });
     const target = await authSetup(name, options, io, session);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const refusal = noWindowHere(io);
@@ -468,7 +512,7 @@ export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, d
     } finally {
       interrupt.release();
     }
-  });
+  }, flags === undefined ? {} : { given: flags });
 }
 
 const collect =(value: string, previous: string[] | undefined): string[] => [...(previous ?? []), value];
@@ -494,11 +538,11 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     )
     .option(...BASE_URL_FLAG)
     .action(async (name: string, _opts: FromChromeOptions, cmd: Command) => {
-      setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps));
+      setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps, givenFlags(cmd)));
     });
   subcommand(auth, 'login', 'open a browser window to sign in by hand, and save the state when you close the window')
     .option(...BASE_URL_FLAG)
     .action(async (name: string, _opts: AuthOptions, cmd: Command) => {
-      setCode(await runAuthLogin(name, cmd.optsWithGlobals<AuthOptions>(), io, deps));
+      setCode(await runAuthLogin(name, cmd.optsWithGlobals<AuthOptions>(), io, deps, givenFlags(cmd)));
     });
 }

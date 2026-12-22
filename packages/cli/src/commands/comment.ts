@@ -1,11 +1,17 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, ReportSchema, type Report } from '@smokejumper/core';
-import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
-import { ConfigError, loadConfig } from '@smokejumper/spec';
+import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
+import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type CompareExtras, type ComparedRun } from '@smokejumper/report';
+import { ConfigError } from '@smokejumper/spec';
+import { resolveChoice } from '../compare/choice';
+import { buildCompareExtras, scanFor } from '../compare/extras';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
-import { plainLine } from '../text';
+import { setOutcome } from '../outcome';
+import { loadProjectConfig, type ProjectConfig } from '../project-config';
+import { postedSpecsDir } from '../specs-folder';
+import type { RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
 export interface CommentOptions extends GlobalOptions {
@@ -14,6 +20,8 @@ export interface CommentOptions extends GlobalOptions {
   pr?: string;
   /** Test seam: the fetch the GitHub API calls use (default: the global fetch). */
   fetch?: typeof fetch;
+  /** Test seam: what compares the run in a folder with the runs beside it (default: `compareBeside`). */
+  compare?: typeof compareBeside;
 }
 
 // The same rule upsertPrComment applies; checked here first so the error names the input.
@@ -63,7 +71,7 @@ function placeOf(root: string, file: string): 'root' | 'inside' | 'outside' {
  */
 async function readDraftTexts(report: Report, reportDir: string, io: Io): Promise<Record<string, string>> {
   const texts: Record<string, string> = {};
-  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${plainLine(why)}\n`);
+  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${errorText(route)} (${errorText(file)}): ${errorText(why)}\n`);
   for (const draft of report.drafts ?? []) {
     const target = resolve(reportDir, draft.file);
     const lexical = placeOf(reportDir, target);
@@ -95,25 +103,10 @@ async function readDraftTexts(report: Report, reportDir: string, io: Io): Promis
   return texts;
 }
 
-/**
- * `smokejumper comment --report <report.json> [--repo <owner/name>] [--pr <n>]`: renders the
- * report as the PR Markdown (linking the Actions run when GITHUB_SERVER_URL, GITHUB_REPOSITORY
- * and GITHUB_RUN_ID are set) and creates or updates the one smokejumper comment on the pull
- * request. The repository and number come from the flags, else from GITHUB_REPOSITORY and the
- * GITHUB_EVENT_PATH event; the token from GITHUB_TOKEN, the API from GITHUB_API_URL when set.
- * Prints `created|updated comment <id>`. Exit 0, or 2 on bad input or a GitHub error.
- */
-export async function runComment(options: CommentOptions, io: Io): Promise<number> {
-  const fail = (message: string, hint?: string): number => {
-    io.err(`error: ${message}\n`);
-    if (hint !== undefined) io.err(`hint: ${hint}\n`);
-    return 2;
-  };
-  if (options.report === undefined || options.report === '') return fail('missing --report <report.json>');
-  if (options.pr !== undefined && !/^[1-9]\d*$/.test(options.pr)) return fail(`--pr must be a positive integer (got "${options.pr}")`);
-  if (options.repo !== undefined && !isRepo(options.repo)) return fail(`--repo must be owner/name (got "${options.repo}")`);
+type Fail = (message: string, hint?: string) => number;
 
-  const file = resolve(io.cwd, options.cwd ?? '.', options.report);
+/** The report in `file`, checked against the schema and redacted; an exit code when it cannot be read or is not a report. */
+async function readReportFile(file: string, fail: Fail): Promise<Report | number> {
   let text: string;
   try {
     text = await readFile(file, 'utf8');
@@ -133,22 +126,66 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
     return fail(`${file} is not a smokejumper report (schemaVersion 1): ${where}: ${issue?.message ?? 'invalid'}`);
   }
   // the comment may be posted to a public pull request, and a report.json can be hand edited or older than a secret shape: what is rendered is redacted (m8, D373)
-  const report = redactDeep(parsed.data as Report);
-  const runUrl = runUrlFrom(io.env);
-  // Drafts are the only reason to read the config here: the adopt line names its specs folder.
-  let draftOptions: { draftTexts: Record<string, string>; specsDir?: string } | undefined;
-  if ((report.drafts ?? []).length > 0) {
-    let config: Awaited<ReturnType<typeof loadConfig>>;
-    try {
-      config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
-    } catch (e) {
-      if (e instanceof ConfigError) return fail(e.message);
-      throw e;
-    }
-    draftOptions = { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: config.specsDir }) };
-  }
-  const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions });
+  return redactDeep(parsed.data as Report);
+}
 
+/**
+ * The place of a run folder, from the folders alone: `<runsDir>/<id>`, or `<runsDir>/<name>/<id>` for a named run. The runs
+ * directory is the one that holds `latest.txt`; the folder of a name holds one too, so the outer one decides.
+ */
+async function placeFromFolders(runDir: string): Promise<RunPlace> {
+  const parent = dirname(runDir);
+  const outer = dirname(parent);
+  const named = await lstat(join(outer, 'latest.txt')).then((s) => s.isFile(), () => false);
+  return { runsDir: named ? outer : parent, id: basename(runDir), name: named ? basename(parent) : null };
+}
+
+/**
+ * The run in `runDir` compared with the earlier runs beside it, as the page of the report does it, without the request logs (what
+ * was checked does not need them). The runs directory comes from the folders, not from the config: a run folder can be a download
+ * from another project, and the config that stands here says nothing about it.
+ */
+export async function compareBeside(report: Report, runDir: string): Promise<CompareExtras> {
+  const place = await placeFromFolders(runDir);
+  const scan = await scanFor(place, report);
+  const chosen = await resolveChoice({ runsDir: place.runsDir, runDir, now: { runId: report.run.id }, scan, warn: () => undefined });
+  return buildCompareExtras({ report, place, stats: null, scan, chosen });
+}
+
+/**
+ * The comparison the page of this report opens on, redacted, for the summary to say what the run checked less (D419). Only for the
+ * `report.json` of a folder named like a run; undefined for any other file and for whatever cannot be read, so that the comment is
+ * posted either way and nothing is printed about it.
+ */
+async function comparisonOf(report: Report, file: string, options: CommentOptions): Promise<ComparedRun | undefined> {
+  const runDir = dirname(file);
+  if (basename(file) !== 'report.json' || !RUN_ID_PATTERN.test(basename(runDir))) return undefined;
+  try {
+    const chosen = chosenRun(await (options.compare ?? compareBeside)(report, runDir));
+    return chosen === undefined ? undefined : redactDeep(chosen);
+  } catch {
+    return undefined;
+  }
+}
+
+type DraftOptions = { draftTexts: Record<string, string>; specsDir?: string | null };
+
+/** The draft texts of the report and the specs folder, which the adopt line names; none when the report lists no draft. An exit code for a config that cannot be read. */
+async function draftOptionsFor(report: Report, file: string, options: CommentOptions, io: Io, fail: Fail): Promise<DraftOptions | undefined | number> {
+  // Drafts are the only reason to read the config here: the adopt line names its specs folder.
+  if ((report.drafts ?? []).length === 0) return undefined;
+  let config: ProjectConfig['config'];
+  try {
+    ({ config } = await loadProjectConfig(io, options));
+  } catch (e) {
+    if (e instanceof ConfigError) return fail(e.message);
+    throw e;
+  }
+  return { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: postedSpecsDir({ config, env: io.env }) }) };
+}
+
+/** The repository and the pull request number: the flags, else GITHUB_REPOSITORY and the event; an exit code when either is missing or wrong. */
+function targetOf(options: CommentOptions, io: Io, fail: Fail): { repo: string; issueNumber: number } | number {
   let repo = options.repo;
   let repoFrom = '--repo';
   let issueNumber = options.pr === undefined ? undefined : Number(options.pr);
@@ -168,19 +205,52 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   if (repo === undefined) return fail('no repository: pass --repo <owner/name> or set GITHUB_REPOSITORY');
   if (!isRepo(repo)) return fail(`${repoFrom} must be owner/name (got "${repo}")`);
   if (issueNumber === undefined) return fail('no pull request number: pass --pr <n>, or run on a pull_request event (GITHUB_EVENT_PATH)');
+  return { repo, issueNumber };
+}
 
+/**
+ * `smokejumper comment --report <report.json> [--repo <owner/name>] [--pr <n>]`: renders the
+ * report as the PR Markdown (linking the Actions run when GITHUB_SERVER_URL, GITHUB_REPOSITORY
+ * and GITHUB_RUN_ID are set) and creates or updates the one smokejumper comment on the pull
+ * request. The repository and number come from the flags, else from GITHUB_REPOSITORY and the
+ * GITHUB_EVENT_PATH event; the token from GITHUB_TOKEN, the API from GITHUB_API_URL when set.
+ * Prints `created|updated comment <id>`. Exit 0, or 2 on bad input or a GitHub error.
+ */
+export async function runComment(options: CommentOptions, io: Io): Promise<number> {
+  // a message quotes the config, the report or GitHub's answer: one plain line with no credential (D424)
+  const fail: Fail = (message, hint) => {
+    io.err(`error: ${errorText(message)}\n`);
+    if (hint !== undefined) io.err(`hint: ${errorText(hint)}\n`);
+    return 2;
+  };
+  if (options.report === undefined || options.report === '') return fail('missing --report <report.json>');
+  if (options.pr !== undefined && !/^[1-9]\d*$/.test(options.pr)) return fail(`--pr must be a positive integer (got "${options.pr}")`);
+  if (options.repo !== undefined && !isRepo(options.repo)) return fail(`--repo must be owner/name (got "${options.repo}")`);
+
+  const file = resolve(io.cwd, options.cwd ?? '.', options.report);
+  const report = await readReportFile(file, fail);
+  if (typeof report === 'number') return report;
+  const runUrl = runUrlFrom(io.env);
+  const draftOptions = await draftOptionsFor(report, file, options, io, fail);
+  if (typeof draftOptions === 'number') return draftOptions;
+  const comparison = await comparisonOf(report, file, options);
+  const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions, ...(comparison === undefined ? {} : { comparison }) });
+
+  const target = targetOf(options, io, fail);
+  if (typeof target === 'number') return target;
   const token = io.env.GITHUB_TOKEN;
   if (!token) return fail('GITHUB_TOKEN is not set; the comment needs a token with the pull-requests: write permission');
 
   try {
     const result = await upsertPrComment({
       token,
-      repo,
-      issueNumber,
+      repo: target.repo,
+      issueNumber: target.issueNumber,
       body,
       ...(io.env.GITHUB_API_URL ? { apiUrl: io.env.GITHUB_API_URL } : {}),
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     });
+    setOutcome(io, 'comment', { action: result.action });
     io.out(`${result.action} comment ${result.id}\n`);
     return 0;
   } catch (e) {

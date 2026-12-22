@@ -24,7 +24,7 @@ import {
 export { REDACTED };
 
 /** A query parameter whose value is a credential, by its name (case-insensitive substring: `access_token`, `apiKey`, `X-Amz-Signature`). */
-const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce/i;
+const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce|bypass/i;
 
 // A separator, a name, `=`, a value.
 // Separator: `&amp;` (tried ahead of a plain `&`), `?`, `&`, `#` (an OAuth implicit-flow redirect carries its token after
@@ -280,12 +280,18 @@ function mapStrings<T>(value: T, change: (text: string) => string): T {
   return value;
 }
 
+/** A copy of `value` with `change` applied to every string in it, so that a value is changed before the text of the whole is written. */
+export const scrubDeep = <T>(value: T, change: (text: string) => string): T => mapStrings(value, change);
+
 /** A copy of `value` with `redactText` applied to every string in it. */
 export function redactDeep<T>(value: T): T {
   return mapStrings(value, redactText);
 }
 
 /** A copy of `value` with `capText` applied to every string over `max` characters (a shorter one is not cut, so it is left to its own redaction). */
+/** The most characters of a string a report keeps. */
+export const MAX_REPORT_STRING_CHARS = 10_000;
+
 export function capDeep<T>(value: T, max: number): T {
   return mapStrings(value, (text) => (text.length <= max ? text : capText(text, max)));
 }

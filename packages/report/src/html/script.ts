@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { CATEGORIES, LEVELS } from '../classify';
+import { chartScriptHash } from './chart-script';
 import { COPY } from './copy';
+import { COMPARE_PART } from './script-compare';
 import { FINDINGS_PART } from './script-findings';
 import { ROUTES_PART } from './script-routes';
 
@@ -22,6 +24,9 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  *                         A level or cat filter has no control: the status line names it. tag is the tag filter of the Routes tab:
  *                         it is compared with the tags of the page's controls, and a tag the page does not have is no filter.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
+ *   #run-setup            an element id of the Overview: its tab is selected, and the expander of "How this run was set up" opens
+ *   #compare              the Compare tab. Its picker (the run to compare with) is not in the address and is no state: choosing one
+ *                         shows that comparison only and leaves the filters of every other tab as they are.
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
  *
@@ -49,25 +54,9 @@ export const SCRIPT = `(function () {
   }
   if (storedMode() === 'night') root.setAttribute('data-mode', 'night');
 
-  function init() {
-  var modeButton = document.querySelector('[data-part="mode-toggle"]');
-  function showMode() {
-    if (modeButton) modeButton.setAttribute('aria-pressed', root.getAttribute('data-mode') === 'night' ? 'true' : 'false');
-  }
-  if (modeButton) {
-    modeButton.hidden = false;
-    showMode();
-    modeButton.addEventListener('click', function () {
-      var next = root.getAttribute('data-mode') === 'night' ? 'day' : 'night';
-      root.setAttribute('data-mode', next);
-      showMode();
-      try {
-        window.localStorage.setItem(MODE_KEY, next);
-      } catch (err) {
-        // the choice holds for this visit only
-      }
-    });
-  }
+  // The names that more than one step reads. They live in this one closure, and no step takes them as arguments: a step
+  // finds its part of the page when init runs (the body does not exist before that), assigns the names below, and the
+  // functions after it read them. The initial values are the ones the page has before any step ran.
   var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'level', 'cat', 'sup', 'sort', 'dir', 'tag'];
   var ENUMS = {
     gate: ['gating', 'advisory'],
@@ -81,39 +70,73 @@ export const SCRIPT = `(function () {
   var WORDS = { level: ${JSON.stringify(COPY.level)}, cat: ${JSON.stringify(COPY.category)}, copy: ${JSON.stringify(COPY.findings.copy)}, copied: ${JSON.stringify(COPY.findings.copied)} };
   var NO_CONTROL = ['level', 'cat'];
   var LEVELS = ${listText(LEVELS)};
+  var SELECTS = [['route', 'f-route'], ['sev', 'f-sev'], ['check', 'f-check'], ['gate', 'f-gate']];
+  var ARROW = 32; // the arrow's 28 px and a gap: a tab is brought into view clear of it
   // flag is the 0.2 name of the level column
   function canonSort(key) { return key === 'flag' ? 'level' : key; }
-  var nav = document.querySelector('nav.tabs');
-  var list = nav ? nav.querySelector('ul') : null;
-  if (!list) return;
-
-  document.documentElement.classList.add('js');
-
+  var nav = null; // the tab bar, its list of tabs, and the tabs: { id, link, panel }
+  var list = null;
   var tabs = [];
-  Array.prototype.forEach.call(list.querySelectorAll('a[href^="#"]'), function (link) {
-    var id = link.getAttribute('href').slice(1);
-    var panel = document.getElementById(id);
-    if (panel && panel.classList.contains('tab')) tabs.push({ id: id, link: link, panel: panel });
-  });
-  if (tabs.length === 0) return;
+  var qBox = null; // the search box and the width select of the tab bar
+  var wBox = null;
+  var fStatus = null; // the controls of the Findings tab
+  var fSupBox = null;
+  var fSort = null;
+  var fClear = null;
+  var fControls = {}; // the selects of the Findings tab by key, filled where their listeners are put
+  var fRows = []; // the cards paired with their rows of the data block: { el, d, i }
+  var state = null; // what the address names: the open tab, the filters, the sort
+  var revealed = ''; // the tab the strip was last scrolled to
+  var appliedWidth = null;
+  var stripBox = null; // the scrolling box of the tab strip, and its arrow
+  var next = null;
+  var setupFold = null; // the expander of "How this run was set up"
 
-  var tools = nav.querySelector('.tools');
-  var qBox = document.getElementById('q');
-  var wBox = document.getElementById('w');
-  if (tools) tools.hidden = false;
+  // Day or Night: the switch in the masthead. It is shown only here, because it does nothing without this script.
+  function setupModeToggle() {
+    var modeButton = document.querySelector('[data-part="mode-toggle"]');
+    function showMode() {
+      if (modeButton) modeButton.setAttribute('aria-pressed', root.getAttribute('data-mode') === 'night' ? 'true' : 'false');
+    }
+    if (modeButton) {
+      modeButton.hidden = false;
+      showMode();
+      modeButton.addEventListener('click', function () {
+        var next = root.getAttribute('data-mode') === 'night' ? 'day' : 'night';
+        root.setAttribute('data-mode', next);
+        showMode();
+        try {
+          window.localStorage.setItem(MODE_KEY, next);
+        } catch (err) {
+          // the choice holds for this visit only
+        }
+      });
+    }
+  }
 
-  // Findings: each card ([data-finding], in level order) paired by its id with the row of the data block (report order). A
-  // page with no findings has neither, and a block that does not fit the cards is ignored: the cards then all show and nothing filters.
-  var SELECTS = [['route', 'f-route'], ['sev', 'f-sev'], ['check', 'f-check'], ['gate', 'f-gate']];
-  var filters = document.querySelector('#findings .filters');
-  var fBlock = document.getElementById('sj-findings');
-  var fStatus = document.getElementById('f-status');
-  var fSupBox = document.getElementById('f-sup');
-  var fSort = document.getElementById('f-sort');
-  var fClear = document.getElementById('f-clear');
-  var fControls = {};
-  var fRows = [];
-  var fData = null;
+  // The tab bar and its tabs. False when the page has none, and then nothing else is done.
+  function findTabs() {
+    nav = document.querySelector('nav.tabs');
+    list = nav ? nav.querySelector('ul') : null;
+    if (!list) return false;
+
+    document.documentElement.classList.add('js');
+
+    Array.prototype.forEach.call(list.querySelectorAll('a[href^="#"]'), function (link) {
+      var id = link.getAttribute('href').slice(1);
+      var panel = document.getElementById(id);
+      if (panel && panel.classList.contains('tab')) tabs.push({ id: id, link: link, panel: panel });
+    });
+    return tabs.length > 0;
+  }
+
+  // The search box and the width select are in the tab bar, which is hidden in the markup until the script shows it.
+  function findSearch() {
+    var tools = nav.querySelector('.tools');
+    qBox = document.getElementById('q');
+    wBox = document.getElementById('w');
+    if (tools) tools.hidden = false;
+  }
 
   function validRow(d) {
     return d !== null && typeof d === 'object' && typeof d.id === 'string' && typeof d.text === 'string' && typeof d.rule === 'string' && typeof d.check === 'string'
@@ -121,23 +144,38 @@ export const SCRIPT = `(function () {
       && (d.level === undefined || typeof d.level === 'string') && (d.cat === undefined || typeof d.cat === 'string') && Array.isArray(d.routes) && Array.isArray(d.widths);
   }
 
-  var fCards = Object.create(null);
-  var fCardCount = 0;
-  Array.prototype.forEach.call(document.querySelectorAll('#findings [data-finding]'), function (el) {
-    fCards[el.getAttribute('data-finding')] = el;
-    fCardCount++;
-  });
-  if (fBlock) {
-    try { fData = JSON.parse(fBlock.textContent); } catch (err) { fData = null; }
+  // Findings: each card ([data-finding], in level order) paired by its id with the row of the data block (report order). A
+  // page with no findings has neither, and a block that does not fit the cards is ignored: the cards then all show and nothing filters.
+  function readFindings() {
+    var filters = document.querySelector('#findings .filters');
+    var fBlock = document.getElementById('sj-findings');
+    fStatus = document.getElementById('f-status');
+    fSupBox = document.getElementById('f-sup');
+    fSort = document.getElementById('f-sort');
+    fClear = document.getElementById('f-clear');
+    var fData = null;
+
+    var fCards = Object.create(null);
+    var fCardCount = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('#findings [data-finding]'), function (el) {
+      fCards[el.getAttribute('data-finding')] = el;
+      fCardCount++;
+    });
+    if (fBlock) {
+      try { fData = JSON.parse(fBlock.textContent); } catch (err) { fData = null; }
+    }
+    if (Array.isArray(fData) && fData.length > 0 && fData.length === fCardCount && fData.every(validRow) && fData.every(function (d) { return fCards[d.id] !== undefined; })) {
+      fData.forEach(function (d, i) { fRows.push({ el: fCards[d.id], d: d, i: i }); });
+    }
+    if (filters && fRows.length > 0) filters.hidden = false;
   }
-  if (Array.isArray(fData) && fData.length > 0 && fData.length === fCardCount && fData.every(validRow) && fData.every(function (d) { return fCards[d.id] !== undefined; })) {
-    fData.forEach(function (d, i) { fRows.push({ el: fCards[d.id], d: d, i: i }); });
-  }
-  if (filters && fRows.length > 0) filters.hidden = false;
 
   // The Copy buttons are hidden in the markup: they do nothing without this script. Each copies the text of the code before it,
   // which is page text and is never turned into markup. A browser with no clipboard, or one that refuses, gets the text selected instead.
-  Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (button) { button.hidden = false; });
+  function showCopyButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (button) { button.hidden = false; });
+  }
+
   function copyUrl(button) {
     var code = button.previousElementSibling;
     if (!code) return;
@@ -163,15 +201,17 @@ export const SCRIPT = `(function () {
     }
   }
 
-  list.setAttribute('role', 'tablist');
-  tabs.forEach(function (t) {
-    t.link.parentNode.setAttribute('role', 'presentation');
-    t.link.setAttribute('role', 'tab');
-    t.link.id = 'tab-' + t.id;
-    t.link.setAttribute('aria-controls', t.id);
-    t.panel.setAttribute('role', 'tabpanel');
-    t.panel.setAttribute('aria-labelledby', 'tab-' + t.id);
-  });
+  function markTabRoles() {
+    list.setAttribute('role', 'tablist');
+    tabs.forEach(function (t) {
+      t.link.parentNode.setAttribute('role', 'presentation');
+      t.link.setAttribute('role', 'tab');
+      t.link.id = 'tab-' + t.id;
+      t.link.setAttribute('aria-controls', t.id);
+      t.panel.setAttribute('role', 'tabpanel');
+      t.panel.setAttribute('aria-labelledby', 'tab-' + t.id);
+    });
+  }
 
   function tabIndexOf(id) {
     for (var i = 0; i < tabs.length; i++) if (tabs[i].id === id) return i;
@@ -212,10 +252,6 @@ export const SCRIPT = `(function () {
     next.sort = canonSort(next.sort);
     return next;
   }
-
-  var state = parse(location.hash);
-  var revealed = ''; // the tab the strip was last scrolled to
-  var appliedWidth = null;
 
   function write() {
     var params = new URLSearchParams();
@@ -293,6 +329,8 @@ ${FINDINGS_PART}
 
 ${ROUTES_PART}
 
+${COMPARE_PART}
+
   function render() {
     applyTabs();
     reveal();
@@ -300,6 +338,7 @@ ${ROUTES_PART}
     applyWidth();
     applyFindings();
     applyRoutes();
+    applyCompare();
     strip();
   }
 
@@ -316,46 +355,53 @@ ${ROUTES_PART}
     if (state.target) state.target.scrollIntoView();
   }
 
-  tabs.forEach(function (t) {
-    t.link.addEventListener('click', function (event) {
-      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  // A click on a tab opens it, and the arrow keys, Home and End move between the tabs.
+  function bindTabs() {
+    tabs.forEach(function (t) {
+      t.link.addEventListener('click', function (event) {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        show(t.id, false);
+      });
+    });
+
+    list.addEventListener('keydown', function (event) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      var at = -1;
+      for (var i = 0; i < tabs.length; i++) if (tabs[i].link === event.target) at = i;
+      if (at < 0) return;
+      var to = -1;
+      if (event.key === 'ArrowRight') to = (at + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') to = (at + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') to = 0;
+      else if (event.key === 'End') to = tabs.length - 1;
+      if (to < 0) return;
       event.preventDefault();
-      show(t.id, false);
-    });
-  });
-
-  list.addEventListener('keydown', function (event) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    var at = -1;
-    for (var i = 0; i < tabs.length; i++) if (tabs[i].link === event.target) at = i;
-    if (at < 0) return;
-    var to = -1;
-    if (event.key === 'ArrowRight') to = (at + 1) % tabs.length;
-    else if (event.key === 'ArrowLeft') to = (at + tabs.length - 1) % tabs.length;
-    else if (event.key === 'Home') to = 0;
-    else if (event.key === 'End') to = tabs.length - 1;
-    if (to < 0) return;
-    event.preventDefault();
-    show(tabs[to].id, true);
-  });
-
-  if (qBox) {
-    qBox.addEventListener('input', function () {
-      state.q = qBox.value;
-      if (tabIndexOf('findings') >= 0) state.tab = 'findings';
-      render();
-      write();
-    });
-  }
-  if (wBox) {
-    wBox.addEventListener('change', function () {
-      state.w = wBox.value;
-      render();
-      write();
+      show(tabs[to].id, true);
     });
   }
 
-  if (fRows.length > 0) {
+  function bindSearch() {
+    if (qBox) {
+      qBox.addEventListener('input', function () {
+        state.q = qBox.value;
+        if (tabIndexOf('findings') >= 0) state.tab = 'findings';
+        render();
+        write();
+      });
+    }
+    if (wBox) {
+      wBox.addEventListener('change', function () {
+        state.w = wBox.value;
+        render();
+        write();
+      });
+    }
+  }
+
+  // The selects, the toggle of the ignored cards, the clear button and the sort control of the Findings tab. A page with no rows has none of them.
+  function bindFindingControls() {
+    if (fRows.length === 0) return;
     SELECTS.forEach(function (pair) {
       var el = document.getElementById(pair[1]);
       if (!el) return;
@@ -387,51 +433,112 @@ ${ROUTES_PART}
     }
   }
 
-  document.addEventListener('click', function (event) {
-    var source = event.target;
-    var button = source && source.closest ? source.closest('[data-copy]') : null;
-    if (button) copyUrl(button);
-  });
+  function bindCopyClicks() {
+    document.addEventListener('click', function (event) {
+      var source = event.target;
+      var button = source && source.closest ? source.closest('[data-copy]') : null;
+      if (button) copyUrl(button);
+    });
+  }
 
   // A link with a data-route, data-gate, data-check or data-sev sets exactly those filters and opens Findings.
-  document.addEventListener('click', function (event) {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    var source = event.target;
-    var link = source && source.closest ? source.closest('a[data-route], a[data-gate], a[data-check], a[data-sev]') : null;
-    if (!link || fRows.length === 0 || tabIndexOf('findings') < 0) return;
-    var next = blank();
-    next.tab = 'findings';
-    ['route', 'gate', 'check', 'sev'].forEach(function (k) {
-      var v = link.getAttribute('data-' + k);
-      if (v === null || (ENUMS[k] && ENUMS[k].indexOf(v) < 0)) return;
-      next[k] = v;
+  function bindFilterLinks() {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      var source = event.target;
+      var link = source && source.closest ? source.closest('a[data-route], a[data-gate], a[data-check], a[data-sev]') : null;
+      if (!link || fRows.length === 0 || tabIndexOf('findings') < 0) return;
+      var next = blank();
+      next.tab = 'findings';
+      ['route', 'gate', 'check', 'sev'].forEach(function (k) {
+        var v = link.getAttribute('data-' + k);
+        if (v === null || (ENUMS[k] && ENUMS[k].indexOf(v) < 0)) return;
+        next[k] = v;
+      });
+      event.preventDefault();
+      state = next;
+      render();
+      write();
     });
-    event.preventDefault();
-    state = next;
-    render();
-    write();
-  });
-
-  // Tabs that do not fit scroll sideways: the class "more" (an arrow at its right edge, in the stylesheet) is set while there is more to scroll to.
-  function strip() {
-    nav.classList.toggle('more', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
   }
-  nav.addEventListener('scroll', strip);
-  window.addEventListener('resize', strip);
 
-  // Scrolls the strip to the open tab when another one opens (an address or a link can open a tab that is out of view), clear of the 28 px arrow.
+  // Tabs that do not fit scroll sideways inside the strip (the list's own box; the search is outside it): the arrow button is shown, and the
+  // class "more" is set on the bar, while there is more to scroll to. A click on the arrow scrolls the strip by nearly its width.
+  function strip() {
+    var more = stripBox.scrollLeft + stripBox.clientWidth < stripBox.scrollWidth - 1;
+    nav.classList.toggle('more', more);
+    if (next) next.hidden = !more;
+  }
+
+  // Scrolls the strip so that the open tab is in view, clear of the arrow.
+  function keepInView() {
+    var tab = tabs[tabIndexOf(state.tab)].link.getBoundingClientRect();
+    var box = stripBox.getBoundingClientRect();
+    if (tab.left < box.left) stripBox.scrollLeft -= box.left - tab.left;
+    else if (tab.right > box.right - ARROW) stripBox.scrollLeft += tab.right - box.right + ARROW;
+    strip();
+  }
+
+  // Scrolls the strip to the open tab when another one opens (an address or a link can open a tab that is out of view).
   function reveal() {
     if (state.tab === revealed) return;
     revealed = state.tab;
-    var tab = tabs[tabIndexOf(state.tab)].link.getBoundingClientRect();
-    var box = nav.getBoundingClientRect();
-    if (tab.left < box.left) nav.scrollLeft -= box.left - tab.left;
-    else if (tab.right > box.right - 32) nav.scrollLeft += tab.right - box.right + 32;
+    keepInView();
   }
 
-  window.addEventListener('hashchange', fromAddress);
-  render();
-  if (state.target) state.target.scrollIntoView();
+  function bindStrip() {
+    stripBox = list.parentNode;
+    next = nav.querySelector('.tabs-next');
+    stripBox.addEventListener('scroll', strip);
+    if (next) {
+      next.addEventListener('click', function () {
+        stripBox.scrollLeft += Math.max(stripBox.clientWidth - 2 * ARROW, ARROW);
+        strip();
+      });
+    }
+    // The window got narrower (or wider): the strip keeps its place, so the open tab can be out of view now.
+    window.addEventListener('resize', function () {
+      strip();
+      keepInView();
+    });
+  }
+
+  // The settings of the run are in a closed expander of the Overview. An address that names it (#run-setup) opens the tab, as for
+  // any element, and this opens the expander.
+  function openSetupFromAddress() {
+    if (setupFold && location.hash === '#run-setup') setupFold.open = true;
+  }
+
+  function bindAddress() {
+    window.addEventListener('hashchange', function () {
+      fromAddress();
+      openSetupFromAddress();
+    });
+  }
+
+  // The steps, in the order their effects happen: find the parts of the page, read the address, put the listeners on, draw the page once.
+  // A page with no tab bar or no tab stops after the switch for Day and Night.
+  function init() {
+    setupModeToggle();
+    if (!findTabs()) return;
+    findSearch();
+    readFindings();
+    showCopyButtons();
+    markTabRoles();
+    state = parse(location.hash);
+    setupRoutes();
+    setupCompare();
+    bindTabs();
+    bindSearch();
+    bindFindingControls();
+    bindCopyClicks();
+    bindFilterLinks();
+    bindStrip();
+    setupFold = document.getElementById('run-setup');
+    bindAddress();
+    openSetupFromAddress();
+    render();
+    if (state.target) state.target.scrollIntoView();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
@@ -447,10 +554,12 @@ export function scriptHash(): string {
 
 /**
  * The policy of `report.html`, unescaped. The page is opened from disk, so `file:` is in `img-src` (the thumbnails
- * of the run folder; `isRunPath` is what keeps an image inside the folder, and refuses any text with a `:`, so a `data:` path of the report is never an image) and `data:` is there for the page's own icon (D319); the one script is allowed by its hash and
- * nothing else runs; the style is the one inline `<style>`; `base-uri` and `form-action` are hardening beyond the
+ * of the run folder; `isRunPath` is what keeps an image inside the folder, and refuses any text with a `:`, so a `data:` path of the report is never an image) and `data:` is there for the page's own icon (D319); the script is allowed by its hash and
+ * nothing else runs (a page with a chart carries a second script, the chart library and its drawing, allowed by its own hash: D415);
+ * the style is the one inline `<style>`; `base-uri` and `form-action` are hardening beyond the
  * design (the page has no `<base>` and no form that submits).
  */
-export function csp(): string {
-  return `default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'; base-uri 'none'; form-action 'none'`;
+export function csp(charts = false): string {
+  const chartHash = charts ? ` 'sha256-${chartScriptHash()}'` : '';
+  return `default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'${chartHash}; base-uri 'none'; form-action 'none'`;
 }

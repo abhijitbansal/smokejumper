@@ -154,7 +154,7 @@ function perRoute(findings: EvalFinding[]): string {
 async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'sj-evalplan-'));
   try {
-    await writeFile(join(dir, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', specsDir: 'drafts', viewports: [1440] };\n`);
+    await writeFile(join(dir, 'smokejumper.config.yaml'), `baseURL: ${JSON.stringify(baseURL)}\nspecsDir: drafts\nviewports: [1440]\n`);
     const plan = await exec(process.execPath, [cliBin, 'plan', '--all', '--no-model'], dir, {}, true);
     // skeleton drafts are entries of drafts/specs.yaml (D247), so the count is the one `plan` prints: "plan: drafted <n> spec(s)"
     const drafted = Number(/^plan: drafted (\d+) spec/m.exec(plan.stderr)?.[1] ?? 0);
@@ -370,6 +370,49 @@ async function urlEval(url: string, labelsPath: string | undefined): Promise<num
   }
 }
 
+interface Manifests {
+  buggyShop: ManifestItem[];
+  heldOut: ManifestItem[];
+}
+
+function readManifests(): Manifests {
+  return {
+    buggyShop: JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[],
+    heldOut: JSON.parse(readFileSync(join(heldOutDir, 'manifest.json'), 'utf8')) as ManifestItem[],
+  };
+}
+
+/** The scored run of buggy-shop and what it prints; true when its recall, its perf, its security and its plan check pass. */
+async function scoreBuggyShop(manifests: Manifests, ws: string, fixtureWatcher: ReturnType<typeof watchSpawned>): Promise<boolean> {
+  const buggyShop = await whileServersLive(scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws), [fixtureWatcher]);
+  console.log('\n== buggy-shop (Next.js) ==');
+  const scoresPass = printScores(buggyShop);
+  console.log('');
+  const perfPass = printAdvisoryScores('perf', buggyShop);
+  const securityPass = printAdvisoryScores('security', buggyShop);
+  const planned = await planCheck();
+  console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
+  const pass = scoresPass && perfPass && securityPass && planned.ok;
+  console.log('\nfindings per route:');
+  for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
+  console.log('\nnot scored: the shipping-total judge bug (needs a model).');
+  return pass;
+}
+
+/** The scored run of held-out-vite and what it prints; true when its scores and its beacon trap pass. */
+async function scoreHeldOut(heldOut: Awaited<ReturnType<typeof startHeldOut>>, manifests: Manifests, ws: string): Promise<boolean> {
+  const heldOutScores = await whileServersLive(scoreTarget(heldOut.target, manifests.heldOut, ws), [heldOut.watcher]);
+  console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
+  const heldOutScored = printScores(heldOutScores);
+  const beaconProblem = beaconTrapProblem(heldOut.backends.beaconCount());
+  if (beaconProblem !== null) console.log(`  GATE FAIL (held-out-vite): ${beaconProblem}`);
+  const pass = heldOutScored && beaconProblem === null;
+  printPending(manifests.heldOut);
+  console.log('\nfindings per route:');
+  for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
+  return pass;
+}
+
 async function main(): Promise<number> {
   const args = parseEvalArgs(process.argv.slice(2));
   if ('error' in args) {
@@ -393,10 +436,7 @@ async function main(): Promise<number> {
   const fixtureWatcher = watchSpawned(fixtureServer, 'the buggy-shop fixture server');
   try {
     await waitFor200(`${baseURL}/`, 60_000);
-    const manifests = {
-      buggyShop: JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[],
-      heldOut: JSON.parse(readFileSync(join(heldOutDir, 'manifest.json'), 'utf8')) as ManifestItem[],
-    };
+    const manifests = readManifests();
     const lint = [...lintManifest(manifests.buggyShop), ...lintManifest(manifests.heldOut), ...lintHeldOutPerf(manifests.heldOut), ...lintHeldOutSecurity(manifests.heldOut)];
     if (lint.length > 0) {
       for (const error of lint) console.error(`eval: ${error}`);
@@ -407,28 +447,8 @@ async function main(): Promise<number> {
     const ws = browserServer.wsEndpoint();
 
     // The two apps run one after the other: a pass of one never competes with a pass of the other for the CPU.
-    const buggyShop = await whileServersLive(scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws), [fixtureWatcher]);
-    console.log('\n== buggy-shop (Next.js) ==');
-    const scoresPass = printScores(buggyShop);
-    console.log('');
-    const perfPass = printAdvisoryScores('perf', buggyShop);
-    const securityPass = printAdvisoryScores('security', buggyShop);
-    const planned = await planCheck();
-    console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
-    const buggyShopPass = scoresPass && perfPass && securityPass && planned.ok;
-    console.log('\nfindings per route:');
-    for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
-    console.log('\nnot scored: the shipping-total judge bug (needs a model).');
-
-    const heldOutScores = await whileServersLive(scoreTarget(heldOut.target, manifests.heldOut, ws), [heldOut.watcher]);
-    console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
-    const heldOutScored = printScores(heldOutScores);
-    const beaconProblem = beaconTrapProblem(heldOut.backends.beaconCount());
-    if (beaconProblem !== null) console.log(`  GATE FAIL (held-out-vite): ${beaconProblem}`);
-    const heldOutPass = heldOutScored && beaconProblem === null;
-    printPending(manifests.heldOut);
-    console.log('\nfindings per route:');
-    for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
+    const buggyShopPass = await scoreBuggyShop(manifests, ws, fixtureWatcher);
+    const heldOutPass = await scoreHeldOut(heldOut, manifests, ws);
 
     console.log(`\nbuggy-shop: ${buggyShopPass ? 'pass' : 'FAIL'}; held-out-vite: ${heldOutPass ? 'pass' : 'FAIL'}`);
     console.log(`eval wall time: ${((Date.now() - started) / 1000).toFixed(1)} s`);

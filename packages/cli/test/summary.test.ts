@@ -41,6 +41,14 @@ describe('summary: the whole text of a run with no git data', () => {
   });
 });
 
+describe('summary: the count of findings', () => {
+  it.each<[number, string]>([[0, '0 findings ('], [1, '; 1 finding ('], [2, '2 findings (']])('says %i in words that fit the number', (findings, words) => {
+    const report = richReport();
+    const [first] = lines(summary({ ...report, summary: { ...report.summary, findings } }, '/r/report.html', {}));
+    expect(first).toContain(words);
+  });
+});
+
 describe('summary: a dirty working tree (D346)', () => {
   const sha = 'a'.repeat(40);
   const withGit = (git: NonNullable<Report['run']['git']>): Report => {
@@ -90,41 +98,63 @@ describe('summary: the shareable copy (D339)', () => {
     return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
   };
   const copy = '/r/smokejumper-20261219-221500-a1b2.html';
+  const note = 'note: this copy shows the screens of your app. Look at it before you send it.';
 
-  it('on a dirty tree the last three lines are dirty:, shareable copy: and report:, in that order', () => {
-    const out = lines(summary(dirtyReport(), '/r/report.html', {}, copy));
-    expect(out.slice(-4)).toEqual([
+  it('on a dirty tree the last lines are dirty:, the note on the screens, shareable copy: and report:, in that order', () => {
+    const out = lines(summary(dirtyReport(), '/r/report.html', { shareablePath: copy }));
+    expect(out.slice(-5)).toEqual([
       '  dirty: 3 files are not committed (commit aaaaaaa on main)',
+      note,
       `shareable copy: ${copy}`,
       'report: /r/report.html',
       '',
     ]);
   });
 
-  it('on a clean run the shareable copy line is the line before report:, and nothing else changes', () => {
+  it('on a clean run the note and the shareable copy line are the two lines before report:, and nothing else changes', () => {
     const without = lines(summary(richReport(), '/r/report.html', {}));
-    const out = lines(summary(richReport(), '/r/report.html', {}, copy));
-    expect(out).toHaveLength(without.length + 1);
-    expect(out.slice(-3)).toEqual([`shareable copy: ${copy}`, 'report: /r/report.html', '']);
-    expect(out.filter((l) => !l.startsWith('shareable copy: '))).toEqual(without);
+    const out = lines(summary(richReport(), '/r/report.html', { shareablePath: copy }));
+    expect(out).toHaveLength(without.length + 2);
+    expect(out.slice(-4)).toEqual([note, `shareable copy: ${copy}`, 'report: /r/report.html', '']);
+    expect(out.filter((l) => !l.startsWith('shareable copy: ') && l !== note)).toEqual(without);
+  });
+
+  it('says that the copy shows what a signed-in session saw, in place of the plain note, for a run that was signed in', () => {
+    const base = richReport();
+    const signedIn: Report = { ...base, run: { ...base.run, httpAccess: true } };
+
+    const out = lines(summary(signedIn, '/r/report.html', { shareablePath: copy }));
+
+    expect(out.slice(-4)).toEqual([
+      'warning: this run was signed in, so the copy shows what the signed-in session saw: names, e-mail addresses, orders. Send it only to someone who may see that account.',
+      `shareable copy: ${copy}`,
+      'report: /r/report.html',
+      '',
+    ]);
+    expect(out).not.toContain(note);
+  });
+
+  it('keeps the path at the end of its line, as the line that people copy', () => {
+    expect(lines(summary(richReport(), '/r/report.html', { shareablePath: copy }))).toContain(`shareable copy: ${copy}`);
   });
 
   it('with --quiet the summary names the report and no shareable copy', () => {
-    const out = summary(richReport(), '/r/report.html', { quiet: true }, copy);
+    const out = summary(richReport(), '/r/report.html', { quiet: true, shareablePath: copy });
     expect(out).not.toContain('shareable copy:');
+    expect(out).not.toContain('shows the screens');
     expect(out.endsWith('report: /r/report.html\n')).toBe(true);
     // control: the same call without --quiet names it
-    expect(summary(richReport(), '/r/report.html', {}, copy)).toContain(`shareable copy: ${copy}`);
+    expect(summary(richReport(), '/r/report.html', { shareablePath: copy })).toContain(`shareable copy: ${copy}`);
   });
 
-  it('with no fourth argument the summary ends on the report line and names no copy (control; the whole text is pinned above)', () => {
+  it('with no shareablePath the summary ends on the report line and names no copy (control; the whole text is pinned above)', () => {
     const out = lines(summary(richReport(), '/r/report.html', {}));
     expect(out.slice(-2)).toEqual(['report: /r/report.html', '']);
     expect(out.filter((l) => l.startsWith('shareable copy:'))).toEqual([]);
   });
 
   it('prints the path of the copy as one plain line', () => {
-    const out = summary(richReport(), '/r/report.html', {}, '/r/a\n::error::x.html');
+    const out = summary(richReport(), '/r/report.html', { shareablePath: '/r/a\n::error::x.html' });
     for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
     expect(out).toContain('shareable copy: /r/a ::error::x.html\n');
   });
@@ -183,6 +213,22 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
     expect(reasonLine(summary(incomplete({ incomplete: ['console'] }), '/r/report.html', {}))).toBe('INCOMPLETE: a check did not finish on 1 page pass');
   });
 
+  it('names the unread links of a crawl start page as that, not as a check', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['links'] }), '/r/report.html', {}))).toBe('INCOMPLETE: the links of the start page of a crawl could not be read');
+  });
+
+  it('names a crawl whose links all left the site as that, and not as a check', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['sign-in'] }), '/r/report.html', {}))).toBe(
+      'INCOMPLETE: every link of a signed-in crawl was sent to another origin, so the sign-in may be lost',
+    );
+  });
+
+  it('names both when a check did not finish on that start page too', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['console', 'links'] }), '/r/report.html', {}))).toBe(
+      'INCOMPLETE: a check did not finish on 1 page pass; the links of the start page of a crawl could not be read',
+    );
+  });
+
   it('names an exhausted budget when no page pass shows why', () => {
     expect(reasonLine(summary(incomplete({ budgetExhausted: true }), '/r/report.html', {}))).toBe('INCOMPLETE: the budget ran out');
   });
@@ -212,6 +258,57 @@ describe('summary: why a run is INCOMPLETE (exit 3)', () => {
     const out = summary({ ...report, summary: { ...report.summary, exitCode: exitCode as 0 | 1 } }, '/r/report.html', {});
     expect(reasonLine(out)).toBeUndefined();
     expect(out).toContain(`(exit ${exitCode})`);
+  });
+});
+
+describe('summary: compare: and next: lines (design section 2)', () => {
+  const sha = 'a'.repeat(40);
+  const dirtyReport = (): Report => {
+    const base = richReport();
+    return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
+  };
+  const copy = '/r/smokejumper-20261219-221500-a1b2.html';
+  const all = { shareablePath: copy, compare: '2 new, 1 fixed since 20261219-221500-a1b2', next: [{ reason: '2 findings fail the run; open the report', command: 'npx smokejumper report' }, { reason: 'fix them, then run again', command: null }] };
+  /** from the warnings line to the end: the part of the text the options place */
+  const tail = (out: string): string[] => lines(out).slice(lines(out).findIndex((l) => l.includes('warning(s)')));
+
+  it('prints warnings, dirty:, compare:, next:, shareable copy: and report: in that order', () => {
+    expect(tail(summary(dirtyReport(), '/r/report.html', all))).toEqual([
+      '  1 warning(s) (see the report, or use --verbose)',
+      '  dirty: 3 files are not committed (commit aaaaaaa on main)',
+      'compare: 2 new, 1 fixed since 20261219-221500-a1b2',
+      'next: 2 findings fail the run; open the report: npx smokejumper report',
+      'next: fix them, then run again',
+      'note: this copy shows the screens of your app. Look at it before you send it.',
+      `shareable copy: ${copy}`,
+      'report: /r/report.html',
+      '',
+    ]);
+  });
+
+  it('prints nothing more when neither is given, and an empty next list adds no line (control: the text equals the one without options)', () => {
+    const plain = summary(richReport(), '/r/report.html', {});
+
+    expect(summary(richReport(), '/r/report.html', { next: [] })).toBe(plain);
+    expect(summary(richReport(), '/r/report.html', { compare: 'x' })).not.toBe(plain);
+  });
+
+  it('prints neither with --quiet (control: the same options print both without it)', () => {
+    const quiet = summary(dirtyReport(), '/r/report.html', { ...all, quiet: true });
+
+    expect(quiet).not.toContain('compare:');
+    expect(quiet).not.toContain('next:');
+    expect(quiet.endsWith('report: /r/report.html\n')).toBe(true);
+    expect(summary(dirtyReport(), '/r/report.html', all)).toContain('compare:');
+    expect(summary(dirtyReport(), '/r/report.html', all)).toContain('next: fix them, then run again');
+  });
+
+  it('prints each text as one plain line, so a page title in a hint cannot start a workflow command', () => {
+    const out = summary(richReport(), '/r/report.html', { compare: 'a\n::error::x', next: [{ reason: 'b\n::stop-commands::t\u001b[31m', command: null }] });
+
+    expect(out).toContain('compare: a ::error::x\n');
+    expect(out).toContain('next: b ::stop-commands::t [31m\n');
+    for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
   });
 });
 

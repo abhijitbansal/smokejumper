@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { runBaseline } from '../src/commands/baseline';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 
-const project = () => tempProject({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n" });
+const project = () => tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', framework: 'generic' }) });
 
 describe('baseline flag combinations that make no sense exit 2 before anything runs', () => {
   it('--project without --crawl', async () => {

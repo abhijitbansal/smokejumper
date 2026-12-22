@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import type { DraftSpecResult } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
@@ -8,10 +8,12 @@ import {
   cleanMarkDetail,
   ConfigError,
   listSpecIds,
+  readSpecFileBytes,
   serializeSpec,
   specEntry,
   specIdForRoute,
   withLegend,
+  writeEntryMarks,
   writeMarks,
   type FieldMark,
   type SpecFrontmatter,
@@ -67,9 +69,27 @@ export interface SpecsYamlSnapshot {
 
 const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
+/** The bytes of a spec file through the bounded reader (D424), `null` when there is none; one it refuses is a config error. */
 async function readBytes(file: string): Promise<Buffer | null> {
   try {
-    return await readFile(file);
+    const read = await readSpecFileBytes(file);
+    if ('refused' in read) throw new ConfigError(`${file} ${read.refused}`);
+    return read.bytes;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Why the `specs.yaml` of the folder cannot be read safely (a pipe, too large), or null. The commands that write specs ask
+ * this first, before they visit a page or ask a model (D424).
+ */
+export async function specsYamlProblem(specsDir: string, root: string): Promise<string | null> {
+  const file = join(specsDir, SPECS_YAML_FILE);
+  try {
+    const read = await readSpecFileBytes(file);
+    return 'refused' in read ? `${relative(root, file).replaceAll('\\', '/')} ${read.refused}` : null;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw e;
@@ -192,16 +212,18 @@ export interface DraftEntry {
  * @throws SpecError when `existing` is not a specs file or an id is taken; SpecRefreshError when a comment would change the spec.
  */
 export function appendDraftEntries(existing: string, entries: readonly DraftEntry[], baseURL: string, who: DraftWho | null, day: string, file: string): string {
-  let text = appendSpecEntries(
+  const appended = appendSpecEntries(
     existing,
     entries.map((e) => ({ id: e.id, entry: draftEntry(baseURL, e.route, e.draft) })),
     file,
   );
-  for (const e of entries) {
-    const frontmatter = draftFrontmatter(baseURL, e.route, e.draft);
-    text = writeMarks(text, 'yaml', draftMarks({ ...e.draft, frontmatter }, who, day), file, e.id);
-  }
-  return withLegend(text, 'yaml', file);
+  // one pass for every entry: writeMarks entry by entry parsed and checked the growing file once per draft (D385)
+  const marked = writeEntryMarks(
+    appended,
+    entries.map((e) => ({ id: e.id, marks: draftMarks({ ...e.draft, frontmatter: draftFrontmatter(baseURL, e.route, e.draft) }, who, day) })),
+    file,
+  );
+  return withLegend(marked, 'yaml', file);
 }
 
 /** How a draft is shown: a `.md` draft by its file, a YAML draft by its id in the file. */

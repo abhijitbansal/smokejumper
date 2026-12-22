@@ -1,0 +1,14 @@
+# Written the way an app owner would write it: nothing here is tuned to the held-out bugs. The API origin
+# comes from the environment because scripts/eval.ts starts it on a free port; the address after `:-` is for a
+# run by hand. The accessibility gate is on because `eval` counts a planted bug only when its finding fails the
+# run (D408); an owner who wants that sets it too.
+baseURL: ${PREVIEW_URL:-http://127.0.0.1:4173}
+framework: vite
+runsDir: ${SMOKEJUMPER_RUNS_DIR:-.smokejumper/runs}
+# not the default screens: `manifest.json` names the widths each planted bug is found at, and `eval` scores exactly those (D411)
+viewports: [375, 768, 1440]
+apiOrigins:
+  - '${HELD_OUT_API_ORIGIN:-http://127.0.0.1:4174}'
+checks:
+  a11y:
+    gate: true

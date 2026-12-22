@@ -1,0 +1,428 @@
+{
+  "version": 2,
+  "mode": "pro",
+  "look": "poster",
+  "format": "16:9",
+  "seed": 14,
+  "voice": {
+    "name": "af_heart"
+  },
+  "music": {
+    "bed": "pulse",
+    "bpm": 104
+  },
+  "sound": "on",
+  "generatedBy": {
+    "model": "claude-opus-5-6",
+    "agent": "Claude Code"
+  },
+  "shots": [
+    {
+      "id": "fixed",
+      "show": "statement",
+      "kicker": "The bug is fixed",
+      "say": "Your coding agent says it *fixed* the bug."
+    },
+    {
+      "id": "did-it",
+      "show": "statement",
+      "kicker": "But",
+      "say": "Did it? And what *else* did it change?",
+      "cut": "punch"
+    },
+    {
+      "id": "what",
+      "show": "statement",
+      "kicker": "smokejumper",
+      "say": "Smokejumper is a QA agent for *web apps*. It opens your pages and tells you.",
+      "cut": "cover"
+    },
+    {
+      "id": "parts",
+      "show": "diagram",
+      "layout": "row",
+      "title": "One run",
+      "say": "You start one command. It drives a real browser through your app. And it writes a report.",
+      "nodes": [
+        {
+          "id": "command",
+          "label": "One command"
+        },
+        {
+          "id": "browser",
+          "label": "Real browser"
+        },
+        {
+          "id": "report",
+          "label": "Report"
+        }
+      ],
+      "edges": [
+        {
+          "from": "command",
+          "to": "browser"
+        },
+        {
+          "from": "browser",
+          "to": "report"
+        }
+      ],
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      }
+    },
+    {
+      "id": "modes",
+      "show": "list",
+      "title": "Three ways in",
+      "style": "steps",
+      "items": [
+        "Crawl a URL, no specs",
+        "Run the specs you wrote",
+        "Only what a diff touches"
+      ],
+      "say": "Crawl a URL, with no specs at all. Run the specs you wrote. Or test only the pages a git diff touches.",
+      "cut": "cover"
+    },
+    {
+      "id": "crawl",
+      "show": "media",
+      "src": "assets/clip-crawl.mp4",
+      "muted": true,
+      "in": 0,
+      "out": 7,
+      "say": "Here it crawls a shop. Every page, on a phone, a tablet, and two laptops.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      }
+    },
+    {
+      "id": "gate",
+      "show": "number",
+      "kicker": "Code decides pass or fail",
+      "value": 0,
+      "label": "model calls in the verdict",
+      "say": "Code decides pass or fail. *Zero* model calls in the verdict.",
+      "cut": "punch"
+    },
+    {
+      "id": "checks",
+      "show": "list",
+      "title": "What the code checks",
+      "style": "points",
+      "items": [
+        "Content cut off at a screen size",
+        "Console errors, failed requests",
+        "Broken links",
+        "Accessibility, WCAG 2.2 AA",
+        "Slow pages and requests",
+        "Security: advice only"
+      ],
+      "say": "Content cut off at one of the screen sizes. Console errors and failed requests. Broken links. Accessibility, to WCAG two point two double A. Slow pages and slow requests. And security, which only advises.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      }
+    },
+    {
+      "id": "overview",
+      "show": "media",
+      "src": "assets/rep-overview-wide.png",
+      "say": "The report starts with the verdict. Then what to fix first.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "evidence",
+      "show": "media",
+      "src": "assets/rep-a11y.png",
+      "say": "Here is our bug. The email field at the checkout has no label. The finding says where, and what to do.",
+      "cut": "cover",
+      "treatment": "none"
+    },
+    {
+      "id": "slow",
+      "show": "media",
+      "src": "assets/rep-perf-wide.png",
+      "say": "Slow is a finding too. This page took twelve seconds, so it fails the run. This one took seven, so it only warns.",
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "login",
+      "show": "statement",
+      "kicker": "Behind a login",
+      "say": "It tests behind a login. And it never opens a *log out* or *delete* path.",
+      "cut": "punch"
+    },
+    {
+      "id": "review",
+      "show": "list",
+      "title": "Then your agent's own model",
+      "style": "steps",
+      "items": [
+        "It asks first, unless the site is public",
+        "It reads the pages",
+        "It advises, never fails a run"
+      ],
+      "say": "Then your agent's own model can review the pages. It asks you first, unless the site is public. It looks for wrong words and odd layout. And it only advises. It never fails a run.",
+      "cut": "cover"
+    },
+    {
+      "id": "specs",
+      "show": "media",
+      "src": "assets/spec-legend-wide.png",
+      "say": "Specs say what a page must do. Each line tells you who wrote it: you, the tool, or the AI.",
+      "cut": {
+        "type": "slide",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "new",
+      "show": "statement",
+      "kicker": "NEW IN 0.4.0",
+      "say": "Now, what is *new* in zero point four.",
+      "cut": "flood",
+      "text": "Now, what is *new* in 0.4.0."
+    },
+    {
+      "id": "new-list",
+      "show": "list",
+      "title": "New in 0.4.0",
+      "style": "points",
+      "items": [
+        "A config you can read",
+        "How the run was set up",
+        "Any two runs, compared",
+        "A pass that checked less",
+        "Leave out, or ignore",
+        "One file to send"
+      ],
+      "say": "A config you can read. How the run was set up. Any two runs, compared. A pass that checked less. Pages left out, and problems ignored. And one file to send.",
+      "cut": "cover"
+    },
+    {
+      "id": "config",
+      "show": "media",
+      "src": "assets/new-config.png",
+      "say": "The init command writes one plain file, with every setting in it. Remove the hash in front of a line to switch it on.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "folders",
+      "show": "statement",
+      "kicker": "NEW IN 0.4.0",
+      "say": "And every command finds that file, from *any folder* of the project.",
+      "cut": "punch"
+    },
+    {
+      "id": "next",
+      "show": "media",
+      "src": "assets/new-next.png",
+      "say": "A command ends with what to do next. Copy the line, and paste it.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "sizes",
+      "show": "media",
+      "src": "assets/new-sizes.png",
+      "say": "Screens have names now. A phone, a tablet, and two sixteen inch laptops. That is the default.",
+      "cut": {
+        "type": "wipe",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "setup",
+      "show": "media",
+      "src": "assets/new-setup.png",
+      "say": "The report says how the run was set up. The settings, the flags, the commit, and the files you had not committed.",
+      "cut": {
+        "type": "wipe",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "masked",
+      "show": "statement",
+      "kicker": "NEW IN 0.4.0",
+      "say": "Passwords and keys are *left out*. File names and pictures are not, so look before you share it.",
+      "cut": "cover"
+    },
+    {
+      "id": "back",
+      "show": "statement",
+      "kicker": "Back to our bug",
+      "say": "So, did the agent *fix* the checkout?",
+      "cut": "flood"
+    },
+    {
+      "id": "compare",
+      "show": "media",
+      "src": "assets/new-compare.mp4",
+      "muted": true,
+      "in": 0,
+      "out": 6,
+      "say": "Run it again, and compare. One new problem, a broken link. One fixed, the missing label.",
+      "cut": "punch"
+    },
+    {
+      "id": "tab",
+      "show": "media",
+      "src": "assets/new-tab.png",
+      "say": "The report has a tab for it too. Pick one of the last ten runs, and the charts show which pages got heavier, and which got lighter.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "honest",
+      "show": "list",
+      "title": "New in 0.4.0",
+      "style": "points",
+      "items": [
+        "Fixed: it looked, it is gone",
+        "Not checked: it did not look"
+      ],
+      "say": "Fixed means the new run looked, and the problem was gone. If it did not look, it says not checked.",
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      }
+    },
+    {
+      "id": "trick",
+      "show": "statement",
+      "kicker": "But",
+      "say": "What if it passes because someone *removed* the test?",
+      "cut": "punch"
+    },
+    {
+      "id": "less",
+      "show": "media",
+      "src": "assets/new-less.png",
+      "say": "Then it says so. This run passes now, but it checked less. A page was left out. An expectation and a size limit were removed. Three problems no longer fail the run, and none of them is fixed.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "told",
+      "show": "statement",
+      "kicker": "NEW IN 0.4.0",
+      "say": "A pass is not a *fix*. Now you can see the difference.",
+      "cut": "flood"
+    },
+    {
+      "id": "history",
+      "show": "media",
+      "src": "assets/new-history.png",
+      "say": "History puts your runs in one list, with the problems and the load times. Name a route, and see that page over time.",
+      "cut": "cover",
+      "treatment": "none"
+    },
+    {
+      "id": "charts",
+      "show": "media",
+      "src": "assets/new-charts.png",
+      "say": "The same runs, as charts. Problems, and load time, run after run.",
+      "cut": {
+        "type": "wipe",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "exclude",
+      "show": "media",
+      "src": "assets/new-exclude.png",
+      "say": "Leave a page out on purpose, with one setting. The run says that it did.",
+      "cut": {
+        "type": "slide",
+        "direction": "left"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "ignore",
+      "show": "media",
+      "src": "assets/new-ignore.png",
+      "say": "Or ignore a problem, in the live report. Choose it, give a reason, and save. That writes one small file, which your team can review.",
+      "cut": {
+        "type": "wipe",
+        "direction": "right"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "send",
+      "show": "media",
+      "src": "assets/new-send.png",
+      "say": "To share a report, send one file. The pictures and the logs are inside.",
+      "cut": "cover",
+      "treatment": "none"
+    },
+    {
+      "id": "zip",
+      "show": "media",
+      "src": "assets/new-zip.png",
+      "say": "Or pack the whole run in a zip. Browser traces stay out, because they can hold a sign-in.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "slash",
+      "show": "media",
+      "src": "assets/new-slash.png",
+      "say": "And in Claude Code, six slash commands. Set up, QA, crawl, review, compare, and specs.",
+      "cut": {
+        "type": "slide",
+        "direction": "up"
+      },
+      "treatment": "none"
+    },
+    {
+      "id": "answer",
+      "show": "statement",
+      "kicker": "Did it work?",
+      "say": "So the next time your agent says *done*, ask for the comparison.",
+      "cut": "punch"
+    },
+    {
+      "id": "close",
+      "show": "end",
+      "say": "Smokejumper. Zero point four.",
+      "ask": "npm i -D smokejumper",
+      "mark": "smokejumper",
+      "cut": "cover",
+      "title": "smokejumper 0.4.0"
+    }
+  ]
+}

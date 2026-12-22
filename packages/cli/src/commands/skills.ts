@@ -1,7 +1,19 @@
 import { stat } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
+import { errorText } from '../error-text';
 import type { Io } from '../io';
+import { setOutcome, type SkillsFacts } from '../outcome';
+import { installCommandLines, statusCommandLines } from '../skills/command-lines';
+import {
+  COMMANDS_FOLDER,
+  bundledCommands,
+  commandStatus,
+  installCommands,
+  type CommandBundle,
+  type CommandResult,
+  type CommandStatus,
+} from '../skills/commands';
 import {
   SKILL_AGENTS,
   installSkills,
@@ -11,7 +23,10 @@ import {
   type SkillAgent,
   type SkillStatus,
 } from '../skills/install';
+import { settleFolderLinks } from '../skills/folder-links';
+import { linkedFolders } from '../skills/linked';
 import { projectRoot } from '../skills/root';
+import { jsonText, plainLine } from '../text';
 import { bundledSkills, bundledSkillsDir, type SkillTree } from '../skills/tree';
 import { cliVersion } from '../version';
 import type { GlobalOptions } from './shared';
@@ -25,9 +40,10 @@ export interface SkillsInstallOptions extends GlobalOptions {
 export interface SkillsStatusOptions extends GlobalOptions {
   json?: boolean;
 }
-/** Tests pass both; the defaults are bundledSkillsDir() and cliVersion(). */
+/** Tests pass these; the defaults are bundledSkillsDir(), the `commands` folder beside it, and cliVersion(). */
 export interface SkillsDeps {
   sourceDir?: string;
+  commandsDir?: string;
   version?: string;
 }
 
@@ -38,6 +54,8 @@ interface Context {
   cwd: string;
   version: string;
   bundle: ReadonlyMap<string, SkillTree>;
+  /** The Claude Code commands; empty when the package has none. */
+  commands: CommandBundle;
 }
 
 /** The working directory and the bundled skills; throws when either is unusable (the message becomes the `error:` line). */
@@ -53,7 +71,8 @@ async function context(options: GlobalOptions, io: Io, deps: SkillsDeps): Promis
   const sourceDir = deps.sourceDir ?? bundledSkillsDir();
   const bundle = await bundledSkills(sourceDir);
   if (bundle.size === 0) throw new Error(`no bundled skills at ${sourceDir}`);
-  return { cwd, version: deps.version ?? cliVersion(), bundle };
+  const commands = await bundledCommands(deps.commandsDir ?? join(dirname(sourceDir), 'commands'));
+  return { cwd, version: deps.version ?? cliVersion(), bundle, commands };
 }
 
 /** The home directory from the environment (never the operating system), or null when unset or empty. */
@@ -75,8 +94,10 @@ function installLine(result: InstallResult, path: string, dryRun: boolean): stri
     case 'updated':
       return `${dryRun ? 'would update' : 'updated'} ${path}`;
     case 'unchanged':
+      if (result.through !== undefined) return `unchanged ${path} (${dryRun ? 'would be' : 'already'} there through the link ${result.through})`;
       return `unchanged ${path}`;
     case 'skipped':
+      if (result.reason === 'folder-linked') return `skipped ${path} (${result.through} is a link; nothing read or written)${result.hint === undefined ? '' : `: ${result.hint}`}`;
       if (result.reason === 'linked') return `skipped ${path} (a link to another folder; not written)`;
       if (result.modified.length === 0) return `skipped ${path} (not a folder; not written)`;
       return `skipped ${path} (modified; --force to replace): ${result.modified.join(', ')}`;
@@ -92,7 +113,8 @@ async function guarded(io: Io, body: () => Promise<number>): Promise<number> {
   try {
     return await body();
   } catch (e) {
-    io.err(`error: ${(e as Error).message}\n`);
+    // a folder name or a flag value in the message is outside text: one plain line (F13)
+    io.err(`error: ${errorText((e as Error).message)}\n`);
     return 2;
   }
 }
@@ -104,23 +126,35 @@ export function runSkillsInstall(options: SkillsInstallOptions, io: Io, deps: Sk
       throw new Error(`--agent must be one of ${AGENT_CHOICES.join(', ')} (got "${choice}")`);
     }
     const agents: readonly SkillAgent[] = choice === 'all' ? SKILL_AGENTS : [choice as SkillAgent];
-    const { cwd, version, bundle } = await context(options, io, deps);
+    const { cwd, version, bundle, commands } = await context(options, io, deps);
     const home = options.global === true ? homeOf(io) : null;
     if (home !== null && home.value === null) throw new Error(`--global needs the home directory, and ${home.variable} is not set`);
     const root = home === null ? await projectRoot(cwd) : (home.value as string);
     const dryRun = options.dryRun === true;
+    const force = options.force === true;
 
-    const results = await installSkills(bundle, { root, agents, force: options.force === true, dryRun, version });
-    const obsolete = await obsoleteSkillDirs(bundle, root, agents);
+    // Under a project, a folder that is a link is not written through (S1); in the home directory a link is the user's choice.
+    const linked = home === null ? await linkedFolders(root) : undefined;
+    const results = await settleFolderLinks(await installSkills(bundle, { root, agents, force, dryRun, version, linked }), { root, agents, bundle, linked });
+    // The commands are for Claude Code only: `.claude/commands`.
+    const commandResults = agents.includes('claude') ? await installCommands(commands, { root, force, dryRun, version, linked }) : [];
+    const obsolete = await obsoleteSkillDirs(bundle, root, agents, linked);
+    setOutcome(io, 'skills', { changed: countChanged(results, commandResults) });
     // Paths are relative to the project root, and absolute under the home directory.
     const base = home === null ? root : null;
     const lines = [
       ...results.map((result) => installLine(result, shown(result.dir, base), dryRun)),
+      ...installCommandLines(commandResults, shown(join(root, COMMANDS_FOLDER), base), dryRun),
       ...obsolete.map((dir) => obsoleteLine(shown(dir, base))),
     ];
-    io.out(lines.map((line) => `${line}\n`).join(''));
+    io.out(lines.map((line) => `${plainLine(line)}\n`).join(''));
     return 0;
   });
+}
+
+function countChanged(skills: readonly InstallResult[], commands: readonly CommandResult[]): number {
+  const written = new Set(['installed', 'updated', 'removed']);
+  return skills.filter((r) => written.has(r.outcome)).length + commands.filter((r) => written.has(r.outcome)).length;
 }
 
 /** -1, 0 or 1 by the first three dot-separated numbers; null when either side does not start with a number. */
@@ -152,16 +186,74 @@ interface StatusRow {
   path: string;
 }
 
+/** The commands of one root: the project's (all rows) or the home directory's (only those that exist). */
+interface CommandRows {
+  scope: 'project' | 'home';
+  /** The folder as shown: relative to the project root, absolute for the home directory. */
+  folder: string;
+  rows: CommandStatus[];
+}
+
+/**
+ * What `skills status` found, by what `skills install` does with it: it writes a missing copy and updates an old one that was not
+ * edited (in the project; the home folder needs `--global`), and leaves an edited one, which only `--force` replaces. An obsolete file
+ * is none of these: install never removes it, so it is not counted (L2, L3). When the project holds copies for one agent only (the
+ * commands are Claude Code's), a copy that is missing for the other is a choice and not a gap, and the install is offered for the one
+ * agent only (R16).
+ */
+function statusFacts(rows: readonly StatusRow[], groups: readonly CommandRows[]): Pick<SkillsFacts, 'changed' | 'missing' | 'outdated' | 'edited' | 'outdatedHome' | 'installed' | 'installedHome' | 'agentOnly'> {
+  const found = [
+    ...rows.map(({ row, scope }) => ({ state: row.state as string, scope, agent: row.agent as SkillAgent })),
+    ...groups.flatMap((g) => g.rows.map((row) => ({ state: row.state as string, scope: g.scope, agent: 'claude' as SkillAgent }))),
+  ];
+  const isHeld = (state: string): boolean => state === 'current' || state === 'outdated' || state === 'modified';
+  const agents = SKILL_AGENTS.filter((agent) => found.some((f) => f.scope === 'project' && f.agent === agent && isHeld(f.state)));
+  const agentOnly = agents.length === 1 ? (agents[0] as SkillAgent) : null;
+  const count = (state: string, scope?: 'project' | 'home'): number => found.filter((f) => f.state === state && (scope === undefined || f.scope === scope)).length;
+  const missing = found.filter((f) => f.state === 'missing' && f.scope === 'project' && (agentOnly === null || f.agent === agentOnly)).length;
+  const held = (scope: 'project' | 'home'): number => count('current', scope) + count('outdated', scope) + count('modified', scope);
+  const facts = { missing, outdated: count('outdated', 'project'), edited: count('modified'), outdatedHome: count('outdated', 'home'), installed: held('project'), installedHome: held('home') };
+  return { ...facts, changed: facts.missing + facts.outdated + facts.edited + facts.outdatedHome, agentOnly };
+}
+
+async function commandRows(commands: CommandBundle, root: string, scope: 'project' | 'home', linked?: ReadonlySet<string>): Promise<CommandRows> {
+  const all = await commandStatus(commands, { root, linked });
+  const rows = scope === 'home' ? all.filter((row) => row.state !== 'missing') : all;
+  return { scope, folder: scope === 'home' ? join(root, COMMANDS_FOLDER) : COMMANDS_FOLDER, rows };
+}
+
+function statusLine(row: SkillStatus, path: string, version: string): string {
+  if (row.state === 'linked') return `linked ${path} (${row.through} is a link; not read)`;
+  return `${row.state} ${path}${row.state === 'outdated' ? versionDetail(row.installedVersion, version) : ''}`;
+}
+
+function statusJson(version: string, rows: StatusRow[], obsolete: string[], commands: CommandRows[]): string {
+  const skills = rows.map(({ row, scope, path }) => ({
+    skill: row.skill,
+    agent: row.agent,
+    scope,
+    path,
+    state: row.state,
+    installedVersion: row.installedVersion,
+  }));
+  const files = commands.flatMap(({ scope, folder, rows: found }) =>
+    found.map((row) => ({ file: row.file, scope, path: `${folder}/${row.file}`, state: row.state })),
+  );
+  return `${jsonText({ version, skills, obsolete, commands: files })}\n`;
+}
+
 export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: SkillsDeps = {}): Promise<number> {
   return guarded(io, async () => {
-    const { cwd, version, bundle } = await context(options, io, deps);
+    const { cwd, version, bundle, commands } = await context(options, io, deps);
     const root = await projectRoot(cwd);
-    const rows: StatusRow[] = (await skillStatus(bundle, { root, agents: SKILL_AGENTS })).map((row) => ({
+    const linked = await linkedFolders(root);
+    const rows: StatusRow[] = (await skillStatus(bundle, { root, agents: SKILL_AGENTS, linked })).map((row) => ({
       row,
       scope: 'project',
       path: shown(row.dir, root),
     }));
-    const obsolete = (await obsoleteSkillDirs(bundle, root, SKILL_AGENTS)).map((dir) => shown(dir, root));
+    const obsolete = (await obsoleteSkillDirs(bundle, root, SKILL_AGENTS, linked)).map((dir) => shown(dir, root));
+    const commandGroups = [await commandRows(commands, root, 'project', linked)];
 
     // A home copy is listed only when it exists, and never twice when the home directory is the project root.
     const home = homeOf(io).value;
@@ -170,25 +262,20 @@ export function runSkillsStatus(options: SkillsStatusOptions, io: Io, deps: Skil
         if (row.state !== 'missing') rows.push({ row, scope: 'home', path: row.dir });
       }
       obsolete.push(...(await obsoleteSkillDirs(bundle, home, SKILL_AGENTS)));
+      commandGroups.push(await commandRows(commands, home, 'home'));
     }
 
+    setOutcome(io, 'skills', statusFacts(rows, commandGroups));
     if (options.json === true) {
-      const skills = rows.map(({ row, scope, path }) => ({
-        skill: row.skill,
-        agent: row.agent,
-        scope,
-        path,
-        state: row.state,
-        installedVersion: row.installedVersion,
-      }));
-      io.out(`${JSON.stringify({ version, skills, obsolete }, null, 2)}\n`);
+      io.out(statusJson(version, rows, obsolete, commandGroups));
       return 0;
     }
     const lines = [
-      ...rows.map(({ row, path }) => `${row.state} ${path}${row.state === 'outdated' ? versionDetail(row.installedVersion, version) : ''}`),
+      ...rows.map(({ row, path }) => statusLine(row, path, version)),
+      ...commandGroups.flatMap((group) => statusCommandLines(group.rows, group.folder)),
       ...obsolete.map(obsoleteLine),
     ];
-    io.out(lines.map((line) => `${line}\n`).join(''));
+    io.out(lines.map((line) => `${plainLine(line)}\n`).join(''));
     return 0;
   });
 }
@@ -197,7 +284,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   const skills = program.command('skills').description('install the bundled agent skills into a project, or check the installed copies');
   skills
     .command('install')
-    .description('copy the bundled skills into .claude/skills and .agents/skills (never overwrites a file you edited)')
+    .description('copy the bundled skills into .claude/skills and .agents/skills, and the Claude Code commands into .claude/commands (never overwrites a file you edited)')
     .option('--agent <name>', 'the agents to install for: claude, agents or all', 'all')
     .option('--global', 'install into the home directory (~/.claude/skills, ~/.agents/skills), not the project')
     .option('--force', 'replace installed files that differ from the bundled ones')
@@ -207,7 +294,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     });
   skills
     .command('status')
-    .description('compare each installed skill with the bundled one: current, outdated, modified or missing')
+    .description('compare each installed skill and command with the bundled one: current, outdated, modified or missing')
     .option('--json', 'print the result as JSON on stdout')
     .action(async (_opts: SkillsStatusOptions, cmd: Command) => {
       setCode(await runSkillsStatus(cmd.optsWithGlobals<SkillsStatusOptions>(), io, deps));

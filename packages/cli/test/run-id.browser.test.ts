@@ -2,9 +2,9 @@ import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hostSlug, RUN_ID_PATTERN } from '@smokejumper/core';
+import { RUN_ID_PATTERN, userSlug } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, runCli, tempProject, configYaml } from './helpers';
 
 // `--run-id` and SMOKEJUMPER_RUN_ID (v0.2 P2): a named group of runs, `<runsDir>/<name>/<id>/`, next to the 0.1.0 layout.
 
@@ -22,9 +22,9 @@ describe('--run-id on the commands that make a run', () => {
   const readRun = async (cwd: string, ref: string) => JSON.parse(await readFile(join(runsOf(cwd), ref, 'report.json'), 'utf8'));
   const top = (cwd: string) => readFile(join(runsOf(cwd), 'latest.txt'), 'utf8');
 
-  const configTs = () => `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440] });\n`;
+  const config = (extra: Record<string, unknown> = {}) => configYaml({ baseURL: server.url, viewports: [1440], ...extra });
   const SPEC = '---\nroute: /clean\npurpose: test\nstatus: approved\n---\n';
-  const project = () => tempProject({ 'smokejumper.config.ts': configTs(), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+  const project = () => tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/clean.md': SPEC });
 
   it('crawl --run-id files the run under the group and records the name in the report', async () => {
     const cwd = await tempProject();
@@ -146,29 +146,29 @@ describe('--run-id on the commands that make a run', () => {
     expect(await top(cwd)).toMatch(new RegExp(`^${ID}\n$`));
   });
 
-  // owner ruling of 2026-12-20 (L4, D374): SMOKEJUMPER_RUN_ID_HOST=0 leaves the computer's name out of the run id and of the shareable file name, for any run,
+  // owner ruling of 2026-12-20 (L4, D374): SMOKEJUMPER_RUN_ID_HOST=0 leaves the user's name out of the run id and of the shareable file name, for any run,
   // config or not, and beats `runIdHost: true`; any other value is an error that lists the accepted ones
   describe('SMOKEJUMPER_RUN_ID_HOST', () => {
-    const slug = hostSlug(os.hostname(), 20);
+    const slug = userSlug(os.userInfo().username, 20);
     const crawlArgs = (): string[] => ['crawl', `${server.url}/clean`, '--viewports', '1440'];
     const shareFiles = async (cwd: string, id: string) => (await readdir(join(runsOf(cwd), id))).filter((n) => n.startsWith('smokejumper-') && n.endsWith('.html'));
     // the id in `<title>smokejumper report <id>: <verdict></title>` of report.html
     const titleId = async (cwd: string, id: string) => /<title>smokejumper report (\S+): /.exec(await readFile(join(runsOf(cwd), id, 'report.html'), 'utf8'))?.[1];
 
-    // the computer of the test has a name with a letter or digit in it; with none, the id has no host in any case and the control proves nothing
-    it.skipIf(slug === null)('unset: the run id and the shareable file carry the name of this computer (control)', async () => {
+    // the user of the test has a name with a letter or digit in it; with none, the id has no name in any case and the control proves nothing
+    it.skipIf(slug === null)('unset: the run id and the shareable file carry the user name (control)', async () => {
       const cwd = await tempProject();
       const r = await runCli(crawlArgs(), { cwd });
       expect(r.code).toBe(0);
       const id = (await top(cwd)).trim();
       expect(id).toMatch(new RegExp(`^\\d{8}-\\d{6}-${slug}-[0-9a-f]{4}$`));
-      expect((await shareFiles(cwd, id)).length).toBe(1);
-      expect((await shareFiles(cwd, id))[0]).not.toBe(`smokejumper-${id}.html`);
+      // one copy, named with the run id alone: the id holds the user name, so the file name says it once (D416)
+      expect(await shareFiles(cwd, id)).toEqual([`smokejumper-${id}.html`]);
       expect((await readRun(cwd, id)).run.id).toBe(id);
       expect(await titleId(cwd, id)).toBe(id);
     });
 
-    it('0: a crawl with no config has no host in the run id, run.id or the shareable file name', async () => {
+    it('0: a crawl with no config has no name in the run id, run.id or the shareable file name', async () => {
       const cwd = await tempProject();
       const r = await runCli(crawlArgs(), { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '0' } });
       expect(r.code).toBe(0);
@@ -180,7 +180,7 @@ describe('--run-id on the commands that make a run', () => {
     });
 
     it('0 beats runIdHost: true in the config of a project', async () => {
-      const cwd = await tempProject({ 'smokejumper.config.ts': configTs().replace('viewports: [1440]', 'viewports: [1440], runIdHost: true'), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config({ runIdHost: true }), 'smokejumper/specs/clean.md': SPEC });
       const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '0' } });
       expect(r.code).toBe(0);
       const id = (await top(cwd)).trim();
@@ -198,7 +198,7 @@ describe('--run-id on the commands that make a run', () => {
       const r = await runCli(args, { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '1' } });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(
-        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n',
+        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave your user name out of the run id), empty or unset (the config\'s runIdHost decides, default on)\n',
       );
       expect(await readdir(runsOf(cwd)).catch(() => [])).toEqual([]);
     });
@@ -231,7 +231,7 @@ describe('--run-id on the commands that make a run', () => {
   });
 
   it('plan --pack --run-id files the pack under the group', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': configTs(), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/clean.md': SPEC });
     const r = await runCli(['plan', '/about', '--pack', '--run-id', 'plan-1'], { cwd });
     expect(r.code).toBe(0);
     const ref = (await top(cwd)).match(new RegExp(`^(plan-1/(${ID}))\n$`));

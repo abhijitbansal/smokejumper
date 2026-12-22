@@ -1,8 +1,11 @@
+import { constants } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { hasHttpAccess, redactText } from '@smokejumper/core';
-import { applyEnvHeaders, loadConfig, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { z } from 'zod';
 import type { Io } from '../io';
+import { loadProjectConfig } from '../project-config';
 import { firstLine, plainLine } from '../text';
 import { anySpecSignsIn, shellQuote } from './review-pack';
 import { readRunFile } from './run-files';
@@ -67,7 +70,7 @@ async function currentProject(packed: PackedRefresh, io: Io, options: GlobalOpti
   const where = plainLine(project?.configPath ?? 'none recorded');
   if (project === undefined) return { problem: OTHER_PROJECT(where) };
   try {
-    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    const { config } = await loadProjectConfig(io, options);
     // the config file, then the specs folder, as `plan --ingest` compares them
     if (config === null || (config.file ?? '') !== project.configPath) return { problem: OTHER_PROJECT(where) };
     const specsDir = resolve(config.root, config.specsDir);
@@ -170,11 +173,45 @@ function namedSpecs(ids: readonly string[]): string {
   return `spec ${named}${more > 0 ? `, and ${more} more` : ''}`;
 }
 
-/** What was in `spec-proposals.json` before a review ingest that another command wrote, each with the stamp of its own writer. */
-async function proposalsOfOtherCommands(dir: string): Promise<SpecProposal[]> {
+const MAX_KEPT_COPIES = 99;
+
+/**
+ * Copies the proposals file that could not be read to `spec-proposals.json.unreadable` (`-2`, `-3`, ... when that name is taken),
+ * so the ingest that replaces the file does not destroy it. `readRunFile` first: a link, a file that is not a regular file and
+ * one over 20 MB are not copied. The name of the copy, or null when it could not be made.
+ */
+async function keepUnreadable(dir: string): Promise<string | null> {
+  try {
+    await readRunFile(dir, PROPOSALS_FILE);
+  } catch {
+    return null;
+  }
+  for (let n = 1; n <= MAX_KEPT_COPIES; n += 1) {
+    const name = n === 1 ? `${PROPOSALS_FILE}.unreadable` : `${PROPOSALS_FILE}.unreadable-${n}`;
+    try {
+      await copyFile(join(dir, PROPOSALS_FILE), join(dir, name), constants.COPYFILE_EXCL);
+      return name;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * What was in `spec-proposals.json` before a review ingest that another command wrote, each with the stamp of its own writer.
+ * A file that is missing has nothing to keep. A file that is there and cannot be read (bad JSON, a hand edit that broke the
+ * schema, a permission) is still replaced, so the review is stored, but it is named in a warning and kept beside the new one (R10, D372).
+ */
+async function proposalsOfOtherCommands(dir: string, io: Io): Promise<SpecProposal[]> {
   const earlier = await readProposals(dir);
-  // a file that is missing or cannot be read has nothing to keep, and the ingest writes it as before
-  if ('error' in earlier) return [];
+  if ('error' in earlier) {
+    if (!earlier.error.startsWith(`no ${PROPOSALS_FILE} in`)) {
+      const kept = await keepUnreadable(dir);
+      io.err(`warning: ${PROPOSALS_FILE} could not be read (${plainLine(firstLine(earlier.error))}); this review replaced it; ${kept === null ? 'the old file could not be kept' : `the old file is kept as ${kept}`}\n`);
+    }
+    return [];
+  }
   return earlier.proposals.filter((p) => p.stamp !== undefined || earlier.source !== 'review').map((p) => ({ ...p, stamp: p.stamp ?? earlier.stamp }));
 }
 
@@ -210,7 +247,7 @@ function fitReviewProposals(kept: readonly SpecProposal[], fresh: readonly SpecP
 async function proposalsAfter(input: RefreshInput, stamp: RefreshStamp, items: readonly RefreshItem[]): Promise<string> {
   const fresh = proposalsFileOf(input.source, stamp, items);
   if (input.source !== 'review') return proposalsText(fresh);
-  const kept = await proposalsOfOtherCommands(input.dir);
+  const kept = await proposalsOfOtherCommands(input.dir, input.io);
   if (kept.length === 0) return proposalsText(fresh);
   const own = new Set(fresh.proposals.map((p) => p.specId));
   const replaced = kept.filter((p) => own.has(p.specId)).map((p) => p.specId);
@@ -224,6 +261,45 @@ async function proposalsAfter(input: RefreshInput, stamp: RefreshStamp, items: r
     input.io.err(`warning: ${PROPOSALS_FILE} holds at most ${MAX_SPEC_UPDATES} proposals; ${one ? '1 proposal' : `${leftOut.length} proposals`} of this review ${one ? 'was' : 'were'} left out (${namedSpecs(leftOut)})\n`);
   }
   return proposalsText({ ...fresh, proposals: all });
+}
+
+/** What became of each item once the writes were tried: the line to say, the files that changed and the items as they stand (a write that found a field now the user's becomes a proposal). */
+async function settleItems(
+  items: readonly RefreshItem[],
+  doWrite: readonly RefreshItem[],
+  results: Awaited<ReturnType<typeof writeSpecRefresh>>,
+  specs: ReadonlyMap<string, Spec>,
+  ctx: Context,
+): Promise<{ lines: Map<RefreshItem, string>; changed: string[]; finals: RefreshItem[] }> {
+  const lines = new Map<RefreshItem, string>();
+  const changed: string[] = [];
+  const finals: RefreshItem[] = [];
+  for (const item of items) {
+    const at = doWrite.indexOf(item);
+    const result = at < 0 ? undefined : results[at];
+    if (result === undefined) {
+      lines.set(item, describe(item, ctx));
+      finals.push(item);
+    } else if (result.written) {
+      lines.set(item, `refreshed ${fieldList(item)} (draft, ${plainLine(item.relFile)})`);
+      if (!changed.includes(item.relFile)) changed.push(item.relFile);
+      finals.push(item);
+    } else if (result.reason === 'marked-yours') {
+      // a field became the user's between the plan and the write: not lost, it is proposed against the file as it is (this write did not touch it)
+      const proposed: RefreshItem = { ...item, outcome: 'propose', why: 'yours', yours: await yoursNow(specs.get(item.specId) as Spec, item) };
+      lines.set(item, describe(proposed, ctx));
+      finals.push(proposed);
+    } else if (result.reason === 'needs-yes' && result.proposeWhy !== undefined) {
+      // the file now holds `auth` or a secret that the plan did not see: the same patch is proposed, so `spec accept` has it (D358)
+      const proposed: RefreshItem = { ...item, outcome: 'propose', why: result.proposeWhy };
+      lines.set(item, describe(proposed, ctx));
+      finals.push(proposed);
+    } else {
+      lines.set(item, `not refreshed: ${notRefreshed(result.reason, result.detail, ctx.rerun)}`);
+      finals.push(item);
+    }
+  }
+  return { lines, changed, finals };
 }
 
 /**
@@ -265,34 +341,7 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
     { mode: 'refresh', stamp, signedIn },
   );
 
-  const lines = new Map<RefreshItem, string>();
-  const changed: string[] = [];
-  const finals: RefreshItem[] = [];
-  for (const item of items) {
-    const at = doWrite.indexOf(item);
-    const result = at < 0 ? undefined : results[at];
-    if (result === undefined) {
-      lines.set(item, describe(item, ctx));
-      finals.push(item);
-    } else if (result.written) {
-      lines.set(item, `refreshed ${fieldList(item)} (draft, ${plainLine(item.relFile)})`);
-      if (!changed.includes(item.relFile)) changed.push(item.relFile);
-      finals.push(item);
-    } else if (result.reason === 'marked-yours') {
-      // a field became the user's between the plan and the write: not lost, it is proposed against the file as it is (this write did not touch it)
-      const proposed: RefreshItem = { ...item, outcome: 'propose', why: 'yours', yours: await yoursNow(specs.get(item.specId) as Spec, item) };
-      lines.set(item, describe(proposed, ctx));
-      finals.push(proposed);
-    } else if (result.reason === 'needs-yes' && result.proposeWhy !== undefined) {
-      // the file now holds `auth` or a secret that the plan did not see: the same patch is proposed, so `spec accept` has it (D358)
-      const proposed: RefreshItem = { ...item, outcome: 'propose', why: result.proposeWhy };
-      lines.set(item, describe(proposed, ctx));
-      finals.push(proposed);
-    } else {
-      lines.set(item, `not refreshed: ${notRefreshed(result.reason, result.detail, ctx.rerun)}`);
-      finals.push(item);
-    }
-  }
+  const { lines, changed, finals } = await settleItems(items, doWrite, results, specs, ctx);
   for (const item of items) say(item.specId, lines.get(item) as string);
   if (changed.length > 0) io.err(`${changed.length} spec ${changed.length === 1 ? 'file' : 'files'} changed in your repository: ${changed.map(plainLine).join(', ')}\n`);
   return { proposals: await proposalsOnly(stamp, finals), changed };

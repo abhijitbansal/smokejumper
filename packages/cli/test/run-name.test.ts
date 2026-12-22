@@ -7,63 +7,75 @@ import { runBaseline } from '../src/commands/baseline';
 import { prepareCrawl } from '../src/commands/crawl';
 import { runPlan } from '../src/commands/plan';
 import { prepareRun } from '../src/commands/run';
-import { runHost, runNameFrom } from '../src/commands/run-name';
+import { runNameFrom, runUser } from '../src/commands/run-name';
 import { fakeIo } from './fake-io';
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('runHost', () => {
-  // the computer gets a made-up name: this holds on every computer and never reads the real one
-  it('gives the computer name when runIdHost is on and null when it is off', () => {
-    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
-    expect(runHost({ runIdHost: true }, {})).toBe('Build-Box-7.example.test');
-    expect(runHost({ runIdHost: false }, {})).toBeNull();
+/** The process gets a made-up user and computer: these hold on every computer and no test reads a real name. */
+const named = (user = 'Pat.Tester') => {
+  vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+  return vi.spyOn(os, 'userInfo').mockReturnValue({ username: user } as ReturnType<typeof os.userInfo>);
+};
+
+describe('runUser', () => {
+  it('gives the user name, not the computer name, when runIdHost is on and null when it is off', () => {
+    named();
+    expect(runUser({ runIdHost: true }, {})).toBe('Pat.Tester');
+    expect(runUser({ runIdHost: false }, {})).toBeNull();
+  });
+
+  // a container may run with a user id that the password file does not know: Node then throws
+  it('gives null, with no error, when the user id has no entry in the password file', () => {
+    vi.spyOn(os, 'userInfo').mockImplementation(() => {
+      throw Object.assign(new Error('uv_os_get_passwd returned ENOENT'), { code: 'ERR_SYSTEM_ERROR' });
+    });
+    expect(runUser({ runIdHost: true }, {})).toBeNull();
   });
 
   // owner ruling of 2026-12-20 (L4): SMOKEJUMPER_RUN_ID_HOST=0 leaves the name out for any run, config or not, and beats the config (D374)
   describe('SMOKEJUMPER_RUN_ID_HOST', () => {
-    const named = () => vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
 
     it('0 leaves the name out although the config has runIdHost on', () => {
       named();
-      expect(runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: '0' })).toBeNull();
+      expect(runUser({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: '0' })).toBeNull();
     });
 
     it('0 with runIdHost off is also null (the two agree)', () => {
       named();
-      expect(runHost({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: '0' })).toBeNull();
+      expect(runUser({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: '0' })).toBeNull();
     });
 
     it('unset changes nothing: the config decides, default on (control)', () => {
       named();
-      expect(runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: undefined })).toBe('Build-Box-7.example.test');
-      expect(runHost({ runIdHost: false }, {})).toBeNull();
+      expect(runUser({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: undefined })).toBe('Pat.Tester');
+      expect(runUser({ runIdHost: false }, {})).toBeNull();
     });
 
     it('an empty value is unset: the config decides, as for SMOKEJUMPER_RUN_ID (a templated CI value left blank)', () => {
       named();
-      expect(runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: '' })).toBe('Build-Box-7.example.test');
-      expect(runHost({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: '' })).toBeNull();
+      expect(runUser({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: '' })).toBe('Pat.Tester');
+      expect(runUser({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: '' })).toBeNull();
     });
 
     it.each(['1', 'false', 'true', ' 0', '00', ' '])('%j is an error that lists the accepted values', (value) => {
       named();
-      expect(() => runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: value })).toThrow(
-        `SMOKEJUMPER_RUN_ID_HOST "${value}": the accepted values are 0 (leave the name of this computer out of the run id), empty or unset (the config's runIdHost decides, default on)`,
+      expect(() => runUser({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: value })).toThrow(
+        `SMOKEJUMPER_RUN_ID_HOST "${value}": the accepted values are 0 (leave your user name out of the run id), empty or unset (the config's runIdHost decides, default on)`,
       );
     });
 
     it('an invalid value is an error whatever the config says', () => {
-      expect(() => runHost({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: 'yes' })).toThrow(ConfigError);
+      expect(() => runUser({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: 'yes' })).toThrow(ConfigError);
     });
   });
 });
 
-describe('a group name that has the shape of a run id with a computer name', () => {
+describe('a group name that has the shape of a run id with a name in it', () => {
   it('is refused from --run-id, with the rule that names both shapes', () => {
     const name = '20261219-221500-dev-mbp-a1b2';
     expect(runNameFrom({ runId: name }, {})).toEqual({ error: `--run-id "${name}": ${RUN_NAME_RULE}` });
-    expect(RUN_NAME_RULE).toContain('<computer>');
+    expect(RUN_NAME_RULE).toContain('<user>');
   });
 });
 

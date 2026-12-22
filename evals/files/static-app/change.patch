@@ -1,0 +1,7 @@
+--- a/public/contact.html
++++ b/public/contact.html
+@@ -13,3 +13,3 @@
+ <input id="name" name="name">
+-<label for="email">Your email</label>
++<p>Your email</p>
+ <input id="email" name="email" type="email">

@@ -1,5 +1,6 @@
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
+import { screensLine } from '../src/screens-note';
 import { renderResultLine, styleLine } from '../src/ui/lines';
 import type { UiMode } from '../src/ui/mode';
 import { fit, styleFor, visibleWidth, WIDE_RANGES } from '../src/ui/style';
@@ -86,6 +87,21 @@ describe('styleLine', () => {
     for (const line of ['warning: slow', 'error: x', 'debug: y', 'smokejumper FAIL (exit 1)', 'impact: z', 'round 3: q']) {
       expect(styleLine(line, styleFor(NO_COLOR)), line).toBe(line);
     }
+  });
+
+  it.each([
+    ['copy', false],
+    ['copy', true],
+    ['zip', false],
+    ['zip', true],
+  ] as const)('never changes the line that says what the %s shows (signed in: %s), so both layouts print the same bytes (U5)', (what, signedIn) => {
+    const line = screensLine(what, signedIn);
+
+    for (const mode of [RICH, NO_COLOR, ASCII, PLAIN]) expect(styleLine(line, styleFor(mode))).toBe(line);
+  });
+
+  it('still colours another warning line', () => {
+    expect(styleLine('warning: this run was signed in, so something else', style)).toBe('\u001b[33mwarning:\u001b[39m this run was signed in, so something else');
   });
 
   it('never changes the report line, whatever the mode', () => {

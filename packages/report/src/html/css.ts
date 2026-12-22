@@ -1,3 +1,4 @@
+import { COMPARE_CSS } from './css-compare';
 import { THEME, themeCss } from './theme';
 
 /**
@@ -25,7 +26,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.m .n,.specimen dd,.verdict span,.tabs a b,.scanned-url,.stats,.mode{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.rs-summary dd,.rs-val,.verdict span,.tabs a b,.scanned-url,.stats,.mode{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -46,17 +47,70 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 /* the run in one line of numbers; plain ink, since a level colour belongs to a finding */
 .stats{display:flex;flex-wrap:wrap;gap:2px 0;list-style:none;margin:8px 0 0;padding:0;font-size:15px}
 .stats li:not(:last-child)::after{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
-/* the switch, the verdict and the run's reference share a column at the right of the title; on a phone they wrap under it */
+/* the switch and the verdict share a column at the right of the title; on a phone they wrap under it */
 .side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
-.side .specimen{margin:0;justify-content:end;text-align:right}
 .mode{padding:5px 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
 .mode[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
 .mode[aria-pressed="true"]::before{content:"\\2713" / "";margin-right:6px}
-.specimen{display:grid;grid-template-columns:repeat(2,auto);justify-content:start;gap:6px 36px;margin:12px 0 0;font-size:16px}
-.specimen div{min-width:0}
-.specimen dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.specimen dd{margin:0}
-.specimen code{font:inherit;word-break:normal;overflow-wrap:anywhere}
+/* "How this run was set up" (v0.4): the facts in as many columns as fit, then one expander. A value, a key, a path and an address are text of the report
+   and any length: each breaks anywhere and has min-width 0, so nothing widens the page; a state is a word in a box, never a colour. */
+.rs-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:10px 24px;margin:10px 0 0}
+.rs-summary div{min-width:0}
+.rs-summary dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.rs-summary dd{margin:0;overflow-wrap:anywhere}
+.rs-screens{display:flex;flex-wrap:wrap;gap:0 14px;list-style:none;margin:0;padding:0}
+.rs-screens li{min-width:0;max-width:100%}
+.rs-change{margin:12px 0 0;font-size:14px;color:var(--muted)}
+.rs-change code{word-break:normal;overflow-wrap:anywhere}
+.rs-flag{white-space:nowrap}
+.rs-all{margin:8px 0 0}
+/* the arrow is a shape, so open and closed read without colour */
+.rs-all>summary{display:flex;align-items:center;gap:8px;min-height:32px;font-weight:600;cursor:pointer;list-style:none}
+.rs-all>summary::-webkit-details-marker{display:none}
+.rs-all>summary::before{content:"\\25B8" / "";flex:none}
+.rs-all[open]>summary::before{content:"\\25BE" / ""}
+.rs-print{display:none}
+.rs-body{margin:4px 0 0;padding:4px 14px 12px;background:var(--track);border:1px solid var(--hair)}
+.rs-body h3,.rs-print h3{margin:16px 0 4px;font-size:15px;font-weight:700}
+.rs-body h4,.rs-print h4{margin:12px 0 0;padding-bottom:3px;border-bottom:2px solid var(--hair);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.rs-note{margin:2px 0 8px;font-size:13px;color:var(--muted)}
+.rs-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0}
+.rs-facts div{display:contents}
+.rs-facts dt{color:var(--muted)}
+.rs-facts dd{margin:0;overflow-wrap:anywhere}
+.rs-settings,.rs-flags,.rs-files,.rs-env,.rs-list{list-style:none;margin:6px 0 0;padding:0}
+.rs-settings>li,.rs-flags li,.rs-files li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 0;border-bottom:1px solid var(--hair)}
+.rs-key{flex:1 1 11rem;min-width:0;font-weight:600;word-break:normal;overflow-wrap:anywhere}
+.rs-val,.rs-path{flex:2 1 11rem;min-width:0;overflow-wrap:anywhere}
+.rs-path,.rs-flags .rs-val{word-break:break-all}
+.rs-val{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}
+.rs-read{min-width:0;overflow-wrap:anywhere}
+.rs-list{display:flex;flex-wrap:wrap;gap:4px 6px;margin:0}
+.rs-list li{min-width:0;padding:0 6px;border:1px solid var(--hair);overflow-wrap:anywhere}
+.rs-raw,.rs-def{min-width:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.rs-def .rs-list{display:inline-flex}
+.rs-doc{flex:1 0 100%;grid-column:1/-1;margin:0;font-size:13px;color:var(--muted)}
+.rs-empty{color:var(--muted)}
+.rs-tag{flex:none;padding:0 6px;border:1px solid var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+.rs-settings>li[data-state="default"] .rs-tag{border-color:var(--hair);font-weight:400;color:var(--muted)}
+.rs-st{flex:none;display:inline-flex;align-items:baseline;gap:8px;white-space:nowrap}
+.rs-code{white-space:pre;font-weight:700}
+.rs-env{display:flex;flex-wrap:wrap;gap:4px 8px}
+.rs-env li{min-width:0;padding:1px 6px;border:1px solid var(--hair);overflow-wrap:anywhere}
+@media (min-width:721px){
+.rs-settings>li{display:grid;grid-template-columns:minmax(0,2fr) 5.5rem minmax(0,3fr)}
+.rs-flags li{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.rs-files li{display:grid;grid-template-columns:10rem minmax(0,1fr)}
+.rs-files li[data-part="run-setup-more"]{display:block}
+.rs-tag{justify-self:start}
+}
+@media (max-width:720px){
+.rs-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px}
+.rs-summary [data-fact="widths"],.rs-summary [data-fact="commit"],.rs-summary [data-fact="git-unknown"],.rs-summary [data-fact="base-url"],.rs-summary [data-fact="config-file"],.rs-summary [data-fact="run"]{grid-column:1/-1}
+.rs-facts{grid-template-columns:minmax(0,1fr);gap:0}
+.rs-facts dd{margin-bottom:6px}
+.rs-val,.rs-path{flex-basis:100%}
+}
 .verdict{display:flex;align-items:center;gap:14px;margin:0;padding:10px 20px;border:3px solid var(--ink);color:var(--ink);font-weight:700}
 .verdict strong{font-size:46px;line-height:1;letter-spacing:.04em}
 .verdict span{font-size:15px;font-weight:600;line-height:1.3}
@@ -65,10 +119,11 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .verdict-incomplete{border-color:var(--sj-incomplete);color:var(--sj-incomplete)}
 .tabs{position:relative;border-bottom:1px solid var(--hair);margin-top:14px}
 .tabs ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
-.tabs a{display:block;white-space:nowrap;padding:12px 20px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
+/* 12 px at the sides of a tab and 4 px before its count: with the Compare tab the eight tabs and their counts have to fit at 1280 px at this size of letter (20 px and 6 px did not) */
+.tabs a{display:block;white-space:nowrap;padding:12px 12px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
 .tabs a[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
-.tabs a b{margin-left:6px;font-size:14px;font-weight:600}
-.tabs a .tab-c{margin-left:6px;font-size:13px;font-weight:600;white-space:nowrap}
+.tabs a b{margin-left:4px;font-size:14px;font-weight:600}
+.tabs a .tab-c{margin-left:4px;font-size:13px;font-weight:600;white-space:nowrap}
 /* the key to the marks: one line of chips, each a level's shape, word and colour; under 720 px the short line replaces the long one */
 [data-part="legend"] ul{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:0;padding:10px 0 4px;font-size:13px;color:var(--muted)}
 [data-part="legend"] li{display:flex;align-items:center;gap:8px}
@@ -86,6 +141,8 @@ ${LEGEND_COLOURS}
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0}
 .tools input,.tools select{min-width:0;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
 .tools input{flex:1 1 14rem;max-width:26rem}
+/* a select is as wide as its longest option, and a screen may have a long name of the project's own */
+.tools select{max-width:18rem}
 main{margin-top:8px}
 .tab-title{margin:30px 0 4px;font-size:22px;font-weight:300;letter-spacing:-.01em;line-height:1.2}
 h2{display:flex;justify-content:space-between;gap:12px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--ink);font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
@@ -155,9 +212,28 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #findings [data-part="urls"] li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:2px 0}
 #findings [data-copy]{padding:2px 10px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
 #findings pre{margin:0}
+/* a card of several pages (D414): what differs between them is swapped whole; in the list of the More fold the wrapper of one page takes no box of its own */
+#findings .more dl>div{display:contents}
+#findings .also{margin-top:8px}
+#findings .also summary{cursor:pointer}
+#findings .also ul{margin:6px 0 0;padding-left:1.3em}
+#findings .also a{display:inline-block;min-height:24px}
+/* the Ignore button, its choices and the bar of the chosen findings (D413); the bar stays at the foot of the window while the tab scrolls */
+#findings .ig,#findings .ig>span{display:flex;flex-wrap:wrap;gap:8px}
+#findings .ig{margin-top:10px}
+#findings .ig button,#findings .ig-bar button{padding:4px 12px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
+#findings .ig-bar{position:sticky;bottom:0;z-index:1;margin-top:20px;padding:10px 14px;max-height:60vh;overflow:auto;background:var(--ground);border:2px solid var(--ink)}
+#findings .ig-bar p{margin:4px 0}
+#findings .ig-bar input{width:100%;max-width:40rem;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
+#findings .ig-bar code{display:block;word-break:break-all;margin-bottom:6px}
+/* a control reached by keyboard is scrolled clear of the bar */
+html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
-.shot img{display:block;width:240px;max-width:100%;height:auto;margin-top:6px;border:1px solid var(--hair)}
+.shot figure{margin:6px 0 0}
+.shot a{text-decoration:none}
+.shot img{display:block;width:auto;max-width:100%;height:auto;max-height:520px;border:1px solid var(--hair);color:var(--muted);font-size:.875rem}
+.shot figcaption{margin-top:4px;color:var(--muted);font-size:.875rem}
 /* Routes: one row per route on the surface colour, a box for each screen size of the run and thumbnails that hold their box (the theme's width, 3 to 2) before the lazy image loads, so the row keeps its height.
    A mark is its number in a box; its state is the border and a glyph (a tick, !, ? or a dash), so it reads without colour, and the Must fix colour is never used here. */
 #routes [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
@@ -209,6 +285,14 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #network .netrows p{margin:2px 0}
 #network .nr-kind{font-weight:700}
 #network [data-part="network-clear"],#network [data-part="network-totals"]{margin:10px 0 0}
+/* the folds of the requests: the table scrolls in its own box, so the address and the reason keep a width a reader can read */
+#network details{min-width:0;margin-top:8px}
+#network summary{cursor:pointer;min-height:24px}
+#network .netrows .muted>a,#network .net-page a{display:inline-block;min-height:24px}
+#network .net-page{min-width:8rem}
+#network .net-page code{white-space:nowrap}
+#network .net-addr{min-width:12rem}
+#network .net-why{min-width:18rem;overflow-wrap:break-word}
 #review [data-part="review"] p,#anomalies [data-part="analysis"] p{margin:4px 0}
 #review [data-part="review"]>p:first-child,#anomalies [data-part="analysis"]>p:first-child{font-size:18px;line-height:1.35}
 #review .how,#anomalies .how,#review .cov{margin:8px 0 0;padding-left:1.3em}
@@ -259,8 +343,6 @@ body{padding:0 16px}
 .top{padding:14px 0 12px;gap:10px}
 .mark{font-size:18px}
 h1{font-size:28px}
-.specimen{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin-top:8px;font-size:14px}
-.specimen dt{font-size:11px}
 .verdict{padding:4px 12px;gap:10px}
 .verdict strong{font-size:28px}
 .verdict span{font-size:14px}
@@ -272,21 +354,22 @@ h2{margin-top:12px}
 }
 /* The strip of tabs, at every width on screen: a label never breaks, and tabs that do not fit (a phone, a laptop window beside an editor, a wide fallback face) scroll inside the strip. */
 @media screen{
-.tabs{overflow-x:auto;scroll-padding-inline-end:32px}
-/* the strip clips what sticks out of it, so a focus ring in it is drawn inside the tab, the search and the width */
+/* only the strip of the tabs scrolls, not the bar: the search and the width are outside it and hold still */
+.tabs-wrap{position:relative;min-width:0;max-width:100%}
+.tabs-strip{overflow-x:auto;scroll-padding-inline-end:32px}
+/* the strip clips what sticks out of it, so a focus ring in it is drawn inside the tab */
 .tabs :focus-visible{outline-offset:-3px}
-/* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
-   The arrow takes no room in the strip: its negative margin (its width plus the 4 px gap) cancels its box, so the strip is as wide as its tabs, scrolls only when the tabs do not fit,
-   and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent. The box is 28 px wide and always there; it takes no pointer events, so a tap on the last tab reaches the tab */
 .tabs ul{width:max-content;flex:none}
-/* the search and the width never leave the strip while the tabs scroll: they stop at its left edge */
-.tools{position:sticky;left:0}
-.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;pointer-events:none;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
-.tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
+/* the arrow is a button over the right edge of the strip, there while the script finds more tabs to the right (it takes the pointer: a click scrolls the strip); a solid box, no gradient, no motion */
+.tabs-next{position:absolute;top:0;right:0;bottom:0;width:28px;padding:0;border:0;border-left:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:22px;line-height:1;cursor:pointer}
 }
 @media screen and (min-width:900px) and (max-width:1199px){
 .tabs a{padding:12px 9px 9px;font-size:16px}
 .tabs a b,.tabs a .tab-c{margin-left:4px}
+}
+/* a laptop window: the eight tabs fit at 1280 px in a wide fallback face too (Linux with none of the named faces needs 38 px more than a Mac; this gives 48) */
+@media screen and (min-width:1200px) and (max-width:1359px){
+.tabs a{padding:12px 9px 9px}
 }
 /* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
 @media screen and (max-width:899px){
@@ -294,7 +377,7 @@ h2{margin-top:12px}
 .tabs ul{min-width:100%}
 .tools{flex-wrap:nowrap}
 .tools input{flex:1 1 0;max-width:none}
-.tools select{flex:none}
+.tools select{flex:0 1 auto;max-width:55%}
 }
 /* Overview (D320): one block per question. Colour comes from the tokens alone; a level, a criticality and a verdict are each a shape and a word as well. */
 #overview [data-level] svg,#overview [data-criticality] svg,#overview [data-part="verdict"] svg{flex:none;fill:currentColor}
@@ -337,8 +420,6 @@ h2{margin-top:12px}
 #overview [data-part="secret-callout"] h2{display:block;margin:0 0 6px;padding:0;border:0;color:var(--sj-should);font-size:17px;letter-spacing:0;text-transform:none}
 #overview [data-part="secret-callout"] p{margin:4px 0}
 #overview [data-part="secret-callout"] ul{margin:6px 0;padding-left:20px}
-#overview .facts div{display:contents}
-#overview .facts dt{color:var(--muted)}
 @media (max-width:720px){
 /* the callout lists one entry and a link to the rest; the kinds table scrolls inside its own box, so the page never does */
 #overview [data-part="secret-callout"] li:nth-child(n+2){display:none}
@@ -378,10 +459,6 @@ h1{font-size:22px}
 .stats{margin-top:4px;font-size:13px}
 .side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;width:100%;gap:4px 10px}
 .mode{padding:2px 10px;font-size:13px}
-/* one line for the run's reference; the command is in Run details (Mode) */
-.side .specimen{flex-basis:100%;grid-template-columns:minmax(0,1fr);justify-content:start;text-align:left;font-size:13px}
-.specimen div{display:flex;gap:6px;align-items:baseline}
-.specimen div:nth-child(2){display:none}
 .verdict{padding:2px 10px}
 .verdict strong{font-size:22px}
 .verdict span{font-size:13px}
@@ -398,10 +475,15 @@ h1{font-size:22px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
 }
+${COMPARE_CSS}
 @media print{
+/* a closed fold does not print: the setup prints from its second copy, open */
+.rs-all{display:none}
+.rs-print{display:block;margin:6px 0;padding:8px 0;border-bottom:1px solid var(--hair)}
 .tab[hidden]{display:block!important}
 .tools{display:none}
+.tabs-next{display:none}
 .tabs ul{flex-wrap:wrap}
-.no-print{display:none!important}
+.no-print,#findings .ig{display:none!important}
 }
 `;

@@ -1,6 +1,12 @@
-import { fingerprint, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { fingerprint, LOST_SIGN_IN, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
+
+/** What the two marks of a crawl in `pages[].incomplete` say; every other entry is a check that did not complete. */
+const INCOMPLETE_MARKS: Partial<Record<string, string>> = {
+  [UNREAD_LINKS]: 'the links of the start page could not be read, so no other page was looked for',
+  [LOST_SIGN_IN]: 'every link of the signed-in crawl was sent to another origin, so no linked page was checked; the sign-in may be lost',
+};
 
 /** The checks every page pass runs that can report findings (vitals only measures, so it has no testcase). */
 const PAGE_CHECKS: readonly string[] = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links'];
@@ -91,6 +97,177 @@ function runLevelError(report: Report): { type: 'crashed' | 'incomplete'; messag
   }
 }
 
+/** The testcases of the run, by route and name; `testcase` makes one on first use. */
+interface CaseBook {
+  suites: Map<string, Map<string, TestCase>>;
+  testcase: (route: string, name: string, init: Pick<TestCase, 'group' | 'width' | 'rank'>) => TestCase;
+  checkCase: (route: string, source: string, width: number | null) => TestCase;
+}
+
+function createCaseBook(): CaseBook {
+  const suites = new Map<string, Map<string, TestCase>>();
+  const testcase: CaseBook['testcase'] = (route, name, init) => {
+    let cases = suites.get(route);
+    if (cases === undefined) suites.set(route, (cases = new Map()));
+    let tc = cases.get(name);
+    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [], incomplete: false, notRun: null }));
+    return tc;
+  };
+  const checkCase: CaseBook['checkCase'] = (route, source, width) => {
+    const rank = PAGE_CHECKS.indexOf(source);
+    return testcase(route, width === null ? source : `${source}@${width}`, {
+      group: 0,
+      width: width ?? -1,
+      rank: rank === -1 ? PAGE_CHECKS.length : rank,
+    });
+  };
+  return { suites, testcase, checkCase };
+}
+
+/** The testcase of every check at every width a page pass ran at; returns the time of each suite. */
+function addPageCases(book: CaseBook, report: Report): Map<string, number> {
+  const suiteMs = new Map<string, number>();
+  for (const p of report.pages) {
+    suiteMs.set(p.route, (suiteMs.get(p.route) ?? 0) + p.durationMs);
+    // A check that threw never read as passed, on a flows pass (listener checks) or a page pass.
+    for (const check of p.incomplete ?? []) {
+      const tc = book.checkCase(p.route, check, p.viewport);
+      tc.ran = true;
+      tc.incomplete = true;
+    }
+    if (p.kind !== 'page') continue;
+    for (const check of PAGE_CHECKS) {
+      const tc = book.checkCase(p.route, check, p.viewport);
+      if (p.skipped === undefined) tc.ran = true;
+      else tc.skip ??= SKIP_PAGE;
+    }
+  }
+  return suiteMs;
+}
+
+function addFlowCases(book: CaseBook, report: Report): void {
+  for (const f of report.flows) {
+    const tc = book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
+    tc.timeMs = (tc.timeMs ?? 0) + f.durationMs;
+    const skip = SKIP_FLOW[f.status];
+    if (skip === undefined) tc.ran = true;
+    else tc.skip ??= skip;
+    // An `error` flow has no flow finding (D143), so nothing else would stop it reading as passed (D177).
+    if (f.status === 'error') tc.notRun ??= `flow ${f.flowId} did not run${f.error === undefined || f.error === '' ? '' : `: ${f.error}`}`;
+  }
+}
+
+// A flow finding's target is `flow:<flowId>:<stepIndex>` (the expect step is steps.length), so
+// its fingerprint names the flow it came from.
+function flowCaseOf(book: CaseBook, report: Report, finding: Finding): TestCase | null {
+  for (const f of report.flows) {
+    if (f.route !== finding.route) continue;
+    const indexes = new Set([...Array.from({ length: f.steps.length + 1 }, (_, i) => i), ...f.steps.map((s) => s.index)]);
+    for (const i of indexes) {
+      if (fingerprint('flow', f.route, `flow:${f.flowId}:${i}`) === finding.fingerprint) {
+        return book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
+      }
+    }
+  }
+  return null;
+}
+
+/** Every gating finding becomes a failure, or an error when its page never loaded, in the testcases it belongs to. */
+function addFindingCases(book: CaseBook, report: Report): void {
+  for (const finding of report.findings) {
+    if (!finding.gating) continue;
+    const flowCase = finding.source === 'flow' ? flowCaseOf(book, report, finding) : null;
+    if (flowCase !== null) {
+      flowCase.failures.push(finding);
+      continue;
+    }
+    const widths = finding.viewports.length > 0 ? [...new Set(finding.viewports)] : [null];
+    if (finding.source === 'page') {
+      for (const width of widths) {
+        for (const check of PAGE_CHECKS) {
+          const tc = book.checkCase(finding.route, check, width);
+          tc.errors.push(finding);
+          tc.ran = true;
+        }
+      }
+      continue;
+    }
+    for (const width of widths) {
+      const tc = book.checkCase(finding.route, finding.source, width);
+      tc.failures.push(finding);
+      tc.ran = true;
+    }
+  }
+}
+
+/** The lines of one testcase, and what it adds to the counts of its suite. */
+function testcaseLines(tc: TestCase, route: string): { lines: string[]; failed: number; errored: number; skipped: number } {
+  const open = `    <testcase name="${xmlAttr(tc.name)}" classname="${xmlAttr(route)}"${tc.timeMs === null ? '' : ` time="${seconds(tc.timeMs)}"`}`;
+  if (tc.errors.length === 0 && tc.failures.length === 0 && !tc.incomplete && tc.notRun === null) {
+    if (!tc.ran && tc.skip !== null) {
+      return { lines: [`${open}>`, `      <skipped message="${xmlAttr(tc.skip)}"/>`, '    </testcase>'], failed: 0, errored: 0, skipped: 1 };
+    }
+    return { lines: [`${open}/>`], failed: 0, errored: 0, skipped: 0 };
+  }
+  const isError = tc.errors.length > 0 || tc.incomplete || tc.notRun !== null;
+  const lines: string[] = [`${open}>`];
+  if (tc.notRun !== null) {
+    lines.push(`      <error message="${xmlAttr(tc.notRun)}" type="incomplete">${xmlText(tc.notRun)}</error>`);
+  }
+  if (tc.incomplete) {
+    const id = tc.name.replace(/@\d+$/, '');
+    const message = `${INCOMPLETE_MARKS[id] ?? `${id} did not complete: the check threw, or the page stopped answering, while it ran`} (see the report warnings)`;
+    lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);
+  }
+  for (const f of tc.errors) {
+    lines.push(`      <error message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</error>`);
+  }
+  for (const f of tc.failures) {
+    lines.push(`      <failure message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</failure>`);
+  }
+  lines.push('    </testcase>');
+  return { lines, failed: isError ? 0 : 1, errored: isError ? 1 : 0, skipped: 0 };
+}
+
+interface Counts {
+  total: number;
+  failed: number;
+  errored: number;
+  skipped: number;
+}
+
+/** The testsuite of one route: its testcases in the order of the reporters, and the counts to add to the run's. */
+function suiteXml(route: string, cases: TestCase[], timeMs: number): { lines: string[]; counts: Counts } {
+  const counts: Counts = { total: cases.length, failed: 0, errored: 0, skipped: 0 };
+  const lines: string[] = [];
+  for (const tc of cases) {
+    const part = testcaseLines(tc, route);
+    counts.failed += part.failed;
+    counts.errored += part.errored;
+    counts.skipped += part.skipped;
+    lines.push(...part.lines);
+  }
+  return {
+    lines: [
+      `  <testsuite name="${xmlAttr(route)}" tests="${cases.length}" failures="${counts.failed}" errors="${counts.errored}" skipped="${counts.skipped}" time="${seconds(timeMs)}">`,
+      ...lines,
+      '  </testsuite>',
+    ],
+    counts,
+  };
+}
+
+/** The `run` testcase that carries a crash or an incomplete run, in a suite of its own. */
+function runSuiteXml(runError: { type: 'crashed' | 'incomplete'; message: string }): string[] {
+  return [
+    `  <testsuite name="${CRASH_SUITE}" tests="1" failures="0" errors="1" skipped="0" time="0.000">`,
+    `    <testcase name="run" classname="${CRASH_SUITE}">`,
+    `      <error message="${xmlAttr(runError.message)}" type="${runError.type}">${xmlText(runError.message)}</error>`,
+    '    </testcase>',
+    '  </testsuite>',
+  ];
+}
+
 /**
  * JUnit XML for CI test reporters: one `<testsuite>` per route; in it a `<testcase>` per check
  * and viewport width the route was loaded at (`overflow@375`) and one per flow (`flow:<id>`).
@@ -108,94 +285,12 @@ function runLevelError(report: Report): { type: 'crashed' | 'incomplete'; messag
  * Non-gating findings (baseline, suppressed, report-only) are left to report.json.
  */
 export function renderJunit(report: Report): string {
-  const suites = new Map<string, Map<string, TestCase>>();
-  const testcase = (route: string, name: string, init: Pick<TestCase, 'group' | 'width' | 'rank'>): TestCase => {
-    let cases = suites.get(route);
-    if (cases === undefined) suites.set(route, (cases = new Map()));
-    let tc = cases.get(name);
-    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [], incomplete: false, notRun: null }));
-    return tc;
-  };
-  const checkCase = (route: string, source: string, width: number | null): TestCase => {
-    const rank = PAGE_CHECKS.indexOf(source);
-    return testcase(route, width === null ? source : `${source}@${width}`, {
-      group: 0,
-      width: width ?? -1,
-      rank: rank === -1 ? PAGE_CHECKS.length : rank,
-    });
-  };
+  const book = createCaseBook();
+  const suiteMs = addPageCases(book, report);
+  addFlowCases(book, report);
+  addFindingCases(book, report);
 
-  const suiteMs = new Map<string, number>();
-  for (const p of report.pages) {
-    suiteMs.set(p.route, (suiteMs.get(p.route) ?? 0) + p.durationMs);
-    // A check that threw never read as passed, on a flows pass (listener checks) or a page pass.
-    for (const check of p.incomplete ?? []) {
-      const tc = checkCase(p.route, check, p.viewport);
-      tc.ran = true;
-      tc.incomplete = true;
-    }
-    if (p.kind !== 'page') continue;
-    for (const check of PAGE_CHECKS) {
-      const tc = checkCase(p.route, check, p.viewport);
-      if (p.skipped === undefined) tc.ran = true;
-      else tc.skip ??= SKIP_PAGE;
-    }
-  }
-
-  for (const f of report.flows) {
-    const tc = testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
-    tc.timeMs = (tc.timeMs ?? 0) + f.durationMs;
-    const skip = SKIP_FLOW[f.status];
-    if (skip === undefined) tc.ran = true;
-    else tc.skip ??= skip;
-    // An `error` flow has no flow finding (D143), so nothing else would stop it reading as passed (D177).
-    if (f.status === 'error') tc.notRun ??= `flow ${f.flowId} did not run${f.error === undefined || f.error === '' ? '' : `: ${f.error}`}`;
-  }
-
-  // A flow finding's target is `flow:<flowId>:<stepIndex>` (the expect step is steps.length), so
-  // its fingerprint names the flow it came from.
-  const flowCaseOf = (finding: Finding): TestCase | null => {
-    for (const f of report.flows) {
-      if (f.route !== finding.route) continue;
-      const indexes = new Set([...Array.from({ length: f.steps.length + 1 }, (_, i) => i), ...f.steps.map((s) => s.index)]);
-      for (const i of indexes) {
-        if (fingerprint('flow', f.route, `flow:${f.flowId}:${i}`) === finding.fingerprint) {
-          return testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
-        }
-      }
-    }
-    return null;
-  };
-
-  for (const finding of report.findings) {
-    if (!finding.gating) continue;
-    const flowCase = finding.source === 'flow' ? flowCaseOf(finding) : null;
-    if (flowCase !== null) {
-      flowCase.failures.push(finding);
-      continue;
-    }
-    const widths = finding.viewports.length > 0 ? [...new Set(finding.viewports)] : [null];
-    if (finding.source === 'page') {
-      for (const width of widths) {
-        for (const check of PAGE_CHECKS) {
-          const tc = checkCase(finding.route, check, width);
-          tc.errors.push(finding);
-          tc.ran = true;
-        }
-      }
-      continue;
-    }
-    for (const width of widths) {
-      const tc = checkCase(finding.route, finding.source, width);
-      tc.failures.push(finding);
-      tc.ran = true;
-    }
-  }
-
-  let total = 0;
-  let failed = 0;
-  let errored = 0;
-  let skippedTotal = 0;
+  const counts: Counts = { total: 0, failed: 0, errored: 0, skipped: 0 };
   const body: string[] = [];
   // A crashed run (exit code 2) never ran the pages after the crash, so they have no testcase to
   // fail: one `run` testcase carries the crash, and CI test reporters never read the suite as green.
@@ -203,65 +298,25 @@ export function renderJunit(report: Report): string {
   // says why the CLI calls the run incomplete. The two exit codes are exclusive: at most one suite.
   const runError = runLevelError(report);
   if (runError !== null) {
-    body.push(
-      `  <testsuite name="${CRASH_SUITE}" tests="1" failures="0" errors="1" skipped="0" time="0.000">`,
-      `    <testcase name="run" classname="${CRASH_SUITE}">`,
-      `      <error message="${xmlAttr(runError.message)}" type="${runError.type}">${xmlText(runError.message)}</error>`,
-      '    </testcase>',
-      '  </testsuite>',
-    );
-    total += 1;
-    errored += 1;
+    body.push(...runSuiteXml(runError));
+    counts.total += 1;
+    counts.errored += 1;
   }
-  for (const route of [...suites.keys()].sort(byText)) {
-    const cases = [...(suites.get(route) as Map<string, TestCase>).values()].sort(
+  for (const route of [...book.suites.keys()].sort(byText)) {
+    const cases = [...(book.suites.get(route) as Map<string, TestCase>).values()].sort(
       (a, b) => a.group - b.group || a.width - b.width || a.rank - b.rank || byText(a.name, b.name),
     );
-    const lines: string[] = [];
-    let suiteFailed = 0;
-    let suiteErrored = 0;
-    let suiteSkipped = 0;
-    for (const tc of cases) {
-      const open = `    <testcase name="${xmlAttr(tc.name)}" classname="${xmlAttr(route)}"${tc.timeMs === null ? '' : ` time="${seconds(tc.timeMs)}"`}`;
-      if (tc.errors.length > 0 || tc.failures.length > 0 || tc.incomplete || tc.notRun !== null) {
-        if (tc.errors.length > 0 || tc.incomplete || tc.notRun !== null) suiteErrored++;
-        else suiteFailed++;
-        lines.push(`${open}>`);
-        if (tc.notRun !== null) {
-          lines.push(`      <error message="${xmlAttr(tc.notRun)}" type="incomplete">${xmlText(tc.notRun)}</error>`);
-        }
-        if (tc.incomplete) {
-          const message = `${tc.name.replace(/@\d+$/, '')} did not complete: the check threw, or the page stopped answering, while it ran (see the report warnings)`;
-          lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);
-        }
-        for (const f of tc.errors) {
-          lines.push(`      <error message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</error>`);
-        }
-        for (const f of tc.failures) {
-          lines.push(`      <failure message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</failure>`);
-        }
-        lines.push('    </testcase>');
-      } else if (!tc.ran && tc.skip !== null) {
-        suiteSkipped++;
-        lines.push(`${open}>`, `      <skipped message="${xmlAttr(tc.skip)}"/>`, '    </testcase>');
-      } else {
-        lines.push(`${open}/>`);
-      }
-    }
-    total += cases.length;
-    failed += suiteFailed;
-    errored += suiteErrored;
-    skippedTotal += suiteSkipped;
-    body.push(
-      `  <testsuite name="${xmlAttr(route)}" tests="${cases.length}" failures="${suiteFailed}" errors="${suiteErrored}" skipped="${suiteSkipped}" time="${seconds(suiteMs.get(route) ?? 0)}">`,
-      ...lines,
-      '  </testsuite>',
-    );
+    const suite = suiteXml(route, cases, suiteMs.get(route) ?? 0);
+    counts.total += suite.counts.total;
+    counts.failed += suite.counts.failed;
+    counts.errored += suite.counts.errored;
+    counts.skipped += suite.counts.skipped;
+    body.push(...suite.lines);
   }
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<testsuites name="smokejumper" tests="${total}" failures="${failed}" errors="${errored}" skipped="${skippedTotal}" time="${seconds(report.run.durationMs)}">`,
+    `<testsuites name="smokejumper" tests="${counts.total}" failures="${counts.failed}" errors="${counts.errored}" skipped="${counts.skipped}" time="${seconds(report.run.durationMs)}">`,
     ...body,
     '</testsuites>',
     '',

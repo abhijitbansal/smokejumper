@@ -2,17 +2,25 @@
  * The sort and filter half of the page script: a part of the one IIFE of `script.ts`, concatenated into `SCRIPT` at the
  * place its functions stood, so it shares that closure (state, fRows, fStatus, fControls, KEYS, LEVELS, WORDS,
  * NO_CONTROL, canonSort, render and write are all defined there). Like `SCRIPT` it is a constant string with no report
- * data in it and holds no `</script`, no `<!--` and no `<script`.
+ * data in it and holds no `</script`, no `<!--` and no `<script`. The member a card shows is chosen in `script-members.ts`
+ * and its Ignore button is in `script-ignore.ts`; both are part of this one.
  */
-export const FINDINGS_PART = `  function compare(a, b) {
+import { IGNORE_PART } from './script-ignore';
+import { MEMBERS_PART } from './script-members';
+
+export const FINDINGS_PART = `${MEMBERS_PART}
+
+${IGNORE_PART}
+
+  function compare(a, b) {
     return a < b ? -1 : a > b ? 1 : 0;
   }
 
-  // The order of two rows by the column that is sorted. Ties fall back to report order.
+  // The order of two rows by the column that is sorted, by route and screen size those of the member on screen. Ties fall back to report order.
   function byColumn(a, b, key) {
     if (key === 'level') return compare(LEVELS.indexOf(a.d.level), LEVELS.indexOf(b.d.level));
-    if (key === 'route') return compare(String(a.d.routes[0]), String(b.d.routes[0]));
-    if (key === 'width') return compare(Math.min.apply(null, a.d.widths), Math.min.apply(null, b.d.widths));
+    if (key === 'route') return compare(a.shown.route, b.shown.route);
+    if (key === 'width') return compare(Math.min.apply(null, a.shown.widths), Math.min.apply(null, b.shown.widths));
     if (key === 'check') return compare(a.d.check, b.d.check) || compare(a.d.rule, b.d.rule);
     return compare(a.i, b.i);
   }
@@ -27,7 +35,9 @@ export const FINDINGS_PART = `  function compare(a, b) {
   function applySort() {
     var key = sortKey();
     var sign = state.dir === 'desc' ? -1 : 1;
-    var id = key + '/' + sign;
+    // by route or screen size the order also depends on which member each card shows
+    var members = key === 'route' || key === 'width' ? fRows.map(function (row) { return row.shown.id; }).join(' ') : '';
+    var id = key + '/' + sign + '/' + members;
     if (appliedSort === id) return;
     appliedSort = id;
     var order = fRows.slice().sort(function (a, b) {
@@ -40,27 +50,35 @@ export const FINDINGS_PART = `  function compare(a, b) {
   // A row is shown exactly when it passes every filter; a filter that is empty passes everything.
   function applyFindings() {
     if (fRows.length === 0) return;
+    fmBind();
+    igBind();
+    var focused = document.activeElement;
+    fmPick();
     applySort();
-    var q = state.q.toLowerCase();
-    var width = Number(state.w);
     var shown = 0;
     fRows.forEach(function (row) {
       var d = row.d;
       var on = (state.sup === '1' || !d.sup)
-        && (q === '' || d.text.indexOf(q) >= 0)
-        && (state.w === '' || d.widths.indexOf(width) >= 0)
-        && (state.route === '' || d.routes.indexOf(state.route) >= 0)
+        && row.member !== null
         && (state.sev === '' || d.sev === state.sev)
         && (state.check === '' || d.check === state.check)
         && (state.gate === '' || gateOf(d) === state.gate)
         && (state.level === '' || d.level === state.level)
         && (state.cat === '' || d.cat === state.cat);
       row.el.hidden = !on;
+      fmShow(row);
+      igShow(row);
       if (on) shown++;
     });
+    fmKeepFocus(focused);
     // a heading with no card under it is not left alone on the page
     Array.prototype.forEach.call(document.querySelectorAll('#findings [data-level-group], #findings [data-category-group]'), function (group) {
-      group.hidden = group.querySelector('[data-finding]:not([hidden])') === null;
+      var left = group.querySelectorAll('[data-finding]:not([hidden])').length;
+      group.hidden = left === 0;
+      // the number of a level is its total, and under a filter how many of them are left
+      var count = group.querySelector('.lv-n');
+      var total = group.querySelectorAll('[data-finding]').length;
+      if (count) count.textContent = left < total ? left + ' of ' + total : String(total);
     });
     // the fold of the ignored cards is open exactly while the toggle shows them
     Array.prototype.forEach.call(document.querySelectorAll('#findings details[data-fold]'), function (fold) {
@@ -99,6 +117,7 @@ export const FINDINGS_PART = `  function compare(a, b) {
   }
 
   function clearAll() {
+    fmPin = null;
     KEYS.forEach(function (k) { state[k] = ''; });
     render();
     write();

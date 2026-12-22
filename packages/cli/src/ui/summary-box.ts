@@ -1,5 +1,8 @@
 import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { anomalyLine } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
+import { hintText, type Hint } from '../next-steps/types';
+import { screensLine, wasSignedIn } from '../screens-note';
 import { plainLine } from '../text';
 import { fit, visibleWidth, type Style, type Tone } from './style';
 
@@ -10,6 +13,12 @@ export interface SummaryInput {
   shareablePath?: string;
   /** the warnings follow the box, one per line */
   verbose?: boolean;
+  /** how this run compares with an earlier one: the last line of the box before the links, `compare: <text>` */
+  compare?: string;
+  /** next steps for a person: a `Next` section inside the box, as many of them as fit (`hintRows`) */
+  next?: readonly Hint[];
+  /** the height of the terminal, when it says: the box never grows past it, so the verdict and the report path stay on screen */
+  rows?: number;
 }
 
 /** how many fixes and how many slow pages the box lists */
@@ -80,20 +89,37 @@ function linkParts(label: string, path: string, columns: number, style: Style): 
   return `${drawn}${' '.repeat(Math.max(0, columns - label.length - visibleWidth(shown)))}`;
 }
 
-/**
- * The box that closes a run on a terminal (D340, design 8.8): the verdict, what was counted, how many fixes are due and the first
- * ones, the slowest pages, the commit and app, and where the report is. Every value from the report is one line of plain text and
- * every line is cut to the box. After the box, outside it and with no escape, come `shareable copy:` and `report:`, the lines a
- * person copies; `report:` is last and is the line the plain layout prints.
- */
-export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
-  const { report, reportPath, shareablePath } = input;
-  const width = Math.min(style.width(), MAX_BOX_COLUMNS);
-  const inner = width - 4;
-  const { box } = style.glyph;
-  const body: string[] = [];
-  const add = (...parts: Part[]): void => void body.push(boxLine(parts, inner, style));
+const HINT_INDENT = '  ';
 
+/**
+ * The lines one hint takes in the box: `reason: command` on one line when it fits, else the reason (cut to the box if need be) and
+ * the command below it, indented. A command is never cut: a cut command is worse than none, so a hint whose command does not fit
+ * even alone (a narrow window) is left out of the box.
+ */
+export function hintRows(hint: Hint, inner: number): string[] {
+  const one = `${HINT_INDENT}${plainLine(hintText(hint))}`;
+  if (hint.command === null || visibleWidth(one) <= inner) return [one];
+  const command = `${HINT_INDENT}${HINT_INDENT}${plainLine(hint.command)}`;
+  return visibleWidth(command) > inner ? [] : [`${HINT_INDENT}${plainLine(hint.reason)}`, command];
+}
+
+/** The `Next` section: its header and as many hints as fit in `room` rows, in order; nothing when not even the header and one hint fit. */
+function nextSection(hints: readonly Hint[], inner: number, room: number): string[] {
+  const taken: string[] = [];
+  for (const hint of hints) {
+    const rows = hintRows(hint, inner);
+    if (rows.length === 0) continue;
+    if (taken.length + rows.length + 1 > room) break;
+    taken.push(...rows);
+  }
+  return taken.length === 0 ? [] : ['Next', ...taken];
+}
+
+type Add = (...parts: Part[]) => void;
+type SummaryReport = SummaryInput['report'];
+
+/** The verdict, the counts and what the run did not finish. */
+function addHead(report: SummaryReport, add: Add): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
   add([countPhrase(countRun(report))]);
@@ -104,7 +130,10 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     [`   ${report.summary.suppressed} suppressed, ${report.summary.baseline} baseline`, 'dim'],
   );
   for (const line of incompleteLines(report)) add([plainLine(line), 'warn']);
+}
 
+/** The fixes that must be made first, as many as the box shows. */
+function addFixes(report: SummaryReport, add: Add, style: Style): void {
   const fixes = report.findings.filter(mustFix);
   if (fixes.length > 0) {
     add(['Fix first', 'bold']);
@@ -113,19 +142,72 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     });
     if (fixes.length > SUMMARY_FIXES) add([`  ${style.mode.unicode ? '…' : '...'} and ${fixes.length - SUMMARY_FIXES} more`]);
   }
+}
 
+/** The slowest pages. */
+function addSlowest(report: SummaryReport, add: Add): void {
   const slowest = report.pages.filter(pageRan).sort((a, b) => b.durationMs - a.durationMs).slice(0, SUMMARY_SLOWEST);
   if (slowest.length > 0) {
     add(['Slowest pages', 'bold']);
     for (const p of slowest) add([`  ${plainLine(p.route)}@${p.viewport}  ${(p.durationMs / 1000).toFixed(1)}s`]);
   }
+}
 
+/** `compare: <text>` in as many rows as it needs, broken at its `; `: what was checked less stands at its end and must not be cut off. */
+function compareRows(text: string, inner: number): string[] {
+  const rows: string[] = [];
+  for (const clause of `compare: ${plainLine(text)}`.split(/(?<=;) /)) {
+    const joined = rows.length === 0 ? clause : `${rows[rows.length - 1]} ${clause}`;
+    if (rows.length > 0 && visibleWidth(joined) > inner) rows.push(`${HINT_INDENT}${clause}`);
+    else rows[Math.max(0, rows.length - 1)] = joined;
+  }
+  return rows;
+}
+
+/** The commit and app, the warnings line and the run compared with. */
+function addNotes(input: SummaryInput, add: Add, inner: number): void {
+  const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {
     add([`${plural(warnings, 'warning', 'warnings')} ${input.verbose === true ? '(listed below)' : '(see the report, or use --verbose)'}`]);
   }
+  if (input.compare !== undefined) for (const row of compareRows(input.compare, inner)) add([row]);
+  const anomalies = anomalyLine(report);
+  if (anomalies !== undefined) add([anomalies]);
+}
+
+/**
+ * The box that closes a run on a terminal (D340, design 8.8): the verdict, what was counted, how many fixes are due and the first
+ * ones, the slowest pages, the commit and app, the next steps, and where the report is. Every value from the report is one line of
+ * plain text and every line is cut to the box. The next steps come last in the body and only while the whole output fits in the
+ * terminal's rows, so they never push the verdict or the report path off the screen. After the box, outside it and with no escape,
+ * come the note on what the copy shows, `shareable copy:` and `report:`, the lines a person reads and copies; `report:` is last and is
+ * the line the plain layout prints.
+ */
+export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
+  const { report, reportPath, shareablePath } = input;
+  const width = Math.min(style.width(), MAX_BOX_COLUMNS);
+  const inner = width - 4;
+  const { box } = style.glyph;
+  const body: string[] = [];
+  const add = (...parts: Part[]): void => void body.push(boxLine(parts, inner, style));
+
+  addHead(report, add);
+  addFixes(report, add, style);
+  addSlowest(report, add);
+  addNotes(input, add, inner);
+
+  // what the copy shows, said once after the box and before the path, with the words the plain layout uses; it may wrap, so its rows are counted
+  const screens = screensLine('copy', wasSignedIn(report));
+  // the rows the box takes without its next steps: both borders, the body, the open line, the copy line, the warnings of --verbose, the note on the screens, `shareable copy:`, `report:`
+  const copies = shareablePath === undefined ? 0 : 2 + Math.ceil(screens.length / Math.max(1, style.width()));
+  const fixed = body.length + 2 + 1 + copies + (input.verbose === true ? report.warnings.length : 0) + 1;
+  // one row stays free for the prompt; unknown rows (a terminal that does not say) put no limit on it
+  const room = input.rows === undefined ? Number.POSITIVE_INFINITY : input.rows - 1 - fixed;
+  const next = nextSection(input.next ?? [], inner, room);
+  next.forEach((text, i) => add(i === 0 ? [text, 'bold'] : [text]));
 
   const edge = (text: string): string => `${box.v} ${text} ${box.v}`;
   const lines = [
@@ -136,7 +218,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
     `${box.bl}${box.h.repeat(width - 2)}${box.br}`,
   ];
   if (input.verbose === true) for (const w of report.warnings) lines.push(style.tone('dim', `  ${plainLine(w)}`));
-  if (shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
+  if (shareablePath !== undefined) lines.push(screens, `shareable copy: ${plainLine(shareablePath)}`);
   lines.push(`report: ${reportPath}`);
   return lines;
 }

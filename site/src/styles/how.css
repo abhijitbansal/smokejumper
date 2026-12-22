@@ -1,0 +1,435 @@
+/*
+ * The How it works page. It reads like the Try it page (try.css) and adds the diagrams: HTML boxes and lines in the
+ * site's own tokens. Diagram text is never under 0.75rem (12 px). Under 38rem of width a sequence stacks and says
+ * in words who talks to whom, so no diagram and no page scrolls sideways.
+ */
+
+/* ------------------------------------------------------------ layout */
+
+/* a section with a diagram keeps the headline above it, so the diagram gets the whole width */
+.how .try-sec--wide .try-sec__grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+}
+.how .try-sec--wide .try-sec__head {
+  position: static;
+  max-width: 48rem;
+}
+.how .label.how-label {
+  margin: 0.75rem 0 0;
+  font-weight: 500;
+}
+/* a short flag or path stays whole; a long path or message may break */
+.how .try-code--long {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.how-points {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+@media (min-width: 62rem) {
+  .how .try-sec--wide .how-points {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ------------------------------------------------------------ diagrams */
+
+.diagram {
+  margin: 0;
+  gap: 1.25rem;
+}
+.how .diagram .try-code {
+  font-size: max(0.75rem, 0.84em);
+}
+.diagram__caption {
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 1.8vw, 1.4rem);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.alt summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.alt ol {
+  margin-top: 0.8rem;
+  padding-left: 1.4rem;
+  list-style: decimal;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+/* sequence */
+
+.seq {
+  container-type: inline-size;
+  min-width: 0;
+}
+.seq__actors {
+  display: none;
+}
+.seq__body {
+  position: relative;
+}
+.seq__life {
+  display: none;
+}
+.seq__steps {
+  display: grid;
+  gap: 0.6rem;
+  counter-reset: seq;
+}
+.seq__row {
+  counter-increment: seq;
+}
+.seq__msg {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.seq__who {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+.seq__who::before {
+  content: counter(seq) '. ';
+}
+.seq__text {
+  color: var(--text);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.seq__arrow {
+  display: none;
+}
+
+@container (min-width: 38rem) {
+  .seq__actors,
+  .seq__row {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  }
+  .seq__actors span {
+    justify-self: center;
+    margin-inline: 0.25rem;
+    padding: 0.35rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .seq__body {
+    padding-block: 0.9rem 0.4rem;
+  }
+  .seq__life {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc((var(--i) + 0.5) * 100% / var(--n));
+    border-left: 1px dashed var(--line);
+  }
+  .seq__steps {
+    position: relative;
+    gap: 0.75rem;
+  }
+  .seq__msg {
+    position: relative;
+    grid-column: var(--first) / span var(--span);
+    justify-items: center;
+    text-align: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    /* from the middle of the first column to the middle of the last */
+    --half: calc(50% / var(--span));
+    padding-inline: var(--half);
+  }
+  .seq__who {
+    display: none;
+  }
+  .seq__text {
+    padding: 0.1rem 0.5rem;
+    border-radius: 6px;
+    background: var(--surface);
+    text-wrap: balance;
+  }
+  .seq__text::before {
+    content: counter(seq) '. ';
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--accent);
+  }
+  .seq__arrow {
+    display: block;
+    position: relative;
+    justify-self: stretch;
+    height: 0.6rem;
+    border-top: 0;
+    background: linear-gradient(var(--accent), var(--accent)) center / 100% 1px no-repeat;
+  }
+  .seq__arrow::after {
+    content: '';
+    position: absolute;
+    top: calc(50% - 0.3rem);
+    border-block: 0.3rem solid transparent;
+  }
+  .seq__msg--right .seq__arrow::after {
+    right: 0;
+    border-left: 0.5rem solid var(--accent);
+  }
+  .seq__msg--left .seq__arrow::after {
+    left: 0;
+    border-right: 0.5rem solid var(--accent);
+  }
+  /* work of one actor: a box over its line */
+  .seq__msg--self {
+    padding: 0.45rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+  }
+  .seq__msg--self .seq__text {
+    padding: 0;
+    background: none;
+  }
+  .seq__msg--self .seq__arrow {
+    position: absolute;
+    top: -0.3rem;
+    left: calc((var(--at) + 0.5) * 100% / var(--span) - 0.3rem);
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .seq__msg--self .seq__arrow::after {
+    content: none;
+  }
+}
+
+/* flow */
+
+.flow {
+  display: grid;
+  min-width: 0;
+}
+.flow__lane {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.6rem;
+}
+.flow__cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.flow__link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.2rem;
+  padding-block: 0.35rem 0.6rem;
+  text-align: center;
+}
+/* the line of the arrow, its head, and the words on it */
+.flow__link::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.15rem 0.3rem;
+  left: 50%;
+  border-left: 1px solid var(--accent);
+}
+.flow__link::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 0.3rem + 0.5px);
+  border-inline: 0.3rem solid transparent;
+  border-top: 0.45rem solid var(--accent);
+}
+.flow__link span {
+  position: relative;
+  z-index: 1;
+  padding: 0.1rem 0.6rem;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.flow__via {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--accent);
+}
+.flow__box {
+  display: grid;
+  gap: 0.4rem;
+  align-content: start;
+  padding: 0.9rem 1rem;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  text-align: center;
+}
+.flow__box--optional {
+  border-style: dashed;
+}
+.flow__title {
+  font-weight: 800;
+  line-height: 1.2;
+}
+.flow__body {
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.flow__items {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+.flow__items li {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+@media (min-width: 48rem) {
+  .flow__lane {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1rem;
+  }
+  .flow__cell {
+    flex: 1 1 0;
+    max-width: 34rem;
+    align-self: stretch;
+  }
+  /* boxes of one lane end at the same line */
+  .flow__cell > .flow__box:last-child {
+    flex: 1;
+  }
+  .flow__lane > .flow__cell:only-child {
+    flex-grow: 0;
+    flex-basis: 34rem;
+  }
+}
+
+/* tree */
+
+.tree {
+  display: grid;
+  min-width: 0;
+}
+.tree__row {
+  display: grid;
+  gap: 0.3rem 1.25rem;
+  padding: 0.7rem 0 0.7rem calc(var(--depth) * 1.1rem);
+  border-top: 1px solid var(--line-soft);
+}
+.tree__name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.tree__what {
+  color: var(--text-2);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  min-width: 0;
+}
+.tree__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+.tree__tags span {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+@media (min-width: 62rem) {
+  .tree__row {
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    padding-left: 0;
+  }
+  .tree__name {
+    padding-left: calc(var(--depth) * 1.25rem);
+  }
+}
+
+/* ------------------------------------------------------------ verdict and limits */
+
+.how-exits {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+}
+.how-exits div {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  align-items: baseline;
+}
+.how-exits dt {
+  font-weight: 900;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: var(--accent);
+}
+.how-exits dd {
+  margin: 0;
+  color: var(--text-2);
+}
+.how-limits {
+  color: var(--text-2);
+  line-height: 1.55;
+}
+.how-limits li {
+  position: relative;
+  padding-left: 1.2rem;
+}
+.how-limits li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.6em;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: var(--cool);
+  border-radius: 2px;
+}
+.how-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+}

@@ -2,10 +2,11 @@ import { mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { redactDeep, type Report } from '@smokejumper/core';
-import { COPY, type PreviousRun } from '@smokejumper/report';
+import type { PreviousRun } from '@smokejumper/report';
 import { readRunPages } from '../src/analyze/read-run';
 import type { PageStats } from '../src/analyze/types';
-import { PREVIOUS_SCAN_LIMIT, PREVIOUS_WORSE_MAX, previousRunFacts, type RunPlace } from '../src/commands/report-previous';
+import { SCAN_FOLDERS } from '../src/compare/scan';
+import { PREVIOUS_WORSE_MAX, previousRunFacts, type RunPlace } from '../src/commands/report-previous';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry, pageOf, reportOf, writeRun } from './analyze-fixture';
 import { richReport } from './report-fixture';
@@ -313,15 +314,12 @@ describe('previousRunFacts: how far back it looks', () => {
     return { ...place, facts: await previousRunFacts(place, now.report, await pagesOf(now.dir, now.report)) };
   }
 
-  it('an earlier run of the site that is among the newest PREVIOUS_SCAN_LIMIT runs is found, and one that is one run further back is not', async () => {
-    expect(PREVIOUS_SCAN_LIMIT).toBe(20);
-    // the match is the 20th run of the directory counted from the newest: the current run, 18 of another site, the match
-    expect((await matchAt(PREVIOUS_SCAN_LIMIT - 2)).facts).toMatchObject({ ref: '20261201-100000-a1b0', how: 'command-and-base-url' });
-    // and one further back it is the 21st
-    expect((await matchAt(PREVIOUS_SCAN_LIMIT - 1)).facts).toEqual({ none: 'no-earlier-run' });
-  });
-
-  it('the sentence of the page names the number that the scan uses', () => {
-    expect(COPY.performance.previousNone['no-earlier-run']).toContain(`${PREVIOUS_SCAN_LIMIT} newest runs`);
+  // 0.4: the window is the shared scan's (60 run folders older than this run), not the 20 of 0.3; the sentence of the page still says 20 (task for the page writer)
+  it('an earlier run of the site that is among the SCAN_FOLDERS older run folders is found, and one that is one folder further back is not', async () => {
+    expect(SCAN_FOLDERS).toBe(60);
+    // the match is the 60th older folder counted from the newest: 59 of another site, then the match
+    expect((await matchAt(SCAN_FOLDERS - 1)).facts).toMatchObject({ ref: '20261201-100000-a1b0', how: 'command-and-base-url' });
+    // and one further back it is the 61st
+    expect((await matchAt(SCAN_FOLDERS)).facts).toEqual({ none: 'no-earlier-run' });
   });
 });

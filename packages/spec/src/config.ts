@@ -1,11 +1,18 @@
 import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
-import { ConfigError } from './errors';
+import { readConfigFile } from './config-file';
+import { PATH_HOLDS_CONTROL, schemaError } from './config-issues';
+import { findConfig, isConfigEntry, type ConfigSeams } from './config-search';
+import { CONTROL_CHARACTER, readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
+import { ConfigError, LeftoverConfigError } from './errors';
+import { ignoreSchema, type IgnoreRule } from './ignore';
+import { isExcludeGlob } from './patterns';
+import { shownName, shownPath, withReasons } from './shown-name';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
+import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
@@ -54,66 +61,18 @@ export interface SecurityCheckConfig {
   rules?: Partial<Record<SecurityRuleId, boolean>>;
 }
 
-export interface SmokejumperConfig {
-  baseURL: string;
-  framework?: Framework;
-  specsDir?: string;
-  viewports?: number[];
-  auth?: Record<string, { storageState: string; setup?: string }>;
-  loginPaths?: string[];
-  http?: HttpOptions;
-  /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
-  apiOrigins?: string[];
-  /** The version of the app under test, as the owner names it; `SMOKEJUMPER_APP_VERSION` wins over it (D347). Matches `APP_VERSION_PATTERN`. */
-  app?: { version?: string };
-  model?: {
-    baseURL?: string;
-    name?: string;
-    planner?: string;
-    apiKeyEnv?: string;
-    judge?: 'off' | 'advisory';
-    pricing?: Record<string, ModelPricing>;
-  };
-  cache?: { dir?: string };
-  budget?: { maxUsdPerRun?: number; maxMinutes?: number };
-  /** `auth`: a key of `auth`; every crawled page is requested with that saved sign-in (a spec's own `auth` wins). */
-  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[]; auth?: string };
-  baseline?: { file?: string };
-  impact?: { ignore?: string[]; global?: string[] };
-  /** What each page pass saves besides the viewport screenshot. */
-  capture?: { fullPage?: boolean };
-  /** Switches for a check as a whole and for its rules; only `security` has them. Both default to on. */
-  checks?: { security?: SecurityCheckConfig };
-  /**
-   * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
-   * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
-   * `slowFailMs` must be greater than `slowWarnMs`. `longRequests` (at most 50) are pathname globs, each starting with
-   * `/`, of requests that are meant to be long (polling, event streams): `slow-request` does not report them.
-   */
-  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean; longRequests?: string[] };
-  /**
-   * Opt-in Lighthouse on each route, after the checks (`--lighthouse` also turns it on). It needs the `lighthouse`
-   * package, uses one form factor (default `mobile`) and never gates.
-   */
-  lighthouse?: { enabled?: boolean; formFactor?: 'mobile' | 'desktop' };
-  /**
-   * The run log (`~/.smokejumper/logs`, shared by every project of the user): `keep` is how many of its files stay after a
-   * command ends, a whole number from 0 to 10000 (default 200). `0` stops this command writing a log and removes none.
-   */
-  logs?: { keep?: number };
-  runsDir?: string;
-  /**
-   * Whether a run id and the name of the shareable copy of its report carry the short name of this computer (default `true`).
-   * `false` leaves it out, also of the name of the run log's file.
-   */
-  runIdHost?: boolean;
-  concurrency?: number;
-}
 export interface ResolvedConfig {
   baseURL: string;
   framework: Framework;
   specsDir: string;
-  viewports: number[];
+  /** Set when `specsDir` holds a value of `${...}`: it is not printed where a secret would be public. */
+  isSpecsDirFromEnv?: boolean;
+  /** as the config writes them; `screens` is what they mean */
+  viewports: ViewportEntry[];
+  /** the screens of `viewports`, in its order: one for a width */
+  screens: Screen[];
+  exclude: string[];
+  ignore: IgnoreRule[];
   auth: Record<string, { storageState: string; setup?: string }>;
   loginPaths: string[];
   http: HttpOptions;
@@ -133,7 +92,7 @@ export interface ResolvedConfig {
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
-  checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
+  checks: { security: { enabled: boolean; rules: SecurityRuleSwitches }; a11y: { gate: boolean } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
   logs: { keep: number };
@@ -149,15 +108,14 @@ export function defaultConcurrency(cpus: number): number {
   return Math.min(8, Math.max(2, Math.floor(cpus)));
 }
 
-export function defineConfig(config: SmokejumperConfig): SmokejumperConfig {
-  return config;
-}
-
-const TOP_KEYS = [
+/** The top-level keys a config accepts, in file order. */
+export const TOP_KEYS = [
   'baseURL',
   'framework',
   'specsDir',
   'viewports',
+  'exclude',
+  'ignore',
   'auth',
   'loginPaths',
   'http',
@@ -183,7 +141,8 @@ const MAX_LOG_KEEP = 10_000;
 export const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
-const NESTED_KEYS: Record<string, readonly string[]> = {
+/** The keys of each section that has them, in file order: the second level. The third level is `SECURITY_KEYS`, `SECURITY_RULES`, `CREDENTIALS_KEYS` and `PRICING_KEYS`. */
+export const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
   app: ['version'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
@@ -193,24 +152,40 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
-  checks: ['security'],
+  checks: ['security', 'a11y'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
   logs: ['keep'],
 };
 
-/** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
-function rejectUnknownSecurityKeys(checks: unknown, where: string): void {
-  const security = (checks as { security?: unknown } | undefined)?.security;
+/** The keys of `checks.security`; its `rules` hold one key for each of `SECURITY_RULES`. */
+export const SECURITY_KEYS = ['enabled', 'rules'] as const;
+/** The keys of `checks.a11y`. A spec file has its own `checks.a11y`, with `ignore`, in its frontmatter. */
+export const A11Y_KEYS = ['gate'] as const;
+/** The keys of `http.credentials`. */
+export const CREDENTIALS_KEYS = ['username', 'password'] as const;
+/** The keys of one `model.pricing` entry, whose own name is the model's. */
+export const PRICING_KEYS = ['inputPerMTok', 'outputPerMTok'] as const;
+
+/** A key that a spec file takes and the config does not: what to say beside the accepted keys. */
+const SPEC_FILE_KEY_HINTS: Record<string, string> = {
+  'checks.a11y.ignore': ' (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)',
+};
+
+/** The keys under each section of `checks`: `NESTED_KEYS` validates one level only, this is the second and the third. */
+function rejectUnknownCheckKeys(checks: unknown, where: string): void {
+  const { security, a11y } = (checks ?? {}) as { security?: unknown; a11y?: unknown };
   const levels: Array<[string, unknown, readonly string[]]> = [
-    ['checks.security', security, ['enabled', 'rules']],
+    ['checks.a11y', a11y, A11Y_KEYS],
+    ['checks.security', security, SECURITY_KEYS],
     ['checks.security.rules', (security as { rules?: unknown } | undefined)?.rules, SECURITY_RULES],
   ];
   for (const [path, value, accepted] of levels) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
     for (const key of Object.keys(value)) {
       if (!accepted.includes(key)) {
-        throw new ConfigError(`${where}: unknown config key "${path}.${key}"; accepted keys: ${accepted.join(', ')}`);
+        const hint = SPEC_FILE_KEY_HINTS[`${path}.${key}`] ?? '';
+        throw new ConfigError(`${where}: unknown config key "${path}.${shownName(key)}"; accepted keys: ${accepted.join(', ')}${hint}`);
       }
     }
   }
@@ -221,6 +196,7 @@ const securityRulesSchema = z.object(
 );
 const checksSchema = z
   .object({
+    a11y: z.object({ gate: z.boolean().default(false) }).prefault({}),
     security: z.object({ enabled: z.boolean().default(true), rules: securityRulesSchema.prefault({}) }).prefault({}),
   })
   .prefault({});
@@ -325,7 +301,7 @@ const httpSchema = z.object({
       const seen = new Map<string, string>(); // lower-case name to the first spelling
       for (const [name, value] of Object.entries(headers)) {
         if (value.trim() === '') {
-          // the documented `process.env.X ?? ''` pattern would otherwise send an empty bypass header and gate every page on 401
+          // `${X:-}` with X unset would otherwise send an empty bypass header and gate every page on 401
           ctx.addIssue({ code: 'custom', path: [name], message: `must be ${HEADER_SHAPE} (set the variable, or remove the header)` });
           continue;
         }
@@ -336,7 +312,7 @@ const httpSchema = z.object({
         }
         const first = seen.get(name.toLowerCase());
         if (first !== undefined) {
-          ctx.addIssue({ code: 'custom', message: `"${first}" and "${name}" are the same header name (names are compared ignoring letter case)` });
+          ctx.addIssue({ code: 'custom', message: `"${shownName(first)}" and "${shownName(name)}" are the same header name (names are compared ignoring letter case)` });
           continue;
         }
         seen.set(name.toLowerCase(), name);
@@ -352,7 +328,14 @@ const httpSchema = z.object({
     .optional(),
   ignoreHTTPSErrors: z.boolean().optional(),
 });
-const ConfigSchema = z.object({
+/** A setting that names a file or a folder: a control character in it would reach the file system, or a terminal. */
+const pathText = z
+  .string()
+  .min(1)
+  .refine((v) => !CONTROL_CHARACTER.test(v), PATH_HOLDS_CONTROL);
+
+/** Exported for `configJsonSchema`; load a config with `resolveConfig`, which also refuses unknown keys and checks across settings. */
+export const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
     try {
       const u = new URL(v);
@@ -362,9 +345,11 @@ const ConfigSchema = z.object({
     }
   }, 'must be an absolute http(s) URL'),
   framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
-  specsDir: z.string().min(1).default('smokejumper/specs'),
-  viewports: z.array(z.number().int().min(200).max(4000)).min(1).default([375, 768, 1440]),
-  auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
+  specsDir: pathText.default('smokejumper/specs'),
+  viewports: viewportsSchema.default([...DEFAULT_VIEWPORTS]),
+  exclude: z.array(z.string().refine(isExcludeGlob, 'must be a path glob that starts with / or *')).default([]),
+  ignore: ignoreSchema.default([]),
+  auth: z.record(z.string(), z.object({ storageState: pathText, setup: pathText.optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   http: httpSchema.prefault({}),
   apiOrigins: z
@@ -389,7 +374,7 @@ const ConfigSchema = z.object({
       pricing: z.record(z.string(), pricing).default({}),
     })
     .prefault({}),
-  cache: z.object({ dir: z.string().min(1).default('.smokejumper/cache') }).prefault({}),
+  cache: z.object({ dir: pathText.default('.smokejumper/cache') }).prefault({}),
   budget: z
     .object({
       maxUsdPerRun: z.number().min(0).default(0.5),
@@ -404,7 +389,7 @@ const ConfigSchema = z.object({
       auth: z.string().min(1).optional(),
     })
     .prefault({}),
-  baseline: z.object({ file: z.string().min(1).default('smokejumper/baseline.json') }).prefault({}),
+  baseline: z.object({ file: pathText.default('smokejumper/baseline.json') }).prefault({}),
   impact: z
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
@@ -435,20 +420,16 @@ const ConfigSchema = z.object({
     })
     .prefault({}),
   logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
-  runsDir: z.string().min(1).default('.smokejumper/runs'),
+  runsDir: pathText.default('.smokejumper/runs'),
   runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
 });
 
-export function resolveConfig(input: unknown, root: string, file: string | null): ResolvedConfig {
-  const where = file ?? 'config';
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-    throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
-  }
-  const data = input as Record<string, unknown>;
+/** Rejects an unknown key at the top level or in a nested section, naming the keys accepted there. */
+function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   for (const key of Object.keys(data)) {
     if (!(TOP_KEYS as readonly string[]).includes(key)) {
-      throw new ConfigError(`${where}: unknown config key "${key}"; accepted keys: ${TOP_KEYS.join(', ')}`);
+      throw new ConfigError(`${where}: unknown config key "${shownName(key)}"; accepted keys: ${TOP_KEYS.join(', ')}`);
     }
   }
   for (const [section, accepted] of Object.entries(NESTED_KEYS)) {
@@ -457,20 +438,20 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       for (const key of Object.keys(value)) {
         if (!accepted.includes(key)) {
           throw new ConfigError(
-            `${where}: unknown config key "${section}.${key}"; accepted keys: ${accepted.join(', ')}`,
+            `${where}: unknown config key "${section}.${shownName(key)}"; accepted keys: ${accepted.join(', ')}`,
           );
         }
       }
     }
   }
-  rejectUnknownSecurityKeys(data.checks, where);
+  rejectUnknownCheckKeys(data.checks, where);
   const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
   if (typeof pricingEntries === 'object' && pricingEntries !== null) {
     for (const [model, entry] of Object.entries(pricingEntries)) {
       if (typeof entry !== 'object' || entry === null) continue;
       for (const key of Object.keys(entry)) {
-        if (key !== 'inputPerMTok' && key !== 'outputPerMTok') {
-          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: inputPerMTok, outputPerMTok`);
+        if (!(PRICING_KEYS as readonly string[]).includes(key)) {
+          throw new ConfigError(`${where}: unknown config key "${shownPath(['model', 'pricing', model, key])}"; accepted keys: ${PRICING_KEYS.join(', ')}`);
         }
       }
     }
@@ -478,72 +459,111 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   const credentials = (data.http as { credentials?: unknown } | undefined)?.credentials;
   if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
     for (const key of Object.keys(credentials)) {
-      if (key !== 'username' && key !== 'password') {
-        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: username, password`);
+      if (!(CREDENTIALS_KEYS as readonly string[]).includes(key)) {
+        throw new ConfigError(`${where}: unknown config key "http.credentials.${shownName(key)}"; accepted keys: ${CREDENTIALS_KEYS.join(', ')}`);
       }
     }
   }
-  const result = ConfigSchema.safeParse(data);
-  if (!result.success) {
-    const issue = result.error.issues[0]!;
-    const path = issue.path.map(String).join('.');
-    let cursor: unknown = data;
-    for (const seg of issue.path) {
-      cursor = typeof cursor === 'object' && cursor !== null ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
+}
+
+/** The blocks whose keys are names of the user's own. */
+const NAMED_BLOCKS: ReadonlyArray<readonly [string, (data: Record<string, unknown>) => unknown]> = [
+  ['auth', (data) => data.auth],
+  ['http.headers', (data) => (data.http as { headers?: unknown } | undefined)?.headers],
+  ['model.pricing', (data) => (data.model as { pricing?: unknown } | undefined)?.pricing],
+];
+
+/** A record of the schema drops a key named `__proto__` without a word, so it is refused here: no setting is lost unseen. */
+function rejectPrototypeNames(data: Record<string, unknown>, where: string): void {
+  for (const [path, blockOf] of NAMED_BLOCKS) {
+    const block = blockOf(data);
+    if (typeof block === 'object' && block !== null && Object.hasOwn(block, '__proto__')) {
+      throw new ConfigError(`${where}: invalid config key "${path}.__proto__": __proto__ cannot be used as a name`);
     }
-    if (cursor === undefined) throw new ConfigError(`${where}: missing required config key "${path}"`);
-    // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
-    const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
-    const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
-    // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
-    // never a value (the messages do not hold one)
-    const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
-    const others = inHeaders(issue) ? result.error.issues.slice(1).filter(inHeaders) : [];
-    const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
-    throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
   }
-  const warnings: string[] = [];
-  const v = result.data;
+}
+
+/** Checks that span fields (a threshold order, a glob prefix, a named auth), and warns on a framework without an adapter. */
+function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: string[], fromEnv: ReadonlySet<string>): void {
   if (v.perf.slowFailMs <= v.perf.slowWarnMs) {
     throw new ConfigError(`${where}: invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (${v.perf.slowWarnMs})`);
   }
-  const badLongRequest = v.perf.longRequests.find((entry) => !entry.startsWith('/'));
-  if (badLongRequest !== undefined) {
-    throw new ConfigError(`${where}: invalid config key "perf.longRequests": "${badLongRequest}" must be a path glob that starts with /`);
+  const badLongRequest = v.perf.longRequests.findIndex((entry) => !entry.startsWith('/'));
+  if (badLongRequest !== -1) {
+    const isFromEnv = fromEnv.has(settingId(['perf', 'longRequests', badLongRequest]));
+    const named = isFromEnv ? 'the value from ${...}' : `"${v.perf.longRequests[badLongRequest]}"`;
+    throw new ConfigError(`${where}: invalid config key "perf.longRequests": ${named} must be a path glob that starts with /`);
   }
   const crawlAuth = v.crawl.auth;
   if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
     const names = Object.keys(v.auth);
-    const accepted = names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured';
-    throw new ConfigError(`${where}: invalid config key "crawl.auth": unknown auth "${crawlAuth}"; ${accepted}`);
+    const accepted = names.length > 0 ? `accepted: ${names.map(shownName).join(', ')}` : 'no auth is configured';
+    const unknown = fromEnv.has(settingId(['crawl', 'auth'])) ? 'the value from ${...} names no auth' : `unknown auth "${crawlAuth}"`;
+    throw new ConfigError(`${where}: invalid config key "crawl.auth": ${unknown}; ${accepted}`);
   }
   if (!FRAMEWORKS_WITH_ADAPTER.includes(v.framework)) {
     warnings.push(
       `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,
     );
   }
-  return { ...v, concurrency: v.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
-const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+/** `fromEnv`: the settings of a YAML config whose text holds a value of `${...}` (`readConfigYaml`), which no message prints. */
+export function resolveConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string> = new Set()): ResolvedConfig {
+  return withReasons(() => checkedConfig(input, root, file, fromEnv));
+}
 
-export async function loadConfig(cwd: string, explicitFile?: string): Promise<ResolvedConfig | null> {
-  let file: string | undefined;
-  if (explicitFile !== undefined) {
-    file = resolve(cwd, explicitFile);
-    if (!existsSync(file)) throw new ConfigError(`config file not found: ${file}`);
-  } else {
-    file = CONFIG_NAMES.map((n) => join(cwd, n)).find((f) => existsSync(f));
-    if (file === undefined) return null;
+function checkedConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string>): ResolvedConfig {
+  const where = file ?? 'config';
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
   }
-  let mod: { default?: unknown };
-  try {
-    mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
-  } catch (e) {
-    throw new ConfigError(`could not load ${file}: ${(e as Error).message}`);
-  }
-  if (mod.default === undefined) {
-    throw new ConfigError(`${file} must export the config as its default export (export default defineConfig({...}))`);
-  }
-  return resolveConfig(mod.default, dirname(file), file);
+  const data = input as Record<string, unknown>;
+  rejectUnknownKeys(data, where);
+  rejectPrototypeNames(data, where);
+  const result = ConfigSchema.safeParse(data);
+  if (!result.success) throw schemaError(result.error, data, where, fromEnv);
+  const warnings: string[] = [];
+  crossChecks(result.data, where, warnings, fromEnv);
+  const marks = fromEnv.has(settingId(['specsDir'])) ? { isSpecsDirFromEnv: true } : {};
+  return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings, ...marks } as ResolvedConfig;
+}
+
+/** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
+export async function explicitConfigFile(cwd: string, explicitFile: string): Promise<string> {
+  const file = resolve(cwd, explicitFile);
+  // a link to nothing stands there, so reading it says what is wrong; a folder stands there too, and reading refuses it
+  if (!existsSync(file) && !(await isConfigEntry(file))) throw new ConfigError(`config file not found: ${file}`);
+  return file;
+}
+
+const YAML_CONFIG = /\.ya?ml$/i;
+/** The endings of a code file, which a config of 0.3 was. Such a file is never read or run: its name alone is the error. */
+const CODE_CONFIG = /\.[cm]?[jt]s$/i;
+
+/** Reads a YAML config, which runs nothing, on every call. */
+async function loadYamlConfig(file: string, env: ConfigEnv): Promise<ResolvedConfig> {
+  const { data, fromEnv } = readConfigYaml(await readConfigFile(file), env, file, TOP_KEYS);
+  return resolveConfig(data, dirname(file), file, fromEnv);
+}
+
+/**
+ * Loads `file` and resolves it: a `.yaml` or `.yml` file is read, with `${NAME}` taken from `env`. Throws a `ConfigError` that
+ * names the file, a `LeftoverConfigError` for a code file.
+ */
+export async function loadConfigFile(file: string, env: ConfigEnv = process.env): Promise<ResolvedConfig> {
+  if (YAML_CONFIG.test(file)) return loadYamlConfig(file, env);
+  if (CODE_CONFIG.test(file)) throw new LeftoverConfigError(`${file}: configs are YAML since 0.4.0; run \`smokejumper init\` and copy your settings into the new file`);
+  throw new ConfigError(`${file}: a config is a YAML file: its name must end in .yaml or .yml`);
+}
+
+/**
+ * The config of a command run in `cwd`: the file `explicitFile` names (never searched for), else the one `findConfig` finds in `cwd`
+ * or above it; null when there is none. A caller that wants to say which file it reads calls `findConfig` itself and then
+ * `loadConfigFile`.
+ */
+export async function loadConfig(cwd: string, explicitFile?: string, seams?: ConfigSeams): Promise<ResolvedConfig | null> {
+  if (explicitFile !== undefined) return loadConfigFile(await explicitConfigFile(cwd, explicitFile), seams?.env);
+  const { file } = await findConfig(cwd, seams);
+  return file === null ? null : loadConfigFile(file, seams?.env);
 }

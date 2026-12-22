@@ -223,4 +223,21 @@ describe('ActionCache', () => {
     );
     expect(await cache.save()).toBe(false);
   });
+
+  it('keeps neither an entry it is told to refuse nor the one of before under that key (D427)', async () => {
+    const dir = await tmp();
+    const clicking = (name: string): Partial<CacheEntry> => ({ actions: [{ kind: 'click', target: { role: 'button', name } }] });
+    const first = await ActionCache.load(dir, 'checkout', ROUTE);
+    first.set(stepEntry(0, 'Click A', clicking('A')));
+    first.set(stepEntry(1, 'Click B', clicking('B')));
+    await first.save();
+
+    const cache = await ActionCache.load(dir, 'checkout', ROUTE, (entry) => JSON.stringify(entry).includes('made-up-value'));
+    cache.set(stepEntry(0, 'Click A', clicking('made-up-value')));
+    cache.set(stepEntry(2, 'Click C', clicking('C'))); // control: what it is not told to refuse is kept
+    await cache.save();
+
+    const kept = JSON.parse(await readFile(cache.file, 'utf8')) as { entries: Record<string, CacheEntry> };
+    expect(Object.values(kept.entries).map((e) => e.stepText).sort()).toEqual(['Click B', 'Click C']);
+  });
 });

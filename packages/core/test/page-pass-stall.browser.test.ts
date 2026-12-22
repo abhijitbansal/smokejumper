@@ -95,6 +95,8 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 2 s \(check a11y, collect\); it was closed and its other reads were skipped$/)]);
     // the check that could not finish is incomplete, so the run exits 3 (the rule for a check that threw) and JUnit shows an error; the check that read nothing finished
     expect(r.page.incomplete).toEqual(['a11y']);
+    // the listener answered after the stall, from what it had heard: its list may be short, so the page says so
+    expect(r.page.capped).toEqual(['overflow']);
   }, TEST_MS);
 
   // positive control for the bound: a check that is slow because it works (it probes links) is not a stalled page
@@ -133,6 +135,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 2 s \(the links\); it was closed and its other reads were skipped$/)]);
     // every check finished: the stall lost the links, which is no check's result
     expect(r.page.incomplete).toBeUndefined();
+    expect(r.page.capped).toBeUndefined();
   }, TEST_MS);
 
   it('marks a check that reads the page after the stall as incomplete too, and not one that reads nothing', async () => {
@@ -170,6 +173,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
   it('does not mark a check incomplete that needs no page, when the page stalled before it ran, and keeps what it reports', async () => {
     const r = await runPagePass(await input({ checks: [readingCheck('collect'), advisory('perf')] }));
     expect(r.page.incomplete).toEqual(['a11y']);
+    expect(r.page.capped).toEqual(['perf']);
     expect(r.findings.map((f) => f.message)).toEqual(['perf from what it holds']);
     expect(r.warnings.filter((w) => w.startsWith('perf: the page could not be read'))).toHaveLength(1);
   }, TEST_MS);
@@ -178,6 +182,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     const r = await runPagePass(await input({ checks: [advisory('security')] }));
     expect(r.warnings).toEqual([expect.stringMatching(/\(check security, collect\); it was closed/)]);
     expect(r.page.incomplete).toBeUndefined();
+    expect(r.page.capped).toEqual(['security']);
     expect(r.findings.map((f) => f.message)).toEqual(['security from what it holds']);
   }, TEST_MS);
 

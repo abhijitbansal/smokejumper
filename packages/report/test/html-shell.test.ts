@@ -37,7 +37,7 @@ describe('the shell of report.html', () => {
   it('the header names the tool, the title and the run facts', () => {
     const html = renderHtml(report([finding()], { run: { ...report().run, runName: 'pr-42', command: 'crawl' } }));
     expect(html).toContain('<p class="mark">smokejumper</p><h1>Run result report</h1>');
-    expect(html).toContain('<dt>Run reference</dt><dd><code>pr-42/20261203-120000-abcd</code></dd>');
+    expect(html).toContain('<dt>Run reference</dt><dd>pr-42/20261203-120000-abcd</dd>');
     expect(html).toContain('<dt>Command</dt><dd>crawl</dd>');
     // the address, the date and the duration moved up into the scanned line and the stats line (html-header.test.ts)
     expect(html).toContain('<li data-stat="date">2026-12-03 12:00 UTC</li>');
@@ -47,13 +47,13 @@ describe('the shell of report.html', () => {
 
   it('a run without a name or a command shows its id and its mode', () => {
     const html = renderHtml(report());
-    expect(html).toContain('<dd><code>20261203-120000-abcd</code></dd>');
+    expect(html).toContain('<dt>Run reference</dt><dd>20261203-120000-abcd</dd>');
     expect(html).toContain('<dt>Command</dt><dd>crawl</dd>');
   });
 
   it('a null run name is no name', () => {
     const html = renderHtml(report([finding()], { run: { ...report().run, runName: null } }));
-    expect(html).toContain('<dd><code>20261203-120000-abcd</code></dd>');
+    expect(html).toContain('<dt>Run reference</dt><dd>20261203-120000-abcd</dd>');
   });
 
   it('the stylesheet holds the theme tokens and nothing the world forbids', () => {
@@ -80,11 +80,11 @@ describe('the shell of report.html', () => {
     expect(html).toContain(`Findings <span class="tab-c">${COPY.shell.tab.findings(1)}</span>`);
   });
 
-  it('the tab index links the seven sections in order', () => {
+  it('the tab index links the eight sections in order, Compare right after Findings (v0.4)', () => {
     const html = renderHtml(report());
     const nav = /<nav class="tabs" aria-label="Report sections">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
-    expect([...nav.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(['#overview', '#findings', '#routes', '#performance', '#network', '#anomalies', '#review']);
-    expect(TAB_IDS).toEqual(['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review']);
+    expect([...nav.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(['#overview', '#findings', '#compare', '#routes', '#performance', '#network', '#anomalies', '#review']);
+    expect(TAB_IDS).toEqual(['overview', 'findings', 'compare', 'routes', 'performance', 'network', 'anomalies', 'review']);
     for (const id of TAB_IDS) {
       expect(count(html, `<section id="${id}" class="tab"`), id).toBe(1);
       expect(html).toContain(`<section id="${id}" class="tab" aria-labelledby="t-${id}"><p class="tab-title" id="t-${id}">`);
@@ -109,7 +109,7 @@ describe('the shell of report.html', () => {
     const html = renderHtml(report());
     const tags = html.match(/<section\b[^>]*>/g) ?? [];
     for (const t of tags) expect(t).not.toContain(' hidden');
-    expect(count(html, 'class="tab"')).toBe(7);
+    expect(count(html, 'class="tab"')).toBe(8);
   });
 
   it('each old section sits in the tab that owns it, and in no other', () => {
@@ -182,6 +182,33 @@ describe('the parts of report.html', () => {
     expect(evidenceLinks({ trace: 'traces/t.zip' }, true)).toContain('npx playwright show-trace traces/t.zip');
   });
 
+  // S20: the command is for pasting into a shell, so a path that a shell reads as more than a name gets no command (its link stays)
+  it.each([
+    ['a semicolon', 'traces/a.zip; touch x'],
+    ['a space', 'traces/a b.zip'],
+    ['a dollar and parentheses', 'traces/$(id).zip'],
+    ['a backtick', 'traces/`id`.zip'],
+    ['an ampersand', 'traces/a&b.zip'],
+    ['a pipe', 'traces/a|b.zip'],
+    ['a quote', "traces/a'b.zip"],
+    ['a double quote', 'traces/a"b.zip'],
+    ['a line break', 'traces/a\nb.zip'],
+    ['a leading dash, which is an option', '-r/a.zip'],
+    ['a glob', 'traces/*.zip'],
+    ['a tilde', '~/a.zip'],
+    ['a hash', 'traces/a#b.zip'],
+    ['text that is not ASCII', 'traces/é.zip'],
+  ])('evidenceLinks prints no show-trace command for a path with %s, and still links it', (_what, trace) => {
+    const html = evidenceLinks({ trace }, true);
+
+    expect(html).not.toContain('show-trace');
+    expect(html).toContain('>trace</a>'); // the link is a path inside the run: it stays
+  });
+
+  it('evidenceLinks prints the command for a path of letters, digits and / . _ - @', () => {
+    expect(evidenceLinks({ trace: 'traces/Products_v2.1-a@375.zip' }, true)).toContain('<code>npx playwright show-trace traces/Products_v2.1-a@375.zip</code>');
+  });
+
   it.each([
     [120, '120 ms'], [999, '999 ms'], [1000, '1.0 s'], [1449, '1.4 s'],
   ])('fmtMs(%i) is %s', (ms, text) => {
@@ -245,12 +272,16 @@ describe('the theme, the icon and the policy of the shell', () => {
 describe('the legend', () => {
   const twoLevels = report([finding({ id: 'must00000001', gating: true }), finding({ id: 'look00000002', gating: false, severity: 'low' })]);
 
-  it.runIf(THEME.layout.legend === 'all')('lists all four levels', () => {
-    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
+  it('lists all four levels in the mode "all"', () => {
+    expect(dataValues(legend(ctxOf(twoLevels), 'all'), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
   });
 
-  it.runIf(THEME.layout.legend === 'present')('lists only the levels that have a finding', () => {
-    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'look']);
+  it('lists only the levels that have a finding in the mode "present"', () => {
+    expect(dataValues(legend(ctxOf(twoLevels), 'present'), 'level')).toEqual(['must', 'look']);
+  });
+
+  it('the page uses the mode that THEME picks', () => {
+    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(dataValues(legend(ctxOf(twoLevels), THEME.layout.legend), 'level'));
   });
 
   it('gives every entry its word and its line', () => {
@@ -311,6 +342,18 @@ describe('the counts of the tabs', () => {
   it('the Performance tab counts the performance findings that are not ignored', () => {
     const counts = countsOf(report([perf('perf00000001', 'oversized-image'), perf('perf00000002', 'large-js'), perf('perf00000003', 'large-js', { status: 'suppressed' }), finding()]));
     expect(counts.performance).toEqual({ count: 2, countLabel: COPY.shell.tab.performance(2) });
+  });
+
+  it('the Performance tab counts the findings its verdict counts, with the gating and the vitals ones, and does not call them tips (F6)', () => {
+    const sameDefect = ['/a', '/b', '/c', '/d', '/e'].map((route, i) => perf(`slowapi${i}0000`, 'slow-api', { route, groupKey: 'g'.repeat(64) }));
+    const gating = perf('slowload10000', 'slow-load', { gating: true, severity: 'high', route: '/g', details: { ruleId: 'slow-load', band: 'fail' } });
+    const vitals = finding({ id: 'vitals000001', fingerprint: 'v'.repeat(64), source: 'vitals', gating: false, route: '/v' });
+    const run = report([...sameDefect, gating, vitals]);
+    const counted = countsOf(run).performance;
+    expect(counted).toEqual({ count: 7, countLabel: COPY.shell.tab.performance(7) }); // one defect on 5 routes is 5 findings here, as in the verdict
+    expect(counted.countLabel).not.toMatch(/tip/);
+    const verdict = /(\d+) limits? exceeded, (\d+) tips?/.exec(textOf(tab(renderHtml(run), 'performance')));
+    expect(Number(verdict?.[1]) + Number(verdict?.[2])).toBe(7); // the number of the tab is the sum of the two numbers of the verdict
   });
 
   it('the Network tab has no count when nothing was summarised and no finding is about the network', () => {

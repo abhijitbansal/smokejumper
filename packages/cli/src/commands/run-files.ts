@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { type FileHandle, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hostSlug, ReportSchema, type Report } from '@smokejumper/core';
+import { Readable } from 'node:stream';
+import { ReportSchema, userSlug, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { isInside } from './review-paths';
@@ -50,6 +52,128 @@ export async function readRunFile(runDir: string, rel: string): Promise<string> 
   return readFile(real, 'utf8');
 }
 
+/** The real path, size and date of the file `rel` of the run, refused as `openRunFile` says; a missing file throws `ENOENT`. Nothing is opened. */
+export async function runFileInfo(
+  runDir: string,
+  rel: string,
+  maxBytes = MAX_RUN_FILE_BYTES,
+): Promise<{ path: string; size: number; mtime: Date; dev: number; ino: number }> {
+  const file = join(runDir, rel);
+  const info = await lstat(file);
+  if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
+  if (!info.isFile()) throw new Error('it is not a regular file');
+  if (info.size > maxBytes) throw new RunFileTooLarge(maxBytes);
+  const real = await realpath(file);
+  if (real !== join(await realpath(runDir), rel)) throw new Error('it is reached through a link, or it is not inside the run folder');
+  return { path: real, size: info.size, mtime: info.mtime, dev: info.dev, ino: info.ino };
+}
+
+export class RunFileTooLarge extends Error {
+  constructor(limit = MAX_RUN_FILE_BYTES) {
+    super(`it is larger than ${Math.round(limit / (1024 * 1024))} MB`);
+  }
+}
+
+/** A file that was longer when it was read than when it was checked: another process is writing it. */
+export class RunFileChanged extends Error {
+  /** `name` is the path of the file in the run, so the message says which file it was. */
+  constructor(name = 'it') {
+    super(`${name} changed while it was read`);
+  }
+}
+
+/** A file of the run, open and checked: its size is the one it was checked at, and no read goes past it. */
+export interface OpenRunFile {
+  handle: FileHandle;
+  /** the path in the run folder, for a message */
+  rel: string;
+  /** the real path, for a message */
+  path: string;
+  size: number;
+  mtime: Date;
+}
+
+/**
+ * Opens the file `rel` of the run for a read that goes into something sent on (the copy, a zip, a page served by `--live`). The path is
+ * checked (no link anywhere on it, a regular file, within `maxBytes`, inside the run), then the file is opened without following a link
+ * and without blocking, and the open handle is checked again: a file swapped in between is the one refused, not the one read.
+ * The caller closes the handle (`readOpened` and `streamOpened` do).
+ */
+export async function openRunFile(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<OpenRunFile> {
+  const info = await runFileInfo(runDir, rel, maxBytes);
+  const handle = await open(info.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) throw new Error('it is not a regular file');
+    if (opened.size > maxBytes) throw new RunFileTooLarge(maxBytes);
+    if (info.ino !== 0 && (opened.ino !== info.ino || opened.dev !== info.dev)) throw new RunFileChanged(rel);
+    return { handle, rel, path: info.path, size: opened.size, mtime: info.mtime };
+  } catch (e) {
+    await handle.close().catch(() => undefined);
+    throw e;
+  }
+}
+
+/** The whole content of an open file, which is then closed. Over its checked size is `RunFileChanged`. */
+export async function readOpened(file: OpenRunFile): Promise<Buffer> {
+  try {
+    const bytes = Buffer.alloc(file.size + 1);
+    let have = 0;
+    while (have < bytes.length) {
+      const { bytesRead } = await file.handle.read(bytes, have, bytes.length - have, have);
+      if (bytesRead === 0) break;
+      have += bytesRead;
+    }
+    if (have > file.size) throw new RunFileChanged(file.rel);
+    return bytes.subarray(0, have);
+  } finally {
+    await file.handle.close().catch(() => undefined);
+  }
+}
+
+const STREAM_CHUNK_BYTES = 64 * 1024;
+
+async function* chunksOf(file: OpenRunFile): AsyncGenerator<Buffer> {
+  try {
+    const chunk = Buffer.alloc(STREAM_CHUNK_BYTES);
+    let total = 0;
+    for (;;) {
+      const { bytesRead } = await file.handle.read(chunk, 0, chunk.length, total);
+      if (bytesRead === 0) return;
+      total += bytesRead;
+      if (total > file.size) throw new RunFileChanged(file.rel);
+      yield Buffer.from(chunk.subarray(0, bytesRead));
+    }
+  } finally {
+    await file.handle.close().catch(() => undefined);
+  }
+}
+
+/** The content of an open file as a stream, which closes it at the end or on an error. Over its checked size is `RunFileChanged`. */
+export const streamOpened = (file: OpenRunFile): Readable => Readable.from(chunksOf(file));
+
+/**
+ * `readRunFile` for bytes, for a file that goes whole into something that is sent (the copy, a zip, `--live`). The same refusals,
+ * and more: no symbolic link anywhere below the run folder, the file opened without following a link and checked on the handle.
+ */
+export async function readRunBytes(runDir: string, rel: string, maxBytes = MAX_RUN_FILE_BYTES): Promise<Buffer> {
+  return readOpened(await openRunFile(runDir, rel, maxBytes));
+}
+
+/** `openRunFile` for a file that was listed at `size` bytes: one that is larger now is `RunFileChanged` with its name, not "larger than 0 MB". */
+export async function openRunFileAt(runDir: string, rel: string, size: number): Promise<OpenRunFile> {
+  try {
+    return await openRunFile(runDir, rel, size);
+  } catch (e) {
+    throw e instanceof RunFileTooLarge ? new RunFileChanged(rel) : e;
+  }
+}
+
+/** `readRunBytes` for a file that was listed at `size` bytes (`openRunFileAt`). */
+export async function readRunBytesAt(runDir: string, rel: string, size: number): Promise<Buffer> {
+  return readOpened(await openRunFileAt(runDir, rel, size));
+}
+
 export async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
   const file = join(dir, 'report.json');
   let text: string;
@@ -74,7 +198,8 @@ export function reportFromValue(raw: unknown, file: string): { report: Report; r
   if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
   const issues = parsed.error.issues.slice(0, SCHEMA_ISSUES_SHOWN).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
   const more = parsed.error.issues.length - issues.length;
-  return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
+  // a key of the report is in the path and the file is a downloaded one: both reach a terminal, so the line is plain (S4)
+  return { error: plainLine(`${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}`) };
 }
 
 /**
@@ -166,23 +291,29 @@ export async function writeRunFiles(
   return { ok: true, removed };
 }
 
-/** The longest computer part of the name of a shareable copy: the longest label a DNS host name may have. */
-const SHARE_HOST_MAX = 63;
+/** The longest name part of the name of a shareable copy (in 0.3, a computer name: the longest label a DNS host name may have). */
+const SHARE_USER_MAX = 63;
 const SHARE_SLUG = /^[a-z0-9-]{1,63}$/;
 
+/** The user part of a run id that has one: `20261219-221500-<user>-a1b2` (D409). */
+const RUN_ID_USER = /^\d{8}-\d{6}-(.+)-[0-9a-f]{4}$/;
+
 /**
- * `smokejumper-<hostSlug(host, 63)>-<run id>.html`; `smokejumper-<run id>.html` when `host` is null or has no slug. The run id is in the
- * name as it is (D339).
+ * `smokejumper-<run id>.html` when the run id holds the user name already (the id has it cut shorter), so the name says it
+ * once (D416); else `smokejumper-<userSlug(user, 63)>-<run id>.html`, or `smokejumper-<run id>.html` when `user` is null or
+ * has no slug. The run id is in the name as it is (D339).
  */
-export function shareName(runId: string, host: string | null): string {
-  const slug = host === null ? null : hostSlug(host, SHARE_HOST_MAX);
-  return `smokejumper-${slug === null ? '' : `${slug}-`}${runId}.html`;
+export function shareName(runId: string, user: string | null): string {
+  const slug = user === null ? null : userSlug(user, SHARE_USER_MAX);
+  const inId = RUN_ID_USER.exec(runId)?.[1];
+  const said = slug === null || (inId !== undefined && slug.startsWith(inId));
+  return `smokejumper-${said ? '' : `${slug}-`}${runId}.html`;
 }
 
 /**
  * The shareable copies a run folder holds: regular files (never a link) named `smokejumper-<run id>.html` or
- * `smokejumper-<1 to 63 of [a-z0-9-]>-<run id>.html`, by name. What the folder holds decides, never the computer that runs the command:
- * a review attached on another computer leaves no stale copy and no second one. A folder that is not there holds none.
+ * `smokejumper-<1 to 63 of [a-z0-9-]>-<run id>.html`, by name. What the folder holds decides, never who runs the command or where:
+ * a review attached by another user or on another computer leaves no stale copy and no second one. A folder that is not there holds none.
  */
 export async function shareCopies(runDir: string, runId: string): Promise<string[]> {
   let entries;
@@ -203,21 +334,6 @@ export async function shareCopies(runDir: string, runId: string): Promise<string
     })
     .map((entry) => entry.name)
     .sort();
-}
-
-/**
- * `files` with every shareable copy of the run written next to `report.html`, with the same bytes (before `report.json`, which stays
- * last). Nothing is added when `files` holds no `report.html`; a copy that is not in the folder is never made here (D339).
- */
-export async function withShareCopies(
-  runDir: string,
-  runId: string,
-  files: ReadonlyArray<readonly [name: string, text: string]>,
-): Promise<Array<readonly [name: string, text: string]>> {
-  const page = files.find(([name]) => name === 'report.html');
-  if (page === undefined) return [...files];
-  const copies = (await shareCopies(runDir, runId)).map((name) => [name, page[1]] as const);
-  return files.flatMap((file) => (file[0] === 'report.html' ? [file, ...copies] : [file]));
 }
 
 /**

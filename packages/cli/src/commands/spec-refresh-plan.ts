@@ -128,6 +128,40 @@ export function keepsMask(held: unknown, afters: readonly unknown[]): boolean {
   });
 }
 
+/** The fields of `fields` that the spec holds as the user's: a value marked `# from: you`, or with no mark (D331). */
+export function userFields(spec: Spec, fields: readonly RefreshField[], marks: SpecMarks | undefined): RefreshField[] {
+  return fields.filter((field) => ownerOf(marks?.[field], hasValue(spec, field)) === 'user');
+}
+
+export interface SpecFacts {
+  /** the change keeps a mask, and writing it would put the mask in place of the real value */
+  masked: boolean;
+  /** the changed fields that are the user's */
+  yours: RefreshField[];
+  /** why the change needs a yes; absent when a refresh may write it */
+  why?: ProposeWhy;
+}
+
+/**
+ * What the spec says about a change of these fields to these values: the one place that decides what needs a yes. An ingest
+ * plans with it, and `spec proposals` and `spec accept` read a proposal against the spec on disk with it. `signedIn` (D356):
+ * the run that read the pages signed in, which the spec does not show.
+ */
+export function specFacts(spec: Spec, changes: ReadonlyArray<Pick<RefreshChange, 'field' | 'after'>>, marks: SpecMarks | undefined, signedIn: boolean): SpecFacts {
+  const masked = keepsMask(spec.frontmatter, changes.map((c) => c.after));
+  const yours = userFields(spec, changes.map((c) => c.field), marks);
+  const why = ((): ProposeWhy | undefined => {
+    if (masked) return 'masked';
+    if (spec.frontmatter.status === 'approved') return 'approved';
+    // a page read signed in (the spec has `auth`, or the run sent a header, basic auth or a sign-in of its own): its text may
+    // quote the account's personal data, so a person sees it before it is committed (D355, D356)
+    if (spec.frontmatter.auth !== undefined || signedIn) return 'auth';
+    if (yours.length > 0) return 'yours';
+    return changes.some((c) => c.field === 'flows') ? 'flows' : undefined;
+  })();
+  return { masked, yours, ...(why === undefined ? {} : { why }) };
+}
+
 function planOne(
   update: SpecUpdate,
   offered: OfferedSpec | undefined,
@@ -162,16 +196,9 @@ function planOne(
   if (changes.length === 0) return { ...item, outcome: 'unchanged', changes, patch: {} };
   if (now !== offered.fingerprint) return { ...item, outcome: 'skipped', reason: 'changed-since-pack', changes: [], patch: {} };
   const patch: SpecRefreshPatch = { ...Object.fromEntries(changes.map((c) => [c.field, c.after])), reviewed: reviewedOf(stamp) };
-  if (keepsMask(spec.frontmatter, changes.map((c) => c.after))) return { ...item, outcome: 'propose', why: 'masked', changes, patch };
-  if (item.status === 'approved') return { ...item, outcome: 'propose', why: 'approved', changes, patch };
-  // a page read signed in (the spec has `auth`, or the run sent a header, basic auth or a sign-in of its own): its text may quote
-  // the account's personal data, so a person sees it before it is committed (D355, D356)
-  if (spec.frontmatter.auth !== undefined || signedIn) return { ...item, outcome: 'propose', why: 'auth', changes, patch };
-  const specMarks = marks.get(spec.id);
-  const yours = changes.map((c) => c.field).filter((field) => ownerOf(specMarks?.[field], hasValue(spec, field)) === 'user');
-  if (yours.length > 0) return { ...item, outcome: 'propose', why: 'yours', yours, changes, patch };
-  if (changes.some((c) => c.field === 'flows')) return { ...item, outcome: 'propose', why: 'flows', changes, patch };
-  return { ...item, outcome: 'refresh', changes, patch };
+  const { why, yours } = specFacts(spec, changes, marks.get(spec.id), signedIn);
+  if (why === undefined) return { ...item, outcome: 'refresh', changes, patch };
+  return { ...item, outcome: 'propose', why, ...(why === 'yours' ? { yours } : {}), changes, patch };
 }
 
 /**

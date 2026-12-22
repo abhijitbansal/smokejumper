@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inject } from 'vitest';
+import { stringify } from 'yaml';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 export const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +22,8 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
     const child = spawn(process.execPath, [cliBin, ...args], {
       cwd: opts.cwd,
       // the `unit` project has no global setup, so it provides neither; a test overrides the port with '' or a bad value in `opts.env`
-      env: { ...process.env, GIT_CEILING_DIRECTORIES: repositoryRoot, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
+      // CI first, so the next-step hints (design 2) never land in a test that pins the stderr, on the Mac as on GitHub; a test of the hints passes `CI: ''` in `opts.env`
+      env: { ...process.env, CI: 'true', GIT_CEILING_DIRECTORIES: repositoryRoot, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
     });
     let stdout = '';
     let stderr = '';
@@ -32,18 +34,20 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
   });
 }
 
-export async function tempProject(files: Record<string, string> = {}, opts: { linkCli?: boolean } = {}): Promise<string> {
+export async function tempProject(files: Record<string, string> = {}): Promise<string> {
   const dir = await realpath(await makeTempDir('sj-cli-'));
   for (const [rel, content] of Object.entries(files)) {
     await mkdir(dirname(join(dir, rel)), { recursive: true });
     await writeFile(join(dir, rel), content);
   }
-  if (opts.linkCli) {
-    await mkdir(join(dir, 'node_modules'), { recursive: true });
-    await symlink(cliDir, join(dir, 'node_modules', 'smokejumper'), 'dir');
-  }
   return dir;
 }
+
+/**
+ * The text of a `smokejumper.config.yaml` with these settings. A text is written as it is, so `${NAME}` in one is read from the
+ * environment of the command, and a literal `${` is written `$${`.
+ */
+export const configYaml = (settings: Record<string, unknown>): string => stringify(settings, { aliasDuplicateObjects: false });
 
 export async function latestRun(cwd: string, runsDir = '.smokejumper/runs'): Promise<{ id: string; dir: string; report: any }> {
   const base = join(cwd, runsDir);

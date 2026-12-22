@@ -1,7 +1,10 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { mkdir, open, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { PageResult, Report } from '@smokejumper/core';
 import { legendText, loadSpecs } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -9,6 +12,7 @@ import { shellQuote } from '../src/commands/review-pack';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // `spec proposals` and `spec accept` (D332): the user's yes to a spec edit the review proposed. No browser: a run directory is
 // built by hand, the proposals are written by the real `review --ingest`, and the commands run in process on a temp project.
@@ -16,7 +20,7 @@ import { richReport } from './report-fixture';
 const RUN_ID = '20261206-090000-abcd';
 const STARTED_DAY = '2026-12-06';
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 const REVIEWER = { model: 'claude-haiku-5-5', harness: 'claude-code' };
 const SPECS_REL = join('smokejumper', 'specs');
 const YAML_REL = join(SPECS_REL, 'specs.yaml');
@@ -94,7 +98,7 @@ async function fixture(updates: unknown[], over: { yaml?: string; md?: string; c
   }
   await writeFile(join(runsDir, 'latest.txt'), `${RUN_ID}\n`);
   const specsDir = join(cwd, SPECS_REL);
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
   await mkdir(specsDir, { recursive: true });
   await writeFile(join(specsDir, 'specs.yaml'), over.yaml ?? SPECS_YAML);
   await writeFile(join(specsDir, 'contact.md'), over.md ?? CONTACT_MD);
@@ -104,7 +108,7 @@ async function fixture(updates: unknown[], over: { yaml?: string; md?: string; c
   await writeFile(answer, JSON.stringify({ reviewer: REVIEWER, findings: [], specUpdates: updates }));
   const ingested = await run(cwd, ['review', dir, '--ingest', answer]);
   expect(ingested.code, ingested.stderr).toBe(0);
-  if (over.config === false) await rename(join(cwd, 'smokejumper.config.mjs'), join(cwd, 'moved.config.mjs'));
+  if (over.config === false) await rename(join(cwd, 'smokejumper.config.yaml'), join(cwd, 'moved.config.yaml'));
   return { cwd, dir, yamlPath: join(specsDir, 'specs.yaml'), mdPath: join(specsDir, 'contact.md'), proposalsPath: join(dir, 'spec-proposals.json') };
 }
 
@@ -130,6 +134,26 @@ const editProposals = async (fx: Fixture, edit: (file: { proposals: Array<Record
 };
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+describe.skipIf(process.platform === 'win32')('spec accept beside a specs.yaml that cannot be read safely (D424)', () => {
+  it.each([
+    ['a pipe', (file: string) => promisify(execFile)('mkfifo', [file]), 'is not a regular file, so it was not read'],
+    ['over 5 MiB', (file: string) => writeFile(file, `# ${'x'.repeat(5 * 1024 * 1024)}\n`), 'is larger than 5 MiB, so it was not read'],
+  ])('refuses %s and writes nothing, also for a spec of another file', { timeout: 10_000 }, async (_what, make, why) => {
+    const fx = await fixture([CONTACT_UPDATE]);
+    const digest = await digestOf(fx, 'contact');
+    const before = await read(fx.mdPath);
+    await rm(fx.yamlPath);
+    await make(fx.yamlPath);
+    onTestFinished(() => open(fx.yamlPath, constants.O_WRONLY | constants.O_NONBLOCK).then((h) => h.close(), () => undefined));
+
+    const result = await accept(fx, 'contact', digest);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(`error: ${SPECS_REL}/specs.yaml ${why}`);
+    expect(await read(fx.mdPath)).toBe(before);
+  });
+});
 const acceptLine = (fx: Fixture, id: string): string => `  accept: smokejumper spec accept ${shellQuote(fx.dir)} ${shellQuote(id)} --proposal `;
 
 describe('spec proposals', () => {
@@ -198,14 +222,16 @@ describe('spec proposals', () => {
     ['stale', 'the spec changed in another field', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('criticality: high', 'criticality: low')), false, true],
     ['stale', 'the spec has another purpose', async (fx: Fixture) => writeFile(fx.mdPath, CONTACT_MD.replace('How to reach us', 'Contact us')), false, true],
     ['stale', 'the spec file is gone', async (fx: Fixture) => rename(fx.mdPath, join(fx.cwd, 'elsewhere.md')), false, true],
-  ])('a proposal is %s when %s', async (state, _when, change, hasAcceptLine, saysReviewAgain) => {
+  ])('a proposal is %s when %s', async (state, when, change, hasAcceptLine, saysReviewAgain) => {
     const fx = await fixture([CONTACT_UPDATE]);
     await change(fx);
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
 
     expect(r.code).toBe(0);
     const [first] = r.stdout.split('\n');
-    expect(first).toMatch(new RegExp(`^spec contact \\(${escapeRegExp(MD_REL)}\\): ${state} \\(approved spec\\)$`));
+    // a spec that is gone has no status on disk, and the one in the proposal file is not repeated
+    const label = when === 'the spec file is gone' ? '' : ' \\(approved spec\\)';
+    expect(first).toMatch(new RegExp(`^spec contact \\(${escapeRegExp(MD_REL)}\\): ${state}${label}$`));
     expect(r.stdout.includes('accept: smokejumper')).toBe(hasAcceptLine);
     expect(r.stdout.includes('the spec changed since this proposal; review again')).toBe(saysReviewAgain);
     expect((await listJson(fx)).proposals.map((p) => [p.specId, p.state, p.acceptCommand !== undefined])).toEqual([['contact', state, hasAcceptLine]]);
@@ -317,7 +343,7 @@ describe('spec proposals', () => {
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
 
     expect(r.code).toBe(0);
-    expect(r.stdout.split('\n')[0]).toMatch(/^spec x'; touch pwned # \(.*\): stale \(approved spec\)$/);
+    expect(r.stdout.split('\n')[0]).toMatch(/^spec x'; touch pwned # \(.*\): stale$/);
     expect(r.stdout).not.toContain('accept:');
   });
 
@@ -339,6 +365,162 @@ describe('spec proposals', () => {
 
     expect(r.code).toBe(2);
     expect(r.stderr).toBe(`error: no spec-proposals.json in ${fx.dir}\n`);
+  });
+});
+
+// `spec-proposals.json` is a file of a run folder. The digest covers what is written, not the labels, so a file that was edited
+// or came from somewhere else could name an approved spec a draft, or hide that a mask or a value of the user's is touched.
+describe('the label of a proposal comes from the spec, not from spec-proposals.json', () => {
+  const APPROVED_PRICING = SPECS_YAML.replace('    - Prices are in dollars\n  status: draft\n', '    - Prices are in dollars\n  status: approved\n');
+  const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+  const MASKED = SPECS_YAML.replace('Who we are # from: you', `Sign in with ${awsKey} # from: ai (claude-code, 2026-01-01)`);
+  const MASKED_UPDATE = { specId: 'about', purpose: 'Sign in with AKIA…REDACTED here' };
+
+  const forge = (fx: Fixture, specId: string, over: Record<string, unknown>) =>
+    editProposals(fx, (file) => {
+      const proposal = file.proposals.find((p) => p.specId === specId) as Record<string, unknown>;
+      Object.assign(proposal, over);
+      if (over.yours === null) delete proposal.yours;
+    });
+
+  interface Case {
+    case: string;
+    yaml: string;
+    update: { specId: string };
+    claim: Record<string, unknown>;
+    head: string;
+    problem: string;
+  }
+  const PENDING = 'pending (';
+  const cases: Case[] = [
+    {
+      case: 'calls an approved spec a draft',
+      yaml: APPROVED_PRICING,
+      update: PRICING_UPDATE,
+      claim: { status: 'draft', why: 'flows' },
+      head: `${PENDING}approved spec)`,
+      problem: 'status: the file says draft, the spec is approved; reason: the file says "a flow change", the spec says "an approved spec"',
+    },
+    {
+      case: 'calls a draft approved',
+      yaml: SPECS_YAML,
+      update: PRICING_UPDATE,
+      claim: { status: 'approved', why: 'approved' },
+      head: `${PENDING}draft, a flow changes; every flow change needs your yes)`,
+      problem: 'status: the file says approved, the spec is draft; reason: the file says "an approved spec", the spec says "a flow change"',
+    },
+    {
+      case: 'hides that a mask would be written',
+      yaml: MASKED,
+      update: MASKED_UPDATE,
+      claim: { why: 'flows' },
+      head: `${PENDING}draft spec; a change keeps a masked value, and accepting it writes the mask (REDACTED) in place of the real value)`,
+      problem: 'reason: the file says "a flow change", the spec says "a masked value"',
+    },
+    {
+      case: 'claims a mask that no change keeps',
+      yaml: SPECS_YAML,
+      update: ABOUT_UPDATE,
+      claim: { why: 'masked', yours: null },
+      head: `${PENDING}draft, purpose marked as yours)`,
+      problem: 'reason: the file says "a masked value", the spec says "a field marked as yours"',
+    },
+    {
+      case: 'hides that a field marked as yours is touched',
+      yaml: SPECS_YAML,
+      update: ABOUT_UPDATE,
+      claim: { why: 'flows', yours: null },
+      head: `${PENDING}draft, purpose marked as yours)`,
+      problem: 'reason: the file says "a flow change", the spec says "a field marked as yours"',
+    },
+    {
+      case: 'names another field as yours',
+      yaml: SPECS_YAML,
+      update: ABOUT_UPDATE,
+      claim: { yours: ['summary'] },
+      head: `${PENDING}draft, purpose marked as yours)`,
+      problem: 'fields marked as yours: the file says summary, the spec has purpose',
+    },
+    {
+      case: 'calls a value of a tool yours',
+      yaml: SPECS_YAML,
+      update: PRICING_UPDATE,
+      claim: { why: 'yours', yours: ['flows'] },
+      head: `${PENDING}draft, a flow changes; every flow change needs your yes)`,
+      problem: 'reason: the file says "a field marked as yours", the spec says "a flow change"; fields marked as yours: the file says flows, the spec has none',
+    },
+    {
+      case: 'says an approved spec was only read signed in',
+      yaml: APPROVED_PRICING,
+      update: PRICING_UPDATE,
+      claim: { why: 'auth' },
+      head: `${PENDING}approved spec)`,
+      problem: 'reason: the file says "a page read signed in", the spec says "an approved spec"',
+    },
+  ];
+
+  it.each(cases)('a file that $case: the listing shows what the spec says, offers no accept, and accept writes nothing', async ({ yaml, update, claim, head, problem }) => {
+    const fx = await fixture([update], { yaml });
+    const digest = await digestOf(fx, update.specId);
+    await forge(fx, update.specId, claim);
+    const before = await read(fx.yamlPath);
+
+    const listed = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+    const accepted = await accept(fx, update.specId, digest);
+
+    expect(listed.code, listed.stderr).toBe(0);
+    expect(listed.stdout.split('\n')[0]).toBe(`spec ${update.specId} (${YAML_REL}): ${head}`);
+    expect(listed.stdout).toContain(`  not offered for accept: spec-proposals.json does not match the spec (${problem}). Review again.\n`);
+    expect(listed.stdout).not.toContain('accept: smokejumper');
+    expect(accepted).toEqual({ code: 2, stdout: '', stderr: `error: spec ${update.specId}: nothing was written: spec-proposals.json does not match the spec (${problem}). Review again.\n` });
+    expect(await read(fx.yamlPath)).toBe(before);
+  });
+
+  it('--json gives the status, reason and user fields of the spec, names what differs, and has no accept command', async () => {
+    const fx = await fixture([ABOUT_UPDATE]);
+    await forge(fx, 'about', { status: 'approved', why: 'flows', yours: null });
+
+    const [proposal] = (await listJson(fx)).proposals as Array<JsonProposal & { mismatch?: string[] }>;
+
+    expect(proposal).toMatchObject({ status: 'draft', why: 'yours', yours: ['purpose'], state: 'pending' });
+    expect(proposal?.mismatch).toEqual(['status: the file says approved, the spec is draft', 'reason: the file says "a flow change", the spec says "a field marked as yours"']);
+    expect(proposal).not.toHaveProperty('acceptCommand');
+  });
+
+  // the run can sign in by a header or a saved session, which the spec does not show: that claim only adds caution, so it stands
+  it('takes "read signed in" from the file for a draft, still says which field is yours, and accepts it', async () => {
+    const fx = await fixture([ABOUT_UPDATE]);
+    await forge(fx, 'about', { why: 'auth', yours: null });
+
+    const listed = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+    const accepted = await accept(fx, 'about', await digestOf(fx, 'about'));
+
+    expect(listed.stdout.split('\n')[0]).toBe(
+      `spec about (${YAML_REL}): pending (draft read signed in (the spec or the run signs in); its text may quote the account, so every change needs your yes; purpose marked as yours)`,
+    );
+    expect(accepted.code, accepted.stderr).toBe(0);
+  });
+
+  // the flows of a first draft are proposed as `flows` whatever the draft says about signing in (`plan --ingest`, `run --changed`)
+  it('accepts a flow proposal of a spec that signs in, whose file says it is a proposal because of the flow', async () => {
+    const yaml = SPECS_YAML.replace('  status: draft\nabout:', '  auth: member\n  status: draft\nabout:');
+    const fx = await fixture([PRICING_UPDATE], { yaml });
+    await forge(fx, 'pricing', { why: 'flows' });
+
+    const accepted = await accept(fx, 'pricing', await digestOf(fx, 'pricing'));
+
+    expect(accepted.code, accepted.stderr).toBe(0);
+  });
+
+  it('says no status or reason of a spec that is gone', async () => {
+    const fx = await fixture([ABOUT_UPDATE]);
+    await writeFile(fx.yamlPath, SPECS_YAML.slice(0, SPECS_YAML.indexOf('about:')));
+
+    const listed = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+    const [proposal] = (await listJson(fx)).proposals;
+
+    expect(listed.stdout).toBe(`spec about (${YAML_REL}): stale\n  the spec changed since this proposal; review again\n`);
+    expect(Object.keys(proposal ?? {}).sort()).toEqual(['changes', 'digest', 'relFile', 'specId', 'state']);
   });
 });
 
@@ -532,5 +714,41 @@ describe('spec command line', () => {
 
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(listed);
+  });
+});
+
+describe('spec outcome', () => {
+  /** `args` through `runCli` with the invocation of its io kept: the outcome the command line ended with. */
+  async function outcomeOf(cwd: string, args: string[]) {
+    const f = fakeIo(cwd);
+    const code = await runCli(args, f.io);
+    return { code, outcome: f.invocation.outcome };
+  }
+
+  it('proposals: counts the proposals of the run', async () => {
+    const fx = await fixture([CONTACT_UPDATE, ABOUT_UPDATE]);
+
+    const { code, outcome } = await outcomeOf(fx.cwd, ['spec', 'proposals', fx.dir, '--json']);
+
+    expect({ code, outcome }).toEqual({ code: 0, outcome: { command: 'spec', code: 0, hasConfig: true, sub: 'proposals', proposals: 2, accepted: false } });
+  });
+
+  it('accept: says the proposal was accepted, and again when it is already applied', async () => {
+    const fx = await fixture([CONTACT_UPDATE]);
+    const digest = await digestOf(fx, 'contact');
+
+    const first = await outcomeOf(fx.cwd, ['spec', 'accept', fx.dir, 'contact', '--proposal', digest]);
+    const second = await outcomeOf(fx.cwd, ['spec', 'accept', fx.dir, 'contact', '--proposal', digest]);
+
+    expect(first.outcome).toEqual({ command: 'spec', code: 0, hasConfig: true, sub: 'accept', proposals: 1, accepted: true });
+    expect(second.outcome).toEqual(first.outcome);
+  });
+
+  it('accept: a digest that is not the proposal is refused and accepts nothing', async () => {
+    const fx = await fixture([CONTACT_UPDATE]);
+
+    const { outcome } = await outcomeOf(fx.cwd, ['spec', 'accept', fx.dir, 'contact', '--proposal', 'not-the-digest']);
+
+    expect(outcome).toEqual({ command: 'spec', code: 2, hasConfig: true, sub: 'accept', proposals: 1, accepted: false });
   });
 });

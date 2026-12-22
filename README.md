@@ -1,5 +1,5 @@
 # smokejumper
-**The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and desktop widths.
+**The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes.
 It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
 
 [![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper) [![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
@@ -8,62 +8,73 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 [![The report of a failing run: the verdict and the first fixes](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/site/public/captures/report-overview.png)][site]
 
 - **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [showcase site][site] shows what a run looks like.
-- **A report that says what to fix first.** Four levels (Must fix, Should fix, Worth a look, Ignored), a card per finding that says what to do, secrets masked, and what got slower since the last run.
+- **A report that says what to fix first.** A card per finding says what to do; known secrets are masked. It shows how the run was set up, and what is new, fixed or slower against any earlier run.
 - **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
 - **Made for agents.** A bundled skill lets Claude Code or Codex run it (Cursor is unconfirmed), read `report.json`, fix and rerun. Nothing prompts.
-
 ## What it catches
-
 | Check | What it finds | Fails the build |
 | --- | --- | --- |
 | `overflow` | Content cut off or scrolling sideways at one of the widths | yes |
 | `console` | Uncaught exceptions, unhandled rejections, `console.error` | yes |
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
-| `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
+| `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 
 Each check, its false-positive rules and its limits: [docs/checks.md](docs/checks.md). An optional model runs written flows and advisory judgments ([docs/ai.md](docs/ai.md)).
-
 ## Install
-
 ```sh
 npm i -D smokejumper
 npx playwright install chromium
 npx smokejumper skills install
 ```
-
 - Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second command), and git (for `impact` and `run --changed`).
-- pnpm, Yarn, your own Playwright, what is supported: [docs/quickstart.md](docs/quickstart.md#2-install-chromium). Optional Lighthouse: [docs](docs/checks.md#lighthouse-opt-in).
-- To try it on your own app with your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
-
+- pnpm or Yarn, or your own Playwright: [quickstart](docs/quickstart.md#1-install). With your coding agent, step by step: [Try it](https://abhijitbansal.github.io/smokejumper/try.html).
 ## Quickstart
-
 ```sh
 npx smokejumper init                                        # 1. write the config, the specs folder and .gitignore lines
 npx smokejumper crawl http://localhost:3000 --dev-server    # 2. check every linked page of the running app; no specs needed
-npx smokejumper run                                         # 3. run the page specs in smokejumper/specs/
-npx smokejumper baseline                                    # 4. on an existing app: record today's findings so only new ones fail
-npx smokejumper run --changed --base origin/main            # 5. test only the specs your diff touches
+npx smokejumper plan --all                                  # 3. draft a spec for each page (the app runs at the baseURL of the config)
+npx smokejumper run                                         # 4. run the page specs in smokejumper/specs/
+npx smokejumper baseline                                    # 5. on an existing app: record today's findings so only new ones fail
+npx smokejumper run --changed --base origin/main            # 6. test only the specs your diff touches
 ```
-
+## Config
+`smokejumper.config.yaml` holds the settings. Only `baseURL` is required. The ones people change first:
+```yaml
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+viewports: [phone, tablet, macbook-16]
+exclude:
+  - /blog/**
+ignore:
+  - check: console
+    match: ResizeObserver
+    reason: Noise from a third-party widget.
+checks:
+  a11y:
+    gate: true
+```
+- `${NAME}` reads an environment variable; `${NAME:-text}` gives `text` when it is unset or empty.
+- `npx smokejumper init --print-config` prints every setting and writes nothing. Each one: [docs/config.md](docs/config.md).
 ## Commands
-
 | Command | What it does |
 | --- | --- |
-| `smokejumper init` | Write the config, the specs folder and `.gitignore` lines; never overwrites. |
+| `smokejumper init` | Write the config with every setting at its default, commented out, the specs folder and `.gitignore` lines; never overwrites. |
 | `smokejumper auth` | Save a sign-in for specs with `auth`: copy it from your running Chrome (`from-chrome`) or sign in by hand in a window (`login`). |
 | `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
 | `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
-| `smokejumper report` | Open the HTML report of a run, or print its path. |
+| `smokejumper ignore` | Record findings to ignore in `smokejumper/ignore.json`, take them back, or list them. |
+| `smokejumper report` | Open the HTML report of a run, or print its path; `--live` can save ignores, `--zip` packs it. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
+| `smokejumper compare` | Compare a run with any earlier one: what is new, fixed, slower and faster, and whether this run checked less; the report is drawn again with it. |
+| `smokejumper history` | The runs of a group over time; `--route` shows the times of one page for each screen size. |
 | `smokejumper logs` | List the run logs in your home folder (`logs list`), or show the passes of one with their times (`logs show`). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
@@ -71,49 +82,74 @@ npx smokejumper run --changed --base origin/main            # 5. test only the s
 | `smokejumper spec` | Show or accept the spec edits that a review proposed. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
 | `smokejumper skills` | Install the bundled agent skill, or check the installed copies. |
-
 ## Specs
-
 Many routes in one `.yaml` file in `smokejumper/specs/` (or one Markdown file per route, such as `checkout.md`):
-
 ```yaml
 products-id:
   route: /products/[id]
   url: /products/1
   purpose: Show one product with price and add-to-cart.
 ```
-
 - A spec without `status: approved` is a draft: it runs and reports, but never fails the build. A dynamic route needs a concrete `url`. Every key and rule: [docs/specs.md](docs/specs.md).
-
 ## Output
-
-Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs. See [docs/cli.md](docs/cli.md#the-run-directory).
-A run id and its shareable copy hold your computer's name; `runIdHost: false` or `SMOKEJUMPER_RUN_ID_HOST=0` leaves it out ([config](docs/config.md#runidhost)).
-
+Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs ([docs/cli.md](docs/cli.md#the-run-directory)).
+To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs and your user name ([`runIdHost: false`](docs/config.md#runidhost) or `SMOKEJUMPER_RUN_ID_HOST=0` drops the name).
 ## With a coding agent
-
 - Ask your agent "QA my change" or "review the site like a manual tester". Before the first run it asks if it may draft specs for routes with none; approved specs change only on your yes.
-- `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost, judging with no API key: [docs/review.md](docs/review.md).
-
+- `skills install` adds `/smokejumper-qa` and five more to Claude Code (`/smokejumper:qa` as a plugin); it keeps a file you edited. More: [docs/review.md](docs/review.md).
 ## Exit codes
-
 | Code | Meaning |
 | --- | --- |
 | 0 | Pass: no gating findings. |
 | 1 | At least one gating finding (it outranks a budget stop: a run with both exits 1). For `auth`: nothing was saved. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument), or a run that stopped early on an error (the browser disconnected): the partial `report.json` then has `exitCode` 2. |
-| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); or a flow of an approved spec had no model or cached action to run it with. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
+| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); a crawl could not read the links of its start page, or every link of a signed-in crawl was sent to another site; a flow of an approved spec had no model or cached action to run it with; or `run --changed` had only new routes and no page of them could be opened. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
+## What changed
+
+Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
+
+### 0.4.0
+
+- **New: compare runs** with charts (`smokejumper compare`, `smokejumper history`), and one file to send with screenshots and logs (`report --zip` packs a run).
+- **Changed:** the config is a YAML file, `smokejumper.config.yaml`. An old `.ts` one stops the command: run `smokejumper init` and copy your settings over.
+- **New: ignore and exclude.** An Ignore button on each finding writes the command that hides it; under `smokejumper report --live` one click saves it. `exclude` in the config leaves pages out.
+- **New:** the report shows how a run was set up, every setting with its default, and `init` writes them all, commented out and explained.
+- **New:** a layout problem shows a picture with a box round the element, a failed request says why, and every run checks its own numbers for anything odd, with no AI.
+- **New:** commands end with what to do next, and Claude Code gets six commands, such as `/smokejumper-qa`.
+- **Changed: screen sizes.** Pages are checked as phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro. 1440 px is no longer a default; set your own list with `viewports`.
+- **Changed:** accessibility problems are "Should fix" and no longer fail a run. Set `checks.a11y.gate` to `true` to bring that back. A request that the browser cancelled no longer counts as failed.
+- **Changed:** run ids hold your user name, not your computer's, and the report names your uncommitted files. Look before you send one.
+- **Changed:** in a subfolder, a command uses the project's config and runs folder. `init` prints next steps on stderr.
+- **Fixed:** filter the findings by a page and each card shows that page, not the first one it was seen on. After a plain `plan`, `latest` no longer names a folder with no report.
+- **Fixed:** installs. `npx smokejumper init` works with nothing installed, strict peer checks pass, and `skills install` updates an unedited skill that `npx skills add` had copied.
+
+### 0.3.0
+
+- **New:** a redesigned report, crawls with a saved sign-in (`--auth`), a run log (`logs`), `--tag`, and spec edits you accept.
+- **Fixed:** a page that polls evenly could be reported as a duplicate request because your computer was busy.
+- **Changed:** a page load or a request over 10 s now fails the run (over 5 s warns).
+- **Changed:** a run that signs in or sends your headers never requests a logout or delete path.
+- **Changed:** the verdict line says `fail the run`, not `gating`. Update a script that matched it, or `pages`.
+- **Changed:** run ids now hold your computer's name; `runIdHost: false` leaves it out.
+
+### 0.2.0
+
+- **New:** a tabbed report, `perf` and `security` checks, `analyze`, `auth from-chrome`, `skills install`, specs in one YAML file.
+- **Fixed:** a page that stopped answering could hang a check or read as clean. It is now reported.
+- **Fixed:** `review` could write or read outside a downloaded run folder through a link.
+- **Changed:** every `.yaml` and `.yml` file in your specs folder is read as specs.
+
+### 0.1.0
+
+- First release: crawl or spec-run a web app, code checks that decide pass or fail, a baseline, and an AI review that never does.
 
 ## Docs
-
 - [docs/guide.md](docs/guide.md): the whole tool on one page; [docs/quickstart.md](docs/quickstart.md): the walkthrough; [docs/specs.md](docs/specs.md): the spec format and approval.
 - [docs/cli.md](docs/cli.md): every command, flag and environment variable; [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action.
 - [docs/config.md](docs/config.md): every config key, sign-in states (`auth`); [docs/checks.md](docs/checks.md): each check, its gating, false-positive rules and limits.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema; [docs/ai.md](docs/ai.md): flows, the judge and budget; [docs/review.md](docs/review.md): AI review.
 - [docs/README.md](docs/README.md): index of every doc; [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval; [SECURITY.md](SECURITY.md): reporting a vulnerability.
-
 ## License
-
 Apache-2.0. See [LICENSE](LICENSE).
 
 [site]: https://abhijitbansal.github.io/smokejumper/

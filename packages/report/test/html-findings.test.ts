@@ -301,6 +301,15 @@ describe('findingItem: what a finding says', () => {
     expect(textOf(itemOf(finding()))).not.toContain('suppressed:');
   });
 
+  it.each([
+    ['a spec file', undefined, 'a spec file'],
+    ['the ignore file', 'file', 'smokejumper/ignore.json'],
+    ['the config', 'config', 'the config'],
+  ] as const)('the note says that the suppression was written in %s', (_name, by, where) => {
+    const ignored = itemOf(finding({ status: 'suppressed', gating: false, suppression: { ...REASON, ...(by ? { by } : {}) } }));
+    expect(textOf(ignored)).toContain(`suppressed: accepted by the design team (written in ${where})`);
+  });
+
   it('a group that is only partly suppressed shows no note, as its status is not suppressed', () => {
     const a = sameDefect({ id: 'sup000000001', route: '/a', status: 'suppressed', gating: false, suppression: REASON });
     const b = sameDefect({ id: 'new000000002', route: '/b', status: 'new', gating: false });
@@ -417,8 +426,10 @@ describe('findingItem: the evidence', () => {
     const f = finding({ viewports: [1440, 375], evidence: { screenshot: 'screenshots/own@1440.png' } });
     const html = itemOf(f, runAt(THREE_WIDTHS, { 375: 'screenshots/a@375.png', 1440: 'screenshots/a@1440.png' }));
     expect(html).toContain('screenshots/a@375.png');
-    expect(html).not.toContain('screenshots/a@1440.png');
     expect(html).not.toContain('screenshots/own@1440.png');
+    // the page at its other size is offered folded (D410), the narrowest one is first and in the link
+    expect(html.indexOf('screenshots/a@375.png')).toBeLessThan(html.indexOf('screenshots/a@1440.png'));
+    expect(html).toContain('<summary>Show the picture at 1440 px</summary>');
   });
 
   it('with no page pass at that width the screenshot the finding itself names is shown', () => {
@@ -449,9 +460,91 @@ describe('findingItem: the evidence', () => {
       expect(html).not.toContain('<img');
     });
 
-    it('is offered for a screenshot inside the run, lazy and relative', () => {
-      const html = itemOf(finding({ evidence: { screenshot: 'screenshots/a b@375.png' } }), { pages: [] });
-      expect(html).toContain('<details class="shot"><summary>preview</summary><a href="screenshots/a%20b@375.png"><img loading="lazy" alt="Screenshot of /products at 375 px" src="screenshots/a%20b@375.png"></a></details>');
+    it('is offered for a screenshot inside the run, lazy and relative, folded, and says that nothing is marked', () => {
+      const html = itemOf(finding({ source: 'console', evidence: { screenshot: 'screenshots/a b@375.png' } }), { pages: [] });
+      expect(html).toContain('<details class="shot"><summary>Show the picture</summary><figure><a href="screenshots/a%20b@375.png"><img loading="lazy" alt="Screenshot of /products at 375 px" src="screenshots/a%20b@375.png"></a><figcaption>Taken at 375 px. Nothing is marked on this picture.</figcaption></figure></details>');
+    });
+  });
+
+  describe('the picture with marks (D410)', () => {
+    const marked = (over: Partial<Finding>, pictures: NonNullable<Finding['evidence']['pictures']>): Finding =>
+      finding({ evidence: { screenshot: pictures[0]?.path ?? 'screenshots/x.png', pictures }, ...over });
+    const at = (viewport: number, over: { box?: boolean; edge?: number } = {}) => ({ path: `screenshots/own@${viewport}.png`, viewport, box: true, ...over });
+    const captions = (html: string): string[] => [...html.matchAll(/<figcaption>([\s\S]*?)<\/figcaption>/g)].map((m) => textOf(m[1]!));
+    const open = (html: string): string => html.replace(/<details class="shot">[\s\S]*?<\/details>/g, '');
+
+    it('a layout finding shows its own picture without a click, and not the screenshot of the page', () => {
+      const html = itemOf(marked({ viewports: [375] }, [at(375, { edge: 375 })]));
+      expect(open(html)).toContain('<img loading="lazy" alt="/products at 375 px: a box round the element and a dashed line at the right edge of the screen" src="screenshots/own@375.png">');
+      expect(html).not.toContain('<img loading="lazy" alt="Screenshot');
+      expect(captions(html)).toEqual(['The box marks the element. The dashed line is the right edge of the 375 px screen.']);
+    });
+
+    it('another finding keeps its picture folded under "Show the picture"', () => {
+      const html = itemOf(marked({ source: 'a11y', details: { ruleId: 'r' } }, [at(375)]));
+      expect(open(html)).not.toContain('<img');
+      expect(html).toContain('<details class="shot"><summary>Show the picture</summary><figure><a href="screenshots/own@375.png">');
+      expect(captions(html)).toEqual(['The box marks the element. Screen width: 375 px.']);
+    });
+
+    it.each([
+      ['a box and the line', at(375, { edge: 375 }), 'The box marks the element. The dashed line is the right edge of the 375 px screen.'],
+      ['only the line', at(375, { box: false, edge: 375 }), 'The dashed line is the right edge of the 375 px screen.'],
+      ['only a box', at(1440), 'The box marks the element. Screen width: 1440 px.'],
+    ])('the caption of a picture with %s says what is on it', (_name, picture, caption) => {
+      expect(captions(itemOf(marked({}, [picture])))).toEqual([caption]);
+    });
+
+    it('several widths show the narrowest, with each of the others one click away', () => {
+      const html = itemOf(marked({ viewports: THREE_WIDTHS }, [at(375, { edge: 375 }), at(768), at(1440)]));
+      expect(open(html)).toContain('screenshots/own@375.png');
+      expect(open(html)).not.toContain('screenshots/own@768.png');
+      expect([...html.matchAll(/<details class="shot"><summary>([^<]*)<\/summary>/g)].map((m) => m[1])).toEqual(['Show the picture at 768 px', 'Show the picture at 1440 px']);
+    });
+
+    it('a path that is not well-formed text is neither shown nor linked, and the screenshot of the page stands in', () => {
+      // half of a surrogate pair: a hand-edited report.json can hold it, and it cannot be written into a link
+      const broken = 'screenshots/\ud800.png';
+      const html = itemOf(finding({ viewports: [375], evidence: { screenshot: broken, trace: broken, requestLog: broken, pictures: [{ ...at(375), path: broken }] } }));
+      expect(html).not.toMatch(/(href|src)="[^"]*\ud800/);
+      expect(captions(html)).toEqual(['Taken at 375 px. Nothing is marked on this picture.']);
+    });
+
+    it('a page screenshot path that is not well-formed text does not stop the whole report from rendering', () => {
+      const base = report([finding()]);
+      const broken = 'screenshots/\ud800.png';
+      const html = renderHtml({ ...base, pages: base.pages.map((p) => ({ ...p, screenshot: broken, screenshotFull: broken })) });
+      expect(html).not.toMatch(/(href|src)="[^"]*\ud800/);
+    });
+
+    it('a picture path that leaves the run is neither shown nor linked, and the screenshot of the page stands in', () => {
+      const html = itemOf(finding({ viewports: [375], evidence: { pictures: [at(375), at(768)].map((p) => ({ ...p, path: `../${p.path}` })) } }));
+      expect(html).not.toContain('own@');
+      expect(captions(html)).toEqual(['Taken at 375 px. Nothing is marked on this picture.']);
+    });
+
+    it('a picture of a hand-edited report cannot add markup or a number that is none', () => {
+      const bad = { path: 'screenshots/"><script>x</script>.png', viewport: '375"><b>' as unknown as number, box: true, edge: Number.NaN };
+      // the same path with a good width, so that the path and the line's width are really on the page
+      const html = itemOf(finding({ viewports: [375], evidence: { pictures: [bad, { ...bad, viewport: 768 }] } }));
+      expect(captions(html)).toEqual(['The box marks the element. Screen width: 768 px.']);
+      expect(html).not.toMatch(/<script>|<b>375|NaN/);
+    });
+
+    it('a finding with no marked picture that was seen at two sizes offers the page of each, folded and sized, so that the size filter can put its size first', () => {
+      const html = itemOf(finding({ source: 'console', viewports: [375, 1728] }), runAt([375, 1728]));
+      expect([...html.matchAll(/<figure data-w="(\d+)"><a href="([^"]*)"/g)].map((m) => [m[1], m[2]])).toEqual([['375', 'screenshots/p@375.png'], ['1728', 'screenshots/p@1728.png']]);
+      expect([...html.matchAll(/<details class="shot"><summary>([^<]*)<\/summary>/g)].map((m) => m[1])).toEqual(['Show the picture', 'Show the picture at 1728 px']);
+    });
+
+    it('a finding with no marked picture that was seen at one size has no size mark on its picture, as before', () => {
+      expect(itemOf(finding({ viewports: [375] }), runAt([375]))).not.toContain('data-w=');
+    });
+
+    it('a layout finding with no marked picture, as in an older report, shows the page open and claims no box', () => {
+      const html = itemOf(finding({ viewports: [375] }));
+      expect(open(html)).toContain('screenshots/p@375.png');
+      expect(captions(html)).toEqual(['Taken at 375 px. Nothing is marked on this picture.']);
     });
   });
 });
