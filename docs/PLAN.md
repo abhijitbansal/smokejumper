@@ -108,7 +108,7 @@ Rules:
 - `invariants` are judged by the model (advisory) unless they map to a built-in check.
 - `checks` holds per-route suppressions only. Every suppression needs a selector or pattern, never a blanket off switch.
 
-Repo config, `smokejumper.config.ts`:
+Repo config, `smokejumper.config.ts` in this first plan. Since 0.4.0 it is a YAML file, `smokejumper.config.yaml`, with the same settings (D428, [config.md](config.md)):
 
 ```ts
 export default defineConfig({
