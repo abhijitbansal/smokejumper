@@ -10,12 +10,13 @@ import type { PlanPack } from '../src/commands/plan-answer';
 import { proposeFlows } from '../src/commands/plan-ingest-flows';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 // `plan --ingest` (D237): an agent's drafts for a pack become `status: draft` specs. The pack is written by hand here, so
 // no browser runs; the file `pack.md` tells an agent to write is `<run>/plan/answer.json`, beside `pack.json`.
 
 const NOTE = 'Drafted by claude-code from smokejumper plan --pack. Review it, then set status to approved in a pull request.';
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 const ROUTES = ['/pricing', '/about', '/contact'];
 
 const FLOW = { id: 'pick-plan', steps: ['Click Choose Pro'], expect: 'shows "Checkout"' };
@@ -34,13 +35,13 @@ async function packed(over: Partial<PlanPack> = {}, routes: string[] = ROUTES): 
   const runDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd');
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
   const specsDir = join(cwd, 'smokejumper', 'specs');
   const answerPath = join(planDir, 'answer.json');
   const pack: PlanPack = {
     schemaVersion: 1,
     runDir,
-    configPath: join(cwd, 'smokejumper.config.mjs'),
+    configPath: join(cwd, 'smokejumper.config.yaml'),
     specsDir,
     baseURL: 'http://localhost:3100',
     routes: routes.map((route, i) => ({
@@ -423,10 +424,10 @@ describe('plan --ingest', () => {
 
   describe('a pack that does not fit', () => {
     it('exits 2 from another project, naming both config paths, and writes nothing', async () => {
-      const p = await packed({ configPath: '/elsewhere/app/smokejumper.config.mjs' });
+      const p = await packed({ configPath: '/elsewhere/app/smokejumper.config.yaml' });
       const r = await ingest(p, answerOf([draft('/pricing')]));
       expect(r.code).toBe(2);
-      expect(r.stderr).toBe(`error: this pack was built for /elsewhere/app/smokejumper.config.mjs; the current project is ${join(p.cwd, 'smokejumper.config.mjs')}\n`);
+      expect(r.stderr).toBe(`error: this pack was built for /elsewhere/app/smokejumper.config.yaml; the current project is ${join(p.cwd, 'smokejumper.config.yaml')}\n`);
       expect(await specFiles(p.specsDir)).toEqual([]);
     });
 

@@ -12,7 +12,7 @@ const PLAIN = 'hunter2-like-secret';
 const TOKEN = `ghp_${'Zq8Wx3Lm9Rt2Vb7Nc5Hd1Ks4Jf6Gp0YyUuIiOoEeAa'.slice(0, 40)}`;
 const COMMIT = 'a'.repeat(40);
 
-const configWith = (input: object = {}) => resolveConfig({ baseURL: 'http://localhost:3000', http: { headers: { 'x-bypass': PLAIN } }, ...input }, '/work/project', '/work/project/smokejumper.config.mjs');
+const configWith = (input: object = {}) => resolveConfig({ baseURL: 'http://localhost:3000', http: { headers: { 'x-bypass': PLAIN } }, ...input }, '/work/project', '/work/project/smokejumper.config.yaml');
 const read = (git: RunGit | null, reason?: GitRead['reason']): GitRead => (git === null ? { git: null, reason: reason ?? 'not-a-repo' } : { git });
 const dirty = (extra: Partial<RunGit> = {}): RunGit => ({ commit: COMMIT, branch: 'main', dirty: true, changedFiles: 1, files: [{ status: '??', path: 'a.txt' }], ...extra });
 

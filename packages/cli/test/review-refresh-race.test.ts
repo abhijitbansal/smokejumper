@@ -5,6 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // A field becomes the user's between the moment the ingest planned an update and the moment it writes it (D332): the write
 // refuses it with `marked-yours`, and the update is then a proposal against the file as it is, not a lost update. The race is
@@ -47,7 +48,7 @@ describe('review --ingest when a field becomes the user\'s after the plan', () =
     await writeFile(join(dir, page.screenshot), TINY_PNG);
     await writeFile(join(dir, page.snapshot), '- heading "Home"\n');
     await writeFile(join(cwd, '.smokejumper', 'runs', 'latest.txt'), `${RUN_ID}\n`);
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     const specFile = join(cwd, 'smokejumper', 'specs', 'specs.yaml');
     await writeFile(specFile, SPEC);

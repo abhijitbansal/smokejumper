@@ -85,7 +85,7 @@ describe('package boundaries', () => {
   });
 
   it('scanImports finds static, dynamic and subpath imports', () => {
-    const src = `import a from '@smokejumper/core';\nexport { b } from "@smokejumper/spec";\nconst c = await import('@smokejumper/ai');\nimport { defineConfig } from 'smokejumper';`;
+    const src = `import a from '@smokejumper/core';\nexport { b } from "@smokejumper/spec";\nconst c = await import('@smokejumper/ai');\nimport { run } from 'smokejumper';`;
     expect(scanImports(src).sort()).toEqual(['@smokejumper/ai', '@smokejumper/core', '@smokejumper/spec', 'smokejumper']);
   });
 });

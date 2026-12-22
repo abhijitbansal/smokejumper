@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { prepareCrawl, type CrawlOptions } from '../src/commands/crawl';
 import type { ExecuteArgs } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 
 const BASE = 'http://127.0.0.1:4010';
 /** A screen of the project's own at a preset's width (1728), and one at a width of its own. */
 const OWN = [{ name: 'studio', width: 1728, height: 1000 }, { name: 'classic', width: 1600, ratio: '4:3' }];
 
 const project = (viewports?: unknown): Promise<string> =>
-  tempProject({ 'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: BASE, ...(viewports === undefined ? {} : { viewports }) })};\n` });
+  tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: BASE, ...(viewports === undefined ? {} : { viewports }) }) });
 
 async function prepare(options: CrawlOptions, viewports?: unknown): Promise<{ result: ExecuteArgs | number; stderr: string }> {
   const f = fakeIo(await project(viewports));

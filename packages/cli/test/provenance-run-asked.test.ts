@@ -140,7 +140,7 @@ async function emptyRun(over: Partial<ExecuteArgs> = {}) {
   const dir = await makeTempDir('sj-run-asked-');
   const home = await makeTempDir('sj-run-asked-home-');
   const f = fakeIo(dir, { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: home, SMOKEJUMPER_API_KEY: 'sk-test-hunter2-pass' });
-  const config = resolveConfig({ baseURL: BASE, exclude: ['/admin'] }, dir, join(dir, 'smokejumper.config.mjs'));
+  const config = resolveConfig({ baseURL: BASE, exclude: ['/admin'] }, dir, join(dir, 'smokejumper.config.yaml'));
   const impact = { ...richReport().impact!, affected: [], reason: {}, newRoutes: [], warnings: [] };
   const args: ExecuteArgs = {
     io: f.io, opts: {}, config, mode: 'run', baseURL: config.baseURL, reachableURL: config.baseURL,

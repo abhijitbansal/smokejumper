@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
-import { page, runCli, tempProject } from './helpers';
+import { page, runCli, tempProject, configYaml } from './helpers';
 
 // D304: `plan` carries the config's http.headers and http.credentials like `run` does, so it never requests a logout or
 // delete path with them either: a link to one is not followed, a typed route is refused, and a page's own scripts are held.
@@ -32,12 +32,11 @@ describe('plan with http.headers never requests a logout or delete path', () => 
   });
 
   const hits = (pathname: string) => app.requests.filter((q) => q.url.split('?')[0] === pathname).length;
-  const project = (http: string) =>
+  const project = (http: Record<string, unknown> = {}) =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440]${http} });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: app.url, viewports: [1440], ...http }) },
     );
-  const BEARER = ", http: { headers: { authorization: 'Bearer t' } }";
+  const BEARER = { http: { headers: { authorization: 'Bearer t' } } };
 
   it('plan --all follows no link to one, names each skipped path with its token masked, and still plans the others', async () => {
     const cwd = await project(BEARER);
@@ -69,7 +68,7 @@ describe('plan with http.headers never requests a logout or delete path', () => 
   });
 
   it('without a header or credential plan keeps its 0.2 requests (control)', async () => {
-    const cwd = await project('');
+    const cwd = await project();
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
     expect(hits('/account/delete')).toBeGreaterThan(0);
@@ -119,12 +118,11 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
   });
 
   const hits = (prefix: string) => app.requests.filter((q) => q.url.startsWith(prefix)).length;
-  const project = (http: string) =>
+  const project = (http: Record<string, unknown> = {}) =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440]${http} });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: app.url, viewports: [1440], ...http }) },
     );
-  const BEARER = ", http: { headers: { authorization: 'Bearer t' } }";
+  const BEARER = { http: { headers: { authorization: 'Bearer t' } } };
 
   it('plan --all never sends the header to the path the redirect leads to, names the page, and plans the others', async () => {
     const r = await runCli(['plan', '--all', '--no-model'], { cwd: await project(BEARER) });
@@ -165,7 +163,7 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
   });
 
   it('plan <route> refuses a redirect into a logout path with http.credentials too, and the page is asked with them', async () => {
-    const r = await runCli(['plan', '/bye', '--no-model'], { cwd: await project(", http: { credentials: { username: 'u', password: 'p' } }") });
+    const r = await runCli(['plan', '/bye', '--no-model'], { cwd: await project({ http: { credentials: { username: 'u', password: 'p' } } }) });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(`error: cannot plan /bye: ${REDIRECT_WHY('/logout')}\n`);
     expect(hits('/logout')).toBe(0);
@@ -204,7 +202,7 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
   });
 
   it('plan <route> with no header or credential still follows the page through another origin as in 0.2 (control)', async () => {
-    const r = await runCli(['plan', '/sso', '--no-model'], { cwd: await project('') });
+    const r = await runCli(['plan', '/sso', '--no-model'], { cwd: await project() });
     expect(idp.requests.map((q) => q.url)).toEqual(['/x']);
     expect(r.stderr).not.toContain('could not be followed to its end');
   });
@@ -220,7 +218,7 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
 
   it('without a header or credential the same page is followed to its end as in 0.2 (control)', async () => {
     // /gone, not /bye: the built-in exclude `**/logout*` refuses a page that lands on /logout in every run
-    const r = await runCli(['plan', '/gone', '--no-model'], { cwd: await project('') });
+    const r = await runCli(['plan', '/gone', '--no-model'], { cwd: await project() });
     expect(r.code).toBe(0);
     expect(hits('/account/delete')).toBeGreaterThan(0);
     expect(r.stderr).not.toContain('it redirects to a logout or delete path');
@@ -253,16 +251,15 @@ describe('a page that redirects into an excluded path (F2)', () => {
   });
 
   const hits = (prefix: string) => app.requests.filter((q) => q.url.startsWith(prefix)).length;
-  const project = (extra: string) =>
+  const project = (extra: Record<string, unknown>) =>
     tempProject(
-      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440]${extra} });\n` },
-      { linkCli: true },
+      { 'smokejumper.config.yaml': configYaml({ baseURL: app.url, viewports: [1440], ...extra }) },
     );
-  const BEARER = ", http: { headers: { authorization: 'Bearer t' } }";
-  const EXCLUDE = ", crawl: { exclude: ['/admin/reset*'] }";
+  const BEARER = { http: { headers: { authorization: 'Bearer t' } } };
+  const EXCLUDE = { crawl: { exclude: ['/admin/reset*'] } };
 
   it('plan <route> refuses a chain that passes through an excluded hop, exit 2, and the hop and the page after it are never asked', async () => {
-    const r = await runCli(['plan', '/fwd', '--no-model'], { cwd: await project(BEARER + EXCLUDE) });
+    const r = await runCli(['plan', '/fwd', '--no-model'], { cwd: await project({ ...BEARER, ...EXCLUDE }) });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(`error: cannot plan /fwd: ${EXCLUDED('/admin/reset')}\n`);
     expect(app.requests.find((q) => q.url === '/fwd')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked, with the header
@@ -271,7 +268,7 @@ describe('a page that redirects into an excluded path (F2)', () => {
   });
 
   it('plan <route> refuses a page that lands on an excluded path before it loads it: the landing is never asked with the header', async () => {
-    const r = await runCli(['plan', '/land', '--no-model'], { cwd: await project(BEARER + EXCLUDE) });
+    const r = await runCli(['plan', '/land', '--no-model'], { cwd: await project({ ...BEARER, ...EXCLUDE }) });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(`error: cannot plan /land: ${EXCLUDED('/admin/reset-db')}\n`);
     expect(app.requests.find((q) => q.url === '/land')?.headers.authorization).toBe('Bearer t');
@@ -279,7 +276,7 @@ describe('a page that redirects into an excluded path (F2)', () => {
   });
 
   it('plan --all names both pages as skipped, plans the others, and never asks an excluded hop', async () => {
-    const r = await runCli(['plan', '--all', '--no-model'], { cwd: await project(BEARER + EXCLUDE) });
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd: await project({ ...BEARER, ...EXCLUDE }) });
     expect(r.code).toBe(0);
     expect(r.stderr).toContain(`warning: skipped /fwd: ${EXCLUDED('/admin/reset')}\n`);
     expect(r.stderr).toContain(`warning: skipped /land: ${EXCLUDED('/admin/reset-db')}\n`);

@@ -12,6 +12,7 @@ import { shellQuote } from '../src/commands/review-pack';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { configYaml } from './helpers';
 
 // `spec proposals` and `spec accept` (D332): the user's yes to a spec edit the review proposed. No browser: a run directory is
 // built by hand, the proposals are written by the real `review --ingest`, and the commands run in process on a temp project.
@@ -19,7 +20,7 @@ import { richReport } from './report-fixture';
 const RUN_ID = '20261206-090000-abcd';
 const STARTED_DAY = '2026-12-06';
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 const REVIEWER = { model: 'claude-haiku-5-5', harness: 'claude-code' };
 const SPECS_REL = join('smokejumper', 'specs');
 const YAML_REL = join(SPECS_REL, 'specs.yaml');
@@ -97,7 +98,7 @@ async function fixture(updates: unknown[], over: { yaml?: string; md?: string; c
   }
   await writeFile(join(runsDir, 'latest.txt'), `${RUN_ID}\n`);
   const specsDir = join(cwd, SPECS_REL);
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
   await mkdir(specsDir, { recursive: true });
   await writeFile(join(specsDir, 'specs.yaml'), over.yaml ?? SPECS_YAML);
   await writeFile(join(specsDir, 'contact.md'), over.md ?? CONTACT_MD);
@@ -107,7 +108,7 @@ async function fixture(updates: unknown[], over: { yaml?: string; md?: string; c
   await writeFile(answer, JSON.stringify({ reviewer: REVIEWER, findings: [], specUpdates: updates }));
   const ingested = await run(cwd, ['review', dir, '--ingest', answer]);
   expect(ingested.code, ingested.stderr).toBe(0);
-  if (over.config === false) await rename(join(cwd, 'smokejumper.config.mjs'), join(cwd, 'moved.config.mjs'));
+  if (over.config === false) await rename(join(cwd, 'smokejumper.config.yaml'), join(cwd, 'moved.config.yaml'));
   return { cwd, dir, yamlPath: join(specsDir, 'specs.yaml'), mdPath: join(specsDir, 'contact.md'), proposalsPath: join(dir, 'spec-proposals.json') };
 }
 

@@ -34,7 +34,7 @@
         },
         {
           "status": " M",
-          "path": "smokejumper.config.ts"
+          "path": "smokejumper.config.yaml"
         }
       ]
     },
@@ -43,7 +43,7 @@
       "source": "package.json"
     },
     "config": {
-      "file": "smokejumper.config.ts",
+      "file": "smokejumper.config.yaml",
       "settings": [
         {
           "key": "baseURL",

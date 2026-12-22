@@ -10,6 +10,7 @@ import { readSpecMarks } from '../src/commands/spec-refresh-write';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { PACKED_AT, SPECS_REL, YAML_REL, refreshPackOf, refreshProject, answerOf, read, sameText, proposalsOf, showWith, type Fixture } from './plan-refresh-shared';
+import { configYaml } from './helpers';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -21,8 +22,8 @@ describe('plan --ingest of a refresh pack that was read with http access propose
   const UPDATE = answerOf([{ specId: 'pricing', summary: 'Shows the orders of the test account.' }]);
   const SIGNED_IN_LINE = (f: Fixture): string => `spec pricing: proposal (summary): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${showWith(f)}\n`;
   const IN_PLACE = `spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`;
-  const withHttp = (f: Fixture, http: string): Promise<void> =>
-    writeFile(join(f.cwd, 'smokejumper.config.mjs'), `export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', http: ${http} };\n`);
+  const withHttp = (f: Fixture, http: object): Promise<void> =>
+    writeFile(join(f.cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic', http }));
   async function ingestIn(f: Fixture, env: Record<string, string>) {
     await writeFile(f.answerPath, JSON.stringify(UPDATE));
     const io = fakeIo(f.cwd, env);
@@ -43,8 +44,8 @@ describe('plan --ingest of a refresh pack that was read with http access propose
   });
 
   it.each([
-    ['http.headers', '{ headers: { authorization: "Bearer t" } }'],
-    ['http.credentials', '{ credentials: { username: "u", password: "p" } }'],
+    ['http.headers', { headers: { authorization: 'Bearer t' } }],
+    ['http.credentials', { credentials: { username: 'u', password: 'p' } }],
   ])('proposes when the pack is old (no access key) and the config has %s now', async (_name, http) => {
     const f = await refreshProject();
     await withHttp(f, http);
@@ -77,7 +78,7 @@ describe('plan --ingest of a refresh pack that was read with http access propose
 
   it('control: http.ignoreHTTPSErrors alone sends nothing, so the draft is rewritten in place', async () => {
     const f = await refreshProject();
-    await withHttp(f, '{ ignoreHTTPSErrors: true }');
+    await withHttp(f, { ignoreHTTPSErrors: true });
 
     expect((await ingestIn(f, {})).stderr).toBe(IN_PLACE);
   });

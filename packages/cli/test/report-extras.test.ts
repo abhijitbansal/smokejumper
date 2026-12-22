@@ -16,6 +16,7 @@ import {
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry, pageOf, reportOf, writeRun } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 const RUN_ID = '20261214-101500-a1b2';
 const ORIGIN = 'http://localhost:3000';
@@ -329,9 +330,9 @@ describe('loadExtrasSources', () => {
     expect([out.stdout(), out.stderr()]).toEqual(['', '']);
   });
 
-  it('gives {} with a config that throws, and prints nothing', async () => {
+  it('gives {} with a config that does not parse, and prints nothing', async () => {
     const cwd = await makeTempDir('sj-extras-proj-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "throw new Error('cannot reach https://ci:hunter2@internal.example/x');\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), 'baseURL: https://ci:hunter2@internal.example/x\nperf: [unclosed\n');
     const out = fakeIo(cwd);
     expect(await loadExtrasSources(out.io, {})).toEqual({});
     expect([out.stdout(), out.stderr()]).toEqual(['', '']);
@@ -339,7 +340,7 @@ describe('loadExtrasSources', () => {
 
   it('gives the specs and the perf settings of a project', async () => {
     const cwd = await makeTempDir('sj-extras-proj-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', perf: { heavyPageKb: 900, gateBudgets: true } };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', perf: { heavyPageKb: 900, gateBudgets: true } }));
     await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
     await writeFile(join(cwd, 'smokejumper', 'specs', 'a.md'), '---\nroute: /a\npurpose: Show A.\n---\n');
     const out = fakeIo(cwd);
@@ -353,7 +354,7 @@ describe('loadExtrasSources', () => {
     const parent = await makeTempDir('sj-extras-proj-');
     const project = join(parent, 'app');
     await mkdir(project);
-    await writeFile(join(project, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n");
+    await writeFile(join(project, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://localhost:3000', framework: 'generic' }));
     const sources = await loadExtrasSources(fakeIo(parent).io, { cwd: 'app' });
     expect(sources.specs).toEqual([]);
     expect(sources.perf?.heavyPageKb).toBe(3072);

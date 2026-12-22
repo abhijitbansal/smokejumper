@@ -372,7 +372,7 @@ describe('buildReviewPack offers a spec only for the page it was read from', () 
       maxPages: 25,
       specs: over.specs ?? [member, demo],
       specsDir: '/p/specs',
-      configPath: '/p/smokejumper.config.ts',
+      configPath: '/p/smokejumper.config.yaml',
       ...(over.variants === undefined ? {} : { variants: over.variants }),
     });
 

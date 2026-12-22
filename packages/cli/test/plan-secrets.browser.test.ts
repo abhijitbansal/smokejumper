@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
-import { runCli, tempProject } from './helpers';
+import { runCli, tempProject, configYaml } from './helpers';
 
 const SECRET = 'hunter2-long-value';
 const HEAD = SECRET.slice(0, 8);
@@ -34,12 +34,11 @@ afterAll(async () => {
   await fake.close();
 });
 
-const project = (http: string = `http: { headers: { 'x-api-key': '${SECRET}' } }, `): Promise<string> =>
+const project = (http: Record<string, unknown> = { http: { headers: { 'x-api-key': SECRET } } }): Promise<string> =>
   tempProject(
     {
-      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], ${http}model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } } });\n`,
+      'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], ...http, model: { baseURL: fake.baseURL, name: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } } }),
     },
-    { linkCli: true },
   );
 
 /** Every text file of the specs folder and the runs folder under `dir`, by path. */
@@ -165,7 +164,7 @@ describe('a known secret that a page gives back to plan', () => {
   });
 
   it('control: the same value is written as the page gives it when the run holds no such secret', { timeout: 60_000 }, async () => {
-    const dir = await project('');
+    const dir = await project({});
 
     const packed = await runCli(['plan', '--pack', '/'], { cwd: dir });
     const pack = await written(dir);

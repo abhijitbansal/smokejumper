@@ -18,14 +18,14 @@ import { buildRunReport, logResult, type ExecuteArgs } from '../src/commands/sha
 import { runCli } from '../src/program';
 import { withSession, type Session } from '../src/session';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 import { passReport, richReport, sheetReport } from './report-fixture';
 
 const SPEC = '---\nroute: /page\npurpose: test\nstatus: approved\n---\n';
 
 const projectWith = (extra: object) =>
   tempProject({
-    'smokejumper.config.mjs': `export default ${JSON.stringify({ baseURL: 'http://localhost:3000', framework: 'generic', auth: { user: { storageState: '.auth/user.json' } }, ...extra })};\n`,
+    'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', framework: 'generic', auth: { user: { storageState: '.auth/user.json' } }, ...extra }),
     'smokejumper/specs/page.md': SPEC,
   });
 
@@ -33,7 +33,7 @@ const projectWith = (extra: object) =>
 const missingLogDir = async (): Promise<string> => join(await makeTempDir('sj-wiring-'), 'logs');
 
 /** a plan pack that names the project, so `plan --ingest` gets as far as its config; `configPath` of another project makes the ingest refuse it */
-async function packFor(cwd: string, configPath = join(cwd, 'smokejumper.config.mjs')): Promise<string> {
+async function packFor(cwd: string, configPath = join(cwd, 'smokejumper.config.yaml')): Promise<string> {
   const planDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd', 'plan');
   await mkdir(planDir, { recursive: true });
   const answerPath = join(planDir, 'answer.json');
@@ -98,7 +98,7 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
 describe('every command that reads the config gives it its session, at the call (D344)', () => {
   const ROWS: Array<[string, (cwd: string) => Promise<string[]>, string]> = [
     ['plan', async () => ['plan'], 'give a route or URL to plan'],
-    ['plan --ingest', async (cwd) => ['plan', '--ingest', await packFor(cwd, join(cwd, 'elsewhere.config.mjs'))], 'this pack was built for'],
+    ['plan --ingest', async (cwd) => ['plan', '--ingest', await packFor(cwd, join(cwd, 'elsewhere.config.yaml'))], 'this pack was built for'],
     ['auth login', async () => ['auth', 'login', 'nope'], 'unknown auth state "nope"'],
     ['auth from-chrome', async () => ['auth', 'from-chrome', 'nope'], 'unknown auth state "nope"'],
     ['baseline --spec', async () => ['baseline', '--spec', 'nope'], 'matches no spec'],

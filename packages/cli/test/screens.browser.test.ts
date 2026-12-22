@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, runCli, tempProject } from './helpers';
+import { latestRun, runCli, tempProject, configYaml } from './helpers';
 
 /** A page that is laid out at the width of its screen and tells its server the size of its window. */
 const PAGE =
@@ -21,10 +21,9 @@ describe('the screens of a run of the CLI (D411)', () => {
   const project = () =>
     tempProject(
       {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: ['tablet', { name: 'classic', width: 1600, ratio: '4:3' }, { name: 'short', width: 1000, height: 700 }] });\n`,
+        'smokejumper.config.yaml': configYaml({ baseURL: server.url, viewports: ['tablet', { name: 'classic', width: 1600, ratio: '4:3' }, { name: 'short', width: 1000, height: 700 }] }),
         'smokejumper/specs/specs.yaml': 'shop:\n  route: /shop\n  purpose: p\n  status: approved\nown:\n  route: /own\n  purpose: p\n  status: approved\n  viewports: [1000, 1100]\n',
       },
-      { linkCli: true },
     );
 
   it("opens a preset, a ratio of the project and a spec's own widths at their heights, and records the screens", async () => {

@@ -6,12 +6,13 @@ import { shellQuote } from '../src/commands/review-pack';
 import { offeredSpecs } from '../src/commands/spec-refresh-answer';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 // `plan --refresh` and its ingest (D333, Task 7): a pack for the specs that exist, and an answer whose `specUpdates` are applied
 // by the same code as the review pass's (drafts in place, everything else a proposal). No browser here: the pack is written by
 // hand, as `plan --refresh` writes it; the browser run is `plan-pack.browser.test.ts`.
 
-export const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+export const CONFIG = configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' });
 
 export const PACKED_AT = '2026-12-19T23:30:00.000Z';
 
@@ -68,7 +69,7 @@ export async function project(): Promise<Fixture> {
   const specsDir = join(cwd, SPECS_REL);
   await mkdir(planDir, { recursive: true });
   await mkdir(specsDir, { recursive: true });
-  await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
   await writeFile(join(specsDir, 'specs.yaml'), SPECS_YAML);
   await writeFile(join(specsDir, 'contact.md'), CONTACT_MD);
   return { cwd, runDir, planDir, specsDir, yamlPath: join(specsDir, 'specs.yaml'), mdPath: join(specsDir, 'contact.md'), answerPath: join(planDir, 'answer.json'), packPath: join(planDir, 'pack.json') };
@@ -82,7 +83,7 @@ export async function refreshPackOf(f: Fixture, over: Record<string, unknown> = 
     kind: 'refresh',
     packedAt: PACKED_AT,
     runDir: f.runDir,
-    configPath: join(f.cwd, 'smokejumper.config.mjs'),
+    configPath: join(f.cwd, 'smokejumper.config.yaml'),
     specsDir: f.specsDir,
     baseURL: 'http://localhost:3100',
     routes: ROUTES.map((route, i) => ({ route, url: `http://localhost:3100${route}`, title: `Page ${i + 1}`, links: [], snapshot: `plan/${i + 1}.yml` })),

@@ -9,7 +9,7 @@ import type { GivenFlag } from '../src/given-flags';
 import { RUN_ENV_NAMES, runConfigOf, type RunScope } from '../src/provenance/run-config';
 
 const ROOT = '/work/project';
-const FILE = `${ROOT}/smokejumper.config.mts`;
+const FILE = `${ROOT}/smokejumper.config.yaml`;
 /** a secret that has no shape any detector knows, long enough to be matched exactly (8 characters or more) */
 const PLAIN = 'hunter2-like-secret';
 /** the screens of a config that names none, as entries of the list */
@@ -30,7 +30,7 @@ describe('runConfigOf: the settings of a project run', () => {
   it('names the config file, never a path, and shows an untouched config as defaults', () => {
     const out = run();
 
-    expect(out.file).toBe('smokejumper.config.mts');
+    expect(out.file).toBe('smokejumper.config.yaml');
     expect(setting('viewports')).toEqual({ key: 'viewports', value: '["phone","tablet","windows-16","macbook-16"]', state: 'default', items: DEFAULT_SCREENS });
     expect(setting('crawl.maxPages')).toEqual({ key: 'crawl.maxPages', value: '50', state: 'default' });
     expect(setting('checks.security.rules.open-cors')).toEqual({ key: 'checks.security.rules.open-cors', value: 'true', state: 'default' });
@@ -346,7 +346,7 @@ describe('runConfigOf: the flags', () => {
   });
 
   it('shows --config and --cwd as only that they are set: they are absolute paths with a user name', () => {
-    const out = run({ flags: [flag('--config', '/Users/jane/clients/acme/smokejumper.config.mjs'), flag('--cwd', '/Users/jane/clients/acme')] });
+    const out = run({ flags: [flag('--config', '/Users/jane/clients/acme/smokejumper.config.yaml'), flag('--cwd', '/Users/jane/clients/acme')] });
 
     expect(out.flags).toEqual([
       { name: '--config', value: 'set' },

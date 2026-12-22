@@ -10,6 +10,7 @@ import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 import { RUN_ID, STARTED_DAY, REVIEWER, YAML_REL, SPECS_YAML, pg, fixture, review, answerOf, ingest, read, readJson, packJson, proposalsOf, showWith, withPack, sameText, type Fixture, type FixtureOptions } from './review-refresh-shared';
+import { configYaml } from './helpers';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -142,7 +143,7 @@ describe('review --ingest twice', () => {
 // so a draft with no `auth` of its own is refreshed by proposal, as a draft with `auth` is.
 describe('review --ingest of a run that signs in proposes, never writes in place (D356)', () => {
   const UPDATE = [{ specId: 'pricing', summary: 'Shows the orders of the test account.' }];
-  const configWith = (http: string): string => `export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', http: ${http} };\n`;
+  const configWith = (http: object): string => configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic', http });
   const SIGNED_IN_LINE = (fx: Fixture): string => `spec pricing: proposal (summary): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${showWith(fx)}\n`;
 
   async function inEnv(cwd: string, args: string[], env: Record<string, string>) {
@@ -157,16 +158,16 @@ describe('review --ingest of a run that signs in proposes, never writes in place
     return inEnv(fx.cwd, [fx.dir, '--ingest', file], env);
   }
   /** A project whose config carries `http` (or none), with the pack built in `packEnv`. */
-  async function packed(http: string | null, packEnv: Record<string, string> = {}, opts: FixtureOptions = {}): Promise<Fixture> {
+  async function packed(http: object | null, packEnv: Record<string, string> = {}, opts: FixtureOptions = {}): Promise<Fixture> {
     const fx = await fixture(opts);
-    if (http !== null) await writeFile(join(fx.cwd, 'smokejumper.config.mjs'), configWith(http));
+    if (http !== null) await writeFile(join(fx.cwd, 'smokejumper.config.yaml'), configWith(http));
     expect((await inEnv(fx.cwd, [fx.dir], packEnv)).code).toBe(0);
     return fx;
   }
 
   it.each([
-    ['http.headers', '{ headers: { "x-vercel-protection-bypass": "s3cr3t-token" } }'],
-    ['http.credentials', '{ credentials: { username: "u", password: "p" } }'],
+    ['http.headers', { headers: { 'x-vercel-protection-bypass': 's3cr3t-token' } }],
+    ['http.credentials', { credentials: { username: 'u', password: 'p' } }],
   ])('keeps the bytes of a draft with no auth and proposes the update when the config has %s', async (_name, http) => {
     const fx = await packed(http);
     const before = await sameText([fx.yamlPath]);
@@ -256,7 +257,7 @@ describe('review --ingest of a run that signs in proposes, never writes in place
   });
 
   it('proposes when pack.json lost its access key (a hand edit, a pack of an older tool) and the config sends a header', async () => {
-    const fx = await packed('{ headers: { "x-a": "b" } }');
+    const fx = await packed({ headers: { 'x-a': 'b' } });
     const { access, ...rest } = await packJson(fx);
     await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify(rest));
     const before = await sameText([fx.yamlPath]);
@@ -280,7 +281,7 @@ describe('review --ingest of a run that signs in proposes, never writes in place
   });
 
   it('control: http.ignoreHTTPSErrors alone sends nothing, so the draft is rewritten in place', async () => {
-    const fx = await packed('{ ignoreHTTPSErrors: true }');
+    const fx = await packed({ ignoreHTTPSErrors: true });
 
     const r = await ingestIn(fx, {});
 
@@ -289,7 +290,7 @@ describe('review --ingest of a run that signs in proposes, never writes in place
   });
 
   it('control: an empty http.headers sends nothing, so the draft is rewritten in place', async () => {
-    const fx = await packed('{ headers: {} }');
+    const fx = await packed({ headers: {} });
 
     const r = await ingestIn(fx, { SMOKEJUMPER_HEADERS: ' ' });
 

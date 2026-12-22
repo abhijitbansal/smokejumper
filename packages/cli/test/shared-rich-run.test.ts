@@ -13,6 +13,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { buildRunReport, executeAndReport } from '../src/commands/shared';
 import { withSession } from '../src/session';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 const launch = vi.hoisted(() => vi.fn(async () => ({ close: async () => undefined })));
 
@@ -108,7 +109,7 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
 /** `executeAndReport` of `run --changed` in a project that holds a config file, with no affected spec unless `affected` adds one */
 async function executeChanged(env: Record<string, string> = {}, newRoutes: string[] = [], base = 'main', affected = false) {
   const project = await makeTempDir('sj-shared-changed-');
-  await writeFile(join(project, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}' };\n`);
+  await writeFile(join(project, 'smokejumper.config.yaml'), configYaml({ baseURL: baseURL }));
   await mkdir(join(project, 'smokejumper', 'specs'), { recursive: true });
   if (affected) await writeFile(join(project, 'smokejumper', 'specs', 'home.md'), '---\nroute: /\npurpose: The home page.\nstatus: approved\n---\n');
   const fake = fakeIo(project, { CI: '', SMOKEJUMPER_LOG_DIR: join(await makeTempDir('sj-shared-log-'), 'logs'), NO_COLOR: '1', ...env });

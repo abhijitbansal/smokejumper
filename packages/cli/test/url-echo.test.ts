@@ -3,12 +3,12 @@ import { prepareCrawl } from '../src/commands/crawl';
 import { runPlan } from '../src/commands/plan';
 import { prepareRun } from '../src/commands/run';
 import { fakeIo } from './fake-io';
-import { tempProject } from './helpers';
+import { tempProject, configYaml } from './helpers';
 
 // A URL a user typed is echoed in an error line. The password in it must not reach the terminal or a CI log (D178).
 const BAD_URL = 'ftp://ci:s3cret@host.test';
 
-const project = () => tempProject({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n" });
+const project = () => tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', framework: 'generic' }) });
 
 describe('a URL argument that is rejected is echoed without its credentials', () => {
   it('run --base-url', async () => {

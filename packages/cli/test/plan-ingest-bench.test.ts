@@ -5,6 +5,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
 
 // A measurement, not a test: it asserts nothing and is skipped unless SMOKEJUMPER_BENCH is set to the path of a file. It runs
 // `plan --ingest` of a pack of N routes with no flow (N drafts, all entries of specs.yaml) and appends the wall time to that file (D385).
@@ -17,13 +18,13 @@ describe.skipIf(process.env['SMOKEJUMPER_BENCH'] === undefined)('plan --ingest o
     const runDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd');
     const planDir = join(runDir, 'plan');
     await mkdir(planDir, { recursive: true });
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n");
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
     const routes = Array.from({ length: DRAFTS }, (_, i) => `/r${String(i).padStart(3, '0')}`);
     const answerPath = join(planDir, 'answer.json');
     const pack: PlanPack = {
       schemaVersion: 1,
       runDir,
-      configPath: join(cwd, 'smokejumper.config.mjs'),
+      configPath: join(cwd, 'smokejumper.config.yaml'),
       specsDir: join(cwd, 'smokejumper', 'specs'),
       baseURL: 'http://localhost:3100',
       routes: routes.map((route, i) => ({ route, url: `http://localhost:3100${route}`, title: `Page ${i}`, links: [], screenshot: `plan/${i}.png`, snapshot: `plan/${i}.yml` })),

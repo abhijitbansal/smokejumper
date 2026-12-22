@@ -11,7 +11,7 @@ import type { Report } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import type { LiveServer } from '../src/live/server';
-import { cliBin, latestRun, page as sitePage, runCli, tempProject } from './helpers';
+import { cliBin, latestRun, page as sitePage, runCli, tempProject, configYaml } from './helpers';
 import { ignoreText, liveReport, liveRun, startLive, tokenOf, writeIgnore, type LiveRun } from './live-shared';
 import { tinyPng } from './report-fixture';
 import { ID_A, ID_B } from '../../report/test/members-shared';
@@ -333,7 +333,7 @@ describe('the built command', () => {
   it('saves what was chosen, and the next run ignores it', async () => {
     const site = await startServer({ routes: { '/': respond.html(sitePage('<p>shop</p><script>console.error("vendor boom")</script>')) } });
     servers.push(site);
-    const cwd = await tempProject({ 'smokejumper.config.mjs': `export default { baseURL: '${site.url}', viewports: [1440] };\n` });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440] }) });
     const first = await runCli(['crawl', site.url], { cwd });
     expect(first.code).toBe(1);
     const ran = await latestRun(cwd);

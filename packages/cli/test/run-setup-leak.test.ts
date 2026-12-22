@@ -21,6 +21,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
+import { configYaml } from './helpers';
 
 scrubGitEnv();
 
@@ -58,7 +59,7 @@ const ON_PURPOSE = {
   'a header name': 'x-vercel-protection-bypass',
   'a sign-in name': 'admin',
   'a file name': 'notes-quarterly.txt',
-  'the config file name': 'smokejumper.config.mjs',
+  'the config file name': 'smokejumper.config.yaml',
   'the origin of the model address': 'https://models.example.test',
   'a glob the project excludes': '/internal/acme-payroll/*',
   'the name of a variable of the environment': 'SMOKEJUMPER_HEADERS',
@@ -78,7 +79,7 @@ interface Surfaces {
   code: number;
 }
 
-function configFor(baseURL: string): object {
+function configFor(baseURL: string): Record<string, unknown> {
   const outside = `/Users/${HOME_FOLDER}`;
   return {
     baseURL,
@@ -104,8 +105,8 @@ async function project(baseURL: string): Promise<{ root: string; configPath: str
   const root = join(await realpath(await makeTempDir('sj-leak-')), HOME_FOLDER, 'project');
   mkdirSync(root, { recursive: true });
   git(root, 'init', '-q', '-b', BRANCH);
-  const configPath = join(root, 'smokejumper.config.mjs');
-  writeFiles(root, { 'smokejumper/specs/page.md': SPEC, 'smokejumper.config.mjs': `export default ${JSON.stringify(configFor(baseURL), null, 2)};\n` });
+  const configPath = join(root, 'smokejumper.config.yaml');
+  writeFiles(root, { 'smokejumper/specs/page.md': SPEC, 'smokejumper.config.yaml': configYaml(configFor(baseURL)) });
   commitAll(root, 'base');
   writeFiles(root, {
     'notes-quarterly.txt': 'x',
@@ -189,7 +190,7 @@ describe.each([
   it('runs, and writes a report that parses with the setup in it', () => {
     expect(s.code).toBe(0);
     const report = ReportSchema.parse(JSON.parse(s.reportJson));
-    expect(report.run.config?.file).toBe('smokejumper.config.mjs');
+    expect(report.run.config?.file).toBe('smokejumper.config.yaml');
     expect(report.run.config?.settings.length).toBeGreaterThan(30);
     expect(report.run.git?.files?.map((f) => f.path)).toContain('notes-quarterly.txt');
   });
