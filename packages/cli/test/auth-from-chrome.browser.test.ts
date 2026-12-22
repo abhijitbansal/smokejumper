@@ -408,10 +408,14 @@ describe('a tab that opens after the read limit, over real CDP', () => {
     await expect(read).rejects.toThrow('Chrome took too long to answer; nothing saved');
     const targetId = await delivered!;
     const session = await chrome.newBrowserCDPSession();
-    const { targetInfos } = await session.send('Target.getTargets');
-    const left = targetInfos.filter((target) => target.targetId === targetId);
-    if (left.length > 0) await session.send('Target.closeTarget', { targetId }); // leave the shared browser clean
-    await session.detach();
-    expect(left).toEqual([]);
+    const isOpen = async (): Promise<boolean> => (await session.send('Target.getTargets')).targetInfos.some((target) => target.targetId === targetId);
+    try {
+      // Chrome answers a close before the tab has left its list, so the list is read until it has
+      await expect.poll(isOpen, { timeout: 10_000, message: 'the tab stays open in Chrome' }).toBe(false);
+    } finally {
+      // leave the shared browser clean; the tab may be gone by now
+      if (await isOpen()) await session.send('Target.closeTarget', { targetId }).catch(() => undefined);
+      await session.detach();
+    }
   });
 });
