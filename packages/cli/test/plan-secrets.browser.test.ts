@@ -19,11 +19,15 @@ const ANSWER = {
   invariants: [`The key ${SECRET} is shown`],
 };
 
+/** An answer that puts the value into names: a flow id and a tag, whose shape has no room for the mark. */
+const NAMED_FLOWS = [{ id: `show-${SECRET}`, steps: [`Click ${SECRET}`] }];
+
 let site: TestServer;
 let fake: FakeOpenAI;
+let modelAnswer: object = ANSWER;
 beforeAll(async () => {
   site = await startServer({ routes: { '/': respond.html(HOME) } });
-  fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify(ANSWER), { prompt_tokens: 10, completion_tokens: 10 }) }));
+  fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify(modelAnswer), { prompt_tokens: 10, completion_tokens: 10 }) }));
 });
 afterAll(async () => {
   await site.close();
@@ -119,6 +123,45 @@ describe('a known secret that a page gives back to plan', () => {
     expect(ingested.code).toBe(0);
     expect(textOf(ingested.files, 'spec-proposals.json')).toContain('Shows the key REDACTED.');
     expect(holding(ingested.files)).toEqual([]);
+  });
+
+  it('keeps a flow id that holds the value, which is a name, when the model drafts', { timeout: 60_000 }, async () => {
+    const dir = await project();
+    modelAnswer = { ...ANSWER, flows: NAMED_FLOWS };
+
+    const r = await runCli(['plan', '/'], { cwd: dir }).finally(() => (modelAnswer = ANSWER));
+    const proposals = textOf(await written(dir), 'spec-proposals.json');
+
+    expect(r.code).toBe(0);
+    expect(proposals).toContain(`show-${SECRET}`);
+    expect(proposals).toContain('Click REDACTED');
+  });
+
+  it('keeps a flow id and a tag that hold the value in the draft of an answer to a pack', { timeout: 60_000 }, async () => {
+    const dir = await project();
+    const packed = await runCli(['plan', '--pack', '/'], { cwd: dir });
+
+    const ingested = await ingest(dir, packed.stdout, { drafter: {}, drafts: [{ route: '/', ...ANSWER, flows: NAMED_FLOWS, tags: [SECRET] }] });
+
+    expect(ingested.code).toBe(0);
+    expect(textOf(ingested.files, 'specs.yaml')).toContain(SECRET);
+    expect(textOf(ingested.files, 'specs.yaml')).toContain('Shows the key REDACTED.');
+    expect(textOf(ingested.files, 'spec-proposals.json')).toContain(`show-${SECRET}`);
+    expect(textOf(ingested.files, 'spec-proposals.json')).toContain('Click REDACTED');
+  });
+
+  it('keeps a flow id and a tag that hold the value in the updates of an answer to a refresh pack', { timeout: 60_000 }, async () => {
+    const dir = await project();
+    await runCli(['plan', '--no-model', '/'], { cwd: dir });
+    const packed = await runCli(['plan', '--refresh'], { cwd: dir });
+
+    const ingested = await ingest(dir, packed.stdout, { drafter: {}, specUpdates: [{ specId: 'index', flows: NAMED_FLOWS, tags: [SECRET] }] });
+    const proposals = textOf(ingested.files, 'spec-proposals.json');
+
+    expect(ingested.code).toBe(0);
+    expect(proposals).toContain(`show-${SECRET}`);
+    expect(proposals).toContain('Click REDACTED');
+    expect([...ingested.files.values()].join('\n')).not.toContain('- REDACTED');
   });
 
   it('control: the same value is written as the page gives it when the run holds no such secret', { timeout: 60_000 }, async () => {

@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
-import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, ReadTimeout, redactText, scrubDeep, type ReportDraft } from '@smokejumper/core';
+import { bounded, DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, ReadTimeout, redactText, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type Flow, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import { firstLine, plainLine } from '../text';
 import { fitProposals, leftOutLine } from './plan-ingest-flows';
+import { maskedFlows } from './plan-scrub';
 import { draftText, todayUtc, type DraftWho } from './plan-write';
 import { shellQuote } from './review-pack';
 import { writeRunFiles } from './run-files';
@@ -235,7 +236,7 @@ export async function draftNewRoutes(opts: NewRouteDrafts, made: Drafting = { dr
       await writeFile(join(opts.runDir, 'drafts', name), text);
       drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
       texts[`drafts/${name}`] = text;
-      withFlows.push({ name, text, flows: scrubDeep(draft.frontmatter.flows, scrub) });
+      withFlows.push({ name, text, flows: maskedFlows(draft.frontmatter.flows, scrub) });
     } catch (e) {
       warnings.push(`no draft for ${route}: it could not be written (${plainLine((e as NodeJS.ErrnoException).code ?? 'error')})`);
     }

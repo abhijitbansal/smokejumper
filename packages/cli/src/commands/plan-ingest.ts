@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
-import { redactDeep, redactText, scrubDeep } from '@smokejumper/core';
+import { redactDeep, redactText } from '@smokejumper/core';
 import { loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import type { Io } from '../io';
@@ -14,7 +14,7 @@ import { firstLine, plainLine } from '../text';
 import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type PlanPackRoute } from './plan-answer';
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
-import { scrubbedDraft } from './plan-scrub';
+import { maskedText, scrubbedDraft } from './plan-scrub';
 import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
 import { ingestRefresh } from './plan-refresh-ingest';
@@ -215,7 +215,7 @@ function collectDrafts(
       continue;
     }
     // an agent may read a known secret off a picture of the page, which is not masked: it goes into no spec and no proposal (D427)
-    const item = scrubDeep(given, project.scrub);
+    const item = maskedText(given, project.scrub);
     const route = project.scrub(packRoute.route);
     const planned = PlannerOutputSchema.parse(item);
     const draft = withFirstReview(

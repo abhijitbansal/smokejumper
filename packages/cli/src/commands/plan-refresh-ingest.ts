@@ -1,11 +1,12 @@
 import { basename, dirname, join } from 'node:path';
-import { jsonPath, redactDeep, scrubDeep } from '@smokejumper/core';
+import { jsonPath, redactDeep } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { Scrub } from '../provenance/known-secrets';
 import { plainLine } from '../text';
 import type { PlanOptions } from './plan';
 import { PlanRefreshAnswerSchema, type PlanPack } from './plan-answer';
+import { maskedText } from './plan-scrub';
 import { refreshSpecs } from './review-refresh';
 import { folderAmong, usageError, writeRunFiles } from './run-files';
 import { validateSpecUpdates } from './spec-refresh-answer';
@@ -121,7 +122,7 @@ export async function ingestRefresh(input: RefreshIngestInput): Promise<number> 
     specs: project.specs,
     access: project.access,
     // an agent may read a known secret off a picture of a page: it goes into no spec and no proposal (D427); the id stays, to match
-    updates: updates.map((update) => ({ ...scrubDeep(update, project.scrub), specId: update.specId })),
+    updates: updates.map((update) => ({ ...maskedText(update, project.scrub), specId: update.specId })),
     reviewer: drafter,
     io,
     options,

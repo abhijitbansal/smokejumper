@@ -153,6 +153,20 @@ describe('a known secret that a new route gives back', () => {
     expect(written).toContain('Key REDACTED');
     expect([written, ...Object.values(result.texts)].filter((text) => text.includes('hunter2'))).toEqual([]);
   });
+
+  it('keeps the id of a proposed flow, which is a name, and masks its steps (D427)', async () => {
+    const runDir = await makeTempDir('sj-drafts-');
+    const config = resolveConfig({ baseURL: site.url }, runDir, null);
+    const scrub = (text: string): string => text.replaceAll('hunter2-long-value', 'REDACTED');
+    const value = { purpose: 'A page.', flows: [{ id: 'show-hunter2-long-value', steps: ['Click Show hunter2-long-value'] }], invariants: [] };
+    const client = { call: async () => ({ ok: true, value }) } as unknown as ModelClient;
+
+    await draftNewRoutes({ routes: ['/echo'], baseURL: site.url, config, browser, client, runDir, runRef: 'run', deadline: Date.now() + 60_000, scrub });
+
+    const proposals = await readFile(join(runDir, 'spec-proposals.json'), 'utf8');
+    expect(proposals).toContain('show-hunter2-long-value');
+    expect(proposals).toContain('Click Show REDACTED');
+  });
 });
 
 describe('the time and the faults of the drafting (D424)', () => {

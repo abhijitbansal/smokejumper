@@ -1235,7 +1235,7 @@ A value is not taken as a secret when it plainly is none: the host or origin of 
 **What is not masked.** Look at a report before you send it:
 
 - **Routes.** The `route` of a page, a finding, a flow, a judgment and a judge input, `newRoutes`, the skipped paths, and the file names made from a route. An ignore entry, a baseline, a comparison and `junit.xml` find a page by them.
-- **Names.** Spec ids, flow ids, check and rule names and setting names, so the report stays a valid report.
+- **Names.** Spec ids, flow ids, tags, check and rule names and setting names, so a report and a spec stay valid.
 - **Pictures.** Screenshots, and the pictures of a pack, show what the page shows.
 - **Traces.** A trace records every request with its headers.
 - **The cookies of a saved sign-in**, and the other values of its file (`.auth/`). They are not in the list, so a session id that a page shows stays.

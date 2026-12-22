@@ -14,9 +14,21 @@ export const scrubbedPage = (page: Crawled, scrub: Scrub): Crawled => ({
   links: page.links.map(scrub),
 });
 
+/** Flows with their steps and expectations masked. A flow id is a name with a shape of its own: it stays, as in a report. */
+export const maskedFlows = <F extends { id: string }>(flows: readonly F[], scrub: Scrub): F[] => flows.map((flow) => ({ ...scrubDeep(flow, scrub), id: flow.id }));
+
+/** What a model or an agent wrote for a spec, with its free text masked. Flow ids and tags are names and stay. */
+export function maskedText<T extends { flows?: ReadonlyArray<{ id: string }> | undefined; tags?: readonly string[] | undefined }>(value: T, scrub: Scrub): T {
+  return {
+    ...scrubDeep(value, scrub),
+    ...(value.flows === undefined ? {} : { flows: maskedFlows(value.flows, scrub) }),
+    ...(value.tags === undefined ? {} : { tags: value.tags }),
+  };
+}
+
 /** A draft with every text the model, or the skeleton, put into the spec masked. */
 export const scrubbedDraft = (draft: DraftSpecResult, scrub: Scrub): DraftSpecResult => ({
   ...draft,
-  frontmatter: scrubDeep(draft.frontmatter, scrub),
+  frontmatter: maskedText(draft.frontmatter, scrub),
   body: scrub(draft.body),
 });
