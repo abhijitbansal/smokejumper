@@ -64,6 +64,8 @@ export interface ResolvedConfig {
   baseURL: string;
   framework: Framework;
   specsDir: string;
+  /** Set when `specsDir` holds a value of `${...}`: it is not printed where a secret would be public. */
+  isSpecsDirFromEnv?: boolean;
   /** as the config writes them; `screens` is what they mean */
   viewports: ViewportEntry[];
   /** the screens of `viewports`, in its order: one for a width */
@@ -512,7 +514,8 @@ export function resolveConfig(input: unknown, root: string, file: string | null,
   if (!result.success) throw schemaError(result.error, data, where, fromEnv);
   const warnings: string[] = [];
   crossChecks(result.data, where, warnings, fromEnv);
-  return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
+  const marks = fromEnv.has(settingId(['specsDir'])) ? { isSpecsDirFromEnv: true } : {};
+  return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings, ...marks } as ResolvedConfig;
 }
 
 /** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */

@@ -1,7 +1,7 @@
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
+import { redactDeep, redactText, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
 import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type CompareExtras, type ComparedRun } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import { resolveChoice } from '../compare/choice';
@@ -167,7 +167,10 @@ async function comparisonOf(report: Report, file: string, options: CommentOption
   }
 }
 
-type DraftOptions = { draftTexts: Record<string, string>; specsDir?: string };
+type DraftOptions = { draftTexts: Record<string, string>; specsDir?: string | null };
+
+/** The specs folder as the public comment may name it: not at all when it holds a value of `${...}` (D428), else redacted. */
+const postedSpecsDir = (config: NonNullable<ProjectConfig['config']>): string | null => (config.isSpecsDirFromEnv === true ? null : redactText(config.specsDir));
 
 /** The draft texts of the report and the specs folder, which the adopt line names; none when the report lists no draft. An exit code for a config that cannot be read. */
 async function draftOptionsFor(report: Report, file: string, options: CommentOptions, io: Io, fail: Fail): Promise<DraftOptions | undefined | number> {
@@ -180,7 +183,7 @@ async function draftOptionsFor(report: Report, file: string, options: CommentOpt
     if (e instanceof ConfigError) return fail(e.message);
     throw e;
   }
-  return { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: config.specsDir }) };
+  return { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: postedSpecsDir(config) }) };
 }
 
 /** The repository and the pull request number: the flags, else GITHUB_REPOSITORY and the event; an exit code when either is missing or wrong. */
