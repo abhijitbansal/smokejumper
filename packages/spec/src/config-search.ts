@@ -167,8 +167,12 @@ function isUnder(folder: string, path: string): boolean {
  * folders it lies in are the ones that count).
  */
 async function fileProblem(file: string, dir: string, rules: Rules): Promise<string | null> {
-  // nothing stands behind it, so there is no owner and no mode to ask for
-  if (!(await stat(file).then(() => true, () => false))) return 'it is a link to nothing';
+  // what cannot be reached has no owner and no mode to ask for: a link to nothing, a link loop or a folder that is closed
+  const unreachable = await stat(file).then(
+    () => null,
+    (e: NodeJS.ErrnoException) => e.code ?? 'unknown',
+  );
+  if (unreachable !== null) return unreachable === 'ENOENT' ? 'it is a link to nothing' : `it cannot be read (${unreachable})`;
   const owner = await rules.fileOwner(file);
   if (owner !== rules.uid) return owner === null ? `the owner of ${file} cannot be read` : 'it is owned by another user';
   let isLink: boolean;

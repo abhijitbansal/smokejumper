@@ -655,6 +655,17 @@ describe('findConfig', () => {
       expect([found.file, found.stopped]).toEqual([null, `${link} was not loaded: it is a link to nothing`]);
     });
 
+    // something does stand behind this one, as far as anyone can tell, so "a link to nothing" would mislead
+    it.skipIf(links)('says that a link loop above the working directory cannot be read, with the reason of the system', async () => {
+      const t = await tree();
+      const link = join(t.root, 'apps', 'smokejumper.config.yaml');
+      await symlink(link, link);
+
+      const found = await findConfig(t.sub, { platform: 'linux', uid: process.getuid?.(), env: {} });
+
+      expect([found.file, found.stopped]).toEqual([null, `${link} was not loaded: it cannot be read (ELOOP)`]);
+    });
+
     it.each(['smokejumper.config.yaml', 'smokejumper.config.ts'])('takes a folder named %s for no config, which hides no other name', async (name) => {
       const t = await tree();
       await mkdir(join(t.sub, name));
