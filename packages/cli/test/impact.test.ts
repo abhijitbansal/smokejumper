@@ -280,16 +280,17 @@ const targetIds = (result: ExecuteArgs | number): string[] =>
   typeof result === 'number' ? [`exit ${result}`] : result.targets.map((t) => t.spec.id);
 
 describe('run --changed with no spec at all names the specs folder as one plain line (D424)', () => {
-  it('writes no control character of specsDir to the terminal', async () => {
-    const dir = repo({ 'smokejumper.config.yaml': configOf({ specsDir: 'none\u001b[2K\nfake' }) });
+  // the loader refuses control characters in a path; a line separator and a bidi control are not ones, and are cleaned here
+  it('writes no line separator or bidi control of specsDir to the terminal', async () => {
+    const dir = repo({ 'smokejumper.config.yaml': configOf({ specsDir: 'none\u2028fake\u202e' }) });
     git(dir, 'checkout', '-q', '-b', 'feature');
     writeFiles(dir, { 'README.md': '# shop, again\n' });
 
     const { result, stderr } = await prepare(dir, {});
 
     expect(result).toBe(0);
-    expect(stderr).toContain('there is no spec in none [2K fake\n');
-    expect(stderr).not.toContain('\u001b');
+    expect(stderr).toContain('there is no spec in nonefake\n');
+    expect(stderr).not.toMatch(/[\u2028\u202e]/);
   });
 });
 
