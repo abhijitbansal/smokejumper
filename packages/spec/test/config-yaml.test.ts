@@ -535,7 +535,7 @@ describe('a key that looks like a key and its value', () => {
 // The last `@` of that part ends the user info, so an `@` inside it moves nothing
 describe('a ${...} before the @ of an address', () => {
   const REFUSED = (path: string, way: string, name = 'SJ_PW'): string =>
-    `config key "${path}": the value of the environment variable ${name} stands before the "@" of the address and moves it to another host or scheme, or leaves it no address; write /, \\, ? and # percent-encoded (%2F, %5C, %3F, %23)${way}`;
+    `config key "${path}": the value of the environment variable ${name} stands before the "@" of the address and holds /, \\, ? or #, which ends the user name and the password early; write it percent-encoded (%2F, %5C, %3F, %23)${way}`;
   const VALUES = ['p/w0rd', 'p\\w0rd', 'p?w0rd', 'p#w0rd'];
   const WAY = ', or give it in http.credentials';
 
@@ -560,6 +560,12 @@ describe('a ${...} before the @ of an address', () => {
     ['an e-mail address as the user name', 'http://${SJ_USER}:pw@h.test', { SJ_USER: 'me@x.test' }, 'http://me@x.test:pw@h.test'],
     ['a password with an @', 'http://u:${SJ_PW}@h.test', { SJ_PW: 'p@ss' }, 'http://u:p@ss@h.test'],
     ['a scheme from a variable', '${SJ_SCHEME}://u:pw@h.test', { SJ_SCHEME: 'https' }, 'https://u:pw@h.test'],
+    ['a part of the scheme from a variable', 'http${SJ_S:-}://u:pw@h.test', {}, 'http://u:pw@h.test'],
+    ['a host from a variable, where the path holds an @ too', 'http://u:pw@${SJ_HOST}/@scope', { SJ_HOST: 'h.test/a' }, 'http://u:pw@h.test/a/@scope'],
+    ['a port from a variable, where the path holds an @ too', 'http://u:pw@h.test:${SJ_PORT}/@scope', { SJ_PORT: '8080' }, 'http://u:pw@h.test:8080/@scope'],
+    ['an address from a variable, where an @ follows', '${SJ_BASE}@scope/app', { SJ_BASE: 'http://h.test/' }, 'http://h.test/@scope/app'],
+    ['the scheme and the user info from a variable', '${SJ_START}@h.test', { SJ_START: 'http://u:pw' }, 'http://u:pw@h.test'],
+    ['a value in the query, where an @ follows', 'http://h.test?a=${SJ_Q}@x', { SJ_Q: 'b/c' }, 'http://h.test?a=b/c@x'],
     ['a scheme and its slashes from a variable', '${SJ_P}u:${SJ_PW}@h.test', { SJ_P: 'http://', SJ_PW: 'p@ss' }, 'http://u:p@ss@h.test'],
     ['a host from a variable, where an @ follows in the path', 'http://${SJ_HOST}/@x', { SJ_HOST: 'h.test' }, 'http://h.test/@x'],
     ['a whole origin from a variable, where an @ follows in the path', '${SJ_ORIGIN}/@x', { SJ_ORIGIN: 'http://h.test' }, 'http://h.test/@x'],
@@ -576,8 +582,7 @@ describe('a ${...} before the @ of an address', () => {
   // each of these reads as another host than the one written after the last "@"
   it.each<[string, string, Record<string, string>, string]>([
     ['an address written with one slash', 'http:/${SJ_PW}@h.test', { SJ_PW: 'other.test/x' }, 'SJ_PW'],
-    ['a scheme from a variable before it', '${SJ_P}${SJ_PW}@h.test', { SJ_P: 'http://', SJ_PW: 'other.test/x' }, 'SJ_PW'],
-    ['an address before the @ that is a variable', '${SJ_PW}@h.test', { SJ_PW: 'http://other.test/x' }, 'SJ_PW'],
+    ['a scheme from a variable before it', '${SJ_P}://${SJ_PW}@h.test', { SJ_P: 'http', SJ_PW: 'other.test/x' }, 'SJ_PW'],
     ['the second of two variables', 'http://${SJ_USER}:${SJ_PW}@h.test', { SJ_USER: 'u', SJ_PW: 'p/w' }, 'SJ_PW'],
     ['the first of two variables', 'http://${SJ_PW}:${SJ_OTHER}@h.test', { SJ_PW: 'p/w', SJ_OTHER: 'x' }, 'SJ_PW'],
   ])('refuses a value that moves the host in %s, and names its variable', async (_case, written, env, name) => {
@@ -585,7 +590,7 @@ describe('a ${...} before the @ of an address', () => {
   });
 
   const PIECES = ['a', '1', 'http', ':', '/', '\\', '?', '#', '@', '.', ' ', '%', '[', ']'];
-  const WRITTEN = ['http://u:${V}@h.test', 'http://${V}@h.test', 'http:/${V}@h.test', 'http://${V}:pw@h.test', '${V}@h.test', '${V}${V}@h.test'];
+  const WRITTEN = ['http://u:${V}@h.test', 'http://${V}@h.test', 'http:/${V}@h.test', 'http://${V}:pw@h.test', 'http${N:-}://${V}@h.test'];
 
   prop.prop([fc.array(fc.constantFrom(...PIECES), { minLength: 1 }).map((parts) => parts.join('')), fc.constantFrom(...WRITTEN)], { numRuns: 500 })(
     'never loads an http address whose host a value before the @ has moved',
