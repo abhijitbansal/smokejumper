@@ -265,6 +265,54 @@ describe('withSession', () => {
 
 const ERASE_2 = '\u001b[2A\r\u001b[0J';
 
+const KEYED = resolveConfig({ baseURL: 'http://x', http: { headers: { 'x-api-key': CANARY } } }, '/r', null);
+
+describe('a known secret on the terminal (D427)', () => {
+  const say = async (s: Session): Promise<number> => {
+    s.io.err(`warning: GET /data/${CANARY}/list 500\n`);
+    s.io.err(`lighthouse: /data/${CANARY}/list\n`);
+    throw new Error(`refused ${CANARY}`);
+  };
+
+  it('is masked in the live lines and in the error, the stack of --verbose included, as in the run log', async () => {
+    const { dir, fake, deps } = await setup();
+
+    await withSession(fake.io, { verbose: true }, 'run', async (s) => {
+      addConfigSecrets(s, KEYED, {});
+      return say(s);
+    }, deps);
+
+    expect(fake.stderr()).toContain('warning: GET /data/REDACTED/list 500\nlighthouse: /data/REDACTED/list\nerror: unexpected failure: refused REDACTED\n');
+    expect(fake.stderr()).not.toContain(CANARY);
+    expect(readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8')).not.toContain(CANARY);
+  });
+
+  it('control: with no secret told, the same lines stand as they were written', async () => {
+    const { fake, deps } = await setup();
+
+    await withSession(fake.io, {}, 'run', say, deps);
+
+    expect(fake.stderr()).toBe(`warning: GET /data/${CANARY}/list 500\nlighthouse: /data/${CANARY}/list\nerror: unexpected failure: refused ${CANARY}\n`);
+  });
+
+  it('is masked in the banner, the live area and the pass lines of a terminal', async () => {
+    const { fake, deps } = await richSetup();
+    const route = `/${CANARY}`;
+
+    await withSession(fake.io, {}, 'run', async (s) => {
+      addConfigSecrets(s, KEYED, {});
+      s.banner({ version: '0.4.0', command: 'run', target: `http://localhost:3000${route}` });
+      s.onEvent({ ...passStart(`${route}@375`), route, url: `http://localhost${route}` } as RunEvent);
+      s.onEvent(passEnd(`${route}@375`, { route, url: `http://localhost${route}` }));
+      return 0;
+    }, deps);
+
+    expect(fake.stderr()).toContain('http://localhost:3000/REDACTED');
+    expect(fake.stderr()).toContain('/REDACTED@375');
+    expect(fake.stderr()).not.toContain(CANARY);
+  });
+});
+
 /** a terminal on stderr, colour off, and a ticker the test counts instead of a timer */
 async function richSetup() {
   const base = await setup({ NO_COLOR: '1' });

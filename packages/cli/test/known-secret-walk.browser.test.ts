@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI, type RecordedRequest } from '../../ai/test/helpers/fake-openai';
-import { latestRun, page, runCli, tempProject, type CliResult } from './helpers';
+import { latestRun, page, runCli, tempProject } from './helpers';
 import { heldFiles } from './share-copy-helpers';
 
 const SECRET = 'hunter2-long-value';
@@ -110,9 +110,6 @@ function holders(value: unknown, at = '', found = new Set<string>()): Set<string
   return found;
 }
 
-/** What the command printed after the report was made: the summary, to the end. */
-const afterReport = (r: CliResult): string => r.stderr.slice(r.stderr.indexOf('smokejumper '));
-
 describe('a known secret that the app gives back, in a run', () => {
   // two flows that fail wait for their locator twice: the run takes about 30 s
   it('is in no value of report.json, no text file of the run folder, the copy, --json or the summary', { timeout: 120_000 }, async () => {
@@ -135,8 +132,9 @@ describe('a known secret that the app gives back, in a run', () => {
     expect([...holders(report)]).toEqual([]);
     expect([...all].filter(([, text]) => text.includes(HEAD)).map(([name]) => name)).toEqual([]);
     expect(r.stdout.includes(HEAD)).toBe(false);
-    expect(afterReport(r)).toContain('report: ');
-    expect(afterReport(r).includes(HEAD)).toBe(false);
+    // the whole of stderr: the live lines of the passes, and the summary
+    expect(r.stderr).toContain('report: ');
+    expect(r.stderr.includes(HEAD)).toBe(false);
   });
 });
 
@@ -155,9 +153,12 @@ describe('a known secret in the route a crawl found', () => {
 
   it('stays in the route and in the names of the files made from it, and nowhere else', { timeout: 60_000 }, async () => {
     const dir = await tempProject({ 'smokejumper.config.ts': config().replace(site.url, crawled.url) }, { linkCli: true });
-    await runCli(['crawl', crawled.url, '--max-pages', '3'], { cwd: dir });
+    const r = await runCli(['crawl', crawled.url, '--max-pages', '3'], { cwd: dir });
     const { report } = await latestRun(dir);
 
+    // the route stays in the report, and is masked in the live line of its pass, as in the run log
+    expect(r.stderr).toContain('/data/REDACTED/list@1440');
+    expect(r.stderr.includes(HEAD)).toBe(false);
     expect(report.findings.map((f: { message: string }) => f.message)).toContain('console.error: token REDACTED rejected');
     expect([...holders(report)].sort()).toEqual([
       'findings[].evidence.requestLog',
