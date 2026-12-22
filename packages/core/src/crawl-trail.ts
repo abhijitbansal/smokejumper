@@ -6,6 +6,8 @@ import type { RunSession } from './run-session';
 
 /** Where one link was sent: an address of another origin, or a path of this one. */
 interface SentTo {
+  /** the origin and path as they are, to tell two addresses apart: never written anywhere */
+  key: string;
   /** as a warning names it: paths masked, no query */
   address: string;
   /** the path on this origin, or undefined for another origin */
@@ -37,8 +39,9 @@ export function noteAsked(trail: LinkTrail, link: string): void {
 export function noteSent(trail: LinkTrail, link: string, to: string, origin: string): void {
   if (!trail.asked.has(link)) return;
   const url = new URL(to);
-  if (url.origin !== origin) trail.asked.set(link, { address: `${url.origin}${maskPath(url.pathname)}` });
-  else if (pathKey(url.pathname) !== pathKey(new URL(link).pathname)) trail.asked.set(link, { address: maskPath(url.pathname), path: pathKey(url.pathname) });
+  const path = pathKey(url.pathname);
+  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${maskPath(url.pathname)}` });
+  else if (path !== pathKey(new URL(link).pathname)) trail.asked.set(link, { key: path, address: maskPath(url.pathname), path });
 }
 
 /** The address that two or more links were sent to, the most first, with how many addresses more there are. */
@@ -47,9 +50,9 @@ function mostSentTo(trail: LinkTrail): { to: SentTo; links: number; others: numb
   for (const to of trail.asked.values()) {
     // a redirect of an old link to a page that a link names is normal
     if (to === null || (to.path !== undefined && trail.named.has(to.path))) continue;
-    const seen = counts.get(to.address);
+    const seen = counts.get(to.key);
     if (seen) seen.links++;
-    else counts.set(to.address, { to, links: 1 });
+    else counts.set(to.key, { to, links: 1 });
   }
   const shared = [...counts.values()].filter((c) => c.links >= 2).sort((a, b) => b.links - a.links || a.to.address.localeCompare(b.to.address));
   return shared[0] ? { ...shared[0], others: shared.length - 1 } : undefined;
@@ -79,6 +82,8 @@ function sentAway(trail: LinkTrail): { links: number; address: string } | undefi
  * start page (`startURL`) are incomplete; else links that share one unexpected address are named in a warning only.
  */
 export function judgeLinkTrail(s: RunSession, trail: LinkTrail, startURL: string): void {
+  // a link to where the start page had moved is no linked page either
+  trail.asked.delete(startURL);
   const lost = sentAway(trail);
   if (lost === undefined) {
     const warning = sharedAddressWarning(trail);

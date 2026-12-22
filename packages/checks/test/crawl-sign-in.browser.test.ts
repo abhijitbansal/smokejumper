@@ -188,6 +188,25 @@ describe('a crawl that carries a sign-in', () => {
       });
     });
 
+    it('is incomplete when the start page had moved and links to where it moved', async () => {
+      const app = await startServer({
+        routes: { '/': respond.redirect('/home'), '/home': html('Home', links('/home', '/a', '/b')), '/a': respond.redirect(`${idp.url}/authorize`), '/b': respond.redirect(`${idp.url}/authorize`) },
+      });
+      await withSite(app, async () => {
+        const report = await crawl(app);
+        expect([report.summary.exitCode, report.pages.find((p) => p.route === '/home')!.incomplete]).toEqual([3, ['sign-in']]);
+      });
+    });
+
+    it('says nothing of two links that end on two addresses that are masked to one (control)', async () => {
+      const [one, two] = ['/u/0123456789abcdef', '/u/fedcba9876543210'] as const;
+      const app = await startServer({ routes: { '/': html('Home', links('/a', '/b')), '/a': respond.redirect(one), '/b': respond.redirect(two), [one]: html('One'), [two]: html('Two') } });
+      await withSite(app, async () => {
+        const report = await crawl(app);
+        expect([report.pages.length, trailWarnings(report)]).toEqual([3, []]);
+      });
+    });
+
     it('is incomplete also when a draft spec covers the start page', async () => {
       const draft = parseSpec('---\nroute: /\npurpose: p\nstatus: draft\n---\n', '/r/home.md', '/r').spec;
       await withSite(site(['/a', '/b'], { '/a': 'IDP', '/b': 'IDP' }), async (app) => {
