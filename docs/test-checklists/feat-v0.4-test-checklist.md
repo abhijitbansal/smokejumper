@@ -19,7 +19,7 @@ Also fixed: a hint repeats the flags and the limits of what you just ran; nothin
 
 And: a request that the browser cancelled after a 200 is not called failed; a lost or refused sign-in, unread links of a start page and a browser that does not start no longer end in a pass; an ignore rule hides only what it matches; known secrets are masked in every text of a run; a pull request comment never shows a folder name that came from an environment variable; a config that is too large or is not a plain file is refused.
 
-**Already covered by automation:** typecheck and build, 14,805 unit tests and 1,536 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and reviews of both releases and of their fixes, with every critical and high finding fixed. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
+**Already covered by automation:** typecheck and build, 14,810 unit tests and 1,536 browser tests (3 skipped in all), `eval` with 100 percent recall, 0 false positives and 0 model calls on both fixture apps, the site checks, and reviews of both releases and of their fixes, with every critical and high finding fixed. Not covered: a real app, a real phone, Safari, Windows, a live agent session.
 
 ### Start here: the branch build
 
