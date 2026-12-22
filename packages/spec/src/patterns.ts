@@ -115,6 +115,8 @@ export function matchesNearlyEveryRoute(glob: string): boolean {
   return isNearlyEvery(PROBE_ROUTES.map((route) => matchesRouteGlobs([glob], route)));
 }
 
+export const TOO_SLOW = 'took too long on a short text (more than a quarter of a second); write it so that it does not backtrack, for example without a repeated group inside a repeated group';
+
 /** What a `match` of an `ignore` rule of the config does with ordinary texts (D413): it matches nearly all of them, or an expression is too slow even on these. */
 export function probeTexts(pattern: string): 'nearly-every' | 'too-slow' | null {
   const { hits, timedOut } = matchTexts(pattern, PROBE_TEXTS);
@@ -126,14 +128,14 @@ export function textPatternProblem(pattern: string): string | null {
   if (pattern.trim() === '') return 'pattern is empty';
   const m = REGEX_PATTERN.exec(pattern);
   if (!m) return null;
-  let re: RegExp;
   try {
-    re = new RegExp(m[1] as string, m[2]);
+    new RegExp(m[1] as string, m[2]);
   } catch (e) {
     return `invalid regular expression: ${(e as Error).message}`;
   }
-  if (re.test('')) return BLANKET_REASON;
-  return null;
+  const { hits, timedOut } = matchTexts(pattern, ['']);
+  if (timedOut) return TOO_SLOW;
+  return hits[0] === true ? BLANKET_REASON : null;
 }
 
 /** `<rule>` or `<rule> <glob>`, split at the first run of whitespace. */

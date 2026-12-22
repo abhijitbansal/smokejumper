@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BLANKET_REASON, isBlanketGlob, isBlanketSelector, matchesNearlyEveryRoute, probeTexts, textPatternProblem } from './patterns';
+import { BLANKET_REASON, isBlanketGlob, isBlanketSelector, matchesNearlyEveryRoute, probeTexts, textPatternProblem, TOO_SLOW } from './patterns';
 
 /**
  * The checks whose findings a project may ignore (D413). `page` is not one of them: it says that a page did not load, so nothing
@@ -26,7 +26,6 @@ const MAX_IGNORE_RULES = 200;
 const NARROW = 'needs at least one of rule, route and match, so that it does not switch the whole check off';
 
 const NEARLY_EVERY_TEXT = `matches nearly every text the checks report; ${BLANKET_REASON}`;
-const TOO_SLOW = 'took too long on a short text (more than a quarter of a second); write it so that it does not backtrack, for example without a repeated group inside a repeated group';
 
 function matchProblem(match: string): string | null {
   if (isBlanketSelector(match)) return NARROW;
