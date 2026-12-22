@@ -18,7 +18,7 @@ The commands are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows Pow
 2. **Check for another browser run.** Every code-check run starts its own Chromium, and two at once can wedge a machine. Run `pgrep -fl chrome-headless-shell`: count only the lines without `--type=` (the others are helpers of one browser): when one is left, another run owns the browser, so wait until it is gone. If it is still there after a few minutes, tell the user what is running and ask.
 3. **Run the code checks.** For any site (or one the user names by URL):
    `npx --no-install smokejumper crawl <url>` (for a site that is not the user's own, put `SMOKEJUMPER_RUN_ID_HOST=0` in front, so the user name stays out of the run id, the title and the shareable copy)
-   In a project that has `smokejumper.config.ts` (or `.mts`) and at least one spec in the specs folder, from the project:
+   In a project that has `smokejumper.config.yaml` (or `.yml`) and at least one spec in the specs folder, from the project:
    `npx --no-install smokejumper run`
    With a config and no spec (right after the setup job), `run` exits 2 ("no specs found"): use the `crawl <url>` command above, with the config's `baseURL`, instead.
    If your shell is a terminal (a PTY), set `SMOKEJUMPER_PLAIN=1` for every `smokejumper` command, so you get the plain lines and no redrawn progress.

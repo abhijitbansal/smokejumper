@@ -1,6 +1,6 @@
 ---
 name: smokejumper
-description: 'QA for a web app with Smokejumper: real-browser code checks (layout overflow, console errors, failed requests, accessibility, broken links), a review of the pages like a manual tester (wording, typos, layout, confusing UX) and comparisons of runs. Load it first, before opening a run folder, report.html or report.json, running a command of the tool or answering a question about its commands and flags. Use it whenever the user says "test this page", "QA my change", "check the preview", "crawl my app", "review the site like a manual tester", "does the wording look right", "QA the copy", "look for visual or UX issues", "what changed since the last run", "did my fix work", "did I break anything" or "is it slower than last week", and after editing UI files (pages, components, styles) in a repo with smokejumper.config.ts or smokejumper.config.mts, even when Smokejumper is not named. Also installs or updates Smokejumper and its agent skills. Code checks decide pass or fail; review findings are advisory.'
+description: 'QA for a web app with Smokejumper: real-browser code checks (layout overflow, console errors, failed requests, accessibility, broken links), a review of the pages like a manual tester (wording, typos, layout, confusing UX) and comparisons of runs. Load it first, before opening a run folder, report.html or report.json, running a command of the tool or answering a question about its commands and flags. Use it whenever the user says "test this page", "QA my change", "check the preview", "crawl my app", "review the site like a manual tester", "does the wording look right", "QA the copy", "look for visual or UX issues", "what changed since the last run", "did my fix work", "did I break anything" or "is it slower than last week", and after editing UI files (pages, components, styles) in a repo with smokejumper.config.yaml or smokejumper.config.yml, even when Smokejumper is not named. Also installs or updates Smokejumper and its agent skills. Code checks decide pass or fail; review findings are advisory.'
 license: Apache-2.0
 compatibility: 'Needs Node.js 22.18 or later (on 23, 23.6 or later), the Smokejumper package from npm, Playwright Chromium (about 300 MB, installed only after a yes) and a POSIX shell (macOS, Linux, WSL, Git Bash) or Windows PowerShell.'
 ---
@@ -9,8 +9,8 @@ compatibility: 'Needs Node.js 22.18 or later (on 23, 23.6 or later), the Smokeju
 
 Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments.
 
-- Specs live in the specs folder (`smokejumper/specs/` by default): a `.md` file per spec, or entries in `specs.yaml` (`specs.yml` also works); the config is `smokejumper.config.ts` (or `.mts`).
-- Run every command from the project: its folder or one below it. The CLI looks upward for the config, up to the folder with `.git`, and prints `config: <path>` before it runs one from above.
+- Specs live in the specs folder (`smokejumper/specs/` by default): a `.md` file per spec, or entries in `specs.yaml` (`specs.yml` also works); the config is `smokejumper.config.yaml` (or `.yml`).
+- Run every command from the project: its folder or one below it. The CLI looks upward for the config, up to the folder with `.git`, and prints `config: <path>` before it uses one from above.
 - Every command in this skill uses `npx --no-install smokejumper`, which never fetches from npm.
 - Install nothing without the user's yes: the only installs are the one below and the browser install that `references/qa-change.md` names under its exit codes.
 - If the user gave another way to start it (for example `node <path>/cli.js`), use that in place of the prefix.
