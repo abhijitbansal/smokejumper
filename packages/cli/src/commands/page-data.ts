@@ -153,7 +153,8 @@ export async function visit(
     const to = await redirectIntoLeftOut(url, { globs: leftOut, ...(http ? { http } : {}), ...(deadline !== undefined ? { deadline } : {}) });
     if (to !== undefined) return { status: null, error: redirectsIntoExcluded(to) };
   }
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });
+  // no service worker: its requests pass the guards below, and it may answer one address with another page (D427)
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', ...httpContextOptions(http) });
   try {
     // the protected preview's headers and credentials go to the visited page's origin only (D154)
     await sendAccessTo(context, http, new URL(url).origin);

@@ -179,7 +179,9 @@ export function securityPatternProblem(pattern: string): string | null {
  */
 export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
   const decoded = decodeUnreserved(pathname);
-  return matchesTrimmed(globs, pathname) || (decoded !== pathname && matchesTrimmed(globs, decoded));
+  // many servers answer `//admin` as they answer `/admin` (D427)
+  const folded = decoded.replace(/\/{2,}/g, '/');
+  return [...new Set([pathname, decoded, folded])].some((form) => matchesTrimmed(globs, form));
 }
 
 /** The path with the escapes of unreserved characters (letters, digits, `-`, `.`, `_`, `~`) written as those characters, which a server reads the same: `/%61dmin` is `/admin`. */

@@ -127,6 +127,16 @@ describe('matchesExcludeGlobs (an exclude names a page, with or without its trai
     expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
   });
 
+  it.each([
+    ['a doubled slash at the start', ['/admin/**'], '//admin/x', true],
+    ['runs of slashes inside the path', ['/admin/users'], '/admin///users', true],
+    ['a doubled slash before a letter that is written as an escape', ['/admin/**'], '//%61dmin/x', true],
+    ['a doubled slash in a path that is not excluded', ['/admin/**'], '//about/x', false],
+    ['a slash that is written as an escape beside a real one', ['/admin/**'], '//%2Fadmin/x', false],
+  ] as const)('reads %s as a server that folds runs of slashes does', (_name, globs, pathname, expected) => {
+    expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
+  });
+
   it('leaves matchesPathGlobs as it was: the slash form is not the page without it', () => {
     expect(matchesPathGlobs(['/admin'], '/admin/')).toBe(false);
   });
