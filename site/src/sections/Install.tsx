@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Cmd } from '../components/Cmd';
 import { Eyebrow, Headline } from '../components/Head';
 import { SlashTable } from '../components/SlashTable';
-import { footer, howNav, install, site, slash, type InstallStep } from '../content';
+import { configNav, footer, howNav, install, site, slash, type InstallStep } from '../content';
 import { useReveals } from '../lib/hooks';
 import { stagger } from '../lib/style';
 
@@ -100,10 +100,19 @@ export function Install() {
             <pre className="excerpt" tabIndex={0}>
               <code>{install.config.excerpt.join('\n')}</code>
             </pre>
+            <p className="label step__label">{install.config.blockLabel}</p>
+            <pre className="excerpt" tabIndex={0}>
+              <code>{install.config.block.join('\n')}</code>
+            </pre>
             <p className="label step__label">{install.config.printLabel}</p>
             <div className="install__lines">
               <Cmd line={install.config.printLine} copy />
             </div>
+            <p className="path__more">
+              <a className="btn btn--ghost btn--sm" href={configNav.href}>
+                {install.config.guide}
+              </a>
+            </p>
           </section>
           <section className="path" aria-labelledby="install-commands" data-reveal style={stagger(1)}>
             <p className="path__tag">

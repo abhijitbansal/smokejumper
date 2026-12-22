@@ -29,6 +29,7 @@ export const howToc = {
     { id: 'parts', label: 'The parts' },
     { id: 'command', label: 'One command' },
     { id: 'files', label: 'Files it writes' },
+    { id: 'config', label: 'The config' },
     { id: 'crawl', label: 'The crawl' },
     { id: 'page', label: 'One page' },
     { id: 'verdict', label: 'Pass or fail' },
@@ -67,7 +68,8 @@ export const selfWord = 'on its own';
 
 /* ---------------------------------------------------------------- 1. what must be there */
 
-export type Need = { name: string; body: string; lines?: readonly string[] };
+/** A card: a name, a sentence, and under it a piece of the config or commands to copy. */
+export type Need = { name: string; body: string; yaml?: readonly string[]; lines?: readonly string[] };
 
 export const needs = {
   id: 'needs',
@@ -237,6 +239,73 @@ export const files = {
       { depth: 0, name: '.claude/commands/', by: 'skills install', keep: 'your choice', what: 'Six files, `smokejumper-setup.md` to `smokejumper-specs.md`, and `.smokejumper.json`, which records what was written. A file you edited is never overwritten.' },
     ],
   } satisfies TreeData,
+} as const;
+
+/* ---------------------------------------------------------------- the config */
+
+/** check-commands.mjs checks each setting named in a `yaml` block against the config reference of packages/spec. */
+export const config = {
+  id: 'config',
+  kicker: 'The settings',
+  title: { a: 'One file, one setting you must ', em: 'give', b: '.' } satisfies Head,
+  body: 'One YAML file at the root of your app, `smokejumper.config.yaml`. Reading it runs no code. It still decides which address is opened, which headers are sent, which environment variables are read and which sign-in script runs, so look at a config from a stranger before you run it.',
+  cards: [
+    {
+      name: 'The smallest config',
+      body: '`baseURL`, the address of your app, is the only setting you must give. Every other one can be left out.',
+      yaml: ['baseURL: http://localhost:3000'],
+    },
+    {
+      name: 'Addresses and secrets',
+      body: '`${NAME}` reads an environment variable. `${NAME:-text}` gives `text` when the variable is unset or empty. Without the `:-`, an unset or empty variable stops the command with an error that names it.',
+      yaml: ['baseURL: ${PREVIEW_URL:-http://localhost:3000}'],
+    },
+    {
+      name: 'Screens',
+      body: 'An entry is a built-in screen, a width in pixels, or a screen of your own with a name and a size. Your list replaces the four defaults: phone, tablet, windows-16 and macbook-16.',
+      yaml: ['viewports:', '  - phone', '  - 1280', '  - name: kiosk', '    width: 1080', '    height: 1920'],
+    },
+    {
+      name: 'Leave out, or hide',
+      body: '`exclude` leaves pages out: no command visits or checks them. `ignore` hides one finding: the page is still checked, and the finding is listed with your reason and does not fail the run.',
+      yaml: ['exclude:', '  - /blog/**', 'ignore:', '  - check: console', '    match: ResizeObserver', '    reason: Noise from a widget.'],
+    },
+    {
+      name: 'Sign-in',
+      body: 'A spec with `auth: user` uses this sign-in. `storageState` is the saved state: keep it out of git. `setup` is a script that makes it. To sign in with `auth from-chrome` or `auth login` instead, leave `setup` out.',
+      yaml: ['auth:', '  user:', '    storageState: .auth/user.json', '    setup: smokejumper/auth.setup.ts'],
+    },
+    {
+      name: 'A protected preview and an API',
+      body: '`http.headers` go to the origin of your app only. `apiOrigins` names an API on another host, so a failed request to it is a finding. It gets no headers.',
+      yaml: ['http:', '  headers:', '    x-preview-key: ${PREVIEW_KEY}', 'apiOrigins:', '  - https://api.example.com'],
+    },
+    {
+      name: 'What fails a run',
+      body: 'Two things fail a run only when you say so. `checks.a11y.gate`: an accessibility violation that axe calls critical or serious. `perf.gateBudgets`: a budget of an approved spec.',
+      yaml: ['checks:', '  a11y:', '    gate: true', 'perf:', '  gateBudgets: true'],
+    },
+    {
+      name: 'Limits and cost',
+      body: 'A crawl visits at most `crawl.maxPages` pages, 50 by default. `budget` caps the model spend and the minutes of one run: 0.5 US dollars and 10 minutes by default.',
+      yaml: ['crawl:', '  maxPages: 200', 'budget:', '  maxUsdPerRun: 2', '  maxMinutes: 20'],
+    },
+    {
+      name: 'Three quoting traps',
+      body: 'Use single quotes round a glob that starts with `*`, or YAML reads a reference. Round a `${NAME}` inside `[ ]`. And round a version, or `1.4` is a number.',
+      yaml: ['exclude:', "  - '**/preview'", "apiOrigins: ['${API_ORIGIN}']", 'app:', "  version: '1.4'"],
+    },
+    {
+      name: 'Where it is, and help',
+      body: 'It is looked for in the current folder, then, in a git repository, in each folder above up to the one with `.git`. `--config` names another file. The first line of the file gives your editor the setting names. This prints every setting and writes nothing:',
+      lines: ['npx smokejumper init --print-config'],
+    },
+    {
+      name: 'Coming from a TypeScript config',
+      body: 'A `smokejumper.config.ts` (or `.mts`, `.mjs`, `.js`) is no longer read. With no YAML file beside it, a command stops and says so. Run `smokejumper init` and copy your settings over: `process.env.NAME` becomes `${NAME}`.',
+    },
+  ] satisfies Need[],
+  more: 'Every setting and every rule: docs/config.md',
 } as const;
 
 /* ---------------------------------------------------------------- 5. the crawl */
@@ -436,6 +505,7 @@ export const howCommandLines: string[] = [
   ...needs.required.flatMap((n: Need) => n.lines ?? []),
   command.line,
   files.skillsLine,
+  ...config.cards.flatMap((c: Need) => c.lines ?? []),
   ...model.noLines,
   ...comparing.lines,
 ];

@@ -38,6 +38,8 @@ export const nav = {
 
 /** The link to the How it works page, in the top bar of all three pages (its words: how-content.ts). */
 export const howNav = { label: 'How it works', href: './how.html' } as const;
+/** The config section of that page: listed in the section menu of all three pages. */
+export const configNav = { label: 'The config', href: `${howNav.href}#config` } as const;
 
 /* ---------------------------------------------------------------- hero and the drop */
 
@@ -485,33 +487,47 @@ export const install = {
   },
   needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium, and git, for impact and run --changed.',
   /**
-   * The config that `npx smokejumper init` writes. `excerpt` is the first settings of the output of the built CLI,
-   * `node packages/cli/dist/cli.js init --print-config`, word for word. check-commands.mjs reads each line back
-   * against packages/cli/src/init/config-template.ts and packages/spec/src/config-reference.ts.
+   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` is the `crawl` block
+   * of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
+   * word for word. check-commands.mjs reads each line back against packages/cli/src/init/config-template.ts and
+   * packages/spec/src/config-reference.ts.
    */
   config: {
     since: '0.4.0',
     title: 'A config with every setting, commented',
-    body: 'npx smokejumper init writes smokejumper.config.yaml with three settings on and every other setting at its default, commented out, each with a line that says what it does. To change a commented one, remove the # and the space in front of its line. Reading the file runs no code, and its first line tells your editor the settings. A command run in a subfolder finds the config of the project.',
+    body: 'npx smokejumper init writes smokejumper.config.yaml with three settings on. Every other setting is there too, commented out at its default, with a line that says what it does. To switch one on, remove the # and the space in front of its line. A block is commented as a whole: toggle the comment of all its lines. Reading the file runs no code, and its first line tells your editor the settings. A command run in a subfolder finds the config of the project.',
     excerptLabel: 'The first settings, as the built CLI prints them',
     excerpt: [
-      '## The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
+      '# The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
       'baseURL: ${PREVIEW_URL:-http://localhost:3000}',
-      '## Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
+      '# Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
       'framework: generic',
-      '## Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
-      '## or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
+      '# Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
+      '# or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
       'auth:',
       '  user:',
       '    storageState: .auth/user.json',
       '    setup: smokejumper/auth.setup.ts',
       '',
-      '## The folder that holds the spec files.',
+      '# The folder that holds the spec files.',
       '# specsDir: smokejumper/specs',
       '',
-      '## The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.',
+      '# The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.',
       '# viewports: [phone, tablet, windows-16, macbook-16]',
     ],
+    blockLabel: 'One block. Remove the first # and space from each line, and crawl is on at its defaults',
+    block: [
+      '# crawl:',
+      '#   # The most pages a crawl visits (1 to 1000).',
+      '#   maxPages: 50',
+      '#   # A crawl follows links on the origin of its start address only.',
+      '#   sameOrigin: true',
+      '#   # Path globs a crawl does not visit.',
+      '#   exclude: []',
+      '#   # Example. The saved sign-in that every crawled page is requested with.',
+      '#   # auth: user',
+    ],
+    guide: 'Every part of the config, with examples',
     printLabel: 'See the current list, for a project that already has a config',
     printLine: 'npx smokejumper init --print-config',
   },
