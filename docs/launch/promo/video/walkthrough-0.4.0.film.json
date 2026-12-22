@@ -215,7 +215,7 @@
       "id": "config",
       "show": "media",
       "src": "assets/new-config.png",
-      "say": "The init command writes every setting, at its default, commented out. Remove two slashes to change one.",
+      "say": "The init command writes one plain file, with every setting in it. Remove the hash in front of a line to switch it on.",
       "cut": {
         "type": "wipe",
         "direction": "right"
