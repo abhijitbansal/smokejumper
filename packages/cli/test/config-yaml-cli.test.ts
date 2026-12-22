@@ -159,7 +159,7 @@ describe('a load error that quotes an address with a password, where it is a war
     expect([f.stdout(), f.stderr()]).toEqual(['', '']);
   });
 
-  it('of spec proposals, which ends with it', async () => {
+  it('of spec proposals for the latest run, which needs the config to find it and ends with the error', async () => {
     const { cwd } = await withRun();
     const f = fakeIo(cwd);
 
@@ -167,6 +167,21 @@ describe('a load error that quotes an address with a password, where it is a war
 
     expect(`${f.stdout()}${f.stderr()}`).not.toContain('hunter2');
     expect(f.stderr()).toContain('REDACTED@internal.example');
+  });
+
+  // a typed run folder is found without the config, so this error is the one of the command itself
+  it('of spec proposals for a typed run folder, which ends with the error', async () => {
+    const { cwd, dir } = await withRun();
+    const changes = [{ field: 'purpose', after: 'A new purpose' }];
+    const proposal = { specId: 'pricing', relFile: 'pricing.md', status: 'approved', why: 'approved', base: '0'.repeat(64), changes };
+    const file = { schemaVersion: 1, source: 'review', stamp: { at: '2026-12-06' }, proposals: [proposal] };
+    await writeFile(join(dir, 'spec-proposals.json'), JSON.stringify(file));
+    const f = fakeIo(cwd);
+
+    expect(await runCli(['spec', 'proposals', dir], f.io)).toBe(2);
+
+    expect(f.stderr()).toContain('https://REDACTED@internal.example/x');
+    expect(`${f.stdout()}${f.stderr()}`).not.toContain('hunter2');
   });
 });
 
