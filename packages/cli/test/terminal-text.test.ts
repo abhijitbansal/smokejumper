@@ -81,6 +81,18 @@ describe('the errors of run', () => {
     ]);
   });
 
+  it('does not list an accepted name that looks like a key and its value', async () => {
+    const cwd = await tempProject({
+      'smokejumper.config.yaml': configYaml({ baseURL: 'http://localhost:3000', auth: { 'user:S3CRETVALUE': { storageState: 'a.json' } } }),
+      'smokejumper/specs/page.md': '---\nroute: /page\npurpose: test\nstatus: approved\nauth: nobody\n---\n',
+    });
+    const f = fakeIo(cwd);
+
+    expect(await prepareRun({}, f.io)).toBe(2);
+
+    expect(f.stderr()).toBe('error: smokejumper/specs/page.md uses auth "nobody", which is not in config.auth. Accepted names: (not shown) (a name with a space, ":" or "=" may hold a secret)\n');
+  });
+
   it('prints a --tag with control characters as one plain line (control: the tag check was plain before)', async () => {
     const f = fakeIo(await project(SPEC));
 

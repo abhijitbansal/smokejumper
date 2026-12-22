@@ -1,7 +1,7 @@
 // A config error holds text of the file: a value it did not accept, a key it does not know. A config can come with a clone and
 // the terminal can be a CI log, so no command prints it raw: no password of an address, no control character, no line of its
 // own that starts with `::`, which GitHub Actions reads as a workflow command (D178, D424, D428).
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { runCli } from '../src/program';
@@ -99,6 +99,47 @@ describe('a value of the config that is a secret, in an error that comes after t
 
     expect(f.stderr()).toContain('spec id "REDACTED"');
     expect(`${f.stdout()}${f.stderr()}`).not.toContain(KEY);
+  });
+});
+
+describe('init in a folder whose config is a link to nothing', () => {
+  it('does not say that the file it just named as existing is not found', async () => {
+    const cwd = await tempProject();
+    await symlink('nothing-stands-here', join(cwd, 'smokejumper.config.yaml'));
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    await runCli(['init'], f.io);
+
+    expect(f.stdout()).toContain('skipped smokejumper.config.yaml (already exists)');
+    expect(f.stderr()).toMatch(/could not read the existing config to name its framework: could not load .*ENOENT/);
+    expect(f.stderr()).not.toContain('not found');
+  });
+});
+
+// an ordinary header value is often an ordinary word: masking it would take the folder out of a path that the person needs
+describe('a value of a header whose name says no secret, on stderr', () => {
+  it('is left in the path that a command names', async () => {
+    const cwd = join(await tempProject(), 'storefront');
+    await mkdir(cwd);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), 'baseURL: http://127.0.0.1:1\nhttp:\n  headers:\n    x-app: storefront\n');
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    expect(await runCli(['runs'], f.io)).toBe(0);
+
+    expect(f.stderr()).toContain(join(cwd, '.smokejumper', 'runs'));
+  });
+});
+
+// a hint is a command to paste, so it is left whole; the values it repeats are the ones the person typed or the app's address
+describe('the next steps of a command, on stderr', () => {
+  it('are not masked, so that they can be pasted', async () => {
+    const cwd = await tempProject({ 'smokejumper.config.yaml': 'baseURL: http://127.0.0.1:1/Canary_Key_123456\nhttp:\n  headers:\n    x-api-key: Canary_Key_123456\n' });
+    // no hint is given in CI
+    const f = fakeIo(cwd, { CI: '', SMOKEJUMPER_LOG_DIR: join(cwd, 'logs'), HOME: join(cwd, 'home') });
+
+    await runCli(['init'], f.io);
+
+    expect(f.stderr()).toContain('crawl http://127.0.0.1:1/Canary_Key_123456');
   });
 });
 

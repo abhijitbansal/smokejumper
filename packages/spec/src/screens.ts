@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { shownName } from './shown-name';
 
 /** A screen size a page is checked at. A run holds one screen for a width: pages, findings and comparisons are told apart by the width. */
 export interface Screen {
@@ -79,7 +80,7 @@ function entryProblem(entry: unknown): string | null {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return `must be ${ACCEPTED}`;
   const { name, width, height, ratio } = entry as Record<string, unknown>;
   const unknown = Object.keys(entry).find((key) => !(SCREEN_KEYS as readonly string[]).includes(key));
-  if (unknown !== undefined) return `unknown key "${unknown}"; accepted keys: ${SCREEN_KEYS.join(', ')}`;
+  if (unknown !== undefined) return `unknown key "${shownName(unknown)}"; accepted keys: ${SCREEN_KEYS.join(', ')}`;
   if (typeof name !== 'string' || !SCREEN_NAME_PATTERN.test(name)) return 'name must be 1 to 32 lower-case letters, digits or hyphens';
   if (isScreenName(name)) return `the name "${name}" is a built-in screen; give yours another name`;
   if (!px.safeParse(width).success) return `width must be a whole number from ${MIN_SCREEN_PX} to ${MAX_SCREEN_PX}`;

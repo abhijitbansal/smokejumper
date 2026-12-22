@@ -176,6 +176,14 @@ describe('what exits 2', () => {
     expect(chrome.log.addresses).toEqual([]);
   });
 
+  it('the listed keys do not print one that looks like a key and its value', async () => {
+    const f = fakeIo(await project({ 'user:S3CRETVALUE': { storageState: 'a.json' }, admin: { storageState: 'b.json' } }));
+
+    expect(await run(['nope'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: unknown auth state "nope"; accepted names (config.auth keys): (not shown), admin (a name with a space, ":" or "=" may hold a secret)\n');
+  });
+
   it('a name that is only a property of every object is no key', async () => {
     const f = fakeIo(await project());
 

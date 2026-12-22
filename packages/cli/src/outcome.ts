@@ -266,7 +266,7 @@ export interface Invocation {
   configAnnounced: string[];
   /** the warnings about a config that was found and refused, already printed, so a command that loads twice warns once */
   configWarned: string[];
-  /** the values of the loaded configs that stderr masks from then on (`knownSecrets`), so that a later error cannot quote one */
+  /** the values of the loaded configs that stderr masks from then on (`credentialSecrets`), so that a later error cannot quote one */
   secrets: string[];
   /** what a command with a run log sets, so the log records each config file at the moment it is used (`found`: where the helper found it) */
   onConfigFile?: (file: string, found: 'cwd' | 'above' | 'flag') => void;

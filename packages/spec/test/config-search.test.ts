@@ -655,6 +655,17 @@ describe('findConfig', () => {
       expect([found.file, found.stopped]).toEqual([null, `${link} was not loaded: it is a link to nothing`]);
     });
 
+    // something does stand behind this one, as far as anyone can tell, so "a link to nothing" would mislead
+    it.skipIf(links)('says that a link loop above the working directory cannot be read, with the reason of the system', async () => {
+      const t = await tree();
+      const link = join(t.root, 'apps', 'smokejumper.config.yaml');
+      await symlink(link, link);
+
+      const found = await findConfig(t.sub, { platform: 'linux', uid: process.getuid?.(), env: {} });
+
+      expect([found.file, found.stopped]).toEqual([null, `${link} was not loaded: it cannot be read (ELOOP)`]);
+    });
+
     it.each(['smokejumper.config.yaml', 'smokejumper.config.ts'])('takes a folder named %s for no config, which hides no other name', async (name) => {
       const t = await tree();
       await mkdir(join(t.sub, name));
@@ -712,6 +723,17 @@ describe('loadConfig', () => {
     await put(t.root);
 
     await expect(loadConfig(t.sub, 'smokejumper.config.yaml', mine)).rejects.toThrow(`config file not found: ${join(t.sub, 'smokejumper.config.yaml')}`);
+  });
+
+  // "not found" sends the person to look for a file that stands there, and `init` had just said that it exists
+  it.each<[string, string, (file: string) => Promise<unknown>]>([
+    ['a link to nothing', 'ENOENT', (file) => symlink('nothing-stands-here', file)],
+    ['a folder', 'a folder', (file) => mkdir(file)],
+  ])('reads an explicit file that is %s, and says why it cannot', async (_what, why, make) => {
+    const t = await tree('none');
+    await make(join(t.sub, 'smokejumper.config.yaml'));
+
+    await expect(loadConfig(t.sub, 'smokejumper.config.yaml', mine)).rejects.toThrow(new RegExp(`^could not load .*smokejumper\\.config\\.yaml: .*${why}`));
   });
 
   it('is null with no config, as before', async () => {

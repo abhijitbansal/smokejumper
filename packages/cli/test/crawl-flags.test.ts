@@ -78,6 +78,12 @@ describe('crawl --auth', () => {
     expect(r.stderr).toBe('error: --auth "root": unknown auth; accepted: user, admin\n');
   });
 
+  it('does not list a name that looks like a key and its value', async () => {
+    const r = await prepare(`${BASE}/`, { auth: 'root' }, await projectWith({ auth: ['user:S3CRETVALUE', 'admin'] }));
+    expect(r.result).toBe(2);
+    expect(r.stderr).toBe('error: --auth "root": unknown auth; accepted: (not shown), admin (a name with a space, ":" or "=" may hold a secret)\n');
+  });
+
   it('exits 2 and says no auth is configured when the config has none', async () => {
     const r = await prepare(`${BASE}/`, { auth: 'user' }, await projectWith());
     expect(r.result).toBe(2);

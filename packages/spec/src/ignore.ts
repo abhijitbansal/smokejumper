@@ -59,10 +59,18 @@ const ignoreRule = z
       .max(MAX_IGNORE_REASON)
       .refine((v) => v.trim() !== '' && !/[\r\n]/.test(v), 'must say why, in one line'),
   })
-  .strict()
-  .superRefine((entry, ctx) => {
-    const problem = narrowProblem(entry);
-    if (problem !== null) ctx.addIssue({ code: 'custom', path: problem.key === undefined ? [] : [problem.key], message: problem.message });
-  });
+  .strict();
 
-export const ignoreSchema = z.array(ignoreRule).max(MAX_IGNORE_RULES);
+// The first entry with a problem ends the check: a config error names one only, and every expression that is too slow costs the whole
+// time limit, so trying all the others would hold the command for most of a minute
+export const ignoreSchema = z
+  .array(ignoreRule)
+  .max(MAX_IGNORE_RULES)
+  .superRefine((entries, ctx) => {
+    for (const [index, entry] of entries.entries()) {
+      const problem = narrowProblem(entry);
+      if (problem === null) continue;
+      ctx.addIssue({ code: 'custom', path: problem.key === undefined ? [index] : [index, problem.key], message: problem.message });
+      return;
+    }
+  });

@@ -54,6 +54,7 @@ import { storedAddress } from '../provenance/shown';
 import { draftInOwnBrowser, NO_BROWSER } from './drafts';
 import { scrubFound } from '../report-scrub';
 import { signedInKey, watchSignIn } from '../screens-note';
+import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
 import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
@@ -742,9 +743,9 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   // the caller reports the original error and exits 2
   if (passes.crash) {
     const reason = withoutSecrets(passes.crash.reason, savedTextScrubberOf(config, io.env));
-    return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, config.specsDir, reason, extras, setup.user);
+    return failWithPartialReport(io, runDir, scanned, drafted.draftTexts, { config, env: io.env }, reason, extras, setup.user);
   }
-  const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, config.specsDir, extras, setup.user);
+  const warning = await writeReportFiles(runDir, scanned, drafted.draftTexts, { config, env: io.env }, extras, setup.user);
   if (warning !== undefined) setup.log.warn(warning);
   const metLeftOut = passes.outcome.excludedPaths ?? [];
   const metByRedirect = passes.outcome.leftOutByRedirect ?? [];
@@ -770,7 +771,7 @@ export async function writeReportFiles(
   runDir: string,
   report: Report,
   draftTexts: Record<string, string>,
-  specsDir: string,
+  specs: SpecsFolder,
   extras?: ReportExtras,
   user: string | null = null,
 ): Promise<string | undefined> {
@@ -783,7 +784,7 @@ export async function writeReportFiles(
   await writeFile(join(runDir, name), copy.html);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   const comparison = chosenRun(extras?.compare);
-  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir, ...(comparison === undefined ? {} : { comparison }) }));
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir: postedSpecsDir(specs), ...(comparison === undefined ? {} : { comparison }) }));
   return copy.warning;
 }
 
@@ -796,13 +797,13 @@ export async function failWithPartialReport(
   runDir: string,
   report: Report,
   draftTexts: Record<string, string>,
-  specsDir: string,
+  specs: SpecsFolder,
   reason: unknown,
   extras?: ReportExtras,
   user: string | null = null,
 ): Promise<never> {
   try {
-    const warning = await writeReportFiles(runDir, report, draftTexts, specsDir, extras, user);
+    const warning = await writeReportFiles(runDir, report, draftTexts, specs, extras, user);
     if (warning !== undefined) io.err(`warning: ${warning}\n`);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {

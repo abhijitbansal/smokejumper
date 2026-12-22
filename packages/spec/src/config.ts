@@ -5,11 +5,12 @@ import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { readConfigFile } from './config-file';
 import { PATH_HOLDS_CONTROL, schemaError } from './config-issues';
-import { findConfig, type ConfigSeams } from './config-search';
-import { CONTROL_CHARACTER, readConfigYaml, settingId, shownName, shownPath, type ConfigEnv } from './config-yaml';
+import { findConfig, isConfigEntry, type ConfigSeams } from './config-search';
+import { CONTROL_CHARACTER, readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
 import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
+import { shownName, shownPath, withReasons } from './shown-name';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { DEFAULT_VIEWPORTS, screensOf, viewportsSchema, type Screen, type ViewportEntry } from './screens';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -509,6 +510,10 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
 
 /** `fromEnv`: the settings of a YAML config whose text holds a value of `${...}` (`readConfigYaml`), which no message prints. */
 export function resolveConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string> = new Set()): ResolvedConfig {
+  return withReasons(() => checkedConfig(input, root, file, fromEnv));
+}
+
+function checkedConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string>): ResolvedConfig {
   const where = file ?? 'config';
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
@@ -525,9 +530,10 @@ export function resolveConfig(input: unknown, root: string, file: string | null,
 }
 
 /** The explicit `--config` file against `cwd`. It never walks: a file that is not there is an error. */
-export function explicitConfigFile(cwd: string, explicitFile: string): string {
+export async function explicitConfigFile(cwd: string, explicitFile: string): Promise<string> {
   const file = resolve(cwd, explicitFile);
-  if (!existsSync(file)) throw new ConfigError(`config file not found: ${file}`);
+  // a link to nothing stands there, so reading it says what is wrong; a folder stands there too, and reading refuses it
+  if (!existsSync(file) && !(await isConfigEntry(file))) throw new ConfigError(`config file not found: ${file}`);
   return file;
 }
 
@@ -557,7 +563,7 @@ export async function loadConfigFile(file: string, env: ConfigEnv = process.env)
  * `loadConfigFile`.
  */
 export async function loadConfig(cwd: string, explicitFile?: string, seams?: ConfigSeams): Promise<ResolvedConfig | null> {
-  if (explicitFile !== undefined) return loadConfigFile(explicitConfigFile(cwd, explicitFile), seams?.env);
+  if (explicitFile !== undefined) return loadConfigFile(await explicitConfigFile(cwd, explicitFile), seams?.env);
   const { file } = await findConfig(cwd, seams);
   return file === null ? null : loadConfigFile(file, seams?.env);
 }

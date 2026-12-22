@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
-import { applyEnvHeaders, loadSpecs, resolveConfig, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
+import { applyEnvHeaders, loadSpecs, resolveConfig, sayingWhy, shownName, type ResolvedConfig, type Screen, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
 import { collectExclude, EXCLUDE_OPTION, excludeProblem, exclusionOf } from '../exclude';
 import { givenFlags, type GivenFlag } from '../given-flags';
@@ -91,8 +91,8 @@ function flagScreens(parts: ScreenPart[] | undefined, found: ResolvedConfig | nu
 /** The exit code for an `--auth` the crawl may not use (an unknown name, or another site's crawl), or null. */
 function authRefusal(options: CrawlOptions, found: ResolvedConfig | null, foreign: boolean, start: URL, io: Io): number | null {
   if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
-    const names = Object.keys(found?.auth ?? {});
-    return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);
+    const names = Object.keys(found?.auth ?? {}).map(shownName);
+    return usageError(io, sayingWhy(`--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`));
   }
   if (foreign && options.auth !== undefined) {
     return usageError(

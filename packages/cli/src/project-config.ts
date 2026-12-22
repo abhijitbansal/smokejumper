@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { explicitConfigFile, findConfig, loadConfigFile, type ConfigSearch, type ConfigSeams, type ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from './io';
-import { knownSecrets } from './log/secrets';
+import { credentialSecrets } from './log/secrets';
 import { plainLine } from './text';
 
 export interface ProjectConfig {
@@ -38,7 +38,7 @@ export async function loadProjectConfig(
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const search: ConfigSearch =
     options.config !== undefined
-      ? { file: explicitConfigFile(cwd, options.config), found: 'flag', lookedUpTo: null }
+      ? { file: await explicitConfigFile(cwd, options.config), found: 'flag', lookedUpTo: null }
       : await findConfig(cwd, { platform: io.platform, env: io.env, ...(io.uid === undefined ? {} : { uid: io.uid }), ...seams });
   const invocation = io.invocation;
   // a command that ends with the "no config" error (`needed`) says the reason there, once: the error holds the same sentence (R12)
@@ -56,7 +56,9 @@ export async function loadProjectConfig(
   if (invocation !== undefined) {
     invocation.configFound = config !== null;
     invocation.configLoads += 1;
-    if (config !== null) invocation.secrets.push(...knownSecrets(config, io.env));
+    // only what a name or a place says is a secret: the value of an ordinary header is often a word of a folder or an address,
+    // and masking it would take that out of a path the person has to use
+    if (config !== null) invocation.secrets.push(...credentialSecrets(config, io.env));
   }
   return { cwd, config, search };
 }

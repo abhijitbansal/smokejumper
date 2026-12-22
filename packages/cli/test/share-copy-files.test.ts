@@ -8,6 +8,7 @@ import { finding, report } from '../../report/test/helpers';
 import { MAX_MASKED_BYTES } from '../src/commands/masked-file';
 import { shareCopyOf, withShareCopies } from '../src/commands/share-copy';
 import { writeReportFiles } from '../src/commands/shared';
+import { DEFAULT_FOLDER } from './specs-folder-default';
 import { tempProject } from './helpers';
 import { heldFiles as holds } from './share-copy-helpers';
 
@@ -315,7 +316,7 @@ describe('shareCopyOf and the most it reads', () => {
 describe('writeReportFiles', () => {
   it('writes a copy that holds the files, and a page that says which file to send', async () => {
     const dir = await runFolder();
-    await writeReportFiles(dir, sample(), {}, 'smokejumper/specs');
+    await writeReportFiles(dir, sample(), {}, DEFAULT_FOLDER);
     const copy = await readFile(join(dir, 'smokejumper-20261203-120000-abcd.html'), 'utf8');
     expect(holds(copy).get(BOXED)?.equals(await readFile(join(dir, BOXED)))).toBe(true);
     const page = await readFile(join(dir, 'report.html'), 'utf8');

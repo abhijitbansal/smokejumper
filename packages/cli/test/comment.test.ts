@@ -1,4 +1,4 @@
-import { copyFile, mkdir,mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -425,16 +425,31 @@ function copiedFromPre(body: string): string {
 }
 
 describe('smokejumper comment: what an error quotes of the report file', () => {
-  // the message of the JSON parser holds the first characters of the file as they are (D424)
-  it('is one plain line, with no control character, no second line and no token', async () => {
-    const { dir, env } = await workspace({ report: '\u001b\u0007\n::error::ghs_Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b' });
+  // the message of the JSON parser quotes a short file whole, as it is, and only its first characters of a longer one (D424):
+  // this one is short, so its password is in the message
+  it('is one plain line, with no control character, no second line and no password', async () => {
+    const { dir, env } = await workspace({ report: '\u001b\u0007\nx://u:Zq9Zq9@h' });
 
     const r = await comment(dir, { report: 'report.json' }, env);
 
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('report.json is not JSON: ');
+    expect(r.stderr).not.toContain('Zq9Zq9');
+    expect(r.stderr).toContain('x://REDACTED@h');
     expect(r.stderr.slice(0, -1)).not.toMatch(/[\u0000-\u001f\u007f]/);
-    expect(r.stderr).not.toContain('Ab3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY3zA6b');
+  });
+
+  // a character that the cleaning removes can split a token from every pattern that reads the report
+  it('holds no token in the warning about a skipped draft, whose route and file come from the report', async () => {
+    const split = `ghs_Ab3dE6fG9h\u200eJ2kL5mN8pQ1rS4tU7vW0xY3zA6b`;
+    const report = JSON.stringify({ ...sampleReport(false), newRoutes: [`/${split}`], drafts: [{ route: `/${split}`, file: `drafts/${split}.md`, drafted: 'model' }] });
+    const { dir, env } = await workspace({ report });
+
+    const r = await comment(dir, { report: 'report.json', fetch: fakeGitHub().fetch }, env);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toMatch(/^warning: skipped the draft for \/ghs_…REDACTED \(drafts\/ghs_…REDACTED\.md\): .+\n$/);
+    expect(r.stderr).not.toContain('J2kL5mN8pQ1rS4tU7vW0xY3zA6b');
   });
 });
 

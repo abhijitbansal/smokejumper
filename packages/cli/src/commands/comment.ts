@@ -1,7 +1,7 @@
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, redactText, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
+import { redactDeep, ReportSchema, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
 import { chosenRun, GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment, type CompareExtras, type ComparedRun } from '@smokejumper/report';
 import { ConfigError } from '@smokejumper/spec';
 import { resolveChoice } from '../compare/choice';
@@ -10,7 +10,7 @@ import { errorText } from '../error-text';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, type ProjectConfig } from '../project-config';
-import { plainLine } from '../text';
+import { postedSpecsDir } from '../specs-folder';
 import type { RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
@@ -71,7 +71,7 @@ function placeOf(root: string, file: string): 'root' | 'inside' | 'outside' {
  */
 async function readDraftTexts(report: Report, reportDir: string, io: Io): Promise<Record<string, string>> {
   const texts: Record<string, string> = {};
-  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${errorText(why)}\n`);
+  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${errorText(route)} (${errorText(file)}): ${errorText(why)}\n`);
   for (const draft of report.drafts ?? []) {
     const target = resolve(reportDir, draft.file);
     const lexical = placeOf(reportDir, target);
@@ -170,9 +170,6 @@ async function comparisonOf(report: Report, file: string, options: CommentOption
 
 type DraftOptions = { draftTexts: Record<string, string>; specsDir?: string | null };
 
-/** The specs folder as the public comment may name it: not at all when it holds a value of `${...}` (D428), else redacted. */
-const postedSpecsDir = (config: NonNullable<ProjectConfig['config']>): string | null => (config.isSpecsDirFromEnv === true ? null : redactText(config.specsDir));
-
 /** The draft texts of the report and the specs folder, which the adopt line names; none when the report lists no draft. An exit code for a config that cannot be read. */
 async function draftOptionsFor(report: Report, file: string, options: CommentOptions, io: Io, fail: Fail): Promise<DraftOptions | undefined | number> {
   // Drafts are the only reason to read the config here: the adopt line names its specs folder.
@@ -184,7 +181,7 @@ async function draftOptionsFor(report: Report, file: string, options: CommentOpt
     if (e instanceof ConfigError) return fail(e.message);
     throw e;
   }
-  return { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: postedSpecsDir(config) }) };
+  return { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: postedSpecsDir({ config, env: io.env }) }) };
 }
 
 /** The repository and the pull request number: the flags, else GITHUB_REPOSITORY and the event; an exit code when either is missing or wrong. */
