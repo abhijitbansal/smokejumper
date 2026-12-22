@@ -15,10 +15,7 @@ export function defaultBaseUrl(framework: InitFramework): string {
   return DEFAULT_BASE_URL;
 }
 
-/**
- * The config file of `init`, made from `CONFIG_REFERENCE` (`renderConfigTemplate`). It imports only a type, which Node erases, so it
- * loads with no `smokejumper` package installed; the old template imported `defineConfig` and failed under `npx` (D387).
- */
+/** The YAML config file of `init`, made from `CONFIG_REFERENCE` (`renderConfigTemplate`). Reading it needs nothing installed (D428). */
 export function configTemplate(framework: InitFramework, authSetupFile = 'smokejumper/auth.setup.ts'): string {
   return renderConfigTemplate(CONFIG_REFERENCE, { baseURL: defaultBaseUrl(framework), framework, authSetupFile });
 }

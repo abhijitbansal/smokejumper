@@ -1,4 +1,5 @@
-// Where a config is looked for. A config is code, and the file the lookup finds above the working directory is one that the person
+// Where a config is looked for. A config decides which address is opened, what is sent with it and which sign-in script runs (and a
+// code config is itself code), and the file the lookup finds above the working directory is one that the person
 // did not point at, so the walk up is careful: it starts from the real path, goes up through folders of the current user only (that
 // others cannot write to), loads only a file of the current user (a link only when its target is under the same folder), stops at the
 // folder that holds `.git` and at GIT_CEILING_DIRECTORIES, and does not walk on Windows. It never runs anything: it finds the file. `loadConfig` imports it, after the caller has said which file it is.
@@ -7,8 +8,12 @@ import { lstat, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findGitRoot } from './git-root';
 
+/** The YAML config names (D428): these are read, never run. */
+const YAML_CONFIG_NAMES = ['smokejumper.config.yaml', 'smokejumper.config.yml'] as const;
+/** The code config names of 0.3, which are imported. */
+const CODE_CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'] as const;
 /** The names of a config file, in lookup order. */
-export const CONFIG_NAMES: readonly string[] = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+export const CONFIG_NAMES: readonly string[] = [...YAML_CONFIG_NAMES, ...CODE_CONFIG_NAMES];
 
 /** What the lookup asks of the machine. Each has a default; a test gives its own, so no real second user or second platform is needed. */
 export interface ConfigSeams {

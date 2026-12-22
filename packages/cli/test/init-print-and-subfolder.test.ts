@@ -51,7 +51,7 @@ describe('init --print-config', () => {
     expect(await tree(dir)).toEqual({});
   });
 
-  it('prints the template of the framework it detects, and of --framework, and the setup file that matches the config name', async () => {
+  it('prints the template of the framework it detects, and of --framework, and the setup file that matches the package type', async () => {
     const dir = await makeTempDir('sj-print-');
     await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module', dependencies: { astro: '5.14.0' } }));
 
@@ -62,7 +62,7 @@ describe('init --print-config', () => {
 
     expect(detected.stdout()).toBe(configTemplate('astro', 'smokejumper/auth.setup.ts'));
     expect(forced.stdout()).toBe(configTemplate('vite', 'smokejumper/auth.setup.ts'));
-    expect(forced.stdout()).toContain("process.env.PREVIEW_URL ?? 'http://localhost:5173'");
+    expect(forced.stdout()).toContain('\nbaseURL: ${PREVIEW_URL:-http://localhost:5173}\n');
   });
 
   it('prints it where a config already exists, and leaves that config and every other file as they are', async () => {
@@ -167,8 +167,8 @@ describe('init in a folder below a project that has a config', () => {
     const code = await runCli(['init', '--cwd', 'apps/web'], f.io);
 
     expect(code).toBe(0);
-    expect(f.stdout()).toContain('created smokejumper.config.mts (framework vite: vite is a dependency)');
-    expect(Object.keys(await tree(app))).toContain('smokejumper.config.mts');
+    expect(f.stdout()).toContain('created smokejumper.config.yaml (framework vite: vite is a dependency)');
+    expect(Object.keys(await tree(app))).toContain('smokejumper.config.yaml');
   });
 
   it('writes the app its own files with --cwd . from inside it', async () => {
@@ -178,7 +178,7 @@ describe('init in a folder below a project that has a config', () => {
     const code = await runCli(['init', '--cwd', '.'], f.io);
 
     expect(code).toBe(0);
-    expect(Object.keys(await tree(app))).toContain('smokejumper.config.mts');
+    expect(Object.keys(await tree(app))).toContain('smokejumper.config.yaml');
   });
 
   it('control: the folder where the config is writes nothing, in the old words', async () => {
@@ -188,7 +188,7 @@ describe('init in a folder below a project that has a config', () => {
     const code = await runInit({}, f.io);
 
     expect(code).toBe(0);
-    expect(f.stdout()).toContain('skipped smokejumper.config.mts (smokejumper.config.mjs exists)');
+    expect(f.stdout()).toContain('skipped smokejumper.config.yaml (smokejumper.config.mjs exists)');
     expect(f.stdout()).not.toContain('is the config used here');
   });
 
@@ -199,8 +199,8 @@ describe('init in a folder below a project that has a config', () => {
     const code = await runInit({}, f.io);
 
     expect(code).toBe(0);
-    expect(f.stdout()).toContain('created smokejumper.config.mts');
-    expect(Object.keys(await tree(app))).toContain('smokejumper.config.mts');
+    expect(f.stdout()).toContain('created smokejumper.config.yaml');
+    expect(Object.keys(await tree(app))).toContain('smokejumper.config.yaml');
   });
 
   it('a config the walk would not trust is a config all the same (R5): init writes nothing, says why, and names --cwd', async () => {
@@ -225,7 +225,7 @@ describe('init in a folder below a project that has a config', () => {
 
     expect(await runCli(['init', '--cwd', '.'], f.io)).toBe(0);
 
-    expect(Object.keys(await tree(app))).toContain('smokejumper.config.mts');
+    expect(Object.keys(await tree(app))).toContain('smokejumper.config.yaml');
   });
 
   it('control: where the walk was stopped and no config stands above, init writes and prints no warning (R12)', async () => {
@@ -237,7 +237,7 @@ describe('init in a folder below a project that has a config', () => {
     const code = await runInit({}, f.io);
 
     expect(code).toBe(0);
-    expect(f.stdout()).toContain('created smokejumper.config.mts');
+    expect(f.stdout()).toContain('created smokejumper.config.yaml');
     expect(f.stderr()).toBe('');
   });
 });

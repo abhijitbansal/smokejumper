@@ -74,15 +74,17 @@ async function readPackageJson(cwd: string): Promise<PackageJson> {
   }
 }
 
+/** The config `init` writes, whatever the package says: a YAML file is read and never run (D428). */
+const CONFIG_FILE = 'smokejumper.config.yaml';
+
 /**
- * smokejumper.config.ts when package.json says "type": "module", else smokejumper.config.mts (D109).
- * Node loads a .ts file in a package without that field as an ES module only after a
- * MODULE_TYPELESS_PACKAGE_JSON warning, on every run (and as CommonJS, which fails, under
- * "type": "commonjs"); an .mts file is always an ES module.
+ * The sign-in script is code: `.ts` when package.json says "type": "module", else `.mts` (D109). Node loads a .ts file in a
+ * package without that field as an ES module only after a MODULE_TYPELESS_PACKAGE_JSON warning, on every run (and as CommonJS,
+ * which fails, under "type": "commonjs"); an .mts file is always an ES module.
  */
-function configFileFor(pkg: PackageJson): string {
+function authSetupFileFor(pkg: PackageJson): string {
   const type = pkg.state === 'parsed' && typeof pkg.value === 'object' && pkg.value !== null ? (pkg.value as Record<string, unknown>).type : undefined;
-  return type === 'module' ? 'smokejumper.config.ts' : 'smokejumper.config.mts';
+  return type === 'module' ? 'smokejumper/auth.setup.ts' : 'smokejumper/auth.setup.mts';
 }
 
 interface Detection {
@@ -213,8 +215,8 @@ async function existingConfigName(cwd: string): Promise<string | null> {
 }
 
 /** Says that the config exists and is not rewritten, and which adapter `run --changed` will use. Never fails init. */
-async function sayExistingConfig(options: InitOptions, io: Io, say: (line: string) => void, existing: string, configFile: string): Promise<void> {
-  say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
+async function sayExistingConfig(options: InitOptions, io: Io, say: (line: string) => void, existing: string): Promise<void> {
+  say(existing === CONFIG_FILE ? `skipped ${CONFIG_FILE} (already exists)` : `skipped ${CONFIG_FILE} (${existing} exists)`);
   // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
   try {
     const { config } = await loadProjectConfig(io, { cwd: options.cwd, config: existing });
@@ -228,12 +230,12 @@ async function sayExistingConfig(options: InitOptions, io: Io, say: (line: strin
 }
 
 /** Writes the starter config for the chosen or the detected framework, and says so. */
-async function createConfig(cwd: string, io: Io, say: (line: string) => void, pkg: PackageJson, chosen: InitFramework | undefined, configFile: string, authSetupFile: string): Promise<void> {
+async function createConfig(cwd: string, io: Io, say: (line: string) => void, pkg: PackageJson, chosen: InitFramework | undefined, authSetupFile: string): Promise<void> {
   const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
   if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-  const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
+  const configCreated = await create(cwd, CONFIG_FILE, configTemplate(detection.framework, authSetupFile));
   setOutcome(io, 'init', { configCreated, framework: detection.framework, startURL: configCreated ? defaultBaseUrl(detection.framework) : null });
-  say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
+  say(configCreated ? `created ${CONFIG_FILE} (framework ${detection.framework}: ${detection.why})` : `skipped ${CONFIG_FILE} (already exists)`);
 }
 
 /** Writes the specs folder, the legend and the auth setup stub that init always offers, and the `.gitignore` lines. */
@@ -251,9 +253,9 @@ async function createScaffold(cwd: string, say: (line: string) => void, authSetu
 }
 
 /**
- * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
- * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the
- * legend of the spec keys and no entry, D351) and smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
+ * `smokejumper init`: writes smokejumper.config.yaml (framework detected, or --framework),
+ * smokejumper/specs/.gitkeep, smokejumper/specs/specs.yaml (the legend of the spec keys and no entry, D351) and
+ * smokejumper/auth.setup.mts (`.ts` in a "type": "module" package), and appends the run-directory and auth-state lines to
  * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
  * a file, and writes no config when one of any name exists; each file it leaves alone is listed as
  * skipped. Exit 0, or 2 on bad input or a file error.
@@ -277,9 +279,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     const linked = await refusedTarget(cwd, ['package.json']);
     if (linked !== null) return fail(linked);
     const pkg = await readPackageJson(cwd);
-    const configFile = configFileFor(pkg);
-    // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
-    const authSetupFile = configFile.endsWith('.mts') ? 'smokejumper/auth.setup.mts' : 'smokejumper/auth.setup.ts';
+    const authSetupFile = authSetupFileFor(pkg);
     if (options.printConfig === true) {
       const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
       if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
@@ -295,8 +295,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     const target = await refusedTarget(cwd, ['smokejumper', 'smokejumper/specs', GITKEEP_FILE, SPECS_YAML_FILE, authSetupFile, '.gitignore']);
     if (target !== null) return fail(target);
     setOutcome(io, 'init', { configExisted: existing !== null });
-    if (existing !== null) await sayExistingConfig(options, io, say, existing, configFile);
-    else await createConfig(cwd, io, say, pkg, chosen, configFile, authSetupFile);
+    if (existing !== null) await sayExistingConfig(options, io, say, existing);
+    else await createConfig(cwd, io, say, pkg, chosen, authSetupFile);
     await createScaffold(cwd, say, authSetupFile);
     return 0;
   } catch (e) {

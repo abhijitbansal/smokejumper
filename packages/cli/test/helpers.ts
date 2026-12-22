@@ -3,6 +3,7 @@ import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inject } from 'vitest';
+import { stringify } from 'yaml';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 export const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +46,12 @@ export async function tempProject(files: Record<string, string> = {}, opts: { li
   }
   return dir;
 }
+
+/**
+ * The text of a `smokejumper.config.yaml` with these settings. A text is written as it is, so `${NAME}` in one is read from the
+ * environment of the command, and a literal `${` is written `$${`.
+ */
+export const configYaml = (settings: Record<string, unknown>): string => stringify(settings, { aliasDuplicateObjects: false });
 
 export async function latestRun(cwd: string, runsDir = '.smokejumper/runs'): Promise<{ id: string; dir: string; report: any }> {
   const base = join(cwd, runsDir);

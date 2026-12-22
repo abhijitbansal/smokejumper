@@ -86,6 +86,29 @@ describe('findConfig', () => {
     expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.ts'));
   });
 
+  // each row: the files of one folder, and the one that is taken; the YAML names come before every code name (D428)
+  it.each([
+    [['smokejumper.config.yaml', 'smokejumper.config.yml', 'smokejumper.config.ts'], 'smokejumper.config.yaml'],
+    [['smokejumper.config.yml', 'smokejumper.config.ts', 'smokejumper.config.mts'], 'smokejumper.config.yml'],
+  ])('of %j takes %s, in the working directory and above it', async (names, taken) => {
+    const t = await tree();
+    for (const name of names) await put(t.sub, name);
+    const above = await tree();
+    for (const name of names) await put(above.root, name);
+
+    expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, taken));
+    expect((await findConfig(above.sub, mine)).file).toBe(join(above.root, taken));
+  });
+
+  it('loads a YAML config found above with the environment it is given', async () => {
+    const t = await tree();
+    await put(t.root, 'smokejumper.config.yaml', 'baseURL: ${SJ_ABOVE}\n');
+
+    const config = await loadConfig(t.sub, undefined, { ...mine, env: { SJ_ABOVE: 'http://127.0.0.1:7' } });
+
+    expect([config?.baseURL, config?.file]).toEqual(['http://127.0.0.1:7', join(t.root, 'smokejumper.config.yaml')]);
+  });
+
   it('stops at a .git that is a file, as a linked work tree has', async () => {
     const t = await tree('file');
     await put(t.root);

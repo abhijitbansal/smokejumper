@@ -1,5 +1,8 @@
-// The text of the config file that `init` writes, made from CONFIG_REFERENCE: a setting that is added to that table shows up in the
-// file by itself, with its explanation and its default. Nothing here lists a setting but the three that are left on.
+// The text of the YAML config that `init` writes, made from CONFIG_REFERENCE: a setting that is added to that table shows up in
+// the file by itself, with its explanation and its default. Nothing here lists a setting but the three that are left on.
+//
+// A setting line has one comment mark (`# `) in front of it, so that removing it gives YAML with the right indentation. An
+// explanation starts with `##` and so stays a comment then. An example has a second mark.
 import type { ConfigRow } from '@smokejumper/spec';
 
 /** What is on in the file, and what it needs from the project: the three settings that are detected or needed for a first run. */
@@ -9,54 +12,63 @@ export interface ActiveSettings {
   authSetupFile: string;
 }
 
+/** The first line of the file: an editor with the YAML language server reads the schema from it. Only an editor fetches it. */
+const SCHEMA_LINE = '# yaml-language-server: $schema=https://unpkg.com/smokejumper/config.schema.json';
+
 /** The rows that the file writes itself, on and with their own words, so the table's rows for them are not written again. */
 const ACTIVE_PATHS: readonly string[] = ['baseURL', 'framework', 'auth'];
 
 /**
- * An example of the table whose text cannot stand in this file as it is. `crawl.auth` must name a key of `auth`, and the file's own
+ * An example of the table whose value cannot stand in this file as it is. `crawl.auth` must name a key of `auth`, and the file's own
  * `auth` has one, `user`; the table's example names another sign-in.
  */
-const EXAMPLE_OVERRIDES: Readonly<Record<string, string>> = { 'crawl.auth': "'user'" };
+const EXAMPLE_OVERRIDES: Readonly<Record<string, unknown>> = { 'crawl.auth': 'user' };
 
-/** The longest an array is written on one line; a longer one (the login paths) takes a line for each entry. */
-const INLINE_ARRAY_MAX = 64;
+/** The longest a list is written on one line; a longer one (the login paths) takes a line for each entry. */
+const INLINE_LIST_MAX = 64;
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+/** A text that reads back as itself without quotes: a plain word, a path, an address or a `${NAME}` reference. */
+const PLAIN = /^(?:[A-Za-z_./]|\$\{)[A-Za-z0-9_./${}:-]*$/;
+/** Words that a YAML reader, this one or an older one, takes for something other than text. */
+const MISREAD = /^(?:y|n|yes|no|on|off|true|false|null|\.nan|\.inf)$/i;
 
-const quote = (text: string): string => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-const keyOf = (key: string): string => (IDENTIFIER.test(key) ? key : quote(key));
+const isPlain = (text: string): boolean => PLAIN.test(text) && !text.endsWith(':') && !MISREAD.test(text) && Number.isNaN(Number(text));
 
-/** A default as one line of code. Throws for a value that has no literal (a table that holds one is wrong, and says so here). */
-function inline(value: unknown): string {
-  if (typeof value === 'string') return quote(value);
-  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return String(value);
-  if (Array.isArray(value)) return `[${value.map(inline).join(', ')}]`;
-  if (typeof value === 'object' && value !== null) {
-    const entries = Object.entries(value);
-    return entries.length === 0 ? '{}' : `{ ${entries.map(([k, v]) => `${keyOf(k)}: ${inline(v)}`).join(', ')} }`;
-  }
-  throw new Error(`CONFIG_REFERENCE holds a default with no literal: ${String(value)}`);
+/** One value as YAML. Throws for a value that has no literal (a table that holds one is wrong, and says so here). */
+function scalar(value: unknown): string {
+  if (typeof value === 'string') return isPlain(value) ? value : `'${value.replaceAll("'", "''")}'`;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  throw new Error(`CONFIG_REFERENCE holds a value with no literal: ${String(value)}`);
 }
 
-/** The lines of a default: one, or for a long array the brackets with a line for each entry. */
-function valueLines(value: unknown): string[] {
-  const text = inline(value);
-  if (!Array.isArray(value) || text.length <= INLINE_ARRAY_MAX) return [text];
-  return ['[', ...value.map((item) => `  ${inline(item)},`), ']'];
+/** `key: value` as lines of YAML, a list or a block indented under its key. */
+function yaml(key: string, value: unknown): string[] {
+  const name = scalar(key);
+  if (Array.isArray(value)) {
+    // inside brackets a `${...}` would read as YAML, so a list of references is written one a line
+    const inline = `[${value.map(scalar).join(', ')}]`;
+    if (inline.length <= INLINE_LIST_MAX && !inline.includes('$')) return [`${name}: ${inline}`];
+    return [`${name}:`, ...value.map((item) => `  - ${scalar(item)}`)];
+  }
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value);
+    if (entries.length === 0) return [`${name}: {}`];
+    return [`${name}:`, ...entries.flatMap(([k, v]) => yaml(k, v)).map((line) => `  ${line}`)];
+  }
+  return [`${name}: ${scalar(value)}`];
 }
 
 interface Leaf {
   doc: string;
-  /** the value as lines of code: one for almost every setting */
-  value: string[];
-  /** a setting with no default: written with a second comment mark, so that uncommenting its block leaves it a comment */
+  value: unknown;
+  /** a setting with no default: written with a second comment mark, so that removing one mark leaves it a comment */
   example: boolean;
 }
 
-const EXAMPLE_MARK = 'Example. ';
 type Tree = Map<string, Tree | Leaf>;
 
 const isLeaf = (node: Tree | Leaf): node is Leaf => !(node instanceof Map);
+const holdsExamplesOnly = (node: Tree | Leaf): boolean => (isLeaf(node) ? node.example : [...node.values()].every(holdsExamplesOnly));
 
 /** `tree` with `leaf` at the dotted `path`, the sections created in the order they are first met. */
 function insert(tree: Tree, path: string, leaf: Leaf): void {
@@ -72,59 +84,41 @@ function insert(tree: Tree, path: string, leaf: Leaf): void {
   at.set(keys.at(-1) as string, leaf);
 }
 
-/** `key: value,` as lines: the key on the first, the comma on the last. */
-function setting(key: string, value: string[]): string[] {
-  const lines = [`${key}: ${value[0] as string}`, ...value.slice(1)];
-  lines[lines.length - 1] += ',';
-  return lines;
-}
+const mark = (example: boolean): string => (example ? '# # ' : '# ');
 
 /**
- * One node as code: a leaf is its explanation and its line (an example has the line commented out again, so it stays a comment when
- * its block is uncommented), a section an object whose settings are indented under it.
+ * One node as commented lines: a leaf is its explanation and its setting, a section its first line and its settings, indented. A
+ * section that holds examples only is marked as they are, or removing one mark would leave a block with no value.
  */
-function code(key: string, node: Tree | Leaf): string[] {
+function commented(key: string, node: Tree | Leaf, indent: string): string[] {
   if (isLeaf(node)) {
-    const lines = setting(keyOf(key), node.value);
-    return node.example ? [`// ${EXAMPLE_MARK}${node.doc}`, ...lines.map((line) => `// ${line}`)] : [`// ${node.doc}`, ...lines];
+    const explanation = `## ${indent}${node.example ? 'Example. ' : ''}${node.doc}`;
+    return [explanation, ...yaml(key, node.value).map((line) => `${mark(node.example)}${indent}${line}`)];
   }
-  const inner = [...node].flatMap(([k, n]) => code(k, n)).map((line) => `  ${line}`);
-  return [`${keyOf(key)}: {`, ...inner, '},'];
-}
-
-/**
- * The entries of a tree as the file shows them, each preceded by a blank line, in the order of the table. A section is written once,
- * commented as a whole with its explanations inside it, so that a person who removes the `// ` of its lines once has valid code with
- * its defaults on and its examples still comments. A setting of the top level has its explanation as a plain comment above its line.
- */
-function commentedEntries(tree: Tree): string[] {
-  return [...tree].flatMap(([key, node]) => {
-    const [doc, ...rest] = code(key, node) as [string, ...string[]];
-    return isLeaf(node) ? ['', doc, ...rest.map((line) => `// ${line}`)] : ['', ...[doc, ...rest].map((line) => `// ${line}`)];
-  });
+  const inner = [...node].flatMap(([k, n]) => commented(k, n, `${indent}  `));
+  return [`${mark(holdsExamplesOnly(node))}${indent}${scalar(key)}:`, ...inner];
 }
 
 const HEADER = [
-  '// smokejumper config. Every setting is shown below, at its default and commented out.',
-  '// To change one, remove the `// ` in front of its line.',
-  "// A setting inside a block needs the block's first and last line too.",
-  '// A setting with no default is marked Example, and its line has a second `// `: remove that one too.',
-  '// Keep a secret in an environment variable, never in this file.',
-  '// The import is type-only, so Node erases it and this file loads with nothing installed.',
-  '// Install smokejumper in the project to get type checks in your editor.',
-  '// Every setting is explained in docs/config.md of the smokejumper repository.',
+  '## smokejumper config. Every setting is shown below, at its default and commented out.',
+  '## To change one, remove the `# ` in front of its line.',
+  "## A setting inside a block needs the block's first line too.",
+  '## A setting with no default is marked Example, and its line has a second `# `: remove that one too.',
+  '## Keep a secret in an environment variable and name it here as ${NAME}, never its value.',
+  '## ${NAME:-text} gives text when the variable is not set or is empty.',
+  '## Every setting is explained in docs/config.md of the smokejumper repository.',
 ];
 
 /** The settings that are on. The words of the explanations are pinned by the tests of `init` and by the docs. */
 function activeLines(active: ActiveSettings): string[] {
   return [
-    '  // The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
-    `  baseURL: process.env.PREVIEW_URL ?? ${quote(active.baseURL)},`,
-    '  // Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
-    `  framework: ${quote(active.framework)},`,
-    '  // Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
-    '  // or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
-    `  auth: { user: { storageState: '.auth/user.json', setup: ${quote(active.authSetupFile)} } },`,
+    '## The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
+    ...yaml('baseURL', `\${PREVIEW_URL:-${active.baseURL}}`),
+    '## Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
+    ...yaml('framework', active.framework),
+    '## Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
+    '## or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
+    ...yaml('auth', { user: { storageState: '.auth/user.json', setup: active.authSetupFile } }),
   ];
 }
 
@@ -134,31 +128,21 @@ function sorted(rows: readonly ConfigRow[]): Tree {
   for (const row of rows) {
     if (ACTIVE_PATHS.includes(row.path)) continue;
     if (row.noDefault !== true && row.default !== undefined) {
-      insert(tree, row.path, { doc: row.doc, value: valueLines(row.default), example: false });
+      insert(tree, row.path, { doc: row.doc, value: row.default, example: false });
       continue;
     }
     const example = EXAMPLE_OVERRIDES[row.path] ?? row.example;
     if (row.noDefault !== true || example === undefined) throw new Error(`CONFIG_REFERENCE row "${row.path}" has no default and no example`);
-    insert(tree, row.path, { doc: row.doc, value: [example], example: true });
+    insert(tree, row.path, { doc: row.doc, value: example, example: true });
   }
   return tree;
 }
 
 /**
- * The config file: the type-only import and `satisfies` (Node erases both, so the file loads under `npx` with nothing installed, and
- * an editor checks it once the package is there), the settings that are on, then every other setting once, in the order of the table:
- * a default as a commented setting, a setting with no default as a commented example with a second mark. A section is one block.
+ * The config file: the schema line, the settings that are on, then every other setting once, in the order of the table: a default as
+ * a commented setting, a setting with no default as a commented example with a second mark. A section is one block.
  */
 export function renderConfigTemplate(rows: readonly ConfigRow[], active: ActiveSettings): string {
-  const indent = (lines: string[]): string[] => lines.map((line) => (line === '' ? '' : `  ${line}`));
-  return [
-    ...HEADER,
-    "import type { SmokejumperConfig } from 'smokejumper';",
-    '',
-    'export default {',
-    ...activeLines(active),
-    ...indent(commentedEntries(sorted(rows))),
-    '} satisfies SmokejumperConfig;',
-    '',
-  ].join('\n');
+  const entries = [...sorted(rows)].flatMap(([key, node]) => ['', ...commented(key, node, '')]);
+  return [SCHEMA_LINE, ...HEADER, '', ...activeLines(active), ...entries, ''].join('\n');
 }

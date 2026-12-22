@@ -51,7 +51,7 @@ export async function loadProjectConfig(
     invocation?.configAnnounced.push(search.file);
     invocation?.onConfigFile?.(search.file, search.found);
   }
-  const config = search.file === null ? null : await loadConfigFile(search.file);
+  const config = search.file === null ? null : await loadConfigFile(search.file, io.env);
   if (invocation !== undefined) {
     invocation.configFound = config !== null;
     invocation.configLoads += 1;
