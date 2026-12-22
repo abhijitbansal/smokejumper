@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI, type RecordedRequest } from '../../ai/test/helpers/fake-openai';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
 import { heldFiles } from './share-copy-helpers';
 
 const SECRET = 'hunter2-long-value';
@@ -79,8 +79,13 @@ afterAll(async () => {
   await fake.close();
 });
 
-const config = (extra = ''): string =>
-  `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], http: { headers: { 'x-api-key': '${SECRET}' } }, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }${extra} });\n`;
+const config = (to: { baseURL?: string; modelURL?: string } = {}): string =>
+  configYaml({
+    baseURL: to.baseURL ?? site.url,
+    viewports: [1440],
+    http: { headers: { 'x-api-key': SECRET } },
+    model: { baseURL: to.modelURL ?? fake.baseURL, name: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } },
+  });
 
 /** Every file of the run folder that is text, and every text file the copy to send holds, by name. */
 async function texts(runDir: string): Promise<Map<string, string>> {
@@ -113,10 +118,7 @@ function holders(value: unknown, at = '', found = new Set<string>()): Set<string
 describe('a known secret that the app gives back, in a run', () => {
   // two flows that fail wait for their locator twice: the run takes about 30 s
   it('is in no value of report.json, no text file of the run folder, the copy, --json or the summary', { timeout: 120_000 }, async () => {
-    const dir = await tempProject(
-      { 'smokejumper.config.ts': config(), 'smokejumper/specs/home.md': HOME_SPEC, 'smokejumper/specs/second.md': SECOND_SPEC },
-      { linkCli: true },
-    );
+    const dir = await tempProject({ 'smokejumper.config.yaml': config(), 'smokejumper/specs/home.md': HOME_SPEC, 'smokejumper/specs/second.md': SECOND_SPEC });
     const r = await runCli(['run', '--json'], { cwd: dir });
     const { report, dir: runDir } = await latestRun(dir);
 
@@ -151,7 +153,7 @@ describe('an action that holds a known secret, in a flow that passes', () => {
   const cacheOf = (dir: string): Promise<string> => readFile(join(dir, '.smokejumper', 'cache', 'home.json'), 'utf8');
 
   it('is not written to the action cache, and one warning says so', { timeout: 60_000 }, async () => {
-    const dir = await tempProject({ 'smokejumper.config.ts': config().replace(fake.baseURL, keyed.baseURL), 'smokejumper/specs/home.md': KEY_SPEC }, { linkCli: true });
+    const dir = await tempProject({ 'smokejumper.config.yaml': config({ modelURL: keyed.baseURL }), 'smokejumper/specs/home.md': KEY_SPEC });
 
     await runCli(['run', '--no-judge'], { cwd: dir });
     const { report } = await latestRun(dir);
@@ -181,7 +183,7 @@ describe('a known secret in the route a crawl found', () => {
   afterAll(() => crawled.close());
 
   it('stays in the route and in the names of the files made from it, and nowhere else', { timeout: 60_000 }, async () => {
-    const dir = await tempProject({ 'smokejumper.config.ts': config().replace(site.url, crawled.url) }, { linkCli: true });
+    const dir = await tempProject({ 'smokejumper.config.yaml': config({ baseURL: crawled.url }) });
     const r = await runCli(['crawl', crawled.url, '--max-pages', '3'], { cwd: dir });
     const { report } = await latestRun(dir);
 

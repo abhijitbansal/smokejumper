@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 /** An ignored finding (D413): `smokejumper ignore` or a config rule, and everything that reads a run follows. */
 let site: TestServer;
@@ -15,13 +15,13 @@ beforeEach(() => {
   site.requests.length = 0;
 });
 
-const RULE = "ignore: [{ check: 'console', match: 'vendor boom', reason: 'vendor script' }]";
-const STALE = "ignore: [{ check: 'console', match: 'no such text', reason: 'old' }]";
+const RULE = { ignore: [{ check: 'console', match: 'vendor boom', reason: 'vendor script' }] };
+const STALE = { ignore: [{ check: 'console', match: 'no such text', reason: 'old' }] };
 const SPEC = '---\nroute: /\npurpose: p\nstatus: approved\n---\n';
 
-const project = (more = '', files: Record<string, string> = {}, baseURL = site.url) =>
+const project = (more: Record<string, unknown> = {}, files: Record<string, string> = {}, baseURL = site.url) =>
   tempProject({
-    'smokejumper.config.mjs': `export default { baseURL: '${baseURL}', viewports: [1440], ${more} };\n`,
+    'smokejumper.config.yaml': configYaml({ baseURL, viewports: [1440], ...more }),
     'smokejumper/specs/home.md': SPEC,
     ...files,
   });
@@ -61,8 +61,8 @@ describe('a rule of the config', () => {
 
   it('keeps a known secret written in a reason out of every file of the run', async () => {
     const secret = 'preview-bypass-7f3a9c2e51';
-    const rule = `ignore: [{ check: 'console', match: 'vendor boom', reason: 'works behind ${secret}' }]`;
-    const cwd = await project(`http: { headers: { 'x-bypass': '${secret}' } }, ${rule}`);
+    const ignore = [{ check: 'console', match: 'vendor boom', reason: `works behind ${secret}` }];
+    const cwd = await project({ http: { headers: { 'x-bypass': secret } }, ignore });
     expect((await run(cwd)).code).toBe(0);
     expect((await consoleFinding(cwd)).suppression.reason).toBe('works behind REDACTED');
     for (const file of ['report.json', 'report.html', 'summary.md', 'junit.xml']) expect(await fileOf(cwd, file)).not.toContain(secret);
@@ -92,7 +92,7 @@ describe('a rule of the config', () => {
 
 describe('an ignore file that is not valid', () => {
   it('stops the run before any page is requested and names the file', async () => {
-    const cwd = await project('', { 'smokejumper/ignore.json': '{"version":2}' });
+    const cwd = await project({}, { 'smokejumper/ignore.json': '{"version":2}' });
     const r = await run(cwd);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(`${join(cwd, 'smokejumper', 'ignore.json')} is not a valid ignore file`);

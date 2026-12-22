@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+import { CLEAN_PAGE, configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 interface ReportFinding {
   source: string;
@@ -48,11 +48,11 @@ describe('perf check on every page pass', () => {
   });
   afterAll(() => server.close());
 
-  const config = (extra = '') =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440]${extra} });\n`;
+  const config = (more: Record<string, unknown> = {}) => configYaml({ baseURL: server.url, viewports: [1440], ...more });
+  const GATE_BUDGETS = { perf: { gateBudgets: true } };
   const spec = (route: string, extra = '', status = 'approved') => `---\nroute: ${route}\npurpose: test\nviewports: [1440]\n${extra}status: ${status}\n---\n`;
-  const project = (specFile: string, configExtra = '') =>
-    tempProject({ 'smokejumper.config.ts': config(configExtra), 'smokejumper/specs/page.md': specFile }, { linkCli: true });
+  const project = (specFile: string, settings: Record<string, unknown> = {}) =>
+    tempProject({ 'smokejumper.config.yaml': config(settings), 'smokejumper/specs/page.md': specFile });
 
   it('run reports a slow API call as a perf finding that does not gate', async () => {
     const cwd = await project(spec('/slow'));
@@ -86,7 +86,7 @@ describe('perf check on every page pass', () => {
     });
 
     it('gates with perf.gateBudgets and an approved spec, as a failure of the perf testcase', async () => {
-      const cwd = await project(budgeted('approved'), ', perf: { gateBudgets: true }');
+      const cwd = await project(budgeted('approved'), GATE_BUDGETS);
       expect((await runCli(['run'], { cwd })).code).toBe(1);
       const { report, dir } = await latestRun(cwd);
       expect(perfOf(report).map((f) => [f.details?.ruleId, f.severity, f.gating])).toEqual([['budget-requests', 'medium', true]]);
@@ -95,7 +95,7 @@ describe('perf check on every page pass', () => {
     });
 
     it('does not gate with perf.gateBudgets when the spec is a draft', async () => {
-      const cwd = await project(budgeted('draft'), ', perf: { gateBudgets: true }');
+      const cwd = await project(budgeted('draft'), GATE_BUDGETS);
       expect((await runCli(['run', '--spec', 'page'], { cwd })).code).toBe(0);
       const { report } = await latestRun(cwd);
       expect(perfOf(report).map((f) => [f.details?.ruleId, f.gating])).toEqual([['budget-requests', false]]);
@@ -112,7 +112,7 @@ describe('perf check on every page pass', () => {
   // The page's one image answers after 4.5 s, so each run waits for a real 4.5 s load (the limit under test is 3 s; there is
   // nothing shorter to fake), and the two together take about 15 s with the CLI start-up: hence the timeout.
   describe('a page that loads slowly', () => {
-    const slowConfig = ', perf: { slowWarnMs: 1000, slowFailMs: 3000 }';
+    const slowConfig = { perf: { slowWarnMs: 1000, slowFailMs: 3000 } };
     const slowFindings = (report: { findings: ReportFinding[] }) =>
       perfOf(report).filter((f) => String(f.details?.ruleId).startsWith('slow-') && f.details?.ruleId !== 'slow-api');
 

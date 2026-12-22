@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
 
 describe('config crawl.exclude', () => {
   let server: TestServer;
@@ -16,15 +16,11 @@ describe('config crawl.exclude', () => {
   });
   afterAll(() => server.close());
 
-  const config = (exclude: string[]) =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440], crawl: { exclude: ${JSON.stringify(exclude)} } });\n`;
+  const config = (exclude: string[]) => configYaml({ baseURL: server.url, viewports: [1440], crawl: { exclude } });
   const spec = '---\nroute: /links\npurpose: links page\nstatus: approved\n---\n';
 
   it('run mode never requests a configured excluded link, still checks the others and always skips logout paths', async () => {
-    const cwd = await tempProject(
-      { 'smokejumper.config.ts': config(['**/auth/end*']), 'smokejumper/specs/links.md': spec },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(['**/auth/end*']), 'smokejumper/specs/links.md': spec });
     server.requests.length = 0;
     const r = await runCli(['run', '--no-model'], { cwd });
     const requested = server.requests.map((q) => q.url);
@@ -38,10 +34,7 @@ describe('config crawl.exclude', () => {
   });
 
   it('without the exclude the same link is requested and reported (positive control)', async () => {
-    const cwd = await tempProject(
-      { 'smokejumper.config.ts': config([]), 'smokejumper/specs/links.md': spec },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config([]), 'smokejumper/specs/links.md': spec });
     await runCli(['run', '--no-model'], { cwd });
     const { report } = await latestRun(cwd);
     expect(report.findings.map((f: { details: { url: string } }) => new URL(f.details.url).pathname).sort()).toEqual(['/auth/end', '/gone']);
@@ -62,16 +55,12 @@ describe('config crawl.exclude and a link written with a trailing slash (D230)',
   });
   afterEach(() => site.close());
 
-  const config = (exclude: string[]) =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], crawl: { exclude: ${JSON.stringify(exclude)} } });\n`;
+  const config = (exclude: string[]) => configYaml({ baseURL: site.url, viewports: [1440], crawl: { exclude } });
   const spec = '---\nroute: /links\npurpose: links page\nstatus: approved\n---\n';
   const requested = () => site.requests.map((q) => q.url);
 
   it('run mode never probes /admin/ for the glob /admin, nor /drafts/q1/ for /drafts/*, and still probes the others', async () => {
-    const cwd = await tempProject(
-      { 'smokejumper.config.ts': config(['/admin', '/drafts/*']), 'smokejumper/specs/links.md': spec },
-      { linkCli: true },
-    );
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(['/admin', '/drafts/*']), 'smokejumper/specs/links.md': spec });
     const r = await runCli(['run', '--no-model'], { cwd });
     expect(r.code).toBe(1);
     expect(requested()).toContain('/gone/'); // positive control: the link probe ran
@@ -82,7 +71,7 @@ describe('config crawl.exclude and a link written with a trailing slash (D230)',
   });
 
   it('crawl mode never visits /admin/ for the glob /admin, nor /drafts/q1/ for /drafts/*, and still visits the others', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': config(['/admin', '/drafts/*']) }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(['/admin', '/drafts/*']) });
     await runCli(['crawl', `${site.url}/links`, '--viewports', '1440'], { cwd });
     expect(requested()).toContain('/gone/'); // positive control: the crawl reached its links
     expect(requested()).not.toContain('/admin/');
@@ -90,7 +79,7 @@ describe('config crawl.exclude and a link written with a trailing slash (D230)',
   });
 
   it('without the excludes the same links are requested (positive control)', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': config([]) }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config([]) });
     await runCli(['crawl', `${site.url}/links`, '--viewports', '1440'], { cwd });
     expect(requested()).toContain('/admin/');
     expect(requested()).toContain('/drafts/q1/');
@@ -110,11 +99,10 @@ describe('an anonymous crawl with crawl.exclude names the paths it did not visit
   });
   afterAll(() => site.close());
 
-  const config = (exclude: string[]) =>
-    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], crawl: { exclude: ${JSON.stringify(exclude)} } });\n`;
+  const config = (exclude: string[]) => configYaml({ baseURL: site.url, viewports: [1440], crawl: { exclude } });
 
   it('does not visit /Admin/users for the glob /admin/** and the warning names it', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': config(['/admin/**']) }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config(['/admin/**']) });
     const r = await runCli(['crawl', `${site.url}/`, '--viewports', '1440', '--json'], { cwd });
     const report = JSON.parse(r.stdout);
     expect(site.requests.map((q) => q.url)).toContain('/about'); // positive control: the crawl reached its other link
@@ -124,7 +112,7 @@ describe('an anonymous crawl with crawl.exclude names the paths it did not visit
   });
 
   it('names nothing when no glob matches a link (positive control)', async () => {
-    const cwd = await tempProject({ 'smokejumper.config.ts': config([]) }, { linkCli: true });
+    const cwd = await tempProject({ 'smokejumper.config.yaml': config([]) });
     const r = await runCli(['crawl', `${site.url}/`, '--viewports', '1440', '--json'], { cwd });
     expect(JSON.parse(r.stdout).warnings.filter((w: string) => w.startsWith('excluded:'))).toEqual([]);
   });
@@ -181,14 +169,11 @@ describe('signed-in safety', () => {
 
   /** A project with one spec for `spec`; `auth` makes the spec sign in with the saved state, `headers` go in `http.headers`. */
   const project = (opts: { auth: boolean; headers?: Record<string, string>; spec: string }) =>
-    tempProject(
-      {
-        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440], auth: { user: { storageState: 'auth/user.json' } }${opts.headers ? `, http: { headers: ${JSON.stringify(opts.headers)} }` : ''} });\n`,
-        'auth/user.json': STATE,
-        'smokejumper/specs/page.md': `---\nroute: ${opts.spec}\npurpose: page\nstatus: approved\n${opts.auth ? 'auth: user\n' : ''}---\n`,
-      },
-      { linkCli: true },
-    );
+    tempProject({
+      'smokejumper.config.yaml': configYaml({ baseURL: app.url, viewports: [1440], auth: { user: { storageState: 'auth/user.json' } }, ...(opts.headers ? { http: { headers: opts.headers } } : {}) }),
+      'auth/user.json': STATE,
+      'smokejumper/specs/page.md': `---\nroute: ${opts.spec}\npurpose: page\nstatus: approved\n${opts.auth ? 'auth: user\n' : ''}---\n`,
+    });
 
   it('a signed-in spec run sends no request to a destructive path', async () => {
     const cwd = await project({ auth: true, spec: '/' });
