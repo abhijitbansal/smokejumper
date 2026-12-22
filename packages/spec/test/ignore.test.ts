@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../src/index';
+import { matchTexts } from '../src/regex-limit';
+
+// the real function, watched: which expressions are tried is all that shows of the time the others would take
+vi.mock('../src/regex-limit', { spy: true });
 
 const resolve = (extra: object) => resolveConfig({ baseURL: 'http://x', ...extra }, '/r', 'c.ts');
 const reason = 'the partner draws it';
@@ -67,6 +71,22 @@ describe('a text of an ignore rule', () => {
 
   it('refuses an expression that takes more than the time limit on a short text, and says so', () => {
     expect(() => resolve({ ignore: [rule('/^(\\w+\\s?)*!$/')] })).toThrow('took too long');
+  });
+});
+
+describe('several expressions of ignore rules that are too slow', () => {
+  // each takes days on the empty text; a pattern that ran over the limit stays off for the process, so each has its own
+  const slow = (times: number) => `/(?:c?|d?){${times}}\\b/`;
+
+  // every expression tried costs the whole time limit, so 200 of them would hold the command for most of a minute
+  it('tries none after the first, which the error names', () => {
+    const ignore = [28, 29, 30].map((times) => ({ check: 'console', match: slow(times), reason }));
+
+    expect(() => resolve({ ignore })).toThrow('ignore.0.match": took too long');
+
+    const tried = vi.mocked(matchTexts).mock.calls.map(([pattern]) => pattern);
+    expect(tried).toContain(slow(28));
+    expect(tried.filter((pattern) => pattern === slow(29) || pattern === slow(30))).toEqual([]);
   });
 });
 
