@@ -456,8 +456,10 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     // nothing listens there, and with no affected spec nothing else asks the app first
     const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model', '--base-url', gone.url], { cwd: dir });
     expect(r.code).toBe(3);
-    const { report } = await latestRun(dir);
+    const { report, dir: runDir } = await latestRun(dir);
     expect(report.summary.exitCode).toBe(3);
+    // the files a reader opens name the cause too, and point to the warnings
+    for (const name of ['summary.md', 'junit.xml', 'report.html']) expect(await readFile(join(runDir, name), 'utf8'), name).toContain('no page was checked (see the warnings)');
     expect(report.warnings).toContainEqual(expect.stringMatching(/^no page for \/brand-new: it could not be opened \(.*ERR_CONNECTION_REFUSED/));
     expect(r.stderr).toContain('smokejumper INCOMPLETE (exit 3): no page was checked: no new route could be opened;');
   });
