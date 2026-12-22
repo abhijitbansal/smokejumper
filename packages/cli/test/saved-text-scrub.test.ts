@@ -199,7 +199,7 @@ describe('the scrubber of the saved request logs and page text', () => {
 
   // the header names our own documents show a user: each must be masked, whatever the rule becomes
   it.each([
-    ['docs/config.md', /headers: \{ '?([A-Za-z0-9_-]+)'?:/g],
+    ['docs/config.md', /headers:(?: \{ |\n\s+)'?([A-Za-z0-9_-]+)'?:/g],
     ['docs/action.md', /headers: \|\n\s+([A-Za-z0-9_-]+):/g],
     ['action/action.yml', /`([A-Za-z0-9_-]+):` followed by/g],
   ])('treats every header name that %s shows as a secret', (file, shown) => {
