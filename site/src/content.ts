@@ -362,7 +362,7 @@ export const compare = {
         { name: 'Slower, faster', body: 'Pages whose load or weight moved by more than the limits analyze uses, in either direction.' },
         { name: 'Not checked', body: 'Gone, but this run did not look: a page, a screen size, a flow, a check or a rule it left out.' },
       ],
-      fixed: 'A problem is called fixed only when the later run looked for it: the check ran, with the same sign-in, on the same screen sizes, on a page that loaded, and the run was not cut short. A run --changed that left pages out says so, and calls none of their problems fixed.',
+      fixed: 'A problem is called fixed only when the later run looked for it: the check ran, with the same sign-in, on the same screen sizes, on a page that loaded, and the run was not cut short. A run --changed that left pages out says so, and calls none of their problems fixed. A pass that comes from checking less is told apart from a fix: the comparison says that the run checked less, and names each problem that failed the earlier run and is gone without being fixed.',
       sample: 'One comparison is one sample of a page\u2019s speed, so a small change is no news. Results of the AI review are not compared.',
       commandsLabel: 'From the terminal',
       lines: ['npx smokejumper compare', 'npx smokejumper compare --with <run>'],
@@ -585,7 +585,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-perf': {
     id: 'report-perf',
     ratio: 1.6,
-    alt: 'The Performance tab: "Since the previous run" says that of 160 checks in both runs 4 got slower or heavier than the limits. It lists /perf/heavy-page on the 16-inch Windows laptop, the phone, the tablet and the 16-inch MacBook Pro, each at 3.7 MB of transfer, up 2.6 MB, and says no page got faster. "Slow pages and requests" shows a page that took 12 s and fails the run, then a page and a request that took 7 s and only warn.',
+    alt: 'The Performance tab: "Since the previous run" says that of 160 checks in both runs 4 got slower or heavier than the limits. It lists /perf/heavy-page on the 16-inch Windows laptop, the phone, the tablet and the 16-inch MacBook Pro, each at 3.7 MB of transfer, up 2.6 MB, and says no page got faster. "Slow pages and requests" shows a page and its request that took about 12 s and fail the run, then pages and requests that took 7 s and only warn.',
     shows: 'The Performance tab of a run that has a previous run: slow loads over 5 s and 10 s and the change since the previous run.',
     src: './captures/report-perf.png',
   },
@@ -608,14 +608,14 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-summary': {
     id: 'cli-summary',
     ratio: 1.45,
-    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, 36 routes at 4 screen sizes, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, the git commit, the line that compares with the previous run (1 new, 1 fixed, 27 still there), the next steps and the report link.',
+    alt: 'The closing summary box of a failing run in a dark terminal: FAIL exit 1, 36 routes at 4 screen sizes, Must fix 8 and Should fix 8, the first three fixes, the three slowest pages, the git commit, the line that compares with the previous run (1 new, 1 fixed, 27 still there), the next steps and the report link. Under the box, a warning that the copy of a signed-in run shows what that account saw.',
     shows: 'The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, slowest pages, the report link.',
     src: './captures/cli-summary.png',
   },
   'spec-legend': {
     id: 'spec-legend',
     ratio: 1.3,
-    alt: 'A spec file in an editor: the legend comment block at the top, then two specs with a # from: mark after each field (you, plan, plan skeleton and ai).',
+    alt: 'A spec file in an editor: the legend comment block at the top, then two specs with # from: marks on their fields (you, plan, plan skeleton and ai).',
     shows: 'A spec file in an editor: the legend block at the top and at least one each of # from: you, # from: plan skeleton and # from: ai.',
     src: './captures/spec-legend.png',
   },
@@ -630,13 +630,13 @@ export const captures: Record<CaptureId, Capture> = {
   'report-compare': {
     id: 'report-compare',
     ratio: 1.6,
-    alt: 'The Compare tab of the report, compared with the first of six runs: the facts of that run, one line that sums up what changed (2 new problems, 2 that now fail the run, 1 fixed, 4 pages slower, 4 pages faster) and a chart of transferred size, before and now. The pages that got heavier have a long filled bar, the pages that got lighter a short one.',
+    alt: 'The Compare tab of a run that passes after a failing run. A headline says: passes now, but it checked less and judged more softly than the earlier run. Below it: one route was left out by exclude, a flow lost its expectation and a budget was removed. Three problems that failed the earlier run are listed as no longer failing it and not fixed: a broken link whose page was left out, and a flow and a transfer budget that the specs no longer ask for.',
     shows:
-      'The Compare tab of a run that has earlier runs, from the "Compared with" heading down: the facts of the run chosen, the line that sums up the change, and the chart of transferred size, before and now. The lists follow below the frame.',
+      'The Compare tab of a run that passes after a failing run because less is checked (a route left out by exclude, a flow expectation removed, a budget removed): the headline, the lists "Checked less" and "Judged more softly", and the problems that are not fixed and no longer fail.',
     src: './captures/report-compare.png',
     card: {
       title: 'The Compare tab',
-      caption: 'New, fixed, slower and faster against any of up to 10 earlier runs, with charts of the change and of the runs over time.',
+      caption: 'A pass that comes from checking less is told apart from a fix: what was left out, and each problem that is not fixed.',
     },
   },
   'report-setup': {
@@ -666,13 +666,13 @@ export const captures: Record<CaptureId, Capture> = {
   'cli-compare': {
     id: 'cli-compare',
     ratio: 1.45,
-    alt: 'The output of npx smokejumper compare --with, in a dark terminal: which two runs are compared, two new problems, one fixed, two that fail the run only now, 25 still there, four pages slower and four faster, one setting that differs (perf.slowFailMs, 20000 then, 10000 now), and the path of the report.',
+    alt: 'The output of npx smokejumper compare, in a dark terminal, for the same two runs: the sentence that the run passes now but checked less and judged more softly, the lists checked less and judged more softly, three problems that are not fixed and not failing now, the lines taken out of two specs, nothing new and nothing fixed, two problems still there, the setting exclude that differs, and the path of the report.',
     shows:
-      'A dark terminal with the whole output of `npx smokejumper compare --with <run>`: new, fixed, failing only now, still there, slower, faster, the settings that differ and the `report:` line.',
+      'A dark terminal with the whole output of `npx smokejumper compare` for a pass that comes from checking less: the headline, checked less, judged more softly, the problems not fixed, the spec lines taken out, the settings that differ and the `report:` line.',
     src: './captures/cli-compare.png',
     card: {
       title: 'compare in the terminal',
-      caption: 'What is new, fixed and slower since the earlier run, and the path of the report drawn again.',
+      caption: 'What was checked less and what is not fixed, in the same words as the report.',
     },
   },
 };

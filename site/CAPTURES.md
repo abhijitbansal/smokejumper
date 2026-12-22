@@ -24,10 +24,10 @@ They are made against the fixture shop only (synthetic data, no real site, no re
 | `cli-summary` | 1.45 | The closing summary box of a failing run: the verdict, Must fix and Should fix counts, three fixes, the slowest pages, the report link. |
 | `spec-legend` | 1.3 | A spec file in an editor: the legend block at the top and at least one each of `# from: you`, `# from: plan skeleton` and `# from: ai`. |
 | `ai-review` | 1.6 | The AI review (advisory) section of a report: the routes reviewed, the routes left out, and the findings. |
-| `report-compare` | 1.6 | The Compare tab of a run that has earlier runs, on the fixture shop, from the "Compared with" heading down: the facts of the run chosen (not the previous one, so the sum-up has new, fixed, slower and faster), the line that sums up the change, and the chart of transferred size, before and now. The lists are below the frame. |
+| `report-compare` | 1.6 | The Compare tab of a run that passes after a failing run because less is checked, on the fixture shop (a route left out by `exclude`, a flow expectation removed, a transfer budget removed), from the "Compared with" heading down: the headline, the lists "Checked less" and "Judged more softly", and the problems that are not fixed and no longer fail. |
 | `report-setup` | 1.6 | The Overview block "How this run was set up", with the list of all settings open under it: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit and the uncommitted file, and the settings with the changed one first. Fixture shop only: no real path, no key. |
 | `report-ignore` | 1.6 | The Findings tab filtered to one page: a card that shows that page first, the fold "Also on N other pages", and the bar "Findings to ignore" with a reason and the command to copy. |
-| `cli-compare` | 1.45 | A dark terminal with the whole output of `npx smokejumper compare --with <run>`: new, fixed, failing only now, still there, slower, faster, the settings that differ and the `report:` line. |
+| `cli-compare` | 1.45 | A dark terminal with the whole output of `npx smokejumper compare` for the two runs of `report-compare`: the headline, checked less, judged more softly, the problems not fixed, the spec lines taken out, the settings that differ and the `report:` line. |
 
 ## Until a src is set
 
