@@ -489,6 +489,7 @@ describe('a key that looks like a key and its value', () => {
   it.each<[string, string, RegExp]>([
     ['in http.credentials', `http:\n  credentials:\n    password:${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
     ['at the top', `api_key=${S}: 1\n`, /^unknown config key "\(not shown\)"; accepted keys: baseURL, /],
+    ['written with a space', `http:\n  credentials:\n    password ${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
     ['in a section', `crawl:\n  auth:${S}: x\n`, /^unknown config key "crawl\.\(not shown\)"; accepted keys: /],
     ['under checks', `checks:\n  security:\n    rules:\n      token=${S}: true\n`, /^unknown config key "checks\.security\.rules\.\(not shown\)"; accepted keys: /],
     ['in a price', `model:\n  pricing:\n    m:\n      key:${S}: 1\n`, /^unknown config key "model\.pricing\.m\.\(not shown\)"; accepted keys: inputPerMTok, outputPerMTok$/],
