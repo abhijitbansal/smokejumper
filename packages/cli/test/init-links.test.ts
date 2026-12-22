@@ -92,6 +92,36 @@ describe('init and a link where it reads or writes', () => {
     expect(await readdir(elsewhere)).toEqual([]);
   });
 
+  // a folder of a config name is no config (no command reads it), so `init` may not say that one is there
+  it('refuses a folder at smokejumper.config.yaml, and says so', async () => {
+    const dir = await folder();
+    await mkdir(join(dir, 'smokejumper.config.yaml'));
+
+    const r = await init(dir);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: smokejumper.config.yaml is a folder, so init cannot write the config there: move or remove it. Nothing was written.\n' });
+    expect(await readdir(dir)).toEqual(['smokejumper.config.yaml']);
+  });
+
+  it('takes the .yml beside a folder named .yaml for the config', async () => {
+    const dir = await folder();
+    await mkdir(join(dir, 'smokejumper.config.yaml'));
+    await writeFile(join(dir, 'smokejumper.config.yml'), 'baseURL: http://127.0.0.1:1\n');
+
+    const r = await init(dir);
+
+    expect([r.code, r.stdout.split('\n')[0]]).toEqual([0, 'skipped smokejumper.config.yaml (smokejumper.config.yml exists)']);
+  });
+
+  it('says nothing of an old config about a folder named like one', async () => {
+    const dir = await folder();
+    await mkdir(join(dir, 'smokejumper.config.ts'));
+
+    const r = await init(dir);
+
+    expect([r.code, r.stderr]).toEqual([0, '']);
+  });
+
   it('--print-config refuses a linked package.json and prints no config', async () => {
     const target = await outside('package.json', '{"type":"module"}\n');
     const dir = await folder();

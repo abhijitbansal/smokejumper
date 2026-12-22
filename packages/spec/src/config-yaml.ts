@@ -46,7 +46,11 @@ const UNKNOWN_PROBLEM = 'this is not valid YAML here; check the quotes, brackets
 
 const ALIAS_TO_NOTHING = "a value that starts with * is a YAML alias, and no anchor has that name; a glob that starts with * needs quotes: '**/login'";
 const TOO_MANY_ALIASES = 'the aliases (*name) of the file expand to too many values; write the values out';
-const ANCHOR_IN_ITSELF = 'an anchor (&name) is used inside its own value; write the values out';
+const MAX_ALIASES = 100;
+const MORE_ALIASES = `the file has more than ${MAX_ALIASES} aliases (*name); write the values out`;
+/** More than a file of the size limit holds when every value is written out: only aliases can pass it. */
+const MAX_VALUES = 200_000;
+const ANCHOR_IN_ITSELF ='an anchor (&name) is used inside its own value; write the values out';
 const UNREADABLE = 'the file cannot be turned into settings; check its anchors (&name) and aliases (*name), and how deeply it is nested';
 
 /** `}` that closes a `${...}` are not brackets of YAML. */
@@ -72,6 +76,7 @@ function documentProblem(doc: Document, text: string, lines: LineCounter, at: At
     return at(error.pos[0], `${PARSER_PROBLEMS[error.code] ?? UNKNOWN_PROBLEM}${inFlow ? FLOW_HINT : ''}`);
   }
   let problem: string | null = null;
+  let aliases = 0;
   visit(doc, {
     // a key that is a list, a block or an alias would be turned into its own text, which holds values of the file
     Pair(_index, pair) {
@@ -80,8 +85,11 @@ function documentProblem(doc: Document, text: string, lines: LineCounter, at: At
       return visit.BREAK;
     },
     Alias(_key, alias) {
-      if (!isAlias(alias) || alias.resolve(doc) !== undefined) return undefined;
-      problem = at(alias.range?.[0], ALIAS_TO_NOTHING);
+      if (!isAlias(alias)) return undefined;
+      // counted before it is resolved: each `resolve` walks the whole document
+      aliases += 1;
+      if (aliases <= MAX_ALIASES && alias.resolve(doc) !== undefined) return undefined;
+      problem = at(alias.range?.[0], aliases > MAX_ALIASES ? MORE_ALIASES : ALIAS_TO_NOTHING);
       return visit.BREAK;
     },
   });
@@ -163,6 +171,8 @@ interface Walk {
   fromEnv: Set<string>;
   /** The lists and blocks above the value being read: an alias can put one inside itself. */
   above: Set<object>;
+  /** The values read so far: an alias stands for its value again each time. */
+  values: number;
 }
 
 const settingName = (path: readonly string[]): string => `config key "${path.join('.')}"`;
@@ -177,6 +187,8 @@ function noValue(path: readonly string[], where: string): ConfigError {
 
 /** A new value with each text substituted. Keys are never changed, and nothing that was put in is read again. */
 function settle(value: unknown, path: readonly string[], walk: Walk): unknown {
+  walk.values += 1;
+  if (walk.values > MAX_VALUES) throw new ConfigError(`${walk.where}: ${TOO_MANY_ALIASES}`);
   if (value === null) throw noValue(path, walk.where);
   if (typeof value === 'string') {
     const result = substitute(value, walk.env, (problem) => {
@@ -206,6 +218,6 @@ export function readConfigYaml(text: string, env: ConfigEnv, where: string, acce
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new ConfigError(`${where}: the config must be settings (\`key: value\`); accepted keys: ${accepted.join(', ')}`);
   }
-  const walk: Walk = { env, where, fromEnv: new Set(), above: new Set() };
+  const walk: Walk = { env, where, fromEnv: new Set(), above: new Set(), values: 0 };
   return { data: settle(value, [], walk) as Record<string, unknown>, fromEnv: walk.fromEnv };
 }

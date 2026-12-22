@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
+import { readConfigFile } from './config-file';
 import { schemaError } from './config-issues';
 import { findConfig, type ConfigSeams } from './config-search';
 import { readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
@@ -531,13 +531,7 @@ const CODE_CONFIG = /\.[cm]?[jt]s$/i;
 
 /** Reads a YAML config, which runs nothing, on every call. */
 async function loadYamlConfig(file: string, env: ConfigEnv): Promise<ResolvedConfig> {
-  let text: string;
-  try {
-    text = await readFile(file, 'utf8');
-  } catch (e) {
-    throw new ConfigError(`could not load ${file}: ${(e as NodeJS.ErrnoException).code ?? 'it cannot be read'}`);
-  }
-  const { data, fromEnv } = readConfigYaml(text, env, file, TOP_KEYS);
+  const { data, fromEnv } = readConfigYaml(await readConfigFile(file), env, file, TOP_KEYS);
   return resolveConfig(data, dirname(file), file, fromEnv);
 }
 
