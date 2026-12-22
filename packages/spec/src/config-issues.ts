@@ -76,6 +76,6 @@ export function schemaError(error: z.ZodError, data: Record<string, unknown>, wh
   // never a value (the messages do not hold one)
   const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
   const others = inHeaders(issue) ? error.issues.slice(1).filter(inHeaders) : [];
-  const also = others.map((i) => `; also invalid config key "${shownPath(i.path)}":${said(i, valueAt(data, i.path), fromEnv).problem}`).join('');
+  const also = others.map((i) => `; also invalid config key "${shownPath(i.path)}": ${said(i, valueAt(data, i.path), fromEnv).problem}`).join('');
   return new ConfigError(`${where}: invalid config key "${path}": ${problem}${got}${also}`);
 }

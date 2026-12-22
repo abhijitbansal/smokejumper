@@ -49,7 +49,7 @@ const MAX_ALIASES = 100;
 const MORE_ALIASES = `the file has more than ${MAX_ALIASES} aliases (*name); write the values out`;
 /** More than a file of the size limit holds when every value is written out: only aliases can pass it. */
 const MAX_VALUES = 200_000;
-const ANCHOR_IN_ITSELF ='an anchor (&name) is used inside its own value; write the values out';
+const ANCHOR_IN_ITSELF = 'an anchor (&name) is used inside its own value; write the values out';
 const UNREADABLE = 'the file cannot be turned into settings; check its anchors (&name) and aliases (*name), and how deeply it is nested';
 
 const DUPLICATE_KEY = 'the same key is written twice; keep one';

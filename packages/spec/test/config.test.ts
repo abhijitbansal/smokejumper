@@ -555,6 +555,12 @@ describe('http and apiOrigins (protected previews, D154)', () => {
     for (const key of keys) expect(message, message).toContain(`invalid config key "${key}":`);
   });
 
+  it('says what is wrong with the second bad header in the words of the first', () => {
+    expect(() => resolve({ http: { headers: { host: 'x', Cookie: 'a=b' } } })).toThrow(
+      'invalid config key "http.headers.host": host cannot be set here, the browser sets it; also invalid config key "http.headers.Cookie": Cookie cannot be set here, the browser manages it (use auth.storageState)',
+    );
+  });
+
   it('reports one bad header as it always did (no "also" clause)', () => {
     expect(() => resolve({ http: { headers: { Cookie: 'a=b' } } })).toThrow(/invalid config key "http\.headers\.Cookie": Cookie cannot be set here, the browser manages it \(use auth\.storageState\)$/);
   });

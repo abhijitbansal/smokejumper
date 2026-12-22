@@ -192,7 +192,7 @@ async function configAbove(cwd: string, io: Io, say: (line: string) => void): Pr
 /** A config of 0.3 in the folder is not read once the YAML file is there: says so for each, and opens none. */
 async function warnLeftovers(cwd: string, io: Io): Promise<void> {
   for (const name of LEFTOVER_CONFIG_NAMES) {
-    if (await isConfigEntry(join(cwd, name)))io.err(`warning: ${name} is no longer read (configs are YAML since 0.4.0): copy your settings into ${CONFIG_FILE}, then delete it\n`);
+    if (await isConfigEntry(join(cwd, name))) io.err(`warning: ${name} is no longer read (configs are YAML since 0.4.0): copy your settings into ${CONFIG_FILE}, then delete it\n`);
   }
 }
 
