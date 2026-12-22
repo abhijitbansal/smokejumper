@@ -1,4 +1,5 @@
 import { applyEnvHeaders, type ResolvedConfig } from '@smokejumper/spec';
+import { baseURLSecrets } from './base-url-secrets';
 import { MIN_SECRET_LENGTH } from './events';
 import { writtenForms } from './written-forms';
 
@@ -137,7 +138,11 @@ const SECRET_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie'
 const SECRET_NAME_WORDS = new Set([
   ...['token', 'secret', 'key', 'auth', 'session', 'password', 'signature', 'api', 'bypass', 'authorization'],
   ...['authentication', 'authenticate', 'oauth', 'jwt', 'credential', 'passwd', 'assertion'],
+  // whole words only, so `x-pinned`, `x-passenger`, `x-licensed-by`, `x-signal`, `x-design` and `x-compass` say nothing
+  ...['csrf', 'xsrf', 'otp', 'pin', 'pass', 'pwd', 'sig', 'hmac', 'nonce', 'bearer', 'creds', 'sid', 'ticket', 'sso', 'vault', 'license'],
 ]);
+/** Two words that together name a secret: a code alone (`x-country-code`) does not. */
+const ACCESS_CODE = /access[-_.]?code/i;
 /** These count also at the start or the end of a longer word: `apitoken`, `csrftoken`, `sessionid`, `secretkey`. */
 const SECRET_STEMS = ['token', 'secret', 'apikey', 'accesskey', 'authkey', 'password', 'session'];
 /** A tokenizer (of a model or a parser) is no token. */
@@ -145,8 +150,11 @@ const TOKENIZER = /^tokeni[sz]/;
 const NO_LETTER = /[^A-Za-z]+/;
 /** The same, and where camel case starts a word: `xApiKey`, `clientJWTValue`. */
 const CAMEL_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
-/** Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. */
-const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?|x-forwarded-.*)$/;
+/**
+ * Headers whose value is an ordinary word of the page or of a request, never a secret, whatever their name holds. An
+ * `x-forwarded-` header is ordinary by having no secret word: `x-forwarded-access-token` has one.
+ */
+const ORDINARY_HEADER = /^(?:origin|host|referer|referrer|user-agent|content-type|cache-control|accept(?:-.*)?)$/;
 /** A value that is plainly a version (`2`, `v1.4.0`, `2024-01-01`, with `-beta` and the like): short runs of digits, so a long key is not one. */
 const VERSION_VALUE = /^(?:v?\d{1,4}(?:\.\d{1,4}){0,3}|\d{4}-\d{2}-\d{2})(?:-(?:alpha|beta|preview|rc)(?:\.?\d{1,3})?)?$/i;
 
@@ -172,7 +180,7 @@ export function isSecretHeader(name: string): boolean {
   const lower = name.trim().toLowerCase();
   if (lower === '') return true;
   if (SECRET_HEADERS.has(lower)) return true;
-  return !ORDINARY_HEADER.test(lower) && secretWords(name.trim()).length > 0;
+  return !ORDINARY_HEADER.test(lower) && (ACCESS_CODE.test(lower) || secretWords(name.trim()).length > 0);
 }
 
 /**
@@ -199,7 +207,8 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
   const isPlain = plainlyNoSecret(config.baseURL);
   const secretOnly = (headers: Iterable<readonly [string, string]>): string[] =>
     [...headers].filter(([name]) => isSecretHeader(name)).flatMap(([name, value]) => headerSecrets([[name, value]]).filter((form) => !isPlain(name, form)));
-  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), env[config.model.apiKeyEnv]];
+  const own = [config.http.credentials?.password, ...basicPair(config.http.credentials), ...baseURLSecrets(config.baseURL), env[config.model.apiKeyEnv]];
+  const values: Array<string | undefined> = [...secretOnly(Object.entries(config.http.headers ?? {})), ...own];
   const raw = env[HEADERS_ENV];
   if (raw !== undefined && raw.trim() !== '') {
     try {
@@ -218,7 +227,7 @@ export function credentialSecrets(config: ResolvedConfig, env: Readonly<Record<s
  * `SMOKEJUMPER_HEADERS` is a `ConfigError` for the commands that read it, and no other command may get a new exit code from the log.
  */
 export function knownSecrets(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): string[] {
-  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials)];
+  const values: Array<string | undefined> = [...headerSecrets(Object.entries(config.http.headers ?? {})), config.http.credentials?.password, ...basicPair(config.http.credentials), ...baseURLSecrets(config.baseURL)];
   const key = env[config.model.apiKeyEnv];
   values.push(key);
   const raw = env[HEADERS_ENV];
