@@ -297,7 +297,15 @@ describe('a mistake in the file', () => {
     ['auth.a.storageState', 'auth: { a: { storageState: "a\\rb" } }\n'],
     ['auth.a.setup', 'auth: { a: { storageState: s, setup: "a\\0b" } }\n'],
   ])('a control character in %s is refused', async (path, text) => {
-    expect(await refused(withBase(text))).toBe(`invalid config key "${path}": a path cannot hold a control character`);
+    expect(await refused(withBase(text))).toBe(`invalid config key "${path}": a path cannot hold a line break or another control character`);
+  });
+
+  // a block scalar keeps the line break at its end, which nobody sees, and the value is not printed
+  it.each<[string, string]>([
+    ['a block', 'specsDir: |\n  smokejumper/specs\n'],
+    ['a value of the environment', 'specsDir: ${SPECS}\n'],
+  ])('names the line break of a path that ends in one, in %s', async (_case, text) => {
+    expect(await refused(withBase(text), { SPECS: 'smokejumper/specs\n' })).toBe('invalid config key "specsDir": a path cannot hold a line break or another control character');
   });
 
   it.each([

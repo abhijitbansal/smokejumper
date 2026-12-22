@@ -16,7 +16,7 @@ interface Said {
 const notFromEnv = (what: string): string => `${what} cannot come from the environment (\${...} always gives text); write it in the file`;
 const HIDDEN = 'the value from ${...} is not one this setting accepts (it is not shown)';
 /** Said for a path setting, without the value: it would carry the character onto the terminal. */
-export const PATH_HOLDS_CONTROL = 'a path cannot hold a control character';
+export const PATH_HOLDS_CONTROL = 'a path cannot hold a line break or another control character';
 
 /** What a setting takes when it takes no text, or null. */
 function takes(issue: Issue): string | null {
