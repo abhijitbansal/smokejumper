@@ -1,8 +1,8 @@
 // The text of the YAML config that `init` writes, made from CONFIG_REFERENCE: a setting that is added to that table shows up in
 // the file by itself, with its explanation and its default. Nothing here lists a setting but the three that are left on.
 //
-// A setting line has one comment mark (`# `) in front of it, so that removing it gives YAML with the right indentation. An
-// explanation starts with `##` and so stays a comment then. An example has a second mark.
+// Everything that is off has one comment mark (`# `) in front of it. A block is commented as a whole, its explanations as comments
+// inside it, so that toggling the comment of its lines gives YAML with its defaults on. An example has a second mark.
 import type { ConfigRow } from '@smokejumper/spec';
 
 /** What is on in the file, and what it needs from the project: the three settings that are detected or needed for a first run. */
@@ -84,40 +84,51 @@ function insert(tree: Tree, path: string, leaf: Leaf): void {
   at.set(keys.at(-1) as string, leaf);
 }
 
-const mark = (example: boolean): string => (example ? '# # ' : '# ');
+const comment = (line: string): string => `# ${line}`;
+
+/** The explanations under a node, one for each setting. */
+const docs = (node: Tree | Leaf): string[] => (isLeaf(node) ? [`${node.example ? 'Example. ' : ''}${node.doc}`] : [...node.values()].flatMap(docs));
+
+const valueOf = (node: Tree | Leaf): unknown => (isLeaf(node) ? node.value : Object.fromEntries([...node].map(([k, n]) => [k, valueOf(n)])));
+
+/** True for a section with at least one default: it is one block, commented as a whole. */
+const isBlock = (node: Tree | Leaf): node is Tree => !isLeaf(node) && !holdsExamplesOnly(node);
 
 /**
- * One node as commented lines: a leaf is its explanation and its setting, a section its first line and its settings, indented. A
- * section that holds examples only is marked as they are, or removing one mark would leave a block with no value.
+ * One node as it reads inside a block that is switched on: explanations and examples are comments, defaults are YAML. A section
+ * that holds examples only is explained above and commented whole, or removing one mark would leave a block with no value.
  */
-function commented(key: string, node: Tree | Leaf, indent: string): string[] {
-  if (isLeaf(node)) {
-    const explanation = `## ${indent}${node.example ? 'Example. ' : ''}${node.doc}`;
-    return [explanation, ...yaml(key, node.value).map((line) => `${mark(node.example)}${indent}${line}`)];
-  }
-  const inner = [...node].flatMap(([k, n]) => commented(k, n, `${indent}  `));
-  return [`${mark(holdsExamplesOnly(node))}${indent}${scalar(key)}:`, ...inner];
+function body(key: string, node: Tree | Leaf): string[] {
+  if (isBlock(node)) return [`${scalar(key)}:`, ...[...node].flatMap(([k, n]) => body(k, n)).map((line) => `  ${line}`)];
+  const setting = yaml(key, valueOf(node));
+  return [...docs(node).map(comment), ...(holdsExamplesOnly(node) ? setting.map(comment) : setting)];
+}
+
+/** One entry of the top level: every line has one mark more, but the explanation of a setting that is no block has one only. */
+function entry(key: string, node: Tree | Leaf): string[] {
+  if (isBlock(node)) return body(key, node).map(comment);
+  const explanations = docs(node);
+  return [...explanations.map(comment), ...body(key, node).slice(explanations.length).map(comment)];
 }
 
 const HEADER = [
-  '## smokejumper config. Every setting is shown below, at its default and commented out.',
-  '## To change one, remove the `# ` in front of its line.',
-  "## A setting inside a block needs the block's first line too.",
-  '## A setting with no default is marked Example, and its line has a second `# `: remove that one too.',
-  '## Keep a secret in an environment variable and name it here as ${NAME}, never its value.',
-  '## ${NAME:-text} gives text when the variable is not set or is empty.',
-  '## Every setting is explained in docs/config.md of the smokejumper repository.',
-];
+  'smokejumper config. Every setting is below, commented out. See docs/config.md of the smokejumper repository.',
+  'To switch a setting on, remove the `# ` in front of its line; for a block, toggle the comment of all its lines.',
+  "One setting of a block needs the block's first line too.",
+  'An Example has no default and has a second `# `: remove that one too.',
+  'Keep a secret in an environment variable and name it here as ${NAME}, never its value.',
+  '${NAME:-text} gives text when the variable is not set or is empty.',
+].map(comment);
 
 /** The settings that are on. The words of the explanations are pinned by the tests of `init` and by the docs. */
 function activeLines(active: ActiveSettings): string[] {
   return [
-    '## The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
+    '# The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.',
     ...yaml('baseURL', `\${PREVIEW_URL:-${active.baseURL}}`),
-    '## Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
+    '# Impact-map adapter for `smokejumper run --changed`: nextjs-app, astro, vite or generic.',
     ...yaml('framework', active.framework),
-    '## Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
-    '## or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
+    '# Specs that set `auth: user` use .auth/user.json (git-ignored). The setup script signs in to make it;',
+    '# or delete `setup` and run `npx smokejumper auth from-chrome user` to copy the sign-in from your Chrome.',
     ...yaml('auth', { user: { storageState: '.auth/user.json', setup: active.authSetupFile } }),
   ];
 }
@@ -143,6 +154,6 @@ function sorted(rows: readonly ConfigRow[]): Tree {
  * a commented setting, a setting with no default as a commented example with a second mark. A section is one block.
  */
 export function renderConfigTemplate(rows: readonly ConfigRow[], active: ActiveSettings): string {
-  const entries = [...sorted(rows)].flatMap(([key, node]) => ['', ...commented(key, node, '')]);
+  const entries = [...sorted(rows)].flatMap(([key, node]) => ['', ...entry(key, node)]);
   return [SCHEMA_LINE, ...HEADER, '', ...activeLines(active), ...entries, ''].join('\n');
 }
