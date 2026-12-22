@@ -42,6 +42,8 @@ http:
 - The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
 - They are read from the environment that the command was given.
 
+Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, and the model key. Any other setting is stored in the report as its value, so a secret does not belong there.
+
 ## Quoting
 
 Most values need no quotes. Put a value in single quotes in these cases:
