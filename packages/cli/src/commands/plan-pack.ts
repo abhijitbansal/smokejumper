@@ -4,9 +4,11 @@ import { clipLine } from '@smokejumper/ai';
 import { createRunDir, redactText, savedPageText } from '@smokejumper/core';
 import { MAX_SUMMARY_CHARS, MAX_TAGS } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { savedTextScrubberOf } from '../provenance/run-setup';
 import type { Session } from '../session';
 import { plainLine } from '../text';
 import type { Crawled } from './page-data';
+import { scrubbedPage } from './plan-scrub';
 import { planAnswerJsonSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import { requestCovered, routeCovered, routeOf, visitPages, visitRoutes, type PlanFlags, type PlannedPage, type PlanSetup, type RouteRequest } from './plan-pages';
 import { shellQuote } from './review-pack';
@@ -213,7 +215,8 @@ async function writePlanPack(io: Io, setup: PlanSetup, fresh: readonly PlannedPa
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
   const routes: PlanPackRoute[] = [];
-  for (const [i, { page, route }] of fresh.entries()) routes.push(await writePackRoute(runDir, i + 1, page, route, baseURL));
+  const scrub = savedTextScrubberOf(config, io.env);
+  for (const [i, { page, route }] of fresh.entries()) routes.push(await writePackRoute(runDir, i + 1, scrubbedPage(page, scrub), scrub(route), baseURL));
   const answerPath = join(planDir, 'answer.json');
   const pack: PlanPack = {
     schemaVersion: 1,

@@ -1,7 +1,8 @@
 import { basename, dirname, join } from 'node:path';
-import { jsonPath, redactDeep } from '@smokejumper/core';
+import { jsonPath, redactDeep, scrubDeep } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import type { Scrub } from '../provenance/known-secrets';
 import { plainLine } from '../text';
 import type { PlanOptions } from './plan';
 import { PlanRefreshAnswerSchema, type PlanPack } from './plan-answer';
@@ -16,6 +17,8 @@ interface Project {
   specs: Spec[];
   /** the config sends a header or basic auth now (`SMOKEJUMPER_HEADERS` of the ingest's environment included, D356) */
   access: boolean;
+  /** the known secrets of this run out of a text */
+  scrub: Scrub;
 }
 
 export interface RefreshIngestInput {
@@ -117,7 +120,8 @@ export async function ingestRefresh(input: RefreshIngestInput): Promise<number> 
     packed: { refreshable: pack.refreshable ?? [], project: { configPath: pack.configPath, specsDir: pack.specsDir }, ...(pack.access === true ? { access: true as const } : {}) },
     specs: project.specs,
     access: project.access,
-    updates,
+    // an agent may read a known secret off a picture of a page: it goes into no spec and no proposal (D427); the id stays, to match
+    updates: updates.map((update) => ({ ...scrubDeep(update, project.scrub), specId: update.specId })),
     reviewer: drafter,
     io,
     options,
