@@ -1,12 +1,12 @@
 // A request the signed-in guard stopped is answered empty. When the page then has an error, the report says where to look.
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { executeRun, runPagePass, silentLogger, type FlowExecutor } from '@smokejumper/core';
+import { executeRun, runPagePass, silentLogger, type CheckPlugin, type FlowExecutor } from '@smokejumper/core';
 import { parseSpec } from '@smokejumper/spec';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { consoleCheck } from '../src/index';
+import { a11y, consoleCheck, failedRequests, overflow } from '../src/index';
 
 const html = (script: string) => respond.html(`<!doctype html><html lang="en"><head><title>t</title></head><body><main><h1>t</h1></main><script>${script}</script></body></html>`);
 const WARNING = 'signed-in safety did not send a request to /api/delete-draft and answered it empty; an error on this page may come from that';
@@ -22,6 +22,7 @@ describe('the warning of a request the signed-in guard stopped', () => {
         '/list': html("fetch('/api/deleted-items').then((r) => r.json());"),
         '/sends': html("fetch('/api/delete-draft');"),
         '/own-error': html("throw new Error('boom');"),
+        '/icons': respond.html('<!doctype html><html lang="en"><head><title>t</title></head><body><main><h1>t</h1><button type="button"><img src="/icons/delete.svg" alt="Delete"></button><img src="/users/sign_out.png" alt="Sign out"></main></body></html>'),
         '/form': html("document.querySelector('main').insertAdjacentHTML('beforeend', '<button id=save>Save</button>'); document.getElementById('save').onclick = () => fetch('/api/delete-draft').then((r) => r.json());"),
       },
     });
@@ -31,7 +32,7 @@ describe('the warning of a request the signed-in guard stopped', () => {
     await app.close();
   });
 
-  async function pass(path: string) {
+  async function pass(path: string, checks: CheckPlugin[] = [consoleCheck]) {
     return runPagePass({
       browser,
       route: path,
@@ -42,7 +43,7 @@ describe('the warning of a request the signed-in guard stopped', () => {
       excludes: [],
       runDir: await makeTempDir('sj-guard-warn-'),
       key: 'p@1440',
-      checks: [consoleCheck],
+      checks,
       // a header alone turns the guard on, so no state file is needed
       http: { headers: { 'x-bypass': 't' } },
       guardDestructive: true,
@@ -88,6 +89,11 @@ describe('the warning of a request the signed-in guard stopped', () => {
     );
     expect(outcome.findings.map((f) => f.checkId)).toEqual(['console']);
     expect(outcome.warnings).toEqual([`/form@1440 (flows): ${WARNING}`]);
+  });
+
+  it('brings no finding of its own when it stops an icon that is named for a listed word', async () => {
+    const result = await pass('/icons', [consoleCheck, failedRequests, a11y, overflow]);
+    expect([result.findings, result.warnings, result.page.skippedPaths]).toEqual([[], [], ['/icons/delete.svg', '/users/sign_out.png']]);
   });
 
   it('says nothing when the page has an error and nothing was stopped', async () => {

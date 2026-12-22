@@ -1,6 +1,12 @@
-import { fingerprint, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { fingerprint, LOST_SIGN_IN, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
+
+/** What the two marks of a crawl in `pages[].incomplete` say; every other entry is a check that did not complete. */
+const INCOMPLETE_MARKS: Partial<Record<string, string>> = {
+  [UNREAD_LINKS]: 'the links of the start page could not be read, so no other page was looked for',
+  [LOST_SIGN_IN]: 'every link of the signed-in crawl was sent to another origin, so no linked page was checked; the sign-in may be lost',
+};
 
 /** The checks every page pass runs that can report findings (vitals only measures, so it has no testcase). */
 const PAGE_CHECKS: readonly string[] = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links'];
@@ -210,8 +216,7 @@ function testcaseLines(tc: TestCase, route: string): { lines: string[]; failed: 
   }
   if (tc.incomplete) {
     const id = tc.name.replace(/@\d+$/, '');
-    const why = id === UNREAD_LINKS ? 'the links of the start page could not be read, so no other page was looked for' : `${id} did not complete: the check threw, or the page stopped answering, while it ran`;
-    const message = `${why} (see the report warnings)`;
+    const message = `${INCOMPLETE_MARKS[id] ?? `${id} did not complete: the check threw, or the page stopped answering, while it ran`} (see the report warnings)`;
     lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);
   }
   for (const f of tc.errors) {

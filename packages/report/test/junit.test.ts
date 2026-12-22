@@ -357,6 +357,15 @@ describe('renderJunit', () => {
     expect(testcase(root, 'smokejumper', 'run').children.map((c) => c.attrs.message)).toEqual(['run did not complete: the links of the start page of a crawl could not be read']);
   });
 
+  it('says of a signed-in crawl whose links all left the site that the sign-in may be lost, not that a check threw', () => {
+    const base = report([], { pages: [page('/', 1440, { incomplete: ['sign-in'] })] });
+    const root = parse(renderJunit({ ...base, summary: { ...base.summary, exitCode: 3 as const } }));
+    expect(testcase(root, '/', 'sign-in@1440').children.map((c) => c.attrs.message)).toEqual([
+      'every link of the signed-in crawl was sent to another origin, so no linked page was checked; the sign-in may be lost (see the report warnings)',
+    ]);
+    expect(testcase(root, 'smokejumper', 'run').children.map((c) => c.attrs.message)).toEqual(['run did not complete: every link of a signed-in crawl was sent to another origin, so the sign-in may be lost']);
+  });
+
   it('counts an incomplete check once as an error when a gating finding already fails its testcase', () => {
     const gating = make(1, { source: 'console', viewports: [375], route: '/cart', message: 'Console error' });
     const root = parse(renderJunit(report([gating], { pages: [page('/cart', 375, { incomplete: ['console'] })] })));

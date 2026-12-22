@@ -92,6 +92,11 @@ export interface RawFinding {
   request?: RequestRef;
   details?: Record<string, unknown>;
   suppressedBy?: Suppression;
+  /**
+   * The other distinct texts that the check folded into this finding (one target), each with what is its own. The report
+   * builder reads each as a finding of its own, so a rule of the config must cover every one of them.
+   */
+  alsoSeen?: Array<Omit<RawFinding, 'checkId' | 'target' | 'alsoSeen'>>;
 }
 export interface CheckSession {
   setup(page: Page): Promise<void>;

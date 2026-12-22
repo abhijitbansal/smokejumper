@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, redactText, UNREAD_LINKS, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, isCheckId, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { levelOf } from './classify';
 import { lostNote } from './coverage-lost';
@@ -434,8 +434,8 @@ function addFindingBlocks(sections: Sections, report: Report): void {
 }
 
 function addIncompleteBlocks(sections: Sections, report: Report): void {
-  // unread links are no check: the verdict line names them
-  const checks = report.pages.map((p) => ({ ...p, incomplete: (p.incomplete ?? []).filter((id) => id !== UNREAD_LINKS) }));
+  // a mark of a crawl is no check: the verdict line names it
+  const checks = report.pages.map((p) => ({ ...p, incomplete: (p.incomplete ?? []).filter(isCheckId) }));
   const incompletePages = checks.filter((p) => p.incomplete.length > 0);
   if (incompletePages.length === 0) return;
   const { blocks, maxRows } = sections;

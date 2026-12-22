@@ -16,6 +16,15 @@ export const STALL_WARNING_PREFIX = 'the page did not answer a read';
 export const UNREAD_LINKS = 'links';
 
 /**
+ * What `pages[].incomplete` lists on the start page of a signed-in crawl whose every link was sent to another origin: no
+ * linked page was checked, and the sign-in may be lost. It too stays on the page of a draft spec.
+ */
+export const LOST_SIGN_IN = 'sign-in';
+
+/** Whether an entry of `pages[].incomplete` is the id of a check, and not one of the two marks of a crawl. */
+export const isCheckId = (id: string): boolean => id !== UNREAD_LINKS && id !== LOST_SIGN_IN;
+
+/**
  * The run's pass warnings as report lines, in an order that does not depend on which pass finished first (D203).
  * A message that does not depend on the width is one line for the route and kind, naming every width that gave it,
  * `/pricing@375,768,1440: <message>` (widths ascending; the flows pass reads `/pricing@1440 (flows): <message>`).

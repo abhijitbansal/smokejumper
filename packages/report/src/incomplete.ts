@@ -1,4 +1,4 @@
-import { UNREAD_LINKS, type Report } from '@smokejumper/core';
+import { isCheckId, LOST_SIGN_IN, UNREAD_LINKS, type Report } from '@smokejumper/core';
 
 function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
   return `${n} ${n === 1 ? singular : pluralForm}`;
@@ -17,6 +17,8 @@ export interface IncompleteReasons {
   pagesThrew: number;
   /** a crawl could not read the links of its start page */
   unreadLinks: boolean;
+  /** every link of a signed-in crawl was sent to another origin */
+  lostSignIn: boolean;
   /** flows that need a model or a cached action */
   needModel: number;
 }
@@ -27,9 +29,10 @@ export function incompleteReasons(report: Report): IncompleteReasons {
     report.pages.some((p) => p.skipped !== undefined) ||
     report.flows.some((f) => f.status === 'skipped-budget') ||
     report.judgments.some((j) => j.verdict === 'skipped-budget');
-  const pagesThrew = report.pages.filter((p) => p.incomplete?.some((id) => id !== UNREAD_LINKS)).length;
+  const pagesThrew = report.pages.filter((p) => p.incomplete?.some(isCheckId)).length;
   const unreadLinks = report.pages.some((p) => p.incomplete?.includes(UNREAD_LINKS));
-  return { budget, pagesThrew, unreadLinks, needModel: report.summary.flows.needModel ?? 0 };
+  const lostSignIn = report.pages.some((p) => p.incomplete?.includes(LOST_SIGN_IN));
+  return { budget, pagesThrew, unreadLinks, lostSignIn, needModel: report.summary.flows.needModel ?? 0 };
 }
 
 /** One clause per recorded reason, in the order the budget, a check that threw, a flow that needs a model; empty when the report records none. */
@@ -38,6 +41,7 @@ export function reasonCauses(why: IncompleteReasons): string[] {
   if (why.budget) causes.push(BUDGET_CAUSE);
   if (why.pagesThrew > 0) causes.push(`${plural(why.pagesThrew, 'page pass', 'page passes')} had a check that did not complete`);
   if (why.unreadLinks) causes.push('the links of the start page of a crawl could not be read');
+  if (why.lostSignIn) causes.push('every link of a signed-in crawl was sent to another origin, so the sign-in may be lost');
   if (why.needModel > 0) causes.push(`${plural(why.needModel, 'flow')} ${why.needModel === 1 ? 'needs' : 'need'} a model or a cached action`);
   return causes;
 }

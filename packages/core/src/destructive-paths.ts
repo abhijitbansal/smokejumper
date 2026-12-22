@@ -37,10 +37,25 @@ const FILE_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font',
 const FILE_EXTENSION = /\.(?:[cm]?js|jsx|tsx?|vue|svelte|css|s[ac]ss|less|woff2?|ttf|otf|eot|png|jpe?g|gif|webp|avif|svg|ico|bmp|mp4|m4[av]|webm|og[gva]|mp3|wav|aac|flac|vtt)$/i;
 
 /**
- * Whether a request loads a static file, told by what it is and not by its name: a lazy component is often called
- * `DeleteDialog-B3xK9a.js`. An image request to `/logout`, with no extension, can end the session and is not one.
+ * Whether the destructive word of a path is only part of its file name: `delete-icon.png`, not `sign_out.png`,
+ * `logout.gif`, or a file below a folder that carries such a word (`/logout/pixel.gif`).
  */
-const loadsStaticFile = (request: Request, pathname: string): boolean => FILE_TYPES.has(request.resourceType()) && FILE_EXTENSION.test(pathname);
+function namesMoreThanTheWord(pathname: string): boolean {
+  const folders = pathname.split('/').map(decodeSegment).join('/').split('/');
+  const name = (folders.pop() ?? '').replace(FILE_EXTENSION, '').toLowerCase().replace(/[-_]/g, '');
+  return !isDestructivePath(folders.join('/')) && !(DESTRUCTIVE_WORDS as readonly string[]).includes(name);
+}
+
+/**
+ * Whether a request loads a static file, told by what it is and not by its name: a lazy component is often called
+ * `DeleteDialog-B3xK9a.js`. An image request to `/logout`, with no extension, can end the session and is not one. An
+ * image or a media address is also the one a sign-out pixel is written as, so its name must hold more than the word.
+ */
+function loadsStaticFile(request: Request, pathname: string): boolean {
+  const type = request.resourceType();
+  if (!FILE_TYPES.has(type) || !FILE_EXTENSION.test(pathname)) return false;
+  return (type !== 'image' && type !== 'media') || namesMoreThanTheWord(pathname);
+}
 
 /** The most stopped paths a warning or a flow error names. */
 const MAX_NAMED_PATHS = 5;

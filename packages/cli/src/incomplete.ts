@@ -1,4 +1,4 @@
-import { UNREAD_LINKS, type Report } from '@smokejumper/core';
+import { isCheckId, LOST_SIGN_IN, UNREAD_LINKS, type Report } from '@smokejumper/core';
 
 const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
 
@@ -9,11 +9,12 @@ const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page pass
  */
 export function incompleteReasons(report: Report): string[] {
   const skipped = report.pages.filter((p) => p.skipped !== undefined).length;
-  const unfinished = report.pages.filter((p) => p.incomplete?.some((id) => id !== UNREAD_LINKS)).length;
+  const unfinished = report.pages.filter((p) => p.incomplete?.some(isCheckId)).length;
   const reasons: string[] = [];
   if (skipped > 0) reasons.push(`${passes(skipped)} skipped for the time budget`);
   if (unfinished > 0) reasons.push(`a check did not finish on ${passes(unfinished)}`);
   if (report.pages.some((p) => p.incomplete?.includes(UNREAD_LINKS))) reasons.push('the links of the start page of a crawl could not be read');
+  if (report.pages.some((p) => p.incomplete?.includes(LOST_SIGN_IN))) reasons.push('every link of a signed-in crawl was sent to another origin, so the sign-in may be lost');
   // a skipped pass sets this flag too: name it only when no pass shows why
   if (report.summary.budgetExhausted && skipped === 0) reasons.push('the budget ran out');
   // a page that did not load or landed elsewhere was never tested: recording it would hide the page from every later run (D172)
