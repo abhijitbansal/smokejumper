@@ -269,7 +269,7 @@ sequenceDiagram
 
 ```text
 your project/                                  made by                                  git
-  smokejumper.config.ts                        init                                     commit
+  smokejumper.config.yaml                      init                                     commit
   .gitignore                                   init (adds two lines)                    commit
   smokejumper/
     specs/                                     init, plan, spec accept, review --ingest commit

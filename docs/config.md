@@ -1,28 +1,84 @@
 # Config
 
-The config is one file at the root of your app, `smokejumper.config.ts`, which `npx smokejumper init` writes for you. Only `baseURL` is required; every other key has a default.
+The config is one YAML file at the root of your app, `smokejumper.config.yaml`, which `npx smokejumper init` writes for you. Only `baseURL` is required; every other key has a default.
 
 ## The config file
 
-- Names, in lookup order: `smokejumper.config.ts`, `smokejumper.config.mts`, `smokejumper.config.mjs`, `smokejumper.config.js`. They are looked for in the working directory first (`--cwd`, default the current directory). Then, only inside a git repository, in each folder above it up to the one that holds `.git` (see [Finding the config from a subfolder](#finding-the-config-from-a-subfolder)).
-- `--config <file>` names the file instead, relative to the working directory. A file that does not exist is an error, and nothing is searched for.
+- Names, in lookup order: `smokejumper.config.yaml`, `smokejumper.config.yml`. They are looked for in the working directory first (`--cwd`, default the current directory). Then, only inside a git repository, in each folder above it up to the one that holds `.git` (see [Finding the config from a subfolder](#finding-the-config-from-a-subfolder)).
+- `--config <file>` names the file instead, relative to the working directory. It takes any name that ends in `.yaml` or `.yml`. A file that does not exist is an error, and nothing is searched for.
 - The directory that holds the config is the project root. `specsDir`, `runsDir`, `cache.dir`, `baseline.file`, the `auth` paths and the impact map's paths are all relative to it.
-- The file must default-export the config. `defineConfig` returns its argument unchanged and only adds types; `satisfies SmokejumperConfig` does the same with no function call.
-- Node loads the file with a dynamic import and strips TypeScript types itself (Node 22.18 or later, or 23.6 or later on the 23 line), so write only TypeScript that can be erased: types and interfaces are fine, `enum`, `namespace` and constructor parameter properties are not.
-- The `init` template imports only a type (`import type { SmokejumperConfig } from 'smokejumper'`) and ends in `satisfies SmokejumperConfig`. Node erases both, so the file loads with the package not installed, as it is after `npx smokejumper init`. `satisfies` needs TypeScript 4.9 or later in your editor. An editor that cannot find the package reports TS2307 on that import until you install it; Node does not care. A config that does import a value from `smokejumper` (`defineConfig`) fails to load without the package, and the error says to install it or to use the type-only import.
-- If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
+- The file is settings (`key: value`) in YAML 1.2. Lines that start with `#` are comments. Loading it runs no code.
+- What the file says can still do things. It decides which address is opened, which headers are sent, which environment variables are read and which sign-in script [`auth`](#auth-sign-in-states) runs. Look at a config from a stranger before you run it.
 
-`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl`, `report`, `runs`, `compare` and `history` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
+`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl`, `report`, `runs`, `compare` and `history` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`. A [config in the old TypeScript form](#coming-from-a-typescript-config) with no YAML file beside it is not the same as no config: it stops a command that reads a config, these ones too. `init` is the exception.
+
+### Editor help
+
+The first line of the file that `init` writes names a JSON Schema:
+
+```yaml
+# yaml-language-server: $schema=https://unpkg.com/smokejumper/config.schema.json
+```
+
+An editor with the YAML language server (in VS Code, the YAML extension) reads that line, then completes the setting names and marks a wrong one while you type. The schema is the file `config.schema.json` of the package. The address works from the publish of 0.4.0 on and gives the newest version. Only the editor fetches it; Smokejumper does not.
+
+## Environment variables
+
+Keep secrets and preview addresses in environment variables. A text value in the config can read one:
+
+```yaml
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
+```
+
+- `${NAME}` is the value of the variable. When the variable is unset or empty, the command exits 2 with an error that names the setting and the variable.
+- `${NAME:-text}` is `text` when the variable is unset or empty. `text` may be empty, and it may not hold `}` or `${`.
+- `$${` is a literal `${`. A `$` with no brace after it is plain text.
+- `${` with no closing brace, or with a name that is not a variable name (`[A-Za-z_][A-Za-z0-9_]*`), is an error.
+- They work anywhere inside a text value, more than once in one value, and never in a key.
+- They are replaced after the file is parsed, once. A value can therefore not add settings, and a `${...}` inside it is not read again.
+- The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
+- They are read from the environment that the command was given.
+
+## Quoting
+
+Most values need no quotes. Put a value in single quotes in these cases:
+
+- It starts with `*`, as a glob often does. Without quotes YAML reads it as a reference to another value: `'**/login'`.
+- It holds `${...}` and stands inside `[ ]` or `{ }`: `['${API_ORIGIN}']`.
+- It is a number that the setting wants as text: `version: '1.4'`.
+- It is the word `true`, `false` or `null` and you mean the text.
+- It starts with a sign that YAML reads its own way, such as `[`, `{`, `!`, `&`, `|`, `>`, `%`, `@` or `#`, or it holds `: ` or ` #`.
+
+In single quotes a backslash stays as written, which a regular expression needs: `match: '/item \d+/'`. Write a single quote inside them twice: `'it''s'`. A value that comes from `${...}` needs no quoting, whatever it holds.
+
+## Coming from a TypeScript config
+
+Before 0.4.0 the config was `smokejumper.config.ts` (or `.mts`, `.mjs`, `.js`). Those files are no longer read, never opened and never run. A command that finds one, and no YAML file beside it, exits 2 with an error that says configs are YAML since 0.4.0, and to run `smokejumper init` and copy your settings into the new file. `--config` that names one gives the same error. `init` writes `smokejumper.config.yaml` and warns that the old file is no longer read. Copy your settings, then delete the old file.
+
+| In the TypeScript file | In the YAML file |
+| --- | --- |
+| `export default { ... }`, `defineConfig`, `satisfies SmokejumperConfig`, the import | nothing: write the settings at the left edge |
+| `process.env.NAME` | `${NAME}` |
+| `process.env.NAME ?? 'text'` | `${NAME:-text}` (an empty variable also gives `text`) |
+| an object or a list | indented lines, one setting or one `- ` entry each |
+| code that works out a value | no form: set an environment variable before the command and read it |
+
+The package no longer exports `defineConfig` or the type `SmokejumperConfig`. The sign-in script of `auth` is still TypeScript.
 
 ### Finding the config from a subfolder
 
 A command typed in a folder below the project finds the project's config, as `git` finds its repository. The order:
 
-1. The working directory. A config there is used, with no other check: it is loaded as it was before the search existed, whoever owns the folder or the file, and whatever the folder's mode. You typed the command there, so you chose that folder (in a folder that another user can write to, such as `/tmp`, that is a choice to look at first).
+1. The working directory. A config there is used, with no other check: it is read as it was before the search existed, whoever owns the folder or the file, and whatever the folder's mode. You typed the command there, so you chose that folder (in a folder that another user can write to, such as `/tmp`, that is a choice to look at first).
 2. If there is none, each folder above, nearest first, up to the folder that holds `.git` (a folder, or the file a worktree has). The nearest config wins, and nothing above the `.git` folder is searched. With no `.git` above the working directory, nothing is searched above it.
 3. `--config` skips all of this.
 
-The search is a walk to a parent, and a config is code that runs, so it follows the rules git uses for `safe.directory` (CVE-2022-24765). It starts from the real path of the working directory, and it stops, and says why, when:
+An old TypeScript config in a folder above counts as a config for this search: the walk stops there, with the error of [Coming from a TypeScript config](#coming-from-a-typescript-config). Beside a YAML file it is ignored.
+
+The search is a walk to a parent, and a config decides which address is opened, which headers are sent, which environment variables are read and which sign-in script runs, so the search follows the rules git uses for `safe.directory` (CVE-2022-24765). It starts from the real path of the working directory, and it stops, and says why, when:
 
 - a folder on the way, or the config file itself, is not owned by the user who runs the command;
 - a folder on the way can be written by everyone (the sticky bit is no excuse), or by its group when that is not your own private group: the group id equals your user id and is the group of the process, as on systems that give each user a group of their own. A shared group such as `staff` on macOS has other members, so a folder it can write to stops the walk;
@@ -31,9 +87,9 @@ The search is a walk to a parent, and a config is code that runs, so it follows 
 - the folder above is named in `GIT_CEILING_DIRECTORIES`;
 - the platform is Windows (it is never searched there).
 
-When the config is found above the working directory, the command writes `config: <path>` to stderr before it runs the file, once per command line. Stdout is never changed, `--json` included, and `--quiet` leaves the line out. The run log records the file used with a `config` line. The project root is the folder of that config, so a command typed in `apps/web` reads and writes the runs, specs and cache of the project, not of `apps/web`. For a second app of a monorepo that needs its own config, run `npx smokejumper init --cwd apps/web`, or `npx smokejumper init --cwd .` from inside it: a config in the working directory itself is always the one used.
+When the config is found above the working directory, the command writes `config: <path>` to stderr before it uses the file, once per command line. Stdout is never changed, `--json` included, and `--quiet` leaves the line out. The run log records the file used with a `config` line. The project root is the folder of that config, so a command typed in `apps/web` reads and writes the runs, specs and cache of the project, not of `apps/web`. For a second app of a monorepo that needs its own config, run `npx smokejumper init --cwd apps/web`, or `npx smokejumper init --cwd .` from inside it: a config in the working directory itself is always the one used.
 
-When one of these rules stops the search, or refuses a file that was found, and a file with a config name stands in a folder above (the names are looked for; nothing is loaded or run), a command that goes on with the defaults (`crawl`, `runs`) prints one warning on stderr. It names the folder, the reason and the way out. This holds also with `--json` (stdout stays clean JSON). A command that needs a config says the same once, in its error (below); `spec` and `review`, whose errors name no way out, keep the warning. There is no warning when nothing stopped the search, where no config stands above, and none with `--config`:
+When one of these rules stops the search, or refuses a file that was found, and a file with a config name stands in a folder above (the names are looked for; nothing is read or run), a command that goes on with the defaults (`crawl`, `runs`) prints one warning on stderr. It names the folder, the reason and the way out. This holds also with `--json` (stdout stays clean JSON). A command that needs a config says the same once, in its error (below); `spec` and `review`, whose errors name no way out, keep the warning. There is no warning when nothing stopped the search, where no config stands above, and none with `--config`:
 
 ```text
 warning: the folders above were not searched: /work/proj can be written by everyone (only /work/proj/apps/web was searched). Run it from the project root, or pass --config <path>
@@ -43,26 +99,25 @@ A common cause is a checkout that everyone can write to (mode 0777: some CI runn
 
 When no config is found, the message names the folder it looked in and, when it searched above, the folder it went up to and why it stopped:
 
-```text
-error: no smokejumper.config.{ts,mts,mjs,js} found in /work/proj/apps/web or in a folder above it up to /work/proj, which holds .git. Create one with: smokejumper init
-```
+For example, it says that it found no config in `/work/proj/apps/web` or in a folder above it up to `/work/proj`, which holds `.git`, and to create one with `smokejumper init`.
 
 When a rule stopped the search or refused the file, and a config stands above, the message does not advise `init` (it would make a second config in the subfolder), and the hints after a command advise none either. It ends with the way out: `Run it from the project root, or pass --config <path>`. `init` with no `--cwd` writes nothing there, says why and names `init --cwd .`, as it does for a config that is used. Where no config stands above, there is no warning and the message advises `init` as before.
 
 ### What init writes
 
-`npx smokejumper init` writes a config made from the settings table below, so a setting added to the tool shows up in a new file by itself. `npx smokejumper init --print-config` prints it and writes nothing, also where a config exists: use it to see the settings an older config does not list. Three settings are on (`baseURL`, `framework`, `auth`). Every other setting follows once, in the order of the table, with one line that explains it, commented out at its default: remove the `// ` to change it. A section (`http`, `model`, `crawl` and so on) is one block, so keep the first and last line of the block (`// http: {` and `// },`) when you remove its comment marks. A setting with no default (headers, credentials, `app.version`, `model.pricing`, `crawl.auth`, `concurrency`) stands in its place, with `Example.` at the start of its explanation and a second `// ` in front of its line. Removing the marks of a whole block once turns on its defaults and leaves the examples as comments; to use an example, remove its second mark too. No key is written twice, because JavaScript keeps the last of two equal keys in one object without a message.
+`npx smokejumper init` writes `smokejumper.config.yaml`, whatever `package.json` says. The file is made from the settings table below, so a setting added to the tool shows up in a new file by itself. `npx smokejumper init --print-config` prints it and writes nothing, also where a config exists: use it to see the settings an older config does not list. Three settings are on (`baseURL`, `framework`, `auth`). Every other setting follows once, in the order of the table, with a line that explains it, commented out at its default: remove the `# ` in front of its line to change it. A section (`http`, `model`, `crawl` and so on) is one block, so a setting inside a block needs the mark removed from the block's line too. A section with nothing under it is an error, because it has no value. A setting with no default (headers, credentials, `app.version`, `model.pricing`, `crawl.auth`, `concurrency`) stands in its place, marked `Example`: give it your own value before you turn it on. A key written twice in one block is an error.
+
+The `setup` line of `auth` names the sign-in script that `init` wrote: `smokejumper/auth.setup.ts` in a package with `"type": "module"`, else `smokejumper/auth.setup.mts`. Without that field Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` script, and an `.mts` file is always an ES module.
 
 The three settings that are on:
 
-```ts
-import type { SmokejumperConfig } from 'smokejumper';
-
-export default {
-  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
-  framework: 'nextjs-app',
-  auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
-} satisfies SmokejumperConfig;
+```yaml
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+framework: nextjs-app
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.ts
 ```
 
 `framework` picks the impact-map adapter that `npx smokejumper impact` and `npx smokejumper run --changed` use to map a diff to specs (see [`framework`](#framework)).
@@ -72,13 +127,28 @@ export default {
 Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
-error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
-error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
-error: /app/smokejumper.config.ts: missing required config key "baseURL"
+error: /app/smokejumper.config.yaml: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
+error: /app/smokejumper.config.yaml: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
+error: /app/smokejumper.config.yaml: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
+error: /app/smokejumper.config.yaml: missing required config key "baseURL"
 ```
 
-An `auth` entry with a key other than `storageState` and `setup` is an error too (`invalid config key "auth.user": Unrecognized key: "script"`). A config that throws while loading, or has no default export, is an error that names the file.
+An `auth` entry with a key other than `storageState` and `setup` is an error too (`invalid config key "auth.user": Unrecognized key: "script"`).
+
+A mistake in the YAML itself is also one error that names the file, with the line and the column where there is one:
+
+| What is wrong | What the error says |
+| --- | --- |
+| YAML that does not parse, a key written twice, a tab, a second document, an unknown tag | the line and column, and what is wrong |
+| `${NAME}` inside `[ ]` or `{ }` without quotes | put quotes around `${...}` there |
+| a value that starts with `*` | a glob that starts with `*` needs quotes |
+| a setting or a block with nothing after the colon | it has no value: give it one, or remove the line |
+| a number where text is needed (`version: 1.4`) | put it in quotes |
+| an empty file, a list or a plain text | the config must be settings (`key: value`), with the accepted keys |
+| a variable that is unset or empty | the setting, the variable and the `${NAME:-text}` form |
+| an old TypeScript config and no YAML file | configs are YAML since 0.4.0 (see [Coming from a TypeScript config](#coming-from-a-typescript-config)) |
+
+No error prints a line of the file or a message of the YAML parser, and none prints a value that came from the environment or a value under `http` or `apiOrigins`.
 
 ## Keys
 
@@ -140,7 +210,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 
 ### `baseURL`
 
-The app under test: an absolute `http://` or `https://` URL. `run --base-url <url>` overrides it (trailing slashes are dropped), and `crawl <url>` replaces it with the origin of `<url>`. The config is a module, so an expression such as `process.env.PREVIEW_URL ?? 'http://localhost:3000'` works.
+The app under test: an absolute `http://` or `https://` URL. `run --base-url <url>` overrides it (trailing slashes are dropped), and `crawl <url>` replaces it with the origin of `<url>`. `${PREVIEW_URL:-http://localhost:3000}` takes the address of a preview from the environment, and the local one when the variable is unset.
 
 Before any browser starts, `run` and `baseline` request this URL (a crawl requests its start URL instead; both send the [`http`](#http) options) with a 10 s timeout and follow no redirect. Any HTTP answer counts as reachable; no answer exits 2 (`cannot reach http://localhost:3000: ECONNREFUSED`). Spec URLs are relative to its path: `url: /checkout` against `https://host/app` loads `https://host/app/checkout` (see [specs.md](specs.md#url)).
 
@@ -156,15 +226,12 @@ The folder of spec files. See [specs.md](specs.md#files).
 
 The screen sizes every page is checked at: for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). At least one entry. An entry takes one of three forms, and a list may mix them:
 
-```ts
-export default defineConfig({
-  viewports: [
-    'phone',                                        // a built-in name
-    1440,                                           // a width in pixels
-    { name: 'kiosk', width: 1080, height: 1920 },   // your own screen, with a height
-    { name: 'wall', width: 2560, ratio: '21:9' },   // your own screen, with a width:height ratio
-  ],
-});
+```yaml
+viewports:
+  - phone                                        # a built-in name
+  - 1440                                         # a width in pixels
+  - { name: kiosk, width: 1080, height: 1920 }   # your own screen, with a height
+  - { name: wall, width: 2560, ratio: '21:9' }   # your own screen, with a width:height ratio
 ```
 
 The built-in screens, in CSS pixels. The default is all four:
@@ -189,8 +256,11 @@ These are the sizes of the whole screen, not of a browser window with its toolba
 
 Pages that no command visits or checks, as path globs that start with `/` or `*`. Use it for a page you do not want looked at; to keep looking and only quiet one finding, use [`ignore`](#ignore).
 
-```js
-exclude: ['/admin/**', '/reports/live', '/products/[id]'],
+```yaml
+exclude:
+  - '/admin/**'
+  - /reports/live
+  - '/products/[id]'
 ```
 
 - A glob matches the path of the page as [`crawl.exclude`](#crawl) does (with or without a trailing slash, any letter case, the base path included, and with a percent-coded letter or digit read as it is written, so `/%61dmin` is `/admin`). It also matches the route of a spec as written, so `/products/[id]` names that spec, and `/products/*` names it by the page it loads.
@@ -208,13 +278,22 @@ exclude: ['/admin/**', '/reports/live', '/products/[id]'],
 
 Findings that are checked and reported but never fail a run: a console message of a vendor script, a known overflow of one page. A finding a rule matches has the status `suppressed` in the report, with the rule and your reason.
 
-```js
-ignore: [
-  { check: 'console', match: 'ResizeObserver loop', reason: 'harmless browser message' },
-  { check: 'a11y', rule: 'color-contrast', route: '/legal/**', reason: 'legal text, redesign planned' },
-  { check: 'failed-requests', match: 'GET https://stats.example.com/', reason: 'blocked by ad blockers' },
-  { check: 'overflow', route: '/reports', match: '.data-grid', reason: 'the grid scrolls on purpose' },
-],
+```yaml
+ignore:
+  - check: console
+    match: ResizeObserver loop
+    reason: harmless browser message
+  - check: a11y
+    rule: color-contrast
+    route: '/legal/**'
+    reason: legal text, redesign planned
+  - check: failed-requests
+    match: GET https://stats.example.com/
+    reason: blocked by ad blockers
+  - check: overflow
+    route: /reports
+    match: .data-grid
+    reason: the grid scrolls on purpose
 ```
 
 | Field | Matches |
@@ -239,10 +318,11 @@ ignore: [
 
 Named sign-in states. A spec opts in with `auth: <name>`.
 
-```ts
-auth: {
-  user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' },
-},
+```yaml
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.ts
 ```
 
 Three ways to get the state file:
@@ -299,15 +379,17 @@ In `crawl`, the link check follows redirects before a page is visited. A page th
 
 Access to a protected preview (a Vercel Deployment Protection bypass, a header token, HTTP basic auth), applied to everything Smokejumper requests from the app: every page and flow context, the sign-in `setup` script's context, the link probes, the reachability check, and `plan` and the drafts of `run --changed`.
 
-```ts
-http: {
-  headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' },
-  credentials: { username: 'ci', password: process.env.PREVIEW_PASSWORD ?? '' },
-  ignoreHTTPSErrors: false,
-},
+```yaml
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
+  credentials:
+    username: ci
+    password: ${PREVIEW_PASSWORD}
+  ignoreHTTPSErrors: false
 ```
 
-- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. An empty or blank value, the names `Host`, `Cookie`, `Content-Length` and `Connection` (in any letter case; the browser manages them, and a login cookie goes through `auth.storageState`), and two names that differ only in letter case are config errors (exit 2) that name the header and never its value, in `http.headers` and in `SMOKEJUMPER_HEADERS` alike; the `process.env.X ?? ''` pattern therefore fails loudly when the variable is unset instead of sending an empty header. The `?? ''` is there because `headers` is typed `Record<string, string>` and `process.env.X` may be undefined, so the line type-checks without it only with a cast; it is no promise that an unset variable is fine. The example that `init` writes (commented out, with `Example.` above it) says to set the variable first: uncommented with the variable unset, every command exits 2. The first load of the page of a run pass (a page pass or a flow pass) is first asked by hand, hop by hop, and the page is not loaded when its redirect chain leaves the app's origin (a `redirected-offsite` finding, with nothing requested at the other origin; see [cli.md](cli.md#signed-in-safety) for the loads that are not asked first). **Known limit:** when the app itself answers any other request (an image, a fetch, a script) with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and puts the configured headers back on every later hop, so that origin receives them, and so does every origin the chain is redirected on to after it (an `Authorization` you put in `headers` included; `credentials` below are not affected). The fix would be to answer each request through the test runner, but the hop after a redirect it answers is not routed, so a same-origin redirect would reach the protected app without the header. A pinned test (`KNOWN LIMIT` in `http-access.browser.test.ts`) shows it for an image and a fetch. Do not put a secret in `headers` that an identity provider must not see.
+- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. An empty or blank value, the names `Host`, `Cookie`, `Content-Length` and `Connection` (in any letter case; the browser manages them, and a login cookie goes through `auth.storageState`), and two names that differ only in letter case are config errors (exit 2) that name the header and never its value, in `http.headers` and in `SMOKEJUMPER_HEADERS` alike. A header written `${NAME}` therefore never goes out empty: with the variable unset or empty, the command exits 2 and names the variable. `${NAME:-}` gives an empty text, which is refused the same way. The example that `init` writes (commented out, marked `Example`) needs its variable set before you turn it on. The first load of the page of a run pass (a page pass or a flow pass) is first asked by hand, hop by hop, and the page is not loaded when its redirect chain leaves the app's origin (a `redirected-offsite` finding, with nothing requested at the other origin; see [cli.md](cli.md#signed-in-safety) for the loads that are not asked first). **Known limit:** when the app itself answers any other request (an image, a fetch, a script) with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and puts the configured headers back on every later hop, so that origin receives them, and so does every origin the chain is redirected on to after it (an `Authorization` you put in `headers` included; `credentials` below are not affected). The fix would be to answer each request through the test runner, but the hop after a redirect it answers is not routed, so a same-origin redirect would reach the protected app without the header. A pinned test (`KNOWN LIMIT` in `http-access.browser.test.ts`) shows it for an image and a fetch. Do not put a secret in `headers` that an identity provider must not see.
 - `credentials`: HTTP basic auth, offered to the app's own origin only after it answers 401 with a Basic challenge (Playwright's origin-scoped credentials, set after the trace starts so that the trace's context options carry no password). The password is never sent up front, so an app redirect to another origin cannot carry it there, and an app that answers 401 without a `WWW-Authenticate: Basic` challenge is not signed in (D155: send `Authorization: Basic <base64 of user:password>` through `headers` instead; it goes to the app's own origin only and is subject to the known limit above). The `username` may not contain `:`. The link probes and the reachability check have no redirect to leak to and send it up front.
 - `ignoreHTTPSErrors`: accept a self-signed or otherwise invalid certificate. It applies to the pages and the probes.
 - The app's own origin is the origin of `baseURL` (after `--base-url`), and for a crawl the origin the start URL is typed on plus the origin it finally lands on after a scheme or `www.` redirect (D198). A hop the start URL only passes through is probed without `http.headers` and `http.credentials`, and an origin reached by a downgrade from `https` to `http` never gets them (the crawl follows the redirect, warns, and reads that origin anonymously). A spec page whose own `url` is on another origin gets none of it, and `crawl <url>` on a URL that is not the config's `baseURL` is anonymous (D152): it takes none of the project's `http` values.
@@ -317,9 +399,11 @@ A credential carried in a URL is redacted too (D178). User info (`https://ci:sec
 
 What is and is not recorded. The values are written to no `report.json`, `report.html`, `junit.xml`, `summary.md`, `requests/*.json`, `llm.jsonl`, log line or error message (a rejected value is not echoed). A **Playwright trace** (`traces/*.zip`, written when a page has a finding) records every request as it was sent, headers included, in its network log and its action log, so treat a trace as holding the secret: the Action leaves traces out of the artifact by default (`upload-traces: 'false'`), and a trace's recorded context options carry no header or password. The screenshot and the page's own text can show what the page itself displays. A run also replaces the secret values it knows where it writes a page's words; which values, and what stays (routes, pictures, traces, the cookies of a saved sign-in), is in [cli.md](cli.md#known-secrets).
 
-```ts
-// Vercel: the bypass secret from the project's settings (Protection Bypass for Automation)
-http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
+```yaml
+# Vercel: the bypass secret from the project's settings (Protection Bypass for Automation)
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
 ```
 
 ### `apiOrigins`
@@ -358,11 +442,11 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `impact`
 
-`ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So `ignore: ['lib/**']` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
+`ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So an `impact.ignore` entry `lib/**` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
 
 ### `capture`
 
-`capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture: { fullPage: false }` to save only the viewport screenshot.
+`capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture.fullPage` to `false` to save only the viewport screenshot.
 
 ### `checks`
 
@@ -372,10 +456,10 @@ Switches for the `a11y` and `security` checks.
 
 Accessibility findings do not fail a run by default. The report lists a critical or serious violation as "Should fix" (and a moderate one; a minor one is "Worth a look"), with the severity axe gave it. To fail the run on critical and serious violations, as 0.3 did:
 
-```ts
-checks: {
-  a11y: { gate: true },
-},
+```yaml
+checks:
+  a11y:
+    gate: true
 ```
 
 - `gate` (boolean, default `false`): `true` makes a critical or serious violation "Must fix": the run exits 1. A draft spec's violations never gate, and neither do accepted (baseline) or ignored ones. A crawl of a site with no config uses the default.
@@ -386,13 +470,12 @@ checks: {
 
 The `security` check has a switch for the whole check and one for each rule; its findings are advisory and never gate.
 
-```ts
-checks: {
-  security: {
-    enabled: true,
-    rules: { 'missing-headers': false },
-  },
-},
+```yaml
+checks:
+  security:
+    enabled: true
+    rules:
+      missing-headers: false
 ```
 
 - `enabled` (boolean, default `true`): `false` removes the check from the run.
@@ -401,21 +484,28 @@ checks: {
 An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security, a11y
-error: /app/smokejumper.config.ts: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
-error: /app/smokejumper.config.ts: unknown config key "checks.security.rule"; accepted keys: enabled, rules
-error: /app/smokejumper.config.ts: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
+error: /app/smokejumper.config.yaml: unknown config key "checks.perf"; accepted keys: security, a11y
+error: /app/smokejumper.config.yaml: unknown config key "checks.a11y.ignore"; accepted keys: gate (an ignore list is checks.a11y.ignore in the frontmatter of a spec file, not in this config)
+error: /app/smokejumper.config.yaml: unknown config key "checks.security.rule"; accepted keys: enabled, rules
+error: /app/smokejumper.config.yaml: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
 ```
 
 The config switches a rule off for every page. To accept one finding on one route, use that spec's [`checks.security.ignore`](specs.md#securityignore-rule-ids), which keeps the finding in the report as suppressed.
 
 ### `perf`
 
-The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` and `longRequests` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the fourteen accepted names. 1 KB is 1,024 bytes.
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` and `longRequests` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so setting only `perf.slowApiMs` to `2500` changes one threshold. An unknown key is an error that lists the fourteen accepted names. 1 KB is 1,024 bytes.
 
 `slowWarnMs` and `slowFailMs` are the two limits of the `slow-load` and `slow-request` rules ([checks.md](checks.md#perf)); `slowFailMs` must be greater than `slowWarnMs`, or the config is an error.
 
-`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. List the long-polling paths of your app here.
+`longRequests` is a list of pathname globs (no query). List the long-polling paths of your app here:
+
+```yaml
+perf:
+  longRequests:
+    - /api/notifications/poll
+    - '/api/live/**'
+```
 
 A request to a listed path is never counted by the `slow-request` rule (the time rule) and never waited for. The list works for a crawl too, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: `slow-request` never counts it.
 
@@ -458,70 +548,96 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ## A config with every key
 
-Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`. This block is written by hand; `npx smokejumper init --print-config` prints the same settings, each with its explanation, made from the table above, so it is always current.
+Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`. `VERCEL_AUTOMATION_BYPASS_SECRET` must be set, or a command exits 2. This block is written by hand; `npx smokejumper init --print-config` prints the same settings, each with its explanation, made from the table above, so it is always current.
 
-```ts
-import type { SmokejumperConfig } from 'smokejumper';
-
-export default {
-  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
-  framework: 'nextjs-app',
-  specsDir: 'smokejumper/specs',
-  viewports: ['phone', 'tablet', 'windows-16', 'macbook-16'],
-  auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
-  loginPaths: ['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**'],
-  http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
-  apiOrigins: ['https://api.example.com'],
-  app: { version: '1.4.2' },
-  model: {
-    baseURL: 'https://api.anthropic.com/v1',
-    name: 'claude-haiku-5-5',
-    planner: 'claude-sonnet-5-5',
-    apiKeyEnv: 'SMOKEJUMPER_API_KEY',
-    judge: 'advisory',
-    pricing: {},
-  },
-  cache: { dir: '.smokejumper/cache' },
-  budget: { maxUsdPerRun: 0.5, maxMinutes: 10 },
-  crawl: { maxPages: 50, sameOrigin: true, exclude: ['/admin/**'] },
-  baseline: { file: 'smokejumper/baseline.json' },
-  impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
-  capture: { fullPage: true },
-  checks: {
-    a11y: { gate: false },
-    security: {
-      enabled: true,
-      rules: {
-        'secret-in-url': true,
-        'secret-in-page': true,
-        'mixed-content': true,
-        'cookie-flags': true,
-        'missing-headers': true,
-        'open-cors': true,
-        'server-disclosure': true,
-      },
-    },
-  },
-  perf: {
-    oversizedImageRatio: 4,
-    oversizedImageMinKb: 50,
-    uncompressedTextMinKb: 10,
-    largeJsKb: 300,
-    heavyPageKb: 3072,
-    slowApiMs: 1000,
-    slowWarnMs: 5000,
-    slowFailMs: 10000,
-    longRequests: [],
-    renderBlockingCssKb: 20,
-    lazyImageMinKb: 10,
-    unusedJsPercent: 60,
-    unusedJsMinKb: 250,
-    gateBudgets: false,
-  },
-  lighthouse: { enabled: false, formFactor: 'mobile' },
-  logs: { keep: 200 },
-  runsDir: '.smokejumper/runs',
-  runIdHost: true,
-  concurrency: 4,
-} satisfies SmokejumperConfig;
+```yaml
+# yaml-language-server: $schema=https://unpkg.com/smokejumper/config.schema.json
+baseURL: ${PREVIEW_URL:-http://localhost:3000}
+framework: nextjs-app
+specsDir: smokejumper/specs
+viewports: [phone, tablet, windows-16, macbook-16]
+exclude: []
+ignore: []
+auth:
+  user:
+    storageState: .auth/user.json
+    setup: smokejumper/auth.setup.ts
+loginPaths:
+  - '**/login'
+  - '**/log-in'
+  - '**/signin'
+  - '**/sign-in'
+  - '**/sign_in'
+  - /auth
+  - '/auth/**'
+  - '/api/auth/signin/**'
+http:
+  headers:
+    x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}
+apiOrigins:
+  - https://api.example.com
+app:
+  version: '1.4.2'
+model:
+  baseURL: https://api.anthropic.com/v1
+  name: claude-haiku-5-5
+  planner: claude-sonnet-5-5
+  apiKeyEnv: SMOKEJUMPER_API_KEY
+  judge: advisory
+  pricing: {}
+cache:
+  dir: .smokejumper/cache
+budget:
+  maxUsdPerRun: 0.5
+  maxMinutes: 10
+crawl:
+  maxPages: 50
+  sameOrigin: true
+  exclude:
+    - '/admin/**'
+baseline:
+  file: smokejumper/baseline.json
+impact:
+  ignore:
+    - 'storybook/**'
+  global:
+    - src/styles/tokens.ts
+capture:
+  fullPage: true
+checks:
+  a11y:
+    gate: false
+  security:
+    enabled: true
+    rules:
+      secret-in-url: true
+      secret-in-page: true
+      mixed-content: true
+      cookie-flags: true
+      missing-headers: true
+      open-cors: true
+      server-disclosure: true
+perf:
+  oversizedImageRatio: 4
+  oversizedImageMinKb: 50
+  uncompressedTextMinKb: 10
+  largeJsKb: 300
+  heavyPageKb: 3072
+  slowApiMs: 1000
+  slowWarnMs: 5000
+  slowFailMs: 10000
+  longRequests: []
+  renderBlockingCssKb: 20
+  lazyImageMinKb: 10
+  unusedJsPercent: 60
+  unusedJsMinKb: 250
+  gateBudgets: false
+lighthouse:
+  enabled: false
+  formFactor: mobile
+logs:
+  keep: 200
+runsDir: .smokejumper/runs
+runIdHost: true
+concurrency: 4
 ```
