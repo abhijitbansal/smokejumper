@@ -8,7 +8,7 @@ The config is one YAML file at the root of your app, `smokejumper.config.yaml`, 
 - `--config <file>` names the file instead, relative to the working directory. It takes any name that ends in `.yaml` or `.yml`. A file that does not exist is an error, and nothing is searched for.
 - The directory that holds the config is the project root. `specsDir`, `runsDir`, `cache.dir`, `baseline.file`, the `auth` paths and the impact map's paths are all relative to it.
 - The file is settings (`key: value`) in YAML 1.2. Lines that start with `#` are comments. Loading it runs no code.
-- It is a regular file (a link to one is fine) of at most 256 KB, with at most 100 aliases (`*name`). A folder with a config name is no config and hides no other name. A link to nothing with one is a config that cannot be read, so a command does not go on without its settings.
+- It is a regular file (a link to one is fine) of at most 256 KB, with at most 100 aliases (`*name`). A folder with a config name is no config and hides no other name. In the working directory, a link to nothing with a config name is a config that cannot be read, so a command does not go on without its settings. In a folder above it, such a link stops the search with a warning, like the other files that are refused there (see [Finding the config from a subfolder](#finding-the-config-from-a-subfolder)).
 - A name (a key) counts as its text, so `1` and `"1"` are the same key and writing both is an error. An empty name, the merge key `<<` (not part of YAML 1.2) and a control character in a name or in a setting that is a path are errors too.
 - What the file says can still do things. It decides which address is opened, which headers are sent, which environment variables are read and which sign-in script [`auth`](#auth-sign-in-states) runs. Look at a config from a stranger before you run it.
 
@@ -45,7 +45,7 @@ http:
 - The result is always text. A setting that takes a number or `true` or `false` cannot come from the environment, and its error says so.
 - They are read from the environment that the command was given.
 
-Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, and the model key. Any other setting is stored in the report as its value, so a secret does not belong there.
+Reading a value from the environment does not make it masked: Smokejumper masks the values of secret headers, the password of `http.credentials`, the passwords and secret query values in `baseURL` and `model.baseURL`, and the model key, each only when it has 8 characters or more. Any other setting is stored in the report as its value, so a secret does not belong there.
 
 ## Quoting
 
@@ -153,7 +153,7 @@ A mistake in the YAML itself is also one error that names the file, with the lin
 | a variable that is unset or empty | the setting, the variable and the `${NAME:-text}` form |
 | an old TypeScript config and no YAML file | configs are YAML since 0.4.0 (see [Coming from a TypeScript config](#coming-from-a-typescript-config)) |
 
-No error prints a line of the file or a message of the YAML parser, and none prints a value that came from the environment or a value under `http` or `apiOrigins`.
+No error prints a line of the file or a message of the YAML parser, and none prints a value that came from the environment or a value under `http` or `apiOrigins`. `(not shown)` in an error stands for a name (a key) that holds a space, `:` or `=`: it may be a `key: value` pair written as a name, so it may hold a secret.
 
 ## Keys
 
