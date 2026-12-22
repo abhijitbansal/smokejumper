@@ -11,7 +11,6 @@ import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, type ProjectConfig } from '../project-config';
 import { postedSpecsDir } from '../specs-folder';
-import { plainLine } from '../text';
 import type { RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
@@ -72,7 +71,7 @@ function placeOf(root: string, file: string): 'root' | 'inside' | 'outside' {
  */
 async function readDraftTexts(report: Report, reportDir: string, io: Io): Promise<Record<string, string>> {
   const texts: Record<string, string> = {};
-  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${errorText(why)}\n`);
+  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${errorText(route)} (${errorText(file)}): ${errorText(why)}\n`);
   for (const draft of report.drafts ?? []) {
     const target = resolve(reportDir, draft.file);
     const lexical = placeOf(reportDir, target);
