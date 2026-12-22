@@ -6,7 +6,7 @@ import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { readConfigFile } from './config-file';
 import { PATH_HOLDS_CONTROL, schemaError } from './config-issues';
 import { findConfig, type ConfigSeams } from './config-search';
-import { CONTROL_CHARACTER, readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
+import { CONTROL_CHARACTER, readConfigYaml, settingId, shownName, shownPath, type ConfigEnv } from './config-yaml';
 import { ConfigError, LeftoverConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
@@ -184,7 +184,7 @@ function rejectUnknownCheckKeys(checks: unknown, where: string): void {
     for (const key of Object.keys(value)) {
       if (!accepted.includes(key)) {
         const hint = SPEC_FILE_KEY_HINTS[`${path}.${key}`] ?? '';
-        throw new ConfigError(`${where}: unknown config key "${path}.${key}"; accepted keys: ${accepted.join(', ')}${hint}`);
+        throw new ConfigError(`${where}: unknown config key "${path}.${shownName(key)}"; accepted keys: ${accepted.join(', ')}${hint}`);
       }
     }
   }
@@ -311,7 +311,7 @@ const httpSchema = z.object({
         }
         const first = seen.get(name.toLowerCase());
         if (first !== undefined) {
-          ctx.addIssue({ code: 'custom', message: `"${first}" and "${name}" are the same header name (names are compared ignoring letter case)` });
+          ctx.addIssue({ code: 'custom', message: `"${shownName(first)}" and "${shownName(name)}" are the same header name (names are compared ignoring letter case)` });
           continue;
         }
         seen.set(name.toLowerCase(), name);
@@ -428,7 +428,7 @@ export const ConfigSchema = z.object({
 function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   for (const key of Object.keys(data)) {
     if (!(TOP_KEYS as readonly string[]).includes(key)) {
-      throw new ConfigError(`${where}: unknown config key "${key}"; accepted keys: ${TOP_KEYS.join(', ')}`);
+      throw new ConfigError(`${where}: unknown config key "${shownName(key)}"; accepted keys: ${TOP_KEYS.join(', ')}`);
     }
   }
   for (const [section, accepted] of Object.entries(NESTED_KEYS)) {
@@ -437,7 +437,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
       for (const key of Object.keys(value)) {
         if (!accepted.includes(key)) {
           throw new ConfigError(
-            `${where}: unknown config key "${section}.${key}"; accepted keys: ${accepted.join(', ')}`,
+            `${where}: unknown config key "${section}.${shownName(key)}"; accepted keys: ${accepted.join(', ')}`,
           );
         }
       }
@@ -450,7 +450,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
       if (typeof entry !== 'object' || entry === null) continue;
       for (const key of Object.keys(entry)) {
         if (!(PRICING_KEYS as readonly string[]).includes(key)) {
-          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: ${PRICING_KEYS.join(', ')}`);
+          throw new ConfigError(`${where}: unknown config key "${shownPath(['model', 'pricing', model, key])}"; accepted keys: ${PRICING_KEYS.join(', ')}`);
         }
       }
     }
@@ -459,7 +459,7 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
     for (const key of Object.keys(credentials)) {
       if (!(CREDENTIALS_KEYS as readonly string[]).includes(key)) {
-        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: ${CREDENTIALS_KEYS.join(', ')}`);
+        throw new ConfigError(`${where}: unknown config key "http.credentials.${shownName(key)}"; accepted keys: ${CREDENTIALS_KEYS.join(', ')}`);
       }
     }
   }
@@ -496,7 +496,7 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
   const crawlAuth = v.crawl.auth;
   if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
     const names = Object.keys(v.auth);
-    const accepted = names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured';
+    const accepted = names.length > 0 ? `accepted: ${names.map(shownName).join(', ')}` : 'no auth is configured';
     const unknown = fromEnv.has(settingId(['crawl', 'auth'])) ? 'the value from ${...} names no auth' : `unknown auth "${crawlAuth}"`;
     throw new ConfigError(`${where}: invalid config key "crawl.auth": ${unknown}; ${accepted}`);
   }

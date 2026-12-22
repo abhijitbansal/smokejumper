@@ -479,6 +479,35 @@ describe('a value that came from ${...} is never printed', () => {
   });
 });
 
+// `key:value` written without the space is one key, so a secret can stand in a name: every message that names a key hides such a part
+describe('a key that looks like a key and its value', () => {
+  const S = 'S3CRETVALUE';
+
+  it.each<[string, string, RegExp]>([
+    ['in http.credentials', `http:\n  credentials:\n    password:${S}: x\n`, /^unknown config key "http\.credentials\.\(not shown\)"; accepted keys: username, password$/],
+    ['at the top', `api_key=${S}: 1\n`, /^unknown config key "\(not shown\)"; accepted keys: baseURL, /],
+    ['in a section', `crawl:\n  auth:${S}: x\n`, /^unknown config key "crawl\.\(not shown\)"; accepted keys: /],
+    ['under checks', `checks:\n  security:\n    rules:\n      token=${S}: true\n`, /^unknown config key "checks\.security\.rules\.\(not shown\)"; accepted keys: /],
+    ['in a price', `model:\n  pricing:\n    m:\n      key:${S}: 1\n`, /^unknown config key "model\.pricing\.m\.\(not shown\)"; accepted keys: inputPerMTok, outputPerMTok$/],
+    ['a header name', `http:\n  headers:\n    "x-key:${S}": v\n`, /^invalid config key "http\.headers\.\(not shown\)": /],
+    ['above a setting with no value', `http:\n  headers:\n    x-key:${S}:\n      a:\n`, /^config key "http\.headers\.\(not shown\)\.a" has no value: /],
+    ['a setting with no value itself', `http:\n  headers:\n    x-key:${S}:\n`, /^config key "http\.headers" holds a key with no value that looks like a key and its value: /],
+    ['above a ${...} that is unset', `http:\n  headers:\n    x-key:${S}:\n      a: \${SJ_UNSET}\n`, /^config key "http\.headers\.\(not shown\)\.a": the environment variable SJ_UNSET is not set/],
+    ['inside a sign-in', `auth:\n  a:\n    storageState: s\n    setup:${S}: x\n`, /^invalid config key "auth\.a": Unrecognized key: "\(not shown\)"$/],
+    ['inside an ignore entry', `ignore:\n  - check: console\n    reason: r\n    route: /a\n    match:${S}: x\n`, /^invalid config key "ignore\.0": .*"\(not shown\)"/],
+    ['a sign-in named in the accepted list', `auth:\n  user:${S}: { storageState: s }\ncrawl:\n  auth: nobody\n`, /^invalid config key "crawl\.auth": unknown auth "nobody"; accepted: \(not shown\)$/],
+  ])('%s is not printed', async (_case, text, message) => {
+    const said = await refused(withBase(text));
+
+    expect(said).toMatch(message);
+    expect(said).not.toContain(S);
+  });
+
+  it('control: a key without such a sign is named', async () => {
+    expect(await refused(withBase('http:\n  credentials:\n    pasword: x\n'))).toBe('unknown config key "http.credentials.pasword"; accepted keys: username, password');
+  });
+});
+
 // by URL rules `/`, `?` or `#` ends the part before the `@`, so the host would be read from the value: `http://u:p/w@x` has host `u`
 describe('a ${...} before the @ of an address', () => {
   const REFUSED = (path: string, way: string): string =>

@@ -1,7 +1,7 @@
 // The message for what the schema refuses in a config. It never echoes a secret: nothing under `http` or `apiOrigins`, and no
 // value that came from `${...}` (design 2026-12-21-yaml-config).
 import type { z } from 'zod';
-import { settingId } from './config-yaml';
+import { settingId, shownName, shownPath } from './config-yaml';
 import { ConfigError } from './errors';
 
 type Issue = z.ZodError['issues'][number];
@@ -39,17 +39,23 @@ function hidden(issue: Issue, fromEnv: ReadonlySet<string>): Said | null {
   if (![...fromEnv].some((id) => id.startsWith(prefix))) return null;
   const size = ['width', 'height'].find((key) => fromEnv.has(settingId([section, String(index), key])));
   if (section === 'viewports' && size !== undefined) return { path: `viewports.${String(index)}.${size}`, problem: notFromEnv('a number') };
-  return { path: issue.path.map(String).join('.'), problem: HIDDEN };
+  return { path: shownPath(issue.path), problem: HIDDEN };
+}
+
+/** The words of the schema for a key it does not know quote that key, so they are written here with the key as it may be named. */
+function words(issue: Issue): string {
+  if (issue.code !== 'unrecognized_keys') return issue.message;
+  return `Unrecognized key${issue.keys.length > 1 ? 's' : ''}: ${issue.keys.map((key) => `"${shownName(key)}"`).join(', ')}`;
 }
 
 function said(issue: Issue, value: unknown, fromEnv: ReadonlySet<string>): Said {
   const masked = hidden(issue, fromEnv);
   if (masked !== null) return masked;
-  const path = issue.path.map(String).join('.');
+  const path = shownPath(issue.path);
   const what = fromEnv.has(settingId(issue.path)) ? takes(issue) : null;
   if (what !== null) return { path, problem: notFromEnv(what) };
   const isNotText = issue.code === 'invalid_type' && issue.expected === 'string' && (typeof value === 'number' || typeof value === 'boolean');
-  return { path, problem: isNotText ? 'must be text; put it in quotes' : issue.message };
+  return { path, problem: isNotText ? 'must be text; put it in quotes' : words(issue) };
 }
 
 /** The value of the file at the path of an issue, by its own keys only. */
@@ -61,7 +67,7 @@ function valueAt(data: unknown, path: readonly PropertyKey[]): unknown {
 export function schemaError(error: z.ZodError, data: Record<string, unknown>, where: string, fromEnv: ReadonlySet<string>): ConfigError {
   const issue = error.issues[0]!;
   const value = valueAt(data, issue.path);
-  if (value === undefined) return new ConfigError(`${where}: missing required config key "${issue.path.map(String).join('.')}"`);
+  if (value === undefined) return new ConfigError(`${where}: missing required config key "${shownPath(issue.path)}"`);
   const { path, problem } = said(issue, value, fromEnv);
   // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
   const isSecret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins' || fromEnv.has(settingId(issue.path));
@@ -70,6 +76,6 @@ export function schemaError(error: z.ZodError, data: Record<string, unknown>, wh
   // never a value (the messages do not hold one)
   const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
   const others = inHeaders(issue) ? error.issues.slice(1).filter(inHeaders) : [];
-  const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${said(i, valueAt(data, i.path), fromEnv).problem}`).join('');
+  const also = others.map((i) => `; also invalid config key "${shownPath(i.path)}":${said(i, valueAt(data, i.path), fromEnv).problem}`).join('');
   return new ConfigError(`${where}: invalid config key "${path}": ${problem}${got}${also}`);
 }

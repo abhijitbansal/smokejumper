@@ -226,6 +226,14 @@ function checkUserInfo(text: string, env: ConfigEnv, fail: Fail, otherWay: strin
 /** A key that is likely `key:value` written without the space, so its text may be a secret. */
 const LOOKS_LIKE_A_PAIR = /[\s:=]/;
 
+/**
+ * A key of the file as a message may name it: hidden when it holds `:` or `=`. A space alone does not hide it here, so that a
+ * header name written with a space is still named; a key with a space and no value is hidden by `noValue`.
+ */
+export const shownName = (name: string): string => (/[:=]/.test(name) ? '(not shown)' : name);
+/** A setting's path as a message may name it: every part of it, as a part above the last may be the pair. */
+export const shownPath = (path: readonly PropertyKey[]): string => path.map((part) => shownName(String(part))).join('.');
+
 interface Walk {
   env: ConfigEnv;
   where: string;
@@ -236,7 +244,7 @@ interface Walk {
   values: number;
 }
 
-const settingName = (path: readonly string[]): string => `config key "${path.join('.')}"`;
+const settingName = (path: readonly string[]): string => `config key "${shownPath(path)}"`;
 
 /** The error for a setting with nothing after its colon. A key written as `key:value` is not printed. */
 function noValue(path: readonly string[], where: string): ConfigError {
