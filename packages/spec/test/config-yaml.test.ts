@@ -437,7 +437,9 @@ describe('a value that came from ${...} is never printed', () => {
     );
   });
 
-  // every text setting the loader takes, each with a value it may refuse: whatever it says, the value is not in it
+  // every text setting the loader takes: `TAKEN` load with this value, every other one refuses it without holding it
+  const TAKEN = ['loginPaths: ["${V}"]', 'model: { apiKeyEnv: "${V}" }', 'impact: { ignore: ["${V}"] }'];
+
   it.each([
     'baseURL: ${V}',
     'framework: ${V}',
@@ -465,17 +467,18 @@ describe('a value that came from ${...} is never printed', () => {
     'budget: ${V}',
     'auth: ${V}',
     'http: ${V}',
-  ])('%s: a refusal never holds the value', async (line) => {
+  ])('%s: loads, or refuses without the value', async (line) => {
     const value = 'Zq9: secret\nvalue';
     const text = line.startsWith('baseURL') ? `${line}\n` : withBase(`${line}\n`);
     const file = await write(text);
 
     const outcome = await loadConfigFile(file, { V: value }).then(
-      () => '',
+      () => null,
       (e: unknown) => (e as Error).message,
     );
 
-    expect(outcome).not.toContain('Zq9');
+    expect(outcome === null).toBe(TAKEN.includes(line));
+    expect(outcome ?? '').not.toContain('Zq9');
   });
 });
 
