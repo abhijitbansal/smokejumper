@@ -22,19 +22,19 @@ async function tree(dir: string, base = dir): Promise<Record<string, string>> {
   return out;
 }
 
-const REPO_CONFIG = "globalThis.__sjInitRan = true;\nexport default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const REPO_CONFIG = 'baseURL: http://127.0.0.1:1\nframework: generic\n';
 
 /** A project with `.git` and a config at its root, and an app folder two levels below it. */
-async function monorepo(options: { git?: boolean } = {}): Promise<{ root: string; app: string }> {
+async function monorepo(options: { git?: boolean; config?: string } = {}): Promise<{ root: string; app: string }> {
   const root = join(await realpath(await makeTempDir('sj-init-sub-')), 'proj');
   const app = join(root, 'apps', 'web');
   await mkdir(app, { recursive: true });
   if (options.git !== false) await mkdir(join(root, '.git'));
-  await writeFile(join(root, 'smokejumper.config.mjs'), REPO_CONFIG);
+  await writeFile(join(root, 'smokejumper.config.yml'), options.config ?? REPO_CONFIG);
   await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'web', dependencies: { vite: '7.1.0' } }));
   // the walk above the folder refuses what others can write to: modes of a plain checkout, whatever the umask of the machine is
   for (const dir of [dirname(root), root, join(root, 'apps'), app]) await chmod(dir, 0o755);
-  await chmod(join(root, 'smokejumper.config.mjs'), 0o644);
+  await chmod(join(root, 'smokejumper.config.yml'), 0o644);
   return { root, app };
 }
 
@@ -67,7 +67,7 @@ describe('init --print-config', () => {
 
   it('prints it where a config already exists, and leaves that config and every other file as they are', async () => {
     const dir = await makeTempDir('sj-print-');
-    await writeFile(join(dir, 'smokejumper.config.mts'), "export default { baseURL: 'http://localhost:9' };\n");
+    await writeFile(join(dir, 'smokejumper.config.yml'), 'baseURL: http://localhost:9\n');
     await writeFile(join(dir, '.gitignore'), 'node_modules\n');
     const before = await tree(dir);
     const f = fakeIo(dir);
@@ -128,7 +128,7 @@ describe('init in a folder below a project that has a config', () => {
 
     expect(code).toBe(0);
     // the hint moved from stdout to stderr (design 2, review finding 11): stdout holds what init did, stderr what to do next
-    expect(f.stdout()).toBe(`skipped smokejumper.config.* (${join('..', '..', 'smokejumper.config.mjs')} is the config used here)\n`);
+    expect(f.stdout()).toBe(`skipped smokejumper.config.* (${join('..', '..', 'smokejumper.config.yml')} is the config used here)\n`);
     expect(f.stderr()).toBe('next: to give this folder its own config: npx smokejumper init --cwd .\n');
     expect(await tree(root)).toEqual(before);
   });
@@ -152,12 +152,13 @@ describe('init in a folder below a project that has a config', () => {
   });
 
   it('never loads the config above: it only looks for the file', async () => {
-    const { app } = await monorepo();
-    (globalThis as { __sjInitRan?: boolean }).__sjInitRan = false;
+    const { app } = await monorepo({ config: 'not: [a config\n' });
+    const f = fakeIo(app, { CI: 'true' });
 
-    await runInit({}, fakeIo(app).io);
+    expect(await runInit({}, f.io)).toBe(0);
 
-    expect((globalThis as { __sjInitRan?: boolean }).__sjInitRan).toBe(false);
+    expect(f.stderr()).toBe('');
+    expect(f.stdout()).toContain('is the config used here');
   });
 
   it('writes the app its own files when --cwd is given: an explicit folder is the answer, not a mistake', async () => {
@@ -188,7 +189,7 @@ describe('init in a folder below a project that has a config', () => {
     const code = await runInit({}, f.io);
 
     expect(code).toBe(0);
-    expect(f.stdout()).toContain('skipped smokejumper.config.yaml (smokejumper.config.mjs exists)');
+    expect(f.stdout()).toContain('skipped smokejumper.config.yaml (smokejumper.config.yml exists)');
     expect(f.stdout()).not.toContain('is the config used here');
   });
 
@@ -230,7 +231,7 @@ describe('init in a folder below a project that has a config', () => {
 
   it('control: where the walk was stopped and no config stands above, init writes and prints no warning (R12)', async () => {
     const { root, app } = await monorepo();
-    await unlink(join(root, 'smokejumper.config.mjs'));
+    await unlink(join(root, 'smokejumper.config.yml'));
     const f = fakeIo(app);
     f.io.uid = (process.getuid?.() ?? 0) + 1;
 

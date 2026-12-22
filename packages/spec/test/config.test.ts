@@ -388,9 +388,9 @@ describe('concurrency default (D93c)', () => {
 });
 
 describe('loadConfig', () => {
-  const body = `export default { baseURL: 'http://localhost:4000', framework: 'generic' };\n`;
+  const body = 'baseURL: http://localhost:4000\nframework: generic\n';
 
-  it.each(['smokejumper.config.ts', 'smokejumper.config.mjs', 'smokejumper.config.js'])('loads %s', async (name) => {
+  it.each(['smokejumper.config.yaml', 'smokejumper.config.yml'])('loads %s', async (name) => {
     const dir = await makeTempDir('sj-config-');
     await writeFile(join(dir, name), body);
     const c = await loadConfig(dir);
@@ -414,8 +414,8 @@ describe('loadConfig', () => {
 
   it('honours an explicit file', async () => {
     const dir = await makeTempDir('sj-config-');
-    await writeFile(join(dir, 'custom.mjs'), body);
-    expect((await loadConfig(dir, 'custom.mjs'))?.baseURL).toBe('http://localhost:4000');
+    await writeFile(join(dir, 'custom.yaml'), body);
+    expect((await loadConfig(dir, 'custom.yaml'))?.baseURL).toBe('http://localhost:4000');
   });
 });
 

@@ -11,15 +11,15 @@ import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 import { writeFiles } from './git-repo';
 
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const CONFIG = 'baseURL: http://127.0.0.1:1\nframework: generic\n';
 const RUN_ID = '20261206-090000-abcd';
 const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 /** A project with a config and one finished run (a report, its screenshots and snapshots), so `review` and friends get past finding the run. */
 async function project(withConfig = true): Promise<{ cwd: string; config: string }> {
   const cwd = await makeTempDir('sj-announce-');
-  const config = join(cwd, 'smokejumper.config.mjs');
-  if (withConfig) writeFiles(cwd, { 'smokejumper.config.mjs': CONFIG });
+  const config = join(cwd, 'smokejumper.config.yaml');
+  if (withConfig) writeFiles(cwd, { 'smokejumper.config.yaml': CONFIG });
   const runsDir = join(cwd, '.smokejumper', 'runs');
   const dir = join(runsDir, RUN_ID);
   const report = { ...richReport(), run: { ...richReport().run, id: RUN_ID } };

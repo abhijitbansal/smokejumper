@@ -19,7 +19,7 @@ import { shellSplit } from './next-steps-shell';
 import { ALL_VARIANTS, ctxOf } from './next-steps-scenarios';
 import { richReport } from './report-fixture';
 
-const CONFIG = "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n";
+const CONFIG = 'baseURL: http://localhost:3000\nframework: generic\n';
 const SPEC = 'about:\n  route: /about\n  purpose: Who we are\n  status: draft\n';
 
 /** `terminal`: stderr is a terminal, as it is for the person who reads the hints; a hint that opens a window is only offered there */
@@ -162,10 +162,10 @@ describe('--config is carried only onto a command that takes it, and a config th
 
   it('skills install with a --config that is a file: says nothing of "no config yet" (control: a path with no file says it)', async () => {
     const cwd = await makeTempDir('sj-works-config-');
-    await writeFile(join(cwd, 'mine.config.mjs'), CONFIG);
+    await writeFile(join(cwd, 'mine.config.yaml'), CONFIG);
 
-    const real = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'mine.config.mjs'], {}, true);
-    const missing = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'nope.mjs'], {}, true);
+    const real = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'mine.config.yaml'], {}, true);
+    const missing = await cli(cwd, ['skills', 'install', '--dry-run', '--config', 'nope.yaml'], {}, true);
 
     expect(real.stderr).not.toContain('no smokejumper config yet');
     expect(missing.stderr).toContain('no smokejumper config yet');
@@ -413,7 +413,7 @@ describe('every hint of every result has the state its command needs (M11)', () 
 describe('the state a hint for run needs is there', () => {
   async function projectWith(specs: boolean): Promise<string> {
     const cwd = await makeTempDir('sj-works-specs-');
-    await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+    await writeFile(join(cwd, 'smokejumper.config.yaml'), CONFIG);
     if (specs) {
       await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
       await writeFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), SPEC);

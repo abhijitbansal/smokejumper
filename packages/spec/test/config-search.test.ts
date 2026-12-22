@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { ConfigError, findConfig, findGitRoot, loadConfig, missingPackageHint, type ConfigSeams } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
-const CONFIG = "export default { baseURL: 'http://127.0.0.1:1' };\n";
+const CONFIG = 'baseURL: http://127.0.0.1:1\n';
 const ME = 1000;
 const OTHER = 2000;
 /** The seams of a Linux user 1000 who owns every folder. */
@@ -41,7 +41,7 @@ async function plainFile(path: string, text = CONFIG): Promise<void> {
   if (process.platform !== 'win32') await chmod(path, 0o644);
 }
 
-const put = (dir: string, name = 'smokejumper.config.mjs', text = CONFIG): Promise<void> => plainFile(join(dir, name), text);
+const put = (dir: string, name = 'smokejumper.config.yaml', text = CONFIG): Promise<void> => plainFile(join(dir, name), text);
 
 describe('findConfig', () => {
   it('finds the config of the working directory as it always did, with no real path taken and no folder above read', async () => {
@@ -51,7 +51,7 @@ describe('findConfig', () => {
 
     const found = await findConfig(t.sub, mine);
 
-    expect(found).toEqual({ file: join(t.sub, 'smokejumper.config.mjs'), found: 'cwd', lookedUpTo: null });
+    expect(found).toEqual({ file: join(t.sub, 'smokejumper.config.yaml'), found: 'cwd', lookedUpTo: null });
   });
 
   it('keeps the name of the working directory as given, so a path that goes through a link is not rewritten', async () => {
@@ -60,30 +60,30 @@ describe('findConfig', () => {
     const link = join(t.base, 'link');
     await symlink(t.sub, link);
 
-    expect((await findConfig(link, mine)).file).toBe(join(link, 'smokejumper.config.mjs'));
+    expect((await findConfig(link, mine)).file).toBe(join(link, 'smokejumper.config.yaml'));
   });
 
   it('finds the config of the folder that holds .git, from a folder below it', async () => {
     const t = await tree();
     await put(t.root);
 
-    expect(await findConfig(t.sub, mine)).toEqual({ file: join(t.root, 'smokejumper.config.mjs'), found: 'above', lookedUpTo: t.root });
+    expect(await findConfig(t.sub, mine)).toEqual({ file: join(t.root, 'smokejumper.config.yaml'), found: 'above', lookedUpTo: t.root });
   });
 
   it('takes the nearest config when two folders have one', async () => {
     const t = await tree();
     await put(t.root);
-    await put(join(t.root, 'apps'), 'smokejumper.config.mts');
+    await put(join(t.root, 'apps'), 'smokejumper.config.yml');
 
-    expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'apps', 'smokejumper.config.mts'));
+    expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'apps', 'smokejumper.config.yml'));
   });
 
   it('takes the names of one folder in the order of the lookup', async () => {
     const t = await tree();
-    await put(t.root, 'smokejumper.config.mjs');
-    await put(t.root, 'smokejumper.config.ts');
+    await put(t.root, 'smokejumper.config.yml');
+    await put(t.root, 'smokejumper.config.yaml');
 
-    expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.ts'));
+    expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
   });
 
   // each row: the files of one folder, and the one that is taken; the YAML names come before every code name (D428)
@@ -113,7 +113,7 @@ describe('findConfig', () => {
     const t = await tree('file');
     await put(t.root);
 
-    expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+    expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
   });
 
   it('never looks above the folder that holds .git', async () => {
@@ -130,7 +130,7 @@ describe('findConfig', () => {
     await put(git.root);
 
     expect(await findConfig(none.sub, mine)).toEqual({ file: null, found: null, lookedUpTo: null });
-    expect((await findConfig(git.sub, mine)).file).toBe(join(git.root, 'smokejumper.config.mjs'));
+    expect((await findConfig(git.sub, mine)).file).toBe(join(git.root, 'smokejumper.config.yaml'));
   });
 
   it('starts from the real path of the folder, so a link into a project walks the project and not the folder that holds the link', async () => {
@@ -138,13 +138,13 @@ describe('findConfig', () => {
     await put(t.root);
     const elsewhere = join(t.base, 'elsewhere');
     await mkdir(elsewhere);
-    await put(elsewhere, 'smokejumper.config.mjs', "export default { baseURL: 'http://127.0.0.1:2' };\n");
+    await put(elsewhere, 'smokejumper.config.yaml', 'baseURL: http://127.0.0.1:2\n');
     const link = join(elsewhere, 'web');
     await symlink(t.sub, link);
 
     const found = await findConfig(link, mine);
 
-    expect(found.file).toBe(join(t.root, 'smokejumper.config.mjs'));
+    expect(found.file).toBe(join(t.root, 'smokejumper.config.yaml'));
   });
 
   describe('owner', () => {
@@ -170,7 +170,7 @@ describe('findConfig', () => {
       const t = await tree();
       await put(t.root);
 
-      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
     });
 
     it('does not walk at all from a working directory that another user owns', async () => {
@@ -186,12 +186,12 @@ describe('findConfig', () => {
       const t = await tree();
       await put(t.sub);
 
-      expect((await findConfig(t.sub, ownedByOther(t.sub))).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, ownedByOther(t.sub))).file).toBe(join(t.sub, 'smokejumper.config.yaml'));
     });
 
     it('refuses a config file that another user owns, in a folder that the user owns, and says so', async () => {
       const t = await tree();
-      const file = join(t.root, 'smokejumper.config.mjs');
+      const file = join(t.root, 'smokejumper.config.yaml');
       await put(t.root);
 
       const found = await findConfig(t.sub, { ...mine, fileOwner: async (p) => (p === file ? OTHER : ME) });
@@ -201,7 +201,7 @@ describe('findConfig', () => {
 
     it('does not go on to a config higher up after refusing one', async () => {
       const t = await tree();
-      const refused = join(t.root, 'apps', 'smokejumper.config.mjs');
+      const refused = join(t.root, 'apps', 'smokejumper.config.yaml');
       await put(join(t.root, 'apps'));
       await put(t.root);
 
@@ -226,7 +226,7 @@ describe('findConfig', () => {
       const t = await tree();
       await put(t.root);
 
-      expect((await findConfig(t.sub, { env: {} })).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, { env: {} })).file).toBe(join(t.root, 'smokejumper.config.yaml'));
     });
   });
 
@@ -273,7 +273,7 @@ describe('findConfig', () => {
       await put(t.sub);
       await chmod(t.sub, 0o777);
 
-      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.yaml'));
     });
 
     /** The folder `where` reads as mode `mode` and group `gid`, and every other folder as a plain one (0755, the user's group). */
@@ -295,7 +295,7 @@ describe('findConfig', () => {
 
       const found = await findConfig(t.sub, { ...mine, gid: ME, fileMode: modeOf(join(t.root, 'apps'), 0o775, ME) });
 
-      expect(found.file).toBe(join(t.root, 'smokejumper.config.mjs'));
+      expect(found.file).toBe(join(t.root, 'smokejumper.config.yaml'));
     });
 
     it('does not take a group that is the process group but not a private one (a shared group like staff, where group id and user id differ)', async () => {
@@ -323,26 +323,26 @@ describe('findConfig', () => {
 
     it.skipIf(isolated)('takes a link whose target is in the same folder and is the user\'s', async () => {
       const t = await tree();
-      await plainFile(join(t.root, 'real.mjs'));
-      await symlink(join(t.root, 'real.mjs'), join(t.root, 'smokejumper.config.mjs'));
+      await plainFile(join(t.root, 'real.yaml'));
+      await symlink(join(t.root, 'real.yaml'), join(t.root, 'smokejumper.config.yaml'));
 
-      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
     });
 
     it.skipIf(isolated)('takes a link whose target is in a folder below the one that holds the link', async () => {
       const t = await tree();
       await mkdir(join(t.root, 'tools'));
-      await plainFile(join(t.root, 'tools', 'config.mjs'));
-      await symlink(join(t.root, 'tools', 'config.mjs'), join(t.root, 'smokejumper.config.mjs'));
+      await plainFile(join(t.root, 'tools', 'config.yaml'));
+      await symlink(join(t.root, 'tools', 'config.yaml'), join(t.root, 'smokejumper.config.yaml'));
 
-      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.root, 'smokejumper.config.yaml'));
     });
 
     it.skipIf(isolated)('refuses a link to a file outside the folder that holds it, and says where it leads', async () => {
       const t = await tree();
-      const target = join(t.base, 'elsewhere.mjs');
+      const target = join(t.base, 'elsewhere.yaml');
       await plainFile(target);
-      const link = join(t.root, 'smokejumper.config.mjs');
+      const link = join(t.root, 'smokejumper.config.yaml');
       await symlink(target, link);
 
       const found = await findConfig(t.sub, mine);
@@ -352,9 +352,9 @@ describe('findConfig', () => {
 
     it.skipIf(isolated)('refuses a link whose target another user owns', async () => {
       const t = await tree();
-      const target = join(t.root, 'real.mjs');
+      const target = join(t.root, 'real.yaml');
       await plainFile(target);
-      const link = join(t.root, 'smokejumper.config.mjs');
+      const link = join(t.root, 'smokejumper.config.yaml');
       await symlink(target, link);
 
       const found = await findConfig(t.sub, { ...mine, fileOwner: async (p) => (p === target ? OTHER : ME) });
@@ -365,17 +365,17 @@ describe('findConfig', () => {
 
     it.skipIf(isolated)('still loads a link in the working directory itself, as before', async () => {
       const t = await tree();
-      const target = join(t.base, 'elsewhere.mjs');
+      const target = join(t.base, 'elsewhere.yaml');
       await writeFile(target, CONFIG);
-      await symlink(target, join(t.sub, 'smokejumper.config.mjs'));
+      await symlink(target, join(t.sub, 'smokejumper.config.yaml'));
 
-      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, mine)).file).toBe(join(t.sub, 'smokejumper.config.yaml'));
     });
   });
 
   describe('the mode of the config file, and of the folders of a link\'s target (F12)', () => {
     const isolated = process.platform === 'win32';
-    const configIn = (t: Tree): string => join(t.root, 'smokejumper.config.mjs');
+    const configIn = (t: Tree): string => join(t.root, 'smokejumper.config.yaml');
     /** `where` reads as mode `mode` and group `gid`; every other path as 0755 or 0644 of the user's own group. */
     const modeOf = (where: string, mode: number, gid: number) => async (path: string) => ({ mode: path === where ? mode : 0o755, gid: path === where ? gid : ME });
 
@@ -429,18 +429,18 @@ describe('findConfig', () => {
       const t = await tree();
       await put(t.sub);
 
-      const found = await findConfig(t.sub, { ...mine, fileMode: modeOf(join(t.sub, 'smokejumper.config.mjs'), 0o666, 20) });
+      const found = await findConfig(t.sub, { ...mine, fileMode: modeOf(join(t.sub, 'smokejumper.config.yaml'), 0o666, 20) });
 
-      expect(found.file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+      expect(found.file).toBe(join(t.sub, 'smokejumper.config.yaml'));
     });
 
     it.skipIf(isolated)('refuses a link whose target folder everyone can write to, and names that folder', async () => {
       const t = await tree();
       const pub = join(t.root, 'pub');
       await mkdir(pub);
-      await plainFile(join(pub, 'c.mjs'));
+      await plainFile(join(pub, 'c.yaml'));
       await chmod(pub, 0o777);
-      await symlink(join(pub, 'c.mjs'), configIn(t));
+      await symlink(join(pub, 'c.yaml'), configIn(t));
 
       const found = await findConfig(t.sub, mine);
 
@@ -452,10 +452,10 @@ describe('findConfig', () => {
       const outer = join(t.root, 'a');
       const inner = join(outer, 'b');
       await mkdir(inner, { recursive: true });
-      await plainFile(join(inner, 'c.mjs'));
+      await plainFile(join(inner, 'c.yaml'));
       await chmod(outer, 0o777);
       await chmod(inner, 0o755);
-      await symlink(join(inner, 'c.mjs'), configIn(t));
+      await symlink(join(inner, 'c.yaml'), configIn(t));
 
       const found = await findConfig(t.sub, mine);
 
@@ -465,7 +465,7 @@ describe('findConfig', () => {
 
     it.skipIf(isolated)('refuses a link whose target file everyone can write to', async () => {
       const t = await tree();
-      const target = join(t.root, 'real.mjs');
+      const target = join(t.root, 'real.yaml');
       await plainFile(target);
       await chmod(target, 0o666);
       await symlink(target, configIn(t));
@@ -480,8 +480,8 @@ describe('findConfig', () => {
       const tools = join(t.root, 'tools');
       await mkdir(tools);
       await chmod(tools, 0o755);
-      await plainFile(join(tools, 'c.mjs'));
-      await symlink(join(tools, 'c.mjs'), configIn(t));
+      await plainFile(join(tools, 'c.yaml'));
+      await symlink(join(tools, 'c.yaml'), configIn(t));
 
       expect((await findConfig(t.sub, mine)).file).toBe(configIn(t));
     });
@@ -507,7 +507,7 @@ describe('findConfig', () => {
       const above = await findConfig(t.sub, { ...mine, env: { GIT_CEILING_DIRECTORIES: t.base } });
 
       expect(ceiling.file).toBeNull();
-      expect(above.file).toBe(join(t.root, 'apps', 'smokejumper.config.mjs'));
+      expect(above.file).toBe(join(t.root, 'apps', 'smokejumper.config.yaml'));
     });
 
     it('lets a ceiling above the project stand, and reads a list with other entries, empty ones and relative ones', async () => {
@@ -516,7 +516,7 @@ describe('findConfig', () => {
 
       const found = await findConfig(t.sub, { ...mine, env: { GIT_CEILING_DIRECTORIES: `relative/path::/nowhere/at/all:${t.base}` } });
 
-      expect(found.file).toBe(join(t.root, 'smokejumper.config.mjs'));
+      expect(found.file).toBe(join(t.root, 'smokejumper.config.yaml'));
     });
 
     it('takes an entry that is a link to the folder as that folder', async () => {
@@ -535,7 +535,7 @@ describe('findConfig', () => {
       const t = await tree();
       await put(t.sub);
 
-      expect((await findConfig(t.sub, { ...mine, env: { GIT_CEILING_DIRECTORIES: t.sub } })).file).toBe(join(t.sub, 'smokejumper.config.mjs'));
+      expect((await findConfig(t.sub, { ...mine, env: { GIT_CEILING_DIRECTORIES: t.sub } })).file).toBe(join(t.sub, 'smokejumper.config.yaml'));
     });
   });
 
@@ -618,14 +618,14 @@ describe('findConfig', () => {
 
     it('says it for a config in a folder between the working directory and the one that holds .git', async () => {
       const t = await tree();
-      await put(join(t.root, 'apps'), 'smokejumper.config.ts');
+      await put(join(t.root, 'apps'), 'smokejumper.config.yml');
 
       expect((await findConfig(t.sub, ownedByOther(t.root))).stopped).toMatch(/not searched/);
     });
 
     it('does not count a folder with the name of a config, nor a config above the folder that holds .git', async () => {
       const t = await tree();
-      await mkdir(join(t.root, 'smokejumper.config.mjs'));
+      await mkdir(join(t.root, 'smokejumper.config.yaml'));
       await put(t.base);
 
       expect(await findConfig(t.sub, ownedByOther(join(t.root, 'apps')))).toEqual({ file: null, found: null, lookedUpTo: null });
@@ -664,14 +664,14 @@ describe('loadConfig', () => {
 
     const config = await loadConfig(t.sub, undefined, mine);
 
-    expect(config).toMatchObject({ baseURL: 'http://127.0.0.1:1', file: join(t.root, 'smokejumper.config.mjs'), root: t.root });
+    expect(config).toMatchObject({ baseURL: 'http://127.0.0.1:1', file: join(t.root, 'smokejumper.config.yaml'), root: t.root });
   });
 
   it('never walks with an explicit file: a name that is not in the working directory is an error, whatever lies above', async () => {
     const t = await tree();
     await put(t.root);
 
-    await expect(loadConfig(t.sub, 'smokejumper.config.mjs', mine)).rejects.toThrow(`config file not found: ${join(t.sub, 'smokejumper.config.mjs')}`);
+    await expect(loadConfig(t.sub, 'smokejumper.config.yaml', mine)).rejects.toThrow(`config file not found: ${join(t.sub, 'smokejumper.config.yaml')}`);
   });
 
   it('is null with no config, as before', async () => {
