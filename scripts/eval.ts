@@ -154,7 +154,7 @@ function perRoute(findings: EvalFinding[]): string {
 async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'sj-evalplan-'));
   try {
-    await writeFile(join(dir, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', specsDir: 'drafts', viewports: [1440] };\n`);
+    await writeFile(join(dir, 'smokejumper.config.yaml'), `baseURL: ${JSON.stringify(baseURL)}\nspecsDir: drafts\nviewports: [1440]\n`);
     const plan = await exec(process.execPath, [cliBin, 'plan', '--all', '--no-model'], dir, {}, true);
     // skeleton drafts are entries of drafts/specs.yaml (D247), so the count is the one `plan` prints: "plan: drafted <n> spec(s)"
     const drafted = Number(/^plan: drafted (\d+) spec/m.exec(plan.stderr)?.[1] ?? 0);
