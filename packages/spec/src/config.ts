@@ -1,10 +1,13 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
+import { schemaError } from './config-issues';
 import { findConfig, type ConfigSeams } from './config-search';
+import { readConfigYaml, settingId, type ConfigEnv } from './config-yaml';
 import { ConfigError } from './errors';
 import { ignoreSchema, type IgnoreRule } from './ignore';
 import { isExcludeGlob } from './patterns';
@@ -521,40 +524,40 @@ function rejectUnknownKeys(data: Record<string, unknown>, where: string): void {
   }
 }
 
-/** The error for the first schema issue (and the other header issues after it), never echoing a secret. */
-function schemaError(error: z.ZodError, data: Record<string, unknown>, where: string): ConfigError {
-  const issue = error.issues[0]!;
-  const path = issue.path.map(String).join('.');
-  let cursor: unknown = data;
-  for (const seg of issue.path) {
-    cursor = typeof cursor === 'object' && cursor !== null ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
+/** The blocks whose keys are names of the user's own. */
+const NAMED_BLOCKS: ReadonlyArray<readonly [string, (data: Record<string, unknown>) => unknown]> = [
+  ['auth', (data) => data.auth],
+  ['http.headers', (data) => (data.http as { headers?: unknown } | undefined)?.headers],
+  ['model.pricing', (data) => (data.model as { pricing?: unknown } | undefined)?.pricing],
+];
+
+/** A record of the schema drops a key named `__proto__` without a word, so it is refused here: no setting is lost unseen. */
+function rejectPrototypeNames(data: Record<string, unknown>, where: string): void {
+  for (const [path, blockOf] of NAMED_BLOCKS) {
+    const block = blockOf(data);
+    if (typeof block === 'object' && block !== null && Object.hasOwn(block, '__proto__')) {
+      throw new ConfigError(`${where}: invalid config key "${path}.__proto__": __proto__ cannot be used as a name`);
+    }
   }
-  if (cursor === undefined) return new ConfigError(`${where}: missing required config key "${path}"`);
-  // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
-  const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
-  const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
-  // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
-  // never a value (the messages do not hold one)
-  const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
-  const others = inHeaders(issue) ? error.issues.slice(1).filter(inHeaders) : [];
-  const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
-  return new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
 }
 
 /** Checks that span fields (a threshold order, a glob prefix, a named auth), and warns on a framework without an adapter. */
-function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: string[]): void {
+function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: string[], fromEnv: ReadonlySet<string>): void {
   if (v.perf.slowFailMs <= v.perf.slowWarnMs) {
     throw new ConfigError(`${where}: invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (${v.perf.slowWarnMs})`);
   }
-  const badLongRequest = v.perf.longRequests.find((entry) => !entry.startsWith('/'));
-  if (badLongRequest !== undefined) {
-    throw new ConfigError(`${where}: invalid config key "perf.longRequests": "${badLongRequest}" must be a path glob that starts with /`);
+  const badLongRequest = v.perf.longRequests.findIndex((entry) => !entry.startsWith('/'));
+  if (badLongRequest !== -1) {
+    const isFromEnv = fromEnv.has(settingId(['perf', 'longRequests', badLongRequest]));
+    const named = isFromEnv ? 'the value from ${...}' : `"${v.perf.longRequests[badLongRequest]}"`;
+    throw new ConfigError(`${where}: invalid config key "perf.longRequests": ${named} must be a path glob that starts with /`);
   }
   const crawlAuth = v.crawl.auth;
   if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
     const names = Object.keys(v.auth);
     const accepted = names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured';
-    throw new ConfigError(`${where}: invalid config key "crawl.auth": unknown auth "${crawlAuth}"; ${accepted}`);
+    const unknown = fromEnv.has(settingId(['crawl', 'auth'])) ? 'the value from ${...} names no auth' : `unknown auth "${crawlAuth}"`;
+    throw new ConfigError(`${where}: invalid config key "crawl.auth": ${unknown}; ${accepted}`);
   }
   if (!FRAMEWORKS_WITH_ADAPTER.includes(v.framework)) {
     warnings.push(
@@ -563,17 +566,19 @@ function crossChecks(v: z.infer<typeof ConfigSchema>, where: string, warnings: s
   }
 }
 
-export function resolveConfig(input: unknown, root: string, file: string | null): ResolvedConfig {
+/** `fromEnv`: the settings of a YAML config whose text holds a value of `${...}` (`readConfigYaml`), which no message prints. */
+export function resolveConfig(input: unknown, root: string, file: string | null, fromEnv: ReadonlySet<string> = new Set()): ResolvedConfig {
   const where = file ?? 'config';
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
   }
   const data = input as Record<string, unknown>;
   rejectUnknownKeys(data, where);
+  rejectPrototypeNames(data, where);
   const result = ConfigSchema.safeParse(data);
-  if (!result.success) throw schemaError(result.error, data, where);
+  if (!result.success) throw schemaError(result.error, data, where, fromEnv);
   const warnings: string[] = [];
-  crossChecks(result.data, where, warnings);
+  crossChecks(result.data, where, warnings, fromEnv);
   return { ...result.data, screens: screensOf(result.data.viewports), concurrency: result.data.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
@@ -597,8 +602,26 @@ export function explicitConfigFile(cwd: string, explicitFile: string): string {
   return file;
 }
 
-/** Imports `file`, which runs it, and resolves what it exports. Throws a `ConfigError` that names the file. */
-export async function loadConfigFile(file: string): Promise<ResolvedConfig> {
+const YAML_CONFIG = /\.ya?ml$/i;
+
+/** Reads a YAML config, which runs nothing, on every call. */
+async function loadYamlConfig(file: string, env: ConfigEnv): Promise<ResolvedConfig> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (e) {
+    throw new ConfigError(`could not load ${file}: ${(e as NodeJS.ErrnoException).code ?? 'it cannot be read'}`);
+  }
+  const { data, fromEnv } = readConfigYaml(text, env, file, TOP_KEYS);
+  return resolveConfig(data, dirname(file), file, fromEnv);
+}
+
+/**
+ * Loads `file` and resolves it: a `.yaml` or `.yml` file is read, with `${NAME}` taken from `env`; a code config is imported, which
+ * runs it, and its default export is resolved. Throws a `ConfigError` that names the file.
+ */
+export async function loadConfigFile(file: string, env: ConfigEnv = process.env): Promise<ResolvedConfig> {
+  if (YAML_CONFIG.test(file)) return loadYamlConfig(file, env);
   let mod: { default?: unknown };
   try {
     mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
@@ -619,7 +642,7 @@ export async function loadConfigFile(file: string): Promise<ResolvedConfig> {
  * `loadConfigFile`.
  */
 export async function loadConfig(cwd: string, explicitFile?: string, seams?: ConfigSeams): Promise<ResolvedConfig | null> {
-  if (explicitFile !== undefined) return loadConfigFile(explicitConfigFile(cwd, explicitFile));
+  if (explicitFile !== undefined) return loadConfigFile(explicitConfigFile(cwd, explicitFile), seams?.env);
   const { file } = await findConfig(cwd, seams);
-  return file === null ? null : loadConfigFile(file);
+  return file === null ? null : loadConfigFile(file, seams?.env);
 }
