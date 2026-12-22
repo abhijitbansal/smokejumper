@@ -110,14 +110,14 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 
 ### 0.4.0
 
-- **New: compare runs.** What is new, fixed, slower and faster, with charts: a Compare tab, `smokejumper compare` and `smokejumper history`.
-- **New: one file to send.** The shareable copy of a report holds its screenshots and logs. `smokejumper report --zip` packs a run.
+- **New: compare runs** with charts (`smokejumper compare`, `smokejumper history`), and one file to send with screenshots and logs (`report --zip` packs a run).
+- **Changed:** the config is a YAML file, `smokejumper.config.yaml`. An old `.ts` one stops the command: run `smokejumper init` and copy your settings over.
 - **New: ignore and exclude.** An Ignore button on each finding writes the command that hides it; under `smokejumper report --live` one click saves it. `exclude` in the config leaves pages out.
 - **New:** the report shows how a run was set up, every setting with its default, and `init` writes them all, commented out and explained.
 - **New:** a layout problem shows a picture with a box round the element, a failed request says why, and every run checks its own numbers for anything odd, with no AI.
 - **New:** commands end with what to do next, and Claude Code gets six commands, such as `/smokejumper-qa`.
 - **Changed: screen sizes.** Pages are checked as phone, tablet, 16-inch Windows laptop and 16-inch MacBook Pro. 1440 px is no longer a default; set your own list with `viewports`.
-- **Changed:** accessibility problems are "Should fix" and no longer fail a run. `checks: { a11y: { gate: true } }` brings that back. A request that the browser cancelled no longer counts as failed.
+- **Changed:** accessibility problems are "Should fix" and no longer fail a run. Set `checks.a11y.gate` to `true` to bring that back. A request that the browser cancelled no longer counts as failed.
 - **Changed:** run ids hold your user name, not your computer's, and the report names your uncommitted files. Look before you send one.
 - **Changed:** in a subfolder, a command uses the project's config and runs folder. `init` prints next steps on stderr.
 - **Fixed:** filter the findings by a page and each card shows that page, not the first one it was seen on. After a plain `plan`, `latest` no longer names a folder with no report.

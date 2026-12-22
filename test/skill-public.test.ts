@@ -249,7 +249,7 @@ describe('a fresh project: no config, then no spec and no change', () => {
 
   it('step 0 offers init when the config is missing, and runs it only after the user\'s own yes', () => {
     const text = step0();
-    expect(text).toContain('no smokejumper.config');
+    expect(text).toContain('no smokejumper.config.yaml');
     expect(text).toContain('npx --no-install smokejumper init');
     expect(text).toContain('only after the user\'s yes');
     expect(text).toMatch(/no person to ask[^\n]*do not run `init`/i);

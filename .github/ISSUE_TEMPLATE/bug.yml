@@ -39,5 +39,5 @@ body:
     id: config
     attributes:
       label: Config and spec
-      description: The parts of `smokejumper.config.ts` and of the spec that matter.
+      description: The parts of `smokejumper.config.yaml` and of the spec that matter.
       render: text

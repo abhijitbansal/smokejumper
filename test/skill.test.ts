@@ -13,7 +13,7 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(typeof description).toBe('string');
     expect((description as string).length).toBeLessThanOrEqual(1024);
     const phrases = [
-      'test this page', 'QA my change', 'check the preview', 'smokejumper.config.ts', '.mts',
+      'test this page', 'QA my change', 'check the preview', 'smokejumper.config.yaml', 'smokejumper.config.yml',
       'review the site like a manual tester', 'does the wording look right', 'QA the copy', 'visual or UX issues',
     ];
     for (const phrase of phrases) {

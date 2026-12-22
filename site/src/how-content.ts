@@ -77,7 +77,7 @@ export const needs = {
   required: [
     {
       name: 'Node.js 22.18 or later',
-      body: 'On the 23 line, 23.6 or later. Node reads TypeScript files itself from these versions, which is how the CLI loads `smokejumper.config.ts`. On an older Node it exits with code 2 and prints the version it found.',
+      body: 'On the 23 line, 23.6 or later. Node reads TypeScript files itself from these versions, which is how the CLI loads your sign-in script. On an older Node it exits with code 2 and prints the version it found.',
       lines: ['node -v'],
     },
     {
@@ -200,7 +200,7 @@ export const files = {
   project: {
     caption: 'In your project, after init, two crawls and a compare',
     rows: [
-      { depth: 0, name: 'smokejumper.config.ts', by: 'init', keep: 'commit', what: 'The settings. `.mts` when `package.json` has no `"type": "module"`.' },
+      { depth: 0, name: 'smokejumper.config.yaml', by: 'init', keep: 'commit', what: 'The settings.' },
       { depth: 0, name: 'smokejumper/', by: 'init', keep: 'commit', what: 'What your team writes and reviews.' },
       { depth: 1, name: 'specs/', by: 'init', keep: 'commit', what: 'One file per route, or many in one. `init` writes `specs.yaml` with the field guide and no spec.' },
       { depth: 1, name: 'auth.setup.ts', by: 'init', keep: 'commit', what: 'A script that signs in, for specs that need it.' },

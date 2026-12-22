@@ -20,8 +20,9 @@ Publishing needs the owner. The name `smokejumper` is registered: `smokejumper@0
 | --- | --- |
 | `dist/cli.js` | the `smokejumper` command |
 | `dist/main-*.js` | the CLI proper: `dist/cli.js` checks the Node version, then imports it |
-| `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
-| `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
+| `dist/index.js`, `dist/chunk-*.js` | the package entry and the code the two entry points share |
+| `dist/index.d.ts` | the exported types, inlined: the file imports no `@smokejumper/*` package (D55) |
+| `config.schema.json` | the JSON Schema of the config file, for editor help |
 | `skills/smokejumper/SKILL.md` | the skill, copied from `skills/` by the build |
 | `skills/smokejumper/references/*.md` | the eight reference files of the skill (D234, D242, D269), copied the same way; `commands.md` is generated from the CLI's `--help` (`npx -y pnpm@12.23.0 gen:skill-commands`) |
 | `commands/*.md` | the six Claude Code commands (`ai-review`, `compare`, `crawl`, `qa`, `setup`, `specs`), copied from `commands/` at the repo root by the build. They sit beside `skills/`, not inside it, so `npx skills add` and the skill copy never carry them. `skills install` writes them to `.claude/commands/smokejumper-<name>.md`. |
@@ -121,8 +122,8 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
      Note the directory `echo` prints: the optional install below uses `smokejumper-0.2.0.tgz` from it.
 
-     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `dist/THIRD-PARTY-LICENSES.txt`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/analyze.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/bootstrap-specs.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/commands.md`, `skills/smokejumper/references/qa-change.md`, `skills/smokejumper/references/refresh-specs.md` and `skills/smokejumper/references/review.md` (the nine skill files), then `commands/ai-review.md`, `commands/compare.md`, `commands/crawl.md`, `commands/qa.md`, `commands/setup.md` and `commands/specs.md` (the six commands). In its `package.json`, `version` is the one set in step 3 (`0.4.0` for 0.4.0; the file names in this step keep 0.2.0, the worked example), `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
-   - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
+     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `dist/THIRD-PARTY-LICENSES.txt`, `config.schema.json`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/analyze.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/bootstrap-specs.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/commands.md`, `skills/smokejumper/references/qa-change.md`, `skills/smokejumper/references/refresh-specs.md` and `skills/smokejumper/references/review.md` (the nine skill files), then `commands/ai-review.md`, `commands/compare.md`, `commands/crawl.md`, `commands/qa.md`, `commands/setup.md` and `commands/specs.md` (the six commands). In its `package.json`, `version` is the one set in step 3 (`0.4.0` for 0.4.0; the file names in this step keep 0.2.0, the worked example), `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+   - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.yaml` and `smokejumper/auth.setup.mts`.
 
      ```sh
      cd "$(mktemp -d)"
