@@ -274,6 +274,8 @@ export const COPY = {
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
     /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */
     moreHere: (n: number, named: boolean) => `and ${n} more${named ? ` ${n === 1 ? 'element' : 'elements'}` : ''} on this page`,
+    /** A row that joins elements of one size over several pages (D457): `n` counts elements, beyond the one named. */
+    moreAlike: (n: number) => `and ${n} more ${n === 1 ? 'element' : 'elements'} like it`,
     address: 'Address',
     /** Under a page past the ones a card renders; the finding's id follows it. */
     beyond: 'The pictures and files of this page are not on this report page. Look in report.json for the id',

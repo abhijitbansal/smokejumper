@@ -8,13 +8,14 @@
  */
 import { countRun, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { cutText, escapeHtml as e } from '../escape';
-import { elementsOn, seenOn, type FindingGroup } from '../groups';
+import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { picturesOf } from './finding-picture';
 import { requestFields } from './finding-request';
 import { routeQuery } from './overview-fix';
 import { evidenceLinks, isRunPath } from './parts';
+import { moreLikeIt } from './thing';
 
 /** At most this many members of one card are rendered in full. */
 export const MEMBERS_PER_CARD = 20;
@@ -110,7 +111,8 @@ export const sizesOf = (ctx: PageCtx, m: Finding): string => COPY.widths(m.viewp
 
 function whereOf(ctx: PageCtx, g: FindingGroup, m: Finding): string {
   const urls = urlsOf([m]).length;
-  const parts = [sizesOf(ctx, m), urls > 1 ? COPY.findings.onUrls(urls) : '', seenOn(g) ?? ''].filter((part) => part !== '');
+  const alike = moreAlike(g.members, m.route);
+  const parts = [sizesOf(ctx, m), urls > 1 ? COPY.findings.onUrls(urls) : '', alike > 0 ? COPY.findings.moreAlike(alike) : '', seenOn(g) ?? ''].filter((part) => part !== '');
   const said = parts.length === 0 ? '' : ` <span class="muted">${e(parts.join(' · '))}</span>`;
   return `<p data-field="where"><b>${e(COPY.findings.where)}</b> <code>${e(m.route)}</code>${said}</p>`;
 }
@@ -190,6 +192,12 @@ const fold = (summary: string, items: string, attrs = ''): string => `<details c
 /** A selector is named by its end, which holds the element; a finding with none is named by what was seen. */
 const elementName = (m: Finding): string => (m.selector === undefined ? cutText(m.message || m.id, LINE_MAX) : cutText(m.selector, LINE_MAX, 'end'));
 
+/** How many more elements a listed one of a sideways scroll stands for: the summary above the list counts them. */
+const alikeOf = (m: Finding): string => {
+  const more = m.source === 'overflow' ? moreLikeIt(m) : '';
+  return more === '' ? '' : ` <span class="muted">${e(more)}</span>`;
+};
+
 /**
  * The other elements of one route, closed: a block per route that has them, shown while that route is on screen. A link pins its
  * member and sets no filter, since the reader stays on the page.
@@ -200,9 +208,9 @@ function onThisPage(g: FindingGroup): string {
       const elements = elementsOn(g.members, route);
       if (elements.length < 2) return '';
       const items = elements.map(
-        (m, i) => `<li data-el="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#finding-${e(m.id)}" data-also="${e(m.id)}"><code>${e(elementName(m))}</code></a></li>`,
+        (m, i) => `<li data-el="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#finding-${e(m.id)}" data-also="${e(m.id)}"><code>${e(elementName(m))}</code></a>${alikeOf(m)}</li>`,
       );
-      const summary = COPY.findings.moreHere(elements.length - 1, elements.every((m) => m.selector !== undefined));
+      const summary = COPY.findings.moreHere(moreElementsOn(g.members, route), elements.every((m) => m.selector !== undefined));
       return fold(summary, items.join(''), ` data-here="${e(route)}"${at === 0 ? '' : ' hidden'}`);
     })
     .join('');
