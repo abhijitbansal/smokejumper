@@ -600,11 +600,11 @@ describe('perf check', () => {
       expect(r.page.incomplete).toBeUndefined();
     });
 
-    it('the page keeps the load time it judged as metrics.loadMs, a slow page and a fast one alike', { timeout: 60_000 }, async () => {
+    it('the page keeps the lower of the two load times as metrics.loadMs, a slow page and a fast one alike', { timeout: 60_000 }, async () => {
       const slow = await slowRun('trigger-slow-load.html?ms=2500');
-      const judged = Number(ofRule(slow, 'slow-load')[0]?.details?.actual);
-      expect(judged).toBeGreaterThanOrEqual(2500);
-      expect(slow.page.metrics.loadMs).toBe(Math.round(judged));
+      const details = ofRule(slow, 'slow-load')[0]?.details;
+      expect(Number(details?.actual)).toBeGreaterThanOrEqual(2500);
+      expect(slow.page.metrics.loadMs).toBe(Math.min(Number(details?.actual), Number(details?.secondMs)));
       // positive control: a fast page keeps its own, much smaller, load time and has no slow finding to read it from
       const fast = await slowRun('clean-slow-load.html');
       expect(slowRules(fast)).toEqual([]);

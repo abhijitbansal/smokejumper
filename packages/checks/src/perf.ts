@@ -2,8 +2,8 @@ import type { Page } from 'playwright';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
 import { addressPaths, isDestructivePath, redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
-import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
-import { loadAgain, readLoad, type LoadRead } from './perf-load';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, slowSuspects, unusedBytes, type AuditOptions, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
+import { loadAgain, maySend, readLoad, type LoadRead } from './perf-load';
 import { readVitals, VITALS_INIT_SCRIPT, type VitalsReading } from './vitals-probe';
 
 /** The first `checks.perf.ignore` entry that names the issue's rule and, when it has a glob, matches the resource path. */
@@ -146,18 +146,33 @@ class PerfSession implements CheckSession {
     await this.measureAgain(page);
   }
 
+  /** What the audits of the request log read, apart from what the loads of the page add to it. */
+  private requestOptions(): AuditOptions {
+    return {
+      origin: this.ctx.origin,
+      apiOrigins: this.ctx.apiOrigins ?? [],
+      devServer: this.ctx.devServer,
+      thresholds: this.ctx.perf?.thresholds ?? DEFAULT_PERF,
+      longRequests: this.ctx.perf?.longRequests ?? [],
+    };
+  }
+
   /**
-   * A second load of a page over the fail limit; never on a dev server, not once the run is out of time or the site has
-   * stopped it (D451), and not of an address that may change something (a sign-out, a one-time link).
+   * A second load of a page that was slow, or that made a slow request it can make again; never on a dev server, not once
+   * the run is out of time or the site has stopped it (D451), and not of an address that may change something (a sign-out,
+   * a one-time link).
    */
   private async measureAgain(page: Page): Promise<void> {
-    const { slowFailMs } = this.ctx.perf?.thresholds ?? DEFAULT_PERF;
+    const options = this.requestOptions();
+    const { slowWarnMs, slowFailMs } = options.thresholds;
     const deadline = this.ctx.perf?.deadline;
-    if (this.load === null || this.load.loadMs <= slowFailMs || this.ctx.devServer) return;
+    if (this.load === null || this.ctx.devServer) return;
+    const suspects = slowSuspects(this.ctx.requests?.() ?? [], options).filter(({ entry }) => maySend(entry.method, entry.url, entry.resourceType));
+    if (this.load.loadMs <= slowWarnMs && suspects.length === 0) return;
     if ((deadline !== undefined && Date.now() >= deadline) || this.ctx.perf?.stopped?.() === true) return;
     // the asked address and the one it landed on, each with the path behind a hash (D452)
     if ([this.ctx.url, this.load.document].some((address) => URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)))) return;
-    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs);
+    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, suspects);
   }
 
   /** The LCP and CLS of the page; an `lcpMs` budget with no LCP measured is a warning, not a finding. */
@@ -220,14 +235,12 @@ class PerfSession implements CheckSession {
     const inTime = this.second !== undefined && 'ms' in this.second && this.second.ms <= thresholds.slowFailMs;
     // the addresses come from the page: what is no address is left out
     const slowOnce = inTime && this.load ? new Set(this.load.during.filter((address) => URL.canParse(address)).map(logged)) : undefined;
+    const again = this.second !== undefined && 'ms' in this.second ? this.second.requests : undefined;
     const issues = auditRequests(log, {
-      origin: this.ctx.origin,
-      apiOrigins: this.ctx.apiOrigins ?? [],
-      devServer: this.ctx.devServer,
-      thresholds,
-      longRequests: this.ctx.perf?.longRequests ?? [],
+      ...this.requestOptions(),
       ...(reportedPage ? { reportedPage } : {}),
       ...(slowOnce ? { slowOnce } : {}),
+      ...(again ? { again } : {}),
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
     issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));
