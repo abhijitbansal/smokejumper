@@ -102,7 +102,7 @@ export function knownLines(known: KnownFindings | undefined): string[] {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** An entry as a pack writes it: the stored shape, with the limits of the text it was taken from. */
-const packedKnownSchema = storedReviewKnownSchema.refine((k) => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000);
+const packedKnownSchema = storedReviewKnownSchema.omit({ gone: true }).refine((k) => k.title.length <= 120 && k.run.length <= 200 && k.route.length <= 500 && k.url.length <= 2000);
 
 /**
  * What `routes` of a `pack.json` listed as known, as `review.known` stores it. The run folder is input: an entry that is not

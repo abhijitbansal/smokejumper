@@ -80,6 +80,16 @@ describe('review --ingest keeps what the pack listed as known', () => {
     expect(saved?.known).toEqual([entry('Pricing is misspelled'), entry('The total is cut off')]);
   });
 
+  it('shows them in report.html and counts them in summary.md of the run', async () => {
+    const { cwd, dir } = await afterReview(['Pricing is misspelled', 'The total is cut off']);
+    await writeFile(join(dir, 'summary.md'), '## smokejumper: PASS\n\n1 page.\n');
+    expect(await attach(cwd, dir, { gone: [{ route: '/pricing', title: 'The total is cut off' }] })).toMatchObject({ code: 0 });
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('<summary>Reported by an earlier review, not checked again here (1)</summary>');
+    expect(html).toContain('<summary>No longer there, says the reviewer (1)</summary>');
+    expect(await readFile(join(dir, 'summary.md'), 'utf8')).toContain('AI review (advisory): 1 route in the pack, 0 suggestions; 1 reported by an earlier review, not checked again; 1 no longer there, says the reviewer\n');
+  });
+
   it('has no key when the pack listed nothing', async () => {
     const { cwd, dir } = await project(runOf(THIRD), THIRD);
     const r = await attach(cwd, dir, {});
@@ -108,7 +118,7 @@ describe('review --ingest keeps what the pack listed as known', () => {
     const file = join(dir, 'review', 'pack.json');
     const pack = JSON.parse(await readFile(file, 'utf8')) as { routes: Array<{ known: { findings: unknown[] } }> };
     const good = pack.routes[0]?.known.findings[0] as object;
-    (pack.routes[0]?.known.findings as unknown[]).push({ ...good, title: 'x'.repeat(5000) }, { ...good, severity: 'fatal', title: 'bad level' }, 'a string', { ...good, title: 'Kept too' });
+    (pack.routes[0]?.known.findings as unknown[]).push({ ...good, title: 'x'.repeat(5000) }, { ...good, severity: 'fatal', title: 'bad level' }, 'a string', { ...good, title: 'Kept too', gone: true });
     await writeFile(file, JSON.stringify(pack));
     expect(await ingest(cwd, dir, {})).toMatchObject({ code: 0 });
     expect((await stored(dir)).review?.known).toEqual([entry('Pricing is misspelled'), entry('Kept too')]);
