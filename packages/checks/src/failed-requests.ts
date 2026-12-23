@@ -6,7 +6,9 @@ import {
   type Suppression,
 } from '@smokejumper/spec';
 import { MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { brokenImages } from './broken-images';
 import { asOneFinding } from './folded';
+import { evalInPage } from './in-page';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 // how another site turns away a browser that it takes for automated, while a visitor gets the file (D454)
@@ -14,6 +16,9 @@ const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
 const REFUSED_FAILURE = /^net::ERR_(?:HTTP2_PROTOCOL_ERROR|CONNECTION_RESET|EMPTY_RESPONSE)$/;
 const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers; open the page yourself to check)';
 const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
+const IMAGE_NOTE = ' (not gating: an image of another site; open the page to see the gap)';
+// the failure of a request that was stopped on this side, by an extension or by the run itself
+const BLOCKED_HERE = 'net::ERR_BLOCKED_BY_CLIENT';
 // a request with one of these changes nothing on the server, so it cannot have signed anyone in
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 // the headers by which a script shows the server who the visitor is; a CSRF token is none, an anonymous page sends it too
@@ -59,6 +64,13 @@ function hostAndPath(url: string): string {
   }
 }
 
+/** The address an element asked for: the first of the redirects that led to the request. */
+function askedFor(req: Request): string {
+  let first = req;
+  for (let before = req.redirectedFrom?.(); before; before = before.redirectedFrom()) first = before;
+  return first.url();
+}
+
 function isPrefetch(req: { headers(): Record<string, string> }): boolean {
   const h = req.headers();
   return (
@@ -80,6 +92,8 @@ class FailedRequestsSession implements CheckSession {
   private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
   /** The requests that left with no credential of their own, while nothing could have signed the visitor in. */
   private readonly beforeSignIn = new WeakSet<Request>();
+  /** Failed images of another origin, by the address asked for: reported only when the page shows a gap for one. */
+  private readonly images = new Map<string, Seen>();
   /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
   private mayBeSignedIn = false;
 
@@ -101,12 +115,29 @@ class FailedRequestsSession implements CheckSession {
     else target.texts.set(entry.message, entry);
   }
 
+  /** Keeps a failed image of another origin until the page can say whether it shows a gap. */
+  private holdImage(req: Request, outcome: string, extra: { status?: number; failure?: string }): void {
+    const asked = askedFor(req);
+    if (extra.failure === BLOCKED_HERE || this.images.has(asked)) return;
+    const own = (this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin);
+    this.images.set(asked, {
+      target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
+      message: `Cross-origin image ${req.url()} failed: ${outcome}${own ? '' : IMAGE_NOTE}`,
+      severity: 'medium',
+      gating: own,
+      request: { method: req.method(), url: req.url(), resourceType: 'image', ...extra },
+      phase: this.ctx.phase(),
+    });
+  }
+
   /**
-   * Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored
-   * (R2). One that another site refused us is advisory; an origin of `apiOrigins` is the app's own, and there it gates.
+   * Cross-origin scripts and stylesheets break the page, and an image that leaves a gap is missed; other cross-origin
+   * failures (beacons, analytics, tracking pixels) stay ignored (R2). One that another site refused us is advisory; an
+   * origin of `apiOrigins` is the app's own, and there it gates.
    */
-  private addCrossOrigin(req: { method(): string; url(): string; resourceType(): string }, outcome: string, extra: { status?: number; failure?: string }): void {
+  private addCrossOrigin(req: Request, outcome: string, extra: { status?: number; failure?: string }): void {
     const type = req.resourceType();
+    if (type === 'image') this.holdImage(req, outcome, extra);
     if (type !== 'script' && type !== 'stylesheet') return;
     const refused =
       !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin) &&
@@ -231,7 +262,13 @@ class FailedRequestsSession implements CheckSession {
     page.on('console', (msg) => this.onConsole(msg));
   }
 
-  async collect(): Promise<void> {}
+  async collect(page: Page): Promise<void> {
+    if (this.images.size === 0) return;
+    for (const url of await evalInPage(page, brokenImages, null)) {
+      const seen = this.images.get(url);
+      if (seen) this.add(seen);
+    }
+  }
 
   private findingOf(s: Seen): RawFinding {
     const match = s.cors
