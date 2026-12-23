@@ -209,7 +209,7 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   const rule = ruleOf(first);
   const covers = first.checkId === 'layout' && rule === 'covered';
   // the edges and the width of one raw: the group is in a fixed order, the narrowest screen first
-  const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.details)).find((shape) => shape !== null) : undefined;
+  const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.target, r.details)).find((shape) => shape !== null) : undefined;
   const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : covers ? boxShape(first.target) : (scrolls ?? first.target), rule);
   // 0.4.0 keyed an a11y finding (D433), and a page that scrolls sideways (D457), by its own target: an `ignore` entry or a
   // report of that time names that key

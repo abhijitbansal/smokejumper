@@ -4,7 +4,7 @@
  */
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { buildReport, type IgnoreEntry, type Report } from '../src/index';
+import { buildReport, groupKey, type IgnoreEntry, type Report } from '../src/index';
 import { build, meta, outcome, raw, spec, type Raw } from './report-builder-helpers';
 
 /** sha256 of `overflow NUL /a NUL page-scroll:aside.tip`, computed outside the code under test. */
@@ -116,6 +116,74 @@ describe('groupKey of a page that scrolls sideways', () => {
     fc.stringMatching(/^\/[a-z]{1,8}$/),
   ])('never depends on the class or the route', (one, two, here, there) => {
     expect(distinct([box(`aside.${one}`, {}, { route: here }), box(`aside.${two}`, {}, { route: there })])).toBe(1);
+  });
+});
+
+/** sha256 of `overflow NUL page-scroll:div.container 0..399 at 375 NUL ''`. */
+const DIV_KEY = '935dfd25e1ab5ddaffecb1094d8ea9aa047797363c4dd14784d9f1b91c8f6b3d';
+const plain = (selector: string, over: Box = {}, raws: Partial<Raw> = {}): Raw => box(selector, { tag: 'div', ...over }, raws);
+
+describe('groupKey of a div or a span that widens a page: its tag says nothing of which box it is', () => {
+  it.each(['div', 'span'])('keeps two unlike %s boxes of the same edges apart', (tag) => {
+    expect(distinct([box(`${tag}.banner`, { tag }, { route: '/a' }), box(`${tag}.chart`, { tag }, { route: '/b' })])).toBe(2);
+  });
+
+  it('is one for the same class on six routes, wherever the box stands among its siblings', () => {
+    const selectors = ['div.container', 'div.container:nth-of-type(2)', 'div.container:nth-of-type(3)', 'div.container', 'div.container:nth-of-type(5)', 'div.container'];
+    const raws = selectors.map((selector, i) => plain(selector, {}, { route: `/p${i}` }));
+    expect(new Set(keys(raws))).toEqual(new Set([DIV_KEY]));
+  });
+
+  it.each<[string, Box]>([
+    ['a left edge one pixel off', { left: 1 }],
+    ['a right edge one pixel off', { right: 400 }],
+    ['another viewport width', { width: 390 }],
+  ])('keeps two boxes of one class apart that differ by %s', (_name, other) => {
+    expect(distinct([plain('div.container', {}, { route: '/a' }), plain('div.container', other, { route: '/b' })])).toBe(2);
+  });
+
+  // the classes and the id are read from the selector: an escape, a digit that starts a name and a letter beyond ASCII are part of one
+  it.each(['#note', 'div.wrap > div.card', 'div.md\\:flex', 'div.\\32 xl', 'div.été', 'div.a.b:nth-of-type(2)'])('gives the key of today to the named box %s', (selector) => {
+    const [f] = build([plain(selector)]).findings;
+    expect(f!.details!['oldGroupKey']).toBe(groupKey('overflow', `page-scroll:${selector}`));
+  });
+
+  it.each([
+    ['by its place alone', 'div:nth-of-type(2)'],
+    ['by its tag, under a parent with a class', 'div.wrap > div'],
+    ['by its place, under an id', '#main > div:nth-of-type(1)'],
+    ['by a test id, which says nothing of its classes', '[data-testid="a.hero"]'],
+  ])('keeps the key of before for a box with no class and no id, named %s', (_name, selector) => {
+    const [f] = build([plain(selector)]).findings;
+    expect([f!.groupKey, f!.details!['oldGroupKey']]).toEqual([groupKey('overflow', `page-scroll:${selector}`), undefined]);
+  });
+
+  prop.prop([fc.stringMatching(/^[a-z]{1,8}$/), fc.stringMatching(/^[a-z]{1,8}$/), fc.constantFrom('div', 'span')])(
+    'never joins two of different classes, whatever their edges share',
+    (one, two, tag) => {
+      fc.pre(one !== two);
+      expect(distinct([box(`${tag}.${one}`, { tag }, { route: '/a' }), box(`${tag}.${two}`, { tag }, { route: '/b' })])).toBe(2);
+    },
+  );
+});
+
+describe('an everywhere entry on a div that widens a page', () => {
+  const entry = (key: string): IgnoreEntry => ({
+    id: 'abcdefabcdef', scope: 'everywhere', key, check: 'overflow', route: '/a', message: 'm', reason: 'known', addedAt: '2026-12-01T00:00:00.000Z',
+  });
+  const raws = [plain('div.container:nth-of-type(2)', {}, { route: '/a' }), plain('div.container', {}, { route: '/b' }), plain('div.chart', {}, { route: '/c' })];
+  const suppressed = (key: string): string[] =>
+    buildReport(outcome(raws), meta, { baseline: null, specs: [spec('a', 'approved')], ignore: { rules: [], entries: [entry(key)] } })
+      .findings.filter((f) => f.status === 'suppressed')
+      .map((f) => f.route)
+      .sort();
+
+  it('hides the boxes of its class on every route, and not an unlike div of the same edges', () => {
+    expect(suppressed(DIV_KEY)).toEqual(['/a', '/b']);
+  });
+
+  it('covers the one selector it covered when it names the key of before', () => {
+    expect(suppressed(groupKey('overflow', 'page-scroll:div.container:nth-of-type(2)'))).toEqual(['/a']);
   });
 });
 

@@ -87,15 +87,24 @@ export function groupKey(source: FindingSource, target: string, rule = ''): stri
  */
 export const boxShape = (target: string): string => target.replace(/([.#](?:\\.|[\w-])+):nth-of-type\(\d+\)/g, '$1');
 
+/** The tags that say nothing of which box an element is. */
+const PLAIN_TAGS: ReadonlySet<string> = new Set(['div', 'span']);
+/** A selector that ends with a class or an id of the element it names, with or without its place. */
+const ENDS_NAMED = /[.#](?:\\[0-9a-fA-F]{1,6} |\\.|[\w-]|[\u0080-\uffff])+(?::nth-of-type\(\d+\))?$/;
+
 /**
  * The target part of the groupKey of a box that makes the page scroll sideways: boxes of one tag with the same edges at the
- * same width are one fix, whatever their classes and route (D457). Null for any other finding, and for one that does not say
- * all four (the page as a whole, or a report written before the left edge was kept): its key is that of its target.
+ * same width are one fix, whatever their classes and route (D457). A `div` or a `span` must have its classes or its id in
+ * common too, at any place among its siblings. Null for any other finding, for one that does not say all four (the page as
+ * a whole, or a report written before the left edge was kept) and for a `div` or `span` with no class and no id: the key of
+ * each is that of its target.
  */
-export function pageScrollShape(details: Record<string, unknown> | undefined): string | null {
+export function pageScrollShape(target: string, details: Record<string, unknown> | undefined): string | null {
   const { kind, tag, leftEdge, rightEdge, viewportWidth } = details ?? {};
   if (kind !== 'page-scroll' || typeof tag !== 'string' || typeof leftEdge !== 'number' || typeof rightEdge !== 'number' || typeof viewportWidth !== 'number') return null;
-  return `page-scroll ${tag} ${leftEdge}..${rightEdge} at ${viewportWidth}`;
+  const edges = `${leftEdge}..${rightEdge} at ${viewportWidth}`;
+  if (!PLAIN_TAGS.has(tag)) return `page-scroll ${tag} ${edges}`;
+  return ENDS_NAMED.test(target) ? `${boxShape(target)} ${edges}` : null;
 }
 
 /** The most compound selectors that say what a control is; the ones further out differ from page to page. */

@@ -74,6 +74,25 @@ describe('a comparison with a report written before boxes were grouped by their 
     expect(counts(asBefore(built(THEN, [page('/a', 'aside.tip')])), now)).toEqual({ fresh: ['/a scrolls at table'], fixed: [], still: 1 });
   });
 
+  describe.each<[string, (report: Report) => Report]>([
+    ['written before', asBefore],
+    ['of today', (report) => report],
+  ])('against an earlier report %s', (_name, asEarlier) => {
+    const banner = box('div.banner', 'div');
+    const loaded = (...chart: ReturnType<typeof box>[]): BuiltPage[] => [
+      { route: '/a', w: 375, path: '/p/7', raws: [banner] },
+      { route: '/b', w: 375, path: '/p/8', raws: chart },
+    ];
+
+    it('says new for an unlike div with the same edges on another route', () => {
+      expect(counts(asEarlier(built(THEN, loaded())), built(NOW, loaded(box('div.chart', 'div'))))).toEqual({ fresh: ['/b scrolls at div.chart'], fixed: [], still: 1 });
+    });
+
+    it('says the same div on another route is the problem that is still there (control)', () => {
+      expect(counts(asEarlier(built(THEN, loaded())), built(NOW, loaded(banner)))).toEqual({ fresh: [], fixed: [], still: 1 });
+    });
+  });
+
   it('still says fixed when every element of the problem is gone (control)', () => {
     expect(counts(asBefore(built(THEN, PAGES)), built(NOW, PAGES.map((p) => ({ ...p, raws: [] }))))).toMatchObject({ fresh: [], still: 0 });
     expect(shape(compareBuilt(asBefore(built(THEN, PAGES)), built(NOW, PAGES.map((p) => ({ ...p, raws: [] }))))).fixed).toHaveLength(9);
