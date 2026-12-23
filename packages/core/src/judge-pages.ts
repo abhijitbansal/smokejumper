@@ -27,7 +27,8 @@ export interface JudgePages {
 const PNG_HEAD_BYTES = 24;
 const PNG_HEIGHT_AT = 20;
 
-async function pngHeight(file: string): Promise<number | undefined> {
+/** The height a PNG file says it has; `undefined` when it cannot be read. */
+export async function pngHeight(file: string): Promise<number | undefined> {
   const handle = await open(file, 'r').catch(() => undefined);
   if (handle === undefined) return undefined;
   try {

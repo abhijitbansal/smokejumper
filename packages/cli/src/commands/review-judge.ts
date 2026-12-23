@@ -53,9 +53,24 @@ const MAX_INVARIANTS_PER_PACK = 200;
 /** The longest spec body the pack holds, in characters; a longer one is cut and ends with an ellipsis. */
 const MAX_NOTES_CHARACTERS = 2000;
 
-// A list of the causes a report with no judgeInputs can have (D236), none of them claimed: the report does not say which
-const NO_JUDGE_INPUTS =
-  'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)';
+/**
+ * Why a report has no judge input (D236), the one cause its own record shows. `specs` is the project's specs as they are now,
+ * `null` when they could not be read: what they hold is said only of the specs that read a page of the run.
+ */
+function whyNoInputs(report: Report, specs: Spec[] | null): string {
+  if (report.run.mode === 'crawl') return 'because the run was a crawl';
+  if (report.judgments.length > 0) return 'because a model judged them in the run';
+  if (report.warnings.some((w) => w.startsWith('judge input not saved'))) return 'because a page with invariants was not captured (see the warnings of the run)';
+  const { config } = report.run;
+  const switchedOff = config !== undefined && (config.flags.some((f) => f.name === '--no-judge') || config.settings.some((s) => s.key === 'model.judge' && s.value === 'off'));
+  if (specs === null) return 'and without the specs of the project the cause is not known';
+  const read = new Set(report.pages.flatMap((p) => (p.specId === undefined ? [] : [p.specId])));
+  if (!specs.some((spec) => read.has(spec.id) && spec.frontmatter.invariants.length > 0)) return 'because no spec that the run read has invariants';
+  if (switchedOff) return 'because judging was switched off for the run';
+  // `run.judge` is `off` for a run with no model too, so it alone says nothing of a switch
+  return config === undefined && report.run.judge === 'off' ? 'and the report does not say whether judging was off or no page was captured' : 'because no page with invariants was captured';
+}
+
 const NO_CONFIG = 'no invariants to judge: the config could not be loaded, so the spec texts are not available (run review from the project folder, or pass --config)';
 const OVER_CAP = `more than ${MAX_INVARIANTS_PER_PACK} invariants in one pack`;
 
@@ -120,7 +135,7 @@ const describeProblem = (what: 'screenshot' | 'snapshot', problem: PathProblem):
  */
 export function buildJudgeSection(report: Report, runDir: string, specs: Spec[] | null): JudgeSection {
   const inputs = report.judgeInputs ?? [];
-  if (inputs.length === 0) return { invariants: [], notJudgeable: [], note: NO_JUDGE_INPUTS };
+  if (inputs.length === 0) return { invariants: [], notJudgeable: [], note: `no invariants to judge: report.json lists no judgeInputs, ${whyNoInputs(report, specs)}` };
   if (specs === null) return { invariants: [], notJudgeable: [], note: NO_CONFIG };
 
   const byId = new Map(specs.map((s) => [s.id, s]));
@@ -192,12 +207,13 @@ function statesShown(entries: JudgeEntry[]): string {
 const shows = (entry: JudgeEntry): string =>
   entry.firstVisit ? '- Shows: a first visit, as the run loaded the page, before any flow' : '- Shows: the page loaded again after its flows (a spec with no flows: as the run loaded it)';
 
-/** What the slices of a narrow page leave out, in one line. */
-function notShown(slices: { shown?: number; of?: number }): string {
-  const { shown, of } = slices;
-  if (shown === undefined || of === undefined) return 'There may be more of the page below the last slice.';
-  if (of >= FULL_PAGE_MAX_HEIGHT && shown < of) return `The slices show the top ${shown} px of a page at least ${of} px high: the rest is not shown.`;
-  return shown >= of ? 'The slices show the whole page.' : `The slices show the top ${shown} px of a page ${of} px high: the last ${of - shown} px are not shown.`;
+/** What the pictures of a page leave out, in one line: its slices, or its first screen when it has none. */
+export function notShown(seen: { shown?: number; of?: number }, pictures: 'slices' | 'screen' = 'slices'): string {
+  const { shown, of } = seen;
+  const [subject, last] = pictures === 'slices' ? ['The slices show', 'the last slice'] : ['The screen shows', 'the screen'];
+  if (shown === undefined || of === undefined) return `There may be more of the page below ${last}.`;
+  if (of >= FULL_PAGE_MAX_HEIGHT && shown < of) return `${subject} the top ${shown} px of a page at least ${of} px high: the rest is not shown.`;
+  return shown >= of ? `${subject} the whole page.` : `${subject} the top ${shown} px of a page ${of} px high: the last ${of - shown} px are not shown.`;
 }
 
 const bothWidths = (entries: JudgeEntry[]): string[] => {

@@ -178,8 +178,11 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
   const looked = lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) });
   const judged = applyRunRules(deps.checks, s.runFacts, s.findings, looked);
   warnings.push(...judged.warnings);
+  // the route, not the address: the report names no address for it that its pages do not hold already
+  const startRoute = pages.find((p) => p.kind === 'page' && p.url === s.startPage)?.route;
   return {
     pages,
+    ...(startRoute === undefined ? {} : { startRoute }),
     findings: judged.findings,
     flows: flowResults,
     judgments,

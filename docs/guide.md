@@ -191,7 +191,7 @@ Reference: [cli.md, outputs](cli.md#outputs), [cli.md, report.html](cli.md#repor
 
 **New in 0.5.0.**
 
-- **A visual pass.** `review` writes a second job, `visual.md`, that looks at pictures only: the first screen and the top slices of a long page, at the narrowest and the widest width, with ten questions for each. `--no-visual` leaves it out.
+- **A visual pass.** `review` writes picture jobs, `visual-1.md` and so on, one for every two routes, that look at pictures only: the first screen and the top slices of a long page, at the narrowest and the widest width, with ten questions for each page. `--no-visual` leaves them out.
 - `review --ingest` takes several answer files and merges them. `review` and `analyze` say what they attached.
 - The packs are much shorter, and a full-page picture is taken after the page was scrolled, so lazy content is in it.
 - A spec rule is judged on a narrow screen as well as a wide one and passes only when it holds in both.

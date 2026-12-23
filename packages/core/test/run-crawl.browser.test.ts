@@ -202,6 +202,7 @@ describe('executeRun', () => {
       try {
         const outcome = await crawl(site, { maxPages: 2 });
         expect(outcome.pages).toHaveLength(2); // positive control: the limit was what stopped it
+        expect(outcome.startRoute).toBe('/p0'); // the page the crawl was given
         expect(outcome.crawl).toEqual({ maxPages: 2, moreFound: 4 });
         expect(outcome.warnings).toContain(LIMIT_SENTENCE(2, 4));
       } finally {

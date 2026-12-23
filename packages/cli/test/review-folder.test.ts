@@ -14,7 +14,7 @@ import { configYaml } from './helpers';
 
 describe('review never writes through a symbolic link in the run folder (D270)', () => {
   const OUTSIDE_BYTES = 'not smokejumper\n';
-  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md', 'visual.md'];
+  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md'];
 
   /** A folder outside the run, with one file in it. */
   async function outsideFolder(): Promise<{ folder: string; file: string }> {
@@ -61,7 +61,7 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
-  it.each(['answer.json', 'visual-answer.json'])('review/%s that is a link to a file: it is removed with a warning and the file is untouched (D272)', async (name) => {
+  it.each(['answer.json', 'visual-answer-1.json'])('review/%s that is a link to a file: it is removed with a warning and the file is untouched (D272)', async (name) => {
     const { cwd, dir } = await project();
     const { file } = await outsideFolder();
     await mkdir(join(dir, 'review'));

@@ -1,6 +1,6 @@
 # The answer file
 
-Write one JSON file: `<run directory>/review/answer.json` (the [visual pass](#the-visual-answer) writes a second one). `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, with `reviewed` for what you looked at, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict), and with `specUpdates` when the pack has a "Specs you may refresh" section. Unknown keys are rejected.
+Write one JSON file: `<run directory>/review/answer.json` (each job of the [visual pass](#the-visual-answer) writes one more). `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, with `reviewed` for what you looked at, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict), and with `specUpdates` when the pack has a "Specs you may refresh" section. Unknown keys are rejected.
 
 ## Contents
 
@@ -61,9 +61,9 @@ An answer:
 | `detail` | yes | 1 to 1000 characters |
 | `evidence` | yes | 1 to 500 characters: the exact quoted text, or the screenshot path and what it shows |
 | `suggestion` | no | up to 500 characters |
-| `loss` | in a visual answer | 1 to 500 characters, one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. Every finding of `visual-answer.json` needs it; in `answer.json` it is optional |
+| `loss` | in a visual answer | 1 to 500 characters, one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. Every finding of a picture job's answer (`visual-answer-1.json` and so on) needs it; in `answer.json` it is optional |
 
-Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. Attaching two answer files refuses such a pair; one file alone keeps both and numbers the later title.
+Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. The attach drops a finding an earlier file already has and says which; two it keeps that are alike get a number behind the later title.
 
 ### Each verdict in `judgments`
 
@@ -101,12 +101,12 @@ At least one field besides `specId`. `reviewed`, `status`, `checks` and `budgets
 
 ## The visual answer
 
-`review/visual.md` asks a second job, which looks at pictures only, to write `<run directory>/review/visual-answer.json`. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
+Each job file (`review/visual-1.md` and so on) asks a reader that looks at pictures only to write its own file, `<run directory>/review/visual-answer-1.json` for job 1. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
 
 ```json
 {
   "reviewer": { "model": "claude-haiku-5-5" },
-  "answers": [{ "route": "/pricing", "viewport": 375, "question": 1, "found": true }],
+  "answers": [{ "route": "/pricing", "question": 1, "found": true }],
   "findings": [
     {
       "route": "/pricing",
@@ -123,7 +123,7 @@ At least one field besides `specId`. `reviewed`, `status`, `checks` and `budgets
 }
 ```
 
-`answers` holds one entry for each question of each page and width: `route`, `viewport`, `question` (1 to 10) and `found`, no page and question twice. It helps the pass look once per question; it is not proof that anything was looked at, so never report it as coverage.
+`answers` holds one entry for each question of each page, not of each width: `route` (a string), `question` (a whole number, 1 to 10) and `found` (true or false), no page and question twice. A finding seen at both widths leaves `viewport` out. It helps the pass look once per question; it is not proof that anything was looked at, so never report it as coverage.
 
 ## Writing it
 

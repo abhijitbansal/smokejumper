@@ -96,9 +96,25 @@ describe('buildJudgeSection', () => {
   });
 
   it('returns a note and no entries for a report without judgeInputs, and for an empty list', () => {
-    const note = 'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)';
+    const note = 'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run';
     expect(buildJudgeSection(reportWith(), RUN_DIR, [specOf('cart')])).toEqual({ invariants: [], notJudgeable: [], note });
     expect(buildJudgeSection(reportWith([]), RUN_DIR, [specOf('cart')])).toEqual({ invariants: [], notJudgeable: [], note });
+  });
+
+  // a run that no model judged and that saved no input: the note names what the record shows
+  it.each<[string, Partial<Report['run']>, Spec[] | null, string]>([
+    ['no spec the run read has invariants', {}, [specOf('cart', { invariants: [] })], 'because no spec that the run read has invariants'],
+    ['--no-judge was typed', { judge: 'off', config: { file: null, settings: [], flags: [{ name: '--no-judge', value: '' }], env: [] } }, [specOf('cart')], 'because judging was switched off for the run'],
+    ['model.judge is off', { judge: 'off', config: { file: null, settings: [{ key: 'model.judge', value: 'off', state: 'changed' }], flags: [], env: [] } }, [specOf('cart')], 'because judging was switched off for the run'],
+    // `judge: off` also says that there was no model, and such a run captures the inputs all the same
+    ['there was no model and no page was captured', { judge: 'off', config: { file: null, settings: [], flags: [], env: [] } }, [specOf('cart')], 'because no page with invariants was captured'],
+    ['the report records no setup', { judge: 'off', config: undefined }, [specOf('cart')], 'and the report does not say whether judging was off or no page was captured'],
+    ['the specs could not be loaded', {}, null, 'and without the specs of the project the cause is not known'],
+  ])('says the one cause when %s', (_what, run, specs, cause) => {
+    const base = reportWith();
+    const page = { ...(base.pages[0] as Report['pages'][number]), specId: 'cart' };
+    const report: Report = { ...base, run: { ...base.run, mode: 'run', judge: 'advisory', ...run }, pages: [page], judgments: [], warnings: [] };
+    expect(buildJudgeSection(report, RUN_DIR, specs).note).toBe(`no invariants to judge: report.json lists no judgeInputs, ${cause}`);
   });
 
   it('returns a note that says the config could not be loaded when specs is null', () => {
@@ -315,7 +331,7 @@ describe('the pack with an invariants section', () => {
     const md = renderPackMarkdown(bare, buildJudgeSection({ ...pagesReport(), judgeInputs: undefined }, RUN_DIR, [specOf('cart')]).note);
     expect(md).not.toContain('## Invariants to judge');
     expect(md).toContain(
-      'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
+      'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run',
     );
   });
 

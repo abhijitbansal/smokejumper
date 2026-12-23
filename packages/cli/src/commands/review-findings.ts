@@ -32,6 +32,25 @@ function capMessage(message: string): string {
   return characters.length <= MAX_MESSAGE_CHARACTERS ? message : `${characters.slice(0, MAX_MESSAGE_CHARACTERS).join('')}…`;
 }
 
+/** A chain of selectors, or one selector, longer than this is shortened: the end of it says which element is meant. */
+const LONG_CHAIN = 80;
+const LONG_SELECTOR = 60;
+
+/** `a > b > c > d` as `… > c > d` when it is long and its parts are selectors. */
+const CHAIN = /(?<![\w/.-])[a-zA-Z*#.[][^\s>"]*(?: > [a-zA-Z*#.[][^\s>"]*){2,}/g;
+/** A tag with classes or an id on it, at the start of a word, so that a path or an address is never taken for one. */
+const SELECTOR = /(?<![\w/.-])[a-zA-Z][\w-]*(?:[.#][\w\-:()[\]=\\!]+){2,}/g;
+
+const shortChain = (chain: string): string => (chain.length > LONG_CHAIN && /[.#:[]/.test(chain) && !chain.includes('//') ? `… > ${chain.split(' > ').slice(-2).join(' > ')}` : chain);
+const shortSelector = (selector: string): string => (selector.length > LONG_SELECTOR ? `${selector.slice(0, 40)}…${selector.slice(-20)}` : selector);
+
+/** A message with its long selectors shortened. What stands in double quotes is text of the page and stays as it is. */
+const shortened = (message: string): string =>
+  message
+    .split(/("[^"]*")/)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(CHAIN, shortChain).replace(SELECTOR, shortSelector)))
+    .join('');
+
 /** The rule a finding names, or `''`. The check decides which key holds it; the pack only groups by it. */
 function ruleOf(finding: Finding): string {
   for (const key of RULE_KEYS) {
@@ -42,7 +61,7 @@ function ruleOf(finding: Finding): string {
 }
 
 function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
-  const messages = [...new Set(group.map((f) => capMessage(f.message)))];
+  const messages = [...new Set(group.map((f) => capMessage(shortened(f.message))))];
   const worst = group.reduce((a, b) => ((RANK[b.severity] ?? RANK.info!) < (RANK[a.severity] ?? RANK.info!) ? b : a));
   const line: CodeFindingLine = { severity: worst.severity, source: worst.source, message: messages[0] as string };
   if (group.length === 1) return line;
@@ -63,6 +82,19 @@ export function codeFindingLines(findings: readonly Finding[]): CodeFindingLine[
     else known.group.push(finding);
   }
   return [...groups.values()].map(({ rule, group }) => lineOf(rule, group));
+}
+
+/**
+ * The lines that every one of `lists` (one per route) has word for word, to be written once, and each list without them.
+ * A line that counts more on one route is not the same line: it stays on each. With `known` the shared lines are those, else
+ * they are found here; one list has none, for there is nothing to repeat.
+ */
+export function splitShared(lists: ReadonlyArray<readonly CodeFindingLine[]>, known?: readonly CodeFindingLine[]): { shared: CodeFindingLine[]; own: CodeFindingLine[][] } {
+  const [first, ...rest] = lists.map((list) => new Set(list.map((line) => JSON.stringify(line))));
+  const everywhere = (lists[0] ?? []).filter((line) => first !== undefined && rest.length > 0 && rest.every((keys) => keys.has(JSON.stringify(line))));
+  const shared = known === undefined ? everywhere : [...known];
+  const keys = new Set(shared.map((line) => JSON.stringify(line)));
+  return { shared, own: lists.map((list) => list.filter((line) => !keys.has(JSON.stringify(line)))) };
 }
 
 /** The line of `pack.md`. Every value is text of the report: the messages and the rule are data in code quotes. */

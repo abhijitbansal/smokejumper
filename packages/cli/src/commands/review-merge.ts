@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
-import { validateReviewAnswer, type ReviewAnswer, type ReviewAnswerContext } from '@smokejumper/core';
-import { VISUAL_ANSWER } from './review-visual';
+import { validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext } from '@smokejumper/core';
+import { dropRepeats, type Dropped } from './review-repeats';
+import { isVisualAnswerName } from './review-visual';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
 
 /** One answer file, redacted, with its `specUpdates` taken out. */
@@ -19,6 +20,8 @@ export interface MergeContext {
   refreshable: readonly OfferedSpec[];
   /** what a judge-only pack refuses, whatever file says it */
   judgeOnly: boolean;
+  /** what the code checks of the run reported: a finding that says it again is dropped */
+  codeFindings: Report['findings'];
 }
 
 /** What a judge-only pack adds to the errors of an answer: it has no page to review. */
@@ -31,11 +34,11 @@ function judgeOnlyProblems(answer: ReviewAnswer): string[] {
 }
 
 /**
- * The answer of the visual pass: the file `visual.md` asks for, or one that answers its questions. No answer of 0.4.0 is
- * either, so one with a `visual` finding and no `loss` is still taken.
+ * The answer of the visual pass: a file a job asks for (`visual.md` of 0.5.0 asked for `visual-answer.json`), or one that
+ * answers its questions. No answer of 0.4.0 is either, so one with a `visual` finding and no `loss` is still taken.
  */
 const isVisualAnswer = (part: AnswerPart): boolean =>
-  basename(part.file) === VISUAL_ANSWER || (typeof part.rest === 'object' && part.rest !== null && 'answers' in part.rest);
+  isVisualAnswerName(basename(part.file)) || (typeof part.rest === 'object' && part.rest !== null && 'answers' in part.rest);
 
 /** One file checked: the errors of the schema, those a judge-only pack adds, and those of `specUpdates`, in that order. */
 function checkPart(part: AnswerPart, ctx: MergeContext, partial: boolean, visual = isVisualAnswer(part)): MergedAnswer {
@@ -79,24 +82,24 @@ function numbered(findings: Finding[]): Finding[] {
   });
 }
 
-/** Two findings with the same route, title and category are one problem reported twice: each pair is one line. */
-function repeatedFindings(parts: ReadonlyArray<{ name: string; answer: ReviewAnswer }>): string[] {
-  const first = new Map<string, string>();
-  const problems: string[] = [];
-  for (const { name, answer } of parts) {
-    answer.findings.forEach((f, i) => {
-      const at = `${name}findings[${i}]`;
-      const key = alike(f);
-      const earlier = first.get(key);
-      if (earlier === undefined) first.set(key, at);
-      else problems.push(`${earlier} and ${at} have the same route, title and category; keep one`);
-    });
+/**
+ * A file that says a question found something on a page, with no finding that names the page: the reader saw it and did
+ * not write it down. A finding names a page by its route, or in its detail when it is one fault on two pages.
+ */
+function unwritten(file: string, answer: ReviewAnswer): string[] {
+  const named = (route: string): boolean => answer.findings.some((f) => f.route === route || (route.length > 1 && f.detail.includes(route)));
+  const questions = new Map<string, number[]>();
+  for (const a of answer.answers ?? []) {
+    if (a.found && !named(a.route)) questions.set(a.route, [...(questions.get(a.route) ?? []), a.question]);
   }
-  return problems;
+  return [...questions].map(([route, asked]) => {
+    const said = [...new Set(asked)];
+    return `${file}: ${said.length === 1 ? `question ${said[0]} of ${route} says` : `questions ${said.join(', ')} of ${route} say`} something was found, and no finding names that page`;
+  });
 }
 
 /** The lists of all files under one answer: the reviewer of the first file, and the first version any of them read. */
-function joined(answers: readonly ReviewAnswer[]): Record<string, unknown> {
+function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]): Record<string, unknown> {
   const list = <T>(pick: (a: ReviewAnswer) => T[] | undefined): T[] | undefined => (answers.some((a) => pick(a) !== undefined) ? answers.flatMap((a) => pick(a) ?? []) : undefined);
   const reviewed = list((a) => a.reviewed);
   const appVersion = answers.find((a) => a.appVersion !== undefined)?.appVersion;
@@ -108,33 +111,34 @@ function joined(answers: readonly ReviewAnswer[]): Record<string, unknown> {
   };
   return {
     reviewer: answers[0]?.reviewer,
-    findings: answers.flatMap((a) => a.findings),
+    findings,
     ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)),
   };
 }
 
 /**
  * The answer of `--ingest`, from one file or several (D443). Each file is checked on its own, and its errors name it when
- * there are several; then the whole is checked once: a verdict for every invariant, no finding twice, the limits over all.
- * A single file keeps two alike findings and numbers the later title.
+ * there are several. Then what repeats a code check or an earlier file is dropped (`dropRepeats`), and the whole is checked
+ * once: a verdict for every invariant, the limits over all. Two findings that stay alike are told apart by a number.
  */
-export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer {
+export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): MergedAnswer & { dropped?: Dropped[]; warnings?: string[] } {
   const several = parts.length > 1;
   const checked = parts.map((part) => ({ name: several ? `${basename(part.file)} ` : '', result: checkPart(part, ctx, several) }));
   const errors = checked.flatMap(({ name, result }) => (result.ok ? [] : result.errors.map((e) => (name === '' ? e : `${name.trim()}: ${e}`))));
   if (errors.length > 0) return { ok: false, errors };
 
-  const good = checked.map(({ name, result }) => ({ name, ...(result as Extract<MergedAnswer, { ok: true }>) }));
+  const good = checked.map(({ result }, i) => ({ file: basename(parts[i]?.file ?? ''), ...(result as Extract<MergedAnswer, { ok: true }>) }));
+  const warnings = good.flatMap(({ file, answer }) => unwritten(file, answer));
+  const { kept, dropped } = dropRepeats(good.map(({ file, answer }) => ({ name: file, findings: answer.findings })), ctx.codeFindings, ctx.context.widths);
+  const findings = numbered(kept.flat());
   if (!several) {
     const { answer, updates } = good[0] as (typeof good)[number];
-    return { ok: true, answer: { ...answer, findings: numbered(answer.findings) }, updates };
+    return { ok: true, answer: { ...answer, findings }, updates, dropped, warnings };
   }
 
-  const repeated = repeatedFindings(good);
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
   // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have
   // was asked of each file above
-  const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer)), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
-  const problems = [...repeated, ...(whole.ok ? [] : whole.errors)];
-  return problems.length === 0 ? whole : { ok: false, errors: problems };
+  const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer), findings), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
+  return whole.ok ? { ...whole, dropped, warnings } : whole;
 }

@@ -427,8 +427,8 @@ Options:
   --ingest <file>     attach an agent's answer file to the run's report as an
                       advisory review (replaces an earlier one), instead of
                       writing a pack; repeat it to merge several files
-  --no-visual         write no visual pass (review/visual.md), the second job
-                      that reads the pictures only
+  --no-visual         write no picture jobs (review/visual-<n>.md), which read
+                      the pictures only
   --not-run <reason>  record why no AI review ran (unattended or declined) in
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that

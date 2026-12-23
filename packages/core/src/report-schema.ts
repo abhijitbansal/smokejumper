@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
 import { APP_VERSION_SOURCES } from './app-version';
-import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema, storedReviewVisualAnswerSchema } from './review-schema';
+import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema, storedReviewPageAnswerSchema, storedReviewVisualAnswerSchema } from './review-schema';
 import { GIT_FILE_STATUS, MAX_ASKED_FLOWS, MAX_ASKED_IGNORES, MAX_ASKED_INVARIANTS, MAX_ASKED_SPECS, MAX_ASKED_STEPS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_EXCLUDED_PATHS, MAX_EXCLUDED_PATTERNS, MAX_GIT_FILES, MAX_RUN_SCREENS, MAX_SETTING_ITEMS } from './run-record';
 import { GIT_REASONS, type Report } from './types';
 
@@ -239,6 +239,7 @@ export const ReportSchema = z.object({
     httpAccess: z.literal(true).optional(),
     signedIn: z.boolean().optional(),
     crawl:z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
+    startRoute: z.string().optional(),
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
     app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
@@ -289,6 +290,7 @@ export const ReportSchema = z.object({
       coverage: storedReviewCoverageSchema.optional(),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
       answers: z.array(storedReviewVisualAnswerSchema).optional(),
+      pageAnswers: z.array(storedReviewPageAnswerSchema).optional(),
     })
     .optional(),
   reviewStatus: z.object({ state: z.literal('not-run'), reason: z.enum(['unattended', 'declined']), recordedAt: z.string() }).optional(),
