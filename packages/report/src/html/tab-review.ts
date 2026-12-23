@@ -67,6 +67,18 @@ function coveragePanel(review: Review): string {
   return panel(COPY.review.coverageTitle, `<div data-part="coverage">${body}</div>`, { hint: COPY.hint.reviewCoverage });
 }
 
+const ROLES: Record<string, string> = { table: 'table', thead: 'rowgroup', tbody: 'rowgroup', tr: 'row', th: 'columnheader', td: 'cell' };
+
+/**
+ * A table of this tab, which a phone shows as one block per row (`.stack` in css.ts). That style changes how rows and cells
+ * are laid out, which can take their meaning from a screen reader, so every part also says its role. Its text is escaped, so
+ * each `<` here starts one of the page's own tags.
+ */
+function stackTable(kind: 'stack-findings' | 'stack-verdicts', label: string, inner: string): string {
+  const table = `<table class="stack ${kind}">${inner}</table>`;
+  return scrollTable(label, table.replace(/<(table|thead|tbody|tr|th|td)\b([^>]*)>/g, (_, tag: string, rest: string) => `<${tag}${rest} role="${ROLES[tag]}">`));
+}
+
 /**
  * The agent's verdicts on invariants no model judged (D236): one row per verdict, in the same cell classes as the findings
  * table (route and verdict never wrap, the texts break only at spaces). Apart from the CLI judge's own Judgments section.
@@ -76,8 +88,8 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
   const rows = judgments
     .map((j) => `<tr data-ai-item="verdict"><td class="nowrap"><code>${e(j.route)}</code></td><td class="review-text">${e(j.invariant)}</td><td class="nowrap">${e(j.verdict)}</td><td class="review-text">${e(j.reason)}</td><td class="review-text">${j.evidence === undefined ? '' : e(j.evidence)}</td></tr>`)
     .join('');
-  const table = `<table><caption>${e(judgments.length)} ${judgments.length === 1 ? 'verdict' : 'verdicts'} on invariants, judged by the reviewer</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col">Invariant</th><th scope="col" class="nowrap">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return scrollTable('AI review judgments table', table);
+  const inner = `<caption>${e(judgments.length)} ${judgments.length === 1 ? 'verdict' : 'verdicts'} on invariants, judged by the reviewer</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col">Invariant</th><th scope="col" class="nowrap">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody>`;
+  return stackTable('stack-verdicts', 'AI review judgments table', inner);
 }
 
 /**
@@ -93,11 +105,13 @@ function findingsTable(findings: Review['findings'], caption: string, label: str
   const rows = findings
     .map((f) => {
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
-      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td class="review-text">${e(f.evidence)}</td></tr>`;
+      // a phone's block reads the suggestion after the evidence, so it stands in that cell too: one of the two shows at a time
+      const suggestion = (at: 'wide' | 'narrow'): string => (f.suggestion === undefined ? '' : `<p class="stack-${at}">Suggestion: ${e(f.suggestion)}</p>`);
+      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${suggestion('wide')}</td><td class="review-text">${e(f.evidence)}${suggestion('narrow')}</td></tr>`;
     })
     .join('');
-  const table = `<table><caption>${e(caption)}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return scrollTable(label, table);
+  const inner = `<caption>${e(caption)}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody>`;
+  return stackTable('stack-findings', label, inner);
 }
 
 const AI_ROW = ' data-ai-item="finding"';
@@ -142,7 +156,7 @@ function judgmentsSection(judgments: Report['judgments']): string {
     .join('');
   return panel(
     'Judgments',
-    `<p class="muted">Advisory only; never gating.</p>${scrollTable('Judgments table', `<table><caption>Invariant judgments</caption><thead><tr><th scope="col">Route</th><th scope="col">Invariant</th><th scope="col">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`)}`,
+    `<p class="muted">Advisory only; never gating.</p>${stackTable('stack-verdicts', 'Judgments table', `<caption>Invariant judgments</caption><thead><tr><th scope="col">Route</th><th scope="col">Invariant</th><th scope="col">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody>`)}`,
     { hint: COPY.hint.judgments },
   );
 }

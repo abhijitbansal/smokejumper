@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Report, ReviewFinding } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
-import { report, tab, textOf } from './helpers';
+import { report, tab, textOf, withoutRoles } from './helpers';
 
 const made = (title: string, severity: ReviewFinding['severity']): ReviewFinding =>
   ({ route: '/a', category: 'wording', severity, confidence: 'high', title, detail: `${title} detail`, evidence: 'screenshot' });
@@ -10,7 +10,7 @@ const made = (title: string, severity: ReviewFinding['severity']): ReviewFinding
 const reviewed = (findings: ReviewFinding[], over: Partial<Report> = {}): Report =>
   report([], { review: { reviewer: {}, ingestedAt: '2026-12-03T12:00:00.000Z', findings }, ...over });
 
-const reviewTab = (findings: ReviewFinding[], over?: Partial<Report>): string => tab(renderHtml(reviewed(findings, over)), 'review');
+const reviewTab = (findings: ReviewFinding[], over?: Partial<Report>): string => withoutRoles(tab(renderHtml(reviewed(findings, over)), 'review'));
 
 const FOLD = /<details[^>]*data-part="small-things"[^>]*>.*?<\/details>/s;
 /** The titles of the finding rows of a piece of the page. */

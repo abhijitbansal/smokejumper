@@ -11,6 +11,7 @@ The report page tells you more without a second look.
 - A page slow on its first load only shows both times, and the Performance tab no longer says that nothing went over the fail limit.
 - The contrast finding is titled `Text is hard to read against its background`. Characters that reorder a line are shown as codes.
 - When an AI reviewed the pages, the Overview shows its three strongest suggestions under the fix list, marked as advisory. Each finding can say what the visitor loses. The low ones are folded under `Small things` at the end of the Review tab.
+- On a phone the Review tab shows each suggestion and verdict as a block of its own, so nothing runs off the edge and titles are no longer cut.
 - A run that passes only because its specs are drafts says what would fail an approved spec. Spec rules a model judged as failed are counted beside the verdict. Neither changes pass or fail.
 
 For readers of `report.json`: `summary.draftFailures` is new and optional.

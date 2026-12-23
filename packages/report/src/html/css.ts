@@ -301,6 +301,30 @@ html:has(#findings .ig-bar:not([hidden])){scroll-padding-bottom:45vh}
 #review .small-things{margin-top:20px}
 #review .small-things>summary{cursor:pointer;font-weight:700}
 .small-print{display:none}
+/* Review on a phone: a row is a block of its cells, stacked, so no words are a sideways scroll away. The column names are
+   clipped, not removed, for a screen reader. */
+.stack-narrow{display:none}
+@media screen and (max-width:899px){
+#review table.stack{display:block;min-width:0}
+#review table.stack caption,#review table.stack tbody{display:block}
+#review table.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+#review table.stack tr{display:flex;flex-wrap:wrap;column-gap:10px;margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#review table.stack td{flex:0 0 100%;min-width:0;padding:2px 0;border:0;white-space:normal;overflow-wrap:anywhere}
+#review table.stack td code{word-break:break-all;overflow-wrap:anywhere}
+#review table.stack td:empty{display:none}
+#review table.stack td p{margin:4px 0 0}
+#review table.stack .stack-wide{display:none}
+#review table.stack .stack-narrow{display:block}
+/* a suggestion: its title first, then route and kind on one line where they fit */
+#review table.stack-findings td:nth-child(3){order:-2;font-size:1rem;font-weight:700}
+#review table.stack-findings td:nth-child(-n+2){order:-1;flex:0 1 auto}
+#review table.stack-findings td:nth-child(5)::before{content:"Evidence: " / ""}
+/* a verdict: its invariant first, then route and verdict */
+#review table.stack-verdicts td:nth-child(2){order:-2;font-weight:700}
+#review table.stack-verdicts td:nth-child(1),#review table.stack-verdicts td:nth-child(3){order:-1;flex:0 1 auto}
+#review table.stack-verdicts td:nth-child(4)::before{content:"Reason: " / ""}
+#review table.stack-verdicts td:nth-child(5)::before{content:"Evidence: " / ""}
+}
 /* Performance: the verdict, the slow rows and the measures. A limit that went over is its word and its shape (a box that is filled, or has a fail flag) as well as a colour; the colours are tokens. */
 #performance [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #performance .intro{margin:6px 0 0;color:var(--muted)}
