@@ -37,8 +37,11 @@ export interface FlowTabs {
    * nothing is forgotten: a tab that comes late is still that click's, until another action is made.
    */
   mark(): void;
-  /** Records that an action is about to be made: what is heard while it runs is its own. */
-  acting(): void;
+  /**
+   * Records that an action is about to be made and returns what ends it, whether it was made or failed. What is heard
+   * while it runs is its own, however long that takes (a `goto` can take 30 seconds).
+   */
+  acting(): () => void;
   /** Records the last action that was made on the page. */
   acted(effect: TabEffect): void;
   /** Whether a tab was heard of too long after the last action to count as that action's. */
@@ -83,12 +86,13 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   /** Requests that counted and have shown no page yet: the page is theirs, however late it comes. */
   let coming = 0;
   let later = false;
-  /** When the last action was begun or ended, and null before the first. */
+  let running = false;
+  /** When the last action ended, and null before the first. */
   let actedAt: number | null = null;
   let effect: TabEffect = 'none';
   /** A link that opens a new tab was clicked, and the first sign of the tab has not been waited for. */
   let expected = false;
-  const tooLate = (): boolean => actedAt !== null && now() - actedAt > TAB_CLAIM_MS;
+  const tooLate = (): boolean => !running && actedAt !== null && now() - actedAt > TAB_CLAIM_MS;
   const onPage = (page: Page): void => {
     if (coming > 0) coming -= 1;
     else if (tooLate()) return void (later = true);
@@ -142,10 +146,13 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
       guard.takeBlockedNewTab();
     },
     acting() {
-      actedAt = now();
+      running = true;
+      return () => {
+        running = false;
+        actedAt = now();
+      };
     },
     acted(made) {
-      actedAt = now();
       effect = made;
       expected = made === 'opens';
     },
