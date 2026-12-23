@@ -202,6 +202,18 @@ Files: `packages/report/src/html/**`, `packages/report/src/classify.ts`, `docs/r
 3. One review of the whole diff, one security review (masking, robots, popups, slices). Fix, then the pull request.
 4. The new build runs on the five known sites (no false failure expected), then on five new ones, scored with the same rubric by two fresh reviewers.
 
+## Validation on the site (owner, 2026-12-22)
+
+After the merge of W1 to W4 the whole validation runs again, and the showcase site (`site/`) says at a high level what it showed. The owner asked for this so that people can see that the tool works on sites it was not built for.
+
+- [ ] Run again: `typecheck`, `test`, `build`, `eval` twice, the five sites of the first round, then five new ones with fresh reviewers.
+- [ ] One section on the main page: which sites were tested, how (blind lists written first, two independent reviewers, the rubric fixed before the runs), and the results: problems confirmed as real, false alarms, share of the reviewers' problems named, score before and after.
+- [ ] Every number comes from the rescore and is written in only after it. No placeholder number is committed. If the score is lower than hoped, the section states the score it got.
+- [ ] The limits stand beside the numbers: ten sites, public pages only, and reviewers that were Claude models.
+- [ ] Company sites are named as tested, with no list of their faults and no logo, and with a line that they are not partners and did not take part. Problems are shown by kind. Named examples come only from the demo apps made for testing.
+- [ ] The README and the site say the same numbers. `npm run check:commands`, `npm run build` and `npm run check:build` pass in `site/`, and the page is looked at in 390 and 1280 px, light and dark.
+- The page goes live when the owner merges, because `pages` deploys from `main`.
+
 ## Release 0.5.0 (owner, 2026-12-22)
 
 This work ships as 0.5.0, in the same pull request, the way 0.4.0 did it. The lead does it last, after the rescore, so a fix the rescore calls for is in the release.
