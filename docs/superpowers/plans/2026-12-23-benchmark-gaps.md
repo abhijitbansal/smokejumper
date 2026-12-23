@@ -53,8 +53,22 @@ Files: `packages/ai/src/rules.ts`, `flow-step.ts`, `packages/report/src/groups.t
 - [ ] `Click <name>` reaches a switch, checkbox and radio after button, link, menu item and tab, before plain text; the message for several matches names which of them are controls.
 - [ ] Findings of one rule with one cause (the same component on many places) make one card that lists the places.
 
-## Task 5: what the label tables show
-**Written when the blind labels are in.** Every must-fix or sampled row of the new build that both reviewers call trivial or false gets a cause and a fix here. Findings-true, clear report and setup lost more points than problems found and the AI part together, so this task is as large as task 3.
+## Task 5: findings that are true but that nobody acts on
+Source: 24 of the 102 rows of the new build that were labelled are trivial or false for both blind reviewers. Three causes make 15 of them.
+
+Files: `packages/checks/src/{security-audits,security,perf-audits,perf-load,layout,layout-scan,a11y}.ts`, the second load in `packages/core/src`, fixtures with one page that must fire and one that must not, `docs/checks.md` or where each rule is described.
+- [ ] `missing-headers` (7 rows): reported on a page that has something to protect: a password field, a form that sends more than a search, or a response that sets a session cookie. A page with none of these gets no such finding. The planted items of `fixtures/buggy-shop` stay found without a change of the manifest.
+- [ ] Slow once (5 rows, one of them must-fix): a slow request or page, advisory or gating, is reported only when a second load in a fresh context is slow too. This extends the recheck that a page over the load limit has. The performance numbers stay in the report.
+- [ ] A consent notice that covers something (3 rows) is no `layout` finding when it can be dismissed: it stays on the screen, its text speaks of cookies or consent, and it holds a button.
+- [ ] A picture larger than shown: only when a right-sized one saves at least 100 KB by estimate.
+- [ ] Unused code and console errors of a third party's script are left out; its size stays reported.
+- [ ] `cookie-flags`: only for a cookie whose name or value looks like a session or sign-in.
+- [ ] `aria-hidden-focus`: not for a focus guard (empty, hidden from readers, focusable, at most 1 px).
+- [ ] A background that lies under a button does not cover it (one false row).
+
+## Task 6: a journey takes the way a visitor takes
+- [ ] A tab that opens a moment after the click is followed: today `follow()` in `packages/ai/src/flow-tabs.ts` runs once, right after the click, so a later tab is never followed and the expectation fails (3 journeys on one site). The guards for another origin hold for it.
+- [ ] Several visible links of one name that lead to one address are one choice: the click takes the first. Different addresses still block it, and the message says so.
 
 ## Left out, with the reason
 - Three new advisory checks (off-centre rows, a wrong current menu item, a required mark only in a placeholder): about 0.6 points by estimate, and each risks false advisory findings. Again when a second kind of site shows the fault.
