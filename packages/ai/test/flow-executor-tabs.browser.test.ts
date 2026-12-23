@@ -54,6 +54,8 @@ beforeAll(async () => {
       '/help-slow': respond.delay(3000, respond.html(page('<h1>Help centre</h1><button onclick="this.after(\'Sent\')">Ask</button>'))),
       '/partner-late': respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Partner</a>`)),
       '/partner-window-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 1000)">Partner</button>`)),
+      // a tab of its own at once, and one on another origin while the flow settles on the first
+      '/partner-after-own': respond.html(page(`<h1>Shop</h1><button onclick="window.open('/help'); setTimeout(() => window.open('${other.url}/x'), 3750)">Help</button>`)),
       // the page opens a tab on its own, a while after it loaded
       '/own-tab': respond.html(page('<h1>Shop</h1><input aria-label="Name"><script>setTimeout(() => window.open(\'/help\'), 1500);</script>')),
     },
@@ -189,6 +191,15 @@ describe('a tab that opens a moment after the click', () => {
     const { result } = await late(tabSpec('/partner-late', ['Click Partner', 'Click Ask']), client(fake));
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(other.requests).toEqual([]);
+  });
+
+  it('fails the last step of a flow with no expectation for one on another origin that came after it was last looked for', async () => {
+    // the flow settles 2.5 s after the click, goes to the tab of the click, and settles 2.5 s again: the other tab comes between
+    const { result } = await run(tabSpec('/partner-after-own', ['Click Help']), null, 2500);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(site.requests.map((r) => r.url)).toContain('/help'); // the tab of the click did open
     expect(other.requests).toEqual([]);
   });
 

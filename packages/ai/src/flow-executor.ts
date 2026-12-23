@@ -86,16 +86,17 @@ async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Pr
   const stepsEnd = await runStepLoop(ctx, a, held, steps);
   if ('failure' in stepsEnd) return stepsEnd.failure;
 
+  // a tab that the last click opened late is where the flow ends and where an expectation is read; on another origin it
+  // is that step's failure. Nothing is waited for when no tab was heard of
+  if (stepsEnd.skipped === null) {
+    const elsewhere = await openedElsewhere(() => ctx.lateTab?.());
+    if (elsewhere !== null) return failLastStep(steps, elsewhere.message);
+  }
+
   // a redirect or timer that lands during the last settle is seen here when no expectation checks the origin (D151)
   if (ctx.flow.expect === undefined && stepsEnd.skipped === null) {
     const drifted = ctx.guard.foreignOrigin(ctx.page);
     if (drifted !== null) return { status: 'failed', retryable: false, steps, error: new OffOriginError(drifted).message };
-  }
-
-  // a tab that the last click opened late is where the expectation is read; on another origin it is that step's failure
-  if (ctx.flow.expect !== undefined && stepsEnd.skipped === null) {
-    const elsewhere = await openedElsewhere(() => ctx.lateTab?.());
-    if (elsewhere !== null) return failLastStep(steps, elsewhere.message);
   }
 
   const { expectResult, skipped } = await runExpectation(ctx, a, steps.length, stepsEnd.skipped);
