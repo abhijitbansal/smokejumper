@@ -140,6 +140,7 @@ const pageResult = z.object({
   screenshot: reportName.optional(),
   screenshotFull: reportName.optional(),
   screenshotParts: z.array(reportName).optional(),
+  innerScroller: z.literal(true).optional(),
   snapshot: reportName.optional(),
   trace: reportName.optional(),
   requestLog: reportName.optional(),

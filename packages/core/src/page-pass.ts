@@ -72,6 +72,8 @@ export interface PagePassInput {
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
+  /** The widths of the run: with `fullPage`, slices are saved at the narrowest and the widest only. Absent: at this one. */
+  runWidths?: readonly number[];
   /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
   perf?: PerfContext;
   /** The rule switches handed to the `security` check. Absent: every rule is on. */
@@ -362,7 +364,8 @@ async function readPage(st: PagePassState) {
   const links = await readLinks(st);
   const screenshot = await takePageScreenshot(st);
   const full = await takeFullPageScreenshot(st);
-  const snapshot = await takeSnapshot(st);
+  // a page that moved on while it was pictured is not the one asked for: its text is not taken either
+  const snapshot = full.moved ? undefined : await takeSnapshot(st);
   return { ...links, screenshot, ...full, snapshot };
 }
 
@@ -411,6 +414,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   if (read.screenshot) result.screenshot = read.screenshot;
   if (read.screenshotFull) result.screenshotFull = read.screenshotFull;
   if (read.screenshotParts.length > 0) result.screenshotParts = read.screenshotParts;
+  if (read.innerScroller) result.innerScroller = true;
   if (read.snapshot) result.snapshot = read.snapshot;
   if (traceSaved) result.trace = rels.trace;
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];

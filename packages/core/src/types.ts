@@ -395,6 +395,8 @@ export interface PageResult {
   screenshotFull?: string;
   /** The first slices of the page from the top, `screenshots/<key>-part<n>.png` (at most three), relative to the run directory; `kind: 'page'` only (D442). */
   screenshotParts?: string[];
+  /** `screenshotParts` are of a box that scrolls inside the page (an app shell), each as high as the window (D442). */
+  innerScroller?: true;
   /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
   snapshot?: string;
   trace?: string;

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { matchesExcludeGlobs } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
@@ -7,16 +7,19 @@ import { cleanAppVersion } from './app-version';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
-import { scrollThrough, takeSlices } from './page-slices';
+import { findScroller, scrollThrough, takeScrollerSlices, takeSlices } from './page-slices';
 import type { RequestLogEntry } from './request-log';
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
 export const SNAPSHOT_MAX_CHARS = 50_000;
 export const SNAPSHOT_TIMEOUT_MS = 10_000;
 
-/** The full-page screenshot is cut at this height (px) and given this long to take. */
+/** The full-page screenshot is cut at this height and width (px) and given this long to take. */
 export const FULL_PAGE_MAX_HEIGHT = 12_000;
+export const FULL_PAGE_MAX_WIDTH = 4_000;
 export const FULL_PAGE_TIMEOUT_MS = 15_000;
+/** With less of the run's time left than this, a page is not scrolled or sliced for its full-page picture. */
+const SCROLL_MIN_TIME_LEFT_MS = 30_000;
 
 /**
  * The most characters of a version the page pass takes from a page or a response header (D347). The page cuts what it
@@ -117,13 +120,50 @@ export interface FullPageCapture {
   screenshotFull: string | undefined;
   screenshotParts: string[];
   frozenLog: RequestLogEntry[] | undefined;
+  /** the slices are of a box that scrolls inside the page */
+  innerScroller?: true;
+  /** the page is no longer the one that was asked for: no picture of it was kept, and its text is not taken either */
+  moved?: true;
+}
+
+/** Where a page is now, when that is not the origin and path it had: in words for the warning, the path masked. */
+function movedTo(before: URL, now: string): string | undefined {
+  const at = new URL(now);
+  if (at.origin !== before.origin) return 'to another origin';
+  return at.pathname === before.pathname ? undefined : `to ${maskPath(at.pathname)}`;
+}
+
+/** The warning and the capture of a page that moved: what was written of it is removed, so that no zip of the run takes it. */
+async function dropMoved(st: PagePassState, where: string, files: readonly string[], frozenLog: RequestLogEntry[]): Promise<FullPageCapture> {
+  for (const file of files) await rm(join(st.input.runDir, file), { force: true });
+  st.warnings.push(`the full-page picture, its slices and the page text were dropped: the page moved ${where} while they were taken`);
+  return { screenshotFull: undefined, screenshotParts: [], frozenLog, moved: true };
+}
+
+/** Whether this pass is at the narrowest or the widest width of the run: only those save slices. With no widths given, it is. */
+const atAnEnd = ({ runWidths, width }: PagePassState['input']): boolean =>
+  runWidths === undefined || runWidths.length === 0 || width === Math.min(...runWidths) || width === Math.max(...runWidths);
+
+/** The whole page as it stands, at most `FULL_PAGE_MAX_WIDTH` by `FULL_PAGE_MAX_HEIGHT`; its size is what was taken. */
+async function takeWholePage(st: PagePassState, rel: string): Promise<{ width: number; height: number }> {
+  const doc = await bounded(
+    st.page.evaluate(() => ({
+      width: Math.max(document.documentElement.scrollWidth, window.innerWidth),
+      height: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+    })),
+    st.readMs,
+  );
+  const shown = { width: Math.min(doc.width, FULL_PAGE_MAX_WIDTH), height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) };
+  await st.page.screenshot({ path: join(st.input.runDir, rel), fullPage: true, scale: 'css', clip: { x: 0, y: 0, ...shown }, timeout: FULL_PAGE_TIMEOUT_MS });
+  return shown;
 }
 
 /**
  * The whole page and its slices, taken only on the page the spec asked for, like the text snapshot below. The page is
  * scrolled first so lazy content is there, and a full-page capture resizes the viewport, which starts lazy loads too:
  * the request log is frozen before both, so what they caused is in no request log entry (a deep copy, because a late
- * response would still write into the live entries). A scroll that left the site gives no picture of the other one.
+ * response would still write into the live entries). Near the end of the run's time it is neither scrolled nor sliced.
+ * A page that moves to another origin or path while it is scrolled or pictured keeps no picture of the other one.
  */
 export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPageCapture> {
   const { input } = st;
@@ -133,31 +173,27 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPag
   let screenshotParts: string[] = [];
   await st.recorder.settle();
   const frozenLog = structuredClone(st.recorder.entries);
-  await scrollThrough(st);
-  if (st.stalled || new URL(st.page.url()).origin !== st.origin) return { screenshotFull, screenshotParts, frozenLog };
+  const before = new URL(st.page.url());
+  const deadline = input.perf?.deadline;
+  const short = deadline !== undefined && deadline - Date.now() < SCROLL_MIN_TIME_LEFT_MS;
+  if (short) st.warnings.push(`the page was not scrolled or sliced for its full-page picture: under ${SCROLL_MIN_TIME_LEFT_MS / 1000} s of the run is left`);
+  const box = short ? null : await findScroller(st);
+  if (!short && !st.stalled) await scrollThrough(st, box);
+  if (st.stalled) return { screenshotFull, screenshotParts, frozenLog };
+  const scrolledAway = movedTo(before, st.page.url());
+  if (scrolledAway !== undefined) return dropMoved(st, scrolledAway, [], frozenLog);
   try {
-    const doc = await bounded(
-      st.page.evaluate(() => ({
-        width: Math.max(document.documentElement.scrollWidth, window.innerWidth),
-        height: Math.max(document.documentElement.scrollHeight, window.innerHeight),
-      })),
-      st.readMs,
-    );
-    const shown = { width: doc.width, height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) };
-    await st.page.screenshot({
-      path: join(input.runDir, fullRel),
-      fullPage: true,
-      scale: 'css',
-      clip: { x: 0, y: 0, ...shown },
-      timeout: FULL_PAGE_TIMEOUT_MS,
-    });
+    const shown = await takeWholePage(st, fullRel);
     screenshotFull = fullRel;
-    screenshotParts = await takeSlices(st, shown);
+    if (!short && atAnEnd(input)) screenshotParts = box ? await takeScrollerSlices(st, box) : await takeSlices(st, shown);
   } catch (e) {
     if (e instanceof ReadTimeout) await stall(st, 'the size of the page');
     else if (!st.stalled) st.warnings.push(`full-page screenshot failed: ${(e as Error).message.split('\n')[0]}`);
   }
-  return { screenshotFull, screenshotParts, frozenLog };
+  // again after the last picture: a timer, or a scroll of the slices, may have moved the page on while they were taken
+  const away = movedTo(before, st.page.url());
+  if (away !== undefined) return dropMoved(st, away, [...(screenshotFull === undefined ? [] : [screenshotFull]), ...screenshotParts], frozenLog);
+  return { screenshotFull, screenshotParts, frozenLog, ...(box && screenshotParts.length > 0 ? { innerScroller: true as const } : {}) };
 }
 
 /**

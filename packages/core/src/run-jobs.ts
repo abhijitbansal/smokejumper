@@ -64,6 +64,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
     ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
     fullPage: plan.capture?.fullPage === true,
+    runWidths: plan.crawl?.viewports ?? plan.targets.flatMap((t) => t.viewports),
     ...(job.readAppVersion === true ? { readAppVersion: true } : {}),
     perf: {
       thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
