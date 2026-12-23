@@ -26,6 +26,9 @@ const TOKEN_WORDS: ReadonlySet<string> = new Set([
   'reset', 'invite', 'invites', 'invitation', 'invitations', 'verify', 'verification', 'confirm', 'confirmation', 'activate', 'activation',
   'token', 'tokens', 'magic', 'share', 'shared', 'unsubscribe', 'recover', 'recovery',
 ]);
+// an id that may stand between such a word and the token: a number, or up to 8 characters that are no plain word, as in
+// `/reset/MQ/<token>/` of Django and `/email/verify/1/<hash>` of Laravel
+const SHORT_ID = /^(?:\d+|(?![a-z]+$).{1,8})$/;
 const WORD_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/;
 // 20 or more characters of hex or base64url, and what may follow them in a sentence or a path parameter; a file name
 // (`<hex>.png`) is none
@@ -64,6 +67,9 @@ const isOpaque = (run: string): boolean => (HEX.test(run) || mixesClasses(run)) 
 
 const saysToken = (segment: string): boolean => segment.split(WORD_BREAK).some((word) => TOKEN_WORDS.has(word.toLowerCase()));
 
+/** Whether a segment that follows `before`, which follows `beforeThat`, is the one such a word speaks of. */
+export const followsTokenWord = (before: string, beforeThat: string): boolean => saysToken(before) || (SHORT_ID.test(before) && saysToken(beforeThat));
+
 /** The value of a pair that starts `segment`, as offsets into it, when its name is a credential name. */
 function pairValue(segment: string, rules: PairRules): [number, number] | null {
   const [whole, name = '', sep = '', value = ''] = PATH_PAIR.exec(segment) ?? [];
@@ -95,8 +101,8 @@ const holdsUserInfo = (text: string): boolean =>
     return name !== undefined && !PACKAGE_REGISTRIES.has(name);
   });
 
-/** The spans of one path segment that starts at `at` and follows the segment `before`. */
-function segmentSpans(segment: string, at: number, before: string, rules: PairRules): Span[] {
+/** The spans of one path segment that starts at `at`; `afterWord` is whether the segments before it say it is a token. */
+function segmentSpans(segment: string, at: number, afterWord: boolean, rules: PairRules): Span[] {
   const [written = segment, ...decoded] = readings(segment, rules);
   // only the decoded text shows it: the whole segment goes, and the decoded text is never written out
   const hidden = [written, ...decoded].some((text) => holdsEmail(text) || holdsUserInfo(text)) || (!holdsPair(written, rules) && decoded.some((text) => holdsPair(text, rules)));
@@ -104,7 +110,7 @@ function segmentSpans(segment: string, at: number, before: string, rules: PairRu
   const spans: Span[] = [];
   const value = pairValue(segment, rules);
   if (value !== null) spans.push(hiddenSpan(at + value[0], at + value[1]));
-  const run = saysToken(before) ? LONG_RUN.exec(segment)?.[1] : undefined;
+  const run = afterWord ? LONG_RUN.exec(segment)?.[1] : undefined;
   if (run !== undefined && isOpaque(run)) spans.push(hiddenSpan(at, at + run.length));
   return spans;
 }
@@ -116,13 +122,15 @@ const isAuthority = (text: string, at: number): boolean => text[at - 2] === '/' 
 export function pathSpans(text: string, rules: PairRules): Span[] {
   if (!text.includes('/')) return [];
   const spans: Span[] = [];
-  let previous = { end: -1, segment: '' };
+  let previous = { end: -1, segment: '', before: '' };
   for (const match of text.matchAll(SEGMENT)) {
     const [segment] = match;
     const at = match.index;
-    const before = at === previous.end + 1 ? previous.segment : '';
-    if (text[at - 1] === '/' && !isAuthority(text, at)) spans.push(...segmentSpans(segment, at, before, rules));
-    previous = { end: at + segment.length, segment };
+    const follows = at === previous.end + 1;
+    const before = follows ? previous.segment : '';
+    const afterWord = followsTokenWord(before, follows ? previous.before : '');
+    if (text[at - 1] === '/' && !isAuthority(text, at)) spans.push(...segmentSpans(segment, at, afterWord, rules));
+    previous = { end: at + segment.length, segment, before };
   }
   for (const match of text.matchAll(WEBHOOK)) {
     const secret = match[1] as string;
@@ -130,4 +138,12 @@ export function pathSpans(text: string, rules: PairRules): Span[] {
     spans.push(hiddenSpan(end - secret.length, end));
   }
   return spans;
+}
+
+/**
+ * Whether a parameter value holds a credential that only these rules see: a pair or user info as it is written, and once
+ * it is percent-decoded anything a path is masked for. The value is then masked whole: the decoded text is never written.
+ */
+export function hidesValue(value: string, rules: PairRules): boolean {
+  return readings(value, rules).some((text, round) => holdsUserInfo(text) || holdsPair(text, rules) || (round > 0 && pathSpans(text, rules).length > 0));
 }

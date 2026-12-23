@@ -89,7 +89,7 @@ describe('a parameter that may hold a credential or personal data is left out', 
     // the reviewer's encoded and nested forms (F1)
     ['JSON', `filter=%7B%22token%22%3A%22${SECRET}%22%7D`, 'unsure'],
     ['JSON under a name that says personal data', `state=%7B%22token%22%3A%22${SECRET}%22%7D`, 'personal'],
-    ['a pair inside a value', `data=token%3D${SECRET}`, 'unsure'],
+    ['a pair inside a value', `data=token%3D${SECRET}`, 'credential'],
     ['an encoded = after a credential name', `token%3D${SECRET}`, 'credential'],
     ['a name encoded twice', `%2574oken=${SECRET}`, 'credential'],
     ['an address encoded four times', `next=${encodedTimes(`/a?token=${SECRET}`, 4)}`, 'unsure'],
@@ -276,11 +276,13 @@ describe('a path that holds a credential or an email address', () => {
     '/go/https%3A%2F%2Fuser%3Apass%40host.test',
     '/go/user:pass@localhost',
     '/go/user%3Apass%40localhost',
+    '/reset/MQ/c3x9ab-0123456789abcdef0123456789abcdef/',
+    '/email/verify/1/0123456789abcdef0123456789abcdef01234567',
     `/#/reset/${UUID}`,
     `/app#!/verify/${UUID}`,
   ])('%s gets no spec', (address) => expect(holdsCredentialPath(address)).toBe(true));
 
-  it.each([`/product/${UUID}`, `/orders/${UUID}?token=abc`, '/item#access_token=abc', '/#/settings', '/reset-password'])('%s is drafted', (address) =>
+  it.each([`/share/products/${UUID}`, `/product/${UUID}`, `/orders/${UUID}?token=abc`, '/item#access_token=abc', '/#/settings', '/reset-password'])('%s is drafted', (address) =>
     expect(holdsCredentialPath(address)).toBe(false),
   );
 });

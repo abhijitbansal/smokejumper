@@ -8,6 +8,9 @@ const HEX = '9f8c2d1a7b6e5f4c3d2a1b0c9e8f7a6d';
 const UUID = '123e4567-e89b-42d3-a456-426614174000';
 const OPAQUE = 'AbC9dEf2GhI7jKl4MnO8pQr1';
 const HOOK = 'Zq8Xw3Lm9Rt2Vb7Nc5Hd4Jf6';
+/** The shapes of the password reset of Django and of the address verification of Laravel. */
+const DJANGO = `c3x9ab-${HEX}`;
+const LARAVEL = '0123456789abcdef0123456789abcdef01234567';
 
 describe('a credential or an email address in a path is masked', () => {
   it.each([
@@ -50,6 +53,12 @@ describe('a credential or an email address in a path is masked', () => {
     [`http://shop.test/reset/${UUID}?next=1`, 'http://shop.test/reset/REDACTED?next=1'],
     [`http://shop.test/#/reset/${UUID}`, 'http://shop.test/#/reset/REDACTED'],
     [`failed to open /reset/${UUID}.`, 'failed to open /reset/REDACTED.'],
+    // one short id between the word and the token: the id stays
+    [`/reset/MQ/${DJANGO}/`, '/reset/MQ/REDACTED/'],
+    [`/email/verify/1/${LARAVEL}`, '/email/verify/1/REDACTED'],
+    [`/invite/1234567890/${UUID}`, '/invite/1234567890/REDACTED'],
+    [`/reset/v2/${HEX}`, '/reset/v2/REDACTED'],
+    [`/reset-password/Mjk/${DJANGO}?next=1`, '/reset-password/Mjk/REDACTED?next=1'],
     // the webhook shape
     [`/services/T00000000/B00000000/${HOOK}`, '/services/T00000000/B00000000/REDACTED'],
     // an email address, plain or encoded
@@ -61,6 +70,39 @@ describe('a credential or an email address in a path is masked', () => {
   ])('%s', (text, masked) => {
     expect(redactText(text)).toBe(masked);
     expect(redactText(masked)).toBe(masked);
+  });
+});
+
+describe('a query value that holds a credential, plain or encoded, is masked whole', () => {
+  it.each([
+    ['/a?next=ci%3Ahunter2%40host.test', '/a?next=REDACTED'],
+    ['/a?next=ci:hunter2@host.test&tab=1', '/a?next=REDACTED&tab=1'],
+    ['/a?next=ci%253Ahunter2%2540localhost', '/a?next=REDACTED'],
+    ['/a?data=token%3DS3CRETVALUE&tab=1', '/a?data=REDACTED&tab=1'],
+    ['/a?data=token%253DS3CRETVALUE', '/a?data=REDACTED'],
+    ['/a?data=token=S3CRETVALUE', '/a?data=REDACTED'],
+    [`/a?next=%2Freset%2F${HEX}`, '/a?next=REDACTED'],
+    [`/a?next=%252Freset%252FMQ%252F${DJANGO}`, '/a?next=REDACTED'],
+    ['/a?u=%2Fusers%2Fjane%40example.test', '/a?u=REDACTED'],
+    ['/a?x=%zz%3Dq&data=password%3Dabc%E0%A4', '/a?x=%zz%3Dq&data=REDACTED'],
+    ['http://shop.test/#/a?data=apiKey%3Dabc', 'http://shop.test/#/a?data=REDACTED'],
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+
+  it.each([
+    [`/a?next=%2Fproducts%2F${UUID}`],
+    ['/a?return=https%3A%2F%2Fshop.test%2Flogin'],
+    // an address alone is no credential: only one in a path is masked
+    ['/a?email=jane%40example.test'],
+    ['/a?sort=price%3Aasc'],
+    ['/a?scope=auth%3Aread'],
+    ['/a?pkg=npm%3Areact%40latest'],
+    ['/a?q=%zz%E0%A4%A'],
+    ['/a?q=red%20shoe&page=2'],
+  ])('leaves %s as it is', (text) => {
+    expect(redactText(text)).toBe(text);
   });
 });
 
@@ -113,6 +155,12 @@ describe('an ordinary path stays as it is written', () => {
     ['/sale/50%25-off'],
     ['/a/%zz/%E0%A4%A'],
     ['/author=jane'],
+    // an ordinary word, or two ids, between the word and the value
+    [`/share/products/${UUID}`],
+    [`/share/items/${UUID}`],
+    [`/reset/1/2/${UUID}`],
+    [`/orders/1/${UUID}`],
+    ['/verify/1/how-to-verify-your-address'],
   ])('%s', (text) => {
     expect(redactText(text)).toBe(text);
   });
@@ -125,6 +173,8 @@ describe('redactForIdentity', () => {
     ['/a/token=ABC123DEF456'],
     ['/u/jane@example.test'],
     ['/a%3Bjsessionid=ABC123DEF456'],
+    [`/reset/MQ/${DJANGO}`],
+    ['/a?next=ci%3Ahunter2%40host.test'],
   ])('leaves %s as it was before the path rules', (text) => {
     expect(redactForIdentity(text)).toBe(text);
   });
@@ -142,6 +192,8 @@ describe('the path rules on long hostile text', () => {
     ['/', '%40'],
     ['/a=', 'b;'],
     ['/services/T000000/', 'B000000'],
+    ['/a?b=', '%25'],
+    ['&a=', 'b:'],
   ])('finishes a 200k run of %s%s in linear time', (lead, unit) => {
     const text = (lead + unit).repeat(Math.ceil(200_000 / (lead.length + unit.length)));
 

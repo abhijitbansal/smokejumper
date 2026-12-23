@@ -109,7 +109,7 @@ describe('plan', () => {
       ['/', undefined],
       ['/item', '/item?id=1'],
     ]);
-    expect(r.stderr).toContain("warning: the url of the spec of /item leaves out a parameter of its page's query that is not a plain word or number, so it could be a credential or personal data\n");
+    expect(r.stderr).toContain("warning: the url of the spec of /item leaves out a parameter of its page's query that holds a credential\n");
     expect(r.stderr).toContain('note: the url of the spec of /item keeps the query id=1\n');
     expect(`${r.stderr}${r.stdout}${await readFile(join(r.specsDir, 'specs.yaml'), 'utf8')}`).not.toContain(SECRET);
   });
@@ -236,8 +236,8 @@ describe('plan --pack', () => {
 
     const r = await pack(addresses);
 
-    // a known limit: the pack files mask what `redactText` masks and no more, so they hold this address as it is written
-    expect(r.files).toContain(`token%3D${SECRET}a`);
+    expect(r.files).not.toContain(SECRET);
+    expect(r.files).toContain('/item?data=REDACTED');
     expect(r.stderr).toBe(
       'warning: skipped another address of /item: one spec for each route, and /item is planned from /item; the two differ only in a part that is not shown\nplan --pack: packed 1 route\n',
     );
