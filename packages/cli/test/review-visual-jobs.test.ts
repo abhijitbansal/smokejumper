@@ -173,7 +173,20 @@ describe('the picture jobs of review', () => {
 
     expect(r.code).toBe(0);
     expect(await files()).toEqual(['answer.json', 'findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md', 'visual-2.md', 'visual-3.md']);
-    for (const file of ['visual-answer.json', 'visual-answer-1.json', 'visual-answer-7.json']) expect(r.stderr, file).toContain(`warning: removed ${at(file)}: it answered an earlier visual pass`);
+    // one line that counts and names them, the answers first: those are a reader's work
+    expect(r.stderr).toContain(`warning: removed 5 files of an earlier visual pass: ${['visual-answer-1.json', 'visual-answer-7.json', 'visual-answer.json', 'visual-7.md', 'visual.md'].map(at).join(', ')}\n`);
+    expect(r.stderr.match(/warning: removed /g)).toHaveLength(1);
+  });
+
+  it.each<[string]>([['visual-2026.md'], ['visual-0.md'], ['visual-007.md'], ['visual-answer-1000.json'], ['visual-answer-01.json']])('leaves %s, a number no pack gives a job', async (name) => {
+    const { cwd, dir, files } = await packed();
+    await writeFile(join(dir, 'review', name), 'mine');
+
+    const r = await review(cwd, [dir]);
+
+    expect(r.code).toBe(0);
+    expect(await files()).toContain(name);
+    expect(r.stderr).not.toContain('warning: removed');
   });
 
   it('--no-visual removes every job file of an earlier pack', async () => {

@@ -225,7 +225,7 @@ describe('the visual pass of review', () => {
     await writeFile(join(dir, 'review', 'visual-answer.json'), '{}');
     const r = await review(cwd, [dir]);
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain(`warning: removed ${join(dir, 'review', 'visual-answer.json')}: it answered an earlier visual pass`);
+    expect(r.stderr).toContain(`warning: removed 1 file of an earlier visual pass: ${join(dir, 'review', 'visual-answer.json')}\n`);
     expect(await readdir(join(dir, 'review'))).not.toContain('visual-answer.json');
     expect(await readdir(join(dir, 'review'))).toContain('visual-1.md');
   });

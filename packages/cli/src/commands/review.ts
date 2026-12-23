@@ -594,17 +594,19 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
 /**
  * Removes what an earlier pack left of the visual pass, whatever it is: its answers (they answered other pictures) and the job
  * files this pack does not write (`written`). Removing a link removes the link. `writeRunFiles` has checked the folder, and a
- * name that is a folder stays.
+ * name that is a folder stays. One warning counts and names what was removed, the answers first: they were a reader's work.
  */
 async function clearVisualPass(runDir: string, written: ReadonlySet<string>, io: Io): Promise<void> {
-  const names = await readdir(join(runDir, 'review'));
-  for (const name of names.filter((n) => isVisualFile(n) && !written.has(n)).sort()) {
+  const names = (await readdir(join(runDir, 'review'))).filter((n) => isVisualFile(n) && !written.has(n)).sort();
+  const removed: string[] = [];
+  for (const name of [...names.filter(isVisualAnswerName), ...names.filter((n) => !isVisualAnswerName(n))]) {
     const path = join(runDir, 'review', name);
     const info = await lstat(path).catch(() => null);
     if (info === null || info.isDirectory()) continue;
     await unlink(path);
-    if (isVisualAnswerName(name)) io.err(`warning: removed ${plainLine(path)}: it answered an earlier visual pass\n`);
+    removed.push(plainLine(path));
   }
+  if (removed.length > 0) io.err(`warning: removed ${counted(removed.length, 'file')} of an earlier visual pass: ${removed.join(', ')}\n`);
 }
 
 /** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, its jobs, and prints the path of `pack.md`. */
