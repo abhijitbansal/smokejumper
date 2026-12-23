@@ -115,7 +115,7 @@ describe('a console.error written by an embedded frame', () => {
     });
     expect(finding).toMatchObject({
       gating: false,
-      message: `console.error: ${ERROR} (not gating: written at an address of ${EMBED}, another site, on a page with a frame of another site; which document wrote it could not be told)`,
+      message: `console.error: ${ERROR} (not gating: written at an address of ${EMBED}, another site, on a page with a frame of another site or a blank one; which document wrote it could not be told)`,
     });
   });
 

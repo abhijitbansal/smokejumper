@@ -142,7 +142,8 @@ async function writtenIn(message: ConsoleMessage): Promise<Writer | undefined> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const late = new Promise<undefined>((resolve) => void (timer = setTimeout(resolve, DOCUMENT_READ_MS, undefined)));
-    return await Promise.race([message.args()[0]?.evaluate(() => ({ url: location.href, top: window === window.top })), late]);
+    // a worker has no `window`: it is no embedded document, and its own address says whose it is
+    return await Promise.race([message.args()[0]?.evaluate(() => ({ url: location.href, top: typeof window === 'undefined' || window === window.top })), late]);
   } catch {
     return undefined;
   } finally {
@@ -151,11 +152,11 @@ async function writtenIn(message: ConsoleMessage): Promise<Writer | undefined> {
 }
 
 /** The proof of a message whose document was asked: one that cannot be tied to a document of the page says so. */
-function answered(proof: Proof, writer: Writer | undefined): Proof {
+function answered(proof: Proof, writer: Writer | undefined, isNameless: (url: string) => boolean): Proof {
   if (proof.kind !== 'frame') return proof;
   if (writer === undefined) return { ...proof, kind: 'untied', blank: false };
   // an ad in a `srcdoc` or blank frame: its document has no address that says whose it is
-  return !writer.top && writer.url.startsWith('about:') ? { ...proof, kind: 'untied', blank: true } : proof;
+  return !writer.top && isNameless(writer.url) ? { ...proof, kind: 'untied', blank: true } : proof;
 }
 
 export function isIgnoredConsoleError(text: string, locationUrl: string | undefined): boolean {
@@ -176,7 +177,8 @@ class ConsoleSession implements CheckSession {
   // there were more than are kept: which of them came first must not decide, so none of them lowers a finding
   private tooManyFramed = false;
   private tooManyOrigins = false;
-  private heldOtherSiteFrame = false;
+  /** A frame of another site, or one whose address says nothing of whose it is. */
+  private heldFrameOfAnother = false;
   private documentReads = 0;
   /** The `console.error` messages so far, recorded in the order they were written: some wait for a document to answer. */
   private messages: Promise<void> = Promise.resolve();
@@ -190,6 +192,13 @@ class ConsoleSession implements CheckSession {
   /** A host of the site's own domain, or of a named origin's: what its frames write is not a third party's. */
   private isSameSite(origin: string): boolean {
     return isOwnSite(origin, [this.ctx.origin, ...(this.ctx.apiOrigins ?? [])]);
+  }
+
+  /** Whether an embedded document's address says nothing of this site: `about:`, `data:`, or a `blob:` of an opaque or other origin. */
+  private isNameless(url: string): boolean {
+    if (webAddress(url)) return false;
+    const origin = url.startsWith('blob:') && URL.canParse(url) ? new URL(url).origin : 'null';
+    return origin === 'null' || !this.isSameSite(origin);
   }
 
   /**
@@ -207,7 +216,7 @@ class ConsoleSession implements CheckSession {
       const writer = await asked;
       const document = webAddress(writer?.url);
       if (document && !this.isSameSite(document.origin)) return;
-      this.record('console.error', text, asked ? answered(proof, writer) : proof, location.url || undefined, phase);
+      this.record('console.error', text, asked ? answered(proof, writer, (url) => this.isNameless(url)) : proof, location.url || undefined, phase);
     });
   }
 
@@ -264,8 +273,8 @@ class ConsoleSession implements CheckSession {
     if (proof.kind === 'own') return true;
     if (proof.kind === 'script' || proof.kind === 'unasked') return false;
     if (proof.kind === 'frame') return !this.isFrameDocument(proof.url);
-    // with no frame of another site on the page, what no document can be asked about can only be the page's own
-    if (proof.kind === 'untied') return !proof.blank && (this.tooManyFramed || !this.heldOtherSiteFrame);
+    // with no frame on the page that may be another party's, what no document can be asked about can only be the page's own
+    if (proof.kind === 'untied') return !proof.blank && (this.tooManyFramed || !this.heldFrameOfAnother);
     return this.refusalOf(proof.origin) === undefined;
   }
 
@@ -327,7 +336,7 @@ class ConsoleSession implements CheckSession {
     if (proof.kind === 'untied') {
       const who = proof.blank
         ? 'by an embedded document with no address of its own, as a srcdoc or blank frame'
-        : 'on a page with a frame of another site; which document wrote it could not be told';
+        : 'on a page with a frame of another site or a blank one; which document wrote it could not be told';
       return `written at an address of ${proof.origin}, another site, ${who}`;
     }
     if (proof.kind === 'unasked') return `written at an address of ${proof.origin}, another site; only the first ${MAX_DOCUMENT_READS} such messages of a page are asked which frame wrote them`;
@@ -358,8 +367,10 @@ class ConsoleSession implements CheckSession {
       const at = frame === page.mainFrame() ? undefined : webAddress(frame.url());
       if (!at) return;
       this.keepAddress(this.framed, at.url);
-      if (!this.isSameSite(at.origin)) this.heldOtherSiteFrame = true;
+      if (!this.isSameSite(at.origin)) this.heldFrameOfAnother = true;
     });
+    // an ad tag writes into a blank frame and takes it out again; a blank frame may fire no other event
+    page.on('framedetached', (frame) => this.noteNameless(frame.url()));
     page.on('response', (res) => this.noteDocument(res));
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
@@ -379,7 +390,13 @@ class ConsoleSession implements CheckSession {
     });
   }
 
-  async collect(): Promise<void> {}
+  async collect(page: Page): Promise<void> {
+    for (const frame of page.frames()) if (frame !== page.mainFrame()) this.noteNameless(frame.url());
+  }
+
+  private noteNameless(url: string): void {
+    if (this.isNameless(url)) this.heldFrameOfAnother = true;
+  }
 
   async evaluate(): Promise<RawFinding[]> {
     await this.messages;
