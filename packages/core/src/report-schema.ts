@@ -259,6 +259,7 @@ export const ReportSchema = z.object({
     modelCalls: z.number(),
     costUsd: z.number(),
     budgetExhausted: z.boolean(),
+    draftFailures: z.object({ specs: z.number(), findings: z.number(), journeys: z.number() }).optional(),
   }),
   pages: z.array(pageResult),
   findings: z.array(finding),

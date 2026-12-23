@@ -168,6 +168,13 @@ export const COPY = {
     uncheckedOnly: (unchecked: number, unit: 'route' | 'URL' = 'route') => `${plural(unchecked, unit)} could not be checked`,
     passWithSuggestions: (suggestions: number, routes: number) =>
       `Nothing must be fixed. ${plural(suggestions, 'suggestion')} on ${plural(routes, 'route')}.`,
+    /** Why a run of draft specs passes (D449). `all`: the specs counted are every spec that ran. */
+    passForDrafts: (specs: number, all: boolean, findings: number, journeys: number) => {
+      const who = specs === 1 ? `${all ? 'the' : '1'} spec is a draft` : `${all ? 'the ' : ''}${specs} specs are drafts`;
+      const what = [findings > 0 ? plural(findings, 'finding') : '', journeys > 0 ? plural(journeys, 'failed journey') : ''].filter((part) => part !== '').join(' and ');
+      return `PASS because ${who}: ${what} would fail an approved spec`;
+    },
+    ruleFails: (n: number) => `AI judged ${plural(n, 'spec rule')} as failed. Advisory: this does not fail the run.`,
   },
 
   overview: {

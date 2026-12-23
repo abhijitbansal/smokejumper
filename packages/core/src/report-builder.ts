@@ -333,8 +333,27 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
   };
 }
 
+/**
+ * What would fail the run if the draft specs were approved (D449): the new findings that do not gate and that a draft spec's
+ * raw would have gated, the failed journeys apart, and how many draft specs they come from. Undefined when there are none.
+ */
+function draftFailuresOf(outcome: RunOutcome, findings: Finding[], specById: Map<string, Spec>): Report['summary']['draftFailures'] {
+  const held = new Map<string, string[]>();
+  for (const raw of outcome.findings.flatMap(unfolded)) {
+    if (!raw.gating || raw.suppressedBy !== undefined || !isDraftRaw(raw, specById)) continue;
+    const fp = fingerprint(raw.checkId, raw.route, raw.target);
+    held.set(fp, [...(held.get(fp) ?? []), raw.specId as string]);
+  }
+  const counted = findings.filter((f) => f.status === 'new' && !f.gating && held.has(f.fingerprint));
+  if (counted.length === 0) return undefined;
+  const journeys = counted.filter((f) => f.source === 'flow').length;
+  return { specs: new Set(counted.flatMap((f) => held.get(f.fingerprint) as string[])).size, findings: counted.length - journeys, journeys };
+}
+
 function summaryOf(outcome: RunOutcome, meta: ReportMeta, findings: Finding[], specById: Map<string, Spec>): Report['summary'] {
+  const draftFailures = draftFailuresOf(outcome, findings, specById);
   return {
+    ...(draftFailures === undefined ? {} : { draftFailures }),
     exitCode: 0,
     pages: outcome.pages.length,
     findings: findings.length,
