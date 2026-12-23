@@ -93,6 +93,20 @@ const routes: Record<string, RouteHandler> = {
   '/clean-mixed-upgraded-meta': served('clean-mixed-upgraded.html', HSTS),
   '/clean-mixed-upgraded-header': served('trigger-mixed-content.html', { ...HSTS, 'content-security-policy': "frame-ancestors 'none'; upgrade-insecure-requests" }),
   '/https-plain-cookie': served('clean-cookie-flags.html', { ...SAFE, 'set-cookie': ['theme=dark; Path=/https-plain-cookie', 'remember_me=1; Path=/https-plain-cookie'] }),
+  '/number-field': html('<input type="number" name="otp" aria-label="Code">'),
+  '/date-field': html('<input type="date" name="dob" aria-label="Born">'),
+  '/list-to-pick-from': html('<select name="country" aria-label="Country"><option>One</option></select>'),
+  '/edited-in-place': html('<div contenteditable aria-label="Note"></div>'),
+  '/posts-to-research': html('<form method="post" action="/research-grants/apply"><button>Apply</button></form>'),
+  '/surname-named-s': html('<input name="s" id="surname" aria-label="Surname">'),
+  '/search-and-message': html('<form method="post" action="/search"><input name="term" aria-label="Term"><textarea name="message" aria-label="Message"></textarea></form>'),
+  '/no-field': html('<p>Text</p>'),
+  '/search-only': html('<form action="/search"><input name="term" aria-label="Term"><input type="checkbox" name="all" aria-label="All"><button>Go</button></form>'),
+  '/search-named-s': html('<form action="/"><input name="s" id="s"><button>Go</button></form>'),
+  '/not-editable': html('<div contenteditable="false">Text</div>'),
+  '/shadowed-methods': html(
+    `<form method="post" action="/send">${['getAttribute', 'closest', 'querySelector', 'querySelectorAll', 'method', 'action', 'shadowRoot', 'textContent'].map((name) => `<input name="${name}" aria-label="${name}">`).join('')}</form><p>${AWS}</p>`,
+  ),
 };
 
 beforeAll(async () => {
@@ -281,6 +295,35 @@ describe('security: content rules', () => {
   it('reports no mixed content on the same page over http', async () => {
     const result = await env.run({ path: '/trigger-mixed-content', checks: [security] });
     expect(result.findings.filter((f) => f.details?.ruleId === 'mixed-content')).toEqual([]);
+  });
+});
+
+describe('security: what a page shows of something to protect', () => {
+  const clear = ['nothing-to-protect'];
+
+  it.each<[string, string[] | undefined]>([
+    ['/number-field', undefined],
+    ['/date-field', undefined],
+    ['/list-to-pick-from', undefined],
+    ['/edited-in-place', undefined],
+    ['/posts-to-research', undefined],
+    ['/surname-named-s', undefined],
+    ['/search-and-message', undefined],
+    ['/no-field', clear],
+    ['/search-only', clear],
+    ['/search-named-s', clear],
+    ['/not-editable', clear],
+  ])('%s says %o to the run', async (path, facts) => {
+    expect((await env.run({ path, checks: [security] })).runFacts).toEqual(facts);
+  });
+
+  // a control takes the place of a property of its form by its name, `getAttribute` among them
+  it('reads a page whose form controls are named as the methods of the form, and loses no finding', async () => {
+    const r = await env.run({ path: '/shadowed-methods', checks: [security] });
+    // the page breaks Playwright's own snapshot of it, which is not this check's read
+    expect(r.warnings.filter((w) => w.startsWith('security:'))).toEqual([]);
+    expect(r.findings.map((f) => f.details?.['ruleId'])).toEqual(['secret-in-page']);
+    expect(r.runFacts).toBeUndefined();
   });
 });
 

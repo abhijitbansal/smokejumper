@@ -321,12 +321,12 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 The header findings are judged once the run is over, not page by page. They are left out only when every page of the run was read and none has anything worth protecting. Any of these is something to protect, and keeps the header findings of every page:
 
 - a pass with a saved sign-in (`auth`) or `http` access, whatever the pages hold;
-- a password field;
-- a text, email, telephone, file or multi-line field that is no search, in a form or not;
+- a password, email, telephone or file field, wherever it is;
+- any other field that takes a value and is no search, in a form or not: text, multi-line, number, date and time, web address, a list to pick from (`select`) or an element that can be edited in place (`contenteditable`). A checkbox, a radio button, a slider, a colour, a button and a hidden field are none;
 - a form that posts and is no search;
 - a sign-in cookie (as `cookie-flags` defines it) that a response of the page's origin sets, or an `HttpOnly` one the browser already holds for the page, as in a signed-in run.
 
-A search is a field or a form inside `<search>` or `role="search"`, one whose type, role, name, id, placeholder, `aria-label` or `action` says "search", a field named `q`, `s` or `query`, a field of such a form, or a form with a `type="search"` field. The fields of an open shadow root count too.
+A field is a search when it is inside `<search>` or `role="search"`, when its type, role, name, id, placeholder or `aria-label` says "search" as a word of its own (`site_search` does, `research` does not), or when it is named `q` or `query`, or `s` with no other id, placeholder or `aria-label`. A form is a search when every field it holds is a search, or when it has one field and says so itself (inside `<search>`, or by its `action`, id or role); a form with no field, such as one button, is a search when it says so. The fields of an open shadow root count too.
 
 When the run cannot tell, the findings stay. That is so when a page did not load, was refused, landed somewhere else (a redirect to a sign-in page too), moved or redirected to an excluded path, was not reached in time, stalled, or was cut off for `security` (`pages[].capped`), and when the run broke off.
 
