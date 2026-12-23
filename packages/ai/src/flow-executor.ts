@@ -25,8 +25,7 @@ export interface ConfiguredFlowExecutor extends FlowExecutor {
   warnings(): string[];
 }
 
-/** What `run` is given; `noteSkipped` is that of `ActionScope`, from a pass that records what it skipped. */
-type RunInput = Parameters<FlowExecutor['run']>[1] & { noteSkipped?: (route: string) => void };
+type RunInput = Parameters<FlowExecutor['run']>[1];
 
 /** What one attempt of a flow needs besides the context its steps work in. */
 interface FlowAttempt {

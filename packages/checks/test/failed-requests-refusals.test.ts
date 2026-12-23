@@ -153,7 +153,7 @@ describe('a 401', () => {
   });
 
   // what a script sends when it has nothing to send is no credential: many apps do before a sign-in
-  describe.each(['', '  ', 'Bearer', 'Bearer ', 'Bearer null', 'bearer undefined', 'BEARER NULL', 'Basic', 'Token undefined'])(
+  describe.each(['', '  ', 'Bearer', 'Bearer ', 'Bearer null', 'bearer undefined', 'BEARER NULL', 'Basic', 'Token undefined', 'null', 'undefined'])(
     'of an anonymous pass, with the authorization header "%s"',
     (authorization) => {
       const empty: Sent = { url: `${APP}/api/me`, type: 'fetch', status: 401, headers: { authorization } };
@@ -173,7 +173,7 @@ describe('a 401', () => {
   );
 
   // the other side: a value that may be a credential, with a scheme or without
-  it.each(['Bearer abc', 'Bearer nullable', 'Bearer abc null', 'abc123', 'null'])('gates while the page loads when the authorization header is "%s"', async (authorization) => {
+  it.each(['Bearer abc', 'Bearer nullable', 'Bearer abc null', 'abc123', 'nullable'])('gates while the page loads when the authorization header is "%s"', async (authorization) => {
     const findings = await evaluate([{ url: `${APP}/api/me`, type: 'fetch', status: 401, headers: { authorization } }], { anonymous: true });
     expect(gatesOf(findings)).toEqual([['GET /api/me 401', true]]);
   });

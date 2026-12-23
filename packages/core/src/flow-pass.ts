@@ -377,6 +377,7 @@ async function runFlows(st: FlowPassState): Promise<void> {
           st.phase.value = p;
         },
         runDir: input.runDir,
+        noteSkipped: (route) => st.skippedPaths.add(route),
       }),
     );
   }

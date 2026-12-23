@@ -132,3 +132,19 @@ describe('a flow pass that cannot write its files', () => {
   });
 });
 
+
+describe('an address that a flow step was not allowed to open', () => {
+  it('is among the skipped paths of the pass, masked like the others', async () => {
+    const refusing: FlowExecutor = {
+      run: async (page, run) => {
+        run.noteSkipped?.('/#/logout');
+        run.noteSkipped?.('/account/9f8e7d6c5b4a39281706/delete');
+        return flows('failed').run(page, run);
+      },
+    };
+
+    const result = await runFlowPass(await input({ spec: spec('/cart'), guardDestructive: true, flows: refusing }));
+
+    expect(result.page.skippedPaths).toEqual(['/#/logout', '/account/REDACTED/delete']);
+  });
+});

@@ -20,7 +20,7 @@ const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CREDENTIAL_HEADERS = ['authorization', 'x-auth-token', 'x-access-token', 'x-session-token'];
 // what a script sends as `authorization` when it has nothing to send: an empty value, a scheme alone, or a scheme with the
 // word for a missing value. A value that is one unknown word may be a key, so it counts as a credential
-const EMPTY_AUTHORIZATION = /^(?:|bearer|basic|token|apikey|digest|jwt|oauth|\S+\s+(?:null|undefined))$/i;
+const EMPTY_AUTHORIZATION = /^(?:|bearer|basic|token|apikey|digest|jwt|oauth|(?:\S+\s+)?(?:null|undefined))$/i;
 const holdsCredential = (headers: Record<string, string>, name: string): boolean => {
   const value = headers[name];
   return value !== undefined && (name !== 'authorization' || !EMPTY_AUTHORIZATION.test(value.trim()));
