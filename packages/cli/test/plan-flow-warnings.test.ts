@@ -114,6 +114,57 @@ describe('plan --ingest about a Click of a flow', () => {
   });
 });
 
+/** A page text with one link or control per line, each link with the address it is given. */
+const links = (...addresses: string[]): string => addresses.map((address) => `- link "Read more":\n  - /url: "${address}"`).join('\n');
+const MAY_STOP = 'all links to one address: the page text does not show that they are plain links, so a run may stop here';
+const clicked = async (step: string, snapshot: string): Promise<string[]> => (await ingest([flow([step])], {}, snapshot)).warnings;
+const readMore = (rest: string): string => `${WHERE} "Click Read more": ${rest}`;
+
+describe('plan --ingest about a Click that several elements answer', () => {
+  it.each([
+    ['two links', ['/a?secret=1', '/a?secret=1'], 2],
+    ['three links', ['/a', '/a', '/a'], 3],
+    ['one address written in two ways', ['/a', 'http://localhost:3100/a'], 2],
+  ])('says a run may stop at %s to one address, and names no address', async (_name, addresses, count) => {
+    expect(await clicked('Click Read more', links(...addresses))).toEqual([readMore(`${count} controls of the page are named "Read more", ${MAY_STOP}`)]);
+  });
+
+  it.each([
+    ['two addresses', ['/a', '/b'], '2 controls of the page are named "Read more", so a run takes neither'],
+    ['two queries', ['/a?page=1', '/a?page=2'], '2 controls of the page are named "Read more", so a run takes neither'],
+    ['two fragments', ['/a#one', '/a#two'], '2 controls of the page are named "Read more", so a run takes neither'],
+    ['two links that lead nowhere', ['#', '#'], '2 controls of the page are named "Read more", so a run takes neither'],
+    ['two scripts', ['javascript:void(0)', 'javascript:void(0)'], '2 controls of the page are named "Read more", so a run takes neither'],
+    ['three addresses', ['/a', '/b', '/a'], '3 controls of the page are named "Read more", so a run takes none of them'],
+  ])('says a run takes none for %s', async (_name, addresses, said) => {
+    expect(await clicked('Click Read more', links(...addresses))).toEqual([readMore(said)]);
+  });
+
+  it('counts no links as one after two buttons of the name, which leave the step open', async () => {
+    const snapshot = `- button "Read more"\n- button "Read more"\n${links('/a', '/a')}`;
+    expect(await clicked('Click Read more', snapshot)).toEqual([readMore('2 controls of the page are named "Read more", so a run takes neither')]);
+  });
+
+  it('says nothing when a later kind of control has the name once: a run takes the link or that', async () => {
+    expect(await clicked('Click Read more', `${links('/a', '/a')}\n- tab "Read more"`)).toEqual([]);
+  });
+
+  const toggles = '- switch "Archive and delete all"\n- switch "Archive old mail"\n- checkbox "Archive drafts"\n- checkbox "Archive spam"\n';
+
+  it('says nothing when a text says the name exactly: a run takes the text, not a switch that has it in part', async () => {
+    expect(await clicked('Click Archive', `${toggles}- heading "Archive" [level=2]\n`)).toEqual([]);
+  });
+
+  it('warns of switches that have the name in part when no text says it exactly', async () => {
+    expect(await clicked('Click Archive', `${toggles}- text: The Archive holds old mail\n`)).toEqual([`${WHERE} "Click Archive": 2 controls of the page are named "Archive", so a run takes neither`]);
+  });
+
+  it('still asks a button by a part of its name when a text says the name exactly', async () => {
+    const snapshot = '- button "Archive all"\n- button "Archive one"\n- heading "Archive" [level=2]\n';
+    expect(await clicked('Click Archive', snapshot)).toEqual([`${WHERE} "Click Archive": 2 controls of the page are named "Archive", so a run takes neither`]);
+  });
+});
+
 describe('plan --ingest about the expect of a flow', () => {
   const already = `${WHERE} its expect already holds on the page before the first step, so it would pass whatever the steps do`;
 
