@@ -13,6 +13,8 @@ export const REVIEW_VERDICTS = ['pass', 'fail', 'unsure'] as const;
 /** The questions of the visual pass, and the most answers to them: ten per page and width of a pack of 1000 routes. */
 export const MAX_VISUAL_QUESTION = 10;
 export const MAX_REVIEW_ANSWERS = 20_000;
+/** Known findings of earlier runs that one answer may call gone. */
+export const MAX_REVIEW_GONE = 500;
 
 const reviewFindingShape = {
   route: z.string().min(1).max(500),
@@ -114,6 +116,8 @@ export const storedReviewKnownSchema = z.object({
   severity: z.enum(REVIEW_LEVELS),
   title: z.string(),
   run: z.string(),
+  /** the reviewer of this run says it is no longer there */
+  gone: z.boolean().optional(),
 });
 
 /** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
@@ -148,6 +152,12 @@ export const reviewedEntrySchema = z
 /** The one line a bad `appVersion` earns, whatever is wrong with it (a type, a length, a character): the allowlist of every source of `run.app` (D347, D348). */
 const APP_VERSION_MESSAGE = `must be ${APP_VERSION_RULE}`;
 
+/**
+ * A known finding of an earlier run that the reviewer says is no longer there: its route and its title as the pack printed
+ * them. The ingest refuses one the pack does not list. A title is longer printed than stored when it shows hidden characters.
+ */
+export const reviewGoneSchema = z.object({ route: z.string().min(1).max(500), title: z.string().min(1).max(600) }).strict();
+
 export const reviewAnswerSchema = z
   .object({
     reviewer: z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict(),
@@ -156,6 +166,7 @@ export const reviewAnswerSchema = z
     reviewed: z.array(reviewedEntrySchema).max(MAX_REVIEW_REVIEWED).optional(),
     answers: z.array(reviewVisualAnswerSchema).max(MAX_REVIEW_ANSWERS).optional(),
     appVersion: z.string({ error: APP_VERSION_MESSAGE }).regex(APP_VERSION_PATTERN, APP_VERSION_MESSAGE).optional(),
+    gone: z.array(reviewGoneSchema).max(MAX_REVIEW_GONE).optional(),
   })
   .strict();
 

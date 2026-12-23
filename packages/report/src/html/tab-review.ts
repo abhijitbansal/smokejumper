@@ -161,10 +161,15 @@ function foldedList(part: string, heading: string, items: readonly string[]): st
 <div class="small-print" data-part="${part}-print"><h3>${e(heading)}</h3>${list}</div>`;
 }
 
-/** What an earlier run's review reported on these pages and this review did not check again, each with the run it is from. */
+/** What an earlier run's review reported on these pages: what this review did not check again, and what it says is gone. */
 function knownSection(review: Review): string {
-  const items = (review.known ?? []).map((k) => `<code>${e(k.route)}</code> ${e(k.category)} · ${e(k.severity)} <span class="review-text">${e(k.title)}</span> <span class="muted">${e(COPY.review.knownRun(k.run))}</span>`);
-  return foldedList('known', COPY.review.known(items.length), items);
+  const items = (gone: boolean): string[] =>
+    (review.known ?? [])
+      .filter((k) => (k.gone ?? false) === gone)
+      .map((k) => `<code>${e(k.route)}</code> ${e(k.category)} · ${e(k.severity)} <span class="review-text">${e(k.title)}</span> <span class="muted">${e(COPY.review.knownRun(k.run))}</span>`);
+  const unchecked = items(false);
+  const gone = items(true);
+  return foldedList('known', COPY.review.known(unchecked.length), unchecked) + foldedList('known-gone', COPY.review.gone(gone.length), gone);
 }
 
 /** The CLI judge's verdicts, one row each. */

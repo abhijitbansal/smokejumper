@@ -47,7 +47,7 @@ function reportedOn(review: NonNullable<Report['review']>, address: string, ref:
   const own = review.findings
     .filter((f) => f.route === offered.route && (f.url === undefined ? offered.urls.length === 1 : pageKey(f.url) === key))
     .map((f) => ({ category: f.category, severity: f.severity, title: f.title, run: ref }));
-  const carried = (review.known ?? []).filter((k) => pageKey(k.url) === key).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
+  const carried = (review.known ?? []).filter((k) => k.gone !== true && pageKey(k.url) === key).map(({ category, severity, title, run }) => ({ category, severity, title, run }));
   return [...own, ...carried];
 }
 
@@ -121,6 +121,26 @@ export function knownOfPack(routes: unknown): StoredReviewKnown[] {
 }
 
 const titleKey = (route: string, title: string): string => JSON.stringify([route, title.trim().toLowerCase().replace(/\s+/g, ' ')]);
+
+/** A route or a title as an answer gives it back: as it is, or as the pack printed it, with or without the code quotes. */
+const names = (given: string, stored: string): boolean => {
+  const printed = siteValue(stored);
+  return given === stored || given === printed || given === printed.slice(1, -1);
+};
+
+type Gone = ReadonlyArray<{ route: string; title: string }>;
+
+const isGoneEntry = (known: StoredReviewKnown, entry: Gone[number]): boolean => names(entry.route, known.route) && names(entry.title, known.title);
+
+/** One error for each `gone` entry of an answer that names no finding the pack lists as known. */
+export function unknownGone(gone: Gone | undefined, known: readonly StoredReviewKnown[]): string[] {
+  return (gone ?? []).flatMap((entry, i) => (known.some((k) => isGoneEntry(k, entry)) ? [] : [`gone[${i}]: the pack lists no known finding "${entry.title}" on ${entry.route}`]));
+}
+
+/** `known` with those the answer calls gone marked so: they are not "not checked", the reviewer says what became of them. */
+export function markGone(known: readonly StoredReviewKnown[], gone: Gone | undefined): StoredReviewKnown[] {
+  return known.map((k) => ((gone ?? []).some((entry) => isGoneEntry(k, entry)) ? { ...k, gone: true } : k));
+}
 
 /** The known entries that the findings of an answer do not say again: one that is reported anew is not also "not checked". */
 export function notReportedAgain(known: readonly StoredReviewKnown[], findings: ReadonlyArray<{ route: string; title: string }>): StoredReviewKnown[] {

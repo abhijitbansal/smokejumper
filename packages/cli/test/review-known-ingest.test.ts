@@ -128,10 +128,40 @@ describe('review --ingest keeps what the pack listed as known', () => {
     const first = await folder(p.runsDir, runOf(FIRST, 'crawl'));
     expect(await attach(p.cwd, first, { findings: [finding('Stays', 'medium'), finding('Fixed since', 'medium')] })).toMatchObject({ code: 0 });
     const second = await folder(p.runsDir, runOf(SECOND));
-    expect(await attach(p.cwd, second, {})).toMatchObject({ code: 0 });
+    expect(await attach(p.cwd, second, { gone: [{ route: '/pricing', title: 'Fixed since' }] })).toMatchObject({ code: 0 });
     expect(await attach(p.cwd, p.dir, {})).toMatchObject({ code: 0 });
-    expect((await stored(p.dir)).review?.known).toEqual([entry('Stays'), entry('Fixed since')]);
+    expect((await stored(p.dir)).review?.known).toEqual([entry('Stays')]);
     const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
     expect(md).toContain(`\`${FIRST}\``);
+    expect(md).not.toContain('Fixed since');
+  });
+});
+
+describe('an answer says that a known one is gone', () => {
+  it('marks that one and counts it apart', async () => {
+    const { cwd, dir } = await afterReview(['A `tick` in it', 'The total is cut off']);
+    // the title as the pack printed it, without the code quotes
+    const r = await attach(cwd, dir, { gone: [{ route: '/pricing', title: "A 'tick' in it" }] });
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.stderr).toContain('attached 0 findings; 1 reported by an earlier review, not checked again; 1 no longer there, says the reviewer\n');
+    expect((await stored(dir)).review?.known).toEqual([entry('A `tick` in it', { gone: true }), entry('The total is cut off')]);
+  });
+
+  it('also when a picture answer is attached with it', async () => {
+    const { cwd, dir } = await afterReview();
+    const r = await attach(cwd, dir, { gone: [{ route: '/pricing', title: 'Pricing is misspelled' }] }, { reviewer: {}, findings: [], answers: [] });
+    expect(r).toMatchObject({ code: 0 });
+    expect((await stored(dir)).review?.known).toEqual([entry('Pricing is misspelled', { gone: true })]);
+  });
+
+  it.each([
+    ['another title', { route: '/pricing', title: 'No such fault' }],
+    ['another route', { route: '/about', title: 'Pricing is misspelled' }],
+  ])('is refused for %s', async (_what, gone) => {
+    const { cwd, dir } = await afterReview();
+    const r = await attach(cwd, dir, { gone: [gone] });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`gone[0]: the pack lists no known finding "${gone.title}" on ${gone.route}`);
+    expect((await stored(dir)).review).toBeUndefined();
   });
 });

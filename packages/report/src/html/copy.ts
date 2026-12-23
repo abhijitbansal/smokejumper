@@ -537,6 +537,7 @@ export const COPY = {
     ranNothingNew: 'An AI reviewed the pages and found nothing new to suggest.',
     known: (n: number) => `Reported by an earlier review, not checked again here (${n})`,
     knownRun: (run: string) => `run ${run}`,
+    gone: (n: number) => `No longer there, says the reviewer (${n})`,
     /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
     judgeOnly: (reason?: 'unattended' | 'declined') => `The spec rules were judged by an AI, but the pages were not reviewed${reason === 'declined' ? ' (declined)' : ''}.`,
     notRunUnattended:

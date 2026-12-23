@@ -652,6 +652,7 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['review.smallThings', () => COPY.review.smallThings(3), 'Small things (3)'],
   ['review.known', () => COPY.review.known(16), 'Reported by an earlier review, not checked again here (16)'],
   ['review.knownRun', () => COPY.review.knownRun('20261201-080000-aaaa'), 'run 20261201-080000-aaaa'],
+  ['review.gone', () => COPY.review.gone(2), 'No longer there, says the reviewer (2)'],
   ['performance.slowTwice', () => COPY.performance.slowTwice('2.0 s on a second load', '10 s'), 'Page took 2.0 s on a second load (over 10 s)'],
   [
     'performance.slowIntro',

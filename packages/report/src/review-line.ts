@@ -27,8 +27,13 @@ const NAMED_RULES = { most: 5, chars: 120 };
 export function renderReviewLine(report: Report): string | null {
   const state = reviewStateLine(report);
   // the summary holds one line about the review, so what an earlier one reported is counted on it, apart from the suggestions
-  const known = report.review?.known?.length ?? 0;
-  const line = state === null || known === 0 ? state : `${state}; ${known} reported by an earlier review, not checked again`;
+  const known = report.review?.known ?? [];
+  const gone = known.filter((k) => k.gone === true).length;
+  const apart = [
+    ...(known.length > gone ? [`${known.length - gone} reported by an earlier review, not checked again`] : []),
+    ...(gone > 0 ? [`${gone} no longer there, says the reviewer`] : []),
+  ];
+  const line = state === null ? state : [state, ...apart].join('; ');
   // the review's own verdicts: those of the run's judge have their table in the summary
   const failed = failedRules(report.review?.judgments ?? []);
   return line === null || failed.length === 0 ? line : `${line}; judged as failed: ${namedRules(failed, NAMED_RULES, escapeMarkdown)}`;

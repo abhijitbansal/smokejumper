@@ -70,4 +70,27 @@ describe('the review line of summary.md', () => {
   it('says nothing of them without any', () => {
     expect(renderReviewLine(reviewed(undefined, [finding]))).toBe('AI review (advisory): 1 suggestion');
   });
+
+  it('counts the ones the reviewer says are gone apart, on the same line', () => {
+    expect(renderReviewLine(reviewed([known('a'), known('b', { gone: true })]))).toBe('AI review (advisory): 0 suggestions; 1 reported by an earlier review, not checked again; 1 no longer there, says the reviewer');
+    expect(renderReviewLine(reviewed([known('b', { gone: true })]))).toBe('AI review (advisory): 0 suggestions; 1 no longer there, says the reviewer');
+  });
+});
+
+describe('the Review tab with a finding the reviewer says is gone', () => {
+  const html = reviewTab(reviewed([known('Still there'), known('Fixed since', { gone: true })]));
+  const part = (name: string): string => textOf(new RegExp(`<details[^>]*data-part="${name}"[^>]*>.*?</details>`, 's').exec(html)?.[0] ?? '');
+
+  it('lists it apart, in the words of the reviewer', () => {
+    expect(part('known')).toContain('Reported by an earlier review, not checked again here (1)');
+    expect(part('known')).not.toContain('Fixed since');
+    expect(part('known-gone')).toContain('No longer there, says the reviewer (1)');
+    expect(part('known-gone')).toContain('Fixed since');
+  });
+
+  it('has no list of unchecked ones when all are gone', () => {
+    const all = reviewTab(reviewed([known('Fixed since', { gone: true })]));
+    expect(all).not.toContain('not checked again');
+    expect(all).toContain('No longer there, says the reviewer (1)');
+  });
 });
