@@ -490,8 +490,8 @@ export const install = {
   },
   needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium, and git, for impact and run --changed.',
   /**
-   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` is the `crawl` block
-   * of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
+   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` the start of the `crawl`
+   * block of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
    * word for word. check-commands.mjs reads each line back against packages/cli/src/init/config-template.ts and
    * packages/spec/src/config-reference.ts.
    */
