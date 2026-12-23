@@ -65,7 +65,8 @@ After an upgrade of the package:
   - a single-label name (`https://wiki`)
   - a wildcard DNS name that maps to a private address (`nip.io`, `sslip.io`)
   - a tunnel to a local or private server (`ngrok`, `trycloudflare`, `loca.lt`, `localhost.run`, `*.ts.net`)
-- Its name contains none of `staging`, `stage`, `stg`, `uat`, `qa`, `sandbox`, `beta`, `preview`, `dev` or `internal` (a substring, so `device.example.com` also asks).
+  - a host where anyone publishes a preview: `*.pages.dev`, `*.workers.dev`, `*.vercel.app`, `*.netlify.app`
+- Its name without the last label contains none of `staging`, `stage`, `stg`, `uat`, `qa`, `sandbox`, `beta`, `preview`, `dev` or `internal` (a substring, so `device.example.com` also asks). The last label is left out, so `example.dev` is not a test site, while `dev.example.com` is.
 
 Also:
 
@@ -107,12 +108,12 @@ What is a yes and what is not:
 
 Write the model that did the review into the answer's `reviewer.model`; for the text-only review write `text only`. The ladder picks a model. It never replaces the yes.
 
-## One browser at a time
+## Browser runs at a time
 
-Every run starts its own Chromium, and two at once can wedge a machine.
+Every run starts its own Chromium, and too many at once can wedge a machine. Run one at a time unless the user allows more: then as many as the user says, never more than five.
 
-- Run `pgrep -fl chrome-headless-shell`: count only the lines without `--type=` (the others are helpers of one browser): when one is left, another run owns the browser, so wait until it is gone.
-- If it is still there after a few minutes, tell the user what is running and ask.
+- Run `pgrep -fl chrome-headless-shell`: count only the lines without `--type=` (the others are helpers of one browser): each is one browser. When as many are running as may run at once, wait until one is gone.
+- If none goes after a few minutes, tell the user what is running and ask.
 - The commands are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows PowerShell, put paths in double quotes instead of single quotes, and skip the `pgrep` check (or use `Get-Process chrome-headless-shell`).
 
 ## Sign-in
@@ -175,7 +176,7 @@ A first word that is not in the table is no job: ask the user what they want. Th
 
 ## Rules
 
-- Run one smokejumper run at a time: each run starts its own browser.
+- Run one smokejumper run at a time unless the user allows more (five at most): each run starts its own browser.
 - Never paste the API key or other secrets into specs, reports, answer files or messages.
 - Never read or print a file under `.auth/`: it is the user's session.
 - Before the user shares a report (`report.html`, its shareable copy, a zip of `report --zip`, `report.json` or a log with `--json` output), tell them what it names: "How this run was set up" on the Overview and `report.json` list the branch, the commit, the name of each environment variable that changed the run and up to 30 uncommitted files. Values of headers, credentials and keys are not stored. The shareable copy and the zip also hold the screenshots.

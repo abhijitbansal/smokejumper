@@ -92,6 +92,19 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
       expect(definition()).toMatch(/Vercel[^.]*`-git-`/);
     });
 
+    // D445: `.dev` and `.qa` are real top-level domains, so a name part is looked for before the last label only
+    it('reads the name parts without the last label, so example.dev is no test site and dev.example.com is one', () => {
+      expect(definition()).toContain('Its name without the last label contains none of `staging`');
+      expect(definition()).toContain('so `example.dev` is not a test site, while `dev.example.com` is');
+      expect(definition()).toContain('`device.example.com` also asks');
+    });
+
+    // D445: hosts where anyone publishes a preview; `pages.dev` no longer asks by its name
+    it.each(['`*.pages.dev`', '`*.workers.dev`', '`*.vercel.app`', '`*.netlify.app`'])('still asks for %s', (token) => {
+      const notPublic = section(definition(), 'It is not any of these:', 'Its name without the last label');
+      expect(notPublic).toContain(token);
+    });
+
     it.each(['references/qa-change.md', 'references/review.md', 'references/bootstrap-specs.md'])('%s points at the definition and does not repeat the host list', (file) => {
       const text = read(file);
       expect(text).toContain('What counts as public, in [SKILL.md](../SKILL.md)');
