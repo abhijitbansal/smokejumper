@@ -95,9 +95,10 @@
 - Journeys do more of what a visitor would do:
 
   - A tab that a click opens late, up to 5 seconds after it, is followed.
-  - When several links of one name lead to the same address, the first is clicked. They used to stop the step.
+  - When several plain links of one name lead to the same address, the first is clicked. They used to stop the step. Links that a script handles, links to the page itself, and links to delete or to sign out still stop it.
   - `Click "Archive"` no longer turns on a switch or ticks a box named "Archive and delete all" when "Archive" itself is on the page.
-  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name.
+  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name. The step fails when the box does not change.
+  - When a journey clicks a text and a checkbox or switch holds the same words, it warns and names the box.
 
 - The files your coding agent reads are smaller and easier to answer:
 
