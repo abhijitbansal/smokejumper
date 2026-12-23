@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { routeSlug, type PageResult, type Report } from '@smokejumper/core';
+import { routeSlug, wasRefused, type PageResult, type Report } from '@smokejumper/core';
 import { checkNamedPath, checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun, UNUSABLE_NAME } from '../commands/review-paths';
 import { buildPageStats, parseRequestLog, passId, type PageStatsOptions } from './stats';
 import type { AnalysisStats, PageStats } from './types';
@@ -13,6 +13,7 @@ type NotAnalyzed = AnalysisStats['notAnalyzed'][number];
 
 const REASON = {
   skipped: 'not visited (skipped for the time budget)',
+  refused: 'not checked (the site refused the page)',
   noLog: 'no request log',
   unsafe: 'unsafe path in report.json',
   outside: 'request log path outside the run directory',
@@ -112,6 +113,7 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
     return null;
   };
   if (page.skipped !== undefined) return leave(REASON.skipped);
+  if (wasRefused(page)) return leave(REASON.refused);
   if (page.requestLog === undefined) return leave(REASON.noLog);
   const located = await locateLog(run.realRunDir, run.dir, page.requestLog);
   if (!located.ok) return leave(located.reason, located.warn ? page.requestLog : undefined);

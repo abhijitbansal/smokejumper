@@ -5,11 +5,11 @@ import { byText, changeOf } from './coverage-change';
 import type { PageRec, RunRec } from './record';
 import { storedGlobsMatcher } from './stored-globs';
 
-/** The page passes of a run that were loaded, by route. */
+/** The page passes of a run that were loaded and not refused, by route. */
 export function routesOf(run: RunRec): ReadonlyMap<string, readonly PageRec[]> {
   const out = new Map<string, PageRec[]>();
   for (const page of run.pages) {
-    if (page.kind !== 'page' || page.skipped) continue;
+    if (page.kind !== 'page' || page.skipped || page.refused) continue;
     const list = out.get(page.route);
     if (list === undefined) out.set(page.route, [page]);
     else list.push(page);
@@ -38,7 +38,8 @@ interface Sides {
   toRoutes: ReadonlyMap<string, string>;
   toLoaded: ReadonlyMap<string, readonly PageRec[]>;
   skipped: ReadonlySet<string>;
-  named: (pathname: string) => boolean | undefined;
+  refused: ReadonlySet<string>;
+  named:(pathname: string) => boolean | undefined;
 }
 
 function sidesOf(from: RunRec, to: RunRec): Sides {
@@ -51,7 +52,8 @@ function sidesOf(from: RunRec, to: RunRec): Sides {
     toRoutes: new Map((to.asked?.specs ?? []).map((s) => [s.id, s.route] as const)),
     toLoaded: routesOf(to),
     skipped: new Set(to.pages.filter((p) => p.skipped).map((p) => p.route)),
-    named: storedGlobsMatcher(to.excluded?.globs ?? []),
+    refused: new Set(to.pages.filter((p) => p.refused).map((p) => p.route)),
+    named:storedGlobsMatcher(to.excluded?.globs ?? []),
   };
 }
 
@@ -89,6 +91,7 @@ function causeOf(sides: Sides, route: string, passes: readonly PageRec[]): Cover
   // a crawl finds a route by its links, so a deleted spec does not take the route away
   if (!to.crawl && specGone(sides, route)) return 'spec-gone';
   if (specs.length > 0 && specs.every((s) => s.run === 'not-chosen')) return 'not-chosen';
+  if (sides.refused.has(route)) return 'refused';
   // a crawl that could not read its links found no route by them: that says why, whether the run stopped there or not
   if (to.crawl && to.pages.some((p) => p.unfinished.includes(UNREAD_LINKS))) return 'unread-links';
   if (sides.skipped.has(route) || to.verdict === 'INCOMPLETE') return 'stopped';

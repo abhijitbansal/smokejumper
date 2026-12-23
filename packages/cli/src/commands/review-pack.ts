@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path';
-import { fingerprint, type Report } from '@smokejumper/core';
+import { fingerprint, ranChecks, wasRefused, type Report } from '@smokejumper/core';
 import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
@@ -200,6 +200,8 @@ function whyNotReviewable(pages: CheckedPage[], widths: number[]): string {
   if (atWidths.some((p) => p.screenshotProblem === UNSAFE_PATH)) return UNSAFE_PATH;
   if (atWidths.some((p) => p.screenshotProblem === OUTSIDE_PATH)) return OUTSIDE_PATH;
   if (atWidths.some((p) => p.screenshotProblem === UNUSABLE_NAME)) return UNUSABLE_NAME;
+  const asked = atWidths.length > 0 ? atWidths : pages;
+  if (asked.some(wasRefused) && !asked.some(ranChecks)) return 'not checked (the site refused the page)';
   // the screenshot is of the login page or of a third party's page: a review of it would be a review of the wrong page
   if (atWidths.some((p) => p.landed === true && p.screenshot !== undefined)) return LANDED_ELSEWHERE;
   if (pages.some((p) => p.screenshot !== undefined)) return `no screenshot at the chosen widths (${widths.join(', ')})`;
