@@ -30,6 +30,11 @@ export interface RunOptions {
   /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
   https?: boolean;
   server?: TestServer;
+  /**
+   * A name under `.localhost` that the page may load from: the browser finds it on this machine, and it is another site
+   * than the page's own, which `localhost` and `127.0.0.1` are not.
+   */
+  otherSite?: string;
   /** The pass carries credentials (a saved sign-in, http access): destructive paths are never requested, and its link probe skips them as `run.ts` makes it do. */
   guardDestructive?: boolean;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
@@ -78,6 +83,8 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },
         onContext: async (context) => {
           await blockNonLoopback(context);
+          // the route added last is asked first
+          if (opts.otherSite !== undefined) await context.route(`http://${opts.otherSite}:*/**`, (route) => route.continue());
           if (opts.https) await frontHttps(context, target.port);
         },
       });

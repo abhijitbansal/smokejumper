@@ -156,7 +156,7 @@ describe('console check on what comes from frames (D454)', () => {
         '/refused-200': refusing(200),
       },
     });
-    elsewhere = `http://localhost:${other.port}`;
+    elsewhere = `http://vendor.localhost:${other.port}`;
     env = await createEnv({
       routes: {
         '/frames/trigger-other-port.html': page(iframe(`${other.url}/frame.html`)),
@@ -177,7 +177,7 @@ describe('console check on what comes from frames (D454)', () => {
     await other.close();
   });
 
-  const run = (name: string) => env.run({ path: `/frames/${name}.html`, checks: [consoleCheck] });
+  const run = (name: string) => env.run({ path: `/frames/${name}.html`, checks: [consoleCheck], otherSite: 'vendor.localhost' });
 
   it('reports an error that a frame of another origin of the same site writes as advisory, saying why', async () => {
     const r = await run('trigger-other-port');
