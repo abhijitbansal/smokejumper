@@ -2,7 +2,7 @@ import { captureAriaSnapshot, type FlowResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
 import { check, msg, OffOriginError } from './flow-actions';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type Skip } from './flow-types';
-import { refusingMask } from './mask-address';
+import { refusingMask } from './mask-answer';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseExpectRule } from './rules';
 import { ResolverExpectOutputSchema, type Assertion } from './schemas';
