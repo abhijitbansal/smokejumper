@@ -13,6 +13,7 @@ import {
   type NumberDelta,
   type Outlier,
   type PageDelta,
+  type PagePattern,
   type PageStats,
 } from './types';
 
@@ -51,6 +52,7 @@ export interface FlagWords {
   statusMix: (delta: PageDelta) => string;
   otherSitesNew: (change: OtherSites) => string;
   otherSitesGone: (change: OtherSites) => string;
+  pattern: (pattern: PagePattern) => string;
 }
 
 /** The requests to other sites that only one of two runs made, over the whole run. */
@@ -62,11 +64,38 @@ export interface OtherSites {
 }
 
 const HOSTS_NAMED = 5;
-const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+export const counted = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+/** `2 with 403, 1 with net::ERR_BLOCKED_BY_ORB` */
+export const reasonWords = (reasons: readonly [string, number][]): string => reasons.map(([reason, n]) => `${n} with ${reason}`).join(', ');
 export const otherSitesWords = ({ addresses, pages, hosts }: OtherSites): string => {
   const more = hosts.length - HOSTS_NAMED;
   return `${counted(addresses, 'address', 'addresses')} on ${counted(pages, 'page', 'pages')}, at ${hosts.slice(0, HOSTS_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 };
+
+function patternMessage(pattern: PagePattern): string {
+  switch (pattern.kind) {
+    case 'redirect':
+      return pattern.self && pattern.hops === 1
+        ? 'the page answers its own address with a redirect before it loads; every visit waits for one more round trip'
+        : `the page goes through ${pattern.hops} redirects before it loads; every visit waits for each of them`;
+    case 'repeated-data': {
+      const others = pattern.others > 0 ? `, and ${counted(pattern.others, 'other address', 'other addresses')} more than once` : '';
+      return `${pattern.endpoint} is asked ${pattern.times} times by one page load${others}; a visitor downloads the same data again`;
+    }
+    case 'slow-body': {
+      const others = pattern.others > 0 ? `, and ${counted(pattern.others, 'other call was', 'other calls were')} late too` : '';
+      return `the body of ${pattern.endpoint} arrived ${pattern.ms} ms after its headers (${kb(pattern.bytes)} KB)${others}; what it fills shows that much later`;
+    }
+    case 'uncached-files':
+      return `${pattern.files} files with a hash in their name are sent with no Cache-Control, such as ${pattern.example}; a returning visitor may ask for each of them again`;
+    case 'failed-images':
+      return `${counted(pattern.count, 'image request', 'image requests')} of the page failed (${reasonWords(pattern.reasons)}), such as ${pattern.example}; a visitor may see a gap where a picture should be`;
+    case 'slow-server':
+      return pattern.requests === undefined
+        ? `the server sent the first byte of the page after ${pattern.ms} ms${pattern.lcpMs === null ? '' : ` (LCP ${pattern.lcpMs} ms)`}: the wait is the network or the server, not the page, and a visitor looks at a blank screen for it`
+        : `half of the ${pattern.requests} requests of the page waited ${pattern.ms} ms or longer for their first byte: the wait is the network or the server, not the page, and a visitor waits for it`;
+  }
+}
 
 const ANALYST_WORDS: FlagWords = {
   outlier: outlierMessage,
@@ -77,6 +106,7 @@ const ANALYST_WORDS: FlagWords = {
   statusMix: statusMixMessage,
   otherSitesNew: (change) => `requests to other sites that the compare run did not make: ${otherSitesWords(change)}`,
   otherSitesGone: (change) => `requests to other sites that only the compare run made: ${otherSitesWords(change)}`,
+  pattern: patternMessage,
 };
 
 type Draft = Omit<Flag, 'id'>;
@@ -125,9 +155,27 @@ function otherSiteDrafts(deltas: readonly PageDelta[], words: FlagWords): Draft[
   });
 }
 
-/** The outliers in their order, then each delta's rules in the order of `CompareFlag`, then the other sites, under the ids `F1`, `F2`, ... */
-export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDelta[], words: FlagWords = ANALYST_WORDS): Flag[] {
-  const drafts: Draft[] = outliers.map((outlier) => ({
+/** One flag for each thing a page load shows by itself. */
+function patternDrafts(pages: readonly PageStats[], words: FlagWords): Draft[] {
+  return pages.flatMap(({ key, route, viewport, patterns = [] }) =>
+    patterns.map((pattern) => ({
+      kind: pattern.kind,
+      route,
+      viewport,
+      page: key,
+      ...('endpoint' in pattern ? { endpoint: pattern.endpoint } : {}),
+      message: words.pattern(pattern),
+    })),
+  );
+}
+
+/** The times of a page that waited for the server are all high for that one reason: its flag says it, and they are not flagged. */
+const TIME_METRICS: ReadonlySet<Outlier['metric']> = new Set(['lcp', 'latency']);
+
+/** The outliers in their order, then each delta's rules in the order of `CompareFlag`, then the other sites, then what each page load shows by itself, under the ids `F1`, `F2`, ... */
+export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDelta[], words: FlagWords = ANALYST_WORDS, pages: readonly PageStats[] = []): Flag[] {
+  const waited = new Set(pages.filter((page) => page.patterns?.some((pattern) => pattern.kind === 'slow-server')).map((page) => page.key));
+  const drafts: Draft[] = outliers.filter((outlier) => !(TIME_METRICS.has(outlier.metric) && waited.has(outlier.page))).map((outlier) => ({
     kind: `outlier-${outlier.metric}`,
     route: outlier.route,
     viewport: outlier.viewport,
@@ -135,8 +183,10 @@ export function buildFlags(outliers: readonly Outlier[], deltas: readonly PageDe
     ...(outlier.endpoint === undefined ? {} : { endpoint: outlier.endpoint }),
     message: words.outlier(outlier),
   }));
-  for (const delta of deltas) for (const rule of delta.flags) drafts.push(...deltaDrafts(delta, rule, words));
-  drafts.push(...otherSiteDrafts(deltas, words));
+  for (const delta of deltas) {
+    for (const rule of delta.flags) if (!(rule === 'regression-lcp' && waited.has(delta.page))) drafts.push(...deltaDrafts(delta, rule, words));
+  }
+  drafts.push(...otherSiteDrafts(deltas, words), ...patternDrafts(pages, words));
   return drafts.map((draft, index) => ({ id: `F${index + 1}`, ...draft }));
 }
 
@@ -174,7 +224,7 @@ export function buildStats(input: {
     endpointSpread: endpointSpread(pages),
     compare,
     ...(compare === null && input.compareNote !== undefined ? { compareNote: input.compareNote } : {}),
-    flags: buildFlags(outliers, compare?.pages ?? []),
+    flags: buildFlags(outliers, compare?.pages ?? [], ANALYST_WORDS, pages),
   };
 }
 

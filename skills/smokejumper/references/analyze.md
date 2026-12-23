@@ -82,6 +82,15 @@ Every flag is a place to look, not a defect. Open the request log of the page be
 - `endpoint-gone`: the compare run's page called an endpoint this one does not. Check whether a feature of the page went missing.
 - `status-mix`: the count of `4xx`, `5xx` or failed calls differs from the compare run's (a request that the browser cancelled does not count). Check the failed calls of the page first.
 
+These six come from one load of the page, so they need no other page and no earlier run:
+
+- `slow-server`: the first byte of the page, or of most of its requests, was late. The LCP and latency flags of that page are left out. Say whether the server, a far region or the network of this machine explains it: one run cannot tell them apart.
+- `redirect`: the page redirects to itself, or through two hops or more, before it loads.
+- `repeated-data`: one load asks for the same data twice or more. A poll that fires while the page is watched looks the same, because a request log has no send time: read the code before you call it a defect.
+- `slow-body`: a small answer whose body arrived long after its headers. Ask what the server does between the two.
+- `uncached-files`: files with a hash in their name and no `Cache-Control`.
+- `failed-images`: image requests that were refused or blocked. A tracking pixel counts too: check that a visitor would see the gap.
+
 ## Rules
 
 - No anomaly without a cite: a flag id or a file of the pack, nothing else.

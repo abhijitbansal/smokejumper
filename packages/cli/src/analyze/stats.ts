@@ -1,5 +1,6 @@
 import { isHashPage, redactText, type Finding, type PageResult, type RequestLogEntry } from '@smokejumper/core';
 import { requestOutcome, type RequestOutcome } from '@smokejumper/report';
+import { pagePatterns } from './patterns';
 import { ANALYZE, type CallRef, type PageStats, type StatusMix } from './types';
 
 const MAX_THIRD_PARTY_HOSTS = 5;
@@ -293,6 +294,8 @@ export function buildPageStats(page: PageResult, log: readonly RequestLogEntry[]
     vitals,
     perfAudits: perfAudits(page, findings),
   };
+  const patterns = pagePatterns(calls, page.url, vitals.lcpMs);
+  if (patterns.length > 0) stats.patterns = patterns;
   if (page.specId !== undefined) stats.specId = page.specId;
   if (page.screenshot !== undefined) stats.screenshot = page.screenshot;
   if (page.screenshotFull !== undefined) stats.screenshotFull = page.screenshotFull;

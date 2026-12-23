@@ -5,8 +5,8 @@
  * `analyze --print` keep the words of `flags.ts`.
  */
 import { capText, type AnalysisItem } from '@smokejumper/core';
-import { buildFlags, otherSitesWords, percent, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
-import type { AnalysisStats, Flag, Outlier, PageDelta } from '../analyze/types';
+import { buildFlags, counted, otherSitesWords, percent, reasonWords, WATCHED_STATUS, type FlagWords } from '../analyze/flags';
+import type { AnalysisStats, Flag, Outlier, PageDelta, PagePattern } from '../analyze/types';
 
 const ENDPOINT_MAX = 300;
 const MESSAGE_MAX = 500;
@@ -45,6 +45,29 @@ function statusSentence({ statusMix: { current, previous } }: PageDelta): string
     .join(' ');
 }
 
+function patternSentence(pattern: PagePattern): string {
+  switch (pattern.kind) {
+    case 'redirect':
+      return pattern.self && pattern.hops === 1
+        ? 'The page redirects to its own address before it loads, so every visit waits for one more round trip.'
+        : `The page goes through ${pattern.hops} redirects before it loads, so every visit waits for each of them.`;
+    case 'repeated-data': {
+      const others = pattern.others > 0 ? ` ${counted(pattern.others, 'other address is', 'other addresses are')} asked more than once too.` : '';
+      return `One page load asks ${pattern.endpoint} ${pattern.times} times, so a visitor downloads the same data again.${others}`;
+    }
+    case 'slow-body':
+      return `The body of ${pattern.endpoint} arrived ${pattern.ms} ms after the server started to answer, so what it fills shows that much later.`;
+    case 'uncached-files':
+      return `${pattern.files} files that get a new name when they change are sent with no Cache-Control header, such as ${pattern.example}, so a returning visitor may ask for each of them again.`;
+    case 'failed-images':
+      return `${counted(pattern.count, 'image request', 'image requests')} of the page failed (${reasonWords(pattern.reasons)}), such as ${pattern.example}. A visitor may see a gap where a picture should be.`;
+    case 'slow-server':
+      return pattern.requests === undefined
+        ? `The server took ${pattern.ms} ms to send the first byte of the page. The wait is the network or the server, and a visitor looks at a blank screen for it.`
+        : `Half of the ${pattern.requests} requests of the page waited ${pattern.ms} ms or longer for an answer. The wait is the network or the server.`;
+  }
+}
+
 const PLAIN_WORDS: FlagWords = {
   outlier: outlierSentence,
   transferGrew: (change) => `It transferred ${size(change.previous)} in the earlier run and transfers ${size(change.current)} now${percent(change)}.`,
@@ -54,6 +77,7 @@ const PLAIN_WORDS: FlagWords = {
   statusMix: statusSentence,
   otherSitesNew: (change) => `Other sites are asked for something the earlier run did not ask them for: ${otherSitesWords(change)}.`,
   otherSitesGone: (change) => `Other sites are no longer asked for something the earlier run asked them for: ${otherSitesWords(change)}.`,
+  pattern: patternSentence,
 };
 
 /** The addresses of the routes that have more than one, by page key: a sentence of such a route says which address it means. */
@@ -69,7 +93,7 @@ const isLow = (flag: Flag, outliers: readonly Outlier[]): boolean =>
 /** The first `max` flags of `stats` as the report holds them. */
 export function reportItems(stats: AnalysisStats, max: number): AnalysisItem[] {
   const outliers = stats.outliers;
-  const plain = new Map(buildFlags(outliers, stats.compare?.pages ?? [], PLAIN_WORDS).map((flag) => [flag.id, flag.message]));
+  const plain = new Map(buildFlags(outliers, stats.compare?.pages ?? [], PLAIN_WORDS, stats.pages).map((flag) => [flag.id, flag.message]));
   const addresses = addressesToName(stats.pages);
   return stats.flags.slice(0, max).map((flag) => {
     const { id, route, viewport, endpoint, page } = flag;
