@@ -119,6 +119,11 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         // a row of a list each, with a handler added by script: what the second row does is not what the first does
         '/rows': respond.html(page(`<ul><li>One <a href="#!">Delete</a></li><li>Two <a href="#!">Delete</a></li></ul><script>for (const a of document.querySelectorAll('a')) a.addEventListener('click', () => fetch('/removed'));</script>`)),
         '/lone-open': respond.html(page('<a href="#!">Open</a>')),
+        // the text is written in another case than the step, with space around it
+        '/part-case': respond.html(page(`<div onclick="${says('Archived')}">  Archive  </div><button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
+        // a switch named whole, in another case than the step: its own text must not count against it
+        '/case-switch': respond.html(page(`<p>Dark mode</p><button role="switch" aria-checked="false" onclick="${says('Turned on')}">Dark mode</button>`)),
+        '/part-box': respond.html(page('<div>Archive</div><div>Archive</div><label><input type="checkbox" aria-checked="false">Archive and delete all</label>')),
         '/reference': target('Reference'),
         '/building': target('Building'),
         '/keys': target('Keys'),
@@ -303,6 +308,34 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const fake = fakeModel([{ when: 'Archive', reply: { actions: [{ kind: 'click', target: { role: 'switch', name: 'Archive' } }] } }]);
     const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"', undefined, { model: client(fake) });
     expect(result.steps).toMatchObject([{ status: 'failed', error: '{"role":"switch","name":"Archive"} names it only in part, and the page says "Archive" itself' }]);
+  });
+
+  it('clicks the text that says the name in another case, not a switch that holds it in part, and again from the cache', async () => {
+    const { result, dir } = await runLinks('/part-case', 'Click "archive"', 'shows "Archived"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const again = await runLinks('/part-case', 'Click "archive"', 'shows "Archived"', { cacheDir: dir });
+    expect(again.result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  it('presses a switch named whole in another case than the step, and again from the cache', async () => {
+    const { result, dir } = await runLinks('/case-switch', 'Click "dark mode"', 'shows "Turned on"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const again = await runLinks('/case-switch', 'Click "dark mode"', 'shows "Turned on"', { cacheDir: dir });
+    expect(again.result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  const PART = { role: 'checkbox', name: 'Archive' };
+
+  it.each<[string, Record<string, unknown>]>([
+    ['check', { kind: 'check', target: PART }],
+    ['uncheck', { kind: 'uncheck', target: PART }],
+    ['press', { kind: 'press', key: 'Space', target: PART }],
+    ['check by its label', { kind: 'check', target: { label: 'Archive' } }],
+    ['check in another case', { kind: 'check', target: { role: 'checkbox', name: 'archive' } }],
+  ])('lets the model %s no box that it names in part, when the page says exactly the name of the step', async (_what, action) => {
+    const fake = fakeModel([{ when: 'Archive', reply: { actions: [action] } }]);
+    const { result } = await runLinks('/part-box', 'Click "Archive"', undefined, { model: client(fake) });
+    expect(result.steps).toMatchObject([{ status: 'failed', error: expect.stringMatching(/names it only in part, and the page says "[Aa]rchive" itself$/) }]);
   });
 
   it('presses the one checkbox whose name holds the name when no text says exactly it', async () => {

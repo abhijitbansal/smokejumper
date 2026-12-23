@@ -4,6 +4,7 @@ import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppe
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
 import type { TabEffect } from './flow-tabs';
+import { namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
@@ -91,6 +92,9 @@ async function pollUntil<T>(ms: number, probe: () => Promise<T | null>): Promise
   }
 }
 
+/** The actions that can turn a switch or a checkbox on. */
+const PRESSES: ReadonlySet<Action['kind']> = new Set(['click', 'check', 'uncheck', 'press']);
+
 /** A match that is a link, or inside one. */
 const IN_A_LINK = ':is(a[href], a[href] *, area[href], [role="link"], [role="link"] *)';
 
@@ -110,7 +114,8 @@ async function placesAmong(scope: ActionScope, matches: PwLocator, name?: string
  * The one visible element a locator names, or an error saying how many it matched. A click also takes the first of several
  * links that all lead to one address: they are one choice.
  */
-async function resolveOne(scope: ActionScope, t: Locator, ms: number, isClick: boolean): Promise<PwLocator> {
+async function resolveOne(scope: ActionScope, t: Locator, ms: number, kind: Action['kind']): Promise<PwLocator> {
+  const isClick = kind === 'click';
   const visible = (): PwLocator => locate(scope.page, t).filter({ visible: true });
   let seen = 0;
   const found = await pollUntil(ms, async () => {
@@ -120,7 +125,7 @@ async function resolveOne(scope: ActionScope, t: Locator, ms: number, isClick: b
     return isClick && seen > 1 && (await placesAmong(scope, visible(), nameOf(t))) === 'one' ? visible().first() : null;
   });
   if (found) {
-    if (isClick && (await outweighedByText(scope, t))) throw new Error(`${JSON.stringify(t)} names it only in part, and the page says "${'name' in t ? t.name : ''}" itself`);
+    if (PRESSES.has(kind) && (await outweighedByText(scope, t))) throw new Error(`${JSON.stringify(t)} names it only in part, and the page says "${nameOf(t)}" itself`);
     return found;
   }
   if (seen === 0) throw new Error(`no visible element matches ${JSON.stringify(t)}`);
@@ -174,7 +179,7 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   };
   try {
     const target = 'target' in action ? action.target : undefined;
-    const el = target === undefined ? undefined : await unlessStopped(resolveOne(scope, target, scope.timeouts.resolveMs, action.kind === 'click'));
+    const el = target === undefined ? undefined : await unlessStopped(resolveOne(scope, target, scope.timeouts.resolveMs, action.kind));
     // a tab that opened late, while the element was looked for, is the page the action is made and watched on
     if (scope.page !== page) {
       watch?.close();
@@ -327,30 +332,33 @@ async function answering(scope: ActionScope, alternatives: Action[], whole: bool
 }
 
 /**
- * What a click turns on or off (D471). A part of its name is not enough where a text of the page says the name exactly:
- * `Click "Archive"` must not turn on a switch named `Archive and delete all`.
- */
-const TOGGLE_ROLES: ReadonlySet<string> = new Set(['switch', 'checkbox', 'radio']);
-
-const isToggle = (t: Locator): boolean => 'role' in t && TOGGLE_ROLES.has(t.role);
-
-/** Whether a visible element of the page says exactly the name that one of `targets` looks for as a text. */
-async function saysExactly(page: Page, targets: Locator[]): Promise<boolean> {
-  for (const t of targets) {
-    const whole = 'text' in t ? wholeName(t) : null;
-    if (whole !== null && (await visibleCount(page, whole)) > 0) return true;
-  }
-  return false;
-}
-
-/**
- * A switch, checkbox or radio button that `t` names only in part, on a page that says the step's name exactly. A rule
- * never picks one; this holds a cached or model action to the same.
+ * A switch, checkbox or radio button that `t` names only in part, on a page that says the step's name exactly (D471):
+ * `Click "Archive"` must not turn on a switch named `Archive and delete all`. A rule never picks one; this holds a cached
+ * or model action to the same.
  */
 async function outweighedByText(scope: ActionScope, t: Locator): Promise<boolean> {
-  const whole = wholeName(t);
-  if (!isToggle(t) || whole === null || scope.namedTexts === undefined) return false;
-  return (await visibleCount(scope.page, whole)) === 0 && (await saysExactly(scope.page, scope.namedTexts));
+  if (scope.namedTexts === undefined) return false;
+  return (await namesPartOfToggle(scope.page, t)) && (await saysExactly(scope.page, scope.namedTexts));
+}
+
+/** The alternatives but the switches, checkboxes and radio buttons that answer to a part of their name only. */
+async function withoutPartToggles(scope: ActionScope, alternatives: Action[]): Promise<Action[]> {
+  const kept: Action[] = [];
+  for (const alt of alternatives) {
+    const target = targetOf(alt);
+    if (target === undefined || !(await namesPartOfToggle(scope.page, target))) kept.push(alt);
+  }
+  return kept;
+}
+
+/** The first text alternative that one visible text of the page says whole in another case, or null. */
+async function anyCaseText(scope: ActionScope, texts: Action[]): Promise<Action | null> {
+  for (const alt of texts) {
+    const named = targetOf(alt);
+    const target = named === undefined ? null : await saidInAnyCase(scope.page, named, scope.timeouts.actionMs);
+    if (target !== null) return { ...alt, target } as Action;
+  }
+  return null;
 }
 
 /**
@@ -367,10 +375,15 @@ export async function firstResolvable(scope: ActionScope, alternatives: Action[]
     await scope.lateTab?.();
     const preferred = alternatives[0];
     if (preferred !== undefined && targetOf(preferred) === undefined) return preferred;
+    /** whether a switch or checkbox was passed over for a text that says the name, which the text is then taken for */
+    let passedOver = false;
     for (const group of [controls, texts]) {
       for (const whole of [true, false]) {
         const barToggles = group === controls && !whole && (await saysExactly(scope.page, textTargets));
-        const asked = barToggles ? group.filter((alt) => !isToggle(targetOf(alt) as Locator)) : group;
+        const asked = barToggles ? await withoutPartToggles(scope, group) : group;
+        passedOver ||= asked.length < group.length;
+        const said = group === texts && !whole && passedOver ? await anyCaseText(scope, texts) : null;
+        if (said !== null) return said;
         const { found, several } = await answering(scope, asked, whole);
         if (found !== null || several) return found;
       }
@@ -493,8 +506,11 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
   if (name === undefined) return undefined;
   const whole = sought.filter((t) => !('text' in t)).flatMap((t) => wholeName(t) ?? []);
   // as the step looked: beside a text that says the name exactly, a switch is not asked by a part of its name
-  const exact = await within(REASON_MS, saysExactly(scope.page, sought));
-  const targets = exact === true ? sought.filter((t) => !isToggle(t)) : sought;
+  let targets = sought;
+  if ((await within(REASON_MS, saysExactly(scope.page, sought))) === true) {
+    const kept = await within(REASON_MS, withoutPartToggles(scope, alternatives));
+    targets = kept?.flatMap((alt) => targetOf(alt) ?? []) ?? sought;
+  }
   const controls = targets.filter((t) => !('text' in t));
   // what was ambiguous is what is named: whole names before parts of names, and controls before texts (a text match counts
   // every element that says the word)
