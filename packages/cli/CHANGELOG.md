@@ -102,8 +102,8 @@
 - The files your coding agent reads are smaller and easier to answer:
 
   - The visual pass is one picture job for every two pages, each with its own answer file: `review/visual-<n>.md` in place of `review/visual.md`. Each of the ten questions is answered once per page.
-  - `review --ingest` drops a finding that another answer file or a code check already has, and says which. Two answers with one title on one page used to be refused.
-  - The review pack always keeps the start page, lists the pictures further down a page, and says why there is nothing to judge.
+  - `review --ingest` drops a finding only when it is clearly the same as one that another answer file or a code check already has, and says which. In doubt both stay. Two answers with one title on one page used to be refused.
+  - The start page is reviewed on top of `--max-pages`. The review pack lists the pictures further down a page, and says why there is nothing to judge.
   - The review of a run of specs lists what the review of an earlier run already reported on the same pages. The new report still shows it, folded and not counted, as not checked again; a reviewer can say that it is gone.
   - The analysis pack is small enough to read in one go, and one-off addresses are no longer reported as new and gone on every run.
   - `analyze` also flags redirects before a page loads, data asked for twice, answers that arrive slowly, hashed files without a cache header, images that fail and a slow server. A page that was slow because of the server has one flag instead of several.
