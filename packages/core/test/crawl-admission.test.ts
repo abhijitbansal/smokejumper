@@ -1,11 +1,12 @@
 // What a crawl admits, loads and says, with the real link probes against a loopback server. Only the page pass is a fake: it
 // answers as a pass would (status, links, a refused mark) without a browser. The pass itself is covered in the browser tests.
 import { writeFile } from 'node:fs/promises';
+import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { executeRun, silentLogger, type RunDeps, type RunPlan } from '../src/index';
+import { executeRun, silentLogger, type CheckPlugin, type RunDeps, type RunPlan } from '../src/index';
 import { runPagePass, type PagePassInput, type PagePassResult } from '../src/page-pass';
 import { mkSpecIn, freshRunDir } from './run-harness';
 
@@ -21,6 +22,7 @@ interface Answer {
   links?: string[];
   refused?: number;
   findings?: PagePassResult['findings'];
+  runFacts?: string[];
 }
 
 const html = (title: string, filler = '') => respond.html(`<!doctype html><title>${title}</title><h1>${title}</h1>${filler}`);
@@ -29,6 +31,8 @@ let server: TestServer;
 let root: string;
 let loaded: string[];
 let answers: Record<string, Answer>;
+/** how the server answers `/account`, as each test sets it */
+let accountAnswer: (res: ServerResponse) => void;
 /** what each pass that probes was told about the run, at the time it probed */
 let toldStopped: Array<boolean | undefined>;
 
@@ -77,6 +81,7 @@ async function fakePass(input: PagePassInput): Promise<PagePassResult> {
     links: (answer.links ?? []).map(absolute),
     ...(refused ? { linksUnread: true as const } : {}),
     ...(answer.longLinks ? { longLinks: true as const } : {}),
+    ...(answer.runFacts ? { runFacts: answer.runFacts } : {}),
     warnings: [],
   };
 }
@@ -105,6 +110,8 @@ beforeEach(async () => {
       '/x/index.html': html('X'),
       '/y': html('Y'),
       '/y.html': html('Another page'),
+      '/about': html('About'),
+      '/account': (_req, res) => accountAnswer(res),
     },
   });
 });
@@ -112,7 +119,7 @@ afterEach(async () => {
   await server.close();
 });
 
-const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; excludes?: string[] } = {}, auth?: RunDeps['auth']) =>
+const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; excludes?: string[] } = {}, auth?: RunDeps['auth'], checks: CheckPlugin[] = []) =>
   executeRun(
     {
       mode: 'crawl',
@@ -127,7 +134,7 @@ const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; exclude
       crawl: { startURL: `${server.url}/`, maxPages: limits.maxPages ?? 30, excludes: limits.excludes ?? [], viewports: [1440] },
       ...over,
     },
-    { checks: [], log: silentLogger, browser: {} as Browser, ...(auth ? { auth } : {}) },
+    { checks, log: silentLogger, browser: {} as Browser, ...(auth ? { auth } : {}) },
   );
 
 const routes = (outcome: Awaited<ReturnType<typeof crawl>>): string[] => outcome.pages.map((page) => page.route).sort();
@@ -521,6 +528,63 @@ describe('a crawl that the site refuses', () => {
   it('gates the same link in a run that was not refused', async () => {
     answers['/'] = { findings: brokenLink('/gone') };
     expect(await gates()).toEqual([true]);
+  });
+});
+
+describe('a rule that every page of a crawl has to clear', () => {
+  const rule: CheckPlugin = {
+    id: 'security',
+    listener: false,
+    runRules: [{ rule: 'missing-headers', clear: 'clear', why: 'nothing to protect' }],
+    create: () => ({ async setup() {}, async collect() {}, evaluate: async () => [] }),
+  };
+  const finding = { checkId: 'security', severity: 'low', gating: false, target: 'missing-headers', message: 'no header', details: { ruleId: 'missing-headers' }, route: '/', url: '/', viewport: 1440, evidence: {} } as const;
+  const answersWith =
+    (status: number, type = 'text/html') =>
+    (res: ServerResponse) =>
+      void res.writeHead(status, { 'content-type': type }).end('x');
+  const sendsTo =
+    (location: string) =>
+    (res: ServerResponse) =>
+      void res.writeHead(302, { location }).end();
+  /** Another origin of this machine; the probe stops before it, so nothing listens there. */
+  const ELSEWHERE = 'http://127.0.0.1:1';
+
+  /** A crawl of `/`, which links to `/about` and to `/account`; every page that is loaded is clear. */
+  async function crawled(account: (res: ServerResponse) => void, limits: { maxPages?: number } = {}) {
+    accountAnswer = account;
+    answers['/'] = { links: ['/about', '/account'], findings: [finding], runFacts: ['clear'] };
+    answers['/about'] = { runFacts: ['clear'] };
+    answers['/account'] = { runFacts: ['clear'] };
+    const outcome = await crawl({}, limits, undefined, [rule]);
+    return [outcome.findings.filter((f) => f.target === 'missing-headers').length, outcome.looked?.rulesOff];
+  }
+
+  it.each<[string, (res: ServerResponse) => void]>([
+    ['refuses with 401', answersWith(401)],
+    ['refuses with 403', answersWith(403)],
+    ['fails with 500', answersWith(500)],
+    ['fails with 503', answersWith(503)],
+    ['leaves for the authorisation page of another origin', sendsTo(`${ELSEWHERE}/authorize`)],
+    ['leaves for a login path of another origin', sendsTo(`${ELSEWHERE}/login`)],
+    ['leaves with an OAuth request', sendsTo(`${ELSEWHERE}/start?client_id=abc&state=1`)],
+    ['leaves with a SAML request', sendsTo(`${ELSEWHERE}/idp?SAMLRequest=abc`)],
+  ])('keeps its findings when a link %s: what is behind it is not known', async (_name, account) => {
+    expect(await crawled(account)).toEqual([1, []]);
+  });
+
+  it.each<[string, (res: ServerResponse) => void]>([
+    ['is not there', answersWith(404)],
+    ['is gone', answersWith(410)],
+    ['is a file', answersWith(200, 'application/pdf')],
+    ['leaves for a page of another site', sendsTo(`${ELSEWHERE}/blog`)],
+    ['is a page that is read', answersWith(200)],
+  ])('leaves them out when a link %s', async (_name, account) => {
+    expect(await crawled(account)).toEqual([0, ['missing-headers']]);
+  });
+
+  it('leaves them out when the page limit ends the crawl before a link', async () => {
+    expect(await crawled(answersWith(200), { maxPages: 2 })).toEqual([0, ['missing-headers']]);
   });
 });
 

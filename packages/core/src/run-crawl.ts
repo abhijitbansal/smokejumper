@@ -207,6 +207,22 @@ function sentToSignIn(c: Crawler, requested: string, landed: string): boolean {
   return classifyLanding(requested, landed, { loginPaths }) === 'redirected-to-login' && !addressPaths(new URL(requested)).some((path) => isLoginPath(path, loginPaths));
 }
 
+/** What an OAuth or a SAML sign-in request carries in its query, whatever its path is. */
+const SIGN_IN_PARAMS = ['client_id', 'SAMLRequest'];
+
+/** Whether an address of another origin is a sign-in: a path of `loginPaths` or an authorisation endpoint, or such a request. */
+function isSignInElsewhere(c: Crawler, landed: URL): boolean {
+  const loginPaths = [...(c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS), '**/authorize'];
+  return isLoginPath(landed.pathname, loginPaths) || SIGN_IN_PARAMS.some((name) => landed.searchParams.has(name));
+}
+
+/**
+ * Something of the app was found and is not read: a rule of the run that every page has to clear cannot be cleared (D481).
+ */
+function cannotTell(c: Crawler): void {
+  c.s.pageFacts.push({ facts: [] });
+}
+
 /**
  * A link that refuses the sign-in it was asked with, its spec's or the crawl's, is loaded all the same, so that its page
  * pass gates it: a redirect to the login page (a spec's is judged by `classifyAdmission`), or a 401 or 403 to the
@@ -234,6 +250,8 @@ function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
   const html = (res.contentType ?? '').toLowerCase().includes('html');
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
   if (a.isStart) throw new InfraError(`cannot crawl ${a.url}: ${startAnswer(res, html)}`);
+  // a 404 or a file says nothing of the app; a refusal or a server error hides a page of it
+  if (res.status === 401 || res.status === 403 || (res.status ?? 0) >= 500) cannotTell(c);
   return true;
 }
 
@@ -270,6 +288,7 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
   if (problem === 'redirected-offsite' && !keepRequested) {
     // the landing URL as origin and masked path only: an identity provider's carries state, nonce and client_id (D178)
     c.s.warnings.push(`cross-origin redirect from ${new URL(a.url).origin}${maskedRoute(a.url)} to ${new URL(final).origin}${maskPath(new URL(final).pathname)}; not visited`);
+    if (isSignInElsewhere(c, new URL(final))) cannotTell(c);
     return null;
   }
   // a sign-in page that is crawled is crawled once, not once for each hash that was carried to it
