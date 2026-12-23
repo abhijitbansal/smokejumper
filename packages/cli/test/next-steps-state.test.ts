@@ -73,10 +73,12 @@ describe('a hint for the report or the proposals names the run that was worked o
   const OLDER = 'pr-42/20261213-100000-a1b1';
 
   it('review names the run it reviewed, for the report and for the proposals', () => {
-    expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER }))).toEqual([
+    expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER, specUpdates: 1 }))).toEqual([
       `the review is in the report: npx smokejumper report ${OLDER}`,
       `the review may propose spec edits: npx smokejumper spec proposals ${OLDER}`,
     ]);
+    // an answer with no specUpdates proposed nothing (D441)
+    expect(lines(outcomeOf('review', { mode: 'ingest', runRef: OLDER }))).toEqual([`the review is in the report: npx smokejumper report ${OLDER}`]);
     expect(lines(outcomeOf('review', { mode: 'not-run', runRef: OLDER }))).toEqual([`the review is in the report: npx smokejumper report ${OLDER}`]);
   });
 
@@ -96,7 +98,7 @@ describe('a hint for the report or the proposals names the run that was worked o
   });
 
   it('gives the reason and no command when the run has no reference the commands find it by', () => {
-    expect(nextSteps(outcomeOf('review', { mode: 'ingest', runRef: null }), ctxOf())).toEqual([
+    expect(nextSteps(outcomeOf('review', { mode: 'ingest', runRef: null, specUpdates: 1 }), ctxOf())).toEqual([
       { reason: 'the review is in the report', command: null },
       { reason: 'the review may propose spec edits', command: null },
     ]);

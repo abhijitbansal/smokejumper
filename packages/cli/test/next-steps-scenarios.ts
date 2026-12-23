@@ -122,6 +122,7 @@ const routesVariants = (): Variant[] => [
 const reviewVariants = (): Variant[] => [
   v('review: wrote a pack', outcomeOf('review', { mode: 'pack', runRef: RUN_REF })),
   v('review: ingested an answer', outcomeOf('review', { mode: 'ingest', runRef: RUN_REF })),
+  v('review: ingested an answer that updates specs', outcomeOf('review', { mode: 'ingest', runRef: RUN_REF, specUpdates: 2 })),
   v('review: recorded that none ran', outcomeOf('review', { mode: 'not-run', runRef: RUN_REF })),
   v('review: ingested an answer for a folder outside the runs folder', outcomeOf('review', { mode: 'ingest', runRef: null })),
 ];

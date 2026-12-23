@@ -10,6 +10,7 @@ import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
 import { richReport } from './report-fixture';
 import { heldReport, redactedReport } from './share-copy-helpers';
+import { withoutAttachedLine } from './attached-line';
 
 /** An anomaly the pack of `twoRuns` can back: /a at 1440, citing flag F1 and the request log of that page. */
 const GOOD = {
@@ -40,7 +41,7 @@ const DRAFT_TEXTS = { 'drafts/pricing.md': 'purpose: Show the prices.' };
 async function cli(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(args, f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()), printed: f.stderr() };
 }
 const analyze = (cwd: string, args: string[]) => cli(cwd, ['analyze', ...args]);
 
@@ -83,6 +84,13 @@ describe('analyze --ingest attaches an answer', () => {
     expect(analysis.compare).toBe('pr-42/20261213-100000-a1b1');
     expect(analysis.anomalies).toEqual([GOOD]);
     expect(await read(dir, 'junit.xml')).toBe(junit);
+  });
+
+  it('says on stderr how many anomalies it attached (D441)', async () => {
+    const p = await ingestProject();
+    expect((await ingest(p, GOOD)).printed).toBe('attached 1 anomaly\n');
+    expect((await ingest(p, GOOD, { ...GOOD, title: 'Another one' })).printed).toBe('attached 2 anomalies\n');
+    expect((await analyze(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answerOf(GOOD)), '--quiet'])).printed).toBe('');
   });
 
   it('renders the section into report.html', async () => {

@@ -232,6 +232,8 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
+  const attached = analysis.anomalies.length;
+  if (options.quiet !== true) io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}\n`);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }

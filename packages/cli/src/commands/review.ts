@@ -223,7 +223,20 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
-  return writeReport(dir, place, next, io, options, refreshing);
+  const code = await writeReport(dir, place, next, io, options, refreshing);
+  if (code !== 0) return code;
+  setOutcome(io, 'review', { specUpdates: updates.updates.length });
+  if (options.quiet !== true) io.err(`${attachedLine(judgeOnly, checked.answer.findings.length, packed, review)}\n`);
+  return 0;
+}
+
+const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** What an ingest attached: `attached 21 findings, 14 verdicts`. A judge-only answer attached verdicts alone. */
+function attachedLine(judgeOnly: boolean, findings: number, packed: PackedJudge | undefined, review: Record<string, unknown>): string {
+  const parts = judgeOnly ? [] : [counted(findings, 'finding')];
+  if (packed !== undefined && packed.entries.length > 0) parts.push(counted((review.judgments as unknown[]).length, 'verdict'));
+  return `attached ${parts.join(', ')}`;
 }
 
 /**

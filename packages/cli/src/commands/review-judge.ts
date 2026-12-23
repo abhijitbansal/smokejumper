@@ -180,7 +180,7 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
   const out: string[] = ['## Invariants to judge', ''];
   if (section.invariants.length > 0) {
     out.push(
-      'Judge each numbered invariant below against the screenshot and the page text listed for its spec. They show the page at the end of the spec\'s flows (a spec with no flows: as the run loaded it), which is not the state in the route screenshots of a full review pack, taken before any flow. Where the entry lists flows that did not complete, they show the page without what those flows would have done. The CLI could not judge these invariants with a model. Your verdicts are advisory: they never fail a run.',
+      'Judge each numbered invariant below against the screenshot and the page text listed for its spec. They show the spec\'s page loaded again after its flows (a spec with no flows: as the run loaded it), which is not the state in the route screenshots of a full review pack, taken before any flow. Where the entry lists flows that did not complete, they show the page without what those flows would have done. The CLI could not judge these invariants with a model. Your verdicts are advisory: they never fail a run.',
       '',
       'For every invariant write one verdict: `pass`, `fail` or `unsure`, with a `reason` (1 to 500 characters) that quotes the page text exactly or names what the screenshot shows. `evidence` (optional, 1 to 500) is the page text or the detail of the screenshot the verdict rests on. If the evidence cannot settle an invariant, answer `unsure` with the reason: do not leave one out, and do not guess. Every invariant listed here needs exactly one verdict, and no other `specId` or `index` is accepted.',
       '',

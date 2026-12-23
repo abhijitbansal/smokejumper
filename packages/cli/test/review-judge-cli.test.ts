@@ -6,6 +6,7 @@ import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
+import { withoutAttachedLine } from './attached-line';
 import { configYaml } from './helpers';
 
 // The invariants of a run that no model judged (D236): the review pack section, `review --judge-only` and the ingest of
@@ -60,7 +61,7 @@ async function project(rep: Report = TWO_ROUTES()) {
 async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()), printed: f.stderr() };
 }
 
 describe('review with invariants to judge (D236)', () => {
@@ -310,6 +311,22 @@ describe('review with invariants to judge (D236)', () => {
         { specId: 'pricing', route: '/pricing', invariant: INVARIANTS[1], verdict: 'fail', reason: 'Reason 1', evidence: 'heading "Pricing"' },
       ]);
       expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain(INVARIANTS[0]);
+    });
+
+    it('says how many findings and verdicts it attached, and after a judge-only pack the verdicts alone (D441)', async () => {
+      const { cwd, dir } = await judged();
+      const full = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
+      expect(full.printed).toBe('attached 1 finding, 2 verdicts\n');
+      await review(cwd, [dir, '--judge-only']);
+      const again = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)), 'second.json')]);
+      expect(again.printed).toBe('attached 2 verdicts\n');
+    });
+
+    it('says in the judge pack that the picture is of the page loaded again after its flows (D441)', async () => {
+      const { dir } = await judged();
+      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      expect(md).toContain("They show the spec's page loaded again after its flows (a spec with no flows: as the run loaded it)");
+      expect(md).not.toContain('at the end of the spec');
     });
 
     it('validates against pack.json after the spec file changed (it now has 3 invariants)', async () => {

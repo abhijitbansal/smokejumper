@@ -83,7 +83,7 @@ export const REVIEW_RULES: readonly Rule<'review'>[] = [
   },
   {
     id: 'review-proposals',
-    when: (o) => o.mode === 'ingest',
+    when: (o) => o.mode === 'ingest' && o.specUpdates > 0,
     reason: () => 'the review may propose spec edits',
     command: (o) => runWords(o.runRef, 'spec', 'proposals'),
   },
