@@ -113,7 +113,7 @@ Built-in false-positive rules:
 - Prefetches are dropped: requests with `Purpose: prefetch`, `Sec-Purpose: prefetch` or `Next-Router-Prefetch: 1`.
 - Retries are dropped: a request that follows a 5xx answer or a network failure of the same request.
 - The hops of one redirect chain are one request: a redirect back to the same address is not a repeat (D458).
-- A repeat is within one load of the page (D470). A page that is loaded again asks for its data again: a flow loads its start page, and a first step `Go to` the same page loads it once more. A change of address without a load (`history.pushState`) starts no new one.
+- A repeat is within one load of the page (D470). A page that is loaded again asks for its data again: a flow loads its start page, and a first step `Go to` the same page loads it once more. A change of address without a load (`history.pushState`) starts no new one, and neither does a navigation that leaves the page where it is: an answer of 204 or 205, the redirect itself, a download, or a load that is broken off.
 - Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms. The times are those of the sends, as near as they are known, so a busy computer does not make an even poll look like a duplicate. A run that signs in or sends HTTP access, and a flow, holds each request until it is checked, and a request with no answer has only the time it was heard of: there a very busy computer still can. Two calls less than 100 ms apart are never taken for polling.
 - With `--dev-server` the findings are still reported, but never gate (`details.devServer: true`): React StrictMode runs effects twice in development.
 
