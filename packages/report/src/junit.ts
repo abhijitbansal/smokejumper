@@ -154,13 +154,14 @@ function flowFailure(f: FlowResult): string {
 }
 
 function addFlowCases(book: CaseBook, report: Report): void {
+  const draftFailures = new Map<TestCase, string>();
   for (const f of report.flows) {
     const tc = book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
     tc.timeMs = (tc.timeMs ?? 0) + f.durationMs;
     // A draft's flow never gates, so no finding would fail its testcase: it must not read as passed either (D440).
     if (f.draft === true && (f.status === 'failed' || f.status === 'error')) {
       const why = flowFailure(f);
-      tc.skip ??= `draft: failed, does not fail the run${why === '' ? '' : `: ${why}`}`;
+      if (!draftFailures.has(tc)) draftFailures.set(tc, `draft: failed, does not fail the run${why === '' ? '' : `: ${why}`}`);
       continue;
     }
     const skip = SKIP_FLOW[f.status];
@@ -170,6 +171,8 @@ function addFlowCases(book: CaseBook, report: Report): void {
     // An `error` flow has no flow finding (D143), so nothing else would stop it reading as passed (D177).
     if (f.status === 'error') tc.notRun ??= `flow ${f.flowId} did not run${f.error === undefined || f.error === '' ? '' : `: ${f.error}`}`;
   }
+  // over a pass of the same flow at another width, whichever came first
+  for (const [tc, message] of draftFailures) Object.assign(tc, { ran: false, skip: message });
 }
 
 // A flow finding's target is `flow:<flowId>:<stepIndex>` (the expect step is steps.length), so

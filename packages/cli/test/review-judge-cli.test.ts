@@ -415,6 +415,8 @@ describe('review with invariants to judge (D236)', () => {
       expect(stored.findings.map((f: { title: string }) => f.title)).toEqual(['Another typo']);
       expect(stored.judgments).toBeUndefined();
       expect(stored.reviewer).toEqual({ model: 'other' });
+      // the two verdicts of the replaced review are no longer counted: these are the run's own two
+      expect((await readJson(join(dir, 'report.json'))).summary.judgments).toEqual({ pass: 0, fail: 1, unsure: 1, skipped: 0 });
     });
   });
 

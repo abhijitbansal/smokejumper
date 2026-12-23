@@ -219,6 +219,16 @@ describe('renderJunit', () => {
     ]);
   });
 
+  it('never writes a draft flow as a pass when it failed at one width and passed at another', () => {
+    const run = (viewport: number, status: 'passed' | 'failed') => flow({ draft: true, flowId: 'two-widths', viewport, status, steps: [] });
+    const flows = [run(375, 'failed'), run(1440, 'passed')];
+    for (const order of [flows, [...flows].reverse()]) {
+      const testcase = renderJunit({ ...report([]), flows: order }).split('\n').filter((l) => l.includes('flow:two-widths') || l.includes('<skipped'));
+      expect(testcase).toHaveLength(2);
+      expect(testcase[1]).toContain('draft: failed, does not fail the run');
+    }
+  });
+
   it('writes a failed flow of a draft spec as skipped, with why it failed and that it does not fail the run', () => {
     const steps: FlowResult['steps'] = [
       { index: 0, text: 'Fill Email with a@b.co', status: 'passed', resolvedBy: 'rules' },
