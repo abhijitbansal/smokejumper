@@ -273,6 +273,9 @@ describe('a path that holds a credential or an email address', () => {
     '/invite/0123456789abcdef0123456789abcdef',
     '/users/jane%40example.com',
     '/a%3Bjsessionid=abc123',
+    '/go/https%3A%2F%2Fuser%3Apass%40host.test',
+    '/go/user:pass@localhost',
+    '/go/user%3Apass%40localhost',
     `/#/reset/${UUID}`,
     `/app#!/verify/${UUID}`,
   ])('%s gets no spec', (address) => expect(holdsCredentialPath(address)).toBe(true));

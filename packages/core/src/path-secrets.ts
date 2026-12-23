@@ -33,6 +33,9 @@ const LONG_RUN = /^([A-Za-z0-9_-]{20,})(?:[;&].*|[.,:!=)\]}|]*)$/;
 const HEX = /^[0-9a-f]+$/i;
 // the address of an incoming webhook, whose last part is the secret
 const WEBHOOK = /\/services\/T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/([A-Za-z0-9]{16,})/g;
+// `user:password@host`, as a URL writes user info, the host with or without a dot; `npm:react@latest` names a package
+const USER_INFO = /^([^\s:@]{0,64}):\S{1,128}@[A-Za-z]/;
+const PACKAGE_REGISTRIES: ReadonlySet<string> = new Set(['npm', 'jsr']);
 const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24}))/g;
 // `vue@3.4.21/dist/vue.js`, `logo@2x.png`, `icon@dark.svg`: a version or a file, not an address
 const FILE_ENDING = /^(?:avif|bmp|css|gif|html?|ico|jpe?g|js|jsx|json|map|mjs|cjs|mp4|pdf|png|scss|svg|svelte|ts|tsx|txt|vue|webm|webp|woff2?|xml)$/i;
@@ -86,11 +89,17 @@ const holdsPair = (text: string, rules: PairRules): boolean => rules.holdsCreden
 const holdsEmail = (text: string): boolean =>
   text.includes('@') && Array.from(text.matchAll(EMAIL)).some(([, domain = '', ending = '']) => !FILE_ENDING.test(ending) && !PIXEL_DENSITY.test(domain) && !VERSION.test(domain) && !PAGE_FILE.test(domain));
 
+const holdsUserInfo = (text: string): boolean =>
+  text.split('/').some((part) => {
+    const name = USER_INFO.exec(part)?.[1];
+    return name !== undefined && !PACKAGE_REGISTRIES.has(name);
+  });
+
 /** The spans of one path segment that starts at `at` and follows the segment `before`. */
 function segmentSpans(segment: string, at: number, before: string, rules: PairRules): Span[] {
   const [written = segment, ...decoded] = readings(segment, rules);
   // only the decoded text shows it: the whole segment goes, and the decoded text is never written out
-  const hidden = [written, ...decoded].some(holdsEmail) || (!holdsPair(written, rules) && decoded.some((text) => holdsPair(text, rules)));
+  const hidden = [written, ...decoded].some((text) => holdsEmail(text) || holdsUserInfo(text)) || (!holdsPair(written, rules) && decoded.some((text) => holdsPair(text, rules)));
   if (hidden) return [hiddenSpan(at, at + segment.length)];
   const spans: Span[] = [];
   const value = pairValue(segment, rules);
