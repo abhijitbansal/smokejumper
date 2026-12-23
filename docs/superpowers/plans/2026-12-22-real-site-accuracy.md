@@ -19,7 +19,7 @@
 - The report schema stays `schemaVersion: 1`. An additive or changed field gets a migration note in `docs/report-schema.md`.
 - A changed command, flag, config key or help text changes the docs, `scripts/skill-commands.ts` and the generated references in the same commit.
 - Unknown flags and keys stay errors that list the accepted ones (exit 2). No prompts.
-- Each workstream adds one changeset, `.changeset/accuracy-w<N>.md`, for `smokejumper`, `minor`, in words for a user. The version is not set here.
+- Each workstream adds one changeset, `.changeset/accuracy-w<N>.md`, for `smokejumper`, `minor`, in words for a user. The builders do not set the version: the lead does, in the release commit (Release 0.5.0 below).
 - Conventional commits, no attribution trailer, named files only.
 - Fixture pages are generic. No real site, brand or copied markup.
 
@@ -201,3 +201,13 @@ Files: `packages/report/src/html/**`, `packages/report/src/classify.ts`, `docs/r
 2. The lead merges W1, W2, W3, W4, and after each runs `typecheck`, `test` and `build`; after all, `eval`, twice.
 3. One review of the whole diff, one security review (masking, robots, popups, slices). Fix, then the pull request.
 4. The new build runs on the five known sites (no false failure expected), then on five new ones, scored with the same rubric by two fresh reviewers.
+
+## Release 0.5.0 (owner, 2026-12-22)
+
+This work ships as 0.5.0, in the same pull request, the way 0.4.0 did it. The lead does it last, after the rescore, so a fix the rescore calls for is in the release.
+
+- [ ] Steps 1 to 5 of `docs/releasing.md` with 0.5.0: gate, `changeset status`, `changeset version`, every pin of step 3 (plugin, skill, `docs/review.md`, README block, `releases.ts` with the 0.4.0 skill as fixture, site), build, package check.
+- [ ] Look for a security fix of the bundled `openai` package before the build.
+- [ ] The section "The 0.4.0 release: what is already done" of `docs/releasing.md` becomes the one for 0.5.0.
+- [ ] Commit `chore(release): smokejumper 0.5.0`, push, open the pull request, wait for `verify` to be green.
+- The owner does the rest: merge, tags, `changeset publish`, GitHub release. Merge and publish belong in one sitting.
