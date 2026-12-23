@@ -147,12 +147,14 @@ function loggedMs(log: readonly RequestLogEntry[], methods: ReadonlySet<string>,
 
 /**
  * Whether the second load sent enough of what the first one waited for to be a measure of it. Once it has refused
- * anything, what it refused counts together with what it did not ask of the site's own: a refused request may be what
- * asks for those, however quick it was itself. Another site's address that is not asked says nothing, as an ad's that is
- * another on every load.
+ * anything, what it refused counts together with what it did not ask of the site's own, and of a site that it asked
+ * nothing at all: a refused request may be what asks for those, however quick it was itself. Another address of another
+ * site that it did ask says nothing, as an ad's that is another on every load.
  */
 function isComparable(first: LoadRead, { asked, sent, refused }: AskedAgain, { origin, log }: FirstLoadContext): boolean {
   if (refused.size === 0) return true;
+  const askedOrigins = [...asked].filter((one) => URL.canParse(one)).map((one) => new URL(one).origin);
+  const counts = (at: string): boolean => isOwnSite(at, [origin]) || !isOwnSite(at, askedOrigins);
   const during = new Map<string, number>();
   for (const one of first.during) during.set(placeOf(one.name), (during.get(placeOf(one.name)) ?? 0) + one.ms);
   let missed = 0;
@@ -160,7 +162,7 @@ function isComparable(first: LoadRead, { asked, sent, refused }: AskedAgain, { o
     const methods = refused.get(place);
     // an address that was also sent was asked with two methods: the refused one took what the log says it took
     if (methods) missed += sent.has(place) ? Math.min(ms, loggedMs(log, methods, place)) : ms;
-    else if (!asked.has(place) && URL.canParse(place) && isOwnSite(new URL(place).origin, [origin])) missed += ms;
+    else if (!asked.has(place) && URL.canParse(place) && counts(new URL(place).origin)) missed += ms;
   }
   return missed <= SMALL_SHARE * first.loadMs;
 }

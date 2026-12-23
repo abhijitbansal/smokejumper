@@ -241,6 +241,18 @@ describe('a console.error at a script of another site that cannot be tied to the
     expect(rows(findings)).toEqual([['console.error: failed', true]]);
   });
 
+  // how an embedded page usually starts a worker of a script on another origin
+  it.each(['data:text/javascript,importScripts()', 'blob:https://embed.vendor.test/1f0c', 'blob:null/1f0c'])(
+    'does not gate when a worker of the address %s writes it',
+    async (worker) => {
+      const findings = await evaluate((p) => {
+        p.frame(WIDGET);
+        p.log('failed', { script: VENDOR_SCRIPT, document: { worker } });
+      });
+      expect(rows(findings)).toEqual([[BLANK, false]]);
+    },
+  );
+
   it('is left out when a worker of another site writes it', async () => {
     const findings = await evaluate((p) => {
       p.frame(WIDGET);

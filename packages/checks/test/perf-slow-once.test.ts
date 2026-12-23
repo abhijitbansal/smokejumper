@@ -33,6 +33,7 @@ interface Run {
   second?: Planned[];
   /** what the first load waited for, and for how long */
   during?: Array<{ name: string; ms: number }>;
+  apiOrigins?: string[];
 }
 
 interface Result {
@@ -45,7 +46,7 @@ interface Result {
 
 const read = (loadMs: number, during: Array<{ name: string; ms: number }> = []) => ({ loadMs, document: PAGE, status: 200, during });
 
-async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], during = [] }: Run): Promise<Result> {
+async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], during = [], apiOrigins = [] }: Run): Promise<Result> {
   let loads = 0;
   const aborted: string[] = [];
   const secondPage = () => {
@@ -94,7 +95,7 @@ async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], du
       },
     }),
   } as unknown as Page;
-  const ctx = { url: PAGE, origin: APP, suppressions: [], devServer: false, phase: () => 'load', requests: () => log } as unknown as CheckContext;
+  const ctx = { url: PAGE, origin: APP, apiOrigins,suppressions: [], devServer: false, phase: () => 'load', requests: () => log } as unknown as CheckContext;
   const check = perf.create(ctx);
   const collected = check.collect(page);
   await vi.runAllTimersAsync();
@@ -295,13 +296,32 @@ describe('perf: a second load that refused a request the first load waited for',
   const elsewhere = (name: string, ms: number) => ({ name, ms });
 
   // an ad's address is another on every load
-  it('is still a measure when what it did not ask is of another site', async () => {
+  it.each<[string, string]>([
+    ['for another address', 'https://ads.example/creative-2.js'],
+    ['on another host of its domain', 'https://img.ads.example/creative-2.js'],
+  ])('is still a measure when what it did not ask is of another site that it asked %s', async (_name, asked) => {
     const result = await run({
       loadMs: 12_000,
-      second: [script('/w.js?action=remove'), { url: 'https://ads.example/creative-2.js', ms: 100 }],
+      second: [script('/w.js?action=remove'), { url: asked, ms: 100 }],
       during: [elsewhere('https://ads.example/creative-1.js', 1300)],
     });
     expect([loadRows(result), result.loads]).toEqual([[], 1]);
+  });
+
+  // what a refused request leads to may be an API or a CDN on a domain of its own, and then nothing of it is asked
+  it('says nothing when it asked nothing at all of the site of what it did not ask', async () => {
+    const items = 'https://api.vendor.example/items';
+    const result = await run({
+      log: [logged('/items', { url: items, ms: 12_000 })],
+      loadMs: 12_400,
+      second: [answers('/api/session', 100, { method: 'POST' }), { url: 'https://ads.example/creative-2.js', ms: 100 }],
+      during: [waited('/api/session', 100), elsewhere(items, 12_000)],
+      apiOrigins: ['https://api.vendor.example'],
+    });
+    expect(rows(result).filter(([target]) => String(target).startsWith('slow-')).sort()).toEqual([
+      ['slow-load fail', true],
+      ['slow-request fail GET api.vendor.example/items', true],
+    ]);
   });
 
   it('says nothing when what it did not ask is of another host of the site', async () => {
