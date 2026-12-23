@@ -34,7 +34,7 @@ const image = (n: number, over: Partial<Parameters<typeof auditImages>[0][number
   selector: `img.i${n}`,
   ...over,
 });
-const imageEntry = (n: number) => entry(n, { url: `${origin}/img${n}.png`, resourceType: 'image', bodyBytes: 100 * KB, contentType: 'image/png' });
+const imageEntry = (n: number) => entry(n, { url: `${origin}/img${n}.png`, resourceType: 'image', bodyBytes: 200 * KB, contentType: 'image/png' });
 const imageOpts = { origin, viewportHeight: 800, devicePixelRatio: 1, thresholds: DEFAULT_PERF };
 
 /** the perf audits, each run on the page `n`: the thing on the page changes with `n`, the band and the size do not */
