@@ -136,6 +136,47 @@ async function readPage(run: RunRead, page: PageResult, id: string | null): Prom
   return { ...stats, unusableName: true, ...(stats.requestLog === '' ? { key: namedKey(page) } : {}) };
 }
 
+/** The request log of the journeys of one route at one width (a flow pass). */
+export interface JourneyLog {
+  route: string;
+  viewport: number;
+  requestLog: string;
+}
+
+/** Why a journey's log is not one the pack may name, or `null` when it is a file of the run named as the tool names it. */
+async function unnameable(realRunDir: string, runDir: string, requestLog: string): Promise<string | null> {
+  const checked = checkNamedPath(requestLog, 'requestLog');
+  // a name of another shape is left out like that of a page's log: its problem says what is wrong with it
+  if (checked === undefined || 'problem' in checked) return checked?.problem ?? REASON.noLog;
+  const located = await locateLog(realRunDir, runDir, checked.path);
+  if (!located.ok) return located.reason;
+  const isFile = await stat(located.file).then(
+    (info) => info.isFile(),
+    () => false,
+  );
+  return isFile ? null : REASON.unreadable;
+}
+
+/**
+ * The request logs of the run's journeys, for the pack of `analyze` to name and an answer to cite. They are not read and
+ * not part of the statistics, which are of the page passes. A path is checked like a page's (D270): the pack tells an
+ * agent to open the file.
+ */
+export async function readJourneyLogs(dir: string, report: Report): Promise<{ logs: JourneyLog[]; warnings: string[] }> {
+  const realRunDir = await realpath(dir).catch(() => resolve(dir));
+  const logs: JourneyLog[] = [];
+  const warnings: string[] = [];
+  const seen = new Set<string>();
+  for (const { kind, route, viewport, requestLog } of report.pages) {
+    if (kind !== 'flows' || requestLog === undefined || seen.has(requestLog)) continue;
+    seen.add(requestLog);
+    const reason = await unnameable(realRunDir, dir, requestLog);
+    if (reason === null) logs.push({ route, viewport, requestLog });
+    else warnings.push(`${route} at ${viewport}: ${requestLog}: ${reason}`);
+  }
+  return { logs, warnings };
+}
+
 /**
  * The statistics of every page pass of a run that has a request log, read from the run directory as input: a path that
  * is unsafe, absolute or leaves the run directory (a symbolic link included) is never opened, a file over `MAX_LOG_BYTES`
