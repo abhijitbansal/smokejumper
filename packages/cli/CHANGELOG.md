@@ -65,7 +65,7 @@
   - A crawl visits the pages of apps that route with `#/` or `#!/`, under the same exclude and sign-out rules. A page that moves to `#/login` fails the run as any move to a login page. `plan` drafts no spec for such a page yet and says how many it left out.
   - A crawl spends its page limit once per page: `/x`, `/x/`, `/x.html` and `/x/index.html` with the same answer are one page, and of links that differ only in a language parameter it visits one.
   - What another site refuses to an automated browser no longer fails a run: a script or stylesheet that ends in 403, 429 or a cut connection, a frame that the other site refuses with 403 or 429, and an error that the page of an embedded frame itself writes. A host in `apiOrigins` still does. The finding says why.
-  - A 401 to a GET request while a page loads no longer fails a run that has no sign-in and no `http` access.
+  - A 401 to a GET request no longer fails a run that has no sign-in and no `http` access, until a flow sends a form.
   - A parameter named `session` is no longer reported as a secret, and a Google browser key asks you to check its restriction.
   - One box style that makes pages scroll sideways is one row with its count, whatever its colour classes. The hops of a redirect are one request, not a request sent twice.
   - `URL contains /page` also holds on `/page.html` and `/page/index.html`, and a `#part` that you write is compared. The failure shows the whole address, with secrets hidden, and so does what a model is sent.

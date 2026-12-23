@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
-import { addressPaths, isDestructivePath, redactText,type CheckContext,type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
+import { addressPaths, isDestructivePath, redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
 import { loadAgain, readLoad, type LoadRead } from './perf-load';
