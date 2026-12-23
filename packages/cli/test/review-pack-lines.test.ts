@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding, PageResult, Report } from '@smokejumper/core';
@@ -123,6 +123,19 @@ describe('pack.md names the slices of a page', () => {
       [`  - 375 px: ${join(dir, stem)}.png`, '    - further down, from the top, in the same folder: long@375-part1.png, long@375-part2.png', '    - The slices show the top 2400 px of a page 5000 px high: the last 2600 px are not shown.'].join('\n'),
     );
     expect(md).toContain('Where a route lists slices, they show the page further down.');
+  });
+
+  it('but not a slice that is a link out of the run', async () => {
+    const p = await project(long());
+    await writeFile(join(p.dir, `${stem}-part1.png`), png(1200));
+    await writeFile(join(p.cwd, 'outside.png'), png(1200));
+    await symlink(join(p.cwd, 'outside.png'), join(p.dir, `${stem}-part2.png`));
+    expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
+    for (const name of ['pack.md', 'visual-1.md']) {
+      const text = await readFile(join(p.dir, 'review', name), 'utf8');
+      expect(text, name).toContain('long@375-part1.png');
+      expect(text, name).not.toContain('long@375-part2.png');
+    }
   });
 
   it('also with --no-visual', async () => {
