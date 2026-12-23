@@ -70,6 +70,8 @@ function locate(entry: RequestLogEntry, opts: Pick<AuditOptions, 'origin' | 'api
   } catch {
     return null;
   }
+  // a `blob:` or `data:` address is made in the page: it has no server, no header and no cache to judge (D430)
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   const path = url.pathname + url.search;
   // another origin names its host, without the scheme: `normalizeTarget` strips a leading `scheme://host`, which
   // would give it the fingerprint of the same path on the page's own origin (D211)

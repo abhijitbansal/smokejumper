@@ -94,6 +94,28 @@ describe('a11y check', () => {
     expect(f).toMatchObject({ severity: 'high', gating: true, selector: '#faint' });
   });
 
+  it('gives a contrast finding its ratio, the ratio needed and both colours, and says them in the message', async () => {
+    const r = await run('trigger-contrast.html');
+    const f = r.findings.find((x) => x.target.startsWith('color-contrast'));
+    expect(f?.details?.contrast).toEqual({ ratio: 2.16, needed: 4.5, fg: '#b0b0b0', bg: '#ffffff' });
+    expect(f?.message).toMatch(/ \(color-contrast\) at #faint \(2\.16:1, needs 4\.5:1\)$/);
+  });
+
+  // `scrollable-region-focusable` is serious to axe: it reads `low` and still fails a run that gates accessibility (D430)
+  it.each([
+    ['with the gate on', { gate: true }, true],
+    ['with the gate off', { gate: false }, false],
+  ])('reports the landmark, region and scrollable-region rules as low and gates by the impact axe gives: %s', async (_name, setting, serious) => {
+    const r = await run('trigger-advisory.html', { a11y: setting });
+    const seen = r.findings.map((f) => [f.details?.ruleId, f.severity, f.gating] as const).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect([...new Map(seen.map((row) => [row[0], row])).values()]).toEqual([
+      ['landmark-unique', 'low', false],
+      ['region', 'low', false],
+      ['scrollable-region-focusable', 'low', serious],
+    ]);
+    expect(r.warnings).toEqual([]);
+  });
+
   it('reports moderate and minor rules without gating', async () => {
     const r = await run('trigger-moderate.html');
     expect(r.findings.length).toBeGreaterThan(0);

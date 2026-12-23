@@ -141,6 +141,10 @@ Limits (D96): in a Next.js app, a `<Link>` prefetch can preload an eager image o
 
 Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`, and reports violations only. axe is injected as source text, so the page's Content Security Policy cannot block it; a run longer than 15 s becomes a warning.
 
+The scan makes no request of its own: it reads the page as it stands, and only waits for audio and video to say how long they are.
+
+Three rules read `low` whatever axe's impact: `landmark-unique`, `region` and `scrollable-region-focusable`. Whether one fails a run under `checks.a11y.gate` still follows the impact, so `scrollable-region-focusable` (serious) still does. A `color-contrast` finding says what was measured, at the end of its message and in `details.contrast`: `(2.16:1, needs 4.5:1)`, and `{ ratio, needed, fg, bg }`.
+
 There is one finding per rule and element, so a suppression or the baseline can target one element. The report lists every `new` element and caps the rest, those in the baseline or suppressed, so that a rule has at most 10 elements per route (`details.omittedNodes` counts the ones left out); a new element is never cut, however many known ones come before it in the page (D174). Message: `<help text> (<rule id>) at <selector>`; `details` holds `ruleId`, `impact`, `helpUrl` and the element's HTML (first 200 characters).
 
 No violation fails a run by default (D408): critical, serious and moderate ones are listed as Should fix, minor ones as Worth a look. With [`checks.a11y.gate: true`](config.md#checks) in the config, critical and serious violations gate.
@@ -194,7 +198,7 @@ Nine audits (the two time rules, [`slow-load` and `slow-request`](#slow-loads-an
 | `lazy-offscreen` | info | An `<img>` without `loading="lazy"` that starts more than two viewport heights down the page (measured when the checks collect) and whose body is over `lazyImageMinKb` (default 10). Carries the `selector`. | `Image <path> starts <top> px down the page and has no loading="lazy"` |
 | `unused-js` | low | A script of the page with more than `unusedJsPercent` (default 60) of its bytes never run **and** more than `unusedJsMinKb` (default 250) of them unused. At the widest viewport of a page only. | `<path> is <p>% unused on this page (<unused KB> KB of <total KB> KB)` |
 
-A static asset is a resource type, not a file-name pattern (build chunk names are not always hex). `no-cache-static` and `uncompressed-text` look only at the app's own responses: a third party's files are not the app's defect. A request to another origin names its host in the message and the fingerprint (`cdn.example.com/v.js`).
+The audits read `http:` and `https:` addresses only: a `blob:` or `data:` address is made in the page and has no server or header to judge. A static asset is a resource type, not a file-name pattern (build chunk names are not always hex). `no-cache-static` and `uncompressed-text` look only at the app's own responses: a third party's files are not the app's defect. A request to another origin names its host in the message and the fingerprint (`cdn.example.com/v.js`).
 
 The image audits join each `<img>` to the request log by its source URL and need a 2xx entry with a body size. An image with no such entry (a `data:` or `blob:` source, a lazy image that never loaded, a 404, a failed request), a vector image (`image/svg*`), an image that did not load (natural width 0) and an `<img>` with no source give no finding. `oversized-image` ignores an image shown at 0x0.
 
