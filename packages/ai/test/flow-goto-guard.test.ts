@@ -66,6 +66,26 @@ describe('a goto step of a flow that carries a sign-in', () => {
     expect(await goTo('/delete-account#/logout', { startUrl: `${APP}/delete-account` })).toMatchObject({ stopped: { name: 'SafetyStopError' }, loaded: [] });
   });
 
+  it.each([
+    ['/deleted-items#recent', '/deleted-items'],
+    ['/deleted-items#/page/2', '/deleted-items'],
+    ['/deleted-items', '/deleted-items#/page/2'],
+    ['/delete-account#/logout', '/delete-account#/logout'],
+  ])('loads %s in a flow that started at %s: only what another hash adds is judged', async (path, start) => {
+    expect(await goTo(path, { startUrl: `${APP}${start}` })).toEqual({ stopped: null, loaded: [`${APP}${path}`] });
+  });
+
+  it.each([
+    ['/deleted-items#/logout', '/deleted-items#/logout'],
+    ['/deleted-items#logout', '/deleted-items#logout'],
+    ['/deleted-items#/account%2Fdelete?from=menu', '/deleted-items#/account%2Fdelete'],
+    // another query or another path is another address, not the start page
+    ['/deleted-items?tab=2', '/deleted-items'],
+    ['/deleted-items/all#recent', '/deleted-items/all'],
+  ])('is refused to %s in a flow that started at /deleted-items', async (path, named) => {
+    expect(await goTo(path, { startUrl: `${APP}/deleted-items` })).toEqual({ stopped: stopOf(named), loaded: [] });
+  });
+
   it('loads any address of the app when the run carries no sign-in', async () => {
     expect(await goTo('/#/logout', { guarded: false })).toEqual({ stopped: null, loaded: [`${APP}/#/logout`] });
   });

@@ -120,6 +120,22 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   return fp;
 }
 
+const withoutHash = (url: URL): string => url.href.split('#')[0] as string;
+
+/**
+ * The logout or delete address that a signed-in `goto` would open, or undefined. The guard reads the path of each request;
+ * a hash is sent to no server, so what is behind it is read here (D452). The guard loads the start page of the flow whatever
+ * it is called, so a `goto` to that address with another hash is judged by what the hash adds only.
+ */
+function barredRoute(url: URL, startUrl: string | undefined): string | undefined {
+  const start = startUrl === undefined ? undefined : new URL(startUrl);
+  if (start === undefined || withoutHash(url) !== withoutHash(start)) return destructiveRoute(url);
+  if (url.hash === start.hash) return undefined;
+  // the same hash on the root: whatever is refused there is what the hash does, not what the page is called
+  if (destructiveRoute(new URL(`/${url.hash}`, url)) === undefined) return undefined;
+  return `${url.pathname}${url.hash.split('?')[0]}`;
+}
+
 /** `guarded` is a pass that carries a sign-in or http access. */
 async function perform(scope: ActionScope, action: Action, guarded: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
@@ -135,9 +151,7 @@ async function perform(scope: ActionScope, action: Action, guarded: boolean): Pr
       const url = new URL(resolveSpecUrl(base.href, action.path));
       if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
       stopIfHalted();
-      const isStart = scope.startUrl !== undefined && url.href === new URL(scope.startUrl).href;
-      // the guard reads the path of each request; a hash is sent to no server, so what is behind it is read here (D452)
-      const barred = guarded && !isStart ? destructiveRoute(url) : undefined;
+      const barred = guarded ? barredRoute(url, scope.startUrl) : undefined;
       if (barred !== undefined) throw new SafetyStopError(maskPath(barred));
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
