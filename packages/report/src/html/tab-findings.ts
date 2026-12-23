@@ -160,7 +160,7 @@ export function findingItem(ctx: PageCtx, g: FindingGroup): string {
   const rule = copyRuleOf(g);
   return `<article id="finding-${e(f.id)}" data-finding="${e(f.id)}" data-level="${levelOf(g)}" data-category="${categoryOf(f)}">`
     + anchorsOf(g)
-    + `<h5 data-field="title">${e(titleOf(f.source, rule))}</h5>`
+    + `<h5 data-field="title">${e(titleOf(f.source, rule, f.details?.help))}</h5>`
     + seenFields(ctx, g)
     + beyondBlock(ctx, g)
     + `<p data-field="todo"><b>${e(COPY.findings.todo)}</b> ${e(whatToDo(f.source, rule))}</p>`

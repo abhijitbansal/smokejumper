@@ -1,5 +1,6 @@
 import { appSourceLabel, LOST_SIGN_IN, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
+import { cutText } from '../escape';
 import { COMPARE_COPY } from './copy-compare';
 import { PREVIOUS_SCAN_FOLDERS } from './extras';
 
@@ -796,8 +797,43 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
   },
 };
 
-/** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the security rules and the perf rules. */
+/**
+ * The titles of the 25 most common axe rules in plain words (D446); "What to do" stays that of the source. Any other rule is
+ * titled with axe's own help text.
+ */
+const A11Y_TITLES: ReadonlyArray<readonly [rule: string, title: string]> = [
+  ['color-contrast', 'Text is too pale to read easily'],
+  ['image-alt', 'A picture has no text for screen readers'],
+  ['link-name', 'A link has no name a screen reader can say'],
+  ['button-name', 'A button has no name a screen reader can say'],
+  ['label', 'A form field has no label'],
+  ['select-name', 'A drop-down list has no name'],
+  ['html-has-lang', 'The page does not say what language it is in'],
+  ['document-title', 'The page has no title'],
+  ['page-has-heading-one', 'The page has no main heading'],
+  ['heading-order', 'The headings skip a level'],
+  ['landmark-one-main', 'The page does not mark its main content'],
+  ['landmark-unique', 'Two parts of the page have the same name'],
+  ['region', "Some content is outside the page's marked parts"],
+  ['meta-viewport', 'The page stops people from zooming in'],
+  ['target-size', 'A tap target is too small'],
+  ['link-in-text-block', 'A link looks like the text around it'],
+  ['list', 'A list holds something that is not a list item'],
+  ['listitem', 'A list item is outside a list'],
+  ['frame-title', 'An embedded frame has no name'],
+  ['nested-interactive', 'A control sits inside another control'],
+  ['scrollable-region-focusable', 'A scrolling box cannot be reached with the keyboard'],
+  ['aria-hidden-focus', 'The keyboard reaches something hidden from screen readers'],
+  ['aria-allowed-attr', 'An element has an ARIA setting it cannot use'],
+  ['aria-required-attr', 'An element lacks an ARIA setting it needs'],
+  ['aria-valid-attr-value', 'An ARIA setting has a value that does not work'],
+];
+/** The most characters of a title taken from the report: axe's help text is a short sentence. */
+const TITLE_MAX = 80;
+
+/** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the accessibility titles, the security rules and the perf rules. */
 const RULES = new Map<string, RuleCopy>([
+  ...A11Y_TITLES.map(([rule, title]) => [`a11y/${rule}`, { title, todo: SOURCES.a11y.todo }] as [string, RuleCopy]),
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
@@ -831,9 +867,14 @@ function copyOf(source: Finding['source'], rule: string | undefined): RuleCopy {
   return (rule === undefined ? undefined : RULES.get(`${source}/${rule}`)) ?? SOURCES[source];
 }
 
-/** The title of a finding. `rule` is its `details.ruleId`, or `details.kind` for a page finding. */
-export function titleOf(source: Finding['source'], rule?: string): string {
-  return copyOf(source, rule).title;
+/**
+ * The title of a finding. `rule` is its `details.ruleId`, or `details.kind` for a page finding; `help` is its `details.help`,
+ * used for an accessibility rule that has no words of its own.
+ */
+export function titleOf(source: Finding['source'], rule?: string, help?: unknown): string {
+  const own = rule === undefined ? undefined : RULES.get(`${source}/${rule}`);
+  if (own !== undefined) return own.title;
+  return source === 'a11y' && typeof help === 'string' && help.trim() !== '' ? cutText(help.trim(), TITLE_MAX) : SOURCES[source].title;
 }
 
 /** The "What to do" sentence of a finding; never empty, and an unknown rule gets the sentence of its source. */
