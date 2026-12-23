@@ -22,7 +22,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { knownFromEarlier, markGone, notReportedAgain } from './review-known';
+import { knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -663,8 +663,11 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
-  const known = await knownFromEarlier(report, pack.routes, place);
-  const routes = pack.routes.map((r) => (known.has(r.route) ? { ...r, known: known.get(r.route) } : r));
+  const { byRoute, leftOut } = await knownFromEarlier(report, pack.routes, place);
+  if (leftOut > 0) {
+    io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
+  }
+  const routes = pack.routes.map((r) => (byRoute.has(r.route) ? { ...r, known: byRoute.get(r.route) } : r));
   return writePack({ ...pack, routes }, note, plan, io);
 }
 

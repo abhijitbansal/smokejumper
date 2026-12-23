@@ -10,16 +10,17 @@ import { siteValue } from './review-paths';
 
 /** How many earlier run folders are read, the newest first. */
 const MAX_RUNS_READ = 20;
-const MAX_TITLES_PER_ROUTE = 20;
-/** What a `pack.json` may hold: more is not what a pack writes. */
-const MAX_KNOWN_ENTRIES = 2000;
+/** How many of one page `pack.md` and a picture job print: `pack.json` holds them all, so that all reach the new report. */
+const MAX_TITLES_PRINTED = 20;
+/** The most known findings one pack holds, over all its routes. */
+export const MAX_KNOWN_ENTRIES = 2000;
 
 type Known = Pick<StoredReviewKnown, 'category' | 'severity' | 'title' | 'run'>;
 
 export interface KnownFindings {
   /** each with the run whose review wrote it, as `smokejumper report` takes it */
   findings: Known[];
-  /** how many more were reported on the page */
+  /** how many more were reported on the page and are not in the pack, which was full */
   more?: number;
 }
 
@@ -66,11 +67,14 @@ async function earlierRuns(place: RunPlace) {
 /**
  * For each route of a pack of a spec run, what the newest earlier review of its page reported there, when that was anything.
  * Only reviews of the same site count, and a review of a signed-in run only for a run that signed in too: what a signed-in
- * page said is not sent on with a pack that holds none. A report that cannot be read is passed over.
+ * page said is not sent on with a pack that holds none. A report that cannot be read is passed over. A pack holds
+ * `MAX_KNOWN_ENTRIES`; `leftOut` counts those past it.
  */
-export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ route: string; url: string }>, place: RunPlace): Promise<Map<string, KnownFindings>> {
-  const known = new Map<string, KnownFindings>();
-  if (report.run.mode !== 'run') return known;
+export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ route: string; url: string }>, place: RunPlace): Promise<{ byRoute: Map<string, KnownFindings>; leftOut: number }> {
+  const byRoute = new Map<string, KnownFindings>();
+  let leftOut = 0;
+  if (report.run.mode !== 'run') return { byRoute, leftOut };
+  let room = MAX_KNOWN_ENTRIES;
   let pending = [...routes];
   for (const run of await earlierRuns(place)) {
     if (pending.length === 0) break;
@@ -81,24 +85,29 @@ export async function knownFromEarlier(report: Report, routes: ReadonlyArray<{ r
     pending = pending.filter(({ route, url }) => {
       const findings = reportedOn(review, url, run.ref);
       if (findings === undefined) return true;
-      const more = findings.length - MAX_TITLES_PER_ROUTE;
-      if (findings.length > 0) known.set(route, { findings: findings.slice(0, MAX_TITLES_PER_ROUTE), ...(more > 0 ? { more } : {}) });
+      const kept = findings.slice(0, room);
+      const more = findings.length - kept.length;
+      room -= kept.length;
+      leftOut += more;
+      if (kept.length > 0) byRoute.set(route, { findings: kept, ...(more > 0 ? { more } : {}) });
       return false;
     });
   }
-  return known;
+  return { byRoute, leftOut };
 }
 
 /** The lines of `pack.md` and of a picture job for what is known of one page, under the run that reported it. */
 export function knownLines(known: KnownFindings | undefined): string[] {
   if (known === undefined) return [];
-  const runs = [...new Set(known.findings.map((f) => f.run))];
+  const printed = known.findings.slice(0, MAX_TITLES_PRINTED);
+  const rest = known.findings.length - printed.length + (known.more ?? 0);
+  const runs = [...new Set(printed.map((f) => f.run))];
   return [
     ...runs.flatMap((run) => [
       `- Already reported by the review of an earlier run, ${siteValue(run)} (do not report these again; the report of this run lists them as not checked again):`,
-      ...known.findings.filter((f) => f.run === run).map((f) => `  - ${f.category}: ${siteValue(f.title)}`),
+      ...printed.filter((f) => f.run === run).map((f) => `  - ${f.category}: ${siteValue(f.title)}`),
     ]),
-    ...(known.more === undefined ? [] : [`  - and ${known.more} more`]),
+    ...(rest === 0 ? [] : [`  - and ${rest} more`]),
   ];
 }
 
@@ -115,7 +124,7 @@ export function knownOfPack(routes: unknown): StoredReviewKnown[] {
   const entries = (Array.isArray(routes) ? routes : []).flatMap((item: unknown) => {
     if (!isRecord(item) || !isRecord(item.known) || !Array.isArray(item.known.findings)) return [];
     const { route, url } = item;
-    return item.known.findings.slice(0, MAX_TITLES_PER_ROUTE).flatMap((finding: unknown) => {
+    return item.known.findings.slice(0, MAX_KNOWN_ENTRIES).flatMap((finding: unknown) => {
       const read = packedKnownSchema.safeParse(isRecord(finding) ? { ...finding, route, url } : undefined);
       return read.success ? [read.data] : [];
     });
