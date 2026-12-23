@@ -48,12 +48,12 @@ describe('every count on the page says its unit', () => {
     expect(COPY.findings.intro(1, 1)).toMatch(/^1 finding\./);
   });
 
-  it('the Overview table counts a finding for each route, says so, and the header counts the fix once', () => {
+  it('the Overview table counts one problem on 20 routes once, says so, and agrees with the header', () => {
     const html = renderHtml(report(twenty()));
     const overview = tab(html, 'overview');
     expect(textOf(overview)).toContain(COPY.hint.kind);
-    expect(COPY.hint.kind).toContain('counts on each route it is found');
-    expect(/<tr data-category="[a-z0-9]+"><th[^>]*>[\s\S]*?<\/th><td>20<\/td>/.test(overview)).toBe(true); // control: the table counts findings
-    expect(textOf(html)).toContain(COPY.shell.stat.must(1)); // the header counts fixes
+    expect(COPY.hint.kind).toContain('counts once here, as in the header');
+    expect(/<tr data-category="[a-z0-9]+"><th[^>]*>[\s\S]*?<\/th><td>1<\/td>/.test(overview)).toBe(true);
+    expect(textOf(html)).toContain(COPY.shell.stat.must(1));
   });
 });
