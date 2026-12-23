@@ -5,7 +5,7 @@
 | Doc | What it is |
 | --- | --- |
 | [../README.md](../README.md) | The overview, and the page npm shows. |
-| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0 and 0.4.0 marked on each part. |
+| [guide.md](guide.md) | The whole tool on one page: every command, the report, specs, the run log and the skill, with what is new in 0.3.0, 0.4.0 and 0.5.0 marked on each part. |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package, or `npx skills add abhijitbansal/smokejumper --skill smokejumper` from the public repository before it. |
 | [The showcase site](https://abhijitbansal.github.io/smokejumper/) | What 0.4.0 does, in pictures, with captures of a real run. Its source is [../site/README.md](../site/README.md). It replaces the 0.2 explainer page. |
@@ -16,7 +16,7 @@
 | [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
-| [review.md](review.md) | AI review: the review pack and the `smokejumper` skill's review reference, which has any coding agent review the pages like a manual tester, the answer format, where each agent loads it from, cost notes. |
+| [review.md](review.md) | AI review: the review pack and the `smokejumper` skill's review reference, which has any coding agent review the pages like a manual tester, the visual pass over the pictures, the answer format, where each agent loads it from, cost notes. |
 | [analyze.md](analyze.md) | `analyze`: what `stats.json` holds, the thresholds, what each flag means, and the data rules; the pack an agent reads to find anomalies. |
 | [action.md](action.md) | The planned GitHub Action (unreleased): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |

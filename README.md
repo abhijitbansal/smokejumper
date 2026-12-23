@@ -7,8 +7,8 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 
 [![The report of a failing run: the verdict and the first fixes](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/site/public/captures/report-overview.png)][site]
 
-- **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [showcase site][site] shows what a run looks like.
-- **A report that says what to fix first.** A card per finding says what to do; known secrets are masked. It shows how the run was set up, and what is new, fixed or slower against any earlier run.
+- **No specs to start.** `smokejumper crawl <url>` checks every page your links reach, but follows no link that acts, such as `?add-to-cart=5`. The [showcase site][site] shows a run.
+- **A report that says what to fix first.** A card per finding names the element and the fix; known secrets are masked. It shows the run setup, and what is new, fixed or slower since an earlier run.
 - **An AI review that never decides.** After your yes, your agent's model reviews like a manual tester and may refresh specs, by proposal. It never fails the build ([docs/review.md](docs/review.md)).
 - **Signed-in crawls that stay safe.** `auth from-chrome` copies the sign-in of your running Chrome; `crawl --auth` skips logout and delete paths and reports each one it skipped.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
@@ -22,7 +22,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `broken-links` | Links of your own site that answer 400 or more, except 401 | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | none by default; critical and serious with `checks.a11y.gate: true` |
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
-| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
+| `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load over 10 s twice, or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 | `layout` | A fixed or sticky box over text or a button; content that runs into the next block | never (advisory) |
 
@@ -66,7 +66,7 @@ checks:
 | --- | --- |
 | `smokejumper init` | Write the config with every setting at its default, commented out, the specs folder and `.gitignore` lines; never overwrites. |
 | `smokejumper auth` | Save a sign-in for specs with `auth`: copy it from your running Chrome (`from-chrome`) or sign in by hand in a window (`login`). |
-| `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. |
+| `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. On a site that is not yours it obeys `robots.txt`. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
 | `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |

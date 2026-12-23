@@ -70,7 +70,7 @@ export const drop = {
       id: 'gate',
       kicker: 'The gate',
       title: { a: 'Code ', em: 'decides', b: '.' } satisfies Head,
-      body: 'Eight checks run as plain code. The verdict has no model in it and needs no API key.',
+      body: 'Nine checks run as plain code. The verdict has no model in it and needs no API key.',
     },
     {
       id: 'found',
@@ -104,14 +104,15 @@ export const gate = {
     { id: 'broken-links', finds: 'Links of your own site that answer 400 or more, except 401', gates: 'yes', kind: 'gate' },
     { id: 'a11y', finds: 'axe-core violations (WCAG 2.2 AA)', gates: 'only if you turn it on (`checks.a11y.gate`)', kind: 'advisory' },
     { id: 'duplicate-requests', finds: 'The same API call sent twice within a second', gates: 'yes, except with --dev-server', kind: 'gate' },
-    { id: 'perf', finds: 'Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load or a request over 10 s; budgets, if you opt in', kind: 'gate' },
+    { id: 'perf', finds: 'Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets', gates: 'a page load over 10 s twice, or a request over 10 s; budgets, if you opt in', kind: 'gate' },
     { id: 'security', finds: 'Secrets in URLs and pages, weak cookies, missing headers, open CORS', gates: 'never (advisory)', kind: 'advisory' },
+    { id: 'layout', finds: 'A box that stays on screen over text or a button, and content that runs into the next block', gates: 'never (advisory)', kind: 'advisory' },
   ],
   counter: { value: '0', label: 'model calls in the verdict' },
   modes: [
     {
       title: 'Crawl',
-      body: 'No specs to start. It follows your links and checks every page.',
+      body: 'No specs to start. It follows your links and checks every page. A link that acts, such as add-to-cart, is left alone.',
       command: 'npx smokejumper crawl http://localhost:3000 --dev-server',
     },
     {
@@ -153,7 +154,7 @@ export const review = {
     },
     {
       title: 'Screenshots, judged',
-      body: 'Routes with problems come first. Every route it left out is named, and several URLs of one pattern route can be reviewed.',
+      body: 'Routes with problems come first. A second pass looks at the pictures alone, long pages included. Every route it left out is named.',
       aside: 'The report says whether the review ran and what it covered.',
     },
   ],
@@ -186,7 +187,7 @@ export const report = {
   categoriesLabel: 'Sorted into',
   categories: ['Accessibility', 'Layout', 'Errors', 'Network', 'Links', 'Performance', 'Security', 'Could not be checked'],
   cards: [
-    { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes that matter. A leaked secret is Should fix, with a callout, even on a pass.' },
+    { capture: 'report-overview', title: 'Overview', body: 'The verdict first, then the fixes, each with the element and the amount. After an AI review, its three strongest suggestions follow, marked advisory.' },
     { capture: 'report-routes', title: 'Routes', body: 'Every page, at every screen size. Routes and URLs are counted apart.' },
     { capture: 'report-perf', title: 'Performance', body: 'Slow loads, and the change since the previous run.' },
     { capture: 'report-a11y', title: 'Accessibility', body: 'Filter the findings to Accessibility: importance, element, HTML, the axe link and an Ignore button.' },
@@ -280,7 +281,7 @@ export const perf = {
   id: 'perf',
   kicker: 'Performance',
   title: { a: 'Slow is a ', em: 'finding', b: ' now.' } satisfies Head,
-  body: 'A page load or a request over 5 s is a warning. Over 10 s it fails the run.',
+  body: 'A page load or a request over 5 s is a warning. Over 10 s it fails the run. A slow page is loaded a second time and fails only if both loads are over.',
   axisLabel: 'Seconds to load',
   ticks: [
     { at: 5, label: 'warns', tone: 'warn' },
@@ -478,7 +479,7 @@ export const install = {
       {
         label: '3. First run',
         lines: ['npx smokejumper init', 'npx smokejumper crawl http://localhost:3000 --dev-server'],
-        note: 'Start your app first. The crawl follows your links and checks every page, with no specs needed.',
+        note: 'Start your app first. The crawl follows your links and checks every page, with no specs needed. It does not follow a link that acts, such as add-to-cart.',
       },
       {
         label: 'Later: give your agent the skill',
@@ -489,8 +490,8 @@ export const install = {
   },
   needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium, and git, for impact and run --changed.',
   /**
-   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` is the `crawl` block
-   * of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
+   * The config that `npx smokejumper init` writes. `excerpt` is the first settings and `block` the start of the `crawl`
+   * block of the output of the built CLI, `node packages/cli/dist/cli.js init --print-config`, each a run of its lines,
    * word for word. check-commands.mjs reads each line back against packages/cli/src/init/config-template.ts and
    * packages/spec/src/config-reference.ts.
    */
@@ -517,7 +518,7 @@ export const install = {
       '# The screens every page is checked at: names, widths in pixels, or a name with a width and a height or ratio.',
       '# viewports: [phone, tablet, windows-16, macbook-16]',
     ],
-    blockLabel: 'One block. Remove the first # and space from each line, and crawl is on at its defaults',
+    blockLabel: 'The start of one block. Remove the first # and space from each line, and these crawl settings are on at their defaults',
     block: [
       '# crawl:',
       '#   # The most pages a crawl visits (1 to 1000).',
@@ -526,8 +527,6 @@ export const install = {
       '#   sameOrigin: true',
       '#   # Path globs a crawl does not visit.',
       '#   exclude: []',
-      '#   # Example. The saved sign-in that every crawled page is requested with.',
-      '#   # auth: user',
     ],
     guide: 'Every part of the config, with examples',
     printLabel: 'See the current list, for a project that already has a config',
