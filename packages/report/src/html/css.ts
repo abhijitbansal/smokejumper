@@ -402,7 +402,7 @@ h2{margin-top:12px}
 #overview [data-part="speed"][data-band="fail"] b{color:var(--sj-fail)}
 #overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
-#overview [data-part="ai-line"] b,#overview [data-state] b{color:var(--sj-ai)}
+#overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-field="judgments"] b{color:var(--sj-ai)}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
 #overview [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #overview [data-part="all-clear"] p{margin:20px 0 0;font-size:20px;font-weight:700;color:var(--sj-pass)}

@@ -693,6 +693,11 @@ export interface Report {
     modelCalls: number;
     costUsd: number;
     budgetExhausted: boolean;
+    /**
+     * What would fail the run if the draft specs were approved (D449): draft specs with such a failure, findings, failed
+     * journeys. Absent when there is none, and in a report written before it existed.
+     */
+    draftFailures?: { specs: number; findings: number; journeys: number };
   };
   pages: PageResult[];
   findings: Finding[];

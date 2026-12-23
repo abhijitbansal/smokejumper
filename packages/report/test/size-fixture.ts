@@ -30,7 +30,8 @@ function gatingFinding(i: number): Finding {
     id, fingerprint: id.padEnd(64, 'a'), groupKey: id.padEnd(64, 'b'), source: 'overflow', severity: 'high', status: 'new', gating: true,
     route: routeOf(i), url: `http://localhost:3100${routeOf(i)}`, viewports: [...CRAWL_WIDTHS],
     message: `Text is clipped horizontally by div.product-card (content is ${400 + i}px wide in a 343px box)`.padEnd(120, '.'),
-    selector: `main > ul.product-grid > li.product-card-${i}`.padEnd(40, '_').slice(0, 40),
+    // the number stays inside the 40 characters: 100 groups with one selector would read as one defect (D447)
+    selector: `main > ul.product-grid > li.card-${i}`.padEnd(40, '_').slice(0, 40),
     evidence: { screenshot: `screenshots/${key}.png`, trace: `traces/${key}.zip`, requestLog: `requests/${key}.json` },
   };
 }

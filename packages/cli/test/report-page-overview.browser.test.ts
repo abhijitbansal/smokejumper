@@ -542,6 +542,54 @@ describe('the first screen of the reference reports', () => {
   });
 });
 
+// D449 adds lines under the verdict, and the reference reports hold neither a failed rule nor a draft count, so both are added here.
+describe('the first screen when the verdict is explained', () => {
+  const NAMES = ['buggy-shop', 'catch-all', 'buggy-shop-pass'] as const;
+  type Name = (typeof NAMES)[number];
+  let browser: Browser;
+  const servers = new Map<Name, TestServer>();
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    for (const name of NAMES) {
+      const { report, extras } = referenceReport(name);
+      const explained: Report = {
+        ...report,
+        judgments: [...report.judgments, { specId: 'checkout', route: '/checkout', invariant: 'The total is the sum of the lines', verdict: 'fail', reason: 'r', evidence: {} }],
+        summary: { ...report.summary, ...(name === 'buggy-shop-pass' ? { draftFailures: { specs: 14, findings: 119, journeys: 12 } } : {}) },
+      };
+      servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-explained-${name}-`), explained, extras) }));
+    }
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  async function onFirstScreen(name: Name, width: number, height: number, wide: boolean, below: string): Promise<void> {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', bypassCSP: wide });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${servers.get(name)!.url}/report.html`);
+      if (wide) await useWideFace(page);
+      expect(await page.locator('#overview [data-field="judgments"]').isVisible()).toBe(true); // control: the line is on the page measured
+      expect(await page.locator('#overview [data-field="drafts"]').count()).toBe(name === 'buggy-shop-pass' ? 1 : 0); // control
+      const box = await page.locator(below).first().boundingBox();
+      expect(box!.y + box!.height, below).toBeLessThanOrEqual(height);
+    } finally {
+      await context.close();
+    }
+  }
+
+  it.each([['1280', 1280, 800, false], ['390', 390, 844, false], ['390 in a wide fallback face', 390, 844, true]] as const)('at %s a failing run keeps its first fix', async (_label, width, height, wide) => {
+    for (const name of ['buggy-shop', 'catch-all'] as const) await onFirstScreen(name, width, height, wide, '[data-fix]');
+  });
+
+  it.each([['1280', 1280, 800, false], ['390', 390, 844, false]] as const)('at %s a green run of drafts keeps the secret callout', async (_label, width, height, wide) => {
+    await onFirstScreen('buggy-shop-pass', width, height, wide, '[data-part="secret-callout"]');
+  });
+});
+
 describe('the report of a real crawl in a browser', () => {
   let browser: Browser;
   let site: TestServer;

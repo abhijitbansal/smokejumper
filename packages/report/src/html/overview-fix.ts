@@ -2,7 +2,7 @@
  * The Overview's answer to "what do I fix first": the fix list (one item per group of findings that is one fix), and the counts
  * by kind and by route. The lists name no more than the page has room for; the full list is on Findings.
  */
-import type { Report } from '@smokejumper/core';
+import type { Finding, Report } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, criticalityOf, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { seenOn, type FindingGroup } from '../groups';
@@ -10,6 +10,7 @@ import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { criticalityChip, levelChip, panel } from './parts';
 import { THEME } from './theme';
+import { moreLikeIt, thingOf } from './thing';
 
 /** The routes the by-route table lists; the rest are on the Routes tab. */
 export const OVERVIEW_ROUTES = 12;
@@ -50,13 +51,71 @@ export function ruleOf(g: FindingGroup): string | undefined {
   return typeof ruleId === 'string' ? ruleId : pageKindOf(g.first);
 }
 
-function fixItem(ctx: PageCtx, g: FindingGroup): string {
+/** The routes a merged card names before it counts the rest. */
+const CARD_ROUTES = 3;
+
+/** One card of the fix list: a group, or several that read the same, held as one group over all their routes. */
+interface Card {
+  group: FindingGroup;
+  isMerged: boolean;
+}
+
+const titleFor = (g: FindingGroup): string => titleOf(g.first.source, ruleOf(g), g.first.details?.help);
+
+/**
+ * What two cards must share to be one: the title and the whole line of the thing. A page that could not be checked has no thing,
+ * and its title says why. Any other card that names nothing stays apart: nothing shows that two of them are the same.
+ */
+function sameAs(g: FindingGroup): string | null {
+  const thing = thingOf(g.first);
+  if (thing === null && g.first.source !== 'page') return null;
+  return `${titleFor(g)}\u0000${thing?.full ?? ''}`;
+}
+
+/** The groups as cards, in their order: a later group that reads like an earlier one joins it (D447). */
+function cardsOf(sorted: readonly FindingGroup[]): Card[] {
+  const cards: Card[] = [];
+  const byWords = new Map<string, Card>();
+  for (const g of sorted) {
+    const words = sameAs(g);
+    const card = words === null ? undefined : byWords.get(words);
+    if (card === undefined) {
+      const own = { group: g, isMerged: false };
+      cards.push(own);
+      if (words !== null) byWords.set(words, own);
+      continue;
+    }
+    const into = card.group;
+    card.group = { ...into, routes: [...new Set([...into.routes, ...g.routes])], members: [...into.members, ...g.members] };
+    card.isMerged = true;
+  }
+  return cards;
+}
+
+/** Where a card is: the route and how many URLs or routes it stands for; a merged card names its routes. */
+function whereOf({ group, isMerged }: Card): string {
+  if (isMerged && group.routes.length > 1) {
+    const named = group.routes.slice(0, CARD_ROUTES).map((route) => `<code>${e(route)}</code>`).join(', ');
+    const rest = group.routes.length - CARD_ROUTES;
+    return rest > 0 ? `${named} ${e(COPY.overview.andMore(rest))}` : named;
+  }
+  const extent = seenOn(group);
+  return `<code>${e(COPY.overview.whereUrls(group.first.route, urlCount(group)))}</code>${extent === null ? '' : ` <span class="muted">${e(extent)}</span>`}`;
+}
+
+function fixItem(ctx: PageCtx, card: Card): string {
+  const g = card.group;
   const f = g.first;
-  const rule = ruleOf(g);
-  const where = COPY.overview.whereUrls(f.route, urlCount(g));
-  const extent = seenOn(g);
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
-  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleOf(f.source, rule))}</a></h3><p class="where"><code>${e(where)}</code>${extent === null ? '' : ` <span class="muted">${e(extent)}</span>`}</p><p class="todo">${e(whatToDo(f.source, rule))}</p></li>`;
+  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(f)}${whereOf(card)}</p><p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
+}
+
+/** The thing and how many more are like it, ahead of the route on its line, so a phone's first screen keeps its first fix (D364). */
+function named(f: Finding): string {
+  const thing = thingOf(f);
+  if (thing === null) return '';
+  const more = moreLikeIt(f);
+  return `<span data-field="thing">${e(thing.shown)}</span>${more === '' ? '' : ` <span class="muted">${e(more)}</span>`} <span class="muted">·</span> `;
 }
 
 /** The list of fixes: the Must fix groups, else the Should fix ones as suggestions, else the all-clear. */
@@ -65,15 +124,15 @@ export function fixList(ctx: PageCtx): string {
   const must = live.filter((g) => groupLevel(g) === 'must');
   const suggest = live.filter((g) => groupLevel(g) === 'should');
   const suggestions = must.length === 0;
-  const groups = (suggestions ? suggest : must).sort((a, b) => byFixOrder(ctx, a, b));
-  if (groups.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
-  const shown = groups.slice(0, THEME.layout.fixesShown);
-  const rest = groups.length - shown.length;
+  const cards = cardsOf((suggestions ? suggest : must).sort((a, b) => byFixOrder(ctx, a, b)));
+  if (cards.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
+  const shown = cards.slice(0, THEME.layout.fixesShown);
+  const rest = cards.length - shown.length;
   const more = rest > 0 ? `<p class="more"><a href="#findings?level=${suggestions ? 'should' : 'must'}">${e(COPY.overview.fixRest(rest))}</a></p>` : '';
   const title = suggestions ? COPY.overview.fixTitleSuggestions : COPY.overview.fixTitle;
   const hint = suggestions ? COPY.hint.fixSuggest : COPY.hint.fix;
-  const list = `<ol class="fixes">${shown.map((g) => fixItem(ctx, g)).join('')}</ol>${more}`;
-  return `<div data-part="fix-list"${suggestions ? ' data-list="suggestions"' : ''}>${panel(title, list, { hint })}</div>`;
+  const list = `<ol class="fixes">${shown.map((card) => fixItem(ctx, card)).join('')}</ol>${more}`;
+  return `<div data-part="fix-list"${suggestions ? ' data-list="suggestions"' : ''}>${panel(title, list, { hint, note: COPY.overview.fixCount(shown.length, cards.length) })}</div>`;
 }
 
 const LEVEL_COLUMNS = ['must', 'should', 'look'] as const;

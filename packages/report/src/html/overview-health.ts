@@ -11,6 +11,7 @@ import { coverageFacts } from '../review-coverage';
 import { coverageLine } from './compare-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
+import { draftsLine, judgmentsLine } from './overview-explain';
 import { uncheckedFacts } from './overview-limits';
 import { fmtMs, verdictOf } from './parts';
 import { secs } from './perf-slow';
@@ -86,7 +87,8 @@ function verdictBlock(ctx: PageCtx): string {
   const incomplete = v.cls === 'incomplete' ? incompleteView(report, counts) : undefined;
   const sentence = incomplete?.sentence ?? (v.cls === 'fail' ? failSentence(ctx) : passSentence(ctx, counts.routes));
   const cause = incomplete === undefined || incomplete.cause === '' ? '' : `<p class="cause">${e(incomplete.cause)}</p>`;
-  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}`;
+  const explained = `${v.cls === 'pass' ? draftsLine(report) : ''}${judgmentsLine(report)}`;
+  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}${explained}`;
 }
 
 type SlowBand = 'warn' | 'fail';
