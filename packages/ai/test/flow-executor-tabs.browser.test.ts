@@ -194,6 +194,11 @@ describe('a tab that opens a moment after the click', () => {
     expect(other.requests).toEqual([]);
   });
 
+  it('fails the only step of a flow with no expectation when a link opens the other origin a moment after the click', async () => {
+    const { result } = await late(tabSpec('/partner-late', ['Click Partner']));
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+  });
+
   it('fails the last step of a flow with no expectation for one on another origin that came after it was last looked for', async () => {
     // the flow settles 2.5 s after the click, goes to the tab of the click, and settles 2.5 s again: the other tab comes between
     const { result } = await run(tabSpec('/partner-after-own', ['Click Help']), null, 2500);
