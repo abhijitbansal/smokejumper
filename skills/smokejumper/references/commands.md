@@ -400,7 +400,7 @@ Options:
 
 ## review
 
-No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
+No browser or model call: writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answers; `--no-visual`; `--variants <n>`; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -423,7 +423,9 @@ Options:
                       with a model, with no routes to review
   --ingest <file>     attach an agent's answer file to the run's report as an
                       advisory review (replaces an earlier one), instead of
-                      writing a pack
+                      writing a pack; repeat it to merge several files
+  --no-visual         write no visual pass (review/visual.md), the second job
+                      that reads the pictures only
   --not-run <reason>  record why no AI review ran (unattended or declined) in
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that

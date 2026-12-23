@@ -8,6 +8,7 @@ import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSect
 import { checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
+import { VISUAL_ANSWER, VISUAL_PAGES } from './review-visual';
 
 export interface ReviewRoute {
   route: string;
@@ -489,14 +490,26 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<str
   return lines.join('\n');
 }
 
-function attachLines(pack: ReviewPack): string[] {
+/** The second job of a pack with a visual pass (D443): what it is, where it is, and that it is kept apart. */
+function visualLines(pack: ReviewPack): string[] {
   return [
+    '## A second, separate job: the visual pass',
+    '',
+    `\`${join(pack.runDir, 'review', VISUAL_PAGES)}\` asks ten questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it. It says where its answer goes.`,
+    '',
+  ];
+}
+
+function attachLines(pack: ReviewPack, visual = false): string[] {
+  const second = visual ? ` --ingest ${shellQuote(join(pack.runDir, 'review', VISUAL_ANSWER))}` : '';
+  return [
+    ...(visual ? visualLines(pack) : []),
     '## Attach the answer',
     '',
-    'When the answer file is written, run:',
+    visual ? 'When both answer files are written, run the line below. Without the second job, leave its `--ingest` out:' : 'When the answer file is written, run:',
     '',
     '```sh',
-    pack.ingestCommand,
+    `${pack.ingestCommand}${second}`,
     '```',
     '',
     'Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
@@ -579,12 +592,12 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
 }
 
 /** The routes of the pack, what was left out, the specs on offer and the invariants to judge. */
-function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>): string[] {
+function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>, visual: boolean): string[] {
   /** the URLs the pack offers over all its routes: a route's own and its variants */
   const urls = pack.routes.reduce((sum, r) => sum + 1 + (r.variants?.length ?? 0), 0);
   const out: string[] = [];
   out.push(
-    ...attachLines(pack),
+    ...attachLines(pack, visual),
     `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
@@ -612,7 +625,7 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
  * `asksVersion` (`asksAppVersion(report, judgeOnly)`, D348) adds the line that asks for the version a page shows; it is not in
  * `pack.json` either. `cut` (`cutSnapshots`) holds the page texts the run cut, which are said beside their paths (D441).
  */
-export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map(), asksVersion = false, cut: ReadonlySet<string> = new Set()): string {
+export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map(), asksVersion = false, cut: ReadonlySet<string> = new Set(), visual = false): string {
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote, cut);
-  return `${[...introLines(pack), ...answerLines(pack, asksVersion), ...routesLines(pack, invariantsNote, marks, cut)].join('\n').trimEnd()}\n`;
+  return `${[...introLines(pack), ...answerLines(pack, asksVersion), ...routesLines(pack, invariantsNote, marks, cut, visual)].join('\n').trimEnd()}\n`;
 }

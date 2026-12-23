@@ -10,6 +10,9 @@ export const MAX_REVIEW_JUDGMENTS = 200;
 export const MAX_REVIEW_REVIEWED = 500;
 export const MAX_REVIEWED_VIEWPORTS = 10;
 export const REVIEW_VERDICTS = ['pass', 'fail', 'unsure'] as const;
+/** The questions of the visual pass, and the most answers to them: ten per page and width of a pack of 1000 routes. */
+export const MAX_VISUAL_QUESTION = 10;
+export const MAX_REVIEW_ANSWERS = 20_000;
 
 const reviewFindingShape = {
   route: z.string().min(1).max(500),
@@ -74,6 +77,19 @@ export const storedReviewJudgmentSchema = z.object({
   evidence: z.string().optional(),
 });
 
+/** Which question of the visual pass was answered for which page and width, and whether it found something (D443): closed. */
+export const reviewVisualAnswerSchema = z
+  .object({
+    route: z.string().min(1).max(500),
+    viewport: z.number().int().min(1),
+    question: z.number().int().min(1).max(MAX_VISUAL_QUESTION),
+    found: z.boolean(),
+  })
+  .strict();
+
+/** An answered question as `report.json` stores it under `review.answers`: lenient like the stored findings. */
+export const storedReviewVisualAnswerSchema = z.object({ route: z.string(), viewport: z.number(), question: z.number(), found: z.boolean() });
+
 /** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
 export const MAX_COVERAGE_LEFT_OUT = 200;
 
@@ -112,6 +128,7 @@ export const reviewAnswerSchema = z
     findings: z.array(reviewFindingSchema).max(MAX_REVIEW_FINDINGS),
     judgments: z.array(reviewJudgmentSchema).max(MAX_REVIEW_JUDGMENTS).optional(),
     reviewed: z.array(reviewedEntrySchema).max(MAX_REVIEW_REVIEWED).optional(),
+    answers: z.array(reviewVisualAnswerSchema).max(MAX_REVIEW_ANSWERS).optional(),
     appVersion: z.string({ error: APP_VERSION_MESSAGE }).regex(APP_VERSION_PATTERN, APP_VERSION_MESSAGE).optional(),
   })
   .strict();
@@ -120,6 +137,7 @@ export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
 export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
 export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
+export type StoredReviewVisualAnswer = z.infer<typeof storedReviewVisualAnswerSchema>;
 export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
@@ -136,6 +154,8 @@ export interface ReviewAnswerContext {
   widths: number[];
   invariants: Array<{ specId: string; count: number }>;
   pack?: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
+  /** the answer is one file of several that are merged: an invariant with no verdict here is not yet a problem (D443) */
+  partial?: boolean;
 }
 
 export const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
@@ -150,14 +170,17 @@ const judgmentIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] ===
 /** The index of the `reviewed` entry a path belongs to, or -1 for a problem of `reviewed` itself (its length, its type). */
 const reviewedIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'reviewed' && typeof path[1] === 'number' ? path[1] : -1);
 
-/** Where an error sorts: top-level and finding problems, then `reviewed` problems, then judgment problems, then the missing verdicts. */
-type Group = 'findings' | 'reviewed' | 'judgments' | 'missing';
+/** The index of the `answers` entry a path belongs to, or -1 for a problem of `answers` itself (its length, its type). */
+const answerIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'answers' && typeof path[1] === 'number' ? path[1] : -1);
+
+/** Where an error sorts: top-level and finding problems, then `reviewed`, `answers`, judgment problems, then the missing verdicts. */
+type Group = 'findings' | 'reviewed' | 'answers' | 'judgments' | 'missing';
 interface Found {
   group: Group;
   index: number;
   text: string;
 }
-const GROUP_ORDER: Record<Group, number> = { findings: 0, reviewed: 1, judgments: 2, missing: 3 };
+const GROUP_ORDER: Record<Group, number> = { findings: 0, reviewed: 1, answers: 2, judgments: 3, missing: 4 };
 
 const NO_PACK = 'the answer names url or reviewed, and this run has no review pack; run smokejumper review <run> first';
 /** A `url` that passed the shape (1 to 2000 characters): one that did not has its shape error and is not also checked against the pack. */
@@ -236,10 +259,9 @@ function checkJudgments(judgments: unknown[], invariants: Map<string, number>, f
 /** The problems zod found in the answer, each filed under the group (findings, reviewed, judgments) of its path. */
 function schemaProblems(issues: z.core.$ZodIssue[], found: Found[]): void {
   for (const issue of issues) {
-    const inJudgments = issue.path[0] === 'judgments';
-    const inReviewed = issue.path[0] === 'reviewed';
-    const group: Group = inJudgments ? 'judgments' : inReviewed ? 'reviewed' : 'findings';
-    const index = inJudgments ? judgmentIndex(issue.path) : inReviewed ? reviewedIndex(issue.path) : findingIndex(issue.path);
+    const top = issue.path[0];
+    const group: Group = top === 'judgments' || top === 'reviewed' || top === 'answers' ? top : 'findings';
+    const index = { findings: findingIndex, reviewed: reviewedIndex, answers: answerIndex, judgments: judgmentIndex }[group](issue.path);
     if (issue.code === 'unrecognized_keys') {
       for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
     } else {
@@ -265,6 +287,22 @@ function checkFindingRoutes(findings: unknown[], ctx: ReviewAnswerContext, found
   if (badRoute) found.push({ group: 'findings', index: -1, text: routesLine(ctx.routes) });
 }
 
+/** Each answered question names a route and a width of the run, and no page and question is answered twice. */
+function checkAnswers(answers: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
+  const given = new Set<string>();
+  answers.forEach((item, index) => {
+    // an entry that failed the shape has its shape error: no second one for the same field
+    if (!reviewVisualAnswerSchema.safeParse(item).success) return;
+    const a = item as z.infer<typeof reviewVisualAnswerSchema>;
+    const at = (text: string) => found.push({ group: 'answers', index, text: `answers[${index}]${text}` });
+    if (!ctx.routes.includes(a.route)) return void at(`.route: ${JSON.stringify(a.route)} is not a route of this run`);
+    if (!ctx.widths.includes(a.viewport)) return void at(`.viewport: ${a.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})`);
+    const slot = `${a.route}\u0000${a.viewport}\u0000${a.question}`;
+    if (given.has(slot)) at(`: a second answer for ${a.route} at ${a.viewport} px, question ${a.question}`);
+    given.add(slot);
+  });
+}
+
 /** Every invariant of the pack has one verdict; with no invariants in the pack, no verdicts are expected. */
 function checkJudgmentCoverage(given: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
   if (ctx.invariants.length === 0) {
@@ -273,6 +311,7 @@ function checkJudgmentCoverage(given: unknown[], ctx: ReviewAnswerContext, found
   }
   const invariants = new Map(ctx.invariants.map((i) => [i.specId, i.count]));
   const slots = checkJudgments(given, invariants, found);
+  if (ctx.partial === true) return;
   const specIds = [...invariants.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const specId of specIds) {
     for (let i = 0; i < (invariants.get(specId) ?? 0); i += 1) {
@@ -301,12 +340,13 @@ export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): Re
   const found: Found[] = [];
   const parsed = reviewAnswerSchema.safeParse(raw);
   if (!parsed.success) schemaProblems(parsed.error.issues, found);
-  const answer = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { findings?: unknown; judgments?: unknown; reviewed?: unknown }) : undefined;
+  const answer = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { findings?: unknown; judgments?: unknown; reviewed?: unknown; answers?: unknown }) : undefined;
   const findings = answer?.findings;
   if (answer !== undefined) {
     checkPackReferences(Array.isArray(findings) ? findings : [], Array.isArray(answer.reviewed) ? answer.reviewed : [], ctx, found);
   }
   if (Array.isArray(findings)) checkFindingRoutes(findings, ctx, found);
+  if (Array.isArray(answer?.answers)) checkAnswers(answer.answers, ctx, found);
   const judgments = answer?.judgments;
   if (answer !== undefined && (judgments === undefined || Array.isArray(judgments))) checkJudgmentCoverage(judgments ?? [], ctx, found);
   if (found.length > 0 || !parsed.success) {

@@ -5,7 +5,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment } from './review-schema';
+import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewVisualAnswer } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -719,6 +719,8 @@ export interface Report {
     coverage?: StoredReviewCoverage;
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */
     judgments?: StoredReviewJudgment[];
+    /** which question of the visual pass was answered for which page (D443); absent when no answer file said */
+    answers?: StoredReviewVisualAnswer[];
   };
   /**
    * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could

@@ -30,6 +30,8 @@ function jsonSchemaAccepts(schema: any, value: unknown): boolean {
       if (typeof value !== 'string') return false;
       if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) return false;
       return value.length >= (schema.minLength ?? 0) && value.length <= (schema.maxLength ?? Infinity);
+    case 'boolean':
+      return typeof value === 'boolean';
     case 'integer':
       return typeof value === 'number' && Number.isInteger(value) && value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity);
     case 'array':
@@ -60,6 +62,9 @@ const withoutJudgmentKey = (key: string) => {
   return { ...valid, judgments: [rest] };
 };
 const withReviewed = (reviewed: unknown) => ({ ...valid, reviewed });
+/** One entry of `answers`: which visual question was answered for which page (D443). */
+const answered = { route: '/pricing', viewport: 375, question: 1, found: false };
+const withAnswers = (over: Record<string, unknown>) => ({ ...valid, answers: [{ ...answered, ...over }] });
 const without = (key: string) => {
   const { [key]: _gone, ...rest } = finding as Record<string, unknown>;
   return { ...valid, findings: [rest] };
@@ -158,6 +163,18 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['an answer without findings', { reviewer: {} }, false],
   ['a text instead of an answer', 'looks fine', false],
   ['null', null, false],
+  ['an answer to a visual question', withAnswers({}), true],
+  ['an empty answers list', { ...valid, answers: [] }, true],
+  ['question 10', withAnswers({ question: 10 }), true],
+  ['question 11', withAnswers({ question: 11 }), false],
+  ['question 0', withAnswers({ question: 0 }), false],
+  ['a fractional question', withAnswers({ question: 1.5 }), false],
+  ['found given as text', withAnswers({ found: 'no' }), false],
+  ['an answer entry without found', { ...valid, answers: [{ route: '/pricing', viewport: 375, question: 1 }] }, false],
+  ['an unknown key in an answer entry', withAnswers({ note: 'x' }), false],
+  ['an answer entry with a viewport of 0', withAnswers({ viewport: 0 }), false],
+  ['an answer entry with an empty route', withAnswers({ route: '' }), false],
+  ['answers given as an object', { ...valid, answers: answered }, false],
 ];
 
 describe('reviewAnswerSchema', () => {
@@ -183,8 +200,8 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    // the answer, the reviewer, a finding, a judgment and a reviewed entry
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(5);
+    // the answer, the reviewer, a finding, a judgment, a reviewed entry and an answered visual question
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(6);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });
@@ -309,6 +326,32 @@ describe('validateReviewAnswer', () => {
 
   it('accepts a valid answer and returns it unchanged', () => {
     expect(validateReviewAnswer(valid, ctx)).toEqual({ ok: true, answer: valid });
+  });
+
+  it('checks that an answered question names a page of the run, once', () => {
+    const answer = {
+      reviewer: {},
+      findings: [],
+      answers: [answered, { ...answered, route: '/nowhere' }, { ...answered, viewport: 768 }, { ...answered, found: true }, { ...answered, question: 2 }],
+    };
+    expect(validateReviewAnswer(answer, ctx)).toEqual({
+      ok: false,
+      errors: [
+        'answers[1].route: "/nowhere" is not a route of this run',
+        'answers[2].viewport: 768 is not a width of this run (widths: 375, 1440)',
+        'answers[3]: a second answer for /pricing at 375 px, question 1',
+      ],
+    });
+  });
+
+  it('with partial, asks no verdict of one file of several, and still checks the ones it has', () => {
+    const invariants = [{ specId: 'x', count: 2 }];
+    const only = { specId: 'x', index: 1, verdict: 'pass', reason: 'The total is right.' };
+    expect(validateReviewAnswer({ reviewer: {}, findings: [] }, { ...ctx, invariants, partial: true }).ok).toBe(true);
+    expect(validateReviewAnswer({ reviewer: {}, findings: [], judgments: [only, { ...only, index: 2 }] }, { ...ctx, invariants, partial: true })).toEqual({
+      ok: false,
+      errors: ['judgments[1].index: 2 is out of range (spec x has 2 invariants)'],
+    });
   });
 
   it('accepts a finding with no viewport', () => {

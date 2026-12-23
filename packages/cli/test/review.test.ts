@@ -10,11 +10,11 @@ import { RUN_ID, pg, report, TWO_ROUTES, project, review } from './review-shared
 import { heldReport, redactedReport } from './share-copy-helpers';
 
 describe('review writes the pack', () => {
-  it('writes the three files, prints the path of pack.md and exits 0', async () => {
+  it('writes the four files, prints the path of pack.md and exits 0', async () => {
     const { cwd, dir } = await project();
     const r = await review(cwd, [dir]);
     expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'review', 'pack.md')}\n` });
-    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md']);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual.md']);
   });
 
   it('puts the absolute screenshot paths, the checklist headings and the ingest command in pack.md', async () => {

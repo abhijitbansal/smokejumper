@@ -14,7 +14,7 @@ import { configYaml } from './helpers';
 
 describe('review never writes through a symbolic link in the run folder (D270)', () => {
   const OUTSIDE_BYTES = 'not smokejumper\n';
-  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md'];
+  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md', 'visual.md'];
 
   /** A folder outside the run, with one file in it. */
   async function outsideFolder(): Promise<{ folder: string; file: string }> {
@@ -55,22 +55,22 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
-  it('a normal run writes the three files and nothing else', async () => {
+  it('a normal run writes the four files and nothing else', async () => {
     const { cwd, dir } = await project();
     expect((await review(cwd, [dir])).code).toBe(0);
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
-  it('review/answer.json that is a link to a file: it is removed with a warning and the file is untouched (D272)', async () => {
+  it.each(['answer.json', 'visual-answer.json'])('review/%s that is a link to a file: it is removed with a warning and the file is untouched (D272)', async (name) => {
     const { cwd, dir } = await project();
     const { file } = await outsideFolder();
     await mkdir(join(dir, 'review'));
-    await symlink(file, join(dir, 'review', 'answer.json'));
+    await symlink(file, join(dir, 'review', name));
     const r = await review(cwd, [dir]);
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain(`warning: ${join(dir, 'review', 'answer.json')} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`);
+    expect(r.stderr).toContain(`warning: ${join(dir, 'review', name)} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`);
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
-    await writeFile(join(dir, 'review', 'answer.json'), '{}');
+    await writeFile(join(dir, 'review', name), '{}');
     expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
   });
 

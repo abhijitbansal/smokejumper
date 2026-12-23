@@ -6,3 +6,4 @@
 - The analysis pack says how long the server took to answer, now and in the compare run, beside each slow-page flag, and names the compare run's request logs.
 - `review --ingest` and `analyze --ingest` say what they attached, and the hint about spec proposals appears only when the answer updates specs.
 - Full-page screenshots are complete: the page is scrolled first, so lazy pictures and content that appears on scroll are in them. A long page also gets its first three slices, at a size that stays readable.
+- `review` also writes a visual pass, a second job that looks at the pictures only and asks ten questions about each page on a phone and on a wide screen (`--no-visual` leaves it out). `review --ingest` can be given several answer files and merges them; it refuses the same finding twice.

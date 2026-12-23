@@ -148,7 +148,7 @@ Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot
 
 ## The answer format
 
-One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above) and `appVersion` (see below). Unknown keys are rejected. Each finding:
+One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above), `answers` (the answered questions of the [visual pass](#the-visual-pass): `route`, `viewport`, `question` 1 to 10, `found`; no page and question twice) and `appVersion` (see below). Unknown keys are rejected. Each finding:
 
 | Field | Value |
 | --- | --- |
@@ -182,7 +182,17 @@ One JSON file with `reviewer` (required: an object whose `model`, up to 200 char
 
 **The app version (optional, D348).** When the run has no version the code read (`run.app` is absent, or one an earlier review stored), `pack.md` asks for `appVersion`: when a page shows the app's version (a footer, an About line), copy that version exactly, for example `"appVersion": "2.14.0"`, and leave the key out when no page shows one. A version is 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, starting with a letter or a digit; any other value (a sentence, markup, a number) exits 2 with `appVersion: must be ...` and nothing is written. The ingest stores it as `run.app` with source `ai`, which marks it as read from the page by the AI review and not verified (the label of D347). A version the code read (the environment variable, the config, `package.json`, a meta tag, the Next.js build id or a header) is never changed by an answer, and a later ingest with no `appVersion` removes an `ai` version. A value with the shape of a secret is not kept (`warning: appVersion was not kept: it has the shape of a secret`). `summary.md` keeps the line the run wrote; the report page is rendered again, the comment body is not. A pack made with `--judge-only` takes no `appVersion`: an answer that names it exits 2 with `appVersion: not accepted with a judge-only pack`.
 
-Screenshots show the first viewport only (the top of the page, not the whole page), so wording findings come from the page text and visual findings only from what a screenshot shows. A below-the-fold visual problem is not found by this review.
+The screenshots of `pack.md` show the first viewport only (the top of the page, not the whole page), so its wording findings come from the page text and its visual findings only from what a screenshot shows. Problems further down are the job of the visual pass.
+
+## The visual pass
+
+A pack with routes also writes `review/visual.md` (D443): a second, separate job that looks at pictures only, the way a careful manual tester does. For each route it lists, at the narrowest and the widest width of the pack, the first screen and the first three slices of the page from the top (see [config.md](config.md#capture)), and asks ten questions of every page and width: what is covered, what touches an edge, alignment, size and space, pictures, state, readability, repeats and gaps, words, and phone against laptop. Run it on its own, by another agent or in a fresh context, so the page text does not steer it. Its answer goes to `review/visual-answer.json`, in the shape of the answer below with `category` `visual` or `layout`, and one entry of `answers` for each question of each page and width:
+
+```json
+"answers": [{ "route": "/pricing", "viewport": 375, "question": 1, "found": true }]
+```
+
+Attach both files at once, `review --ingest <run>/review/answer.json --ingest <run>/review/visual-answer.json`; `pack.md` prints the line. The two answers are merged: the reviewer is the one of the first file, and two findings with the same route, title and category are refused, so report a problem both passes saw once. `--no-visual` writes no `visual.md`.
 
 ## Cost notes
 

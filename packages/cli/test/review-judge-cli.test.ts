@@ -420,6 +420,21 @@ describe('review with invariants to judge (D236)', () => {
       expect((await readJson(join(dir, 'report.json'))).review.judgments[0].reason).toBe('The link keeps ?token=REDACTED');
     });
 
+    it('asks a verdict for every invariant over all the answer files, and refuses a second one (D443)', async () => {
+      const { cwd, dir } = await judged();
+      const both = verdicts(2);
+      const first = await writeAnswer(dir, answerWith([both[0]], [GOOD_FINDING]));
+      const second = await writeAnswer(dir, { reviewer: {}, findings: [] }, 'visual-answer.json');
+      const missing = await review(cwd, [dir, '--ingest', first, '--ingest', second]);
+      expect(missing.code).toBe(2);
+      expect(missing.stderr).toContain('judgments: no verdict for spec pricing invariant 1');
+      const twice = await review(cwd, [dir, '--ingest', first, '--ingest', await writeAnswer(dir, answerWith(both), 'more.json')]);
+      expect(twice.code).toBe(2);
+      expect(twice.stderr).toContain('a second verdict for spec pricing invariant 0');
+      const merged = await review(cwd, [dir, '--ingest', first, '--ingest', await writeAnswer(dir, answerWith([both[1]]), 'rest.json')]);
+      expect(merged.printed).toBe('attached 1 finding, 2 verdicts\n');
+    });
+
     it('a full-pack ingest replaces the whole review, judgments included', async () => {
       const { cwd, dir } = await judged();
       await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
