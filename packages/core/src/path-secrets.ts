@@ -36,8 +36,10 @@ const LONG_RUN = /^([A-Za-z0-9_-]{20,})(?:[;&].*|[.,:!=)\]}|]*)$/;
 const HEX = /^[0-9a-f]+$/i;
 // the address of an incoming webhook, whose last part is the secret
 const WEBHOOK = /\/services\/T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/([A-Za-z0-9]{16,})/g;
-// `user:password@host`, as a URL writes user info, the host with or without a dot; `npm:react@latest` names a package
-const USER_INFO = /^([^\s:@]{0,64}):\S{1,128}@[A-Za-z]/;
+// `user:password@host`, as a URL writes user info, the host with or without a dot; `npm:react@latest` names a package.
+// No length bound: another rule's mask can shorten a part, and the first pass must see what a second would. It is
+// anchored, so it reads a segment once
+const USER_INFO = /^([^\s:@]*):\S+@[A-Za-z]/;
 const PACKAGE_REGISTRIES: ReadonlySet<string> = new Set(['npm', 'jsr']);
 const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24}))/g;
 // `vue@3.4.21/dist/vue.js`, `logo@2x.png`, `icon@dark.svg`: a version or a file, not an address
@@ -67,8 +69,29 @@ const isOpaque = (run: string): boolean => (HEX.test(run) || mixesClasses(run)) 
 
 const saysToken = (segment: string): boolean => segment.split(WORD_BREAK).some((word) => TOKEN_WORDS.has(word.toLowerCase()));
 
-/** Whether a segment that follows `before`, which follows `beforeThat`, is the one such a word speaks of. */
-export const followsTokenWord = (before: string, beforeThat: string): boolean => saysToken(before) || (SHORT_ID.test(before) && saysToken(beforeThat));
+/**
+ * Whether a segment that follows `before`, which follows `beforeThat`, is the one such a word speaks of. `before` counts as
+ * the id between them when it is hidden whole, too: what is written in its place is a short id, and a second pass over
+ * the text would else mask more than the first.
+ */
+export const followsTokenWord = (before: string, beforeThat: string, beforeHidden = false): boolean =>
+  saysToken(before) || ((beforeHidden || SHORT_ID.test(before)) && saysToken(beforeThat));
+
+/** Whether `spans` hide all of a range, those that overlap or touch taken as one (`applySpans`). Ranges are asked in order. */
+function hiddenBy(spans: readonly Span[]): (start: number, end: number) => boolean {
+  const joined: Array<{ start: number; end: number }> = [];
+  for (const { start, end } of [...spans].sort((a, b) => a.start - b.start)) {
+    const last = joined.at(-1);
+    if (last !== undefined && start <= last.end) last.end = Math.max(last.end, end);
+    else joined.push({ start, end });
+  }
+  let next = 0;
+  return (start, end) => {
+    while (next < joined.length && (joined[next] as { end: number }).end < end) next += 1;
+    const span = joined[next];
+    return span !== undefined && span.start <= start;
+  };
+}
 
 /** The value of a pair that starts `segment`, as offsets into it, when its name is a credential name. */
 function pairValue(segment: string, rules: PairRules): [number, number] | null {
@@ -92,6 +115,10 @@ function readings(segment: string, rules: PairRules): string[] {
 
 const holdsPair = (text: string, rules: PairRules): boolean => rules.holdsCredential(text) || text.split('/').some((part) => pairValue(part, rules) !== null);
 
+// Each part between `;` and `&` on its own: a plain pair in one must not excuse an encoded pair in another
+const holdsEncodedPair = (written: string, rules: PairRules): boolean =>
+  written.split(/[;&]/).some((part) => !holdsPair(part, rules) && readings(part, rules).slice(1).some((text) => holdsPair(text, rules)));
+
 const holdsEmail = (text: string): boolean =>
   text.includes('@') && Array.from(text.matchAll(EMAIL)).some(([, domain = '', ending = '']) => !FILE_ENDING.test(ending) && !PIXEL_DENSITY.test(domain) && !VERSION.test(domain) && !PAGE_FILE.test(domain));
 
@@ -105,7 +132,10 @@ const holdsUserInfo = (text: string): boolean =>
 function segmentSpans(segment: string, at: number, afterWord: boolean, rules: PairRules): Span[] {
   const [written = segment, ...decoded] = readings(segment, rules);
   // only the decoded text shows it: the whole segment goes, and the decoded text is never written out
-  const hidden = [written, ...decoded].some((text) => holdsEmail(text) || holdsUserInfo(text)) || (!holdsPair(written, rules) && decoded.some((text) => holdsPair(text, rules)));
+  const hidden =
+    [written, ...decoded].some((text) => holdsEmail(text) || holdsUserInfo(text)) ||
+    (!holdsPair(written, rules) && decoded.some((text) => holdsPair(text, rules))) ||
+    holdsEncodedPair(written, rules);
   if (hidden) return [hiddenSpan(at, at + segment.length)];
   const spans: Span[] = [];
   const value = pairValue(segment, rules);
@@ -118,19 +148,25 @@ function segmentSpans(segment: string, at: number, afterWord: boolean, rules: Pa
 /** Whether what starts at `at` is a host and a port: it follows `scheme://`, or a `//` that starts an address. */
 const isAuthority = (text: string, at: number): boolean => text[at - 2] === '/' && (at < 3 || /[:\s"'(=,]/.test(text[at - 3] as string));
 
-/** The spans of every path segment of `text`: a run that follows a `/`. Read once, left to right. */
-export function pathSpans(text: string, rules: PairRules): Span[] {
+/**
+ * The spans of every path segment of `text`: a run that follows a `/`. Read once, left to right. `found` is what the other
+ * rules hide in `text`.
+ */
+export function pathSpans(text: string, rules: PairRules, found: readonly Span[] = []): Span[] {
   if (!text.includes('/')) return [];
   const spans: Span[] = [];
-  let previous = { end: -1, segment: '', before: '' };
+  const isHidden = hiddenBy(found);
+  let previous = { end: -1, segment: '', before: '', hidden: false };
   for (const match of text.matchAll(SEGMENT)) {
     const [segment] = match;
     const at = match.index;
     const follows = at === previous.end + 1;
     const before = follows ? previous.segment : '';
-    const afterWord = followsTokenWord(before, follows ? previous.before : '');
-    if (text[at - 1] === '/' && !isAuthority(text, at)) spans.push(...segmentSpans(segment, at, afterWord, rules));
-    previous = { end: at + segment.length, segment, before };
+    const afterWord = followsTokenWord(before, follows ? previous.before : '', follows && previous.hidden);
+    const own = text[at - 1] === '/' && !isAuthority(text, at) ? segmentSpans(segment, at, afterWord, rules) : [];
+    spans.push(...own);
+    const end = at + segment.length;
+    previous = { end, segment, before, hidden: isHidden(at, end) || own.some((span) => span.start <= at && span.end >= end) };
   }
   for (const match of text.matchAll(WEBHOOK)) {
     const secret = match[1] as string;

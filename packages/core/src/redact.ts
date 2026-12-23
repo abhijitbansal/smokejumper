@@ -213,7 +213,7 @@ function encodedSecretSpans(text: string): Span[] {
  * that still overruns the pattern engine is replaced whole.
  */
 export function redactText(text: string): string {
-  return masked(text, (head) => [...pathSpans(head, PATH_RULES), ...valueSpans(head)]);
+  return masked(text, (head, found) => [...pathSpans(head, PATH_RULES, found), ...valueSpans(head)]);
 }
 
 /**
@@ -240,12 +240,12 @@ function valueSpans(text: string): Span[] {
   return spans;
 }
 
-function masked(text: string, more: (head: string) => Span[]): string {
+function masked(text: string, more: (head: string, found: readonly Span[]) => Span[]): string {
   const { head, note } = boundedText(text);
   try {
     // every rule reads `head` as it was written, none reads what another rule wrote (D291)
-    const spans = [...shapeSpans(head), ...cutShapeSpans(head), ...urlPartSpans(head), ...encodedSecretSpans(head), ...more(head)];
-    return `${applySpans(head, spans)}${note}`;
+    const spans = [...shapeSpans(head), ...cutShapeSpans(head), ...urlPartSpans(head), ...encodedSecretSpans(head)];
+    return `${applySpans(head, [...spans, ...more(head, spans)])}${note}`;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return notSearched(text.length);
