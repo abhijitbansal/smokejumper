@@ -261,6 +261,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       stopIfHalted();
       if (el === undefined) {
         // only a key press can name no element
+        scope.clicked = true;
         await page.keyboard.press((action as Extract<Action, { kind: 'press' }>).key);
         scope.acted?.('can-open');
         return undefined;

@@ -19,7 +19,7 @@ function fakePage(onRead: () => void, onTrial: () => void = () => undefined): { 
     // a trial sends nothing
     click: async (o?: { trial?: boolean }) => void (o?.trial ? onTrial() : clicks.push('click')),
   };
-  return { page: { context: () => ({}), locator: () => element } as unknown as Page, clicks };
+  return { page: { context: () => ({}), locator: () => element, keyboard: { press: async () => undefined } } as unknown as Page, clicks };
 }
 
 function scopeOf(page: Page, halted: () => SafetyStopError | null): ActionScope {
@@ -28,6 +28,30 @@ function scopeOf(page: Page, halted: () => SafetyStopError | null): ActionScope 
 }
 
 const CLICK = [{ kind: 'click' as const, target: { css: '#save' } }];
+const PRESSING = [CLICK[0]!, { kind: 'press' as const, key: 'Enter' }] as const;
+
+describe('a step is on record as having pressed something', () => {
+  it.each([
+    ['a click', PRESSING[0]],
+    ['a key pressed on no element', PRESSING[1]],
+  ])('after %s', async (_what, action) => {
+    const scope = scopeOf(fakePage(() => undefined).page, () => null);
+    await runActions(scope, [action]);
+    expect(scope.clicked).toBe(true);
+  });
+
+  it('not when the click fails before anything is sent', async () => {
+    const { page } = fakePage(
+      () => undefined,
+      () => {
+        throw new Error('not visible');
+      },
+    );
+    const scope = scopeOf(page, () => null);
+    await expect(runActions(scope, CLICK)).rejects.toThrow('not visible');
+    expect(scope.clicked).toBeFalsy();
+  });
+});
 
 describe('a stop that comes while the element is read', () => {
   it('ends the flow before the element is clicked', async () => {
