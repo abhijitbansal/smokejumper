@@ -178,6 +178,9 @@ export const COPY = {
     fixCount: (listed: number, all: number) => (listed === all ? String(all) : `${listed} of ${all}`),
     /** After the routes a merged card names. */
     andMore: (n: number) => `and ${n} more`,
+    /** The strongest suggestions of the AI review, under the fix list (D448). */
+    aiSuggestTitle: 'AI suggestions (advisory)',
+    aiSuggestMark: (severity: string, confidence: string) => `AI · ${severity} importance · ${confidence} confidence`,
     /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
     whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
     kindTitle: 'Problems by kind',
@@ -713,6 +716,7 @@ export const COPY = {
     route: 'The routes with the most findings. Counts only; the findings are on Findings.',
     limits: 'Things that stopped this run from looking at everything. Read these before you trust a green result.',
     ai: 'Two optional AI steps. Neither changes pass or fail. Each says whether it ran, and what it covered.',
+    aiSuggest: 'The strongest things a model saw on the pages. None of them fails the run. All of them are on the Review tab.',
     details: 'The config file, the screen sizes, the code and the settings of this run.',
     findings: 'Every finding, grouped by how urgent it is. A group of the same problem on several URLs is one item.',
     journeys: 'Scripted sequences of clicks and whether they worked.',

@@ -91,6 +91,8 @@ const STRINGS: Record<string, string> = {
   'overview.limitsTitle': 'What limited this run',
   'overview.aiTitle': 'Did an AI look?',
   'overview.aiReview': 'Review of the pages',
+  'overview.aiSuggestTitle': 'AI suggestions (advisory)',
+  'hint.aiSuggest': 'The strongest things a model saw on the pages. None of them fails the run. All of them are on the Review tab.',
   'overview.aiAnalysis': 'Anomalies in the numbers',
 
   'findings.title': 'Findings',
@@ -463,6 +465,7 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['overview.fixCount', () => COPY.overview.fixCount(3, 3), '3'],
   ['overview.fixCount', () => COPY.overview.fixCount(4, 9), '4 of 9'],
   ['overview.andMore', () => COPY.overview.andMore(2), 'and 2 more'],
+  ['overview.aiSuggestMark', () => COPY.overview.aiSuggestMark('high', 'medium'), 'AI · high importance · medium confidence'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 8), '/[[...path]] (8 URLs)'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 2), '/[[...path]] (2 URLs)'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/cart', 1), '/cart'], // one URL: the route alone
