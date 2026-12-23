@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Screen, type Spec } from '@smokejumper/spec';
@@ -15,10 +15,11 @@ import {
   NAVIGATION_ATTEMPTS,
   READ_TIMEOUT_MS,
   duplicateCrossOriginFor,
+  saveRecording,
   suppressionsFor,
 } from './page-pass';
 import { bounded, isAnonymous } from './page-pass-state';
-import { recordRequests, requestLogText, type RequestRecorder } from './request-log';
+import { recordRequests, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
 import type {
@@ -571,12 +572,13 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   const requestLogRel = `requests/${input.key}.json`;
   const traceRel = `traces/${input.key}.zip`;
   const hasReal = raw.some((r) => r.suppressedBy === undefined);
-  await st.recorder.settle();
-  await writeFile(join(input.runDir, requestLogRel), requestLogText(st.recorder.entries, input.scrub));
-  if (hasReal) await st.context.tracing.stop({ path: join(input.runDir, traceRel) });
-  else await st.context.tracing.stop();
+  const attached = attachEvidence(raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal);
+  // as in a page pass: a file that cannot be written is a warning, and no finding names it (D452)
+  const traceMs = Math.max(input.timeouts?.readMs ?? READ_TIMEOUT_MS, READ_TIMEOUT_MS);
+  const recording = { input, recorder: st.recorder, context: st.context, warnings: st.warnings, traceMs };
+  const { logSaved, traceSaved } = await saveRecording(recording, { requestLog: requestLogRel, trace: traceRel }, hasReal, undefined, attached);
 
-  const findings = await addPictures(st, attachEvidence(raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal));
+  const findings = await addPictures(st, attached);
   await captureInput(st);
   await captureNarrow(st);
 
@@ -589,10 +591,10 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
     status: st.status,
     durationMs: Date.now() - st.started,
     metrics: {},
-    requestLog: requestLogRel,
   };
+  if (logSaved) result.requestLog = requestLogRel;
   if (screenshot) result.screenshot = screenshot;
-  if (hasReal) result.trace = traceRel;
+  if (traceSaved) result.trace = traceRel;
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
   const skipped = st.skippedPaths.list();
   if (skipped) result.skippedPaths = skipped;

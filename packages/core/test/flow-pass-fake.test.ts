@@ -86,3 +86,24 @@ describe('the start page of the flows of a run with credentials', () => {
   });
 });
 
+describe('a flow pass that cannot write its files', () => {
+  it('says so, names neither file, and keeps its findings', async () => {
+    const runDir = await freshRunDir();
+    // a folder where the request log goes: the write fails with EISDIR
+    await mkdir(join(runDir, 'requests', 'cart@1440.json'), { recursive: true });
+    const stopTrace = (): void => {
+      throw new Error('tracing.stop: ENOSPC: no space left on device');
+    };
+    const result = await runFlowPass(await input({ spec: spec('/cart'), runDir, browser: fakeBrowser(tab, { stopTrace }), flows: flows('failed') }));
+    expect(result.warnings).toEqual(['the request log could not be saved (EISDIR)', 'the trace could not be saved (ENOSPC)']);
+    expect([result.page.requestLog, result.page.trace]).toEqual([undefined, undefined]);
+    expect(result.findings.map((finding) => [finding.checkId, Object.keys(finding.evidence)])).toEqual([['flow', ['screenshot']]]);
+  });
+
+  it('names both on the page and on the finding when it can write them', async () => {
+    const result = await runFlowPass(await input({ spec: spec('/cart'), flows: flows('failed') }));
+    expect([result.page.requestLog, result.page.trace]).toEqual(['requests/cart@1440.json', 'traces/cart@1440.zip']);
+    expect(result.findings.map((finding) => Object.keys(finding.evidence).sort())).toEqual([['requestLog', 'screenshot', 'trace']]);
+  });
+});
+
