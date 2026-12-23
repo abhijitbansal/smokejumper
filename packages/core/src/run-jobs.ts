@@ -8,7 +8,7 @@ import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
 import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
-import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
+import { addressWithPassword, httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
 
 export interface Job {
@@ -58,7 +58,8 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     browser: s.browser,
     route: job.route,
     url: job.url,
-    baseURL: plan.baseURL,
+    // the pass reads it only for a password (D455), which in a crawl is in the start URL and not in the base address
+    baseURL: addressWithPassword(plan) ?? plan.baseURL,
     width: job.width,
     ...(plan.screens ? { screens: plan.screens } : {}),
     checks: deps.checks,

@@ -267,7 +267,7 @@ export async function guardDestructiveRequests(
   skipped: SkippedPaths,
   options: GuardOptions = {},
 ): Promise<void> {
-  const own = options.allowNavigationTo === undefined ? undefined : withoutHash(options.allowNavigationTo);
+  const own = options.allowNavigationTo === undefined ? undefined : pageAddress(options.allowNavigationTo);
   const watching = watchers.get(context) ?? new Set<Watcher>();
   watchers.set(context, watching);
   await context.route('**/*', async (route) => {
@@ -280,7 +280,7 @@ export async function guardDestructiveRequests(
     }
     if (!isDestructivePath(url.pathname) || loadsStaticFile(request, url.pathname)) return route.fallback();
     if (url.origin !== origin && !(await cookieReaches(context, url))) return route.fallback();
-    if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
+    if (own !== undefined && request.isNavigationRequest() && pageAddress(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
     if (['fetch', 'xhr', 'script'].includes(request.resourceType())) options.stoppedRequests?.add(maskPath(url.pathname));
     const navigating = topLevelPageOf(request);
@@ -289,8 +289,11 @@ export async function guardDestructiveRequests(
   });
 }
 
-function withoutHash(href: string): string {
+/** An address as two of them are compared: without its hash, and without a user or password, which name no other page. */
+function pageAddress(href: string): string {
   const url = new URL(href);
   url.hash = '';
+  url.username = '';
+  url.password = '';
   return url.href;
 }

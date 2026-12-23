@@ -5,6 +5,7 @@ import { documentUrl, placeOf } from './hash-page';
 import { hasHttpAccess } from './http-access';
 import { languageOf } from './page-variants';
 import type { PagePassInput } from './page-pass';
+import { addressHasUserInfo } from './page-pass-state';
 import type { RunOutcome } from './types';
 
 const REFUSAL_STATUSES: ReadonlySet<number> = new Set([403, 429]);
@@ -15,9 +16,10 @@ export const REFUSAL_LIMIT = 3;
 /** How the run's warning about refusals begins: the CLI finds the reason of an incomplete run by it. */
 export const REFUSAL_PREFIX = 'the site refused ';
 
-/** Whether the document of a page pass is a refusal. */
-export function isRefusal(input: Pick<PagePassInput, 'crawl' | 'storageState' | 'http'>, status: number | null): boolean {
-  return input.crawl === true && input.storageState === undefined && !hasHttpAccess(input.http) && status !== null && REFUSAL_STATUSES.has(status);
+/** Whether the document of a page pass is a refusal. A password in its address or in the run's is access, as `http` is (D455). */
+export function isRefusal(input: Pick<PagePassInput, 'crawl' | 'storageState' | 'http' | 'baseURL'> & { url?: string }, status: number | null): boolean {
+  const open = input.storageState === undefined && !hasHttpAccess(input.http) && !addressHasUserInfo(input.url) && !addressHasUserInfo(input.baseURL);
+  return input.crawl === true && open && status !== null && REFUSAL_STATUSES.has(status);
 }
 
 /** What a run knows of the refusals it got. */
