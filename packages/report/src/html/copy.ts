@@ -860,6 +860,8 @@ const TITLE_MAX = 80;
 /** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the accessibility titles, the security rules and the perf rules. */
 const RULES = new Map<string, RuleCopy>([
   ...A11Y_TITLES.map(([rule, title]) => [`a11y/${rule}`, { title, todo: SOURCES.a11y.todo }] as [string, RuleCopy]),
+  ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
+  ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
