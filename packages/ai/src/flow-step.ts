@@ -92,12 +92,12 @@ async function tryCached(ctx: FlowRunCtx, st: StepState, o: Outcomes, cached: Ca
 async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: string): Promise<StepResult | null> {
   const alternatives = parseStepRule(text);
   if (!alternatives) return null;
-  const alt = await firstResolvable(ctx, alternatives);
-  // the stop can land while the element is looked for; the action is what it would act on (F5)
-  const stoppedWhileLooking = o.stopBefore();
-  if (stoppedWhileLooking !== null) return stoppedWhileLooking;
-  if (!alt) return null;
   try {
+    const alt = await firstResolvable(ctx, alternatives);
+    // the stop can land while the element is looked for; the action is what it would act on (F5)
+    const stoppedWhileLooking = o.stopBefore();
+    if (stoppedWhileLooking !== null) return stoppedWhileLooking;
+    if (!alt) return null;
     const fp = await runActions(ctx, [alt]);
     o.remember([alt], fp, 'rules');
     return o.done(st.healedFrom ? 'healed' : 'passed', 'rules');
@@ -172,6 +172,8 @@ export async function resolveStep(ctx: FlowRunCtx, trace: StepTrace, index: numb
   if (drifted !== null) return o.leftApp(drifted);
   const stoppedAtStart = o.stopBefore();
   if (stoppedAtStart !== null) return stoppedAtStart;
+  // for the cached and the model's actions too, not only for the rule's own
+  ctx.namedTexts = (parseStepRule(text) ?? []).flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []));
 
   const viaCache = await tryCached(ctx, st, o, cached, index, text);
   if (viaCache !== null) return viaCache;

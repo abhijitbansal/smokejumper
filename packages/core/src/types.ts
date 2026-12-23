@@ -280,6 +280,8 @@ export interface FlowExecutor {
       runDir: string;
       /** records an address that a step was not allowed to open (D452); given as it is, masked by the pass */
       noteSkipped?(route: string): void;
+      /** `crawl.excludeQuery` (D438): of several links to an address that one of these names, a step takes none */
+      excludeQuery?: string[];
     },
   ): Promise<FlowResult>;
   /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */

@@ -1,6 +1,7 @@
 import { captureAriaSnapshot, type FlowResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
 import { check, msg, OffOriginError } from './flow-actions';
+import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type Skip } from './flow-types';
 import { refusingMask } from './mask-answer';
 import { buildResolverPrompt } from './prompts/resolver';
@@ -60,6 +61,8 @@ async function expectCached(ctx: FlowRunCtx, text: string, assertions: Assertion
     await check(ctx, assertions);
     return stoppedWhileChecking(ctx, text) ?? { text, status: 'passed' };
   } catch (e) {
+    // a tab on another origin that opened late: nothing is read from any tab, and no replacement is asked for
+    if (e instanceof NewTabError) return { text, status: 'failed', error: e.message };
     // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
     const error = msg(e);
     const proposal = await ask(ctx, text, error);
