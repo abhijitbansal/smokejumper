@@ -119,6 +119,7 @@ describe('one pass masks all that a second would', () => {
       // a code in groups, a run of letters, the action words and the joined ones, and a token with what may stand in or behind it
       'M43M-XERT-XFAA', 'kowgovqoobejqtutibydugsv', 'password', 'accept', 'resetpassword', `${HEX}==--${HEX}`, `${HEX},x`,
       `${HEX}@x`, `${HEX}$`, 'token=a1B2c3D4e5F6g7H8i9J0',
+      'account', 'KOWGOVQOOBEJQTUTIBYDUGSV', 'Kowgovqoobejqtutibydugsv', 'AB1-C2D-FGH', 'ERC-721-NFT',
     ];
     let paths = [''];
     const differs: string[] = [];
@@ -259,6 +260,10 @@ describe('an ordinary address of a shop, a blog, a wiki, a doc or a package stay
     '/docs/tokens/openid.connect.discovery-metadata',
     '/docs/reset/api~v2.reference~overview',
     '/token/erc20-usd-coin-on-ethereum',
+    // the names of constants
+    '/docs/tokens/NEXT_PUBLIC_ANALYTICS_MEASUREMENT_ID',
+    '/docs/tokens/DEFAULT_REQUEST_TIMEOUT_MILLISECONDS',
+    '/shared/MAX_SAFE_INTEGER_EXPONENT',
     // the address of a contract: public, and always 0x and 40 hex
     '/token/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
     '/blog/share-your-story/covid19-stories-from-the-team',
@@ -316,7 +321,11 @@ describe('an ordinary address of a shop, a blog, a wiki, a doc or a package stay
 describe('a code in groups after a trigger word is a token', () => {
   it.each([
     ['/invite/M43M-XERT-XFAA-Z244-AZYZ', '/invite/REDACTED'],
-    ['/reset/AB1-CDE-FGH', '/reset/REDACTED'],
+    // three groups of three: two of them mix letters and digits
+    ['/reset/AB1-C2D-FGH', '/reset/REDACTED'],
+    // four groups of three, and groups of four: none has to mix
+    ['/reset/ABC-123-DEF-GHI', '/reset/REDACTED'],
+    ['/reset/ABCD-2024-WXYZ', '/reset/REDACTED'],
     ['/reset/ABCD1234-EFGHJKLM-NPQRSTUV/done', '/reset/REDACTED/done'],
     ['failed to open /verify/7KQ2X-MB9TD-PLW4C.', 'failed to open /verify/REDACTED.'],
   ])('%s', (text, masked) => {
@@ -334,6 +343,15 @@ describe('a code in groups after a trigger word is a token', () => {
     ['no digit at all', '/reset/FAQ-NEW-OLD'],
     ['lower case', '/reset/ab1-cde-fgh'],
     ['no trigger word', '/product/M43M-XERT-XFAA'],
+    // ordinary names: a standard, a product, a car, a card set
+    ['one group of three that mixes', '/reset/AB1-CDE-FGH'],
+    ['no group of three that mixes', '/docs/tokens/ERC-721-NFT'],
+    ['one that mixes, of three', '/shared/AWS-EC2-RDS'],
+    ['digits of their own, of three', '/shared/BMW-320-GTI'],
+    ['one that mixes, of three', '/magic/MTG-MH3-PSA'],
+    ['years', '/share/2023-2024-2025'],
+    ['digits only', '/invite/1234-5678-9012'],
+    ['digits only, four groups', '/invite/100-200-300-400'],
   ])('but not with %s: %s', (_why, text) => {
     expect(redactText(text)).toBe(text);
   });
@@ -342,27 +360,43 @@ describe('a code in groups after a trigger word is a token', () => {
     fc.array(fc.string({ unit: fc.constantFrom(...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), minLength: size, maxLength: size }), { minLength: 3, maxLength: 6 }),
   );
 
-  // the digit that a code needs stands in place of the first character
-  test.prop([codes])('any three to six groups of one length with a digit are masked', (groups) => {
-    expect(redactText(`/invite/7${groups.join('-').slice(1)}`)).toBe('/invite/REDACTED');
+  // the first two groups are made to mix a letter and a digit, which is all that any code needs
+  test.prop([codes])('any three to six groups of one length, two of them mixed, are masked', (groups) => {
+    const mixed = groups.map((group, at) => (at < 2 ? `A7${group.slice(2)}` : group));
+
+    expect(redactText(`/invite/${mixed.join('-')}`)).toBe('/invite/REDACTED');
   });
 });
 
-describe('a long run of lower-case letters after a trigger word is a token', () => {
+describe('a long run of letters after a trigger word is a token', () => {
   it.each([
     ['/reset/kowgovqoobejqtutibydugsv', '/reset/REDACTED'],
     ['/reset/kowgovqoobejqtutibydugs', '/reset/REDACTED'], // 23 letters, the shortest
+    ['/invite/KOWGOVQOOBEJQTUTIBYDUGSV', '/invite/REDACTED'],
+    ['/invite/KOWGOVQOOBEJQTUTIBYDUGS', '/invite/REDACTED'],
+    ['/invite/Kowgovqoobejqtutibydugsv', '/invite/REDACTED'],
+    ['/invite/Kowgovqoobejqtutibydugs', '/invite/REDACTED'],
   ])('%s', (text, masked) => {
     expect(redactText(text)).toBe(masked);
     expect(redactText(masked)).toBe(masked);
   });
 
-  it.each([['/reset/kowgovqoobejqtutibydug'], ['/product/kowgovqoobejqtutibydugsv']])('leaves %s', (text) => {
+  it.each([
+    ['/reset/kowgovqoobejqtutibydug'],
+    ['/invite/KOWGOVQOOBEJQTUTIBYDUG'],
+    ['/invite/Kowgovqoobejqtutibydug'],
+    ['/product/kowgovqoobejqtutibydugsv'],
+    ['/product/KOWGOVQOOBEJQTUTIBYDUGSV'],
+  ])('leaves %s', (text) => {
     expect(redactText(text)).toBe(text);
   });
 
-  test.prop([fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz'), minLength: 23, maxLength: 64 })])('any 23 letters or more are masked', (token) => {
-    expect(redactText(`/reset/${token}`)).toBe('/reset/REDACTED');
+  const letters = fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz'), minLength: 23, maxLength: 64 });
+  const capitalised = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+  const casings = (word: string): string[] => [word, word.toUpperCase(), capitalised(word)];
+
+  test.prop([letters])('any 23 letters or more are masked, in lower case, capitals or capitalised', (token) => {
+    expect(casings(token).map((cased) => redactText(`/reset/${cased}`))).toEqual(Array(3).fill('/reset/REDACTED'));
   });
 
   // ordinary long names of a help, documentation or blog page: none may read as a token
@@ -412,8 +446,10 @@ describe('a long run of lower-case letters after a trigger word is a token', () 
     'how-to-contact-customer-support', 'safety-instructions-for-outdoor-heaters', 'comparing-electric-and-petrol-lawnmowers',
     'a-short-history-of-the-printing-press', 'preparing-your-garden-for-winter', 'what-is-new-in-version-twelve',
     'student-discounts-and-how-to-claim-them',
-  ])('keeps the slug %s', (slug) => {
-    expect(redactText(`/share/${slug}`)).toBe(`/share/${slug}`);
+  ])('keeps the slug %s, in every casing', (slug) => {
+    const paths = casings(slug).map((cased) => `/share/${cased}`);
+
+    expect(paths.map((path) => redactText(path))).toEqual(paths);
   });
 });
 
@@ -486,12 +522,22 @@ describe('an action word may stand between a trigger word and its token', () => 
     [`/invite/accept/${RUN}`, '/invite/accept/REDACTED'],
     [`/share/link/${UUID}`, '/share/link/REDACTED'],
     [`/invite/team/${UUID}`, '/invite/team/REDACTED'],
+    [`/activate/account/${RUN}`, '/activate/account/REDACTED'],
+    [`/verify/account/${HEX}`, '/verify/account/REDACTED'],
+    [`/confirm/account/${UUID}`, '/confirm/account/REDACTED'],
   ])('%s', (text, masked) => {
     expect(redactText(text)).toBe(masked);
     expect(redactText(masked)).toBe(masked);
   });
 
-  it.each([[`/share/emails/${UUID}`], [`/share/link/list/${UUID}`], [`/orders/email/${UUID}`]])('leaves %s', (text) => {
+  it.each([
+    [`/share/emails/${UUID}`],
+    [`/share/link/list/${UUID}`],
+    [`/orders/email/${UUID}`],
+    [`/orders/account/${UUID}`],
+    [`/share/accounts/${UUID}`],
+    [`/activate/account/list/${UUID}`],
+  ])('leaves %s', (text) => {
     expect(redactText(text)).toBe(text);
   });
 });
@@ -560,6 +606,10 @@ describe('the path rules on long hostile text', () => {
     ['line and column', `/reset/a.js${':1'.repeat(100_000)}x`],
     ['a value behind a colon', `/a/token:${'aB3.'.repeat(50_000)}`],
     ['a code in groups', `/reset/${'AB1-'.repeat(25_000)}`],
+    ['groups of three, none mixed', `/reset/${'ABC-'.repeat(25_000)}123`],
+    ['groups of digits', `/reset/${'123-'.repeat(25_000)}123`],
+    ['capitals that end in a lower-case letter', `/reset/${'Z'.repeat(100_000)}z`],
+    ['a capitalised run that ends in a digit', `/reset/Z${'z'.repeat(100_000)}1`],
     ['lower-case letters', `/reset/${'a'.repeat(100_000)}`],
     ['letters that end in a digit', `/reset/${'z'.repeat(100_000)}1`],
     ['an = between parts', `/reset/${'a='.repeat(50_000)}`],

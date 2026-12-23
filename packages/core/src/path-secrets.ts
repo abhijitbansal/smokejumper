@@ -38,8 +38,8 @@ const TOKEN_WORDS: ReadonlySet<string> = new Set([
 // an id that may stand between such a word and the token: a number, or up to 8 characters that are no plain word, as in
 // `/reset/MQ/<token>/` of Django and `/email/verify/1/<hash>` of Laravel
 const SHORT_ID = /^(?:\d+|(?![a-z]+$).{1,8})$/;
-// django-allauth: `/password/reset/key/<id>-<token>/`
-const WORDS_BETWEEN: ReadonlySet<string> = new Set(['key', ...ACTION_WORDS]);
+// django-allauth: `/password/reset/key/<id>-<token>/`; and `/activate/account/<token>`
+const WORDS_BETWEEN: ReadonlySet<string> = new Set(['key', 'account', ...ACTION_WORDS]);
 // a longer id between them is one only when it is a number in base64, as Django writes the key of a user (`MTIzNDU2Nw`)
 const BASE64_ID = /^[A-Za-z0-9_-]{9,27}$/;
 const isShortId = (segment: string): boolean =>
@@ -53,8 +53,14 @@ const TOKEN_CHARS = 20;
 // a code in groups, as an invite or a recovery code is printed: `M43M-XERT-XFAA`
 const CODE_GROUP = /^[A-Z0-9]{3,8}$/;
 const CODE_GROUPS = 3;
-// a token of lower-case letters alone: one letter longer than the long words of a page's name (`electroencephalography`)
-const LETTER_TOKEN = /^[a-z]{23,}$/;
+// three groups of three are how a ticket or a standard is named too (`ERC-721-NFT`, `AWS-EC2-RDS`)
+const SHORT_GROUP_CHARS = 3;
+const MIXED_SHORT_GROUPS = 2;
+const MIXED_GROUP = /[A-Z]\d|\d[A-Z]/;
+const DIGITS_ONLY = /^\d+$/;
+// a token of letters alone, in one case or capitalised: one letter longer than the long words of a page's name
+// (`electroencephalography`)
+const LETTER_TOKEN = /^(?:[a-z]{23,}|[A-Z]{23,}|[A-Z][a-z]{22,})$/;
 // a file at the end of a run, perhaps with its line and column: any short ending, as no token ends in one
 const FILE_NAME = /\.[A-Za-z0-9]{1,5}(?::\d+)*$/;
 // the parts of such a run
@@ -127,11 +133,16 @@ function isOpaque(run: string): boolean {
   return odd.join('').length * 2 > all.length;
 }
 
-/** Three or more groups of one length, of capitals and digits with a digit among them. */
+/**
+ * Three or more groups of one length, of capitals and digits with a digit among them, not all of them numbers (years,
+ * `100-200-300`). Of exactly three groups of three, two have to mix letters and digits.
+ */
 function isGroupedCode(run: string): boolean {
   const groups = run.split('-');
-  if (groups.length < CODE_GROUPS || !/\d/.test(run)) return false;
-  return groups.every((group) => CODE_GROUP.test(group) && group.length === groups[0]?.length);
+  const size = groups[0]?.length;
+  if (groups.length < CODE_GROUPS || !/\d/.test(run) || groups.every((group) => DIGITS_ONLY.test(group))) return false;
+  if (!groups.every((group) => CODE_GROUP.test(group) && group.length === size)) return false;
+  return size !== SHORT_GROUP_CHARS || groups.length > CODE_GROUPS || groups.filter((group) => MIXED_GROUP.test(group)).length >= MIXED_SHORT_GROUPS;
 }
 
 /** Whether what follows a trigger word is its token. An `=` sets parts apart here, as in `category=electronics`. */
