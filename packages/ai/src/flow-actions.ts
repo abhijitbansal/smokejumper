@@ -186,34 +186,45 @@ function wholeName(t: Locator): Locator | null {
 
 const visibleCount = (page: Page, t: Locator): Promise<number> => locate(page, t).filter({ visible: true }).count();
 
-/** The first alternative that one element answers by its whole name; `ambiguous` when some name is whole on several. */
-async function byWholeName(page: Page, alternatives: Action[]): Promise<{ found: Action | null; ambiguous: boolean }> {
-  let ambiguous = false;
+const targetOf = (alt: Action): Locator | undefined => ('target' in alt ? alt.target : undefined);
+
+/** Whether an alternative is a plain text of the page, not a control with a name. */
+function isText(alt: Action): boolean {
+  const target = targetOf(alt);
+  return target !== undefined && 'text' in target;
+}
+
+/** The first alternative that one element answers, by its whole name or by a part of it; `several` when one answered on more. */
+async function answering(page: Page, alternatives: Action[], whole: boolean): Promise<{ found: Action | null; several: boolean }> {
+  let several = false;
   for (const alt of alternatives) {
-    const target = 'target' in alt && alt.target !== undefined ? wholeName(alt.target) : null;
+    const named = targetOf(alt);
+    if (named === undefined) return { found: alt, several };
+    const target = whole ? wholeName(named) : named;
     if (target === null) continue;
     const count = await visibleCount(page, target);
-    // a text match is any element that says the word: it does not settle two controls of one name
-    if (count === 1 && !(ambiguous && 'text' in target)) return { found: { ...alt, target } as Action, ambiguous };
-    if (count > 1) ambiguous = true;
+    if (count === 1) return { found: (whole ? { ...alt, target } : alt) as Action, several };
+    if (count > 1) several = true;
   }
-  return { found: null, ambiguous };
+  return { found: null, several };
 }
 
 /**
- * The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. A
- * whole-name match is tried over every alternative before a part-of-the-name match, and two of the same whole name are
- * never settled by a part of another (D437).
+ * The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. The
+ * controls are asked first, by their whole names and then by parts of them, and only then the plain texts of the page (a
+ * heading that says the word is not the button). Several elements that answer are never settled by a looser match (D437).
  */
 export async function firstResolvable(scope: ActionScope, alternatives: Action[]): Promise<Action | null> {
+  const controls = alternatives.filter((alt) => !isText(alt));
+  const texts = alternatives.filter(isText);
   return pollUntil(scope.timeouts.resolveMs, async () => {
     const preferred = alternatives[0];
-    if (preferred !== undefined && (!('target' in preferred) || preferred.target === undefined)) return preferred;
-    const whole = await byWholeName(scope.page, alternatives);
-    if (whole.found !== null || whole.ambiguous) return whole.found;
-    for (const alt of alternatives) {
-      if (!('target' in alt) || alt.target === undefined) return alt;
-      if ((await visibleCount(scope.page, alt.target)) === 1) return alt;
+    if (preferred !== undefined && targetOf(preferred) === undefined) return preferred;
+    for (const group of [controls, texts]) {
+      for (const whole of [true, false]) {
+        const { found, several } = await answering(scope.page, group, whole);
+        if (found !== null || several) return found;
+      }
     }
     return null;
   });

@@ -29,6 +29,11 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         // what a reason says about an element is page text: what was typed into a field is not its name, and a token is masked
         '/fields': respond.html(page('<label>Notes A<textarea>typed by the visitor</textarea></label><label>Notes B<textarea>also typed</textarea></label>')),
         '/token': respond.html(page(`<button>Copy ${TOKEN}</button><button>Copy link</button>`)),
+        // a heading says exactly the word that the button only holds
+        '/save': respond.html(page('<h2>Save</h2><button onclick="this.after(\'Stored\')">Save changes</button>')),
+        '/save-two': respond.html(page('<h2>Save</h2><button>Save changes</button><button>Save draft</button>')),
+        // no control at all: the element that says exactly the word is taken over one that holds it
+        '/text-only': respond.html(page('<span onclick="this.after(\'Opened\')">Help</span><p>Helpful notes</p>')),
         '/reference': target('Reference'),
         '/building': target('Building'),
         '/keys': target('Keys'),
@@ -63,6 +68,18 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(cached?.actions).toEqual([{ kind: 'click', target: { role: 'link', name: 'api', exact: true } }]);
   });
 
+  it('clicks the button that holds the name, not the heading that says exactly the name', async () => {
+    const { result, dir } = await runLinks('/save', 'Click "Save"', 'shows "Stored"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const file = JSON.parse(await readFile(join(dir, 'shop.json'), 'utf8')) as { entries: Record<string, { kind: string; actions?: unknown[] }> };
+    expect(Object.values(file.entries).find((e) => e.kind === 'step')?.actions).toEqual([{ kind: 'click', target: { role: 'button', name: 'Save' } }]);
+  });
+
+  it('clicks the element that says exactly the name when no control answers to it', async () => {
+    const { result } = await runLinks('/text-only', 'Click "Help"', 'shows "Opened"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+  });
+
   it('fills the field whose whole label is the name', async () => {
     const { result } = await runLinks('/labels', 'Fill Name with Jane', 'shows "typed here"');
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed' }] });
@@ -71,6 +88,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   it.each([
     ['two whole names are the same', '/two', 'Click "api"', '"api" matches 2 visible elements (link "api", link "api")'],
     ['two names only hold the word', '/partial', 'Click "api"', '"api" matches 2 visible elements (link "Building APIs…", link "API keys")'],
+    ['two buttons hold the word that a heading says exactly', '/save-two', 'Click "Save"', '"Save" matches 2 visible elements (button "Save changes", button "Save draft")'],
     ['no element has the name', '/partial', 'Click "zebra"', 'no visible element is named "zebra"'],
     ['the sentence is no step form', '/partial', 'Frobnicate the widget', 'this sentence is not one of the step forms'],
     ['two fields hold the name, leaving out what is typed in them', '/fields', 'Fill Notes with x', '"Notes" matches 2 visible elements (field "Notes A", field "Notes B")'],
