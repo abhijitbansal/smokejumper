@@ -203,11 +203,15 @@ describe('the full-page picture and its slices', () => {
   });
 
   it('takes the slices of a page that scrolls inside a box from that box, loads what is down there and puts it back', async () => {
-    const tops: number[] = [];
+    // where the box stands when the pass is done with the page: read then, because a scroll event comes a frame after the scroll
+    let left: number | undefined;
     const watch: PagePassInput['onContext'] = async (context) => {
       await blockNonLoopback(context);
-      await context.exposeFunction('sawTop', (top: number) => void tops.push(top));
-      await context.addInitScript(() => addEventListener('scroll', (e) => void (window as unknown as { sawTop: (n: number) => void }).sawTop((e.target as Element).scrollTop), true));
+      const close = context.close.bind(context);
+      context.close = async (options) => {
+        left = await context.pages()[0]?.evaluate(() => document.querySelector('main')?.scrollTop);
+        return close(options);
+      };
     };
     const { result, runDir, server } = await pass(shell(), { onContext: watch });
     expect(result.warnings).toEqual([]);
@@ -216,7 +220,7 @@ describe('the full-page picture and its slices', () => {
     expect(parts.map(topLeft)).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
     expect(parts.map(pngSize)).toEqual([{ width: 1440, height: 900 }, { width: 1440, height: 900 }, { width: 1440, height: 900 }]);
     expect(asked(server)).toContain('/foot.gif');
-    expect(tops.at(-1)).toBe(0);
+    expect(left).toBe(0);
   });
 
   /** A box of `width` px and 900 px high that holds `content` px, and `below` px of page under it. */
