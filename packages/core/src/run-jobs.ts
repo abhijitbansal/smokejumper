@@ -71,6 +71,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
       ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
       ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
       ...(plan.perf?.longRequests ? { longRequests: plan.perf.longRequests } : {}),
+      deadline: plan.deadline,
     },
     ...(plan.security ? { security: plan.security } : {}),
     ...(plan.a11y ? { a11y: plan.a11y } : {}),

@@ -217,12 +217,17 @@ Two more rules, `slow-load` and `slow-request`, time the page and its requests. 
 
 **`slow-load`** measures the `loadEventEnd` of the page's navigation entry: the milliseconds from the start of the navigation, redirects included, until the load event has finished. It does not include the network idle wait, the settle time, or anything fetched after the load. A value of 0 means the load had not ended or was not read, and gives no finding. When the page cannot be read, the run gets the warning `perf: the load time could not be read: <reason>` and no `slow-load` finding; `perf` never makes a pass incomplete. The target is `slow-load warn` or `slow-load fail`.
 
+**A slow page is measured twice.** When the first load is over `slowFailMs`, the same address is loaded once more, in a new page of the same browser context (the same sign-in and guards), with the cache off and a time limit of `slowFailMs` plus 5 s. The lower time counts. A second load under the limit makes the finding a `warn` that does not fail the run: `Page took 10.7 s, then 2.0 s on a second load`. Over it both times the finding fails the run and says both times. It also fails when the second load does not finish, or gives another document or status than the first (an error page is no faster page). `details.actual` is the first time and `details.secondMs` the second. There is no second load with `--dev-server`, once `--max-minutes` is used up, or for a page that did not finish loading the first time. Nothing of the second load is in the request log or in any other check's findings. A page that is slow only once still makes the server answer twice, and the second load runs the page's scripts again.
+
+The page's own document has no `slow-request` of its own when `slow-load` reports the page: its time is in the load time.
+
 **`slow-request`** measures the time of one request, from its start to its end, for every origin. The target holds the band, the method, the host (for another origin) and the path, and never the query, so a cache-busting parameter does not make a new finding in every run: `slow-request warn GET /api/x`. The band is part of the target, so a warning that was baselined and then grows past the fail limit is a new finding and gates.
 
 | What | Band | Severity | Fails the run |
 | --- | --- | --- | --- |
 | a page load, or a finished request, over `slowWarnMs` and up to `slowFailMs` | `warn` | medium | no |
-| a page load over `slowFailMs` | `fail` | high | yes, unless `--dev-server` |
+| a page load over `slowFailMs`, both times | `fail` | high | yes, unless `--dev-server` |
+| a page load over `slowFailMs` once, and under it on the second load | `warn` | medium | no |
 | a finished request over `slowFailMs` to the page's origin or an `apiOrigins` origin | `fail` | high | yes, unless `--dev-server` |
 | a finished request over `slowFailMs` to any other origin | `warn` | medium | no |
 | a request that had no response at all when the pass stopped waiting, after `slowFailMs` (any origin) | `warn`, `details.pending: true` | medium | no |
