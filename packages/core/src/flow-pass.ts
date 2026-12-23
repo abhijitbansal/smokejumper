@@ -70,8 +70,10 @@ export interface FlowPassInput {
   scrub?: (text: string) => string;
   flows: FlowExecutor;
   judge?: Judge;
-  /** Save the judge's input when no model verdict is made (`judgeInputs`, D236). */
+  /** Save the judge's input when no model verdict is made (`judgeInputs`, D236). Only for a spec with no page pass. */
   captureJudgeInputs?: boolean;
+  /** The judge's input comes from the spec's page passes (D474): this pass saves none and reports only why the judge made no verdict. */
+  judgeFromPages?: boolean;
   /** The narrowest width of the run when it is below `width`: the judge's input then has a picture at it too (D444). */
   narrowWidth?: number;
   /** `readMs` bounds each picture of a finding, as it bounds every read of a page pass. */
@@ -85,6 +87,8 @@ export interface FlowPassResult {
   flows: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
+  /** why the judge of the run made no verdict, for a spec whose input comes from its page passes */
+  judgeReason?: JudgeInput['reason'];
   warnings: string[];
   /** The path (masked) of the excluded page that the flows' start page moved to: nothing ran, and nothing else here is to be recorded. */
   movedTo?: string;
@@ -150,6 +154,7 @@ interface FlowPassState extends FlowPassEnv {
   flows: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
+  judgeReason?: JudgeInput['reason'];
   capturePending: boolean;
   /** A picture of a finding ran out of time: the page was closed and no judge input is read from it. */
   pictureStalled: boolean;
@@ -354,7 +359,9 @@ async function runJudge(st: FlowPassState, judge: Judge): Promise<void> {
     st.warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
     reason = 'call failed';
   }
-  if (input.captureJudgeInputs && reason !== null) await saveInput(st, reason);
+  if (reason === null) return;
+  if (input.judgeFromPages) st.judgeReason = reason;
+  else if (input.captureJudgeInputs) await saveInput(st, reason);
 }
 
 /** The checks' collect, then each flow, then the judge (or the wait for it): what runs on a page that loaded where it should. */
@@ -603,7 +610,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];
   const skipped = st.skippedPaths.list();
   if (skipped) result.skippedPaths = skipped;
-  return { page: result, findings, flows: [...st.flows, ...unrun], judgments: st.judgments, judgeInputs: st.judgeInputs, warnings: st.warnings };
+  return { page: result, findings, flows: [...st.flows, ...unrun], judgments: st.judgments, judgeInputs: st.judgeInputs, ...(st.judgeReason === undefined ? {} : { judgeReason: st.judgeReason }), warnings: st.warnings };
 }
 
 export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {

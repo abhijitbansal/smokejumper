@@ -116,7 +116,14 @@ export async function withoutLinkedFiles(report: Report, runDir: string): Promis
     const { narrow, ...wide } = input;
     // a narrow picture that is linked out is dropped, like a slice: the entry is judged from the wide one (D444)
     const keepNarrow = narrow !== undefined && (await safe(where, narrow.screenshot)) === narrow.screenshot;
-    judgeInputs.push({ ...wide, screenshot: (await safe(where, input.screenshot)) ?? input.screenshot, snapshot: (await safe(where, input.snapshot)) ?? input.snapshot, ...(keepNarrow ? { narrow } : {}) });
+    let kept = narrow;
+    if (keepNarrow && narrow.slices !== undefined) {
+      const screenshots: string[] = [];
+      for (const part of narrow.slices.screenshots) if ((await safe(where, part)) === part) screenshots.push(part);
+      // with a slice gone, the heights say more than the agent can open (D474)
+      if (screenshots.length !== narrow.slices.screenshots.length) kept = { ...narrow, slices: { screenshots } };
+    }
+    judgeInputs.push({ ...wide, screenshot: (await safe(where, input.screenshot)) ?? input.screenshot, snapshot: (await safe(where, input.snapshot)) ?? input.snapshot, ...(keepNarrow ? { narrow: kept } : {}) });
   }
   return { report: { ...report, pages, ...(report.judgeInputs === undefined ? {} : { judgeInputs }) }, warnings };
 }

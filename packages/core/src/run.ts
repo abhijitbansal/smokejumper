@@ -3,6 +3,7 @@ import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type Spec } from '@smokejumper/spe
 import { lookedOf } from './coverage';
 import { maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
+import { judgeInputsFromPages } from './judge-pages';
 import { classifyLanding } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { mergePassWarnings } from './pass-warnings';
@@ -11,7 +12,7 @@ import { runCrawl } from './run-crawl';
 import { pool, PoolFailure } from './run-pool';
 import { disposeProbes } from './run-probes';
 import { createSession, httpFor, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
-import type { RunDeps, RunOutcome, RunPlan } from './types';
+import type { JudgeInput, RunDeps, RunOutcome, RunPlan } from './types';
 
 type Target = RunPlan['targets'][number];
 type PageJob = Job & { target: Target; first: boolean };
@@ -120,31 +121,18 @@ async function runSpecJob(s: RunSession, redirects: Redirects, job: PageJob): Pr
 }
 
 /**
- * A spec with invariants and no flows has no flow pass, so nothing reloads and judges it. With no model, its
- * judge input is what its widest page pass saw, with the screenshot of the narrowest (D444): the same page, no extra
- * browser work (D236). A pass saved a snapshot only when the page landed on the app origin and not on the login page
- * (D232, D141).
+ * The judge inputs that the page passes hold (D474): with no judge, every spec with invariants; with one, a spec whose
+ * flow pass reports that the judge made no verdict. A judge never sees a spec with no flows, so it gets no input then.
  */
-function captureSpecJudgeInputs(s: RunSession): void {
-  const { plan } = s;
-  for (const t of plan.targets) {
-    if (t.spec.frontmatter.invariants.length === 0 || t.spec.frontmatter.flows.length > 0 || t.viewports.length === 0) continue;
-    const width = Math.max(...t.viewports);
-    const url = resolveSpecUrl(plan.baseURL, t.url);
-    const seenAt = (at: number) => s.pages.find((p) => p.kind === 'page' && p.specId === t.spec.id && p.viewport === at && p.url === url);
-    const seen = seenAt(width);
-    if (!seen?.screenshot || !seen.snapshot) continue;
-    const narrowWidth = narrowerThan(t.viewports, width);
-    // the same rule as for the wide one: a saved snapshot says the page landed where it should
-    const narrow = narrowWidth === undefined ? undefined : seenAt(narrowWidth);
-    s.judgeInputs.push({
-      specId: t.spec.id, route: t.spec.frontmatter.route, url, viewport: width, screenshot: seen.screenshot, snapshot: seen.snapshot, reason: 'no model',
-      ...(narrowWidth !== undefined && narrow?.screenshot && narrow.snapshot ? { narrow: { viewport: narrowWidth, screenshot: narrow.screenshot } } : {}),
-    });
-  }
+async function addPageJudgeInputs(s: RunSession): Promise<void> {
+  const { plan, deps } = s;
+  const reasonFor = (spec: Spec): JudgeInput['reason'] | undefined => (deps.judge ? s.judgeReasons.get(spec.id) : 'no model');
+  const { inputs, warnings } = await judgeInputsFromPages({ targets: plan.targets, pages: s.pages, baseURL: plan.baseURL, runDir: plan.runDir, reasonFor });
+  s.judgeInputs.push(...inputs);
+  s.warnings.push(...warnings);
 }
 
-/** A run of specs: every page job and flow job on the pool, then the judge inputs of the specs that no flow pass judges. */
+/** A run of specs: every page job and flow job on the pool, then the judge inputs the page passes hold. */
 async function runSpecs(s: RunSession): Promise<void> {
   const { deps, plan } = s;
   const redirects = redirectsOf(s);
@@ -164,7 +152,7 @@ async function runSpecs(s: RunSession): Promise<void> {
   } finally {
     redirected = await redirects.record();
   }
-  if (deps.captureJudgeInputs && !deps.judge) captureSpecJudgeInputs(s);
+  if (deps.captureJudgeInputs) await addPageJudgeInputs(s);
   // every page was redirected or moved on to an excluded one: a run that checked nothing is not a pass
   if (s.pages.length === 0 && redirected + s.movedToLeftOut > 0) throw new InfraError(NOTHING_CHECKED);
 }

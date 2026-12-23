@@ -300,8 +300,9 @@ export async function within<T>(ms: number, work: Promise<T>): Promise<T | null>
  */
 async function describe(el: PwLocator): Promise<string> {
   const [role, tag, field, name] = await el.evaluate(
-    (node, max): [string, string, boolean, string] => {
-      const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null };
+    (node, { max, control }): [string, string, boolean, string] => {
+      // a text inside a control is that control
+      const e = (node.closest(control) ?? node) as HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null };
       const controls = 'input, select, textarea, [contenteditable]';
       // text node by text node, and no further than the bound: a very large element is not copied whole
       const written = (root: Node | undefined): string | undefined => {
@@ -318,18 +319,24 @@ async function describe(el: PwLocator): Promise<string> {
       const own = isField ? (written(e.labels?.[0]) ?? e.getAttribute('placeholder')) : written(e);
       return [e.getAttribute('role') ?? '', e.tagName.toLowerCase(), isField, (e.getAttribute('aria-label') ?? own ?? '').slice(0, max)];
     },
-    MAX_PAGE_CHARS,
+    { max: MAX_PAGE_CHARS, control: CONTROLS },
     { timeout: REASON_MS },
   );
-  const byTag = tag === 'a' ? 'link' : tag === 'button' ? 'button' : field ? 'field' : 'element';
+  const byTag = tag === 'a' ? 'link' : tag === 'button' || tag === 'label' || tag === 'summary' ? tag : field ? 'field' : 'element';
   return `${ARIA_ROLES.has(role) ? role : byTag} "${redactAndCut(name.replace(/\s+/g, ' ').trim(), MAX_NAME_CHARS)}"`;
 }
 
-/** The first `count` of `matches`, one after the other. */
-async function describeFirst(matches: PwLocator, count: number): Promise<string[]> {
+/** The matches at `indexes`, one after the other. */
+async function describeAt(matches: PwLocator, indexes: number[]): Promise<string[]> {
   const named: string[] = [];
-  for (let i = 0; i < count; i++) named.push(await describe(matches.nth(i)));
+  for (const i of indexes) named.push(await describe(matches.nth(i)));
   return named;
+}
+
+/** The places of the matches that are controls, or null when the page does not say. */
+async function controlsAmong(matches: PwLocator): Promise<number[] | null> {
+  const flags = await within(REASON_MS, matches.evaluateAll((nodes, control) => nodes.map((n) => n.closest(control) !== null), CONTROLS));
+  return flags === null ? null : flags.flatMap((is, i) => (is ? [i] : []));
 }
 
 /** The name the alternatives look for: the one of their first target. */
@@ -340,6 +347,24 @@ function nameSought(alternatives: Action[]): string | undefined {
   if ('label' in target) return target.label;
   if ('placeholder' in target) return target.placeholder;
   return 'text' in target ? target.text : undefined;
+}
+
+/** What a person can act on: a match inside one of these is that control. */
+const CONTROLS = [
+  'a[href], area[href], button, input, select, textarea, summary, label',
+  ...['button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'switch', 'checkbox', 'radio', 'option', 'combobox'].map((role) => `[role="${role}"]`),
+].join(', ');
+
+/**
+ * The reason for several matches. When not all of them are controls, the reason says how many are and `named` holds those
+ * only (all matches when none is one). `controls` is null when that could not be read, `named` when the names could not.
+ */
+export function severalMatches(name: string, count: number, controls: number | null, named: string[] | null): string {
+  const some = controls !== null && controls > 0 && controls < count;
+  const which = controls === 0 ? ', none of them a control' : some ? `, ${controls} of them ${controls === 1 ? 'a control' : 'controls'}` : '';
+  const listed = some ? (controls as number) : count;
+  const list = named === null ? '' : ` (${named.join(', ')}${listed > NAMED_MATCHES ? ', …' : ''})`;
+  return `"${name}" matches ${count} visible elements${which}${list}`;
 }
 
 /** Why no rule alternative could be taken: how many visible elements answer to the name, and which. */
@@ -360,9 +385,11 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     if (count === 0) continue;
     // one now, none or several while the step looked: saying that there is none would be untrue
     if (count === 1) return `"${name}" did not name one visible element while the step looked for it, and names one now`;
-    const named = await within(REASON_MS, describeFirst(all, Math.min(count, NAMED_MATCHES)));
-    const list = named === null ? '' : ` (${named.join(', ')}${count > NAMED_MATCHES ? ', …' : ''})`;
-    return `"${name}" matches ${count} visible elements${list}`;
+    const controlsAt = await controlsAmong(all);
+    // the controls are the ones to name; with none, or with no answer, the first matches
+    const picked = controlsAt?.length ? controlsAt : [...Array(count).keys()];
+    const named = await within(REASON_MS, describeAt(all, picked.slice(0, NAMED_MATCHES)));
+    return severalMatches(name, count, controlsAt?.length ?? null, named);
   }
   return `no visible element is named "${name}"`;
 }

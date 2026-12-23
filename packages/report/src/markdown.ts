@@ -9,6 +9,7 @@ import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
 import { incompleteCauses, joinCauses } from './incomplete';
+import { escapeMarkdown, LONE_SURROGATE, oneLine } from './markdown-text';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
 export interface MarkdownOptions {
@@ -38,15 +39,6 @@ const TRUNCATED_NOTE = '\n\n_(truncated: the full report lists everything)_\n';
 const FILES_PER_SPEC = 5;
 const DEFAULT_SPECS_DIR = 'smokejumper/specs';
 
-// Backslash escapes make each of these literal in GitHub Markdown: code spans, emphasis,
-// strikethrough, links and images, table pipes, math, and the backslash itself.
-const MARKDOWN_PUNCTUATION = /[\\`*_~[\]|$]/g;
-const CONTROL = /[\u0000-\u001f\u007f]/g;
-// With the u flag a valid pair is one code point, so only unpaired halves match.
-const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
-// A zero-width space after the @ keeps GitHub from turning page text into a mention.
-const MENTION = /(^|[^\w])@(?=\w)/g;
-
 const FLOW_RANK: Record<FlowResult['status'], number> = {
   failed: 0,
   error: 0,
@@ -56,11 +48,6 @@ const FLOW_RANK: Record<FlowResult['status'], number> = {
   passed: 3,
 };
 const VERDICT_RANK: Record<Judgment['verdict'], number> = { fail: 0, unsure: 1, 'skipped-budget': 2, pass: 3 };
-
-/** One line of text: newlines and tabs become spaces, control characters and lone surrogates go. */
-function oneLine(value: unknown): string {
-  return String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
-}
 
 /** One line of text, cut at 140 characters (code points). */
 function clip(value: unknown): string {
@@ -75,19 +62,6 @@ function clip(value: unknown): string {
  */
 function cell(value: unknown): string {
   return escapeMarkdown(clip(value));
-}
-
-/** One line of text that renders as itself: `cell` without the cut, for a text that is already bounded. */
-function escapeMarkdown(text: string): string {
-  return oneLine(text)
-    .replace(MARKDOWN_PUNCTUATION, '\\$&')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(MENTION, '$1@\u200B')
-    .replace(/:\/\//g, '://\u200B')
-    .replace(/www\./gi, (m) => `${m}\u200B`)
-    .replace(/#(?=\d)/g, '#\u200B');
 }
 
 /**
@@ -262,9 +236,22 @@ function httpHref(runUrl: string): string {
 }
 
 /** The element or request of a row; a row that joins several elements says how many more beside the first (D457). */
-function rowTarget(group: FindingGroup): string {
+function rowTarget(group: FindingGroup): string | RawCell {
+  // a row that joins several problems of one component names each element of them (D472)
+  if (new Set(group.members.map((m) => m.groupKey)).size > 1) return placesCell(group);
   const more = moreAlike(group.members);
   return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
+}
+
+/** The most elements one row of the comment lists; the full report lists all. */
+const PLACES_PER_ROW = 50;
+
+function placesCell(group: FindingGroup): RawCell {
+  const places = [...new Set(group.members.map(target))];
+  const shown = places.slice(0, PLACES_PER_ROW).map(cell);
+  const hidden = places.length - shown.length;
+  if (hidden > 0) shown.push(`…and ${plural(hidden, 'more element')} in the full report`);
+  return { raw: `<details><summary>${plural(places.length, 'element')}</summary>${shown.join('<br>')}</details>` };
 }
 
 function target(f: Finding): string {

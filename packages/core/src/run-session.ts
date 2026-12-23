@@ -36,6 +36,8 @@ export interface RunSession {
   flowResults: FlowResult[];
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
+  /** by spec id: why the judge of the run made no verdict, as its flow pass reports it (D474) */
+  judgeReasons: Map<string, JudgeInput['reason']>;
   // Pathnames (masked) that crawl admission did not request: a destructive link, or a probe that stopped at a destructive
   // hop. The pages' own `skippedPaths` join them in the outcome (D304).
   skippedByAdmission: Set<string>;
@@ -92,6 +94,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     flowResults: [],
     judgments: [],
     judgeInputs: [],
+    judgeReasons: new Map(),
     skippedByAdmission: new Set(),
     excludedByAdmission: new Set(),
     leftOutByRedirect: new Set(),

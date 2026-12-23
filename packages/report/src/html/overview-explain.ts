@@ -4,6 +4,7 @@
  */
 import type { Report } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
+import { failedRules, namedRules } from '../failed-rules';
 import { COPY } from './copy';
 
 const countOf = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0);
@@ -24,12 +25,17 @@ export function draftsLine(report: Report): string {
   return line('drafts', COPY.verdict.passForDrafts(specs, areAllOfTheRun(report, specs), findings, journeys));
 }
 
+/** The failed statements named under the verdict: few and short, so that the first fix below stays near. */
+const NAMED_RULES = { most: 2, chars: 70 };
+
 /**
  * The spec rules judged as failed, by the judge of the run or by an agent after it: each rule once, or the count of the
- * summary where that is larger.
+ * summary where that is larger. The first few are named (D473).
  */
 export function judgmentsLine(report: Report): string {
-  const failed = [...report.judgments, ...(report.review?.judgments ?? [])].filter((j) => j.verdict === 'fail');
-  const rules = Math.max(new Set(failed.map((j) => `${j.route}\u0000${j.invariant}`)).size, countOf(report.summary.judgments?.fail));
-  return rules === 0 ? '' : `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(COPY.verdict.ruleFails(rules))}</p>`;
+  const failed = failedRules([...report.judgments, ...(report.review?.judgments ?? [])]);
+  const rules = Math.max(failed.length, countOf(report.summary.judgments?.fail));
+  if (rules === 0) return '';
+  const named = failed.length === 0 ? '' : `: ${namedRules(failed, NAMED_RULES, (text) => text)}`;
+  return `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(`${COPY.verdict.ruleFails(rules)}${named}`)}</p>`;
 }
