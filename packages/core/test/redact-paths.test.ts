@@ -110,6 +110,24 @@ describe('one pass masks all that a second would', () => {
 
     expect(differs.slice(0, 5)).toEqual([]);
   });
+
+  it('holds for the shapes of frameworks and services, in paths of up to three segments', () => {
+    const shapes = [
+      ...segments, 'key', 'aB3xY9QkaB3xY9Qk.aB3xY9Qk', `MQ-c3x1ab-${HEX}`, 'password:Xk9mQ2vL7pRt', 'ci:pw@10.0.0.1',
+      `bot123456789:${'AAExample'.repeat(4)}`, 'main.css.gz',
+    ];
+    let paths = [''];
+    const differs: string[] = [];
+    for (let length = 1; length <= 3; length += 1) {
+      paths = paths.flatMap((path) => shapes.map((segment) => `${path}/${segment}`));
+      for (const path of paths) {
+        const once = redactText(path);
+        if (redactText(once) !== once) differs.push(path);
+      }
+    }
+
+    expect(differs.slice(0, 5)).toEqual([]);
+  });
 });
 
 describe('a query value that holds a credential, plain or encoded, is masked whole', () => {
@@ -269,6 +287,12 @@ describe('an ordinary address of a shop, a blog, a wiki, a doc or a package stay
     '/v1/sessions:create-now',
     '/x?q=token:erc20',
     '/x?next=/reset/how-to-reset-2fa-on-your-phone',
+    // a file of any short ending, after a word such as `shared`, with or without its line and column
+    '/src/shared/ProductCardSkeleton.astro:14:3',
+    '/docs/tokens/SemanticColorTokensV2.mdx',
+    '/shared/useLocalStorageState.mts',
+    '/assets/shared/main-B3xK9aQzB3xK.css.gz',
+    `/share/${HEX}.zip`,
   ])('%s', (text) => {
     expect(redactText(text)).toBe(text);
   });
@@ -292,6 +316,9 @@ describe('a token in the shape a framework or a service gives it is masked', () 
     // random base64url that holds a word by chance: a short part of mixed case is no word beside it
     ['/reset/gNbEXU-tXgGhmkW1P-TUCQ', '/reset/REDACTED'],
     ['/invite/f8TlvYGd-Lxb-qYMK-c2pGueDseHJr8-', '/invite/REDACTED'],
+    ['/reset/GDps-N9-PRS-LqpKq-3hhg', '/reset/REDACTED'],
+    ['/invite/Ed-WNBEUiy-son-WD_cPg0qyuOBx4rX5', '/invite/REDACTED'],
+    ['/accounts/confirm-email/MjQ:Osgv96:DvdskzL3ASNmBjxRwZjxBh1-kg4_ixIBK-VdhdB-uqc/', '/accounts/confirm-email/REDACTED/'],
     // user info before an IP address
     ['/proxy/ci:hunter2pw@10.0.0.1/x', '/proxy/REDACTED/x'],
     ['/proxy/ci%3Ahunter2pw%4010.0.0.1', '/proxy/REDACTED'],
@@ -330,6 +357,17 @@ describe('redactForIdentity', () => {
 });
 
 describe('the path rules on long hostile text', () => {
+  it.each([
+    ['dots', `/reset/${'aB3.'.repeat(50_000)}`],
+    ['line and column', `/reset/a.js${':1'.repeat(100_000)}x`],
+    ['a value behind a colon', `/a/token:${'aB3.'.repeat(50_000)}`],
+  ])('finishes one long segment of %s in linear time', (_name, text) => {
+    const started = performance.now();
+    redactText(text);
+
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
   it.each([
     ['/reset/', `${'a'.repeat(30)}1`],
     ['/', 'a@a.'],

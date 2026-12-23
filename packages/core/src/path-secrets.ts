@@ -40,13 +40,16 @@ const WORD_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/;
 // what may follow it in a sentence or a path parameter. Each repeat starts at a separator, so it backtracks once
 const RUN = /^([A-Za-z0-9_~-]*(?:(?:%3[ADad]|[.:](?=[A-Za-z0-9_~%-]))[A-Za-z0-9_~-]*)*)(?:[;&].*|[.,:!=)\]}|]*)$/;
 const TOKEN_CHARS = 20;
+// a file at the end of a run, perhaps with its line and column: any short ending, as no token ends in one
+const FILE_NAME = /\.[A-Za-z0-9]{1,5}(?::\d+)*$/;
 // the parts of such a run
 const PART_BREAK = /(?:%3[ADad]|[-_.~:])+/;
-// letters only, three or more: beside one, a short word with a number is a word too (`iphone15`, `2fa`, `erc20`). Its
-// letters are of one case or capitalised, with at most three more behind a number (`v2b`): a part that changes case,
-// as random base64url does, is none
+// letters only, three or more. Beside three of them a short word with a number is a word too (`iphone15`, `2fa`,
+// `erc20`): letters of one case or capitalised, and more of them only behind a digit (`v2b`), so that a part which
+// changes case, as random base64url does, is none
 const PLAIN_WORD = /^(?:\p{Ll}{3,24}|\p{Lu}{3,24}|\p{Lu}\p{Ll}{2,23})$/u;
-const NUMBERED_WORD = /^\d{0,4}(?:\p{Ll}+|\p{Lu}\p{Ll}*|\p{Lu}+)?\d{0,4}(?:\p{Ll}{1,3}|\p{Lu}{1,3})?$/u;
+const PLAIN_WORDS_AROUND = 3;
+const NUMBERED_WORD = /^\d{0,4}(?:\p{Ll}+|\p{Lu}\p{Ll}*|\p{Lu}+)?(?:\d{1,4}(?:\p{Ll}{1,3}|\p{Lu}{1,3})?)?$/u;
 const SHORT_PART_CHARS = 8;
 // the address of a contract on a chain: public
 const CONTRACT_ADDRESS = /^0x[0-9a-f]{40}$/i;
@@ -69,12 +72,9 @@ const PACKAGE_REGISTRIES: ReadonlySet<string> = new Set(['npm', 'jsr']);
 // the ending keeps the digits behind it, so that `clip@hd.mp3` is read as ending in `mp3`
 const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24}\d*))/g;
 // `vue@3.4.21/dist/vue.js`, `logo@2x.png`, `icon@dark.svg`: a version or a file, not an address. An ending that is also
-// a top-level domain (`md`, `zip`, `mov`) is not listed
-const FILE_ENDINGS =
-  'apk|avif|bmp|cjs|css|csv|dmg|docx|eot|flac|gif|hei[cf]|html?|ico|ipa|jpe?g|js|jsx|json|m4[av]|map|mjs|mp[34]|ogg|otf|pdf|png|pptx|scss|svelte|svg|tiff?|ts|tsx|ttf|txt|vue|wasm|wav|webm|webmanifest|webp|woff2?|xlsx|xml|ya?ml';
-const FILE_ENDING = new RegExp(`^(?:${FILE_ENDINGS})$`, 'i');
-// a file at the end of a run, perhaps with its line and column
-const FILE_NAME = new RegExp(`\\.(?:${FILE_ENDINGS})(?::\\d+)*$`, 'i');
+// a top-level domain (`md`, `zip`, `mov`) is not listed: behind an `@` it is read as one
+const FILE_ENDING =
+  /^(?:apk|avif|bmp|cjs|css|csv|dmg|docx|eot|flac|gif|hei[cf]|html?|ico|ipa|jpe?g|js|jsx|json|m4[av]|map|mjs|mp[34]|ogg|otf|pdf|png|pptx|scss|svelte|svg|tiff?|ts|tsx|ttf|txt|vue|wasm|wav|webm|webmanifest|webp|woff2?|xlsx|xml|ya?ml)$/i;
 // the tag or branch of a package: `lodash@release.next`, `repo@main.branch`
 const REF_ENDING = /^(?:alpha|beta|branch|canary|latest|next|nightly|stable)$/i;
 const PIXEL_DENSITY = /^\d+(?:\.\d+)?x\./i;
@@ -107,7 +107,7 @@ function isOpaque(run: string): boolean {
   const parts = run.split(PART_BREAK).filter(Boolean);
   const all = parts.join('');
   if (CONTRACT_ADDRESS.test(run) || !(HEX.test(all) || mixesClasses(all))) return false;
-  const amongWords = parts.some((part) => PLAIN_WORD.test(part));
+  const amongWords = parts.filter((part) => PLAIN_WORD.test(part)).length >= PLAIN_WORDS_AROUND;
   const odd = parts.filter((part) => !isWordPart(part) && !(amongWords && part.length <= SHORT_PART_CHARS && NUMBERED_WORD.test(part)));
   return odd.join('').length * 2 > all.length;
 }
