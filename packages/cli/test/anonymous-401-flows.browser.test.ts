@@ -10,7 +10,7 @@ import { configYaml, latestRun, page, runCli, tempProject } from './helpers';
 const ACCOUNT = `<button id="g" type="button">Go</button><p id="o"></p>
 <script>fetch('/api/me');document.getElementById('g').addEventListener('click',function(){document.getElementById('o').textContent='done';});</script>`;
 /** Asks nothing as it loads. The button sends a sign-in form, then asks who the visitor is. */
-const SIGN_IN = `<button id="g" type="button">Sign in</button><p id="o"></p>
+const SIGN_IN = `<button id="g" type="button">Go</button><p id="o"></p>
 <script>document.getElementById('g').addEventListener('click',async function(){await fetch('/api/login',{method:'POST'});await fetch('/api/me');document.getElementById('o').textContent='done';});</script>`;
 
 const flow = (id: string, step: string) => `  - id: ${id}\n    steps:\n      - ${step}\n    expect: 'shows "done"'\n`;
@@ -49,7 +49,7 @@ describe('a 401 to an anonymous visitor in a spec with flows', () => {
   });
 
   it('gates when a flow sent a sign-in form before it was asked', async () => {
-    const r = await run('/sign-in', flow('sign-in', 'Click Sign in'));
+    const r = await run('/sign-in', flow('sign-in', 'Click Go'));
     expect(r).toMatchObject({ asked: [true], code: 1, flows: { passed: 1, failed: 0 } });
   });
 });
