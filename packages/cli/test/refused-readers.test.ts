@@ -42,11 +42,15 @@ describe('compare with a refused page', () => {
     expect(told.filter((l) => l.includes(' route '))).toEqual([]);
   });
 
-  it('a problem of the refused page is not fixed, and the page counts as not loaded', () => {
-    const [a, b] = [recordOf(then), recordOf(nowWithout('/b@375', '/b@1440'))];
-    const compared = compareRuns(a, b);
-    expect(compared.fixed).toEqual([]);
-    expect(notCheckedOf(a, b, compared)).toMatchObject({ problems: 1, pages: 1 });
+  it('a refused page counts as not loaded, which only the mark tells: the status alone keeps its problem from fixed', () => {
+    const marked = nowWithout('/b@375', '/b@1440');
+    const unmarked: Report = { ...marked, pages: marked.pages.map(({ incomplete: _mark, ...page }) => page) };
+    const told = (report: Report): [number, number] => {
+      const [a, b] = [recordOf(then), recordOf(report)];
+      const compared = compareRuns(a, b);
+      return [compared.fixed.length, notCheckedOf(a, b, compared).pages];
+    };
+    expect([told(marked), told(unmarked)]).toEqual([[0, 1], [0, 0]]);
   });
 });
 
