@@ -120,8 +120,9 @@ describe('how long after an action a tab counts as its own', () => {
   function clickedAgo(ms: number, stopped: string | null = null) {
     const quiet = quietContext(stopped);
     quiet.tabs.mark();
-    quiet.tabs.acting();
+    const ended = quiet.tabs.acting();
     quiet.tabs.acted('can-open');
+    ended();
     quiet.pass(ms);
     return quiet;
   }
@@ -158,9 +159,10 @@ describe('how long after an action a tab counts as its own', () => {
   it('counts from the end of the action, not from its start', async () => {
     const { tabs, first, emit, pass } = quietContext();
     tabs.mark();
-    tabs.acting();
+    const ended = tabs.acting();
     pass(4900);
     tabs.acted('can-open');
+    ended();
     pass(4900);
     emit('page', openedTab);
     expect(await tabs.follow(first)).toBe(openedTab);
@@ -169,11 +171,38 @@ describe('how long after an action a tab counts as its own', () => {
   it('counts a tab heard while the next action runs', async () => {
     const { tabs, first, emit, pass } = clickedAgo(30_000);
     tabs.mark();
-    tabs.acting();
+    const ended = tabs.acting();
     pass(40);
     emit('page', openedTab);
     tabs.acted('can-open');
+    ended();
     expect(await tabs.follow(first)).toBe(openedTab);
+  });
+
+  it('counts a tab heard while an action still runs, however long that takes', async () => {
+    const { tabs, first, emit, pass } = quietContext();
+    tabs.mark();
+    const ended = tabs.acting();
+    pass(6000);
+    emit('request', tabRequest);
+    emit('page', openedTab);
+    tabs.acted('can-open');
+    ended();
+    expect(await tabs.follow(first)).toBe(openedTab);
+    expect(tabs.openedLater()).toBe(false);
+  });
+
+  it('fails the step when such a tab is for another origin', async () => {
+    const { tabs, first, emit, pass, stop } = quietContext('http://other.test');
+    tabs.mark();
+    const ended = tabs.acting();
+    pass(6000);
+    emit('request', request('http://other.test/x'));
+    stop();
+    emit('page', stoppedTab);
+    tabs.acted('can-open');
+    ended();
+    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test');
   });
 
   it('fails no step for a later tab on another origin, which the guard stopped all the same', async () => {
