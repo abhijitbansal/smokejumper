@@ -1,6 +1,6 @@
 # The tester's checklist
 
-Look at each route the way a person testing the site by hand would: open the page, read it, scroll nothing, click nothing, and note what looks wrong, reads wrong or confuses. The code checks (overflow, console errors, failed or duplicate requests, axe, broken links, and the advisory performance and security audits) already ran. Do not repeat what the pack lists under "Already reported by the code checks" for a route.
+Look at each route the way a person testing the site by hand would: open the page, read it, scroll nothing, click nothing, and note what looks wrong, reads wrong or confuses. The code checks (overflow, console errors, failed or duplicate requests, axe, broken links, and the advisory performance, security and layout checks) already ran. Do not repeat what the pack lists under "Already reported by the code checks" for a route.
 
 ## What each source shows
 
