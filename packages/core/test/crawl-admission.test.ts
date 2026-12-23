@@ -260,6 +260,30 @@ describe('a crawl of a link that is redirected into a page behind a hash', () =>
     expect(loaded).toEqual([start]);
   });
 
+  // http to https, `www.` and a trailing slash keep the query: the hop asks for nothing the user did not type
+  it.each([
+    ['to another path', {}, '/go?action=delete', '/cart?action=delete', '/cart?action=delete'],
+    ['to a trailing slash, with credentials', { http: { headers: { 'x-bypass': '1' } } }, '/dir?action=delete', '/dir/?action=delete', '/dir/?action=delete'],
+    ['with the same query inside the hash', {}, '/go#/cart?action=delete', '/cart#/cart?action=delete', '/cart#/cart?action=delete'],
+  ])('follows the start address moved with the query the user typed: %s', async (_name, over, start, to, visited) => {
+    await server.close();
+    server = await startServer({ routes: { '/go': respond.redirect(to), '/dir': respond.redirect(to), '/dir/': html('Dir'), '/cart': html('Cart') } });
+    const from = { startURL: `${server.url}${start}`, maxPages: 30, excludes: [], viewports: [1440] };
+    await crawl({ ...over, excludeQuery: ['action=delete'], crawl: from });
+    expect(loaded).toEqual([visited]);
+  });
+
+  it.each([
+    ['another parameter that acts', '/cart?action=remove'],
+    ['a query that acts inside a hash', '/cart?action=delete#/x?action=remove'],
+  ])('does not follow a start address moved to %s', async (_name, to) => {
+    await server.close();
+    server = await startServer({ routes: { '/go': respond.redirect(to), '/cart': html('Cart') } });
+    const from = { startURL: `${server.url}/go?action=delete`, maxPages: 30, excludes: [], viewports: [1440] };
+    await expect(crawl({ excludeQuery: ['action=delete', 'action=remove'], crawl: from })).rejects.toThrow('which crawl.excludeQuery names');
+    expect([loaded, asked()]).toEqual([[], ['/go?action=delete']]);
+  });
+
   it('gives the page pass the parameters that act, for the pages it asks by hand', async () => {
     await crawl({ excludeQuery: ['action=delete'] });
     expect(vi.mocked(runPagePass).mock.lastCall?.[0].excludeQuery).toEqual(['action=delete']);

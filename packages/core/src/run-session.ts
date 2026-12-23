@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import { destructiveRoute } from './destructive-paths';
-import { addressPaths, documentUrl, hashQueryListed } from './hash-page';
+import { addressPaths, hashQueryListed, hashQueryUrl } from './hash-page';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
 import { addressHasUserInfo } from './page-pass-state';
@@ -55,7 +55,7 @@ export interface RunSession {
   refusals: Refusals;
   /** The links left out by their query (D438): held to count each once, never written anywhere. */
   queryLinks: Set<string>;
-  /** The start URL a crawl was given, while it admits it: the query rule does not apply to that one address. */
+  /** The start URL a crawl was given, while it admits it: the query rule does not apply to its own query. */
   typedStart?: string;
   /** The robots.txt rules of the crawl origin (D439), read after the start URL was admitted; `start` is never held to them. */
   robots?: { origin: string; start: string[]; rules: RobotsRules };
@@ -144,11 +144,21 @@ export function recordLeftOutByRedirect(s: RunSession, requested: string): void 
  */
 export function leftOutByQuery(s: RunSession, url: URL): boolean {
   const listed = s.plan.excludeQuery ?? [];
-  // the address the user typed is theirs to name, and what is asked of the server for it; a redirect hop from it is not
-  const typed = s.typedStart;
-  if ((typed !== undefined && (url.href === typed || url.href === documentUrl(typed))) || !(hasListedQuery(url, listed) || hashQueryListed(url, listed))) return false;
+  const byQuery = hasListedQuery(url, listed);
+  const byHashQuery = hashQueryListed(url, listed);
+  if (!(byQuery || byHashQuery) || isTypedQuery(s, url, byQuery, byHashQuery)) return false;
   s.queryLinks.add(url.href);
   return true;
+}
+
+/**
+ * Whether the listed parameters of `url` came with the start address the user typed: the same query, and for a hash page the
+ * same query inside the hash. So a move to https, to `www.` or to a trailing slash is followed; another listed query is not.
+ */
+function isTypedQuery(s: RunSession, url: URL, byQuery: boolean, byHashQuery: boolean): boolean {
+  if (s.typedStart === undefined) return false;
+  const typed = new URL(s.typedStart);
+  return (!byQuery || url.search === typed.search) && (!byHashQuery || hashQueryUrl(url)?.search === hashQueryUrl(typed)?.search);
 }
 
 /** Whether the robots.txt of the crawl origin disallows `url`; the link is then counted as left out (D439). */
