@@ -5,7 +5,7 @@ import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksCo
 import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning } from './destructive-paths';
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
-import { agentJudgeReason, saveJudgeInput, saveJudgeNarrow } from './judge-input';
+import { agentJudgeReason, narrowFailure, saveJudgeInput, saveJudgeNarrow } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
@@ -516,10 +516,11 @@ async function captureNarrow(st: FlowPassState): Promise<void> {
     await page.setViewportSize({ width, height: viewportFor(width, input.screens).height });
     if (!(await reloadSpecPage(st, skipped))) return;
     // as for the wide picture: nothing is saved of a page on another origin
-    if (new URL(page.url()).origin !== new URL(input.baseURL).origin) return;
-    entry.narrow = { viewport: width, screenshot: await saveJudgeNarrow(page, spec.id, input.runDir) };
+    const screenshot = await saveJudgeNarrow(page, spec.id, input.runDir, new URL(input.baseURL).origin);
+    if (screenshot === null) st.warnings.push(`${skipped} for ${spec.id}: the page moved to another origin`);
+    else entry.narrow = { viewport: width, screenshot };
   } catch (e) {
-    st.warnings.push(`${skipped} for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+    st.warnings.push(`${skipped} for ${spec.id}: ${narrowFailure(e)}`);
   }
 }
 

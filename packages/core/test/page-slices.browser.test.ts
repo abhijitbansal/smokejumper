@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import type { Browser } from 'playwright';
+import { parseSpec, DEFAULT_PERF } from '@smokejumper/spec';
+import type { Browser, Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { ReportSchema, runPagePass,type LinkStatusCache, type PagePassInput, type PagePassResult, type RequestLogEntry } from '../src/index';
+import { executeRun, ReportSchema, runPagePass, silentLogger, type LinkStatusCache, type PagePassInput, type PagePassResult, type RequestLogEntry } from '../src/index';
 
 const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEAD' }) };
 
@@ -192,6 +193,152 @@ describe('the full-page picture and its slices', () => {
     expect(result.page.screenshotFull).toBeUndefined();
     expect(result.page.screenshotParts).toBeUndefined();
     expect(result.warnings.join('\n')).toContain('the scroll before the full-page picture');
+  });
+
+  /** An app shell: the document is one screen high, and `main` scrolls inside it. */
+  const SHELL = 'html,body{height:100%;overflow:hidden}main{height:100%;overflow:auto}';
+  const shell = (): Record<string, RouteHandler> => ({
+    ...page(`<main>${block(900, '#f00')}${block(900, '#0f0')}${block(900, '#00f')}${block(6000)}${lazy('/foot.gif')}</main>`, SHELL),
+    '/foot.gif': gif(),
+  });
+
+  it('takes the slices of a page that scrolls inside a box from that box, loads what is down there and puts it back', async () => {
+    const tops: number[] = [];
+    const watch: PagePassInput['onContext'] = async (context) => {
+      await blockNonLoopback(context);
+      await context.exposeFunction('sawTop', (top: number) => void tops.push(top));
+      await context.addInitScript(() => addEventListener('scroll', (e) => void (window as unknown as { sawTop: (n: number) => void }).sawTop((e.target as Element).scrollTop), true));
+    };
+    const { result, runDir, server } = await pass(shell(), { onContext: watch });
+    expect(result.warnings).toEqual([]);
+    expect(result.page.innerScroller).toBe(true);
+    const parts = (result.page.screenshotParts ?? []).map((p) => join(runDir, p));
+    expect(parts.map(topLeft)).toEqual([[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
+    expect(parts.map(pngSize)).toEqual([{ width: 1440, height: 900 }, { width: 1440, height: 900 }, { width: 1440, height: 900 }]);
+    expect(asked(server)).toContain('/foot.gif');
+    expect(tops.at(-1)).toBe(0);
+  });
+
+  /** A box of `width` px and 900 px high that holds `content` px, and `below` px of page under it. */
+  const boxed = (width: number, content: number, below = 0, style = ''): Record<string, RouteHandler> =>
+    page(`<main style="width:${width}px;height:900px;overflow:auto;${style}">${block(content)}</main>${below === 0 ? '' : block(below)}`);
+
+  it.each([
+    ['half of the window', boxed(720, 3000), true],
+    ['less than half of the window (a side list)', boxed(700, 3000), false],
+    ['content 1.3 times its height', boxed(1440, 1170), true],
+    ['content just under 1.3 times its height', boxed(1440, 1150), false],
+    ['a document one px higher than the window', boxed(1440, 3000, 1), true],
+    ['a document two px higher than the window', boxed(1440, 3000, 2), false],
+    ['a box that is not visible', boxed(1440, 3000, 0, 'visibility:hidden'), false],
+    ['a box that cannot scroll', boxed(1440, 3000, 0, 'overflow:hidden'), false],
+    ['the body as the box', page(block(3000), 'html{height:100%;overflow:hidden}body{height:100%;overflow:auto}'), true],
+  ])('uses the box of a page with %s: %s', async (_name, routes, used) => {
+    const { result } = await pass(routes);
+    expect(result.page.innerScroller ?? false).toBe(used);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it.each([
+    [375, ['screenshots/test@375-part1.png', 'screenshots/test@375-part2.png', 'screenshots/test@375-part3.png']],
+    [768, undefined],
+    [1440, ['screenshots/test@1440-part1.png', 'screenshots/test@1440-part2.png', 'screenshots/test@1440-part3.png']],
+  ])('saves slices at the narrowest and the widest width of the run only: %i px', async (width, parts) => {
+    const { result, server } = await pass({ ...page(`${block(6000)}${lazy('/foot.gif')}`), '/foot.gif': gif() }, { width, key: `test@${width}`, runWidths: [375, 768, 1440] });
+    expect(result.page.screenshotParts).toEqual(parts);
+    // positive control: the page of every width is scrolled for its full-page picture
+    expect(asked(server)).toContain('/foot.gif');
+    expect(result.page.screenshotFull).toBe(`screenshots/test@${width}-full.png`);
+  });
+
+  it('is told the widths of the run by the run', async () => {
+    const server = await startServer({ routes: page(block(3000)) });
+    try {
+      const spec = parseSpec('---\nroute: /page\npurpose: p\nstatus: approved\n---\n', '/r/specs/page.md', '/r').spec;
+      const outcome = await executeRun(
+        { mode: 'run', baseURL: server.url, targets: [{ spec, url: '/page', viewports: [375, 768, 1440], flowViewport: null }], specs: [spec], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-widths-'), deadline: Date.now() + 120_000, capture: { fullPage: true } },
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [p.viewport, p.screenshotParts !== undefined]).sort((a, b) => Number(a[0]) - Number(b[0]))).toEqual([[375, true], [768, false], [1440, true]]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('is told the time the run has left by the run', async () => {
+    const server = await startServer({ routes: page(block(3000)) });
+    try {
+      const spec = parseSpec('---\nroute: /page\npurpose: p\nstatus: approved\n---\n', '/r/specs/page.md', '/r').spec;
+      const outcome = await executeRun(
+        { mode: 'run', baseURL: server.url, targets: [{ spec, url: '/page', viewports: [1440], flowViewport: null }], specs: [spec], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-left-'), deadline: Date.now() + 29_000, capture: { fullPage: true } },
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [p.screenshotFull !== undefined, p.screenshotParts])).toEqual([[true, undefined]]);
+      expect(outcome.warnings).toContainEqual(expect.stringContaining('under 30 s of the run is left'));
+    } finally {
+      await server.close();
+    }
+  });
+
+  const perf = (msLeft: number): PagePassInput['perf'] => ({ thresholds: DEFAULT_PERF, widest: true, deadline: Date.now() + msLeft });
+  const longPage = (): Record<string, RouteHandler> => ({ ...page(`${block(6000)}${lazy('/foot.gif')}`), '/foot.gif': gif() });
+
+  it('neither scrolls nor slices when under 30 s of the run is left, and says so', async () => {
+    const { result, server } = await pass(longPage(), { perf: perf(29_000) });
+    expect(asked(server)).not.toContain('/foot.gif');
+    expect(result.page.screenshotParts).toBeUndefined();
+    expect(result.page.screenshotFull).toBe('screenshots/test@1440-full.png');
+    expect(result.warnings).toEqual(['the page was not scrolled or sliced for its full-page picture: under 30 s of the run is left']);
+  });
+
+  it('scrolls and slices with more of the run left (positive control)', async () => {
+    const { result, server } = await pass(longPage(), { perf: perf(600_000) });
+    expect(asked(server)).toContain('/foot.gif');
+    expect(result.page.screenshotParts).toHaveLength(3);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('keeps a picture of a very wide page to 4,000 px', async () => {
+    const { result, runDir } = await pass(page('<div style="width:10000px;height:100px;background:#000"></div>'));
+    expect(pngSize(join(runDir, result.page.screenshotFull as string)).width).toBe(4000);
+    expect(pngSize(join(runDir, (result.page.screenshotParts ?? [])[0] as string)).width).toBe(4000);
+  });
+
+  /** Runs `move` once, just before the screenshot whose path ends in `before` is taken. */
+  const moveBefore = (before: string, move: (p: Page) => Promise<unknown>): PagePassInput['onContext'] => async (context) => {
+    await blockNonLoopback(context);
+    context.on('page', (p) => {
+      const original = p.screenshot.bind(p);
+      (p as { screenshot: typeof p.screenshot }).screenshot = async (options) => {
+        if (options?.path?.toString().endsWith(before)) await move(p);
+        return original(options);
+      };
+    });
+  };
+  const pictures = (runDir: string): string[] => ['-full', '-part1', '-part2', '-part3'].filter((n) => existsSync(join(runDir, `screenshots/test@1440${n}.png`)));
+
+  it.each([
+    ['another path, while it is scrolled', page(`${block(6000)}<script>addEventListener('scroll', () => history.pushState({}, '', '/moved'))</script>`), undefined, 'to /moved'],
+    ['another path, between two slices', page(block(6000)), moveBefore('-part2.png', (p) => p.evaluate(() => history.pushState({}, '', '/moved'))), 'to /moved'],
+    ['another origin, after the whole page was taken', page(block(6000)), moveBefore('-part1.png', (p) => p.goto(p.url().replace('127.0.0.1', 'localhost'))), 'to another origin'],
+  ])('keeps no picture and no page text of a page that moved to %s', async (_name, routes, onContext, where) => {
+    const { result, runDir } = await pass(routes, onContext ? { onContext } : {});
+    expect(result.page.screenshotFull).toBeUndefined();
+    expect(result.page.screenshotParts).toBeUndefined();
+    expect(result.page.snapshot).toBeUndefined();
+    expect(pictures(runDir)).toEqual([]);
+    expect(result.warnings).toEqual([`the full-page picture, its slices and the page text were dropped: the page moved ${where} while they were taken`]);
+    // positive control: the first screen was taken before the scroll
+    expect(result.page.screenshot).toBe('screenshots/test@1440.png');
+  });
+
+  it('goes back to the top when a step of the scroll fails', async () => {
+    const seen: number[] = [];
+    const watch: PagePassInput['onContext'] = moveBefore('-full.png', async (p) => seen.push(await p.evaluate(() => window.scrollY)));
+    const failing = `${block(6000)}<script>Object.defineProperty(document.documentElement, 'scrollHeight', { get() { if (scrollY > 0) throw new Error('boom'); return 6000; } })</script>`;
+    const { result } = await pass(page(failing), { onContext: watch });
+    expect(result.warnings).toEqual([expect.stringContaining('scroll before the full-page picture failed: ')]);
+    expect(seen).toEqual([0]);
   });
 
   it('keeps screenshotParts when a report is read back', () => {

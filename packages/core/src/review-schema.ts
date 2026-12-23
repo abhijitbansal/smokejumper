@@ -26,6 +26,8 @@ const reviewFindingShape = {
   detail: z.string().min(1).max(1000),
   evidence: z.string().min(1).max(500),
   suggestion: z.string().max(500).optional(),
+  /** What a visitor cannot do, misreads, misses or mistrusts because of it (D443). A finding of the visual pass needs one (`ReviewAnswerContext.visual`). */
+  loss: z.string().min(1).max(500).optional(),
 };
 
 /** A finding as the answer file writes it: closed, so a misspelt key is an error the writer can fix. */
@@ -48,6 +50,7 @@ export const storedReviewFindingSchema = z.object({
   detail: z.string(),
   evidence: z.string(),
   suggestion: z.string().optional(),
+  loss: z.string().optional(),
 });
 
 /**
@@ -77,7 +80,10 @@ export const storedReviewJudgmentSchema = z.object({
   evidence: z.string().optional(),
 });
 
-/** Which question of the visual pass was answered for which page and width, and whether it found something (D443): closed. */
+/**
+ * Which question of the visual pass was answered for which page and width, and whether it found something (D443): closed.
+ * A reading aid: `found: false` has been written where a problem was visible, so it is no proof that anything was looked at.
+ */
 export const reviewVisualAnswerSchema = z
   .object({
     route: z.string().min(1).max(500),
@@ -156,6 +162,8 @@ export interface ReviewAnswerContext {
   pack?: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
   /** the answer is one file of several that are merged: an invariant with no verdict here is not yet a problem (D443) */
   partial?: boolean;
+  /** the file is the answer of the visual pass: each of its findings needs a `loss` (D443) */
+  visual?: boolean;
 }
 
 export const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
@@ -287,6 +295,17 @@ function checkFindingRoutes(findings: unknown[], ctx: ReviewAnswerContext, found
   if (badRoute) found.push({ group: 'findings', index: -1, text: routesLine(ctx.routes) });
 }
 
+/** A finding of the visual pass says what a visitor loses. A `loss` that is there and of a bad shape has its shape error. */
+function checkLosses(findings: unknown[], found: Found[]): void {
+  findings.forEach((item, index) => {
+    if (!isRecord(item)) return;
+    const { loss } = item;
+    if (loss === undefined || (typeof loss === 'string' && loss !== '' && loss.trim() === '')) {
+      found.push({ group: 'findings', index, text: `findings[${index}].loss: a finding of the visual pass needs one (what a visitor cannot do, misreads, misses or mistrusts)` });
+    }
+  });
+}
+
 /** Each answered question names a route and a width of the run, and no page and question is answered twice. */
 function checkAnswers(answers: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
   const given = new Set<string>();
@@ -346,6 +365,7 @@ export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): Re
     checkPackReferences(Array.isArray(findings) ? findings : [], Array.isArray(answer.reviewed) ? answer.reviewed : [], ctx, found);
   }
   if (Array.isArray(findings)) checkFindingRoutes(findings, ctx, found);
+  if (Array.isArray(findings) && ctx.visual === true) checkLosses(findings, found);
   if (Array.isArray(answer?.answers)) checkAnswers(answer.answers, ctx, found);
   const judgments = answer?.judgments;
   if (answer !== undefined && (judgments === undefined || Array.isArray(judgments))) checkJudgmentCoverage(judgments ?? [], ctx, found);

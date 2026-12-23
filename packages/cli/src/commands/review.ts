@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
@@ -561,6 +561,21 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
   return null;
 }
 
+/**
+ * Removes what an earlier pack left of the visual pass, whatever it is: its answer (it answered other pictures) and, when this
+ * pack writes none, `visual.md`. Removing a link removes the link. `writeRunFiles` has checked the folder, and a name that is a
+ * folder stays.
+ */
+async function clearVisualPass(runDir: string, visual: boolean, io: Io): Promise<void> {
+  for (const name of [VISUAL_ANSWER, ...(visual ? [] : [VISUAL_PAGES])]) {
+    const path = join(runDir, 'review', name);
+    const info = await lstat(path).catch(() => null);
+    if (info === null || info.isDirectory()) continue;
+    await unlink(path);
+    if (name === VISUAL_ANSWER) io.err(`warning: removed ${plainLine(path)}: it answered an earlier visual pass\n`);
+  }
+}
+
 /** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, `visual.md`, and prints the path of `pack.md`. */
 async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io): Promise<number> {
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
@@ -577,12 +592,13 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
       ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut, visual)],
       ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
       ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
-      ...(visual ? [[VISUAL_PAGES, renderVisualMarkdown(pack, pages)] as const] : []),
+      ...(visual ? [[VISUAL_PAGES, renderVisualMarkdown(pages)] as const] : []),
     ],
     visual ? ['answer.json', VISUAL_ANSWER] : ['answer.json'],
   );
   if (!written.ok) return usageError(io, written.message);
   for (const path of written.removed) io.err(removedAnswerWarning(path));
+  await clearVisualPass(pack.runDir, visual, io);
   io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
   return 0;
 }

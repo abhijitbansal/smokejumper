@@ -495,7 +495,7 @@ function visualLines(pack: ReviewPack): string[] {
   return [
     '## A second, separate job: the visual pass',
     '',
-    `\`${join(pack.runDir, 'review', VISUAL_PAGES)}\` asks ten questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it. It says where its answer goes.`,
+    `\`${join(pack.runDir, 'review', VISUAL_PAGES)}\` asks its questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it. It says where its answer goes.`,
     '',
   ];
 }
@@ -506,7 +506,9 @@ function attachLines(pack: ReviewPack, visual = false): string[] {
     ...(visual ? visualLines(pack) : []),
     '## Attach the answer',
     '',
-    visual ? 'When both answer files are written, run the line below. Without the second job, leave its `--ingest` out:' : 'When the answer file is written, run:',
+    ...(visual
+      ? [`First take out of \`${VISUAL_ANSWER}\` each finding that \`answer.json\` already holds: report a problem once, in one of the two.`, '', 'When both answer files are written, run the line below. Without the second job, leave its `--ingest` out:']
+      : ['When the answer file is written, run:']),
     '',
     '```sh',
     `${pack.ingestCommand}${second}`,
@@ -585,6 +587,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '',
     '- Every finding needs evidence: quote the page text exactly as it is in the text file, or name the screenshot file you looked at and what it shows. No evidence, no finding.',
     '- One finding per problem. Merge the same problem seen at two widths into one finding and name the widths in the detail.',
+    '- Two findings of one route with the same `title` and `category` are one too many: name the element in the `title` to tell them apart. Attaching two answer files refuses such a pair; one file alone keeps both and numbers the later title.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
     '- Do not change any code or file of the project because of a finding.',
     '',
