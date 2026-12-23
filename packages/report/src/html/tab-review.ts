@@ -9,6 +9,7 @@ import { escapeHtml as e, relativeHref } from '../escape';
 import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
+import { lossLine } from './overview-ai';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
 
 type Review = NonNullable<Report['review']>;
@@ -98,7 +99,7 @@ function itemsPanel(review: Review): string {
   const rows = review.findings
     .map((f) => {
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
-      return `<tr data-ai-item="finding"><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td class="review-text">${e(f.evidence)}</td></tr>`;
+      return `<tr data-ai-item="finding"><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td class="review-text">${e(f.evidence)}</td></tr>`;
     })
     .join('');
   const table = `<table><caption>${e(review.findings.length)} ${review.findings.length === 1 ? 'finding' : 'findings'} from a review of the pages (the code checks' findings are above)</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;

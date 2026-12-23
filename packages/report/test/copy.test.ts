@@ -175,6 +175,7 @@ const STRINGS: Record<string, string> = {
   'performance.notMeasured': 'not measured',
   'performance.verdictBad': 'A page or request went over the fail limit, so the run fails.',
   'performance.verdictOnce': 'No page was over the fail limit twice. Tips never fail the run.',
+  'review.loss': 'What the visitor loses:',
   'performance.vitalsTitle': 'How fast pages feel',
   'performance.vitalsIntro': 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
   'performance.inpNote':

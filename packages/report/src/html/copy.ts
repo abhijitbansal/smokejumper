@@ -533,6 +533,7 @@ export const COPY = {
       'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
     notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',
     model: (model: string) => `Reviewer: ${model}`,
+    loss: 'What the visitor loses:',
     coverageTitle: 'What the AI looked at',
     coverageHint: "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
     /** `urls` is shown only when it is more than the routes; `widths` are the screen sizes the AI was offered. */
