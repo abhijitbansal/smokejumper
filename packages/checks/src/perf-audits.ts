@@ -1,5 +1,6 @@
 import { isLongRequest, isStream, redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
 import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfBudgets, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
+import { isOwnSite } from './own-site';
 
 export interface PerfIssue {
   ruleId: PerfRuleId;
@@ -45,9 +46,13 @@ export interface AuditOptions {
    * a slow request among them warns and does not fail (D432).
    */
   slowOnce?: ReadonlySet<string>;
+  /** How long a second load took over a slow request. One it says nothing about is not here, and is judged by the first load. */
+  again?: ReadonlyMap<RequestLogEntry, number>;
 }
 
 const BYTES_PER_KB = 1024;
+/** What a right-sized picture has to save before `oversized-image` is worth a row: less is not worth a second file. */
+const MIN_IMAGE_SAVING_BYTES = 100 * BYTES_PER_KB;
 const TEXT_TYPES = new Set([
   'application/javascript',
   'application/x-javascript',
@@ -210,15 +215,17 @@ const limitOf = (ms: number): string => `${ms / 1000} s`;
  * What `slow-request` says about one request, or null. Never read, finished or not: a failed request, media, a stream
  * (`isStream`) and a path of `perf.longRequests`. A finished request is judged by its time; one that has not finished is
  * judged by how long it had been open (`pendingMs`, set when the pass ended) and only ever warns, and only while it has had
- * no response at all.
+ * no response at all. One that a second load got within the warn limit is not slow (D432).
  */
-function slowRequestIssue(located: Located, { thresholds, longRequests, reportedPage, slowOnce }: AuditOptions): PerfIssue | null {
+function slowRequestIssue(located: Located, { thresholds, longRequests, reportedPage, slowOnce, again }: AuditOptions): PerfIssue | null {
   const { entry, own, path, labelNoQuery } = located;
+  const second = again?.get(entry);
   if (entry.failure !== undefined || entry.resourceType === 'media' || isStream(entry)) return null;
   if (isLongRequest(entry.url, longRequests)) return null;
   if (entry.resourceType === 'document' && reportedPage?.has(entry.url)) return null;
   const where = `${entry.method} ${labelNoQuery}`;
   const { slowWarnMs, slowFailMs } = thresholds;
+  if (second !== undefined && second <= slowWarnMs) return null;
   const base = { ruleId: 'slow-request', unit: 'ms', url: entry.url, path } as const;
   if (entry.ms === undefined) {
     // an answered request that never ended is not hung: the browser reports a request finished only once the page has read
@@ -238,7 +245,7 @@ function slowRequestIssue(located: Located, { thresholds, longRequests, reported
     };
   }
   if (entry.ms <= slowWarnMs) return null;
-  const once = slowOnce?.has(entry.url) === true;
+  const once = second === undefined ? slowOnce?.has(entry.url) === true : second <= slowFailMs;
   if (entry.ms > slowFailMs && own && !once) {
     return {
       ...base,
@@ -252,7 +259,7 @@ function slowRequestIssue(located: Located, { thresholds, longRequests, reported
     };
   }
   // another site is never ours to fail, and one slow moment fails nothing: past the fail limit these only warn, and say why
-  const why = own ? 'the page loaded under the limit the second time' : 'another site';
+  const why = !own ? 'another site' : second === undefined ? 'the page loaded under the limit the second time' : `${secondsOf(second)} on a second load`;
   const excused = entry.ms > slowFailMs ? `; ${why}, so it does not fail the run` : '';
   return {
     ...base,
@@ -268,8 +275,32 @@ function slowRequestIssue(located: Located, { thresholds, longRequests, reported
 const slowRequest: Audit = (located, _all, opts) =>
   located.flatMap((one) => slowRequestIssue(one, opts) ?? []);
 
-/** A second load of a page over the fail limit: its time, or why it gave none. */
-export type SecondLoad = { ms: number } | { failed: 'failed' | 'gave another page' };
+/** The time `slow-api` reads: that of an answered API call of the app's own that was over its limit, the second time too. */
+function slowApiTime({ entry, own }: Located, { thresholds, again }: AuditOptions): number | null {
+  if (!own || (entry.resourceType !== 'fetch' && entry.resourceType !== 'xhr')) return null;
+  if (entry.failure !== undefined || entry.status === undefined) return null;
+  if (entry.ms === undefined || entry.ms <= thresholds.slowApiMs) return null;
+  const second = again?.get(entry);
+  return second === undefined || second > thresholds.slowApiMs ? entry.ms : null;
+}
+
+/**
+ * The requests of the first load that `slow-request` or `slow-api` would report, each with the limit a second load has to
+ * wait past to say whether it is slow again.
+ */
+export function slowSuspects(log: readonly RequestLogEntry[], opts: AuditOptions): Array<{ entry: RequestLogEntry; untilMs: number }> {
+  const { slowWarnMs, slowFailMs, slowApiMs } = opts.thresholds;
+  return log.flatMap((entry) => {
+    const one = locate(entry, opts);
+    if (one === null) return [];
+    const issue = slowRequestIssue(one, opts);
+    if (issue !== null) return [{ entry, untilMs: issue.actual > slowFailMs ? slowFailMs : slowWarnMs }];
+    return slowApiTime(one, opts) === null ? [] : [{ entry, untilMs: slowApiMs }];
+  });
+}
+
+/** A second load of a page with something slow: its time and those of the slow requests, or why it gave none. */
+export type SecondLoad = { ms: number; requests?: ReadonlyMap<RequestLogEntry, number> } | { failed: 'failed' | 'gave another page' };
 
 /** A page whose first load was over the fail limit: a second one under it makes this a warning, anything else a failure. */
 function overTheLimit(loadMs: number, { slowWarnMs, slowFailMs }: PerfThresholds, second: SecondLoad | undefined): PerfIssue {
@@ -295,22 +326,27 @@ function overTheLimit(loadMs: number, { slowWarnMs, slowFailMs }: PerfThresholds
 /**
  * `slow-load`: the page's own load time (`loadEventEnd` of its navigation, in whole ms), or null when it was not read. A
  * time of 0 means the load had not ended, which is no measurement. Over `slowWarnMs` it warns; over `slowFailMs` it fails
- * the run (the check decides whether a dev server lets it), unless the `second` load was under it (D432). The band is part
- * of the target, so a baselined warning does not cover a later failure. Pure.
+ * the run (the check decides whether a dev server lets it), unless the `second` load was under it (D432). A `second` load
+ * within `slowWarnMs` leaves nothing to report. The band is part of the target, so a baselined warning does not cover a
+ * later failure. Pure.
  */
 export function slowLoadIssue(loadMs: number | null, thresholds: PerfThresholds, second?: SecondLoad): PerfIssue | null {
   if (loadMs === null || !Number.isFinite(loadMs) || loadMs <= 0) return null;
   const { slowWarnMs, slowFailMs } = thresholds;
   if (loadMs <= slowWarnMs) return null;
+  const secondMs = second !== undefined && 'ms' in second ? second.ms : undefined;
+  if (secondMs !== undefined && secondMs <= slowWarnMs) return null;
   if (loadMs > slowFailMs) return overTheLimit(loadMs, thresholds, second);
   const base = { ruleId: 'slow-load', unit: 'ms', actual: loadMs } as const;
+  const measured = secondMs === undefined ? ' to load' : `, then ${secondsOf(secondMs)} on a second load`;
   return {
     ...base,
     severity: 'medium',
     band: 'warn',
     target: 'slow-load warn',
-    message: `Page took ${secondsOf(loadMs)} to load (over ${limitOf(slowWarnMs)})`,
+    message: `Page took ${secondsOf(loadMs)}${measured} (over ${limitOf(slowWarnMs)})`,
     threshold: slowWarnMs,
+    ...(secondMs === undefined ? {} : { secondMs }),
   };
 }
 
@@ -318,18 +354,17 @@ const slowApi: Audit = (located, _all, opts) => {
   const { thresholds } = opts;
   const issues: PerfIssue[] = [];
   for (const one of located) {
-    const { entry, own, path, label } = one;
+    const { path, label } = one;
     // a request `slow-request` reports is not reported twice
-    if (slowRequestIssue(one, opts) !== null) continue;
-    if (!own || (entry.resourceType !== 'fetch' && entry.resourceType !== 'xhr')) continue;
-    if (entry.failure !== undefined || entry.status === undefined) continue;
-    if (entry.ms === undefined || entry.ms <= thresholds.slowApiMs) continue;
+    const ms = slowRequestIssue(one, opts) === null ? slowApiTime(one, opts) : null;
+    if (ms === null) continue;
+    const { entry } = one;
     issues.push({
       ruleId: 'slow-api',
       severity: 'low',
       target: `slow-api ${entry.method} ${label}`,
-      message: `${entry.method} ${label} took ${entry.ms} ms (over ${thresholds.slowApiMs} ms)`,
-      actual: entry.ms,
+      message: `${entry.method} ${label} took ${ms} ms (over ${thresholds.slowApiMs} ms)`,
+      actual: ms,
       threshold: thresholds.slowApiMs,
       unit: 'ms',
       url: entry.url,
@@ -429,7 +464,10 @@ export function auditImages(
     const renderedArea = image.renderedWidth * image.renderedHeight;
     const neededPixels = renderedArea * opts.devicePixelRatio ** 2;
     const naturalArea = image.naturalWidth * image.naturalHeight;
-    if (renderedArea > 0 && naturalArea > thresholds.oversizedImageRatio * neededPixels && entry.bodyBytes > thresholds.oversizedImageMinKb * BYTES_PER_KB) {
+    // by estimate, a file sized for where it is shown is smaller by the share of its pixels that are not needed
+    const saved = entry.bodyBytes * (1 - neededPixels / naturalArea);
+    const overShown = renderedArea > 0 && naturalArea > thresholds.oversizedImageRatio * neededPixels;
+    if (overShown && saved >= MIN_IMAGE_SAVING_BYTES && entry.bodyBytes > thresholds.oversizedImageMinKb * BYTES_PER_KB) {
       const ratio = naturalArea / neededPixels;
       oversized.push({
         ...base,
@@ -484,14 +522,17 @@ export function unusedBytes(sourceLength: number, functions: readonly CoverageFu
  */
 export function auditUnusedJs(
   scripts: ReadonlyArray<{ url: string; sourceLength: number; unused: number }>,
-  opts: { origin: string; thresholds: PerfThresholds },
+  opts: { origin: string; apiOrigins?: readonly string[]; thresholds: PerfThresholds },
 ): PerfIssue[] {
   const { thresholds } = opts;
   const floor = thresholds.unusedJsMinKb * BYTES_PER_KB;
+  const own = [opts.origin, ...(opts.apiOrigins ?? [])];
   const issues: PerfIssue[] = [];
   for (const { url, sourceLength, unused } of scripts) {
     // integers on both sides, so exactly 60 percent is not over 60 percent
     if (unused * 100 <= thresholds.unusedJsPercent * sourceLength || unused <= floor) continue;
+    // what a third party ships is not the owner's to trim; `large-js` and `heavy-page` still count its size
+    if (URL.canParse(url) && !isOwnSite(new URL(url).origin, own)) continue;
     const found = locate({ method: 'GET', url, resourceType: 'script', phase: 'load' }, { origin: opts.origin, apiOrigins: [] });
     if (found === null) continue;
     const percent = Math.round((unused / sourceLength) * 100);

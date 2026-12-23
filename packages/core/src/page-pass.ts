@@ -141,6 +141,8 @@ export interface PagePassResult {
   longLinks?: true;
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
+  /** What the checks say this page shows about the run (`CheckPlugin.runRules`). Not part of the report. Absent when none. */
+  runFacts?: string[];
   warnings: string[];
 }
 
@@ -315,6 +317,11 @@ async function evaluateChecks(st: PagePassState, raw: Array<{ finding: RawFindin
     } catch (e) {
       noteThrown(st, plugin.id, 'warnings', e);
     }
+    try {
+      for (const fact of session.runFacts?.() ?? []) st.runFacts.add(fact);
+    } catch (e) {
+      noteThrown(st, plugin.id, 'runFacts', e);
+    }
     for (const id of cappedMarks(plugin, session, st.stalled)) st.capped.add(id);
   }
   return metrics;
@@ -477,6 +484,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     ...(read.longLinks ? { longLinks: true as const } : {}),
     ...(read.excludedLinks.size > 0 ? { excludedPaths: [...read.excludedLinks].sort() } : {}),
     ...(appVersion ? { appVersion } : {}),
+    ...(st.runFacts.size > 0 ? { runFacts: [...st.runFacts].sort() } : {}),
     warnings: st.warnings,
   };
 }

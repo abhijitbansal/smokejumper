@@ -2,9 +2,12 @@ import type { ConsoleMessage, Page, Response } from 'playwright';
 import { matchesTextPattern, type Suppression } from '@smokejumper/spec';
 import { MAX_FOLDED_TEXTS, normalizeMessage, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
 import { asOneFinding } from './folded';
+import { isOwnSite } from './own-site';
 
 /** The most characters of a console message that a finding shows. */
 const MAX_MESSAGE_CHARS = 500;
+/** A document that does not say its address within this long is not waited for: what it wrote is kept. */
+const DOCUMENT_READ_MS = 2_000;
 
 const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
@@ -108,6 +111,22 @@ function webAddress(url: string | undefined): { url: string; origin: string } | 
   }
 }
 
+/**
+ * The address of the document a message was written in, as that document says it: its argument lives there. Undefined for
+ * a message with no argument, or one whose document is gone or gives no answer.
+ */
+async function writtenIn(message: ConsoleMessage): Promise<string | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const late = new Promise<undefined>((resolve) => void (timer = setTimeout(resolve, DOCUMENT_READ_MS, undefined)));
+    return await Promise.race([message.args()[0]?.evaluate(() => location.href), late]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function isIgnoredConsoleError(text: string, locationUrl: string | undefined): boolean {
   if (text.startsWith('Failed to load resource')) return true;
   if (/blocked by CORS policy/.test(text)) return true;
@@ -126,6 +145,8 @@ class ConsoleSession implements CheckSession {
   // there were more than are kept: which of them came first must not decide, so none of them lowers a finding
   private tooManyFramed = false;
   private tooManyOrigins = false;
+  /** The `console.error` messages so far, recorded in the order they were written: some wait for a document to answer. */
+  private messages: Promise<void> = Promise.resolve();
   constructor(private readonly ctx: CheckContext) {}
 
   /** The page's origin, or one the app named in `apiOrigins` (its own API or asset/CDN host, D157). */
@@ -133,9 +154,30 @@ class ConsoleSession implements CheckSession {
     return origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
   }
 
+  /** A host of the site's own domain, or of a named origin's: what its frames write is not a third party's. */
+  private isSameSite(origin: string): boolean {
+    return isOwnSite(origin, [this.ctx.origin, ...(this.ctx.apiOrigins ?? [])]);
+  }
+
+  /**
+   * Records a `console.error`, unless a frame of another site wrote it: the owner cannot change what that logs. Only a
+   * message that stands at an address of another site is asked about, at once, while its document is there.
+   */
+  private consoleError(message: ConsoleMessage, text: string, location: ReturnType<ConsoleMessage['location']>): void {
+    const at = webAddress(location.url);
+    const asked = at && !this.isSameSite(at.origin) ? writtenIn(message) : undefined;
+    const proof = this.proofOf(text, location);
+    const phase = this.ctx.phase();
+    this.messages = this.messages.then(async () => {
+      const document = webAddress(await asked);
+      if (document && !this.isSameSite(document.origin)) return;
+      this.record('console.error', text, proof, location.url || undefined, phase);
+    });
+  }
+
   // digits are folded out of a target, so one target can stand for several texts. Each is kept: a rule of the config must
   // cover all of them, and those a spec suppresses are kept apart from those it does not, which decide
-  private record(kind: Seen['kind'], text: string, proof: Proof, location?: string): void {
+  private record(kind: Seen['kind'], text: string, proof: Proof, location?: string, phase = this.ctx.phase()): void {
     const target = `${kind}:${normalizeMessage(text)}`;
     const shown = redactAndCut(text, MAX_MESSAGE_CHARS);
     const known = [this.seen.get(`open ${target}`), this.seen.get(`suppressed ${target}`)].map((s) => s?.texts.get(shown)).find((t) => t?.raw === text);
@@ -151,7 +193,7 @@ class ConsoleSession implements CheckSession {
       else same.proofs.set(keyOf(OWN), OWN);
       return;
     }
-    const entry: Text = { raw: text, suppressedBy, phase: this.ctx.phase(), proofs: new Map([[keyOf(proof), proof]]) };
+    const entry: Text = { raw: text, suppressedBy, phase, proofs: new Map([[keyOf(proof), proof]]) };
     if (location !== undefined) entry.location = location;
     if (seen.texts.size < MAX_FOLDED_TEXTS) seen.texts.set(shown, entry);
     else this.drop(seen, shown, entry, proof);
@@ -270,7 +312,7 @@ class ConsoleSession implements CheckSession {
       const text = msg.text();
       const location = msg.location();
       if (isIgnoredConsoleError(text, location.url)) return;
-      this.record('console.error', text, this.proofOf(text, location), location.url || undefined);
+      this.consoleError(msg, text, location);
     });
     page.on('pageerror', (error) => {
       const text = error.message;
@@ -286,6 +328,7 @@ class ConsoleSession implements CheckSession {
   async collect(): Promise<void> {}
 
   async evaluate(): Promise<RawFinding[]> {
+    await this.messages;
     return [...this.seen.values()].map((seen) => asOneFinding(this.textsOf(seen).map(([shown, text]) => this.findingOf(seen, shown, text)), seen.more));
   }
 }

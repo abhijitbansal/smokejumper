@@ -29,6 +29,8 @@ export interface RunSession {
   caches: Map<string, Promise<ProbeCache>>;
   pages: PageResult[];
   findings: RunOutcome['findings'];
+  /** What some page pass showed about the run (`CheckPlugin.runRules`). */
+  runFacts: Set<string>;
   // Run-level warnings (origin moves, skipped links, round notes) in the order they are produced; the warnings of the
   // passes are collected apart and merged into a fixed order at the end (D203).
   warnings: string[];
@@ -89,6 +91,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     caches: new Map(),
     pages: [],
     findings: [],
+    runFacts: new Set(),
     warnings: [],
     passWarnings: [],
     flowResults: [],
