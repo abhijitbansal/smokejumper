@@ -5,7 +5,7 @@ import { lostNote } from './coverage-lost';
 import { changeGroups, coverageHeadline, softenedWords } from './coverage-words';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
-import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { groupFindings, moreAlike, seenOn, type FindingGroup } from './groups';
 import { COPY } from './html/copy';
 import type { ComparedRun, CoverageDiff } from './html/extras';
 import { incompleteCauses, joinCauses } from './incomplete';
@@ -249,6 +249,12 @@ function httpHref(runUrl: string): string {
   return url.href;
 }
 
+/** The element or request of a row; a row that joins several elements says how many more beside the first (D457). */
+function rowTarget(group: FindingGroup): string {
+  const more = moreAlike(group.members);
+  return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
+}
+
 function target(f: Finding): string {
   if (f.selector !== undefined) return f.selector;
   if (f.request === undefined) return '';
@@ -425,7 +431,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), g.first.message, target(g.first)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), g.first.message, rowTarget(g)]),
         maxRows,
       ),
     );

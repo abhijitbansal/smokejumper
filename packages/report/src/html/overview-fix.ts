@@ -5,7 +5,7 @@
 import type { Finding, Report } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, criticalityOf, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
-import { elementsOn, seenOn, type FindingGroup } from '../groups';
+import { elementsOn, moreAlike, moreElementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY, titleOf, whatToDo } from './copy';
 import { criticalityChip, levelChip, panel } from './parts';
@@ -127,7 +127,9 @@ function named({ groups }: Card): string {
   const thing = thingOf(f);
   if (thing === null) return '';
   const here = elementsOn(members, f.route);
-  const more = here.length > 1 ? COPY.findings.moreHere(here.length - 1, here.every((m) => m.selector !== undefined)) : moreLikeIt(f);
+  const onPage = here.length > 1 ? COPY.findings.moreHere(moreElementsOn(members, f.route), here.every((m) => m.selector !== undefined)) : moreLikeIt(f);
+  const alike = moreAlike(members, f.route);
+  const more = alike > 0 ? COPY.findings.moreAlike(alike) : onPage;
   return `<span data-field="thing">${e(thing.shown)}</span>${more === '' ? '' : ` <span class="muted">${e(more)}</span>`} <span class="muted">·</span> `;
 }
 

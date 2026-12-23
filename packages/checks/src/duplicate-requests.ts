@@ -20,6 +20,8 @@ export interface DuplicateLogEntry {
   headers: Record<string, string>;
   status?: number;
   failed?: boolean;
+  /** the first request of the redirect chain this one is a hop of; absent: a request of its own */
+  chain?: unknown;
 }
 
 export interface DuplicateGroup {
@@ -81,6 +83,22 @@ export function sentTimes(log: ReadonlyArray<DuplicateLogEntry & { sentAt?: numb
   return log.map(({ sentAt, ...e }) => (sentAt === undefined ? { ...e, heardOnly: true } : { ...e, t: Math.min(e.t, sentAt) }));
 }
 
+/** The hops of one redirect chain are one request (D458): the first says when it was sent, the last how it ended. */
+function oneOfEachChain(entries: readonly DuplicateLogEntry[]): DuplicateLogEntry[] {
+  const requests = new Map<unknown, DuplicateLogEntry>();
+  for (const e of entries) {
+    const id = e.chain ?? e;
+    const first = requests.get(id);
+    if (first === undefined) {
+      requests.set(id, e);
+      continue;
+    }
+    const { status: _status, failed: _failed, ...sent } = first;
+    requests.set(id, { ...sent, ...(e.status === undefined ? {} : { status: e.status }), ...(e.failed === true ? { failed: true } : {}) });
+  }
+  return [...requests.values()];
+}
+
 export function findDuplicateRequests(
   log: DuplicateLogEntry[],
   opts: { windowMs: number; allow: Suppression[] },
@@ -102,7 +120,8 @@ export function findDuplicateRequests(
     else groups.set(key, [e]);
   }
   const out: DuplicateGroup[] = [];
-  for (const entries of groups.values()) {
+  for (const hops of groups.values()) {
+    const entries = oneOfEachChain(hops);
     const kept = entries.filter((e, i) => {
       const prev = entries[i - 1];
       return !(prev && ((prev.status !== undefined && prev.status >= 500) || prev.failed));
@@ -149,7 +168,11 @@ class DuplicateRequestsSession implements CheckSession {
       const type = req.resourceType();
       if (type !== 'fetch' && type !== 'xhr') return;
       if (!this.counts(req.url())) return;
+      // walked to the start: a hop to an origin that is not counted is part of the chain too
+      let chain = req;
+      for (let from = req.redirectedFrom(); from !== null; from = from.redirectedFrom()) chain = from;
       const entry: DuplicateLogEntry & { sentAt?: number } = {
+        chain,
         t: Date.now(),
         method: req.method(),
         url: req.url(),
