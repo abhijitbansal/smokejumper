@@ -14,6 +14,14 @@ describe('duplicate-requests check', () => {
         '/api/cart': respond.json(200, { items: [] }),
         '/api/poll': respond.json(200, { ok: true }),
         '/api/products': respond.json(200, []),
+        '/api/no-content': (_req, res) => {
+          res.writeHead(204);
+          res.end();
+        },
+        '/api/file': (_req, res) => {
+          res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="a.txt"' });
+          res.end('a');
+        },
         '/api/flaky': (req, res) => {
           flakyHits++;
           return flakyHits === 1 ? respond.status(503)(req, res) : respond.json(200, { ok: true })(req, res);
@@ -52,6 +60,12 @@ describe('duplicate-requests check', () => {
     });
     expect(r.findings).toHaveLength(1);
     expect(r.findings[0]).toMatchObject({ gating: false, suppressedBy: { pattern: 'GET /api/cart' } });
+  });
+
+  // a navigation that leaves the page where it is starts no new document, so the repeat around it is a repeat (D470)
+  it.each(['trigger-across-no-content', 'trigger-across-download'])('flags the same fetch on both sides of the navigation of %s', async (name) => {
+    const r = await run(`${name}.html`);
+    expect(r.findings.map((f) => f.target)).toEqual(['GET /api/cart']);
   });
 
   // the page is loaded twice and each load asks once: two documents, not one that asked twice (D470)

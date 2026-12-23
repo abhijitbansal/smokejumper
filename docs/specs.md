@@ -75,6 +75,8 @@ Globs that select this spec when a changed file matches one, in addition to what
 
 A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]*$/`), and unique within the spec; `steps` is a list of at least one plain-English step; `expect` is an optional plain-English outcome. Invariants are plain-English statements about the page. Both are parsed and validated, so a malformed flow fails the spec. `run` runs the flows (a failed flow of an approved spec gates) and judges the invariants (advisory, never gates); `crawl` does neither. With no model key, `run` does not judge them but saves the page for your coding agent's model to judge ([review.md](review.md#judging-invariants-with-your-agent-no-api-key)). Running flows and the advisory judge: see [ai.md](ai.md).
 
+**What a flow should leave behind is its `expect`, not an invariant.** Write "after adding to the cart the badge shows 1" as the `expect` of the flow that adds to the cart, for example `shows "Cart 1"`. A failed `expect` of an approved spec gates, and in a rule form (`shows "text"`, `URL contains /path`) it needs no model. An invariant is for what the page holds as it is: the judge of a coding agent sees it as a visitor first gets it, so it answers `unsure` about a flow's result ([review.md](review.md#judging-invariants-with-your-agent-no-api-key)).
+
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
 ### `budgets`

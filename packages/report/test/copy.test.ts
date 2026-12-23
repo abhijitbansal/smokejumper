@@ -533,6 +533,7 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['findings.moreHere', () => COPY.findings.moreHere(1, true), 'and 1 more element on this page'],
   ['findings.moreHere', () => COPY.findings.moreHere(164, true), 'and 164 more elements on this page'],
   ['findings.moreHere', () => COPY.findings.moreHere(2, false), 'and 2 more on this page'],
+  ['ignore.everywhereOf', () => COPY.ignore.everywhereOf(23), 'Everywhere (23 entries)'],
   ['findings.moreAlike', () => COPY.findings.moreAlike(1), 'and 1 more element like it'],
   ['findings.moreAlike', () => COPY.findings.moreAlike(8), 'and 8 more elements like it'],
   ['findings.ignoredFold', () => COPY.findings.ignoredFold(1), '1 finding ignored on purpose'],

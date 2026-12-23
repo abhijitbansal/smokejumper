@@ -42,6 +42,11 @@ describe('the failed statements in the summary', () => {
     expect(line).not.toContain('x'.repeat(130));
   });
 
+  it('shows a character that reorders or hides text as a code, so that no statement can turn the line around', () => {
+    const line = renderReviewLine(judged([verdict('paid\u202eton \u2067here\u2069 a\u200b\u200bb')]));
+    expect(line).toBe(`${LINE}; judged as failed: “paid\\\\u{202E}ton \\\\u{2067}here\\\\u{2069} a\\\\u{200B}\\\\u{200B}b” (/cart)`);
+  });
+
   it('is in the block of the review, right after the verdict sentence, and changes no count and no verdict', () => {
     const lines = renderMarkdown(judged([verdict('A price is shown')])).split('\n');
     expect(lines.slice(0, 2)).toEqual(['<!-- smokejumper:report -->', '## smokejumper: PASS']);
@@ -54,6 +59,10 @@ describe('the failed statements on the first screen', () => {
     const r = judged([verdict('The total is the sum of the lines'), verdict('<b>bold</b> & more', { route: '/bag' })]);
     expect(firstScreen(r)).toBe('AI judged 2 spec rules as failed (advisory): “The total is the sum of the lines” (/cart), “<b>bold</b> & more” (/bag)');
     expect(renderHtml(r)).not.toContain('<b>bold</b>');
+  });
+
+  it('shows a character that reorders text as a code', () => {
+    expect(firstScreen(judged([verdict('paid\u202eton')]))).toBe('AI judged 1 spec rule as failed (advisory): “paid\\u{202E}ton” (/cart)');
   });
 
   it('names two, so that the first fix stays near', () => {

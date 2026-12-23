@@ -39,6 +39,26 @@ describe('the pack of a first visit', () => {
     expect(md).not.toContain('first gets it');
   });
 
+  it('says of each entry which state it shows when a pack holds both, and claims neither for all of them', () => {
+    const { firstVisit: _none, ...earlier } = input();
+    const first = section(input()).invariants[0]!;
+    const later = { ...section(earlier).invariants[0]!, specId: 'bag', route: '/bag' };
+    const md = renderJudgeMarkdown({ invariants: [first, later], notJudgeable: [] }).join('\n');
+    const entry = (id: string): string => md.split('\n### ').find((block) => block.startsWith(`\`${id}\``)) ?? '';
+
+    expect(entry('cart')).toContain('\n- Shows: a first visit, as the run loaded the page, before any flow\n');
+    expect(entry('bag')).toContain('\n- Shows: the page loaded again after its flows (a spec with no flows: as the run loaded it)\n');
+    expect(md).toContain('Each entry says under `Shows` which state of its page the screenshots and the page text are of.');
+    expect(md).not.toContain('They show the spec\'s page');
+  });
+
+  it('says it of each entry in a pack of one state too', () => {
+    const { firstVisit: _none, ...earlier } = input();
+    expect(markdown(input())).toContain('\n- Shows: a first visit, as the run loaded the page, before any flow\n');
+    expect(markdown(earlier)).toContain('\n- Shows: the page loaded again after its flows (a spec with no flows: as the run loaded it)\n');
+    expect(markdown(input())).not.toContain('Each entry says under `Shows`');
+  });
+
   it('lists the slices of the narrow page and says how much of it they do not show', () => {
     const md = markdown(input({ screenshots: PARTS, shown: 3600, of: 9000 }));
     expect(md).toContain(`- Slices of the 375 px page, from the top: ${PARTS.map((p) => join(RUN_DIR, p)).join(', ')}\n- The slices show the top 3600 px of a page 9000 px high: the last 5400 px are not shown.\n`);

@@ -1,4 +1,5 @@
 import { boxShape, type Finding, type Severity } from '@smokejumper/core';
+import { componentOf } from './component';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
@@ -22,38 +23,6 @@ export interface FindingGroup {
 function statusOf(members: readonly Finding[]): Finding['status'] {
   if (members.some((m) => m.status === 'new')) return 'new';
   return members.some((m) => m.status === 'baseline') ? 'baseline' : 'suppressed';
-}
-
-/** An opening tag as `details.html` holds it, attribute by attribute, so that a cut one gives what is whole in it. */
-const OPENING_TAG = /^<([a-z][a-z0-9-]*)(?=[\s/>])/i;
-const ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/y;
-
-/** The attributes of the opening tag of `html` that are written whole, with the tag; null when it starts with no tag. */
-function openingTag(html: string): { tag: string; attributes: Map<string, string> } | null {
-  const tag = OPENING_TAG.exec(html);
-  if (tag === null) return null;
-  const attributes = new Map<string, string>();
-  ATTRIBUTE.lastIndex = tag[0].length;
-  for (let m = ATTRIBUTE.exec(html); m !== null; m = ATTRIBUTE.exec(html)) attributes.set((m[1] as string).toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '');
-  return { tag: (tag[1] as string).toLowerCase(), attributes };
-}
-
-/**
- * How the element of an accessibility finding is built: its tag, type, role and classes, or with no class its name. Every
- * instance of one component has these in common, whatever its id and its values. Null when they do not tell one component:
- * no class and no name, a cut before them, another check, or colour contrast, whose cause is its colours.
- */
-function componentOf(f: Finding): string | null {
-  const { ruleId, html } = f.details ?? {};
-  if (f.source !== 'a11y' || typeof ruleId !== 'string' || ruleId === 'color-contrast' || typeof html !== 'string') return null;
-  const read = openingTag(html);
-  if (read === null) return null;
-  const { tag, attributes } = read;
-  // a long number names an instance (`item-1041`); a short one names a style (`col-4`)
-  const classes = (attributes.get('class') ?? '').split(/\s+/).filter(Boolean).map((name) => name.replace(/\d{3,}/g, '*')).sort();
-  const name = attributes.get('name')?.replace(/\d+/g, '*') ?? '';
-  if (classes.length === 0 && name === '') return null;
-  return JSON.stringify([ruleId, tag, attributes.get('type') ?? '', attributes.get('role') ?? '', classes.length > 0 ? classes : name]);
 }
 
 const listInto = <K>(map: Map<K, Finding[]>, key: K, findings: readonly Finding[]): void => {

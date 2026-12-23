@@ -1,5 +1,6 @@
 /** The statements a model judged as failed, as `summary.md` and the first screen of the report name them (D473). Advisory. */
 import type { Report } from '@smokejumper/core';
+import { visible } from './html/shown';
 
 export interface FailedRule {
   route: string;
@@ -26,9 +27,12 @@ const cut = (text: string, most: number): string => {
   return chars.length > most ? `${chars.slice(0, most - 1).join('')}…` : chars.join('');
 };
 
-/** The first of them as one line, each written with `write`, and how many more there are. */
+/**
+ * The first of them as one line, each written with `write`, and how many more there are. A character that reorders or hides
+ * text is a code here as everywhere in the report (`visible`), before the cut counts it.
+ */
 export function namedRules(rules: readonly FailedRule[], { most, chars }: NamedRulesLimits, write: (text: string) => string): string {
-  const named = rules.slice(0, most).map((r) => `“${write(cut(r.statement, chars))}” (${write(r.route)})`);
+  const named = rules.slice(0, most).map((r) => `“${write(cut(visible(r.statement), chars))}” (${write(visible(r.route))})`);
   const more = rules.length - named.length;
   return `${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
