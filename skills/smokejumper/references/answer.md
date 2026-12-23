@@ -65,32 +65,6 @@ An answer:
 
 Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. Attaching two answer files refuses such a pair; one file alone keeps both and numbers the later title.
 
-## The visual answer
-
-`review/visual.md` asks a second job, which looks at pictures only, to write `<run directory>/review/visual-answer.json`. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
-
-```json
-{
-  "reviewer": { "model": "claude-haiku-5-5" },
-  "answers": [{ "route": "/pricing", "viewport": 375, "question": 1, "found": true }],
-  "findings": [
-    {
-      "route": "/pricing",
-      "viewport": 375,
-      "category": "visual",
-      "severity": "high",
-      "confidence": "high",
-      "title": "The cookie notice covers the Pro price",
-      "detail": "The notice at the foot lies over \"$12 / month\" of the Pro card.",
-      "loss": "A visitor cannot read the price of the plan.",
-      "evidence": "screenshots/pricing@375.png"
-    }
-  ]
-}
-```
-
-`answers` holds one entry for each question of each page and width: `route`, `viewport`, `question` (1 to 10) and `found`, no page and question twice. It helps the pass look once per question; it is not proof that anything was looked at, so never report it as coverage.
-
 ### Each verdict in `judgments`
 
 | Field | Required | Value |
@@ -124,6 +98,32 @@ Only when the pack has a "Specs you may refresh" section; without it, a `specUpd
 | `tags` | no | at most 10 tags, each lowercase letters, digits and `-`, up to 32 characters, none twice |
 
 At least one field besides `specId`. `reviewed`, `status`, `checks` and `budgets` are not keys of an update, and neither are `route`, `url`, `sources`, `auth` and `viewports`: any other key exits 2 and the message lists the six above. An update replaces a whole list (`flows`, `invariants`, `tags`), so repeat the items that stay or they are dropped; a field you do not name is not touched. A field marked as the user's (`# from: you`, or a value with no mark: the pack lists them) is best left out, since a change to it is only a proposal. Write what the page shows, never the data of an account.
+
+## The visual answer
+
+`review/visual.md` asks a second job, which looks at pictures only, to write `<run directory>/review/visual-answer.json`. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
+
+```json
+{
+  "reviewer": { "model": "claude-haiku-5-5" },
+  "answers": [{ "route": "/pricing", "viewport": 375, "question": 1, "found": true }],
+  "findings": [
+    {
+      "route": "/pricing",
+      "viewport": 375,
+      "category": "visual",
+      "severity": "high",
+      "confidence": "high",
+      "title": "The cookie notice covers the Pro price",
+      "detail": "The notice at the foot lies over \"$12 / month\" of the Pro card.",
+      "loss": "A visitor cannot read the price of the plan.",
+      "evidence": "screenshots/pricing@375.png"
+    }
+  ]
+}
+```
+
+`answers` holds one entry for each question of each page and width: `route`, `viewport`, `question` (1 to 10) and `found`, no page and question twice. It helps the pass look once per question; it is not proof that anything was looked at, so never report it as coverage.
 
 ## Writing it
 

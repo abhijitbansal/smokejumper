@@ -132,6 +132,16 @@ describe('the visual pass of review', () => {
     expect(md).not.toMatch(/phone|laptop|merge widths/i);
     // positive control: question 9 is still asked
     expect(md).toContain('9. Words:');
+    const pack = await read('pack.md');
+    expect(pack).toContain('## A second, separate job: the visual pass');
+    expect(pack).not.toContain('ten questions');
+  });
+
+  it('says of a page that scrolls inside a box that its parts are the whole window, and of no other page', async () => {
+    const { read } = await packed(report([pg('/app', 375, { ...parts('app', 375, 2), innerScroller: true }), pg('/pricing', 375, parts('pricing', 375, 2))]));
+    const md = await read('visual.md');
+    expect(md).toContain('### `/app`\n\n- 375 px (this page scrolls inside a box: each part is the whole window, so what stands around the box is in every part and is not a repeat):\n');
+    expect(md).toContain('### `/pricing`\n\n- 375 px:\n');
   });
 
   it('visual.md says that two alike findings are refused and how to tell them apart', () => {

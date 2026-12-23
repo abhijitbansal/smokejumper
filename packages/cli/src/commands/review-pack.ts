@@ -495,7 +495,7 @@ function visualLines(pack: ReviewPack): string[] {
   return [
     '## A second, separate job: the visual pass',
     '',
-    `\`${join(pack.runDir, 'review', VISUAL_PAGES)}\` asks ten questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it. It says where its answer goes.`,
+    `\`${join(pack.runDir, 'review', VISUAL_PAGES)}\` asks its questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it. It says where its answer goes.`,
     '',
   ];
 }

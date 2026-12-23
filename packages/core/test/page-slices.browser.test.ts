@@ -265,6 +265,21 @@ describe('the full-page picture and its slices', () => {
     }
   });
 
+  it('is told the time the run has left by the run', async () => {
+    const server = await startServer({ routes: page(block(3000)) });
+    try {
+      const spec = parseSpec('---\nroute: /page\npurpose: p\nstatus: approved\n---\n', '/r/specs/page.md', '/r').spec;
+      const outcome = await executeRun(
+        { mode: 'run', baseURL: server.url, targets: [{ spec, url: '/page', viewports: [1440], flowViewport: null }], specs: [spec], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-left-'), deadline: Date.now() + 29_000, capture: { fullPage: true } },
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [p.screenshotFull !== undefined, p.screenshotParts])).toEqual([[true, undefined]]);
+      expect(outcome.warnings).toContainEqual(expect.stringContaining('under 30 s of the run is left'));
+    } finally {
+      await server.close();
+    }
+  });
+
   const perf = (msLeft: number): PagePassInput['perf'] => ({ thresholds: DEFAULT_PERF, widest: true, deadline: Date.now() + msLeft });
   const longPage = (): Record<string, RouteHandler> => ({ ...page(`${block(6000)}${lazy('/foot.gif')}`), '/foot.gif': gif() });
 

@@ -12,6 +12,8 @@ interface VisualWidth {
   /** relative to the run folder: the first screen, then the slices */
   screen: string;
   parts: string[];
+  /** the slices are of a box that scrolls inside the page, each the whole window */
+  isBoxed: boolean;
 }
 
 export interface VisualPage {
@@ -30,7 +32,7 @@ function picturesAt(report: Report, pack: ReviewPack, route: string, url: string
   if (screen === undefined) return undefined;
   const listed = new Set(page?.screenshotParts);
   const parts = [1, 2, 3].map((n) => screen.replace(/\.png$/, `-part${n}.png`)).filter((file) => listed.has(file));
-  return { width, screen, parts };
+  return { width, screen, parts, isBoxed: page?.innerScroller === true && parts.length > 0 };
 }
 
 /** The pages of the visual pass: each route of the pack at its URL, at the narrowest and the widest width of the pack. */
@@ -58,7 +60,9 @@ export function renderVisualMarkdown(pages: readonly VisualPage[]): string {
   for (const page of pages) {
     lines.push(`### ${siteValue(page.route)}`, '');
     for (const at of page.widths) {
-      lines.push(`- ${at.width} px:`, `  - screen: ${at.screen}`);
+      // the text of the pass calls the parts "the same page from the top down": here each one shows the frame of the box again
+      const note = at.isBoxed ? ' (this page scrolls inside a box: each part is the whole window, so what stands around the box is in every part and is not a repeat)' : '';
+      lines.push(`- ${at.width} px${note}:`, `  - screen: ${at.screen}`);
       at.parts.forEach((file, i) => lines.push(`  - part${i + 1}: ${file}`));
     }
     lines.push('');
