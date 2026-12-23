@@ -264,7 +264,7 @@ export function warningSentence(outcome: NotConfirmed, origin: string): string {
     'error-status': `saved, but the sign-in was NOT confirmed: ${origin} answered with an HTTP error`,
     'no-browser': `saved, but the sign-in at ${origin} was NOT confirmed: the browser for the check did not start (npx playwright install chromium)`,
     unreadable: `saved, but the sign-in at ${origin} was NOT confirmed: it could not be read back after the check`,
-    'unsafe-redirect': `saved, but the sign-in at ${origin} was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests`,
+    'unsafe-redirect': `saved, but the sign-in at ${origin} was NOT confirmed: baseURL redirects to a logout or delete path, or to an address that crawl.excludeQuery names, which a check with a saved sign-in never requests`,
   };
   return why[outcome.why];
 }
@@ -278,7 +278,10 @@ const NOT_CONFIRMED = {
   ],
   'no-browser': ['the browser for the check did not start', 'install it with: npx playwright install chromium'],
   unreadable: ['the sign-in could not be read back', 'run this again'],
-  'unsafe-redirect': ['baseURL redirects to a logout or delete path, which is never requested', 'give --base-url a page behind the sign-in that does not'],
+  'unsafe-redirect': [
+    'baseURL redirects to a logout or delete path, or to an address that crawl.excludeQuery names, which is never requested',
+    'give --base-url a page behind the sign-in that does not',
+  ],
 } as const;
 
 /** Why a state file that is there was not replaced. */

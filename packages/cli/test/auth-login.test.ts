@@ -424,7 +424,7 @@ describe('runAuthLogin with a window', () => {
       expect(code).toBe(3);
       expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(SIGNED_IN);
       expect(f.stderr()).toContain(
-        `warning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests (exit 3)\n`,
+        `warning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: baseURL redirects to a logout or delete path, or to an address that crawl.excludeQuery names, which a check with a saved sign-in never requests (exit 3)\n`,
       );
     });
 
@@ -437,7 +437,7 @@ describe('runAuthLogin with a window', () => {
       expect(await readFile(file, 'utf8')).toBe(OLD);
       expect(f.stdout()).toBe('');
       expect(f.stderr()).toContain(
-        `error: could not confirm the sign-in for ${ORIGIN} (baseURL redirects to a logout or delete path, which is never requested), so .auth/user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file; nothing saved\n`,
+        `error: could not confirm the sign-in for ${ORIGIN} (baseURL redirects to a logout or delete path, or to an address that crawl.excludeQuery names, which is never requested), so .auth/user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file; nothing saved\n`,
       );
     });
 
