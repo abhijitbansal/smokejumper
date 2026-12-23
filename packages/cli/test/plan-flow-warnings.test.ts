@@ -1,0 +1,143 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import type { PlanPack, PlanPackRoute } from '../src/commands/plan-answer';
+import { runCli } from '../src/program';
+import { fakeIo } from './fake-io';
+import { configYaml } from './helpers';
+
+// `plan --ingest` reads the page text of the pack and says which steps a run could not take. It never refuses an answer for it.
+
+const SNAPSHOT = `- banner:
+  - link "Pricing":
+    - /url: /pricing
+  - button "Pricing"
+- main:
+  - heading "Choose a plan" [level=1]
+  - button "Choose Pro"
+  - button "Choose Pro"
+  - button "Add"
+  - button "Add to the list"
+  - 'link "Guide: getting started"':
+    - /url: /guide
+  - generic: Compare every plan
+  - textbox "Email"
+`;
+
+interface Flow {
+  id: string;
+  steps: string[];
+  expect?: string;
+}
+
+async function ingest(flows: Flow[], route: Partial<PlanPackRoute> = {}, snapshot = SNAPSHOT): Promise<{ code: number; warnings: string[]; stderr: string; stdout: string }> {
+  const cwd = await makeTempDir('sj-plan-warnings-');
+  const runDir = join(cwd, '.smokejumper', 'runs', '20261223-090000-abcd');
+  const planDir = join(runDir, 'plan');
+  await mkdir(planDir, { recursive: true });
+  await writeFile(join(cwd, 'smokejumper.config.yaml'), configYaml({ baseURL: 'http://127.0.0.1:1', framework: 'generic' }));
+  await writeFile(join(planDir, '1.yml'), snapshot);
+  const answerPath = join(planDir, 'answer.json');
+  const pack: PlanPack = {
+    schemaVersion: 1,
+    runDir,
+    configPath: join(cwd, 'smokejumper.config.yaml'),
+    specsDir: join(cwd, 'smokejumper', 'specs'),
+    baseURL: 'http://localhost:3100',
+    routes: [{ route: '/pricing', url: 'http://localhost:3100/pricing', title: 'Pricing', links: [], snapshot: 'plan/1.yml', ...route }],
+    answerPath,
+    ingestCommand: 'x',
+  };
+  await writeFile(join(planDir, 'pack.json'), JSON.stringify(pack));
+  await writeFile(answerPath, JSON.stringify({ drafter: {}, drafts: [{ route: '/pricing', purpose: 'Compare the plans.', flows, invariants: [] }] }));
+  const f = fakeIo(cwd);
+  const code = await runCli(['plan', '--ingest', answerPath], f.io);
+  return { code, stdout: f.stdout(), stderr: f.stderr(), warnings: f.stderr().split('\n').filter((line) => line.startsWith('warning:')) };
+}
+
+const flow = (steps: string[], expectText?: string): Flow => ({ id: 'a-flow', steps, ...(expectText === undefined ? {} : { expect: expectText }) });
+const WHERE = 'warning: /pricing, flow a-flow:';
+
+describe('plan --ingest about a Click of a flow', () => {
+  it('warns when the name is on no element, and still writes the draft and its proposal', async () => {
+    const r = await ingest([flow(['Click Buy now'])]);
+
+    expect(r.code).toBe(0);
+    expect(r.warnings).toEqual([`${WHERE} "Click Buy now": nothing on the page as the pack has it is named "Buy now"`]);
+    expect(r.stdout).toContain('drafted pricing');
+    expect(r.stderr).toContain('proposal (flows)');
+  });
+
+  it('warns when several controls have the name', async () => {
+    const r = await ingest([flow(['Click Choose Pro'])]);
+    expect(r.warnings).toEqual([`${WHERE} "Click Choose Pro": 2 controls of the page are named "Choose Pro", so a run takes neither`]);
+  });
+
+  it.each([
+    ['one control has it', 'Click Add to the list'],
+    ['one control has exactly it and another holds it', 'Click Add'],
+    ['a button and a link have it: a run asks the button first', 'Click Pricing'],
+    ['the link is asked for by name', 'Click the Pricing link'],
+    ['the name holds a colon', 'Click "Guide: getting started"'],
+    ['it is a part of one name', 'Click getting started'],
+    ['it is only a text of the page', 'Click Compare every plan'],
+    ['the step is no click', 'Fill Email with a@b.example'],
+  ])('says nothing when %s', async (_name, step) => {
+    const r = await ingest([flow([step])]);
+    expect(r.warnings).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  it('judges a click after fields were filled, but claims nothing absent then: a field can bring up new controls', async () => {
+    expect((await ingest([flow(['Fill Email with a@b.example', 'Click Choose Pro'])])).warnings).toHaveLength(1);
+    expect((await ingest([flow(['Fill Email with a@b.example', 'Click Buy now'])])).warnings).toEqual([]);
+  });
+
+  it.each([
+    ['another click', 'Click Add'],
+    ['a key press', 'Press Enter'],
+    ['a navigation', 'Go to /guide'],
+  ])('judges no click after %s: the page may be another one', async (_name, first) => {
+    expect((await ingest([flow([first, 'Click Buy now'])])).warnings).toEqual([]);
+  });
+
+  it('claims nothing absent when the page text was cut', async () => {
+    const r = await ingest([flow(['Click Buy now']), { id: 'b-flow', steps: ['Click Choose Pro'] }], { textCut: true });
+    expect(r.warnings).toEqual(['warning: /pricing, flow b-flow: "Click Choose Pro": 2 controls of the page are named "Choose Pro", so a run takes neither']);
+  });
+
+  it('says nothing when the page text of the pack cannot be read', async () => {
+    const r = await ingest([flow(['Click Buy now'])], { snapshot: 'plan/9.yml' });
+    expect(r.warnings).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+});
+
+describe('plan --ingest about the expect of a flow', () => {
+  const already = `${WHERE} its expect already holds on the page before the first step, so it would pass whatever the steps do`;
+
+  it.each([
+    ['a text that is shown', 'shows "choose a plan"'],
+    ['the address of the page', 'URL contains /pricing'],
+    ['both', 'shows "Choose a plan" and URL contains /pricing'],
+  ])('warns when it is %s', async (_name, expected) => {
+    expect((await ingest([flow(['Click Add'], expected)])).warnings).toEqual([already]);
+  });
+
+  it.each([
+    ['a text that is not shown yet', 'shows "Checkout"'],
+    ['one of two that does not hold', 'shows "Choose a plan" and URL contains /checkout'],
+    ['a sentence only a model can read', 'the basket holds one item'],
+  ])('says nothing for %s', async (_name, expected) => {
+    expect((await ingest([flow(['Click Add'], expected)])).warnings).toEqual([]);
+  });
+});
+
+describe('plan --ingest about its proposals', () => {
+  it('says them in one sentence', async () => {
+    const r = await ingest([flow(['Click Add'], 'shows "Checkout"')]);
+
+    expect(r.stderr.split('\n').filter((line) => line.includes('proposal (flows)'))).toHaveLength(1);
+  });
+});

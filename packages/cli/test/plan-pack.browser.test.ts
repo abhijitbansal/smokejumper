@@ -142,8 +142,34 @@ describe('plan --pack', () => {
 
     // (booleans, not toContain: the text is 12,000 characters long and would fill the failure message)
     expect(text.includes('hunter2'), 'the password reached the page text file').toBe(false);
-    expect(text.includes('https://REDACTED@'), 'the credential was in the part that is kept, and was redacted').toBe(true);
-    expect(text.trimEnd().endsWith('[truncated]'), 'the text was cut').toBe(true);
+    // the cut falls inside the address, so the whole word goes: no half of it, and no half of a name, is left
+    expect(text.includes('https://'), 'a half of the address was kept').toBe(false);
+    expect(text.trimEnd().endsWith('a\n[truncated]'), 'the text was cut after a whole word').toBe(true);
+    // and an address that the kept part holds whole is redacted
+    expect((await packText(`<p>${padding.slice(0, -100)} ${credential} ${'b '.repeat(100)}</p>`)).includes('https://REDACTED@internal.example/x')).toBe(true);
+  });
+
+  it('marks a link that opens a new tab, and one that the narrowest width hides', async () => {
+    const own = await startServer({
+      routes: {
+        '/': respond.html(
+          '<!doctype html><html lang="en"><head><title>Nav</title><style>@media (max-width: 600px) { .wide { display: none } }</style></head><body><nav><a class="wide" href="/docs">Docs</a> <a href="/out" target="_blank">Out</a> <a href="/home">Home</a></nav></body></html>',
+        ),
+      },
+    });
+    try {
+      const cwd = await tempProject({ 'smokejumper.config.yaml': config({ viewports: [1440, 375] }, own.url) });
+      expect((await runCli(['plan', '/', '--pack'], { cwd })).code).toBe(0);
+      const dir = join(await runDirOf(cwd), 'plan');
+      const pack = await readJson(join(dir, 'pack.json'));
+
+      expect(pack.widths).toEqual([1440, 375]);
+      expect(pack.routes[0].newTabLinks).toEqual([`${own.url}/out`]);
+      expect(pack.routes[0].narrowHiddenLinks).toEqual([`${own.url}/docs`]);
+      expect(await readFile(join(dir, 'pack.md'), 'utf8')).toContain(`  - \`${own.url}/docs\` (hidden at 375 px)`);
+    } finally {
+      await own.close();
+    }
   });
 
   it('holds only same-origin http(s) links, each clipped to 300 characters, and no other site, script or mail link', async () => {
@@ -161,29 +187,16 @@ describe('plan --pack', () => {
     for (const text of ['elsewhere.example', 'javascript:', 'mailto:', 'a'.repeat(301)]) expect(md, text).not.toContain(text);
   });
 
-  it('never writes a credential path parameter of a route into the pack, and a draft that names the redacted route is written', async () => {
+  it('packs no page whose path holds a credential, and prints the credential nowhere', async () => {
     const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
     const r = await runCli(['plan', '/cart;jsessionid=secretvalue', '--pack'], { cwd });
 
     expect(r.code).toBe(0);
-    const runDir = await runDirOf(cwd);
-    const dir = join(runDir, 'plan');
-    for (const name of await readdir(dir)) {
-      if (name.endsWith('.png')) continue;
-      expect(await readFile(join(dir, name), 'utf8'), name).not.toContain('secretvalue');
-    }
-    const pack = await readJson(join(dir, 'pack.json'));
-    expect(pack.routes[0].route).toBe('/cart;jsessionid=REDACTED');
-    expect(await readFile(join(dir, 'pack.md'), 'utf8')).toContain('## `/cart;jsessionid=REDACTED`');
-    await writeFile(pack.answerPath, JSON.stringify({ drafter: {}, drafts: [{ route: '/cart;jsessionid=REDACTED', purpose: 'Review the cart.' }] }));
-
-    const ingest = await runCli(['plan', '--ingest', pack.answerPath], { cwd });
-
-    expect(ingest.code).toBe(0);
-    expect(ingest.stdout).toBe(`drafted cart-jsessionid-redacted in ${join('smokejumper', 'specs', 'specs.yaml')} (/cart;jsessionid=REDACTED)\n`);
-    const spec = (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.find((s) => s.id === 'cart-jsessionid-redacted');
-    expect([spec?.frontmatter.route, spec?.frontmatter.status]).toEqual(['/cart;jsessionid=REDACTED', 'draft']);
+    expect(r.stderr).toContain('warning: skipped /cart;jsessionid=REDACTED: its path holds a credential, and a spec holds no credential and no mask\n');
+    expect(r.stderr).toContain('plan --pack: no route to pack\n');
+    expect(`${r.stdout}${r.stderr}`).not.toContain('secretvalue');
+    expect(r.stdout).toBe('');
   });
 
   it('prints the path of pack.md, and the pack names the exact ingest command', async () => {

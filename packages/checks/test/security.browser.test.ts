@@ -92,7 +92,7 @@ const routes: Record<string, RouteHandler> = {
   '/trigger-mixed-long-url': html(`<img alt="" src="http://long.example.test/${'a'.repeat(9000)}.png"><img alt="" src="http://short.example.test/b.png">`),
   '/clean-mixed-upgraded-meta': served('clean-mixed-upgraded.html', HSTS),
   '/clean-mixed-upgraded-header': served('trigger-mixed-content.html', { ...HSTS, 'content-security-policy': "frame-ancestors 'none'; upgrade-insecure-requests" }),
-  '/https-plain-cookie': served('clean-cookie-flags.html', { ...SAFE, 'set-cookie': 'theme=dark; Path=/https-plain-cookie' }),
+  '/https-plain-cookie': served('clean-cookie-flags.html', { ...SAFE, 'set-cookie': ['theme=dark; Path=/https-plain-cookie', 'remember_me=1; Path=/https-plain-cookie'] }),
 };
 
 beforeAll(async () => {
@@ -336,7 +336,7 @@ describe('security: on an https page', () => {
   it.skip('asks for Secure on a cookie only here', async () => {
     const onHttps = await env.run({ path: '/https-plain-cookie', checks: [security], https: true });
     expect(onHttps.findings.map((f) => [f.details?.ruleId, f.target])).toEqual([
-      ['cookie-flags', 'cookie-flags theme'],
+      ['cookie-flags', 'cookie-flags remember_me'],
       ['missing-headers', 'missing-headers strict-transport-security'],
     ]);
   });

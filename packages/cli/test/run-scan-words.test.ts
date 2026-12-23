@@ -20,7 +20,7 @@ const mix = (over: Partial<StatusMix> = {}): StatusMix => ({ '2xx': 1, '3xx': 0,
 const delta = (over: Partial<PageDelta>): PageDelta => ({
   page: 'a@375', route: '/a', path: '/a', viewport: 375, flags: [],
   requests: { current: 1, previous: 1, delta: 0 }, transferBytes: { current: 2048, previous: 1024, delta: 1024 }, lcpMs: { current: 1800, previous: 900, delta: 900 },
-  endpointsNew: [], endpointsGone: [], statusMix: { current: mix(), previous: mix() }, ...over,
+  endpointsNew: [], endpointsGone: [], otherSiteNew: [], otherSiteGone: [], statusMix: { current: mix(), previous: mix() }, ...over,
 });
 
 /** The items of the report for these numbers. */
@@ -75,6 +75,16 @@ describe('the items of analysisStats', () => {
     ['a later main content', { flags: ['regression-lcp'] }, 'Its main content showed after 900 ms in the earlier run and shows after 1800 ms now (+100.0 percent).'],
     ['a new request', { flags: ['endpoint-new'], endpointsNew: ['GET /api/extra'] }, 'GET /api/extra is requested now. The earlier run did not request it.'],
     ['a request that is gone', { flags: ['endpoint-gone'], endpointsGone: ['GET /api/extra'] }, 'GET /api/extra is not requested now. The earlier run requested it.'],
+    [
+      'new requests to other sites',
+      { flags: ['endpoint-new'], otherSiteNew: ['GET ads.example.org/a', 'GET ads.example.org/b'] },
+      'Other sites are asked for something the earlier run did not ask them for: 2 addresses on 1 page, at ads.example.org.',
+    ],
+    [
+      'requests to other sites that are gone',
+      { flags: ['endpoint-gone'], otherSiteGone: ['GET cdn.example.net/a'] },
+      'Other sites are no longer asked for something the earlier run asked them for: 1 address on 1 page, at cdn.example.net.',
+    ],
     [
       'other errors',
       { flags: ['status-mix'], statusMix: { previous: mix({ '4xx': 1 }), current: mix({ '4xx': 2, '5xx': 1, failed: 3 }) } },

@@ -63,9 +63,16 @@ describe('auditUnusedJs', () => {
     });
   });
 
-  it('names the host of a script from another origin, as the other audits do', () => {
-    const [issue] = auditUnusedJs([script(600_000, 400_000, 'http://cdn.test/v.js')], { origin: opts.origin, thresholds: DEFAULT_PERF });
-    expect(issue).toMatchObject({ target: 'unused-js cdn.test/v.js', path: '/v.js' });
+  const audited = (url: string, apiOrigins: string[] = []) =>
+    auditUnusedJs([{ url, sourceLength: 1_000_000, unused: 900_000 }], { origin: 'http://app.test', apiOrigins, thresholds: DEFAULT_PERF }).length;
+
+  it('leaves out the script of another site, unless it is a named origin', () => {
+    expect([audited('http://cdn.vendor.test/v.js'), audited('http://cdn.vendor.test/v.js', ['http://cdn.vendor.test'])]).toEqual([0, 1]);
+  });
+
+  it('names the host of a script from another origin of the site, as the other audits do', () => {
+    const [issue] = auditUnusedJs([script(600_000, 400_000, 'http://cdn.app.test/v.js')], { origin: opts.origin, thresholds: DEFAULT_PERF });
+    expect(issue).toMatchObject({ target: 'unused-js cdn.app.test/v.js', path: '/v.js' });
   });
 
   it('moves with the configured percent and floor', () => {
@@ -112,11 +119,20 @@ describe('auditImages', () => {
     ['400x300 shown at 100x75 (16 times the pixels)', img(), [photoEntry()], {}, ['oversized-image']],
     ['200x200 shown at 100x100 (exactly 4 times)', img({ naturalWidth: 200, naturalHeight: 200, renderedWidth: 100, renderedHeight: 100 }), [photoEntry()], {}, []],
     ['201x200 shown at 100x100 (just over 4 times)', img({ naturalWidth: 201, naturalHeight: 200, renderedWidth: 100, renderedHeight: 100 }), [photoEntry()], {}, ['oversized-image']],
-    ['a body of exactly 50 KB', img(), [photoEntry({ bodyBytes: 51_200 })], {}, []],
-    ['a body of 50 KB and one byte', img(), [photoEntry({ bodyBytes: 51_201 })], {}, ['oversized-image']],
     ['a device pixel ratio of 2 (the image is needed at 4 times the pixels)', img(), [photoEntry()], { devicePixelRatio: 2 }, []],
+    // 500x100 shown at 100x100 needs a fifth of its pixels, so a right-sized copy saves four fifths of the body
+    ['a right-sized copy would save exactly 100 KB', img({ naturalWidth: 500, naturalHeight: 100, renderedWidth: 100, renderedHeight: 100 }), [photoEntry({ bodyBytes: 128_000 })], {}, ['oversized-image']],
+    ['a right-sized copy would save just under 100 KB', img({ naturalWidth: 500, naturalHeight: 100, renderedWidth: 100, renderedHeight: 100 }), [photoEntry({ bodyBytes: 127_999 })], {}, []],
+    ['a large body that is mostly needed', img({ naturalWidth: 500, naturalHeight: 100, renderedWidth: 100, renderedHeight: 100 }), [photoEntry({ bodyBytes: 110_000 })], {}, []],
   ])('oversized-image: %s', (_name, image, log, over, expected) => {
     expect(ids(image, log, over)).toEqual(expected);
+  });
+
+  it.each<[number, string[]]>([
+    [204_800, []],
+    [204_801, ['oversized-image']],
+  ])('oversized-image: a body of %i bytes with a configured floor of 200 KB', (bodyBytes, expected) => {
+    expect(ids(img(), [photoEntry({ bodyBytes })], { thresholds: { ...DEFAULT_PERF, oversizedImageMinKb: 200 } })).toEqual(expected);
   });
 
   it.each<[string, ImageSample, RequestLogEntry[], string[]]>([

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isDomRead, MAX_DOM_URL_CHARS, MAX_DOM_URLS } from '../src/security-dom';
 
 const MAX_CHARS = 1000;
-const EMPTY = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaUpgrades: false, metaReferrer: false, subresources: [], formActions: [] };
+const EMPTY = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaUpgrades: false, metaReferrer: false, subresources: [], formActions: [], protects: false };
 /** An `http:` URL of exactly `length` characters. */
 const urlOf = (length: number): string => `http://x.test/${'a'.repeat(length - 'http://x.test/'.length)}`;
 

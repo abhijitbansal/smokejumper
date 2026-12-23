@@ -1,0 +1,206 @@
+/**
+ * A slow page or request is reported only when a second load is slow too. A fake page stands for Playwright's: its
+ * second page answers each request after the time the test plans, on a fake clock. What a real browser does with the
+ * second load is in perf-second-load.browser.test.ts.
+ */
+import type { Page } from 'playwright';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CheckContext, RawFinding, RequestLogEntry } from '@smokejumper/core';
+import { perf } from '../src/perf';
+
+const APP = 'http://app.test';
+const PAGE = `${APP}/report`;
+
+/** One request of the second load: it starts with the load and ends after `ms`, or never. */
+interface Planned {
+  url: string;
+  ms: number | 'never';
+  method?: string;
+  status?: number;
+  /** how long after the load starts the page asks for it */
+  after?: number;
+}
+
+interface Run {
+  /** the request log of the first load */
+  log?: RequestLogEntry[];
+  /** `loadEventEnd` of the first load and of the second */
+  loadMs?: number;
+  secondLoadMs?: number | 'fails';
+  second?: Planned[];
+}
+
+interface Result {
+  findings: RawFinding[];
+  /** how many second loads were opened */
+  loads: number;
+  /** the requests of the second load that its guard aborted */
+  aborted: string[];
+}
+
+const read = (loadMs: number) => ({ loadMs, document: PAGE, status: 200, during: [] });
+
+async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [] }: Run): Promise<Result> {
+  let loads = 0;
+  const aborted: string[] = [];
+  const secondPage = () => {
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+    const emit = (event: string, value: unknown) => listeners.get(event)?.forEach((listener) => listener(value));
+    let guard: ((route: unknown) => unknown) | undefined;
+    const send = (planned: Planned) => {
+      const request = { method: () => planned.method ?? 'GET', url: () => planned.url, resourceType: () => 'fetch', failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
+      emit('request', request);
+      let isAborted = false;
+      guard?.({ request: () => request, fallback: () => undefined, abort: () => void (isAborted = true) });
+      if (isAborted) {
+        aborted.push(planned.url);
+        emit('requestfailed', request);
+        return;
+      }
+      if (planned.ms === 'never') return;
+      setTimeout(() => {
+        emit('response', { request: () => request, status: () => planned.status ?? 200, headers: () => ({}) });
+        emit('requestfinished', request);
+      }, planned.ms);
+    };
+    return {
+      on: (event: string, listener: (event: unknown) => void) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
+      route: async (_glob: string, handler: (route: unknown) => unknown) => void (guard = handler),
+      addInitScript: async () => undefined,
+      goto: async () => {
+        if (secondLoadMs === 'fails') throw new Error('Timeout');
+        for (const planned of second) {
+          if (planned.after === undefined) send(planned);
+          else setTimeout(() => send(planned), planned.after);
+        }
+        await new Promise((resolve) => setTimeout(resolve, secondLoadMs));
+      },
+      evaluate: async () => read(secondLoadMs === 'fails' ? 0 : secondLoadMs),
+      close: async () => undefined,
+    };
+  };
+  const page = {
+    evaluate: async (expression: string) => (expression.includes('function readNavigation') ? read(loadMs) : { images: [], viewportHeight: 800, devicePixelRatio: 1 }),
+    context: () => ({
+      newPage: async () => {
+        loads += 1;
+        return secondPage();
+      },
+    }),
+  } as unknown as Page;
+  const ctx = { url: PAGE, origin: APP, suppressions: [], devServer: false, phase: () => 'load', requests: () => log } as unknown as CheckContext;
+  const check = perf.create(ctx);
+  const collected = check.collect(page);
+  await vi.runAllTimersAsync();
+  await collected;
+  return { findings: await check.evaluate(), loads, aborted };
+}
+
+const logged = (path: string, over: Partial<RequestLogEntry> = {}): RequestLogEntry => ({
+  method: 'GET', url: `${APP}${path}`, status: 200, resourceType: 'fetch', phase: 'load', ms: 7000, ...over,
+});
+const answers = (path: string, ms: number | 'never', over: Partial<Planned> = {}): Planned => ({ url: `${APP}${path}`, ms, ...over });
+const rows = ({ findings }: Result) => findings.map((f) => [f.target, f.gating]);
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe('perf: a slow request is reported only when a second load is slow too', () => {
+  it('drops a request that was quick the second time', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], second: [answers('/api/x', 200)] });
+    expect([rows(result), result.loads]).toEqual([[], 1]);
+  });
+
+  it('keeps and gates a request that was over the fail limit both times', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], second: [answers('/api/x', 12_000)] });
+    expect(rows(result)).toEqual([['slow-request fail GET /api/x', true]]);
+    expect(result.findings[0]!.message).toBe('GET /api/x took 12.0 s (over 10 s)');
+  });
+
+  it('warns, and says the second time, when a request over the fail limit was only over the warn limit the second time', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], second: [answers('/api/x', 7000)] });
+    expect(rows(result)).toEqual([['slow-request warn GET /api/x', false]]);
+    expect(result.findings[0]!.message).toBe('GET /api/x took 12.0 s (over 5 s; 7.0 s on a second load, so it does not fail the run)');
+  });
+
+  it('keeps a request that is still open over the fail limit on the second load', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], second: [answers('/api/x', 'never')] });
+    expect(rows(result)).toEqual([['slow-request fail GET /api/x', true]]);
+  });
+
+  it('times a request that the page asks for late from when it asked, not from when the load started', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], second: [answers('/api/x', 'never', { after: 2000 })] });
+    expect(rows(result)).toEqual([['slow-request fail GET /api/x', true]]);
+  });
+
+  it('waits for a request that the second load makes and that ends after its load event', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 7000 })], second: [answers('/api/x', 6000)] });
+    expect(rows(result)).toEqual([['slow-request warn GET /api/x', false]]);
+  });
+
+  it.each<[string, Planned[]]>([
+    ['the second load does not ask for it', []],
+    ['the second answer has another status', [answers('/api/x', 100, { status: 500 })]],
+  ])('reports the request as before when %s', async (_name, second) => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], second });
+    expect(rows(result)).toEqual([['slow-request fail GET /api/x', true]]);
+  });
+
+  it('reports the request as before when the second load fails', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], secondLoadMs: 'fails' });
+    expect(rows(result)).toEqual([['slow-request fail GET /api/x', true]]);
+  });
+
+  it('matches a request whose query changes on every load by its method and path', async () => {
+    const result = await run({ log: [logged('/api/x?t=1', { ms: 7000 })], second: [answers('/api/x?t=2', 100)] });
+    expect(rows(result)).toEqual([]);
+  });
+
+  it('does not load the page again for a slow POST, which a second load does not send', async () => {
+    const result = await run({ log: [logged('/api/x', { method: 'POST' })] });
+    expect([rows(result), result.loads]).toEqual([[['slow-request warn POST /api/x', false]], 0]);
+  });
+
+  it('does not let the second load send a request to a sign-out address, and reports that one as before', async () => {
+    const result = await run({ log: [logged('/api/logout'), logged('/api/x')], second: [answers('/api/logout', 100), answers('/api/x', 100)] });
+    expect(result.aborted).toEqual([`${APP}/api/logout`]);
+    expect(rows(result)).toEqual([['slow-request warn GET /api/logout', false]]);
+  });
+
+  it('loads the page once when nothing was slow', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 300 })] });
+    expect([rows(result), result.loads]).toEqual([[], 0]);
+  });
+
+  it.each([
+    ['drops a slow-api call that was quick the second time', 200, []],
+    ['keeps a slow-api call that was slow both times', 2500, [['slow-api GET /api/x', false]]],
+  ])('%s', async (_name, ms, expected) => {
+    const result = await run({ log: [logged('/api/x', { ms: 2500 })], second: [answers('/api/x', ms)] });
+    expect([rows(result), result.loads]).toEqual([expected, 1]);
+  });
+});
+
+describe('perf: a slow page is reported only when a second load is slow too', () => {
+  it.each<[string, number, number, unknown[]]>([
+    ['over the warn limit, then quick', 7000, 800, []],
+    ['over the fail limit, then quick', 12_000, 800, []],
+    ['over the warn limit both times', 7000, 6000, [['slow-load warn', false]]],
+    ['over the fail limit, then over the warn limit', 12_000, 6000, [['slow-load warn', false]]],
+    ['over the fail limit both times', 12_000, 11_000, [['slow-load fail', true]]],
+  ])('%s', async (_name, loadMs, secondLoadMs, expected) => {
+    const result = await run({ loadMs, secondLoadMs });
+    expect([rows(result), result.loads]).toEqual([expected, 1]);
+  });
+
+  it('says both times for a page over the warn limit both times', async () => {
+    const { findings } = await run({ loadMs: 7000, secondLoadMs: 6000 });
+    expect(findings[0]!.message).toBe('Page took 7.0 s, then 6.0 s on a second load (over 5 s)');
+    expect(findings[0]!.details).toMatchObject({ actual: 7000, secondMs: 6000, threshold: 5000 });
+  });
+
+  it('reports a page over the warn limit as before when the second load fails', async () => {
+    const { findings } = await run({ loadMs: 7000, secondLoadMs: 'fails' });
+    expect(findings.map((f) => f.message)).toEqual(['Page took 7.0 s to load (over 5 s)']);
+  });
+});

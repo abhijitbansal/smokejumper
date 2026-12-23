@@ -1,6 +1,6 @@
 import { chromium, type Browser } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type Spec } from '@smokejumper/spec';
-import { lookedOf } from './coverage';
+import { applyRunRules, lookedOf } from './coverage';
 import { maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
 import { judgeInputsFromPages } from './judge-pages';
@@ -174,12 +174,16 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
   const skippedPaths = [...new Set([...pages.flatMap((p) => p.skippedPaths ?? []), ...s.skippedByAdmission])].sort();
   const excludedPaths = [...s.excludedByAdmission].filter((p) => !skippedPaths.includes(p)).sort();
   const byRedirect = excludedPaths.filter((p) => s.leftOutByRedirect.has(p));
+  // what the run did, from the checks it ran and what each leaves out for this run: never derived from the config
+  const looked = lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) });
+  const judged = applyRunRules(deps.checks, s.runFacts, s.findings, looked);
+  warnings.push(...judged.warnings);
   // the route, not the address: the report names no address for it that its pages do not hold already
   const startRoute = pages.find((p) => p.kind === 'page' && p.url === s.startPage)?.route;
   return {
     pages,
     ...(startRoute === undefined ? {} : { startRoute }),
-    findings: s.findings,
+    findings: judged.findings,
     flows: flowResults,
     judgments,
     judgeInputs,
@@ -191,8 +195,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),
-    // what the run did, from the checks it ran and what each leaves out for this run: never derived from the config
-    looked: lookedOf(deps.checks, { devServer: plan.devServer, ...(plan.security ? { security: plan.security } : {}) }),
+    looked: judged.looked,
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted: s.budgetExhausted,

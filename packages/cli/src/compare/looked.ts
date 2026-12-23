@@ -301,13 +301,15 @@ export const API_ORIGINS_SETTING = 'apiOrigins';
 /**
  * Everything that reads `apiOrigins` (the files of `packages/checks/src` and `packages/core/src` that name it; a test lists them, so
  * that a new reader is looked at here):
- * - perf (`own` in `perf-audits.ts`): uncompressed-text, no-cache-static, slow-api, slow-request;
+ * - perf (`perf-audits.ts`): uncompressed-text, no-cache-static, slow-api, slow-request, and unused-js (a script of another
+ *   site is left out, and a listed origin and its domain are the site's);
  * - security: `secret-in-url` (`security-content.ts` does not report a credential sent to a listed origin), and the response headers
  *   of a listed origin that `security.ts` reads, which are the facts of cookie-flags, open-cors and server-disclosure;
- * - the checks failed-requests, duplicate-requests (`counts`) and console (`isFirstParty`: an exception from a listed origin gates).
+ * - the checks failed-requests, duplicate-requests (`counts`) and console (an exception from a listed origin gates, and a
+ *   `console.error` written inside a frame of another site is left out unless its origin or domain is listed).
  * The files of `core` only hand the list on. The other rules and checks do not read it.
  */
-const API_ORIGIN_PERF_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request']);
+const API_ORIGIN_PERF_RULES: ReadonlySet<string> = new Set(['uncompressed-text', 'no-cache-static', 'slow-api', 'slow-request', 'unused-js']);
 const API_ORIGIN_SECURITY_RULES: ReadonlySet<string> = new Set(['secret-in-url', 'cookie-flags', 'open-cors', 'server-disclosure']);
 const API_ORIGIN_SOURCES: ReadonlySet<string> = new Set(['failed-requests', 'duplicate-requests', 'console']);
 

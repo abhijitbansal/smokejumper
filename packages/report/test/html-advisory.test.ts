@@ -95,6 +95,12 @@ describe('the Anomalies tab lists what the scan flagged (D406)', () => {
     ['endpoint-new', 'Makes a request the earlier run did not', 'the earlier run pr-42/r1'],
     ['endpoint-gone', 'No longer makes a request the earlier run made', 'the earlier run pr-42/r1'],
     ['status-mix', 'Request errors changed since the earlier run', 'the earlier run pr-42/r1'],
+    ['redirect', 'Redirects before it loads', 'nothing: one load of this page shows it'],
+    ['repeated-data', 'Asks for the same data more than once', 'nothing: one load of this page shows it'],
+    ['slow-body', 'An answer is slow to arrive', 'nothing: one load of this page shows it'],
+    ['uncached-files', 'Files a browser is not told to keep', 'nothing: one load of this page shows it'],
+    ['failed-images', 'Images that do not load', 'nothing: one load of this page shows it'],
+    ['slow-server', 'The server or network is slow to answer', 'nothing: one load of this page shows it'],
   ])('a row for %s says it in plain words, with the route, the width and what it was compared with', (kind, name, against) => {
     expect(rowsOf(scanned({ items: [item({ kind })], comparedWith: 'pr-42/r1' }))).toEqual([
       [name, '/pricing', '375 px', 'transfers 488.3 KB; the median of 5 pages at 375 px is 1.0 KB', against],

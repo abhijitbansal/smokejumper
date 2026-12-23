@@ -2,7 +2,7 @@
 import type { Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { renderHtml, renderMarkdown, renderReviewLine } from '../src/index';
-import { report, tab, textOf } from './helpers';
+import { finding, report, tab, textOf } from './helpers';
 
 type Verdict = NonNullable<NonNullable<Report['review']>['judgments']>[number];
 const verdict = (invariant: string, over: Partial<Verdict> = {}): Verdict => ({ specId: 'cart', route: '/cart', invariant, verdict: 'fail', reason: 'r', ...over });
@@ -78,5 +78,23 @@ describe('the failed statements on the first screen', () => {
     const base = report([], {});
     const r = { ...base, summary: { ...base.summary, judgments: { pass: 0, fail: 2, unsure: 0, skipped: 0 } } };
     expect(firstScreen(r)).toBe('AI judged 2 spec rules as failed (advisory)');
+    expect(tab(renderHtml(r), 'overview')).not.toContain('judged-names');
+  });
+
+  // a phone has no room for them above the first fix, so the page holds them a second time below the list; the style sheet shows
+  // one of the two at any width, and a hidden one is not read aloud
+  const namesBelow = (overview: string): string => /<p class="cause" data-part="judged-names">[\s\S]*?<\/p>/.exec(overview)?.[0] ?? '';
+
+  it('holds the names a second time below the first fix, for the width of a phone', () => {
+    const overview = tab(renderHtml(judged([verdict('paid\u202eton <b>')], { findings: [finding()] })), 'overview');
+    expect(textOf(namesBelow(overview))).toBe('AI judged as failed: “paid\\u{202E}ton <b>” (/cart)');
+    expect(overview).toContain('data-fix'); // control: there is a first fix to stand below
+    expect(overview.indexOf(namesBelow(overview))).toBeGreaterThan(overview.indexOf('data-fix'));
+  });
+
+  it('holds them on a page with nothing to fix as well', () => {
+    const overview = tab(renderHtml(judged([verdict('A price is shown')])), 'overview');
+    expect(overview).not.toContain('data-fix'); // control: no list of fixes
+    expect(textOf(namesBelow(overview))).toBe('AI judged as failed: “A price is shown” (/cart)');
   });
 });

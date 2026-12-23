@@ -667,26 +667,62 @@ describe('plan --ingest', () => {
   });
 
   describe('a route with a credential path parameter', () => {
-    it('is named in its redacted form, which is the form the spec gets', async () => {
-      const p = await packed({}, ['/cart;jsessionid=REDACTED']);
-      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED')]));
-      expect(r.code).toBe(0);
-      expect(r.stdout).toBe(`drafted cart-jsessionid-redacted in ${join('smokejumper', 'specs', 'specs.yaml')} (/cart;jsessionid=REDACTED)\n`);
+    const REFUSED = 'its path holds a credential, and a spec holds no credential and no mask';
+
+    it('is drafted as no spec, and the line of the route says why, once', async () => {
+      const p = await packed({}, ['/cart;jsessionid=REDACTED', '/about']);
+      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED'), draft('/about')]));
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(r.stdout).toBe(`not drafted: /cart;jsessionid=REDACTED (${REFUSED})\ndrafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)\n`);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => s.frontmatter.route)).toEqual(['/about']);
     });
 
-    it('is one route in either form: a pack that holds the raw route (edited by hand) takes the redacted form once, and refuses both', async () => {
+    // a pack.json that was edited by hand: the path of the route, or of the page a dynamic route was read at, is checked
+    it.each([
+      ['the route', '/a;jsessionid=abc', 'http://localhost:3100/a'],
+      ['the page of a dynamic route', '/p/[id]', 'http://localhost:3100/p/7;jsessionid=abc'],
+      ['the page of a dynamic route, masked in the pack, with a query', '/p/[id]', 'http://localhost:3100/p/7;jsessionid=REDACTED?id=1'],
+    ])('writes nothing when %s holds it', async (_name, route, url) => {
+      const p = await packed({ routes: [{ route, url, title: 'Page', links: [], snapshot: 'plan/1.yml' }] });
+      const shown = route.replace('=abc', '=REDACTED');
+      const r = await ingest(p, answerOf([draft(shown)]));
+      expect(r).toMatchObject({ code: 0, stdout: `not drafted: ${shown} (${REFUSED})\n` });
+      expect(await specFiles(p.specsDir)).toEqual([]);
+    });
+
+    it('is one route in either form: a pack that holds the raw route refuses an answer that drafts both', async () => {
       const raw = '/a;jsessionid=abc';
       const redacted = '/a;jsessionid=REDACTED';
-      const one = await packed({}, [raw]);
-      expect((await ingest(one, answerOf([draft(redacted)]))).code).toBe(0);
-      expect((await loadSpecs(one.specsDir, one.cwd)).specs.map((s) => s.id)).toEqual(['a-jsessionid-redacted']);
-      expect(await specFiles(one.specsDir)).toEqual(['specs.yaml']);
-
-      const two = await packed({}, [raw]);
-      const r = await ingest(two, answerOf([draft(raw), draft(redacted)]));
+      const p = await packed({}, [raw]);
+      const r = await ingest(p, answerOf([draft(raw), draft(redacted)]));
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(`drafts[1].route: a second draft for ${JSON.stringify(redacted)} (drafts[0] is the first)`);
-      expect(await specFiles(two.specsDir)).toEqual([]);
+      expect(await specFiles(p.specsDir)).toEqual([]);
+    });
+
+    // a hand-written route can hold a query, and coverage reads past it: the line must not print its credential
+    it('prints no credential of a query in the route of a kept spec', async () => {
+      const p = await packed({}, ['/cart']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'specs.yaml'), 'cart:\n  route: /cart?token=s3cretvalue\n  purpose: The cart.\n  status: approved\n');
+      const r = await ingest(p, answerOf([draft('/cart')]));
+      const file = join('smokejumper', 'specs', 'specs.yaml');
+      expect(r.stdout).toBe(
+        `skipped: a spec now covers /cart (not replaced: its status is not draft). Kept: cart in ${file}. To update it, edit that file: its route holds a credential or a mask, so no command can name it\n`,
+      );
+    });
+
+    // a spec of an earlier version can hold a mask in its route: `plan --refresh` could not name it (F14)
+    it('says to edit the file of a kept spec whose route holds a mask', async () => {
+      const p = await packed({}, ['/cart;jsessionid=REDACTED']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'specs.yaml'), 'cart:\n  route: /cart;jsessionid=REDACTED\n  purpose: The cart.\n  status: approved\n');
+      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED')]));
+      expect(r.code).toBe(0);
+      const file = join('smokejumper', 'specs', 'specs.yaml');
+      expect(r.stdout).toBe(
+        `skipped: a spec now covers /cart;jsessionid=REDACTED (not replaced: its status is not draft). Kept: cart in ${file}. To update it, edit that file: its route holds a credential or a mask, so no command can name it\n`,
+      );
     });
   });
 
@@ -915,6 +951,6 @@ describe('plan --ingest outcome', () => {
 
     const code = await runCli(['plan', '--ingest', p.answerPath], f.io);
 
-    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2 } });
+    expect({ code, outcome: f.invocation.outcome }).toEqual({ code: 0, outcome: { command: 'plan', code: 0, hasConfig: true, mode: 'ingest', drafted: 2, proposals: 0 } });
   });
 });

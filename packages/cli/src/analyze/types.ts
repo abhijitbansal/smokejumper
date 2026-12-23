@@ -6,7 +6,33 @@ export const ANALYZE = {
   outlier: { mads: 3, minSamples: 5, floors: { transferBytes: 102_400, requests: 10, lcpMs: 300, latencyMs: 200 } },
   compare: { transferPercent: 25, transferBytes: 102_400, lcpPercent: 30, lcpMs: 300 },
   endpointSpreadTop: 10,
+  /** what one page load shows by itself (`patterns.ts`) */
+  patterns: {
+    /** a wait for a body after its headers that a person notices */
+    slowBodyMs: 300,
+    /** a larger body takes this long on a slow link: that is its size, which other flags judge */
+    slowBodyMaxBytes: 102_400,
+    /** a file or two without a header cost little; a build that names its files by hash and sets none has many */
+    hashedFiles: 5,
+    /** the web vitals count a first byte after 800 ms as not good, and after 1,800 ms as poor */
+    serverWaitMs: 800,
+    serverWaitPoorMs: 1800,
+    /** fewer requests say nothing of a whole load */
+    serverSampleRequests: 5,
+  },
 } as const;
+
+/** Something one page load shows by itself; a page has at most one of each kind. */
+export type PagePattern =
+  /** `self`: the address answered with a redirect to itself */
+  | { kind: 'redirect'; hops: number; self: boolean }
+  /** the most repeated address, and how many others were asked more than once */
+  | { kind: 'repeated-data'; endpoint: string; times: number; others: number }
+  | { kind: 'slow-body'; endpoint: string; ms: number; bytes: number; others: number }
+  | { kind: 'uncached-files'; files: number; example: string }
+  | { kind: 'failed-images'; count: number; reasons: [string, number][]; example: string }
+  /** `requests`: the wait is the median of that many calls, and not of the document alone */
+  | { kind: 'slow-server'; ms: number; lcpMs: number | null; requests?: number };
 
 /** One network call, reduced to what a reader needs; keys without a value are absent. Headers: the three P4 keeps and no other. */
 export interface CallRef {
@@ -87,6 +113,8 @@ export interface PageStats {
   vitals: { lcpMs: number | null; cls: number | null; inpMs: number | null; ttfbMs: number | null };
   /** perf findings on this route and width, not suppressed, by `details.ruleId` */
   perfAudits: Record<string, number>;
+  /** absent when the load shows none */
+  patterns?: PagePattern[];
   lighthouse?: LighthouseSummary['scores'] & { formFactor: LighthouseSummary['formFactor'] };
 }
 
@@ -135,8 +163,12 @@ export interface PageDelta {
   requests: NumberDelta;
   transferBytes: NumberDelta | null;
   lcpMs: NumberDelta | null;
+  /** endpoints of the site itself that only one of the two runs called, told apart by `comparableEndpoint` */
   endpointsNew: string[];
   endpointsGone: string[];
+  /** the same for other sites: one flag says them all, over the whole run */
+  otherSiteNew: string[];
+  otherSiteGone: string[];
   statusMix: { current: StatusMix; previous: StatusMix };
   /** the rules that fired, in the order of CompareFlag */
   flags: CompareFlag[];
@@ -153,7 +185,7 @@ export interface CompareResult {
   onlyInCompare: string[];
 }
 
-export type FlagKind = 'outlier-transfer' | 'outlier-requests' | 'outlier-lcp' | 'outlier-latency' | CompareFlag;
+export type FlagKind = 'outlier-transfer' | 'outlier-requests' | 'outlier-lcp' | 'outlier-latency' | CompareFlag | PagePattern['kind'];
 
 export interface Flag {
   /** `F1`, `F2`, ... in list order */
@@ -164,6 +196,8 @@ export interface Flag {
   /** PageStats.key */
   page: string;
   endpoint?: string;
+  /** an `endpoint-new` or `endpoint-gone` flag about requests to other sites: one for the whole run, on its first such page */
+  thirdParty?: true;
   message: string;
 }
 

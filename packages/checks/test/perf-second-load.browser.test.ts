@@ -1,5 +1,5 @@
 /**
- * A page whose load is over the fail limit is loaded once more before it may fail a run. Each test has its own loopback server,
+ * A page with something slow is loaded once more before it is reported. Each test has its own loopback server,
  * which answers the page as the test plans it: slowly once, slowly twice, with an error the second time. The delays are real
  * (the load time is the thing under test): 2 s against a fail limit of 1 s, and a load with no delay.
  */
@@ -107,15 +107,10 @@ describe('perf: a slow page is measured twice', () => {
     }
   }
 
-  it('reports a page that was slow once as a warning that does not gate, and counts nothing of the second load', async () => {
-    const { r, found, load, server } = await run([SLOW_MS, 0]);
-    expect(found).toEqual([['perf', 'slow-load warn', false]]);
-    expect(load!.severity).toBe('medium');
-    expect(load!.message).toMatch(/^Page took 2\.\d s, then 0\.\d s on a second load$/);
-    expect(load!.details).toMatchObject({ band: 'warn', threshold: 500 });
-    expect(load!.details!['actual']).toBeGreaterThanOrEqual(SLOW_MS);
-    expect(load!.details!['secondMs']).toBeLessThanOrEqual(1000);
-    expect(r.page.metrics.loadMs).toBe(load!.details!['secondMs']);
+  it('reports nothing of a page that was slow once, and counts nothing of the second load', async () => {
+    const { r, found, server } = await run([SLOW_MS, 0]);
+    expect(found).toEqual([]);
+    expect(r.page.metrics.loadMs).toBeLessThanOrEqual(1000);
     expect(r.warnings).toEqual([]);
     // the second load did run the page again, and the pass heard none of it
     expect([asked(server, '/page.html'), asked(server, '/api/thing')]).toEqual([2, 2]);
@@ -124,9 +119,21 @@ describe('perf: a slow page is measured twice', () => {
     expect(log.map((e) => e.resourceType).sort()).toEqual(['document', 'fetch']);
   });
 
+  // fail band the first time, warn band the second: limits and delays at least 1 s apart
+  it('warns for a page over the fail limit once and over the warn limit the second time, and says both times', async () => {
+    const { found, load, r } = await run([4500, 1800], { perf: { thresholds: { ...DEFAULT_PERF, slowWarnMs: 500, slowFailMs: 3000 } } });
+    expect(found.filter((f) => f[1] === 'slow-load warn')).toHaveLength(1);
+    expect(found.every((f) => f[2] === false)).toBe(true);
+    expect(load!.severity).toBe('medium');
+    expect(load!.message).toMatch(/^Page took 4\.\d s, then [12]\.\d s on a second load$/);
+    expect(load!.details).toMatchObject({ band: 'warn', threshold: 500 });
+    expect(load!.details!['actual']).toBeGreaterThanOrEqual(4500);
+    expect(r.page.metrics.loadMs).toBe(load!.details!['secondMs']);
+  }, 30_000);
+
   it('follows a redirect both times, and leaves out the slow request of the page it ended on', async () => {
     const { found, server } = await run([SLOW_MS, 0], { path: '/moved.html' });
-    expect(found).toEqual([['perf', 'slow-load warn', false]]);
+    expect(found).toEqual([]);
     expect(asked(server, '/moved.html')).toBe(2);
   });
 
@@ -140,7 +147,8 @@ describe('perf: a slow page is measured twice', () => {
 
   it('compares the origin and the path of the two loads, not a query that changes on every load', async () => {
     const { found, server } = await run([SLOW_MS, 0], { path: '/stamped.html' });
-    expect(found).toEqual([['perf', 'slow-load warn', false]]);
+    // a second load that was taken for another page would leave `slow-load fail`
+    expect(found).toEqual([]);
     expect(asked(server, '/stamped.html')).toBe(2);
   });
 
@@ -157,7 +165,7 @@ describe('perf: a slow page is measured twice', () => {
   it('sends nothing that writes on the second load', async () => {
     const body = '<script>fetch("/count", { method: "POST", body: "x" }); navigator.sendBeacon("/beacon", "x"); fetch("/api/thing", { method: "HEAD" });</script>';
     const { found, server } = await run([SLOW_MS, 0], { body });
-    expect(found).toEqual([['perf', 'slow-load warn', false]]);
+    expect(found).toEqual([]);
     // the page ran twice and its HEAD went out twice: what writes went out once
     expect(['/page.html', '/api/thing', '/count', '/beacon'].map((path) => asked(server, path))).toEqual([2, 2, 1, 1]);
   });
@@ -192,19 +200,16 @@ describe('perf: a slow page is measured twice', () => {
   });
 
   // one slow moment: the script held the first load up, and was quick the second time
-  it('does not fail for a request that was slow while the page was slow once, and says why', async () => {
-    const { r, found } = await run([0], { body: '<script src="/once.js"></script>' });
-    expect(found).toEqual([
-      ['perf', 'slow-load warn', false],
-      ['perf', 'slow-request warn GET /once.js', false],
-    ]);
-    expect(r.findings[1]!.message).toMatch(/^GET \/once\.js took 2\.\d s \(over 0\.5 s; the page loaded under the limit the second time, so it does not fail the run\)$/);
+  it('reports neither a page nor a request that was slow once', async () => {
+    const { found, server } = await run([0], { body: '<script src="/once.js"></script>' });
+    expect(found).toEqual([]);
+    expect(asked(server, '/once.js')).toBe(2);
   });
 
-  it('fails a request made after that load, which the second load says nothing about', async () => {
+  it('fails a request made after the load that is slow both times, and drops the one that was slow once', async () => {
     const { found } = await run([0], { body: '<script src="/once.js"></script><script>addEventListener("load", () => setTimeout(() => fetch("/always"), 50))</script>' });
     expect(found).toContainEqual(['perf', 'slow-request fail GET /always', true]);
-    expect(found).toContainEqual(['perf', 'slow-request warn GET /once.js', false]);
+    expect(found.filter((f) => String(f[1]).includes('/once.js'))).toEqual([]);
   });
 
   it.each([
@@ -217,9 +222,16 @@ describe('perf: a slow page is measured twice', () => {
     expect(asked(server, '/page.html')).toBe(1);
   });
 
-  it('loads a page under the fail limit once', async () => {
-    const { found, server } = await run([SLOW_MS], { perf: { thresholds: { ...DEFAULT_PERF, slowWarnMs: 500, slowFailMs: 3000 } } });
+  it('measures a page over the warn limit twice, and warns when both are over it', async () => {
+    const { found, load, server } = await run([SLOW_MS], { perf: { thresholds: { ...DEFAULT_PERF, slowWarnMs: 500, slowFailMs: 3000 } } });
     expect(found.filter((f) => f[1] === 'slow-load warn')).toHaveLength(1);
+    expect(load!.message).toMatch(/^Page took 2\.\d s, then 2\.\d s on a second load \(over 0\.5 s\)$/);
+    expect(asked(server, '/page.html')).toBe(2);
+  });
+
+  it('loads a page once when nothing was slow', async () => {
+    const { found, server } = await run([0], { perf: { thresholds: { ...DEFAULT_PERF, slowWarnMs: 1500, slowFailMs: 3000 } } });
+    expect(found).toEqual([]);
     expect(asked(server, '/page.html')).toBe(1);
   });
 

@@ -15,4 +15,14 @@ describe('the reason when a name matches several elements', () => {
   ])('says which of them are controls when %s', (_what, count, controls, named, expected) => {
     expect(severalMatches('Add', count, controls, named)).toBe(expected);
   });
+
+  it.each([
+    ['one', ''],
+    ['none', ''],
+    ['different', '; they lead to different places'],
+    ['unclear', '; they are not all plain links, so one is not taken for the others'],
+    ['acting', '; their address signs out, deletes or is named by crawl.excludeQuery, so none is taken on its own'],
+  ] as const)('ends with what their links say when the places are "%s"', (places, ending) => {
+    expect(severalMatches('Add', 2, 2, null, places)).toBe(`"Add" matches 2 visible elements${ending}`);
+  });
 });

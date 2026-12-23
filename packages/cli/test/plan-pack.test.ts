@@ -36,10 +36,22 @@ describe('onePagePerRoute', () => {
     expect(addressesOf(onePagePerRoute([planned('/about'), planned('/about/')])).leftOut).toEqual([]);
   });
 
-  it('names the address that was left out, its credential and known secret masked', () => {
-    const scrub = (text: string): string => text.replaceAll('hunter2', 'REDACTED');
-    const line = leftOutPageLine({ route: '/item', address: '/item?id=2&token=s3cretvalue', kept: '/item?ref=hunter2' }, scrub);
-    expect(line).toBe('warning: skipped /item?id=2&token=REDACTED: one spec for each route, and /item is planned from /item?ref=REDACTED\n');
+  // the line goes through the filter of a spec's url (F13): only a plain parameter is printed
+  const scrub = (text: string): string => text.replaceAll('hunter2', 'REDACTED');
+
+  it('names the address that was left out with its plain parameters only', () => {
+    const line = leftOutPageLine({ route: '/item', address: '/item?id=2&token=s3cretvalue', kept: '/item?ref=hunter2&tab=a' }, scrub, []);
+    expect(line).toBe('warning: skipped /item?id=2: one spec for each route, and /item is planned from /item?tab=a\n');
+  });
+
+  it('says that two addresses differ only in a part it does not show', () => {
+    const line = leftOutPageLine({ route: '/item', address: '/item?id=1&data=token%3Ds3cretvalue', kept: '/item?id=1&token=other' }, scrub, []);
+    expect(line).toBe('warning: skipped another address of /item: one spec for each route, and /item is planned from /item?id=1; the two differ only in a part that is not shown\n');
+  });
+
+  it('masks a credential that stands in the path', () => {
+    const line = leftOutPageLine({ route: '/item', address: '/item;sid=s3cretvalue?id=2', kept: '/item' }, scrub, []);
+    expect(line).toBe('warning: skipped /item;sid=REDACTED?id=2: one spec for each route, and /item is planned from /item\n');
   });
 });
 

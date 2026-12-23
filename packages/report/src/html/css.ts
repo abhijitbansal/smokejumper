@@ -429,7 +429,9 @@ h2{margin-top:12px}
 #overview [data-part="speed"][data-band="fail"] b{color:var(--sj-fail)}
 #overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
 #overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
-#overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-field="judgments"] b{color:var(--sj-ai)}
+#overview [data-part="ai-line"] b,#overview [data-state] b,#overview [data-part="ai-findings"] b,#overview [data-field="judgments"] b,#overview [data-part="judged-names"] b{color:var(--sj-ai)}
+/* the names of the failed statements stand under the verdict, and on a phone below the list of fixes: one of the two is shown, and the hidden one is not read aloud */
+#overview [data-part="judged-names"]{display:none}
 #overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
 #overview [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #overview [data-part="all-clear"] p{margin:20px 0 0;font-size:20px;font-weight:700;color:var(--sj-pass)}
@@ -504,6 +506,8 @@ h1{font-size:22px}
 #overview .fixes h3{margin:4px 0 0;font-size:17px}
 #overview .fixes p{margin:1px 0}
 #overview .covered,#overview .cause{margin-top:2px}
+#overview [data-field="judgments"] [data-part="rule-names"]{display:none}
+#overview [data-part="judged-names"]{display:block;margin-top:12px}
 }
 ${COMPARE_CSS}
 @media print{

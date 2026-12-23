@@ -43,6 +43,17 @@ describe('a11y check', () => {
     expect(serious.findings.find((f) => f.target.startsWith('color-contrast'))).toMatchObject({ severity: 'high', gating: false });
   });
 
+  it('leaves out focus guards: empty, hidden from readers, focusable and at most 1 px', async () => {
+    const r = await run('clean-focus-guards.html');
+    expect(summarize(r)).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('flags a hidden box that holds a link, and a hidden focusable one that can be seen', async () => {
+    const r = await run('trigger-hidden-focusable.html');
+    expect(r.findings.filter((f) => f.details?.['ruleId'] === 'aria-hidden-focus').map((f) => f.selector)).toEqual(['#drawer', '#box']);
+  });
+
   it('flags an unlabelled input as critical and gating, with a selector', async () => {
     const r = await run('trigger-unlabelled-input.html');
     expect(r.findings).toHaveLength(1);

@@ -86,6 +86,20 @@ describe('the start page of the flows of a run with credentials', () => {
   });
 });
 
+describe('the flows of a spec', () => {
+  it('are run with the parameters that act, so that a step takes no such link on its own', async () => {
+    const given: unknown[] = [];
+    const executor: FlowExecutor = {
+      run: async (page, run) => {
+        given.push(run.excludeQuery);
+        return flows('passed').run(page, run);
+      },
+    };
+    await runFlowPass(await input({ spec: spec('/cart'), flows: executor, excludeQuery: ['action=delete'] }));
+    expect(given).toEqual([['action=delete']]);
+  });
+});
+
 /** Fails the second time `address` is loaded, as when the server gives the reload after the flows no answer. */
 const failsOnReload = (address: string) => {
   let seen = 0;

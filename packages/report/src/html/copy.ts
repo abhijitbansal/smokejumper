@@ -178,6 +178,8 @@ export const COPY = {
     },
     /** follows the AI mark, on one line of a phone's first screen (D364) */
     ruleFails: (n: number) => `judged ${plural(n, 'spec rule')} as failed (advisory)`,
+    /** follows the AI mark, before the names that a phone shows below the list of fixes (D473) */
+    failedNamed: 'judged as failed',
   },
 
   overview: {
@@ -595,9 +597,16 @@ export const COPY = {
       'endpoint-new': 'Makes a request the earlier run did not',
       'endpoint-gone': 'No longer makes a request the earlier run made',
       'status-mix': 'Request errors changed since the earlier run',
+      redirect: 'Redirects before it loads',
+      'repeated-data': 'Asks for the same data more than once',
+      'slow-body': 'An answer is slow to arrive',
+      'uncached-files': 'Files a browser is not told to keep',
+      'failed-images': 'Images that do not load',
+      'slow-server': 'The server or network is slow to answer',
     },
     otherPages: 'the other pages of this run at the same width',
     sameRequest: 'the same request on the other page visits of this run',
+    ownLoad: 'nothing: one load of this page shows it',
     earlierRun: (ref: string) => `the earlier run ${ref}`,
     anEarlierRun: 'an earlier run',
     /** Why a report holds no scan. */

@@ -170,7 +170,8 @@ describe('plan command', () => {
         ['contact', 'draft', 'flows', [{ field: 'flows', before: [], after: [FLOW] }]],
         ['index', 'draft', 'flows', [{ field: 'flows', before: [], after: [FLOW] }]],
       ]);
-      expect(r.stderr).toContain('spec contact: proposal (flows)');
+      // one line names every spec that has a proposal (D503)
+      expect(r.stderr.split('\n').filter((line) => line.includes('proposal (flows)'))).toEqual([expect.stringMatching(/^spec contact, index: proposal \(flows\): /)]);
       expect(r.stderr).toContain(`smokejumper spec proposals '${run}'`);
     });
 

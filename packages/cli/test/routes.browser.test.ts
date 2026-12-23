@@ -52,7 +52,7 @@ describe('smokejumper routes --crawl', () => {
   });
 });
 
-// A crawled path may carry a credential (`;jsessionid=`): `plan --pack` redacts it (D237), so `routes` must too.
+// A crawled path may carry a credential (`;jsessionid=`): `plan` drafts no such page and masks it where it prints it, so `routes` must mask it too.
 describe('smokejumper routes --crawl with a credential in a linked path', () => {
   let site: TestServer;
   beforeAll(async () => {

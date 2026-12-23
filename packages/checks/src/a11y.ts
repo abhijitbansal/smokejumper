@@ -81,6 +81,18 @@ function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResu
   return { selector, html: wholeHtml(n, el).slice(0, 100_001), suppressedIdx, ...(v.id === 'color-contrast' ? { contrast: n.any?.[0]?.data } : {}) };
 }
 
+/**
+ * Whether an element is a focus guard: what a dialog or a menu puts at its ends to keep the focus inside. It is empty, at
+ * most 1 px, takes the focus and is hidden from screen readers, all on purpose. A form field, a link or a frame is none.
+ */
+export function isFocusGuard(el: Element | null): boolean {
+  if (!el || el.getAttribute('aria-hidden') !== 'true' || (el as HTMLElement).tabIndex < 0) return false;
+  if (['input', 'select', 'textarea', 'a', 'iframe'].includes(el.localName)) return false;
+  if (el.children.length > 0 || (el.textContent ?? '').trim() !== '') return false;
+  const { width, height } = el.getBoundingClientRect();
+  return width <= 1 && height <= 1;
+}
+
 async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<RuleResult[]> {
   const w = window as unknown as {
     axe: { run(context: Document, options: unknown): Promise<{ violations: AxeViolation[] }> };
@@ -97,12 +109,14 @@ async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<Ru
     impact: v.impact,
     help: v.help,
     helpUrl: v.helpUrl,
-    nodes: v.nodes.map((n) => nodeResult(v, n, arg.ignore)),
+    nodes: v.nodes
+      .filter((n) => v.id !== 'aria-hidden-focus' || !isFocusGuard(elementOf(n.target[0])))
+      .map((n) => nodeResult(v, n, arg.ignore)),
   }));
 }
 
 /** What `runAxe` calls, in the page, by name. */
-const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, nodeResult];
+const AXE_HELPERS = [elementOf, ignoredBy, wholeHtml, nodeResult, isFocusGuard];
 
 const SEVERITY: Record<string, { severity: Severity; gating: boolean }> = {
   critical: { severity: 'critical', gating: true },

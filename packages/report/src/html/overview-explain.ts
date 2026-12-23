@@ -25,17 +25,28 @@ export function draftsLine(report: Report): string {
   return line('drafts', COPY.verdict.passForDrafts(specs, areAllOfTheRun(report, specs), findings, journeys));
 }
 
-/** The failed statements named under the verdict: few and short, so that the first fix below stays near. */
+/** The failed statements named on the Overview: few and short. */
 const NAMED_RULES = { most: 2, chars: 70 };
+
+const failedOf = (report: Report) => failedRules([...report.judgments, ...(report.review?.judgments ?? [])]);
+const namesOf = (failed: ReturnType<typeof failedOf>): string => (failed.length === 0 ? '' : `: ${namedRules(failed, NAMED_RULES, (text) => text)}`);
 
 /**
  * The spec rules judged as failed, by the judge of the run or by an agent after it: each rule once, or the count of the
- * summary where that is larger. The first few are named (D473).
+ * summary where that is larger. The first few are named (D473). On a phone the style sheet hides the names here and shows
+ * those of `judgedNames` instead: they would push the first fix off the first screen.
  */
 export function judgmentsLine(report: Report): string {
-  const failed = failedRules([...report.judgments, ...(report.review?.judgments ?? [])]);
+  const failed = failedOf(report);
   const rules = Math.max(failed.length, countOf(report.summary.judgments?.fail));
   if (rules === 0) return '';
-  const named = failed.length === 0 ? '' : `: ${namedRules(failed, NAMED_RULES, (text) => text)}`;
-  return `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(`${COPY.verdict.ruleFails(rules)}${named}`)}</p>`;
+  const names = failed.length === 0 ? '' : `<span data-part="rule-names">${e(namesOf(failed))}</span>`;
+  return `<p class="cause" data-field="judgments"><b>${e(COPY.ai.badge)}</b> ${e(COPY.verdict.ruleFails(rules))}${names}</p>`;
+}
+
+/** The same names, to stand below the list of fixes: hidden except on a phone, so they are never shown or read aloud twice. */
+export function judgedNames(report: Report): string {
+  const failed = failedOf(report);
+  if (failed.length === 0) return '';
+  return `<p class="cause" data-part="judged-names"><b>${e(COPY.ai.badge)}</b> ${e(`${COPY.verdict.failedNamed}${namesOf(failed)}`)}</p>`;
 }

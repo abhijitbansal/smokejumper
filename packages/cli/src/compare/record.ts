@@ -241,12 +241,17 @@ function securityOtherOrigin(rule: string | null, subject: string | null, runOri
 /**
  * Whether a finding is about another origin than the run's own. A finding that does not tell is taken to be about another one, so
  * that a change of `apiOrigins` never makes it look fixed. A request says so by `details.url` or `request.url`; a security finding
- * by `details.subject` where it names a host (a cookie or a server header names none). A console finding: the list changes only
- * whether an exception gates, never whether it is reported, so only one that names a script of another origin (`scriptOrigin`) is.
+ * by `details.subject` where it names a host (a cookie or a server header names none). A console finding: the list decides
+ * whether an exception of a script elsewhere gates and whether what a frame there writes is reported, so it is one that names
+ * another origin (`scriptOrigin`, or a `details.location` there); one with neither is the page's own.
  */
 function isOtherOrigin(f: Finding, runOrigin: string | null): boolean {
   if (runOrigin === null) return true;
-  if (f.source === 'console') return text(f.details?.scriptOrigin) !== null;
+  if (f.source === 'console') {
+    const at = originOf(text(f.details?.location) ?? '');
+    // `null` is what `about:blank` and the like answer as their origin: no other site
+    return text(f.details?.scriptOrigin) !== null || (at !== null && at !== 'null' && at !== runOrigin);
+  }
   if (f.source === 'security') return securityOtherOrigin(text(f.details?.ruleId), text(f.details?.subject), runOrigin);
   const address = text(f.details?.url) ?? f.request?.url;
   return address === undefined || originOf(address) !== runOrigin;

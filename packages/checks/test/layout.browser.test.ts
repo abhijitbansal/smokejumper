@@ -42,6 +42,15 @@ describe('layout check', () => {
       expect(await found('trigger-hidden-close')).toEqual([['covered', 'div.banner']]);
     });
 
+    // a hit test at the corners of a round button, or anywhere on one that takes no clicks, finds what is behind it
+    it('says nothing of a background that lies under a round button or one that takes no clicks', async () => {
+      expect(await found('clean-background-under-button')).toEqual([]);
+    });
+
+    it('still reports the same box painted over such a button', async () => {
+      expect(await found('trigger-over-round-button')).toEqual([['covered', 'div.bar']]);
+    });
+
     it('reports a fixed banner over a sticky button bar, which never scrolls clear', async () => {
       expect(await found('trigger-banner-over-sticky')).toEqual([['covered', 'div.banner']]);
     });

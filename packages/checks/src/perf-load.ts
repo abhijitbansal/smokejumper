@@ -1,15 +1,18 @@
 /**
- * The load time of a page, and the second load that a page over the fail limit gets before it may fail a run (D432): one
- * slow moment of a server is not a slow page.
+ * The load time of a page, and the second load that a page with something slow gets before it is reported (D432): one
+ * slow moment of a server is neither a slow page nor a slow request.
  */
 import type { Page } from 'playwright';
+import { isDestructivePath, recordRequests, type RequestLogEntry } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import type { SecondLoad } from './perf-audits';
 
 /** The extra time a second load may take over the fail limit before it is given up. */
 const SECOND_LOAD_MARGIN_MS = 5000;
-/** How long any other step of a second load may take, its close among them. */
+/** How long any other step of a second load may take, its close among them; and how long it waits to see a slow request asked again. */
 const SECOND_STEP_MS = 3000;
+/** How often the second load looks whether the slow requests have ended. */
+const SECOND_POLL_MS = 100;
 
 /** What one load of a page was: its time, the document it ended on and that document's status. */
 export interface LoadRead {
@@ -31,6 +34,12 @@ function readNavigation(): LoadRead {
 
 export const readLoad = (page: Page): Promise<LoadRead> => evalInPage(page, readNavigation, null);
 
+/** A request of the first load that was slow: the second load is asked how long it takes. `untilMs` is how long it is waited for. */
+export interface Suspect {
+  entry: RequestLogEntry;
+  untilMs: number;
+}
+
 /** `work`, or a rejection once `SECOND_STEP_MS` is over: a page that blocks its thread after `load` answers nothing. */
 async function bounded<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,23 +56,92 @@ async function bounded<T>(work: Promise<T>): Promise<T> {
 /** The origin and the path of an address: its query may differ on every load (a session, a time stamp). */
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).origin + new URL(address).pathname : address);
 
+/** Files that do nothing but load, whatever their name says: a lazy component is often called `DeleteDialog.js`. */
+const INERT_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font']);
+
+/**
+ * Whether the second load may send a request: it sends only what reads, so no other method and no sign-out or delete
+ * address (an image at such an address may be a sign-out pixel).
+ */
+export const maySend = (method: string, address: string, resourceType: string): boolean =>
+  ['GET', 'HEAD'].includes(method) && (INERT_TYPES.has(resourceType) || !(URL.canParse(address) && isDestructivePath(new URL(address).pathname)));
+
+/** The entries of the second load that ask what `suspect` asked: the same address, or else the same path with another query. */
+function askedAgain({ entry }: Suspect, seen: readonly RequestLogEntry[]): RequestLogEntry[] {
+  const sameMethod = seen.filter((one) => one.method === entry.method);
+  const exact = sameMethod.filter((one) => one.url === entry.url);
+  return exact.length > 0 ? exact : sameMethod.filter((one) => placeOf(one.url) === placeOf(entry.url));
+}
+
+/**
+ * Waits until every suspect has ended or has been open for its own time, counted from when it was asked; one that is not
+ * asked at all is waited for only `SECOND_STEP_MS`. Never past `mostMs` after the load began.
+ */
+async function waitForSuspects(
+  suspects: readonly Suspect[],
+  seen: readonly RequestLogEntry[],
+  openFor: (one: RequestLogEntry) => number,
+  started: number,
+  mostMs: number,
+): Promise<void> {
+  const open = (suspect: Suspect): boolean => {
+    const again = askedAgain(suspect, seen);
+    if (again.length === 0) return Date.now() - started < SECOND_STEP_MS;
+    return again.some((one) => one.ms === undefined && one.failure === undefined && openFor(one) <= suspect.untilMs);
+  };
+  while (Date.now() - started < mostMs && suspects.some(open)) await new Promise((resolve) => setTimeout(resolve, SECOND_POLL_MS));
+}
+
+/**
+ * What the second load saw of one suspect: how long the slowest such request took, or had been open. Undefined when the
+ * load says nothing about it: it did not ask, the request failed, or the answer had another status.
+ */
+function timeAgain(suspect: Suspect, seen: readonly RequestLogEntry[], openFor: (one: RequestLogEntry) => number): number | undefined {
+  const times = askedAgain(suspect, seen)
+    .filter((one) => one.failure === undefined && (one.status === undefined || suspect.entry.status === undefined || one.status === suspect.entry.status))
+    .map((one) => one.ms ?? openFor(one));
+  return times.length > 0 ? Math.max(...times) : undefined;
+}
+
 /**
  * Loads `url` once more, in a page of its own in the same context: the same sign-in, guards and headers. The request log
  * and the listeners of the pass belong to its own page, so nothing of this load reaches them. It sends nothing but GET and
- * HEAD and opens no window: what the page writes when it loads was written once already. An error page or another document
- * is no second measure of this one, however quick it is.
+ * HEAD, none to a sign-out or delete address, and opens no window: what the page writes when it loads was written once
+ * already. An error page or another document is no second measure of this one, however quick it is.
  */
-export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number): Promise<SecondLoad> {
+export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number, suspects: readonly Suspect[] = []): Promise<SecondLoad> {
+  const mostMs = slowFailMs + SECOND_LOAD_MARGIN_MS;
   let second: Page | undefined;
   try {
     second = await bounded(page.context().newPage());
+    const recorder = recordRequests(second);
+    // the recorder listens first, so its newest entry is the request just asked
+    const startedAt = new Map<RequestLogEntry, number>();
+    second.on('request', () => {
+      const newest = recorder.entries.at(-1);
+      if (newest) startedAt.set(newest, Date.now());
+    });
+    const openFor = (one: RequestLogEntry): number => Date.now() - (startedAt.get(one) ?? Date.now());
     // a route also turns the browser's cache off for this page: from a warm cache a heavy page would look quick
-    await bounded(second.route('**/*', (route) => (['GET', 'HEAD'].includes(route.request().method()) ? route.fallback() : route.abort())));
+    await bounded(
+      second.route('**/*', (route) => {
+        const request = route.request();
+        return maySend(request.method(), request.url(), request.resourceType()) ? route.fallback() : route.abort();
+      }),
+    );
     await bounded(second.addInitScript(() => void (window.open = () => null)));
-    await second.goto(url, { waitUntil: 'load', timeout: slowFailMs + SECOND_LOAD_MARGIN_MS });
+    const started = Date.now();
+    await second.goto(url, { waitUntil: 'load', timeout: mostMs });
     const read = await bounded(readLoad(second));
     if (placeOf(read.document) !== placeOf(first.document) || read.status !== first.status) return { failed: 'gave another page' };
-    return read.loadMs > 0 ? { ms: read.loadMs } : { failed: 'failed' };
+    if (read.loadMs <= 0) return { failed: 'failed' };
+    await waitForSuspects(suspects, recorder.entries, openFor, started, mostMs);
+    const requests = new Map<RequestLogEntry, number>();
+    for (const suspect of suspects) {
+      const ms = timeAgain(suspect, recorder.entries, openFor);
+      if (ms !== undefined) requests.set(suspect.entry, ms);
+    }
+    return { ms: read.loadMs, requests };
   } catch {
     return { failed: 'failed' };
   } finally {

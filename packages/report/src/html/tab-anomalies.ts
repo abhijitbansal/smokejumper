@@ -126,8 +126,12 @@ function statePanel(ctx: PageCtx): string {
 /** The plain name of a kind of item; a kind this version does not know is shown as it is. */
 const kindName = (kind: string): string => (Object.hasOwn(COPY.anomalies.kind, kind) ? COPY.anomalies.kind[kind as keyof typeof COPY.anomalies.kind] : kind);
 
-/** An `outlier-*` item is measured against this run, every other one against the earlier run. */
+/** The kinds that one page load shows by itself: they stand on no other page and on no earlier run. */
+const OWN_LOAD_KINDS: ReadonlySet<string> = new Set(['redirect', 'repeated-data', 'slow-body', 'uncached-files', 'failed-images', 'slow-server']);
+
+/** An `outlier-*` item is measured against this run and one of `OWN_LOAD_KINDS` against nothing; every other one against the earlier run. */
 function against(kind: string, comparedWith: string | undefined): string {
+  if (OWN_LOAD_KINDS.has(kind)) return COPY.anomalies.ownLoad;
   if (kind === 'outlier-latency') return COPY.anomalies.sameRequest;
   if (kind.startsWith('outlier-')) return COPY.anomalies.otherPages;
   return comparedWith === undefined ? COPY.anomalies.anEarlierRun : COPY.anomalies.earlierRun(comparedWith);

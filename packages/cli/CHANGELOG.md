@@ -74,14 +74,41 @@
   For readers of `report.json`: `pages[].incomplete` may hold `refused`, the route of a page behind `#/` holds the hash, and an `overflow` finding may have `details.tag`, `details.leftEdge` and `details.oldGroupKey`.
 - Journeys and statements on real sites:
 
-  - `plan` keeps the query of a page, so a page such as `/item?id=1` is tested as it was read, not as a blank page. A credential in the query, and a parameter that acts (`?action=delete`), is left out of the spec with a warning.
-  - The plan pack lists each link once, and two addresses of one page make one spec. When `plan --ingest` keeps a spec you accepted, it names the file and the command that updates it.
+  - `plan` keeps the plain part of a page's query, so a page such as `/item?id=1` is tested as it was read, not as a blank page. A parameter that could be a credential or personal data, or that acts (`?action=delete`), is left out of the spec with a warning. A short word or number under a harmless name is still written, and a token in a path is not always recognised, so read `route` and `url` before you commit a spec. A page with a credential in its path (`;jsessionid=`) gets no spec.
+  - The plan pack lists each link once, and two addresses of one page make one spec. When `plan --ingest` keeps a spec you accepted, it names the file and how to update it.
   - A site that limits requests (429) now gets advice on what to do.
   - A `Click` step finds a switch, a checkbox or a radio button, and when it cannot choose it says which of the matches can be clicked.
   - A page that is loaded twice is no longer reported for asking for the same data twice.
-  - One fault of one component, such as a missing label on every filter, is one card that lists all the places.
+  - One fault of one component, such as a missing label on every filter, is one card that lists every place; the pull request comment lists ten of them. Fields that only share a utility class stay apart. "Everywhere" says how many entries it writes, and "On this page only" takes every place on that page.
   - When a review judges one of your spec's statements as failed, the summary and the first screen of the report name it.
-  - Without an API key, your coding agent judges the page as a new visitor sees it, and on a phone it sees further than the first screen. A statement about what is left after a journey is answered `unsure`.
+  - Without an API key, your coding agent judges the page as a new visitor sees it, and on a phone it sees further than the first screen. A statement about what is left after a journey is answered `unsure`: write it as the `expect` of a flow.
+
+- Fewer findings that are true but that nobody acts on:
+
+  - A slow page or request is reported only when it is slow a second time too. A page that looked slow once gets one more load.
+  - A picture is called too large only when a right-sized one would save at least 100 KB.
+  - A missing `Secure` flag is reported only for cookies that look like a sign-in.
+  - Missing security headers are reported only for a site that has something to protect, such as a sign-in or a form that takes input. When they are left out, the run says so.
+  - The invisible focus guards of menus and dialogs are no longer accessibility findings, and a background behind a round button is no longer said to cover it.
+  - Errors logged inside another company's embedded frame are no longer reported, nor is unused code in other companies' scripts. If your own files come from a CDN on another domain, add it to `apiOrigins` to keep their unused code reported.
+
+- Journeys do more of what a visitor would do:
+
+  - A tab that a click opens late, up to 5 seconds after it, is followed.
+  - When several links of one name lead to the same address, the first is clicked. They used to stop the step.
+  - `Click "Archive"` no longer turns on a switch or ticks a box named "Archive and delete all" when "Archive" itself is on the page.
+  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name.
+
+- The files your coding agent reads are smaller and easier to answer:
+
+  - The visual pass is one picture job for every two pages, each with its own answer file: `review/visual-<n>.md` in place of `review/visual.md`. Each of the ten questions is answered once per page.
+  - `review --ingest` drops a finding that another answer file or a code check already has, and says which. Two answers with one title on one page used to be refused.
+  - The review pack always keeps the start page, lists the pictures further down a page, and says why there is nothing to judge.
+  - The analysis pack is small enough to read in one go, and one-off addresses are no longer reported as new and gone on every run.
+  - `analyze` also flags redirects before a page loads, data asked for twice, answers that arrive slowly, hashed files without a cache header, images that fail and a slow server. A page that was slow because of the server has one flag instead of several.
+  - The plan pack says how an answer will be read, and `plan --ingest` warns about a click or an expectation that will not work.
+
+- A picture from another site that does not load and leaves a gap is now reported. If its host is listed in `apiOrigins`, it fails the run.
 
 ### Tested on public sites
 
