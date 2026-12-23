@@ -661,7 +661,7 @@
           "default": 10000,
           "type": "number",
           "exclusiveMinimum": 0,
-          "description": "A page load or request over this many ms fails the run."
+          "description": "A page load (twice in a row) or request over this many ms fails the run."
         },
         "gateBudgets": {
           "default": false,

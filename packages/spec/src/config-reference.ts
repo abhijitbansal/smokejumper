@@ -114,7 +114,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   perfThreshold('unusedJsPercent', 'A script is flagged when this share of it is unused (up to 100).'),
   perfThreshold('unusedJsMinKb', 'The unused bytes of a flagged script exceed this many KB.'),
   perfThreshold('slowWarnMs', 'A page load or request over this many ms warns.'),
-  perfThreshold('slowFailMs', 'A page load or request over this many ms fails the run.'),
+  perfThreshold('slowFailMs', 'A page load (twice in a row) or request over this many ms fails the run.'),
   row('perf.gateBudgets', 'value', 'same', 'A budget finding of an approved spec fails the run.', { default: false }),
   row('perf.longRequests', 'value', 'count', 'Path globs of requests meant to be long, such as polling.', { default: [] }),
   row('lighthouse.enabled', 'value', 'same', 'Run Lighthouse on each route after the checks.', { default: false }),

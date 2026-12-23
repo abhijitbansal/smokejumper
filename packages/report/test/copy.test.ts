@@ -644,17 +644,17 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   [
     'performance.slowIntro',
     () => COPY.performance.slowIntro('5 s', '10 s'),
-    "Over 5 s warns. Over 10 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
+    "Over 5 s warns. Over 10 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns. A page over the fail limit is loaded a second time, and fails only when both loads are over it.",
   ],
   [
     'performance.slowIntro',
     () => COPY.performance.slowIntro('2 s', '4 s'),
-    "Over 2 s warns. Over 4 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
+    "Over 2 s warns. Over 4 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns. A page over the fail limit is loaded a second time, and fails only when both loads are over it.",
   ],
   [
     'performance.slowIntro',
     () => COPY.performance.slowIntro(undefined, undefined),
-    "Over the warn limit warns. Over the fail limit on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
+    "Over the warn limit warns. Over the fail limit on your own site fails the run. Another company's server only warns, and a request that never finished only warns. A page over the fail limit is loaded a second time, and fails only when both loads are over it.",
   ],
   ['verdict.incompleteUnchecked', () => COPY.verdict.incompleteUnchecked(0, 1), '0 of 1 route checked; 1 could not be. Fix the cause and run again.'],
   ['verdict.incompleteUnchecked', () => COPY.verdict.incompleteUnchecked(38, 40), '38 of 40 routes checked; 2 could not be. Fix the cause and run again.'],
