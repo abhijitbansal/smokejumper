@@ -13,6 +13,8 @@ interface Candidate {
   right?: number;
   scrollWidth?: number;
   clientWidth?: number;
+  /** How many more elements of the same tag and class list reach past the edge. */
+  sameKind?: number;
 }
 interface ScanResult {
   candidates: Candidate[];
@@ -70,31 +72,73 @@ function ignoreIndex(e: Element, ignore: string[]): number {
   });
 }
 
-/** The elements that reach past the right edge of the viewport and are not inside another one that does, at most `limit`. `cut` says one more qualified. */
-function overflowingElements(els: Element[], vw: number, limit: number): { found: Element[]; cut: boolean } {
+/**
+ * Whether `e` is, or is inside, a box that is fixed to the screen: it never widens the page. A fixed box that a transformed
+ * ancestor holds is placed in that ancestor (it has an `offsetParent`) and does widen it.
+ */
+function inFixedBox(e: Element): boolean {
+  for (let p: Element | null = e; p; p = p.parentElement) {
+    if (styleOf(p).position === 'fixed' && !(p as HTMLElement).offsetParent) return true;
+  }
+  return false;
+}
+function isPickedAlready(e: Element, picked: Set<Element>): boolean {
+  for (let p: Element | null = e; p; p = p.parentElement) if (picked.has(p)) return true;
+  return false;
+}
+/** What makes two elements one kind: the tag, the class list, and whether (and by which entry) a spec ignores them. */
+function kindOf(e: Element, ignoreIdx: number): string {
+  return JSON.stringify([e.tagName, Array.from(e.classList).sort(), ignoreIdx]);
+}
+
+interface Reaching {
+  el: Element;
+  right: number;
+  ignoreIdx: number;
+  sameKind: number;
+}
+
+/**
+ * The elements that reach past the right edge of the viewport, not inside another one that does. What is inside a button or a
+ * link stands for that control, once, and elements of one kind are one, named by the first. At most `limit` kinds; `cut`
+ * says one more qualified.
+ */
+function overflowingElements(els: Element[], ignore: string[], vw: number, limit: number): { found: Reaching[]; cut: boolean } {
   const picked = new Set<Element>();
-  const found: Element[] = [];
+  const kinds = new Map<string, Reaching>();
+  let cut = false;
   for (const el of els) {
     if (el === document.body || el === document.documentElement) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.right <= vw + 1) continue;
     const s = styleOf(el);
-    if (s.visibility === 'hidden' || s.display === 'none' || s.position === 'fixed') continue;
-    if (isExcluded(el) || isSrOnly(el) || inClippingAncestor(el)) continue;
-    let covered = false;
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      if (picked.has(p)) {
-        covered = true;
-        break;
-      }
-    }
-    if (covered) continue;
-    // one more element that qualifies, past the limit: the list is cut
-    if (found.length >= limit) return { found, cut: true };
-    picked.add(el);
-    found.push(el);
+    if (s.visibility === 'hidden' || s.display === 'none') continue;
+    if (el.closest('[aria-roledescription*="carousel" i], pre, code') !== null || isSrOnly(el) || inClippingAncestor(el) || inFixedBox(el)) continue;
+    const owner = el.closest('button, a[href], [role="button"], summary') ?? el;
+    if (isPickedAlready(owner, picked)) continue;
+    picked.add(owner);
+    const ignoreIdx = ignoreIndex(el, ignore);
+    const kind = kindOf(owner, ignoreIdx);
+    const known = kinds.get(kind);
+    if (known) known.sameKind++;
+    else if (kinds.size >= limit) cut = true;
+    else kinds.set(kind, { el: owner, right: r.right, ignoreIdx, sameKind: 0 });
   }
-  return { found, cut: false };
+  return { found: Array.from(kinds.values()), cut };
+}
+
+/** The element of any kind that reaches farthest past the edge, outside fixed and clipping boxes: the cause when nothing else is. */
+function widestElement(els: Element[], vw: number): Element | null {
+  let widest: Element | null = null;
+  let edge = vw + 1;
+  for (const el of els) {
+    if (el === document.body || el === document.documentElement) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.right <= edge || inFixedBox(el) || inClippingAncestor(el)) continue;
+    widest = el;
+    edge = r.right;
+  }
+  return widest;
 }
 
 /** The page scrolls sideways (and the root or body does not hide it): the elements that cause it, or the root when none can be named. */
@@ -102,19 +146,19 @@ function pageScrollCandidates(els: Element[], arg: { ignore: string[]; maxPageSc
   const de = document.documentElement;
   const bodyHides = isClipX(de) || isClipX(document.body);
   if (de.scrollWidth <= de.clientWidth + 1 || bodyHides) return { candidates: [], cut: false };
-  const { found, cut } = overflowingElements(els, vw, arg.maxPageScroll);
-  const candidates: Candidate[] = [];
+  const { found, cut } = overflowingElements(els, arg.ignore, vw, arg.maxPageScroll);
   if (found.length === 0) {
-    candidates.push({ kind: 'page-scroll', selector: 'html', ignoreIdx: -1, right: de.scrollWidth });
+    const widest = widestElement(els, vw);
+    if (!widest) return { candidates: [{ kind: 'page-scroll', selector: 'html', ignoreIdx: -1, right: de.scrollWidth }], cut };
+    found.push({ el: widest, right: widest.getBoundingClientRect().right, ignoreIdx: ignoreIndex(widest, arg.ignore), sameKind: 0 });
   }
-  for (const el of found) {
-    candidates.push({
-      kind: 'page-scroll',
-      selector: cssPath(el),
-      ignoreIdx: ignoreIndex(el, arg.ignore),
-      right: Math.round(el.getBoundingClientRect().right),
-    });
-  }
+  const candidates = found.map(({ el, right, ignoreIdx, sameKind }): Candidate => ({
+    kind: 'page-scroll',
+    selector: cssPath(el),
+    ignoreIdx,
+    right: Math.round(right),
+    ...(sameKind > 0 ? { sameKind } : {}),
+  }));
   return { candidates, cut };
 }
 
@@ -174,7 +218,7 @@ function scan(
 }
 
 /** What `scan` calls, in the page, by name. */
-const SCAN_HELPERS = [styleOf, isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, overflowingElements, pageScrollCandidates, textIsClipped, clipCandidates];
+const SCAN_HELPERS = [styleOf, isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, clipCandidates];
 
 /**
  * The page scrolled sideways in both scans and no element that is not ignored did it in both (they move, or are drawn
@@ -236,6 +280,7 @@ class OverflowSession implements CheckSession {
       if (c.right !== undefined) details.rightEdge = c.right;
       if (c.scrollWidth !== undefined) details.scrollWidth = c.scrollWidth;
       if (c.clientWidth !== undefined) details.clientWidth = c.clientWidth;
+      if (c.sameKind !== undefined) details.sameKind = c.sameKind;
       if (r.capped) Object.assign(details, { capped: true, examined: r.examined, totalElements: r.total });
       const message =
         c.kind === 'page-scroll'

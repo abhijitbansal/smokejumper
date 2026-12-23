@@ -49,6 +49,41 @@ describe('overflow check', () => {
     expect(summarize(await run('trigger-sideways-table.html', 1440))).toEqual([]);
   });
 
+  describe('one sideways scroll, named by its cause', () => {
+    const named = async (path: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => {
+      const r = await run(path, 375, extra);
+      expect(r.warnings).toEqual([]);
+      return r.findings.map((f) => [f.selector, f.details?.['sameKind'], f.gating]);
+    };
+
+    it('names the first of two buttons of one class, once, for the spans inside them, and nothing of a fixed bar', async () => {
+      expect(await named('trigger-arrows.html')).toEqual([['div.row:nth-of-type(1) > button.arrow', 1, true]]);
+    });
+
+    it.each([
+      ['two elements of different classes', 'trigger-two-causes.html', [['div.banner:nth-of-type(1)', undefined, true], ['div.chart:nth-of-type(2)', undefined, true]]],
+      ['a table', 'trigger-wide-table.html', [['table.prices', undefined, true]]],
+      ['a button that is itself too wide', 'trigger-wide-button.html', [['button.cta', undefined, true]]],
+      ['a wide pre, when nothing else explains the scroll', 'trigger-wide-pre.html', [['pre.log', undefined, true]]],
+      ['a wide carousel that nothing clips', 'trigger-wide-carousel.html', [['div.gallery', undefined, true]]],
+      // a fixed box under a transformed parent is placed in that parent, so it does widen the page: the fault is named
+      ['a wide box inside a fixed one that a transformed parent holds', 'trigger-fixed-in-transform.html', [['div.pin', undefined, true]]],
+    ])('reports %s', async (_name, path, expected) => {
+      expect(await named(path)).toEqual(expected);
+    });
+
+    it('does not merge an ignored element with one of its class that is not ignored', async () => {
+      expect(await named('trigger-arrows.html', { checksConfig: { overflow: { ignore: [{ pattern: '[aria-label="Scroll up"]' }] } } })).toEqual([
+        ['div.row:nth-of-type(1) > button.arrow', undefined, false],
+        ['div.row:nth-of-type(2) > button.arrow', undefined, true],
+      ]);
+    });
+
+    it('says nothing of a fixed bar that is wider than the screen while the page does not scroll', async () => {
+      expect(await named('clean-fixed-bar.html')).toEqual([]);
+    });
+  });
+
   describe('re-check after the wait', () => {
     // The check waits 1000 ms between its two measurements. The test replaces that wait with a deterministic event:
     // either the page's overflow goes away (transient) or it stays (control).
