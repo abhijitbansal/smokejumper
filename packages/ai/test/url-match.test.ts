@@ -169,6 +169,23 @@ describe('urlAssertionHolds', () => {
   });
 });
 
+// "/docs" holds on the folder "/docs/", so "/docs#install" holds on "/docs/#install" too
+describe('a #part of a folder address', () => {
+  it.each<[string, string, boolean, boolean]>([
+    ['/docs/#install', '/docs#install', true, true],
+    ['/docs/#install', '/docs/#install', true, true],
+    ['/en/docs/#install', '/docs#install', true, false],
+    ['/docs/other#install', '/docs#install', false, false],
+    ['/docs/#installer', '/docs#install', false, false],
+    ['/docs/', '/docs#install', false, false],
+    ['/docs/?tab=1#install', '/docs#install', false, false],
+    ['/docs-old/#install', '/docs#install', false, false],
+  ])('%s against %s: contains %s, goes to %s', (landed, pattern, contains, goesTo) => {
+    expect(urlAssertionHolds(`${ORIGIN}${landed}`, `${ORIGIN}/`, pattern)).toBe(contains);
+    expect(urlAssertionHolds(`${ORIGIN}${landed}`, `${ORIGIN}/`, pattern, true)).toBe(goesTo);
+  });
+});
+
 // the CLI leaves a journey's picture out of a pack by this: the words come from the errors themselves, so they cannot drift apart
 describe('saysOffOrigin', () => {
   it.each<[string, string]>([
@@ -192,6 +209,17 @@ describe('urlMismatch', () => {
     expect(urlMismatch(`${ORIGIN}/sponsor/#tiers`, ORIGIN, '/sponsor/#plans')).toBe('the URL /sponsor/#tiers does not match "/sponsor/#plans"');
   });
 
+  it.each(['/', '/#/', '/docs/getting-started?page=3#install', '/#/cart/42', '/blog/how-to-delete-my-account', '/search?q=%23sale&sort=price#results'])('shows %s, which holds no secret, as it is', (path) => {
+    expect(urlMismatch(`${ORIGIN}${path}`, ORIGIN, '/orders')).toBe(`the URL ${path} does not match "/orders"`);
+  });
+
+  // a model is shown the masked address: an assertion it writes from the mask fails, so it is never cached
+  it('an expectation written with the mask does not hold, and one that stops before the token does', () => {
+    const landed = `${ORIGIN}/#/invite/9f8e7d6c5b4a39281706`;
+    expect(urlAssertionHolds(landed, `${ORIGIN}/`, '/#/invite/REDACTED')).toBe(false);
+    expect(urlAssertionHolds(landed, `${ORIGIN}/`, '/#/invite')).toBe(true);
+  });
+
   it('keeps the search of the address', () => {
     expect(urlMismatch(`${ORIGIN}/search?q=salesman`, ORIGIN, '/search?q=sale')).toBe('the URL /search?q=salesman does not match "/search?q=sale"');
   });
@@ -201,6 +229,11 @@ describe('urlMismatch', () => {
     ['/callback#access_token=madeup0123456789abcdef&state=ok', '/callback#access_token=REDACTED&state=ok'],
     ['/#/reset?token=madeup0123456789abcdef', '/#/reset?token=REDACTED'],
     ['/cart?session=madeup0123456789abcdef', '/cart?session=REDACTED'],
+    // a token that is a part of the path has no name to know it by
+    ['/invite/9f8e7d6c5b4a39281706?tab=2', '/invite/REDACTED?tab=2'],
+    ['/#/invite/9f8e7d6c5b4a39281706', '/#/invite/REDACTED'],
+    ['/#9f8e7d6c5b4a39281706fedcba', '/#REDACTED'],
+    ['/app/#!/reset/9f8e7d6c5b4a39281706?step=2', '/app/#!/reset/REDACTED?step=2'],
   ])('masks a credential in %s as other addresses are masked', (landed, shown) => {
     expect(urlMismatch(`${ORIGIN}${landed}`, ORIGIN, '/orders')).toBe(`the URL ${shown} does not match "/orders"`);
   });

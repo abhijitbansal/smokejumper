@@ -1,5 +1,5 @@
 export * from './types';
-export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey, a11yShape, everywhereKeys, MAX_FOLDED_TEXTS } from './findings';
+export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey, a11yShape, boxShape, everywhereKeys, MAX_FOLDED_TEXTS } from './findings';
 export { reportDetails, reportName, ReportSchema } from './report-schema';
 export {
   ANOMALY_KINDS,
@@ -85,6 +85,7 @@ export { buildReport, exitCodeFor } from './report-builder';
 export { isCheckId, LOST_SIGN_IN, REFUSED, UNREAD_LINKS } from './pass-warnings';
 export { REFUSAL_PREFIX } from './refusal';
 export { addressPaths, isHashPage, isHashRoute, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
+export { loadDocument } from './load-document';
 export { cappedMarks, lookedOf, needsPage } from './coverage';
 export { boundedAsked, GIT_FILE_STATUS, MAX_ASKED_TEXT_CHARS, MAX_CONFIG_ENV, MAX_CONFIG_FLAGS, MAX_CONFIG_SETTINGS, MAX_GIT_FILES, MAX_RUN_TEXT_CHARS, MAX_SETTING_ITEMS } from './run-record';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';

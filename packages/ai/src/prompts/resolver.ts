@@ -1,4 +1,4 @@
-import { redactText } from '@smokejumper/core';
+import { maskAddress } from '../mask-address';
 import { DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
 
 export interface ResolverPromptInput {
@@ -26,6 +26,11 @@ const LOCATORS =
   '"label" for form fields, and use "css" only when nothing else identifies the element. Every locator must match exactly ' +
   'one visible element.';
 
+/** `maskAddress` hides what may be a token; an answer that repeats the mask could only fail. */
+const MASKED =
+  'REDACTED in the URL stands for a part that is hidden on purpose. Never write REDACTED in an answer: use the part of the ' +
+  'address before it, or something that the page shows.';
+
 const STEP_SYSTEM = [
   'You are the resolver of smokejumper, a QA tool for web apps. You turn one plain-English test step into browser ' +
     'actions on the page described by its accessibility snapshot.',
@@ -44,6 +49,7 @@ const STEP_SYSTEM = [
   ].join('\n'),
   ALLOWED_ACTIONS,
   LOCATORS,
+  MASKED,
   'When the step asks for test or fixture data, use realistic, obviously fake values (for example "Jane Tester", ' +
     '"1 Test Street", "Springfield", "12345", "jane.tester@example.com").',
 ].join('\n\n');
@@ -67,6 +73,7 @@ const EXPECT_SYSTEM = [
     'change from run to run such as order numbers, dates or times: the assertions are saved and replayed on later runs.',
   `${ALLOWED_ACTIONS} An expectation never acts on the page: this answer holds assertions only.`,
   LOCATORS,
+  MASKED,
 ].join('\n\n');
 
 export function buildResolverPrompt(input: ResolverPromptInput): Prompt {
@@ -79,8 +86,8 @@ export function buildResolverPrompt(input: ResolverPromptInput): Prompt {
       : []),
   ].join('\n');
   const page = [
-    // the callers pass the page's address as it is, and a query or hash can hold a token
-    `URL: ${redactText(input.url)}`,
+    // the callers pass the page's address as it is, and its path, query or hash can hold a token
+    `URL: ${maskAddress(input.url)}`,
     ...(failed ? [`Previous attempt failed: ${truncate(input.previousError as string, MAX_ERROR_CHARS)}`] : []),
     `Accessibility snapshot:\n${truncate(input.ariaSnapshot, input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,
   ].join('\n');

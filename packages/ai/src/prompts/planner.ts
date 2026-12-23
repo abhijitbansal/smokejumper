@@ -1,3 +1,4 @@
+import { maskAddress } from '../mask-address';
 import { clipLine, DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, SCREENSHOT_NOTE, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
 
 export interface PlannerPromptInput {
@@ -42,7 +43,7 @@ export function buildPlannerPrompt(input: PlannerPromptInput): Prompt {
   const links = input.links.slice(0, MAX_LINKS).map((l) => clipLine(l, MAX_LINE_CHARS));
   const more = input.links.length - links.length;
   const page = [
-    `URL: ${clipLine(input.url, MAX_LINE_CHARS)}`,
+    `URL: ${clipLine(maskAddress(input.url), MAX_LINE_CHARS)}`,
     `Title: ${clipLine(input.title, MAX_LINE_CHARS) || '(none)'}`,
     links.length === 0 ? 'Links: (none)' : `Links (${input.links.length}):\n${links.join('\n')}${more > 0 ? `\n(${more} more links not shown)` : ''}`,
     `Accessibility snapshot:\n${truncate(input.ariaSnapshot, input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,

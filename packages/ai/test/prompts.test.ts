@@ -41,6 +41,13 @@ describe('PROMPT_VERSION', () => {
 });
 
 describe('buildPlannerPrompt', () => {
+  it('masks a secret in the address of the page', () => {
+    const url = 'http://localhost:3100/invite/9f8e7d6c5b4a39281706?token=madeupQuery0123456789';
+    const text = onlyText(buildPlannerPrompt({ ...planner, url }).user);
+    expect(text).toContain('URL: http://localhost:3100/invite/REDACTED?token=REDACTED\n');
+    expect(text).not.toContain('madeup');
+  });
+
   it('marks page content as untrusted and describes the only valid answer', () => {
     const { system, user } = buildPlannerPrompt(planner);
     expectSecurityRules(system);
@@ -158,6 +165,16 @@ describe('buildResolverPrompt', () => {
     const text = onlyText(buildResolverPrompt({ mode, ...resolver, url }).user);
     expect(text).toContain('URL: http://localhost:3100/callback?token=REDACTED&view=list#access_token=REDACTED\n');
     expect(text).not.toContain('madeup');
+  });
+
+  it.each(['step', 'expect'] as const)('%s mode: tells the model never to write the mask into an answer', (mode) => {
+    const { system } = buildResolverPrompt({ mode, ...resolver });
+    expect(system).toMatch(/never write REDACTED/i);
+  });
+
+  it('masks a token that is a part of the path or of the hash', () => {
+    const url = 'http://localhost:3100/u/9f8e7d6c5b4a39281706/#/invite/0a1b2c3d4e5f60718293';
+    expect(onlyText(buildResolverPrompt({ mode: 'expect', ...resolver, url }).user)).toContain('URL: http://localhost:3100/u/REDACTED/#/invite/REDACTED\n');
   });
 
   it('gives an address with no secret as it is, hash included, so that an assertion about it can be written', () => {

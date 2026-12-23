@@ -14,6 +14,8 @@ const REFUSED_FRAME = /^Refused to display '([^']+)' in a frame because it set '
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
 /** The most places of one text that are told apart; a text logged from more of them counts as the app's own. */
 const MAX_PROOFS_PER_TEXT = 10;
+/** The most addresses of frames, and of refusing documents, that are kept. */
+const MAX_FRAME_ADDRESSES = 200;
 
 /**
  * Whose fault one occurrence may be. It is judged when the check evaluates, because the frame or the refusing answer may be
@@ -25,12 +27,12 @@ type Proof =
   | { kind: 'script'; origin: string }
   /** A `console.error` located at an address of another origin: not the app's if a frame there holds that document. */
   | { kind: 'frame'; url: string; origin: string }
-  /** The browser refused a frame of another origin: not the app's if a document of it answered 403 or 429. */
-  | { kind: 'refused'; origin: string };
+  /** The browser refused a frame of another origin: not the app's if the document it names answered 403 or 429. */
+  | { kind: 'refused'; url: string; origin: string };
 
 const OWN: Proof = { kind: 'own' };
 
-const keyOf = (proof: Proof): string => (proof.kind === 'own' ? 'own' : `${proof.kind} ${proof.kind === 'frame' ? proof.url : proof.origin}`);
+const keyOf = (proof: Proof): string => (proof.kind === 'own' ? 'own' : `${proof.kind} ${proof.kind === 'script' ? proof.origin : proof.url}`);
 
 /** One distinct text, as it was first logged. */
 interface Text {
@@ -106,8 +108,11 @@ class ConsoleSession implements CheckSession {
   private readonly seen = new Map<string, Seen>();
   /** The documents that frames of the page held, as `webAddress` writes them. */
   private readonly framed = new Set<string>();
-  /** The lowest 403 or 429 that a document of each origin answered. */
+  /** The lowest 403 or 429 that each document answered, by its `webAddress`. */
   private readonly refusals = new Map<string, number>();
+  // there were more addresses than are kept: which of them came first must not decide, so none of them lowers a finding
+  private tooManyFramed = false;
+  private tooManyRefusals = false;
   constructor(private readonly ctx: CheckContext) {}
 
   /** The page's origin, or one the app named in `apiOrigins` (its own API or asset/CDN host, D157). */
@@ -150,7 +155,7 @@ class ConsoleSession implements CheckSession {
   /** What a `console.error` says about whose it is: by the frame it was refused, else by where it was written. */
   private proofOf(text: string, location: string | undefined): Proof {
     const refused = webAddress(REFUSED_FRAME.exec(text)?.[1]);
-    if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', origin: refused.origin };
+    if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', ...refused };
     const at = webAddress(location);
     return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
   }
@@ -158,7 +163,20 @@ class ConsoleSession implements CheckSession {
   private isAppsOwn(proof: Proof): boolean {
     if (proof.kind === 'own') return true;
     if (proof.kind === 'script') return false;
-    return proof.kind === 'frame' ? !this.framed.has(proof.url) : !this.refusals.has(proof.origin);
+    if (proof.kind === 'frame') return this.tooManyFramed || !this.framed.has(proof.url);
+    return this.refusalOf(proof) === undefined;
+  }
+
+  /**
+   * The status that refused the frame of this message: that of the document it names. A message may name no more than the
+   * origin, and only then does a refusal of any document of that origin count.
+   */
+  private refusalOf({ url, origin }: { url: string; origin: string }): number | undefined {
+    if (this.tooManyRefusals) return undefined;
+    const exact = this.refusals.get(url);
+    if (exact !== undefined || url !== `${origin}/`) return exact;
+    const ofOrigin = [...this.refusals].filter(([address]) => address.startsWith(url)).map(([, status]) => status);
+    return ofOrigin.length === 0 ? undefined : Math.min(...ofOrigin);
   }
 
   private gates(text: Text): boolean {
@@ -179,7 +197,7 @@ class ConsoleSession implements CheckSession {
   private reasonOf(proof: Proof): string | undefined {
     if (proof.kind === 'frame') return `written by an embedded frame of ${proof.origin}, another site, not by this page`;
     if (proof.kind !== 'refused') return undefined;
-    return `${proof.origin} answered ${this.refusals.get(proof.origin)} to this browser and may refuse automated browsers; open the page yourself to check`;
+    return `${proof.origin} answered ${this.refusalOf(proof)} to this browser and may refuse automated browsers; open the page yourself to check`;
   }
 
   /** What one text is as a finding: `count` is that of all the texts it is folded with. */
@@ -203,13 +221,18 @@ class ConsoleSession implements CheckSession {
   async setup(page: Page): Promise<void> {
     page.on('framenavigated', (frame) => {
       const at = frame === page.mainFrame() ? undefined : webAddress(frame.url());
-      if (at) this.framed.add(at.url);
+      if (!at || this.framed.has(at.url)) return;
+      if (this.framed.size < MAX_FRAME_ADDRESSES) this.framed.add(at.url);
+      else this.tooManyFramed = true;
     });
     page.on('response', (res) => {
       const status = res.status();
       if (!REFUSED_STATUSES.has(status) || res.request().resourceType() !== 'document') return;
       const at = webAddress(res.url());
-      if (at) this.refusals.set(at.origin, Math.min(status, this.refusals.get(at.origin) ?? status));
+      if (!at) return;
+      const known = this.refusals.get(at.url);
+      if (known !== undefined || this.refusals.size < MAX_FRAME_ADDRESSES) this.refusals.set(at.url, Math.min(status, known ?? status));
+      else this.tooManyRefusals = true;
     });
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;

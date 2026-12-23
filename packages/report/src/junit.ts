@@ -5,7 +5,7 @@ import { incompleteCauses } from './incomplete';
 /** What the marks in `pages[].incomplete` that are no check say; every other entry is a check that did not complete. */
 const INCOMPLETE_MARKS: Partial<Record<string, string>> = {
   [REFUSED]: 'the site refused the page, which looks like protection against automated visits, so no check ran on it',
-  [UNREAD_LINKS]:'the links of the start page could not be read, so no other page was looked for',
+  [UNREAD_LINKS]: 'the links of the start page could not be read, so no other page was looked for',
   [LOST_SIGN_IN]: 'every link of the signed-in crawl was sent to another origin, so no linked page was checked; the sign-in may be lost',
 };
 

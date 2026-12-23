@@ -35,7 +35,7 @@ Keys are written in the order of this table. A spec without `summary`, `critical
 
 ### `route`
 
-The route names the page everywhere: on its findings and page results in the report (at every viewport), in the impact map, and for crawled pages. `[id]` matches one path segment, `[...slug]` one or more, and `[[...slug]]` zero or more. Route groups such as `(shop)` are ignored, and so are the query and the hash. A crawled page takes the route of the spec whose `route` equals its path, else of the first spec whose pattern matches it, else its own path.
+The route names the page everywhere: on its findings and page results in the report (at every viewport), in the impact map, and for crawled pages. `[id]` matches one path segment, `[...slug]` one or more, and `[[...slug]]` zero or more. Route groups such as `(shop)` are ignored, and so are the query and the hash, except a hash that starts with `#/` or `#!/`: it names a page, and only a spec whose `route` holds it covers that page. A crawled page takes the route of the spec whose `route` equals its path, else of the first spec whose pattern matches it, else its own path.
 
 ### `url`
 

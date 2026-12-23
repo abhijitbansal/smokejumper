@@ -1,4 +1,4 @@
-import { redactText } from '@smokejumper/core';
+import { maskAddress } from './mask-address';
 
 /** What may follow a pattern inside the compared text: the end of a segment or of a query value. */
 const BOUNDARY = new Set(['/', '?', '&']);
@@ -66,8 +66,11 @@ export function urlAssertionHolds(landed: string, baseURL: string, pattern: stri
   if (!insidePrefix) return false;
   const paths = samePagePaths(path);
   if (pattern === '/') return paths.includes('/');
-  const rest = url.search + (pattern.includes('#') ? url.hash : '');
-  return paths.some((candidate) => appears(candidate, rest, pattern, anchored));
+  const hashed = pattern.includes('#');
+  const rest = url.search + (hashed ? url.hash : '');
+  // "/docs" holds on the folder "/docs/"; with a "#part" after it the slash would stand between them
+  const folder = hashed && path.length > 1 && path.endsWith('/') ? [path.slice(0, -1)] : [];
+  return [...paths, ...folder].some((candidate) => appears(candidate, rest, pattern, anchored));
 }
 
 /**
@@ -87,5 +90,5 @@ export function urlMismatch(landed: string, baseURL: string, pattern: string): s
   const url = new URL(landed);
   const base = new URL(baseURL);
   if (url.origin !== base.origin) return `the page is on ${url.origin}, not ${base.origin}`;
-  return `the URL ${redactText(`${url.pathname}${url.search}${url.hash}`)} does not match ${JSON.stringify(pattern)}`;
+  return `the URL ${maskAddress(`${url.pathname}${url.search}${url.hash}`)} does not match ${JSON.stringify(pattern)}`;
 }

@@ -218,6 +218,46 @@ describe('the browser\'s message that a frame was refused', () => {
     expect(gating(findings)).toEqual([[true]]);
   });
 
+  const refusalOf = (url: string) => `Refused to display '${url}' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`;
+
+  it.each<[string, (p: Act) => void]>([
+    ['another document of the origin answered 403', (p) => p.answer(`${EMBED}/other`, 403)],
+    ['the document answered 200 and another one 403', (p) => {
+      p.answer(FRAME, 200);
+      p.answer(`${EMBED}/other`, 403);
+    }],
+  ])('still gates a message that names the whole address, when only %s', async (_name, answer) => {
+    const findings = await evaluate((p) => {
+      answer(p);
+      p.log(refusalOf(FRAME), BLANK);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it('is advisory when the message names the whole address and that document answered 403', async () => {
+    const [finding] = await evaluate((p) => {
+      p.answer(FRAME, 403);
+      p.answer(`${EMBED}/other`, 429);
+      p.log(refusalOf(FRAME), BLANK);
+    });
+    expect(finding).toMatchObject({ gating: false, message: expect.stringContaining(`${EMBED} answered 403 `) });
+  });
+
+  it.each([
+    ['one has a 403 document', [`${EMBED}/a`, `${EMBED}/b`]],
+    ['one has a 403 document, in the other order', [`${EMBED}/b`, `${EMBED}/a`]],
+  ])('judges two refusals of one origin each by its own address when only %s', async (_name, addresses) => {
+    const findings = await evaluate((p) => {
+      p.answer(`${EMBED}/a`, 403);
+      for (const address of addresses) p.log(refusalOf(address), BLANK);
+    });
+    const all = findings.flatMap((f) => [f, ...(f.alsoSeen ?? [])]);
+    expect(all.map((f) => [f.message.includes(`${EMBED}/a'`), f.gating]).sort()).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+  });
+
   it('is told apart by its origin from another refusal that has no proof', async () => {
     const findings = await evaluate((p) => {
       p.answer(FRAME, 403);
@@ -228,6 +268,42 @@ describe('the browser\'s message that a frame was refused', () => {
       [true, false],
       [false, true],
     ]);
+  });
+});
+
+// a page may navigate a frame without end, so only so many addresses are kept; past that, nothing is lowered by them
+describe('the addresses of frames and of refusing documents that are kept', () => {
+  const KEPT = 200;
+  const addresses = (n: number) => Array.from({ length: n }, (_, i) => `${EMBED}/widget/${i}`);
+
+  it.each([
+    ['stays advisory', KEPT, false],
+    ['gates', KEPT + 1, true],
+  ])('%s when frames held %i addresses', async (_name, count, gates) => {
+    const findings = await evaluate((p) => {
+      for (const address of addresses(count)) p.frame(address);
+      p.log(ERROR, `${EMBED}/widget/0`);
+    });
+    expect(gating(findings)).toEqual([[gates]]);
+  });
+
+  it.each([
+    ['stays advisory', KEPT, false],
+    ['gates', KEPT + 1, true],
+  ])('%s when %i documents refused', async (_name, count, gates) => {
+    const findings = await evaluate((p) => {
+      for (const address of addresses(count)) p.answer(address, 403);
+      p.log(`Refused to display '${EMBED}/widget/0' in a frame because it set 'X-Frame-Options' to 'deny'.`, 'chrome-error://chromewebdata/');
+    });
+    expect(gating(findings)).toEqual([[gates]]);
+  });
+
+  it('counts an address once, however often a frame goes to it', async () => {
+    const findings = await evaluate((p) => {
+      for (let i = 0; i <= KEPT; i++) p.frame(FRAME);
+      p.log(ERROR, FRAME);
+    });
+    expect(gating(findings)).toEqual([[false]]);
   });
 });
 
