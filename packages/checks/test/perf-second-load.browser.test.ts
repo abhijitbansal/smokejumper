@@ -78,6 +78,8 @@ function site(plan: Answer[], body = '<script>fetch("/api/thing")</script>'): Pr
         await wait(SLOW_MS);
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=600' }).end('window.ready = true;');
       },
+      // quick, and it adds the slow script before the load ends
+      '/boot.js': respond.text(200, 'document.head.appendChild(Object.assign(document.createElement("script"), { src: "/slow.js" }));', 'text/javascript'),
     },
   });
 }
@@ -188,6 +190,17 @@ describe('perf: a slow page is measured twice', () => {
     const { found, load } = await run([0], { body: '<script src="/widget.js?action=remove"></script>' });
     expect(found).toContainEqual(['perf', 'slow-load fail', true]);
     expect(load!.message).toMatch(/^Page took 2\.\d s to load, and a second load could not be compared \(over 1 s\)$/);
+  });
+
+  it('still fails a page whose slow script is added by one that the second load does not send', async () => {
+    const { found, load, server } = await run([0], { body: '<script src="/boot.js?action=remove"></script>' });
+    expect(found).toEqual([
+      ['perf', 'slow-load fail', true],
+      ['perf', 'slow-request fail GET /slow.js', true],
+    ]);
+    expect(load!.message).toMatch(/^Page took 2\.\d s to load, and a second load could not be compared \(over 1 s\)$/);
+    // the refused script went out once, so the second load never came to ask for the slow one
+    expect([asked(server, '/boot.js?action=remove'), asked(server, '/slow.js')]).toEqual([1, 1]);
   });
 
   it('loads a page once when its address acts by its query', async () => {
