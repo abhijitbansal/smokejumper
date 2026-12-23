@@ -2,6 +2,7 @@ import { captureAriaSnapshot, type FlowResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
 import { check, msg, OffOriginError } from './flow-actions';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type Skip } from './flow-types';
+import { refusingMask } from './mask-address';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseExpectRule } from './rules';
 import { ResolverExpectOutputSchema, type Assertion } from './schemas';
@@ -32,14 +33,16 @@ async function ask(ctx: FlowRunCtx, text: string, previousError?: string): Promi
   if (strayed !== null) return { refused: new OffOriginError(strayed).message };
   const late = ctx.halted();
   if (late !== null) return { refused: late.message };
-  const prompt = buildResolverPrompt({
-    mode: 'expect',
+  const shown = {
+    mode: 'expect' as const,
     text,
     url: ctx.page.url(),
-    ariaSnapshot: await captureAriaSnapshot(ctx.page),
+    // whole: the prompt masks it and then cuts it
+    ariaSnapshot: await captureAriaSnapshot(ctx.page, Number.POSITIVE_INFINITY),
     ...(previousError ? { previousError } : {}),
-  });
-  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverExpectOutputSchema, maxTokens: RESOLVER_MAX_TOKENS });
+  };
+  const prompt = buildResolverPrompt(shown);
+  const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: refusingMask(ResolverExpectOutputSchema, shown), maxTokens: RESOLVER_MAX_TOKENS });
   if (!res.ok) return res.reason === 'budget' ? { skipped: 'skipped-budget' } : { error: `${res.reason}${res.error ? `: ${res.error}` : ''}` };
   ctx.counters.calls += 1;
   return { assertions: res.value.assertions };

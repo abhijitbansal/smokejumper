@@ -15,7 +15,8 @@ type Listeners = Map<string, (event: unknown) => void>;
 
 async function evaluate(act: (listeners: Listeners) => void): Promise<RawFinding[]> {
   const listeners: Listeners = new Map();
-  const page = { on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener) } as unknown as Page;
+  const on = (event: string, listener: (event: unknown) => void) => listeners.set(event, listener);
+  const page = { on, context: () => ({ on }) } as unknown as Page;
   const check = failedRequests.create({ origin: 'http://app.test', suppressions: [], phase: () => 'load' } as unknown as CheckContext);
   await check.setup(page);
   act(listeners);

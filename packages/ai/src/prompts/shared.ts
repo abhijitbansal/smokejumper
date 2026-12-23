@@ -33,6 +33,11 @@ export function truncate(text: string, maxChars: number): string {
   return `${cut}\n${TRUNCATION_MARKER}`;
 }
 
+/** For a prompt that holds addresses and page text with their tokens hidden; an answer with the mask is turned down. */
+export const MASKED =
+  'REDACTED in an address or in page text stands for a part that is hidden on purpose. Never write REDACTED in an answer: ' +
+  'use the part of an address before it, or something that the page shows.';
+
 /** One line of page text, capped (links and titles). */
 export function clipLine(text: string, maxChars: number): string {
   const line = text.replace(/\s+/g, ' ').trim();

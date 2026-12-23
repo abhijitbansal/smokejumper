@@ -17,10 +17,11 @@ interface Sent {
   method?: string;
   status?: number;
   failure?: string;
+  headers?: Record<string, string>;
 }
 
-/** A fake page: what a listener was added for can be emitted on it. */
-function fakePage() {
+/** What a listener was added for can be emitted on it. */
+function emitter() {
   const listeners = new Map<string, (event: unknown) => void>();
   return {
     on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener),
@@ -28,10 +29,18 @@ function fakePage() {
   };
 }
 
+function fakePage() {
+  const context = emitter();
+  return { ...emitter(), context: () => context };
+}
+
 interface Session {
   page: ReturnType<typeof fakePage>;
-  /** The request leaves `from`; the returned function answers it with its status, or fails it with its error. */
-  send(sent: Sent, from?: ReturnType<typeof fakePage>): () => void;
+  /**
+   * The request leaves; the returned function answers it with its status, or fails it with its error. A browser tells the
+   * context of every request, and the page of its own: the first request of a new tab reaches no page listener.
+   */
+  send(sent: Sent, from?: { newTab: boolean }): () => void;
   findings(): Promise<RawFinding[]>;
 }
 
@@ -41,12 +50,13 @@ async function session(ctx: Partial<CheckContext> = {}): Promise<Session> {
   await check.setup(page as unknown as Page);
   return {
     page,
-    send({ url, type, method = 'GET', status, failure }, from = page) {
-      const request = { url: () => url, method: () => method, resourceType: () => type, headers: () => ({}), failure: () => (failure === undefined ? null : { errorText: failure }) };
-      from.emit('request', request);
+    send({ url, type, method = 'GET', status, failure, headers = {} }, from = { newTab: false }) {
+      const request = { url: () => url, method: () => method, resourceType: () => type, headers: () => headers, failure: () => (failure === undefined ? null : { errorText: failure }) };
+      page.context().emit('request', request);
+      if (!from.newTab) page.emit('request', request);
       return () => {
-        if (status !== undefined) from.emit('response', { status: () => status, request: () => request });
-        else if (failure !== undefined) from.emit('requestfailed', request);
+        if (status !== undefined) page.emit('response', { status: () => status, request: () => request });
+        else if (failure !== undefined) page.emit('requestfailed', request);
       };
     },
     findings: () => check.evaluate(),
@@ -133,6 +143,15 @@ describe('a 401', () => {
     expect(findings[0]?.message).not.toContain('not gating');
   });
 
+  // a server that refuses a credential is at fault, whatever signed the visitor in
+  it.each(['load', 'flow:buy:0', 'flow:buy:2', 'judge'])('gates in %s when the request carries an authorization header', async (phase) => {
+    const [finding] = await evaluate([{ url: `${APP}/api/orders`, type: 'fetch', status: 401, headers: { authorization: 'Bearer abc' } }], {
+      anonymous: true,
+      phase: () => phase,
+    });
+    expect(finding).toMatchObject({ severity: 'high', gating: true, message: 'GET /api/orders returned 401 (fetch)' });
+  });
+
   // the phase of a flow's first page load is already `flow:<id>:0`, and until a form was sent nobody can be signed in
   describe('after the page load of an anonymous pass', () => {
     const me: Sent = { url: `${APP}/api/me`, type: 'fetch', status: 401 };
@@ -185,13 +204,49 @@ describe('a 401', () => {
       expect(await gatesOfMe(s)).toEqual([true]);
     });
 
-    it('gates after a sign-in form that was sent from a tab the page opened', async () => {
+    it('gates after a sign-in form that was sent into a new tab, whose first request no page is told of', async () => {
       const s = await session(later('flow:buy:1'));
-      const tab = fakePage();
-      s.page.emit('popup', tab);
-      s.send(login, tab);
+      s.send(login, { newTab: true });
       s.send(me)();
       expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    // a script that sends a token was signed in somewhere, also at an identity provider of another origin
+    it.each(['authorization', 'x-auth-token', 'x-access-token', 'x-session-token'])('gates after a request to the app that carried %s', async (header) => {
+      const s = await session(later('flow:buy:1'));
+      s.send({ url: `${APP}/api/cart`, type: 'fetch', status: 200, headers: { [header]: 'abc' } })();
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it.each(['x-auth-token', 'x-access-token', 'x-session-token'])('gates a request that itself carries %s', async (header) => {
+      const s = await session(later('flow:buy:1'));
+      s.send({ ...me, headers: { [header]: 'abc' } })();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it('gates after a request to an origin of apiOrigins that carried a token', async () => {
+      const s = await session(later('flow:buy:1', { apiOrigins: ['http://api.test'] }));
+      s.send({ url: 'http://api.test/cart', type: 'fetch', headers: { authorization: 'Bearer abc' } });
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([true]);
+    });
+
+    it.each([
+      ['a CSRF token, which an anonymous page sends too', { url: `${APP}/api/cart`, type: 'fetch', headers: { 'x-csrf-token': 'abc' } }],
+      ['a token sent to another site', { url: 'http://stats.test/collect', type: 'fetch', headers: { 'x-auth-token': 'abc', authorization: 'Bearer abc' } }],
+    ])('stays advisory after %s', async (_name, sent) => {
+      const s = await session(later('flow:buy:1'));
+      s.send(sent);
+      s.send(me)();
+      expect(await gatesOfMe(s)).toEqual([false]);
+    });
+
+    it('is still advisory while a page loads, after a request that carried a token', async () => {
+      const s = await session({ anonymous: true });
+      s.send({ url: `${APP}/api/cart`, type: 'fetch', headers: { 'x-auth-token': 'abc' } });
+      s.send({ ...me, headers: { 'x-auth-token': 'abc' } })();
+      expect(await gatesOfMe(s)).toEqual([false]);
     });
 
     it('gates a request that was not seen leaving', async () => {

@@ -167,15 +167,14 @@ class ConsoleSession implements CheckSession {
 
   /**
    * What a `console.error` says about whose it is: by the frame it was refused, else by where it was written. The browser's
-   * own message stands at no line or column; one that a script of the app wrote is the app's, whatever it says.
+   * own message stands at no line or column; a text that a script wrote stands at one, whatever the address of the script,
+   * and then its words say nothing.
    */
   private proofOf(text: string, { url, lineNumber, columnNumber }: ReturnType<ConsoleMessage['location']>): Proof {
+    const refused = lineNumber > 0 || columnNumber > 0 ? undefined : webAddress(REFUSED_FRAME.exec(text)?.[1]);
+    if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', origin: refused.origin };
     const at = webAddress(url);
-    const own = at !== undefined && this.isFirstParty(at.origin);
-    const refused = webAddress(REFUSED_FRAME.exec(text)?.[1]);
-    const byAppScript = own && (lineNumber > 0 || columnNumber > 0);
-    if (refused && !byAppScript && !this.isFirstParty(refused.origin)) return { kind: 'refused', origin: refused.origin };
-    return at && !own ? { kind: 'frame', ...at } : OWN;
+    return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
   }
 
   private isAppsOwn(proof: Proof): boolean {
