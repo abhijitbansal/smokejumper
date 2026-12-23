@@ -286,7 +286,8 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
         '/api-origin/trigger-xhr-503.html': doc(`var x = new XMLHttpRequest(); x.open('POST', '${api.url}/xhr-fail'); x.send();`),
         '/api-origin/trigger-fetch-dropped.html': doc(`fetch('${api.url}/drop').catch(function () {});`),
         '/api-origin/clean-fetch-200.html': doc(`fetch('${api.url}/ok').catch(function () {});`),
-        '/api-origin/clean-image-404.html': doc(`var i = new Image(); i.src = '${api.url}/missing.png'; document.body.appendChild(i);`),
+        '/api-origin/trigger-image-404.html': doc(`var i = new Image(); i.src = '${api.url}/missing.png'; document.body.appendChild(i);`),
+        '/api-origin/clean-beacon-404.html': doc(`new Image().src = '${api.url}/missing.png';`),
         '/api-origin/clean-unlisted-host.html': doc(`fetch('${unlisted.url}/orders').catch(function () {});`),
       },
     });
@@ -351,12 +352,23 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
 
   it.each([
     ['a fetch that succeeds', 'clean-fetch-200'],
-    ['a failing image (only fetch and XHR count)', 'clean-image-404'],
+    ['a failing image that is never put on the page (a beacon)', 'clean-beacon-404'],
   ])('raises nothing for %s on an apiOrigins host', async (_name, page) => {
     const r = await run(page, [api.url]);
     expect(r.warnings).toEqual([]);
     expect(summarize(r)).toEqual([]);
     expect((await run('trigger-fetch-500', [api.url])).findings).toHaveLength(1); // positive control: the origin is watched
+  });
+
+  // D504 amends D124: the picture of an app's own second host is missed like one of the page's own origin
+  it('a failing image that leaves a gap gates on an apiOrigins host, and is advisory on any other', async () => {
+    const listed = await run('trigger-image-404', [api.url]);
+    expect(listed.warnings).toEqual([]);
+    expect(listed.findings).toHaveLength(1);
+    expect(listed.findings[0]).toMatchObject({ severity: 'medium', gating: true, request: { url: `${api.url}/missing.png`, resourceType: 'image' } });
+    const unlisted = await run('trigger-image-404', undefined);
+    expect(unlisted.findings).toHaveLength(1);
+    expect(unlisted.findings[0]).toMatchObject({ severity: 'medium', gating: false, request: { url: `${api.url}/missing.png`, resourceType: 'image' } });
   });
 
   it('raises nothing for a 500 from a host that apiOrigins does not list', async () => {
