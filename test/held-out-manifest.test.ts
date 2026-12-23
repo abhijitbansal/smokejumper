@@ -52,7 +52,7 @@ describe('the held-out manifest', () => {
 
   it('keeps exactly these planted bugs pending, each for a reason that names the roadmap item', () => {
     const pending = manifest.filter((i) => i.pending);
-    expect(pending.map((i) => i.id)).toEqual(['bug-cookie-banner-covers-cta', 'bug-soft-404-team-photo', 'bug-delete-confirm-throws']);
+    expect(pending.map((i) => i.id)).toEqual(['bug-soft-404-team-photo', 'bug-delete-confirm-throws']);
     for (const item of pending) expect(item.pendingReason).toMatch(/roadmap item [34]/);
   });
 

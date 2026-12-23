@@ -2,13 +2,11 @@
   {
     "id": "bug-cookie-banner-covers-cta",
     "route": "/",
-    "check": "occlusion",
+    "check": "layout",
     "expected": "finding",
     "modes": ["crawl", "run"],
     "viewports": [375],
-    "match": { "messageIncludes": "Start a project" },
-    "pending": true,
-    "pendingReason": "no check looks for a fixed element that covers a button yet (roadmap item 3, the interactive-target occlusion check)"
+    "match": { "rule": "covered", "messageIncludes": "Start a project" }
   },
   {
     "id": "bug-inventory-api-500",

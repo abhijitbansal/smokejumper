@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { beaconTrapProblem, startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { watchServer } from './eval-servers.ts';
-import { gate, gatePerf, gateSecurity, lintHeldOutPerf, lintHeldOutSecurity, lintManifest, scoreCliRun, scorePerf, scoreSecurity, type EvalMode, type EvalFinding, type ManifestItem, type PerfScore, type Score, type ScorePage, type SecurityScore } from './eval-score.ts';
+import { gate, gateLayout, gatePerf, gateSecurity, lintHeldOutPerf, lintHeldOutSecurity, lintManifest, scoreCliRun, scoreLayout, scorePerf, scoreSecurity, type EvalMode, type EvalFinding, type LayoutScore, type ManifestItem, type PerfScore, type Score, type ScorePage, type SecurityScore } from './eval-score.ts';
 import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -249,25 +249,29 @@ interface ScoredRun {
   perf: PerfScore;
   /** The advisory security findings, scored apart in the same way. */
   security: SecurityScore;
+  /** The advisory layout findings, scored apart in the same way, on both apps. */
+  layout: LayoutScore;
 }
+
+const ADVISORY_GATES = { perf: gatePerf, security: gateSecurity, layout: gateLayout };
 
 async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string): Promise<ScoredRun[]> {
   const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
   return runs.map((run) => {
     const report = { findings: run.findings, pages: run.passes };
-    return { run, score: scoreCliRun(run, manifest), perf: scorePerf(report, manifest, run.mode), security: scoreSecurity(report, manifest, run.mode) };
+    return { run, score: scoreCliRun(run, manifest), perf: scorePerf(report, manifest, run.mode), security: scoreSecurity(report, manifest, run.mode), layout: scoreLayout(report, manifest, run.mode) };
   });
 }
 
 /** An advisory section of a score table, scored apart, whose failures still fail the target. True when every mode passes its gate. */
-function printAdvisoryScores(check: 'perf' | 'security', results: ScoredRun[]): boolean {
+function printAdvisoryScores(check: keyof typeof ADVISORY_GATES, results: ScoredRun[]): boolean {
   let pass = true;
   for (const result of results) {
     const { mode } = result.run;
     const score = result[check];
     const fp = score.falsePositives.length;
     console.log(`${check} (advisory, scored apart): ${mode} recall ${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable}), ${fp} false positive(s)`);
-    const g = check === 'perf' ? gatePerf(score) : gateSecurity(score);
+    const g = ADVISORY_GATES[check](score);
     if (g.pass) continue;
     pass = false;
     for (const reason of g.reasons) console.log(`  GATE FAIL (${check}, ${mode}): ${reason}`);
@@ -382,7 +386,7 @@ function readManifests(): Manifests {
   };
 }
 
-/** The scored run of buggy-shop and what it prints; true when its recall, its perf, its security and its plan check pass. */
+/** The scored run of buggy-shop and what it prints; true when its recall, its perf, its security, its layout and its plan check pass. */
 async function scoreBuggyShop(manifests: Manifests, ws: string, fixtureWatcher: ReturnType<typeof watchSpawned>): Promise<boolean> {
   const buggyShop = await whileServersLive(scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws), [fixtureWatcher]);
   console.log('\n== buggy-shop (Next.js) ==');
@@ -390,9 +394,10 @@ async function scoreBuggyShop(manifests: Manifests, ws: string, fixtureWatcher: 
   console.log('');
   const perfPass = printAdvisoryScores('perf', buggyShop);
   const securityPass = printAdvisoryScores('security', buggyShop);
+  const layoutPass = printAdvisoryScores('layout', buggyShop);
   const planned = await planCheck();
   console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
-  const pass = scoresPass && perfPass && securityPass && planned.ok;
+  const pass = scoresPass && perfPass && securityPass && layoutPass && planned.ok;
   console.log('\nfindings per route:');
   for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
   console.log('\nnot scored: the shipping-total judge bug (needs a model).');
@@ -404,9 +409,11 @@ async function scoreHeldOut(heldOut: Awaited<ReturnType<typeof startHeldOut>>, m
   const heldOutScores = await whileServersLive(scoreTarget(heldOut.target, manifests.heldOut, ws), [heldOut.watcher]);
   console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
   const heldOutScored = printScores(heldOutScores);
+  console.log('');
+  const layoutPass = printAdvisoryScores('layout', heldOutScores);
   const beaconProblem = beaconTrapProblem(heldOut.backends.beaconCount());
   if (beaconProblem !== null) console.log(`  GATE FAIL (held-out-vite): ${beaconProblem}`);
-  const pass = heldOutScored && beaconProblem === null;
+  const pass = heldOutScored && layoutPass && beaconProblem === null;
   printPending(manifests.heldOut);
   console.log('\nfindings per route:');
   for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);

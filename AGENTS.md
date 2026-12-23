@@ -24,6 +24,7 @@ smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Acti
 - `eval` is a gate: recall 100 percent and 0 false positives in both modes against the planted bugs and traps of `fixtures/buggy-shop` and `fixtures/held-out-vite`, and 0 model calls. Fix the check, never the expectation.
 - `eval` scores `perf` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: perf` items of its manifest; a perf finding need not gate to count.
 - `eval` scores `security` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: security` items of its manifest; a security finding never gates.
+- `eval` scores `layout` in its own section, on both fixtures: recall 100 percent and 0 false positives against the `check: layout` items of their manifests; a layout finding never gates.
 - Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. At most five browser-heavy commands at a time.
 
 ## Commands
