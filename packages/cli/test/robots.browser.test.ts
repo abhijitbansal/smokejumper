@@ -50,7 +50,9 @@ describe('a crawl of a site that is not the baseURL', () => {
     expect(run.privatePaths).toEqual([]);
     expect(run.paths).toEqual(expect.arrayContaining(['/robots.txt', '/open', '/hop']));
     expect(site.requests.filter((q) => q.url === '/robots.txt')).toHaveLength(1);
-    expect(await warningsOf(run.cwd)).toEqual([`robots.txt of ${site.url} left out 2 links; --ignore-robots (or crawl.robots: ignore) checks them`]);
+    const line = `robots.txt of ${site.url} left out 2 links; --ignore-robots (or crawl.robots: ignore) checks them`;
+    expect(await warningsOf(run.cwd)).toEqual([line]);
+    expect(run.stderr).toContain(line);
   });
 
   it.each([
@@ -68,8 +70,9 @@ describe('a crawl of a site that is not the baseURL', () => {
     const run = await crawl(site);
     expect(run.code).toBe(0);
     expect((await latestRun(run.cwd)).report.pages.map((p: { url: string }) => p.url)).toEqual([`${site.url}/`]);
-    expect(await warningsOf(run.cwd)).toEqual([`robots.txt of ${site.url} left out 3 links and only the start page was checked; --ignore-robots (or crawl.robots: ignore) checks them`]);
-    expect(run.stderr).toContain('--ignore-robots');
+    const line = `robots.txt of ${site.url} left out 3 links and only the start page was checked; --ignore-robots (or crawl.robots: ignore) checks them, and --project takes this address as the config's own app`;
+    expect(await warningsOf(run.cwd)).toEqual([line]);
+    expect(run.stderr).toContain(line);
   });
 
   it.each([

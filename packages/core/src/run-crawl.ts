@@ -514,15 +514,20 @@ async function obeyRobots(c: Crawler, start: string[]): Promise<void> {
   if ('tooLarge' in file) s.warnings.push(`robots.txt of ${origin} is over ${ROBOTS_MAX_BYTES / 1000} KB; its rules are not applied`);
 }
 
-/** Says how much robots.txt left out, and that the start page stands alone when it did: such a crawl is not a silent pass. */
+/**
+ * Says how much robots.txt left out, in the report and on the terminal, so a smaller crawl is not a silent pass. When the
+ * start page stands alone the line also names the way to say that the site is the user's own.
+ */
 function sayWhatRobotsLeftOut(c: Crawler): void {
   const links = c.s.robotsLinks.size;
   if (links === 0) return;
-  const alone = c.visited.size <= 1;
-  const line = `robots.txt of ${c.origin} left out ${links} ${links === 1 ? 'link' : 'links'}${alone ? ' and only the start page was checked' : ''}; --ignore-robots (or crawl.robots: ignore) checks them`;
+  const counted = `left out ${links} ${links === 1 ? 'link' : 'links'}`;
+  const line =
+    c.visited.size <= 1
+      ? `robots.txt of ${c.origin} ${counted} and only the start page was checked; --ignore-robots (or crawl.robots: ignore) checks them, and --project takes this address as the config's own app`
+      : `robots.txt of ${c.origin} ${counted}; --ignore-robots (or crawl.robots: ignore) checks them`;
   c.s.warnings.push(line);
-  // a run that checked the start page alone says so on the terminal too, not only in the report
-  if (alone) c.s.deps.log.warn(line);
+  c.s.deps.log.warn(line);
 }
 
 /** A crawl: admit the start URL, then visit round after round until no page is new. */

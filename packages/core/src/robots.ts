@@ -61,9 +61,10 @@ function groupsOf(text: string): Group[] {
         takingAgents = true;
       }
       group.agents.push(agentOf(value));
-    } else if ((key === 'allow' || key === 'disallow') && group !== undefined) {
+    } else {
+      // any other line ends the list of agents: a group with only `Crawl-delay` is not joined to the next one
       takingAgents = false;
-      if (value !== '') group.rules.push({ allow: key === 'allow', pattern: sameForm(value) });
+      if ((key === 'allow' || key === 'disallow') && group !== undefined && value !== '') group.rules.push({ allow: key === 'allow', pattern: sameForm(value) });
     }
   }
   return groups;

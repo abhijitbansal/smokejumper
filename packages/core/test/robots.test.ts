@@ -21,6 +21,15 @@ describe('parseRobots: which group applies', () => {
     expect(['/a', '/b', '/c', '/d'].map((path) => allows(text, path))).toEqual([false, false, false, true]);
   });
 
+  it.each([['Crawl-delay: 5'], ['Sitemap: /map.xml'], ['Host: example.test']])('ends the list of agents at %s, so the next group is not joined to it', (line) => {
+    const text = `User-agent: *\n${line}\n\nUser-agent: badbot\nDisallow: /`;
+    expect(allows(text, '/page')).toBe(true);
+  });
+
+  it('reads agent lines with only blank and comment lines between them as one group', () => {
+    expect(allows('User-agent: *\n\n# the rest\nnot a record\nUser-agent: badbot\nDisallow: /', '/page')).toBe(false);
+  });
+
   it('has no rule without a group, and ignores comments, a byte order mark and the case of the keys', () => {
     expect(allows('Disallow: /', '/a')).toBe(true);
     expect(allows('\uFEFF# all\r\nUSER-AGENT: * # every one\r\nDISALLOW: /a # this', '/a')).toBe(false);
