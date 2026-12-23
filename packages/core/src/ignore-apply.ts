@@ -3,7 +3,7 @@ import { matchesRouteGlobs, matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS, type Ig
 import { everywhereKeys, MAX_FOLDED_TEXTS, SEVERITY_RANK } from './findings';
 import { isHashPage } from './hash-page';
 import { entryRuleText, entryText, IGNORE_FILE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, type IgnoreEntry } from './ignore-file';
-import { capText, MAX_REPORT_STRING_CHARS, redactText } from './redact';
+import { capText, MAX_REPORT_STRING_CHARS, redactForIdentity, redactText } from './redact';
 import type { Finding, FindingSuppression } from './types';
 
 export interface Ignoring {
@@ -91,10 +91,14 @@ const pathnameOf = (url: string): string | undefined => {
   }
 };
 
-/** The texts `match` reads, as the report shows them. */
+/**
+ * The texts `match` reads: as the report shows them, and, where a path rule masks more now, as it showed them before, so that
+ * a rule written for such an address still holds.
+ */
 function textsOf(f: Finding): string[] {
   const request = f.request ? `${f.request.method} ${f.request.url}` : undefined;
-  return [f.selector, f.message, request].filter((text): text is string => text !== undefined).map((text) => redactText(text));
+  const given = [f.selector, f.message, request].filter((text): text is string => text !== undefined);
+  return given.flatMap((text) => [...new Set([redactText(text), redactForIdentity(text)])]);
 }
 
 /** Whether a finding is of the check, rule and route of the rule; its text is asked apart, for all findings at once. */

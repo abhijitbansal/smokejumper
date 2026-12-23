@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
-import { addressPaths, isDestructivePath, redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
+import { addressPaths, isDestructivePath, redactForIdentity,type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, slowSuspects, unusedBytes, type AuditOptions, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
 import { loadAgain, maySend, readLoad, type LoadRead } from './perf-load';
@@ -72,11 +72,11 @@ function readImages(_arg: null, cssPath: (el: Element) => string): ImageRead {
   return { images, viewportHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio };
 }
 
-/** An address as the request log writes it: no fragment, masked. */
+/** An address as the request log keeps it: no fragment, masked. */
 function logged(address: string): string {
   const url = new URL(address);
   url.hash = '';
-  return redactText(url.href);
+  return redactForIdentity(url.href);
 }
 
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
@@ -195,7 +195,7 @@ class PerfSession implements CheckSession {
       const scriptUrls = new Set((this.ctx.requests?.() ?? []).filter((e) => e.resourceType === 'script').map((e) => e.url));
       const entries = await page.coverage.stopJSCoverage();
       for (const { url, source, functions } of entries) {
-        const redacted = redactText(url);
+        const redacted = redactForIdentity(url);
         if (source === undefined || !scriptUrls.has(redacted)) continue;
         this.scripts.push({ url: redacted, sourceLength: source.length, unused: unusedBytes(source.length, functions) });
       }

@@ -1,15 +1,17 @@
 import type { Page, Request as PwRequest } from 'playwright';
 import { matchesPathGlobs } from '@smokejumper/spec';
-import { capText } from './redact';
+import { capText, redactForIdentity, redactText } from './redact';
 
 /** The most characters of a URL or a header value that the log keeps: a page chooses both, and the log is one string. */
 const MAX_LOGGED_CHARS = 10_000;
 /**
  * Redacted, then cut: `capText` does both, in that order. A text that the cut will shorten goes through `scrub` (the run's known
  * secrets) first, so the cut cannot split a known value and leave its start; a shorter one is left whole for the scrub at write time.
+ * The path keeps what `redactText` would mask there: the checks tell one request from another by this text, and
+ * `requestLogText` masks it when the log is written.
  */
 const logged = (text: string, scrub?: (text: string) => string): string =>
-  capText(scrub !== undefined && text.length > MAX_LOGGED_CHARS ? scrub(text) : text, MAX_LOGGED_CHARS);
+  capText(scrub !== undefined && text.length > MAX_LOGGED_CHARS ? scrub(text) : text, MAX_LOGGED_CHARS, redactForIdentity);
 
 export interface RequestTiming {
   dnsMs: number | null;
@@ -66,14 +68,14 @@ export function isLongRequest(url: string, longRequests: readonly string[]): boo
 }
 
 /**
- * The text of a request log file: two spaces, a newline at the end. With `scrub` (`RunDeps.scrubSaved`) the address and the failure of
- * each entry (the two free-text fields) are scrubbed first and the whole is written after, so a value is replaced before JSON escapes
- * it. No other field goes through it: `resourceType`, `contentType` and the rest are words that code reads. The entries in memory
- * are not changed.
+ * The text of a request log file: two spaces, a newline at the end. The address and the failure of each entry (the two free-text
+ * fields) are redacted, and with `scrub` (`RunDeps.scrubSaved`) scrubbed first; the whole is written after, so a value is replaced
+ * before JSON escapes it. No other field goes through it: `resourceType`, `contentType` and the rest are words that code reads.
+ * The entries in memory are not changed.
  */
 export function requestLogText(entries: readonly RequestLogEntry[], scrub?: (text: string) => string): string {
-  const saved = scrub ? entries.map((entry) => scrubFreeText(entry, scrub)) : entries;
-  return `${JSON.stringify(saved, null, 2)}\n`;
+  const safe = (text: string): string => redactText(scrub ? scrub(text) : text);
+  return `${JSON.stringify(entries.map((entry) => scrubFreeText(entry, safe)), null, 2)}\n`;
 }
 
 function scrubFreeText(entry: RequestLogEntry, scrub: (text: string) => string): RequestLogEntry {

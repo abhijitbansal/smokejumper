@@ -1,0 +1,120 @@
+/**
+ * What `redactText` masks in a path, where no `?name=` announces it: a pair that is percent-encoded or set between
+ * slashes, an opaque token after a word that says what it is, a webhook, an email address. It reads the text as it was
+ * written and returns the spans to hide (D291). Loaded by `redact.ts` with its extension, as `scripts/eval-url.ts`
+ * loads that file with plain Node.
+ */
+import { hiddenSpan, type Span } from './secret-shapes.ts';
+
+/** What the rules of `redact.ts` know, handed in so that neither file imports the other. */
+export interface PairRules {
+  isCredentialName(name: string): boolean;
+  /** Whether a text holds user info, or a pair with a credential name behind `?`, `&`, `#` or `;`. */
+  holdsCredential(text: string): boolean;
+  /** Percent-decoded byte by byte: a broken escape stays as it is. */
+  decode(text: string): string;
+  maxDecodes: number;
+}
+
+const SEGMENT = /[^\s"'<>/?#]+/g;
+// `name=value` or `name:value` that is a segment of its own, or starts one
+const PATH_PAIR = /^([A-Za-z_][A-Za-z0-9_.-]{0,63})([=:])([^&;,)\]}]+)/;
+// the line and column of a file in a stack trace (`auth.js:12:5`, `/auth:12`)
+const LINE_AND_COLUMN = /^\d+(?::\d+)*$/;
+// the words of a segment after which an opaque segment is the secret itself, and a shop's ids are not (`/product/<uuid>`)
+const TOKEN_WORDS: ReadonlySet<string> = new Set([
+  'reset', 'invite', 'invites', 'invitation', 'invitations', 'verify', 'verification', 'confirm', 'confirmation', 'activate', 'activation',
+  'token', 'tokens', 'magic', 'share', 'shared', 'unsubscribe', 'recover', 'recovery',
+]);
+const WORD_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/;
+// 20 or more characters of hex or base64url, and what may follow them in a sentence or a path parameter; a file name
+// (`<hex>.png`) is none
+const LONG_RUN = /^([A-Za-z0-9_-]{20,})(?:[;&].*|[.,:!=)\]}|]*)$/;
+const HEX = /^[0-9a-f]+$/i;
+// the address of an incoming webhook, whose last part is the secret
+const WEBHOOK = /\/services\/T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/([A-Za-z0-9]{16,})/g;
+const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24}))/g;
+// `vue@3.4.21/dist/vue.js`, `logo@2x.png`, `icon@dark.svg`: a version or a file, not an address
+const FILE_ENDING = /^(?:avif|bmp|css|gif|html?|ico|jpe?g|js|jsx|json|map|mjs|cjs|mp4|pdf|png|scss|svg|svelte|ts|tsx|txt|vue|webm|webp|woff2?|xml)$/i;
+const PIXEL_DENSITY = /^\d+(?:\.\d+)?x\./i;
+const VERSION = /^\d+\.\d+\./;
+
+/** A part of a segment that reads as a word or a short number: letters of one case or capitalised, digits, `v2`, `3x`. */
+const WORD_PART = /^(?:\p{Ll}{1,24}|\p{Lu}{1,24}|\p{Lu}\p{Ll}{0,23}|\d{1,4}|[vV]\d{1,3}|\d{1,3}[xX])?$/u;
+/** A run of hex letters that no word is as long as. */
+const HEX_LETTERS = /^(?:[a-f]{16,}|[A-F]{16,})$/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** Whether a decoded segment is words and short numbers between `-` `_` `.` `~`. A UUID never is. */
+export function readsAsWords(text: string): boolean {
+  return !UUID.test(text) && text.split(/[-_.~]/).every((part) => WORD_PART.test(part) && !HEX_LETTERS.test(part));
+}
+
+const mixesClasses = (text: string): boolean => [/[a-z]/, /[A-Z]/, /\d/].filter((kind) => kind.test(text)).length >= 2;
+
+/** Whether `run` reads as a token: a UUID, a long hex, or base64url of mixed classes; a slug of words does not. */
+const isOpaque = (run: string): boolean => (HEX.test(run) || mixesClasses(run)) && !readsAsWords(run);
+
+const saysToken = (segment: string): boolean => segment.split(WORD_BREAK).some((word) => TOKEN_WORDS.has(word.toLowerCase()));
+
+/** The value of a pair that starts `segment`, as offsets into it, when its name is a credential name. */
+function pairValue(segment: string, rules: PairRules): [number, number] | null {
+  const [whole, name = '', sep = '', value = ''] = PATH_PAIR.exec(segment) ?? [];
+  if (whole === undefined || !rules.isCredentialName(name)) return null;
+  // `file.ext:12` names a place in a file, not a pair
+  if (sep === ':' && (name.includes('.') || LINE_AND_COLUMN.test(value))) return null;
+  return [name.length + 1, whole.length];
+}
+
+/** `segment` as written and as each round of decoding shows it. */
+function readings(segment: string, rules: PairRules): string[] {
+  const out = [segment];
+  for (let round = 0; round < rules.maxDecodes && segment.includes('%'); round += 1) {
+    const next = rules.decode(out[out.length - 1] as string);
+    if (next === out[out.length - 1]) break;
+    out.push(next);
+  }
+  return out;
+}
+
+const holdsPair = (text: string, rules: PairRules): boolean => rules.holdsCredential(text) || text.split('/').some((part) => pairValue(part, rules) !== null);
+
+const holdsEmail = (text: string): boolean =>
+  text.includes('@') && Array.from(text.matchAll(EMAIL)).some(([, domain = '', ending = '']) => !FILE_ENDING.test(ending) && !PIXEL_DENSITY.test(domain) && !VERSION.test(domain));
+
+/** The spans of one path segment that starts at `at` and follows the segment `before`. */
+function segmentSpans(segment: string, at: number, before: string, rules: PairRules): Span[] {
+  const [written = segment, ...decoded] = readings(segment, rules);
+  // only the decoded text shows it: the whole segment goes, and the decoded text is never written out
+  const hidden = [written, ...decoded].some(holdsEmail) || (!holdsPair(written, rules) && decoded.some((text) => holdsPair(text, rules)));
+  if (hidden) return [hiddenSpan(at, at + segment.length)];
+  const spans: Span[] = [];
+  const value = pairValue(segment, rules);
+  if (value !== null) spans.push(hiddenSpan(at + value[0], at + value[1]));
+  const run = saysToken(before) ? LONG_RUN.exec(segment)?.[1] : undefined;
+  if (run !== undefined && isOpaque(run)) spans.push(hiddenSpan(at, at + run.length));
+  return spans;
+}
+
+/** Whether what starts at `at` is a host and a port: it follows `scheme://`, or a `//` that starts an address. */
+const isAuthority = (text: string, at: number): boolean => text[at - 2] === '/' && (at < 3 || /[:\s"'(=,]/.test(text[at - 3] as string));
+
+/** The spans of every path segment of `text`: a run that follows a `/`. Read once, left to right. */
+export function pathSpans(text: string, rules: PairRules): Span[] {
+  if (!text.includes('/')) return [];
+  const spans: Span[] = [];
+  let previous = { end: -1, segment: '' };
+  for (const match of text.matchAll(SEGMENT)) {
+    const [segment] = match;
+    const at = match.index;
+    const before = at === previous.end + 1 ? previous.segment : '';
+    if (text[at - 1] === '/' && !isAuthority(text, at)) spans.push(...segmentSpans(segment, at, before, rules));
+    previous = { end: at + segment.length, segment };
+  }
+  for (const match of text.matchAll(WEBHOOK)) {
+    const secret = match[1] as string;
+    const end = match.index + match[0].length;
+    spans.push(hiddenSpan(end - secret.length, end));
+  }
+  return spans;
+}
