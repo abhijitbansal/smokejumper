@@ -74,14 +74,14 @@
   For readers of `report.json`: `pages[].incomplete` may hold `refused`, the route of a page behind `#/` holds the hash, and an `overflow` finding may have `details.tag`, `details.leftEdge` and `details.oldGroupKey`.
 - Journeys and statements on real sites:
 
-  - `plan` keeps the query of a page, so a page such as `/item?id=1` is tested as it was read, not as a blank page. A credential in the query, and a parameter that acts (`?action=delete`), is left out of the spec with a warning.
-  - The plan pack lists each link once, and two addresses of one page make one spec. When `plan --ingest` keeps a spec you accepted, it names the file and the command that updates it.
+  - `plan` keeps the plain part of a page's query, so a page such as `/item?id=1` is tested as it was read, not as a blank page. A parameter that could be a credential or personal data, or that acts (`?action=delete`), is left out of the spec with a warning. A short word or number under a harmless name is still written, and a token in a path is not always recognised, so read `route` and `url` before you commit a spec. A page with a credential in its path (`;jsessionid=`) gets no spec.
+  - The plan pack lists each link once, and two addresses of one page make one spec. When `plan --ingest` keeps a spec you accepted, it names the file and how to update it.
   - A site that limits requests (429) now gets advice on what to do.
   - A `Click` step finds a switch, a checkbox or a radio button, and when it cannot choose it says which of the matches can be clicked.
   - A page that is loaded twice is no longer reported for asking for the same data twice.
-  - One fault of one component, such as a missing label on every filter, is one card that lists all the places.
+  - One fault of one component, such as a missing label on every filter, is one card that lists every place; the pull request comment lists ten of them. Fields that only share a utility class stay apart. "Everywhere" says how many entries it writes, and "On this page only" takes every place on that page.
   - When a review judges one of your spec's statements as failed, the summary and the first screen of the report name it.
-  - Without an API key, your coding agent judges the page as a new visitor sees it, and on a phone it sees further than the first screen. A statement about what is left after a journey is answered `unsure`.
+  - Without an API key, your coding agent judges the page as a new visitor sees it, and on a phone it sees further than the first screen. A statement about what is left after a journey is answered `unsure`: write it as the `expect` of a flow.
 
 ### Tested on public sites
 
