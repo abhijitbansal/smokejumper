@@ -5,6 +5,8 @@ import { jsonPath, REVIEW_LEVELS, routesLine } from './review-schema';
 export const ANOMALY_KINDS = ['regression', 'n-plus-one', 'waterfall', 'over-fetch', 'purpose-mismatch', 'cache-miss', 'other'] as const;
 export const MAX_ANOMALIES = 100;
 export const MAX_ANOMALY_CITES = 10;
+/** The most characters of the `route` of an anomaly: a longer route of a run cannot be named by an answer. */
+export const MAX_ANOMALY_ROUTE_CHARS = 500;
 
 /**
  * An anomaly as the answer file writes it: closed, so a misspelt key is an error the writer can fix. `cites` is what it
@@ -12,7 +14,7 @@ export const MAX_ANOMALY_CITES = 10;
  */
 export const anomalySchema = z
   .object({
-    route: z.string().min(1).max(500),
+    route: z.string().min(1).max(MAX_ANOMALY_ROUTE_CHARS),
     viewport: z.number().int().min(1).optional(),
     kind: z.enum(ANOMALY_KINDS),
     severity: z.enum(REVIEW_LEVELS),

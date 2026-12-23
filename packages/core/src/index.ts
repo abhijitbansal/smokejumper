@@ -8,6 +8,7 @@ export {
   anomalySchema,
   MAX_ANOMALIES,
   MAX_ANOMALY_CITES,
+  MAX_ANOMALY_ROUTE_CHARS,
   storedAnomalySchema,
   validateAnalysisAnswer,
   type AnalysisAnswer,
