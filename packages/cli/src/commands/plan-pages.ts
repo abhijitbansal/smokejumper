@@ -188,7 +188,7 @@ export async function crawlAll(
     failed: [],
     hashPages: new Set(),
   };
-  if (state.carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
+  if (state.carriesAccess && addressPaths(start).some(isDestructivePath)) throw new InfraError(destructiveMessage(routeOfUrl(start)));
   const startGlob = excludingGlob(excludes, start.pathname);
   if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob, excludeListOf(config, startGlob)));
   const pages: Crawled[] = [];

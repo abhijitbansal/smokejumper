@@ -173,7 +173,7 @@ export async function visit(
 ): Promise<Crawled | NotCrawled> {
   const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
-  if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
+  if (carriesAccess && addressPaths(new URL(url)).some(isDestructivePath)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
   if (carriesAccess) {
     const refused = await refusalBeforeLoad(url, http, excludes);
     if (refused !== undefined) return { status: null, error: refused };
