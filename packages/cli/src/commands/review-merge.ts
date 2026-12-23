@@ -38,8 +38,8 @@ const isVisualAnswer = (part: AnswerPart): boolean =>
   basename(part.file) === VISUAL_ANSWER || (typeof part.rest === 'object' && part.rest !== null && 'answers' in part.rest);
 
 /** One file checked: the errors of the schema, those a judge-only pack adds, and those of `specUpdates`, in that order. */
-function checkPart(part: AnswerPart, ctx: MergeContext, partial: boolean): MergedAnswer {
-  const checked = validateReviewAnswer(part.rest, { ...ctx.context, ...(partial ? { partial: true } : {}), ...(isVisualAnswer(part) ? { visual: true } : {}) });
+function checkPart(part: AnswerPart, ctx: MergeContext, partial: boolean, visual = isVisualAnswer(part)): MergedAnswer {
+  const checked = validateReviewAnswer(part.rest, { ...ctx.context, ...(partial ? { partial: true } : {}), ...(visual ? { visual: true } : {}) });
   const updates = validateSpecUpdates(part.specUpdates, ctx.refreshable);
   const problems = [
     ...(checked.ok ? (ctx.judgeOnly ? judgeOnlyProblems(checked.answer) : []) : checked.errors),
@@ -132,7 +132,9 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
 
   const repeated = repeatedFindings(good);
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
-  const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer)), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false);
+  // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have
+  // was asked of each file above
+  const whole = checkPart({ file: '', rest: joined(good.map((g) => g.answer)), specUpdates: lists.length > 0 ? lists : undefined }, ctx, false, false);
   const problems = [...repeated, ...(whole.ok ? [] : whole.errors)];
   return problems.length === 0 ? whole : { ok: false, errors: problems };
 }

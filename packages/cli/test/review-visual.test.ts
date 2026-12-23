@@ -313,6 +313,16 @@ describe('review --ingest with several answer files', () => {
     expect(r.stderr).not.toContain('findings[0]');
   });
 
+  it('attaches an answer.json without loss beside a visual answer that answers questions', async () => {
+    const { cwd, dir } = await packed();
+    const first = await answerFile(dir, 'answer.json', { reviewer: {}, findings: [oldFinding({ title: 'A typo', category: 'wording' })] });
+    const second = await answerFile(dir, 'visual-answer.json', { reviewer: {}, findings: [finding()], answers });
+    const r = await review(cwd, [dir, '--ingest', first, '--ingest', second]);
+    expect(r.stderr).not.toContain('loss');
+    expect(r.code).toBe(0);
+    expect((await stored(dir))?.findings.map((f) => f.title)).toEqual(['A typo', finding().title]);
+  });
+
   it('takes a visual finding without loss from an answer file of 0.4.0', async () => {
     const { cwd, dir } = await packed();
     const file = await answerFile(dir, 'answer.json', { reviewer: {}, findings: [oldFinding()] });
