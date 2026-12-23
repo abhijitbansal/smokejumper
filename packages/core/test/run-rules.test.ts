@@ -65,7 +65,7 @@ async function run(pages: Record<string, Fake>, check = headers()) {
 
 const headerFindings = (outcome: RunOutcome) => outcome.findings.filter((f) => f.target === 'missing-headers').map((f) => f.route).sort();
 const found = (outcome: RunOutcome) => outcome.findings.map((f) => `${f.route} ${f.target}`).sort();
-const said = (outcome: RunOutcome) => [outcome.looked?.rulesOff, outcome.warnings.filter((w) => w === WHY)];
+const said = (outcome: RunOutcome) => [outcome.looked?.rulesOff, outcome.warnings];
 
 afterEach(() => void vi.useRealTimers());
 
@@ -82,15 +82,15 @@ describe('a rule that every page of the run has to clear', () => {
     expect(said(outcome)).toEqual([[], []]);
   });
 
-  it.each<[string, Fake]>([
-    ['did not load', { unreachable: true }],
-    ['was cut off for the check', { facts: [CLEAR], capped: ['security'] }],
-    ['moved to an excluded path', { movedTo: '/gone', facts: [CLEAR] }],
-    ['was never loaded, as it redirects to an excluded path', { leftOut: true }],
-  ])('keeps them when a page %s', async (_name, page) => {
+  it.each<[string, Fake, string[]]>([
+    ['did not load', { unreachable: true }, []],
+    ['was cut off for the check', { facts: [CLEAR], capped: ['security'] }, []],
+    ['moved to an excluded path', { movedTo: '/gone', facts: [CLEAR] }, ['/b@1440: the page moves to the excluded path /gone; not checked']],
+    ['was never loaded, as it redirects to an excluded path', { leftOut: true }, ['route /b redirects to the excluded path http://app.test/gone; not checked']],
+  ])('keeps them when a page %s', async (_name, page, warnings) => {
     const outcome = await run({ '/a': clear, '/b': page });
     expect(headerFindings(outcome)).toContain('/a');
-    expect(said(outcome)).toEqual([[], []]);
+    expect(said(outcome)).toEqual([[], warnings]);
   });
 
   it('keeps them when a page was not reached in time', async () => {
