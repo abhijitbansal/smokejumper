@@ -454,7 +454,9 @@ function addFlowBlocks(sections: Sections, report: Report): void {
   if (report.flows.length === 0) return;
   const { blocks, maxRows } = sections;
   const f = report.summary.flows;
-  blocks.push(['### Flows'], [`${f.passed} passed, ${f.healed} healed, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
+  // a healed flow passed, as the lead line says it; how many were healed is added to that word
+  const passed = `${f.passed + f.healed} passed${f.healed > 0 ? ` (${f.healed} healed)` : ''}`;
+  blocks.push(['### Flows'], [`${passed}, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
   const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
   if (notPassed.length > 0) {
     blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));

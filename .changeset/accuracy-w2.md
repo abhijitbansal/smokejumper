@@ -13,6 +13,7 @@ Crawls and flows on real sites:
 Reports and drafts:
 
 - The summary counts user journeys by how they ended (`8 user journeys (6 passed, 2 failed)`).
+- In `summary.md`, the Flows line counts a healed flow as passed, as the first line does: `6 passed (1 healed), 0 failed, 0 skipped`.
 - A failed flow of a draft spec shows as skipped, with why, in the JUnit report, not as passed.
 - After `review --ingest`, the judgment counts include your agent's verdicts.
 - A second `plan --ingest` corrects a draft that nobody has changed, instead of skipping it.
