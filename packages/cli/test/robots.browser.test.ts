@@ -77,11 +77,12 @@ describe('a crawl of a site that is not the baseURL', () => {
     ['is an HTML page', respond.html(RULES)],
     ['is sent with another status', respond.text(503, RULES)],
     ['redirects to a logout path', respond.redirect('/logout')],
+    ['redirects to a page with a query that acts', respond.redirect('/cart?add-to-cart=7')],
   ])('has no rules when robots.txt %s', async (_what, robots) => {
     const site = await siteWith(robots);
     const run = await crawl(site);
     expect(run.privatePaths).toEqual(['/private/a', '/private/b']);
-    expect(run.paths).not.toContain('/logout');
+    expect(run.paths.filter((path) => path.startsWith('/logout') || path.startsWith('/cart'))).toEqual([]);
     expect(await warningsOf(run.cwd)).toEqual([]);
   });
 

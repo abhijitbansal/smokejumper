@@ -1,9 +1,7 @@
-import { request as pwRequest } from 'playwright';
-import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { routeMatches, hasListedQuery, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
-import { apiContextOptions } from './http-access';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
@@ -506,14 +504,14 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
  */
 async function obeyRobots(c: Crawler, start: string[]): Promise<void> {
   const { s, origin } = c;
-  const api = await pwRequest.newContext(apiContextOptions(httpFor(s, origin), origin));
-  try {
-    const file = await readRobots(api, origin, (hop) => isDestructivePath(hop.pathname) || isLeftOut(s, hop.pathname) || isExcludedPath(s, hop.pathname));
-    if ('rules' in file) s.robots = { origin, start, rules: file.rules };
-    if ('tooLarge' in file) s.warnings.push(`robots.txt of ${origin} is over ${ROBOTS_MAX_BYTES / 1000} KB; its rules are not applied`);
-  } finally {
-    await api.dispose();
-  }
+  const http = httpFor(s, origin);
+  const file = await readRobots(origin, {
+    ...(http ? { http } : {}),
+    // the query rule is asked without counting: the address of robots.txt is no link of the site
+    refused: (hop) => isDestructivePath(hop.pathname) || isLeftOut(s, hop.pathname) || isExcludedPath(s, hop.pathname) || hasListedQuery(hop, s.plan.excludeQuery ?? []),
+  });
+  if ('rules' in file) s.robots = { origin, start, rules: file.rules };
+  if ('tooLarge' in file) s.warnings.push(`robots.txt of ${origin} is over ${ROBOTS_MAX_BYTES / 1000} KB; its rules are not applied`);
 }
 
 /** Says how much robots.txt left out, and that the start page stands alone when it did: such a crawl is not a silent pass. */

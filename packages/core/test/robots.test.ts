@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { fc, it } from '@fast-check/vitest';
+import { describe, expect } from 'vitest';
 import { parseRobots } from '../src/robots';
 
 const allows = (text: string, path: string): boolean => parseRobots(text).allows(new URL(path, 'http://127.0.0.1/'));
@@ -56,8 +57,63 @@ describe('parseRobots: which rule wins', () => {
     expect(['/caf%C3%A9', '/~home', '/a%2Fb', '/a/b'].map((path) => allows(text, path))).toEqual([false, false, false, true]);
   });
 
+  it('finds a part that starts inside an attempt that failed', () => {
+    expect(allows(star('Disallow: /*aab'), '/aaab')).toBe(false);
+  });
+
   it('answers for a rule of many stars against a long path', () => {
-    const text = star(`Disallow: /${'*a'.repeat(5000)}*b`);
+    const text = star(`Disallow: /${'*a'.repeat(200)}*b`);
     expect(allows(text, `/${'a'.repeat(20_000)}`)).toBe(true);
+  });
+});
+
+describe('parseRobots: what it takes of a file, and how long it needs', () => {
+  it('takes 1,000 rules and no more', () => {
+    const filler = Array.from({ length: 999 }, (_, i) => `Disallow: /r${i}/`);
+    const text = star(...filler, 'Disallow: /last', 'Disallow: /over');
+    expect([allows(text, '/r0/'), allows(text, '/last'), allows(text, '/over')]).toEqual([false, false, true]);
+  });
+
+  it('takes a pattern of 500 characters and none longer', () => {
+    const [fits, over] = [`/${'p'.repeat(499)}`, `/${'q'.repeat(500)}`];
+    const text = star(`Disallow: ${fits}`, `Disallow: ${over}`);
+    expect([allows(text, fits), allows(text, over)]).toEqual([false, true]);
+  });
+
+  it('matches the first 2,000 characters of a path', () => {
+    const text = star('Disallow: /*zzz');
+    expect([allows(text, `/${'a'.repeat(1996)}zzz`), allows(text, `/${'a'.repeat(1997)}zzz`)]).toEqual([false, true]);
+  });
+
+  it('does not read the end of a path it cut as the end of the path', () => {
+    const text = star('Disallow: /*a$');
+    expect([allows(text, `/${'a'.repeat(1999)}`), allows(text, `/${'a'.repeat(2000)}b`)]).toEqual([false, true]);
+  });
+
+  it('matches 1,000 rules built to be slow against a long path in little time', () => {
+    // a part that a search which starts over at each place compares almost whole every time; none of the 999 matches the
+    // path, so the last of the 1,000 rules taken decides
+    const text = star(...Array.from({ length: 999 }, () => `Allow: /*ab${'a'.repeat(495)}`), 'Disallow: /');
+    const rules = parseRobots(text);
+    const started = Date.now();
+    expect(rules.allows(new URL(`/${'a'.repeat(60_000)}`, 'http://127.0.0.1/'))).toBe(false);
+    // far above what a linear match needs here, and far below what a search that starts over needs
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
+// a simpler model of the same rules, for short patterns and paths
+const model = (pattern: string, path: string): boolean => {
+  const anchored = pattern.endsWith('$');
+  const literal = (anchored ? pattern.slice(0, -1) : pattern).split('*').map((part) => part.replace(/[$]/g, '\\$'));
+  return new RegExp(`^${literal.join('.*')}${anchored ? '$' : ''}`).test(path);
+};
+// mostly one letter, so that a part and a path repeat themselves: where a search has to go on rather than start over
+const run = (maxLength: number) => fc.array(fc.constantFrom('a', 'a', 'b'), { maxLength, size: 'max' }).map((chars) => chars.join(''));
+const patterns = fc.tuple(fc.array(run(5), { minLength: 1, maxLength: 4, size: 'max' }), fc.constantFrom('', '$')).map(([parts, end]) => `/${parts.join('*')}${end}`);
+
+describe('parseRobots: a Disallow matches', () => {
+  it.prop([patterns, run(20).map((text) => `/${text}`)], { numRuns: 3000 })('what a regular expression of the same pattern matches', (rule, path) => {
+    expect(allows(star(`Disallow: ${rule}`), path)).toBe(!model(rule, path));
   });
 });
