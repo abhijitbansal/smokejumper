@@ -40,7 +40,24 @@ describe('a comparison with a report written before boxes were grouped by their 
     expect(counts(then, now)).toEqual({ fresh: [], fixed: [], still: 1 });
   });
 
-  it('says the problem is still there when some of its elements are fixed, never fixed and new', () => {
+  // the earlier report says nothing of edges, so its rows of elements that are gone stay rows of their own: fixed
+  it('counts the elements that are gone from a loaded page as fixed, the rest as one problem that is still there, none as new', () => {
+    const fixedOnTwo = PAGES.map((p, i) => (i === 0 ? p : { ...p, raws: [] }));
+    expect(counts(asBefore(built(THEN, PAGES)), built(NOW, fixedOnTwo))).toEqual({
+      fresh: [],
+      fixed: [
+        '/b scrolls at aside.danger',
+        '/b scrolls at aside.info',
+        '/b scrolls at aside.note',
+        '/c scrolls at aside.important',
+        '/c scrolls at aside.success',
+        '/c scrolls at aside:nth-of-type(3)',
+      ],
+      still: 1,
+    });
+  });
+
+  it('says the same when only the pages that still have it were loaded', () => {
     expect(counts(asBefore(built(THEN, PAGES)), built(NOW, [PAGES[0]!]))).toEqual({ fresh: [], fixed: [], still: 1 });
   });
 

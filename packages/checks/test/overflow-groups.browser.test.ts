@@ -13,8 +13,8 @@ const PAGES: Record<string, string> = {
   '/groups/b.html': doc('<aside class="warning">warning</aside><table><tbody><tr><td>price</td></tr></tbody></table>'),
   // named by its id, so its selector says neither tag nor class
   '/groups/c.html': doc('<aside id="note">note</aside>'),
-  // the whole link is one element: its own left edge is kept, not that of what is inside it
-  '/groups/link.html': doc('<a href="#top" style="display:block;margin-left:8px;width:391px"><span style="display:block;margin-left:40px;width:351px">more</span></a>'),
+  // the link fits the screen and the box inside it does not: the link is named, so its own left edge is kept (8, not 48)
+  '/groups/link.html': doc('<a href="#top" style="display:block;margin-left:8px;width:300px"><span style="display:block;margin-left:40px;width:351px">more</span></a>'),
 };
 
 describe('overflow, boxes of one size on several pages (D457)', () => {

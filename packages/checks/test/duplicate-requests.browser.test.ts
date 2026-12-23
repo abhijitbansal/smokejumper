@@ -111,7 +111,8 @@ describe('duplicate-requests check and redirects (D458)', () => {
         '/api/back': (_req, res) => redirect(res, '/api/there'),
         '/x/trap-redirect-loop.html': doc(`fetch('/api/loop').catch(function () {});`),
         '/x/trap-redirect-back.html': doc(`fetch('/api/there').catch(function () {});`),
-        '/x/trigger-redirect-twice.html': doc(`fetch('/api/loop').then(function () { return fetch('/api/loop'); }).catch(function () {});`),
+        // at once: the two chains draw from one counter and end at its 5th and 10th hit
+        '/x/trigger-redirect-twice.html': doc(`fetch('/api/loop').catch(function () {}); fetch('/api/loop').catch(function () {});`),
       },
     });
   });
