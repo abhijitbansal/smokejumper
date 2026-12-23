@@ -379,6 +379,8 @@ export interface PageResult {
   screenshot?: string;
   /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
   screenshotFull?: string;
+  /** The first slices of the page from the top, `screenshots/<key>-part<n>.png` (at most three), relative to the run directory; `kind: 'page'` only (D442). */
+  screenshotParts?: string[];
   /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
   snapshot?: string;
   trace?: string;

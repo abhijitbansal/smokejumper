@@ -137,6 +137,7 @@ const pageResult = z.object({
   metrics: z.record(z.string(), z.number().nullable()),
   screenshot: reportName.optional(),
   screenshotFull: reportName.optional(),
+  screenshotParts: z.array(reportName).optional(),
   snapshot: reportName.optional(),
   trace: reportName.optional(),
   requestLog: reportName.optional(),

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
@@ -6,6 +6,7 @@ import { pageKey, type JudgeInput, type PageResult, type Report } from '@smokeju
 import { parseSpec } from '@smokejumper/spec';
 import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
 import { buildJudgeSection } from '../src/commands/review-judge';
+import { checkNamedPath, withoutLinkedFiles } from '../src/commands/review-paths';
 import { entry, pageOf, reportOf as runReport, writeRun } from './analyze-fixture';
 import { analyze, statsOf } from './analyze-shared';
 import { project, report, review } from './review-shared';
@@ -51,6 +52,32 @@ describe('the review pack names only files whose names the tool could have writt
     expect(md).toContain('- A file name report.json gives for this route was not usable: that file is not in this pack.');
     expect(md).not.toContain('none was saved');
     expect(md + JSON.stringify(built)).not.toContain('has said yes');
+  });
+
+  it.each([
+    ['screenshots/a@375-part1.png', true],
+    ['screenshots/a-1b2c@1440-part3.png', true],
+    ['screenshots/a@375-part0.png', false],
+    ['screenshots/a@375-part4.png', false],
+    ['screenshots/a@375-part1-full.png', false],
+    [`screenshots/a@375-part1 ${HOSTILE}.png`, false],
+  ])('takes %s as a slice name: %s', (file, usable) => {
+    expect(checkNamedPath(file, 'screenshot')).toEqual(usable ? { path: file } : { problem: NOT_USABLE });
+  });
+
+  it('drops a slice that is a link out of the run', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    await writeFile(join(outside, 'secret.png'), 'x');
+    const runDir = await makeTempDir('sj-run-');
+    await mkdir(join(runDir, 'screenshots'));
+    await writeFile(join(runDir, 'screenshots/a@375-part1.png'), 'x');
+    await symlink(join(outside, 'secret.png'), join(runDir, 'screenshots/a@375-part2.png'));
+    const screenshotParts = ['screenshots/a@375-part1.png', 'screenshots/a@375-part2.png'];
+
+    const linked = await withoutLinkedFiles(reportOf([pg('/a', 375, { screenshotParts })]), runDir);
+
+    expect(linked.report.pages[0]?.screenshotParts).toEqual(['screenshots/a@375-part1.png']);
+    expect(linked.warnings).toEqual(['/a at 375: screenshots/a@375-part2.png: resolves outside the run folder and is left out of the pack']);
   });
 
   it('says nothing about file names when every one is usable', () => {
