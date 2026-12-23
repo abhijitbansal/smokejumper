@@ -231,6 +231,48 @@ describe('perf: a second load that refused a request the first load waited for',
     expect([loadRows(result), result.loads]).toEqual([[], 1]);
   });
 
+  // a quick script that acts may be what adds the slow one: refused, the slow one is never asked
+  it('says nothing when a request that held the first load was not asked, after it refused one', async () => {
+    const result = await run({
+      log: [logged('/slow.js', { ms: 12_000, resourceType: 'script' })],
+      loadMs: 12_400,
+      second: [script('/boot.js?action=remove')],
+      during: [waited('/boot.js?action=remove', 100), waited('/slow.js', 12_000)],
+    });
+    // the log entry also has no cache headers, which is another rule's matter
+    expect(rows(result).filter(([target]) => String(target).startsWith('slow-')).sort()).toEqual([
+      ['slow-load fail', true],
+      ['slow-request fail GET /slow.js', true],
+    ]);
+  });
+
+  it.each<[string, number, unknown[]]>([
+    ['a tenth of the load is still a measure', 600, []],
+    ['more than a tenth says nothing', 601, [['slow-load fail', true]]],
+  ])('judges the refused requests together: %s', async (_name, secondMs, expected) => {
+    const result = await run({
+      loadMs: 12_000,
+      second: [script('/a.js?action=remove'), script('/b.js?action=remove')],
+      during: [waited('/a.js?action=remove', 600), waited('/b.js?action=remove', secondMs)],
+    });
+    expect(loadRows(result)).toEqual(expected);
+  });
+
+  it('says nothing when many refused requests, each under a tenth, held the load one after another', async () => {
+    const paths = Array.from({ length: 12 }, (_, i) => `/step${i}.js?action=remove`);
+    const result = await run({ loadMs: 12_400, second: paths.map(script), during: paths.map((path) => waited(path, 1000)) });
+    expect(loadRows(result)).toEqual([['slow-load fail', true]]);
+  });
+
+  it.each<[string, Planned[], Array<{ name: string; ms: number }>]>([
+    ['what held the first load was asked again, beside a refused request', [script('/w.js?action=remove'), script('/slow.js')], [waited('/slow.js', 11_000)]],
+    ['it refused nothing, and did not ask what held the first load', [], [waited('/slow.js', 11_000)]],
+    ['what it did not ask took a tenth of the load, beside a refused request', [script('/w.js?action=remove')], [waited('/slow.js', 1200)]],
+  ])('is still a measure when %s', async (_name, second, during) => {
+    const result = await run({ loadMs: 12_000, secondLoadMs: 800, second, during });
+    expect([loadRows(result), result.loads]).toEqual([[], 1]);
+  });
+
   it('judges a slow request by the first load as well', async () => {
     const result = await run({ log: [logged('/api/x', { ms: 7000 })], loadMs: 12_000, second: [answers('/api/x', 100), script('/w.js?action=remove')], during: [waited('/w.js?action=remove', 11_000)] });
     expect(rows(result)).toContainEqual(['slow-request warn GET /api/x', false]);

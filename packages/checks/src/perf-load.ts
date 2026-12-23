@@ -14,7 +14,7 @@ const SECOND_LOAD_MARGIN_MS = 5000;
 const SECOND_STEP_MS = 3000;
 /** How often the second load looks whether the slow requests have ended. */
 const SECOND_POLL_MS = 100;
-/** The share of the first load that a request the second load did not send may have run, and the two loads still compare. */
+/** The share of the first load that the requests the second load did not send may have run, and the two loads still compare. */
 const SMALL_SHARE = 0.1;
 
 /** What one load of a page was: its time, the document it ended on and that document's status. */
@@ -123,6 +123,18 @@ function timeAgain(suspect: Suspect, seen: readonly RequestLogEntry[], openFor: 
 }
 
 /**
+ * Whether the second load sent enough of what the first one waited for to be a measure of it. What it refused counts
+ * together. Once it has refused anything, a request that held the first load and was not asked may be what a refused one
+ * went on to ask for, however quick that one was.
+ */
+function isComparable(first: LoadRead, asked: ReadonlySet<string>, refused: ReadonlySet<string>): boolean {
+  if (refused.size === 0) return true;
+  const share = SMALL_SHARE * first.loadMs;
+  if (first.during.some((one) => one.ms > share && !asked.has(placeOf(one.name)))) return false;
+  return first.during.filter((one) => refused.has(placeOf(one.name))).reduce((sum, one) => sum + one.ms, 0) <= share;
+}
+
+/**
  * Loads `url` once more, in a page of its own in the same context: the same sign-in, guards and headers. The request log
  * and the listeners of the pass belong to its own page, so nothing of this load reaches them. It sends only what `maySend`
  * allows, connects no WebSocket of the page or its frames and stubs `window.open`: what the page writes when it loads was
@@ -143,13 +155,16 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
       if (newest) startedAt.set(newest, Date.now());
     });
     const openFor = (one: RequestLogEntry): number => Date.now() - (startedAt.get(one) ?? Date.now());
-    const refused: string[] = [];
+    // the addresses as the page asked for them, as `first.during` has them: the request log redacts its own
+    const asked = new Set<string>();
+    second.on('request', (request) => void asked.add(placeOf(request.url())));
+    const refused = new Set<string>();
     // a route also turns the browser's cache off for this page: from a warm cache a heavy page would look quick
     await bounded(
       second.route('**/*', (route) => {
         const request = route.request();
         if (maySend(request.method(), request.url(), request.resourceType(), excludeQuery)) return route.fallback();
-        refused.push(placeOf(request.url()));
+        refused.add(placeOf(request.url()));
         return route.abort();
       }),
     );
@@ -162,8 +177,7 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
     if (placeOf(read.document) !== placeOf(first.document) || read.status !== first.status) return { failed: 'gave another page' };
     if (read.loadMs <= 0) return { failed: 'failed' };
     await waitForSuspects(suspects, recorder.entries, openFor, started, mostMs);
-    const held = first.during.filter((one) => one.ms > SMALL_SHARE * first.loadMs);
-    if (held.some((one) => refused.includes(placeOf(one.name)))) return { failed: 'could not be compared' };
+    if (!isComparable(first, asked, refused)) return { failed: 'could not be compared' };
     const requests = new Map<RequestLogEntry, number>();
     for (const suspect of suspects) {
       const ms = timeAgain(suspect, recorder.entries, openFor);

@@ -35,12 +35,17 @@ export function brokenImages(): string[] {
       const css = image.computedStyleMap();
       const none = (side: number, ...properties: string[]) => side === 0 && properties.some((property) => String(css.get(property)) === '0px');
       if (none(box.width, 'width', 'max-width') || none(box.height, 'height', 'max-height')) return false;
-      // a pixel: one by one, by its box or by what its tag asks for. An image with no size at all is not one
-      const sides = [
-        [box.width, image.getAttribute('width')],
-        [box.height, image.getAttribute('height')],
-      ] as const;
-      return !sides.some(([drawn, asked]) => drawn === 1 || asked === '0' || asked === '1');
+      // a pixel: a side drawn 1 px, or a tag that asks for a side of 0 or 1. An image with no size at all is not one
+      if (box.width === 1 || box.height === 1) return false;
+      const sides = ['width', 'height'] as const;
+      if (!sides.some((side) => ['0', '1'].includes(image.getAttribute(side) ?? ''))) return true;
+      // unless the page sizes the picture itself (`width="0"` with `width: 100%`). Its inline style says so even when a
+      // broken image is drawn as its alt words, and both its box and its computed size then say nothing
+      const sizes = (side: (typeof sides)[number]) => {
+        const computed = String(css.get(side));
+        return !['', 'auto', '0px', '1px'].includes(image.style[side]) || (computed.endsWith('px') && parseFloat(computed) > 1);
+      };
+      return image.getAttribute('srcset') !== null || image.getAttribute('sizes') !== null || sides.some(sizes);
     })
     .map((image) => image.currentSrc || image.src);
 }

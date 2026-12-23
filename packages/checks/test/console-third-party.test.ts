@@ -13,8 +13,11 @@ const APP_PAGE = `${APP}/basket`;
 const WIDGET = 'https://embed.vendor.test/widget';
 const VENDOR_SCRIPT = 'https://cdn.vendor.test/tag.js';
 
-/** What the argument of a message says of the document it was written in: its address, no answer, or no argument. */
-type Writer = string | 'fails' | 'silent' | 'none';
+/**
+ * What the argument of a message says of the document it was written in: its address (of the top document only for the
+ * app's page, unless said), no answer, or no argument.
+ */
+type Writer = string | 'fails' | 'silent' | 'none' | { url: string; top: boolean };
 
 interface Act {
   log(text: string, at: { script: string; document: Writer }): void;
@@ -24,7 +27,8 @@ interface Act {
 
 const argsOf = (document: Writer) => {
   if (document === 'none') return [];
-  const evaluate = () => (document === 'silent' ? new Promise<never>(() => undefined) : document === 'fails' ? Promise.reject(new Error('frame was detached')) : Promise.resolve(document));
+  const answer = typeof document === 'string' ? { url: document, top: document === APP_PAGE } : document;
+  const evaluate = () => (document === 'silent' ? new Promise<never>(() => undefined) : document === 'fails' ? Promise.reject(new Error('frame was detached')) : Promise.resolve(answer));
   return [{ evaluate }];
 };
 
@@ -72,9 +76,10 @@ describe('a console.error written inside a frame of another site', () => {
 });
 
 describe('a console.error of the page is reported as before', () => {
+  // the page holds no frame of another site here, so what cannot be asked can only be its own
   it.each<[string, Writer]>([
     ['the page\'s own document, through a script of another site', APP_PAGE],
-    ['a document that does not say its address', 'about:srcdoc'],
+    ['a top document with an about: address', { url: 'about:blank', top: true }],
     ['a document that is gone', 'fails'],
     ['a message with no argument to ask', 'none'],
   ])('gates when it is written by %s', async (_name, document) => {
@@ -109,6 +114,98 @@ describe('a console.error of the page is reported as before', () => {
       p.log('failed', { script: `${APP}/app.js`, document: APP_PAGE });
     });
     expect(finding!.details).toMatchObject({ count: 2, location: VENDOR_SCRIPT });
+  });
+});
+
+describe('a console.error at a script of another site that cannot be tied to the page\'s own document', () => {
+  const AT = 'written at an address of https://cdn.vendor.test, another site';
+  const BLANK = `console.error: failed (not gating: ${AT}, by an embedded document with no address of its own, as a srcdoc or blank frame)`;
+  const UNTOLD = `console.error: failed (not gating: ${AT}, on a page with a frame of another site; which document wrote it could not be told)`;
+  const lost = { script: VENDOR_SCRIPT, document: 'fails' } as const;
+  const own = { script: VENDOR_SCRIPT, document: APP_PAGE } as const;
+
+  it.each(['about:srcdoc', 'about:blank'])('is reported and does not gate when an embedded %s document writes it', async (document) => {
+    expect(rows(await evaluate((p) => p.log('failed', { script: VENDOR_SCRIPT, document })))).toEqual([[BLANK, false]]);
+  });
+
+  it.each<[string, Writer]>([
+    ['whose document is gone', 'fails'],
+    ['with no argument to ask', 'none'],
+  ])('is reported and does not gate when it is one %s, on a page with a frame of another site', async (_name, document) => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.log('failed', { script: VENDOR_SCRIPT, document });
+    });
+    expect(rows(findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  it('does not gate when the document gives no answer, on a page with a frame of another site', async () => {
+    vi.useFakeTimers();
+    const check = await session((p) => {
+      p.frame(WIDGET);
+      p.log('failed', { script: VENDOR_SCRIPT, document: 'silent' });
+    });
+    const findings = check.evaluate();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(rows(await findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  it('counts a frame of another site that the page takes in only after the message', async () => {
+    const findings = await evaluate((p) => {
+      p.log('failed', lost);
+      p.frame(WIDGET);
+    });
+    expect(rows(findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  it.each<[string, string, string[]]>([
+    ['another host of the site', 'https://help.shop.test/widget', []],
+    ['an origin of apiOrigins', WIDGET, ['https://embed.vendor.test']],
+  ])('gates when the only frame on the page is of %s', async (_name, frame, apiOrigins) => {
+    const findings = await evaluate((p) => {
+      p.frame(frame);
+      p.log('failed', lost);
+    }, apiOrigins);
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  it.each<[string, string, string[]]>([
+    ['the page\'s own origin', `${APP}/app.js`, []],
+    ['another host of the site', 'https://static.shop.test/app.js', []],
+    ['an origin of apiOrigins', VENDOR_SCRIPT, ['https://cdn.vendor.test']],
+  ])('gates at an address of %s, whatever cannot be told', async (_name, script, apiOrigins) => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.log('failed', { script, document: 'fails' });
+    }, apiOrigins);
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  it.each([
+    ['before', [own, lost]],
+    ['after', [lost, own]],
+  ])('gates when the page writes the same text through the same script %s it', async (_name, messages) => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      for (const message of messages) p.log('failed', message);
+    });
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  // a blank frame's proof is never the app's own, so neither the limit of proofs nor that of frames changes it
+  it('does not gate when blank frames write one text at more addresses than are told apart', async () => {
+    const findings = await evaluate((p) => {
+      for (let i = 0; i <= 10; i++) p.log('failed', { script: `https://cdn${i}.example/tag.js`, document: 'about:srcdoc' });
+    });
+    expect(findings.map((f) => f.gating)).toEqual([false]);
+  });
+
+  it('does not gate in a blank frame when frames held more addresses than are kept', async () => {
+    const findings = await evaluate((p) => {
+      for (let i = 0; i <= 200; i++) p.frame(`${WIDGET}/${i}`);
+      p.log('failed', { script: VENDOR_SCRIPT, document: 'about:srcdoc' });
+    });
+    expect(rows(findings)).toEqual([[BLANK, false]]);
   });
 });
 

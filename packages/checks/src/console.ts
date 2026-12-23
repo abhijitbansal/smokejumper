@@ -38,12 +38,25 @@ type Proof =
   | { kind: 'frame'; url: string; origin: string }
   /** A `console.error` at an address of another site, past the messages that are asked: whose it is was not looked at. */
   | { kind: 'unasked'; origin: string }
+  /**
+   * A `console.error` at an address of another site that no document of the page can be tied to: `blank` when an embedded
+   * `about:` document wrote it, else no document could be asked.
+   */
+  | { kind: 'untied'; url: string; origin: string; blank: boolean }
   /** The browser refused a frame of another origin: not the app's if every document of it answered 403 or 429. */
   | { kind: 'refused'; origin: string };
 
 const OWN: Proof = { kind: 'own' };
 
-const keyOf = (proof: Proof): string => (proof.kind === 'own' ? 'own' : `${proof.kind} ${proof.kind === 'frame' ? proof.url : proof.origin}`);
+/** Whether nothing that is seen later can make this proof the app's own: leaving one out at a limit loses nothing. */
+const isNeverOwn = (proof: Proof): boolean => proof.kind === 'unasked' || (proof.kind === 'untied' && proof.blank);
+
+/** What tells two proofs of one text apart. Blank frames are one for each origin: their address changes nothing. */
+function keyOf(proof: Proof): string {
+  if (proof.kind === 'own') return 'own';
+  if (proof.kind === 'frame' || (proof.kind === 'untied' && !proof.blank)) return `${proof.kind} ${proof.url}`;
+  return `${proof.kind} ${proof.origin}`;
+}
 
 /** How the documents of one origin answered. */
 interface Answers {
@@ -115,20 +128,34 @@ function webAddress(url: string | undefined): { url: string; origin: string } | 
   }
 }
 
+/** What a document says of itself: its address, and whether it is the top one of its tab. */
+interface Writer {
+  url: string;
+  top: boolean;
+}
+
 /**
- * The address of the document a message was written in, as that document says it: its argument lives there. Undefined for
- * a message with no argument, or one whose document is gone or gives no answer.
+ * The document a message was written in, as that document says it: its argument lives there. Undefined for a message with
+ * no argument, or one whose document is gone or gives no answer.
  */
-async function writtenIn(message: ConsoleMessage): Promise<string | undefined> {
+async function writtenIn(message: ConsoleMessage): Promise<Writer | undefined> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const late = new Promise<undefined>((resolve) => void (timer = setTimeout(resolve, DOCUMENT_READ_MS, undefined)));
-    return await Promise.race([message.args()[0]?.evaluate(() => location.href), late]);
+    return await Promise.race([message.args()[0]?.evaluate(() => ({ url: location.href, top: window === window.top })), late]);
   } catch {
     return undefined;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The proof of a message whose document was asked: one that cannot be tied to a document of the page says so. */
+function answered(proof: Proof, writer: Writer | undefined): Proof {
+  if (proof.kind !== 'frame') return proof;
+  if (writer === undefined) return { ...proof, kind: 'untied', blank: false };
+  // an ad in a `srcdoc` or blank frame: its document has no address that says whose it is
+  return !writer.top && writer.url.startsWith('about:') ? { ...proof, kind: 'untied', blank: true } : proof;
 }
 
 export function isIgnoredConsoleError(text: string, locationUrl: string | undefined): boolean {
@@ -149,6 +176,7 @@ class ConsoleSession implements CheckSession {
   // there were more than are kept: which of them came first must not decide, so none of them lowers a finding
   private tooManyFramed = false;
   private tooManyOrigins = false;
+  private heldOtherSiteFrame = false;
   private documentReads = 0;
   /** The `console.error` messages so far, recorded in the order they were written: some wait for a document to answer. */
   private messages: Promise<void> = Promise.resolve();
@@ -176,9 +204,10 @@ class ConsoleSession implements CheckSession {
     const proof: Proof = past ? { kind: 'unasked', origin: elsewhere } : this.proofOf(text, location);
     const phase = this.ctx.phase();
     this.messages = this.messages.then(async () => {
-      const document = webAddress(await asked);
+      const writer = await asked;
+      const document = webAddress(writer?.url);
       if (document && !this.isSameSite(document.origin)) return;
-      this.record('console.error', text, proof, location.url || undefined, phase);
+      this.record('console.error', text, asked ? answered(proof, writer) : proof, location.url || undefined, phase);
     });
   }
 
@@ -197,7 +226,7 @@ class ConsoleSession implements CheckSession {
     if (same) {
       // one occurrence from the app itself makes the finding the app's again
       if (same.proofs.size < MAX_PROOFS_PER_TEXT || same.proofs.has(keyOf(proof))) same.proofs.set(keyOf(proof), proof);
-      else same.proofs.set(keyOf(OWN), OWN);
+      else if (!isNeverOwn(proof)) same.proofs.set(keyOf(OWN), OWN);
       return;
     }
     const entry: Text = { raw: text, suppressedBy, phase, proofs: new Map([[keyOf(proof), proof]]) };
@@ -211,7 +240,7 @@ class ConsoleSession implements CheckSession {
     const key = keyOf(proof);
     if (seen.dropped.has(key)) return;
     if (seen.dropped.size < MAX_FOLDED_TEXTS) seen.dropped.set(key, [shown, entry]);
-    else seen.unjudged = true;
+    else if (!isNeverOwn(proof)) seen.unjudged = true;
   }
 
   /**
@@ -226,10 +255,17 @@ class ConsoleSession implements CheckSession {
     return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
   }
 
+  /** Whether a frame held this address and it answered as a page; false once there were more than are kept. */
+  private isFrameDocument(url: string): boolean {
+    return !this.tooManyFramed && this.framed.has(url) && this.pages.has(url);
+  }
+
   private isAppsOwn(proof: Proof): boolean {
     if (proof.kind === 'own') return true;
     if (proof.kind === 'script' || proof.kind === 'unasked') return false;
-    if (proof.kind === 'frame') return this.tooManyFramed || !this.framed.has(proof.url) || !this.pages.has(proof.url);
+    if (proof.kind === 'frame') return !this.isFrameDocument(proof.url);
+    // with no frame of another site on the page, what no document can be asked about can only be the page's own
+    if (proof.kind === 'untied') return !proof.blank && (this.tooManyFramed || !this.heldOtherSiteFrame);
     return this.refusalOf(proof.origin) === undefined;
   }
 
@@ -285,7 +321,15 @@ class ConsoleSession implements CheckSession {
 
   /** Why a text that is not the app's own does not gate, in words for the owner of the site. */
   private reasonOf(proof: Proof): string | undefined {
-    if (proof.kind === 'frame') return `written by an embedded frame of ${proof.origin}, another site, not by this page`;
+    if (proof.kind === 'frame' || (proof.kind === 'untied' && this.isFrameDocument(proof.url))) {
+      return `written by an embedded frame of ${proof.origin}, another site, not by this page`;
+    }
+    if (proof.kind === 'untied') {
+      const who = proof.blank
+        ? 'by an embedded document with no address of its own, as a srcdoc or blank frame'
+        : 'on a page with a frame of another site; which document wrote it could not be told';
+      return `written at an address of ${proof.origin}, another site, ${who}`;
+    }
     if (proof.kind === 'unasked') return `written at an address of ${proof.origin}, another site; only the first ${MAX_DOCUMENT_READS} such messages of a page are asked which frame wrote them`;
     if (proof.kind !== 'refused') return undefined;
     return `${proof.origin} answered ${this.refusalOf(proof.origin)} to this browser and may refuse automated browsers; open the page yourself to check`;
@@ -312,7 +356,9 @@ class ConsoleSession implements CheckSession {
   async setup(page: Page): Promise<void> {
     page.on('framenavigated', (frame) => {
       const at = frame === page.mainFrame() ? undefined : webAddress(frame.url());
-      if (at) this.keepAddress(this.framed, at.url);
+      if (!at) return;
+      this.keepAddress(this.framed, at.url);
+      if (!this.isSameSite(at.origin)) this.heldOtherSiteFrame = true;
     });
     page.on('response', (res) => this.noteDocument(res));
     page.on('console', (msg) => {
