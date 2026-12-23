@@ -386,6 +386,72 @@ h3 {
   }
 }
 
+/* ------------------------------------------------------------ tested on public sites */
+
+.tested .lede {
+  margin-top: 1.5rem;
+}
+.tested__rounds,
+.tested__same {
+  display: grid;
+  gap: 1rem;
+}
+.tested__rounds > li,
+.tested__same > li {
+  display: grid;
+  align-content: start;
+  gap: 0.9rem;
+  padding: 1.5rem;
+  border-radius: var(--r-card);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.tested__rounds > li > p:not(.since):not(.tested__score),
+.tested__same > li > p:not(.tested__score) {
+  color: var(--text-2);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.tested__score {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(3rem, 8vw, 5rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.tested__score small {
+  font-size: 1.1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.tested__from {
+  color: var(--muted);
+}
+.tested__sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.1rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
+.tested__sites li {
+  overflow-wrap: anywhere;
+}
+.tested__how {
+  margin-top: 0;
+}
+.tested__limits {
+  margin-top: 2.5rem;
+}
+@media (min-width: 56rem) {
+  .tested__rounds,
+  .tested__same {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 /* ------------------------------------------------------------ the CLI */
 
 .cli__frames {

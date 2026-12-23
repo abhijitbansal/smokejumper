@@ -29,6 +29,7 @@ export const nav = {
     { label: 'Safety', href: '#safety' },
     { label: 'CLI', href: '#cli' },
     { label: 'Compare', href: '#compare' },
+    { label: 'Tested', href: '#tested' },
   ],
   cta: { label: 'Install', href: '#install' },
   github: 'GitHub',
@@ -420,6 +421,53 @@ export const slash = {
     ['npx skills add', '/smokejumper', 'None. Type the job after the skill: /smokejumper qa, or /smokejumper crawl <url> ($smokejumper qa in Codex).'],
   ],
   note: 'Typing a command is a yes to that job and to nothing else: every question the skill asks, it still asks. skills install writes them to .claude/commands, for the Claude agent only, and never overwrites one you edited.',
+} as const;
+
+/* ---------------------------------------------------------------- tested on public sites */
+
+/*
+ * Two rounds of the same method, each on five public sites that need no sign-in. The scores are the settled
+ * scores of two independent reviewers. The sites are named as tested, never with a list of their faults:
+ * named examples come only from the shops and demo apps that are made for testing.
+ */
+export const tested = {
+  id: 'tested',
+  kicker: 'Tested on real sites',
+  title: { a: 'Scored on ten ', em: 'public', b: ' sites.' } satisfies Head,
+  body: 'We ran smokejumper on public sites, and two independent reviewers checked its reports against what they had seen themselves. Here is what got better, and the score as it came out.',
+  sameLabel: 'The same five sites, 0.4.0 and then 0.5.0',
+  same: [
+    { from: '21', to: '10', body: 'problems that must be fixed. 10 of the 21 were true; of the 10, 9 are true and 1 is a repeat.' },
+    { from: '1,653', to: '389', body: 'problems in the whole list. Most repeats of one problem are now one row.' },
+  ],
+  roundsLabel: 'The score, on different sites each time',
+  rounds: [
+    {
+      version: '0.4.0',
+      score: '55',
+      note: 'Most of what it lost was false alarms and one problem listed many times.',
+      sites: ['react.dev', 'fluent2.microsoft.design', 'material.angular.dev', 'demo.realworld.show', 'academybugs.com'],
+    },
+    {
+      version: '0.5.0',
+      score: '53',
+      note: 'No higher than before. One site refused the crawler, and without that site the score is 63.',
+      sites: ['web.dev', 'carbondesignsystem.com', 'primer.style', 'vuejs.org', 'with-bugs.practicesoftwaretesting.com'],
+    },
+  ],
+  foundLabel: 'What it found',
+  found: [
+    { title: 'Pages that slide sideways', body: 'Content wider than a phone screen, so the page moves under your thumb. Confirmed with a touch swipe.' },
+    { title: 'Dead links and missing files', body: 'Links that answer 404 and pictures that never load, with the page each one is on.' },
+    { title: 'What a person would see', body: 'On the page it saw of a practice shop with planted bugs, it named all 9 published ones that show there: 3 by code, 6 only by the AI review, such as misspelled words and a Home link that opens the contact page.' },
+  ],
+  howLabel: 'How the score is made',
+  how: [
+    { title: 'Rules first', body: 'The scoring rules were written before the first run. The second round added one, on which pages get test steps, before a report was read.' },
+    { title: 'Blind lists', body: 'Each reviewer wrote down the problems they saw in screenshots before opening a report. What smokejumper missed counts against it.' },
+    { title: 'Every failure checked', body: 'Each problem that fails a run was labelled real, trivial or false, with evidence.' },
+  ],
+  limits: 'Limits: ten sites without sign-in, at most 12 crawled pages each. The second practice shop was one page to the crawler, and one site let only part of the crawl in. The reviewers were Claude models, not people. The scores come from different sites, and counting rules move the second one between 48 and 56. The sites are not partners of smokejumper and took no part in this.',
 } as const;
 
 /* ---------------------------------------------------------------- install */
