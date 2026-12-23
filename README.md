@@ -104,7 +104,7 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 | 0 | Pass: no gating findings. |
 | 1 | At least one gating finding (it outranks a budget stop: a run with both exits 1). For `auth`: nothing was saved. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument), or a run that stopped early on an error (the browser disconnected): the partial `report.json` then has `exitCode` 2. |
-| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); a crawl could not read the links of its start page, or every link of a signed-in crawl was sent to another site; a flow of an approved spec had no model or cached action to run it with; or `run --changed` had only new routes and no page of them could be opened. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
+| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page, or the page stopped answering (listed in `pages[].incomplete` and shown as a JUnit `<error>`); a crawl could not read the links of its start page, every link of a signed-in crawl was sent to another site, or the site refused a page of a crawl (403 or 429); a flow of an approved spec had no model or cached action to run it with; or `run --changed` had only new routes and no page of them could be opened. For `auth`: the state was saved, but its sign-in was not confirmed (see [docs/cli.md](docs/cli.md#auth)). |
 ## What changed
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
@@ -115,14 +115,14 @@ Each release, newest first. Every change in full: [CHANGELOG](https://github.com
 - **Better on the same five sites:** "Must fix" went from 21 problems (10 true) to 10 (9 true), and the whole list from 1,653 to 389.
 - **The score did not rise:** 0.4.0 got 55 of 100 on those five sites, 0.5.0 got 53 on five others. One of them refused the crawler; without it the score is 63.
 - **Fixed: fewer false alarms.** One wide element is one problem, not many. The accessibility scan causes no console errors, and a carousel with arrows is not "clipped text".
-- **Changed: slow pages.** A page over 10 s is loaded a second time, and fails the run only when it is slow both times.
-- **New: layout tips.** The report points out a box that covers text or a button, and content that runs into the next block. They never fail a run.
-- **New: a visual pass in the AI review.** Your agent looks at the pictures alone and says what a visitor loses.
+- **Fixed: what other sites refuse.** A site that refuses the crawler reads "not checked", not broken. A file another site refuses, or a 401 with no sign-in, no longer fails a run.
+- **New: apps behind `#/`.** A crawl visits pages such as `/#/products`, and spends its page limit on one spelling and one language of each page.
+- **New: layout tips and a visual pass.** The report points out a box that covers text or a button, and your agent looks at the pictures alone. Neither fails a run.
 - **New: clearer cards.** "Fix these first" names the element and the amount, such as `7 px past the edge at 375 px`, and one problem on many pages is one card.
-- **Changed: safer crawls.** A crawl skips links that act, such as `add-to-cart` or `delete`, and obeys the `robots.txt` of a site that is not your base URL (`--ignore-robots` turns that off).
-- **Fixed: user journeys.** A click that opens a new tab is followed, `Click "Save"` presses the button and not a heading, and a skipped step says why.
-- **Changed:** accessibility problems that one change would fix are one row. What you ignored stays ignored; save an `everywhere` entry again before the next release.
-- **Changed:** full-page pictures scroll first, so lazy pictures are in them. This adds about 2.5 seconds to a long page.
+- **Changed: safer crawls.** A crawl skips links that act, such as `add-to-cart`, and obeys the `robots.txt` of a site that is not your base URL (`--ignore-robots` turns that off).
+- **Fixed: user journeys.** A click that opens a new tab is followed, `Click "Save"` presses the button and not a heading, and `URL contains /page` also holds on `/page.html`.
+- **Changed:** problems that one change would fix are one row. What you ignored stays ignored; save an `everywhere` entry again before the next release.
+- **Changed: slow pages.** A page over 10 s is loaded again, and fails only when slow both times. Full-page pictures scroll first, which adds about 2.5 seconds to a long page.
 
 ### 0.4.0
 

@@ -59,6 +59,19 @@
   - A run that passes only because its specs are drafts says what would fail an approved spec. Spec rules a model judged as failed are counted beside the verdict. Neither changes pass or fail.
   
   For readers of `report.json`: `summary.draftFailures` is new and optional.
+- Fixes for what public sites showed:
+
+  - A site that refuses the crawler: a page of a crawl that answers 403 or 429 is kept as "refused", no check runs on it, and the crawl stops after three such page loads. The run then exits 3 when nothing else fails it. A crawl that signs in or sends `http` access still reports a 403 as a fault.
+  - A crawl visits the pages of apps that route with `#/` or `#!/`, under the same exclude and sign-out rules. A page that moves to `#/login` fails the run as any move to a login page. `plan` drafts no spec for such a page yet and says how many it left out.
+  - A crawl spends its page limit once per page: `/x`, `/x/`, `/x.html` and `/x/index.html` with the same answer are one page, and of links that differ only in a language parameter it visits one.
+  - What another site refuses to an automated browser no longer fails a run: a script or stylesheet that ends in 403, 429 or a cut connection, and an embedded frame. A host in `apiOrigins` still does. The finding says why.
+  - A 401 to a GET request while a page loads no longer fails a run that has no sign-in and no `http` access.
+  - A parameter named `session` is no longer reported as a secret, and a Google browser key asks you to check its restriction.
+  - One box style that makes pages scroll sideways is one row with its count, whatever its colour classes. The hops of a redirect are one request, not a request sent twice.
+  - `URL contains /page` also holds on `/page.html` and `/page/index.html`, and a `#part` that you write is compared. The failure shows the whole address, with secrets hidden, and so does what a model is sent.
+  - An anomaly can cite the request log of a journey, and the review pack names the picture of the page a journey ended on.
+
+  For readers of `report.json`: `pages[].incomplete` may hold `refused`, the route of a page behind `#/` holds the hash, and an `overflow` finding may have `details.tag`, `details.leftEdge` and `details.oldGroupKey`.
 
 ### Tested on public sites
 
