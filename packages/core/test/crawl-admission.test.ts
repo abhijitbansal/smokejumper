@@ -14,6 +14,8 @@ vi.mock('../src/page-pass', async (importOriginal) => ({ ...(await importOrigina
 /** What the fake page pass answers for one address, by its path, query and hash. */
 interface Answer {
   longLinks?: true;
+  /** links the pass probes itself, once every refused page of the test has been answered: a pass that is still open then */
+  probes?: string[];
   links?: string[];
   refused?: number;
   findings?: PagePassResult['findings'];
@@ -29,12 +31,32 @@ let answers: Record<string, Answer>;
 const addressOf = (url: string): string => url.slice(server.url.length);
 const absolute = (path: string): string => `${server.url}${path}`;
 
-function fakePass(input: PagePassInput): Promise<PagePassResult> {
+/** Resolves once `count` refused pages have been answered and the run has counted them. */
+let refusalsAnswered: (count: number) => Promise<void>;
+let answered: () => void;
+
+function refusalGate(): void {
+  let returned = 0;
+  const waiting: Array<{ count: number; open: () => void }> = [];
+  refusalsAnswered = (count) => new Promise((open) => void waiting.push({ count, open }));
+  answered = () => {
+    returned++;
+    // a macrotask later, so that the run has noted the pass that returned
+    for (const gate of waiting) if (gate.count === returned) setImmediate(gate.open);
+  };
+}
+
+async function fakePass(input: PagePassInput): Promise<PagePassResult> {
   const address = addressOf(input.url);
   loaded.push(address);
   const answer = answers[address] ?? {};
   const refused = answer.refused !== undefined;
-  return Promise.resolve({
+  if (answer.probes) {
+    await refusalsAnswered(Object.values(answers).filter((other) => other.refused !== undefined).length);
+    for (const path of answer.probes) await input.links.check(absolute(path));
+  }
+  if (refused) queueMicrotask(answered);
+  return {
     page: {
       route: input.route,
       url: input.url,
@@ -50,13 +72,14 @@ function fakePass(input: PagePassInput): Promise<PagePassResult> {
     ...(refused ? { linksUnread: true as const } : {}),
     ...(answer.longLinks ? { longLinks: true as const } : {}),
     warnings: [],
-  });
+  };
 }
 
 beforeEach(async () => {
   root = await freshRunDir();
   loaded = [];
   answers = {};
+  refusalGate();
   vi.mocked(runPagePass).mockImplementation(fakePass);
   server = await startServer({
     routes: {
@@ -288,6 +311,17 @@ describe('a crawl that the site refuses', () => {
     const outcome = await crawl();
     expect(asked()).not.toContain('/z');
     expect(outcome.warnings[0]).toContain('at least 1 more page was not checked');
+  });
+
+  it.each([
+    [['/a', '/b', '/c'], false],
+    [['/a', '/b'], true],
+  ])('a pass still open when %j were refused probes on: %s', async (refused, probed) => {
+    answers['/'] = { links: [...refused, '/p'] };
+    for (const path of refused) answers[path] = { refused: 403 };
+    answers['/p'] = { probes: ['/z'] };
+    await crawl({ concurrency: 4 });
+    expect(asked().includes('/z')).toBe(probed);
   });
 
   it('does not count another spelling or language of a loaded page as a page it left unchecked', async () => {

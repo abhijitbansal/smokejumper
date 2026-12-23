@@ -45,6 +45,11 @@ function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefine
   return budgetLine ?? spec.lines.route;
 }
 
+/** `links` for one pass: once the site has stopped the run (D451), a pass that is still open asks for no further link. */
+const untilStopped = (s: RunSession, links: LinkStatusCache): LinkStatusCache => ({
+  check: (url) => (stoppedByRefusals(s.refusals) ? Promise.resolve({ status: null, method: 'HEAD', skipped: true }) : links.check(url)),
+});
+
 /** The options of the page pass of a job, for the given sign-in state. */
 function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): PagePassInput {
   const { plan, deps } = s;
@@ -177,7 +182,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   startPass(s, id);
   const startedAt = Date.now();
   const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
-  const { links } = await authFor(s, authName);
+  const links = untilStopped(s, (await authFor(s, authName)).links);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
   const result = await passWithRefresh(s, authName, job.route, storageState, (state) => runPagePass(pagePassInput(s, job, links, signInAgain, state)));
