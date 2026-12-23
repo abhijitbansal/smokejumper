@@ -91,6 +91,8 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   let coming: number[] = [];
   /** When each page that counted before any request of its was heard came. */
   let unasked: number[] = [];
+  /** The last page that took the place of an older request after the claim had ended: its own may still be heard. */
+  let borrowed: { page: Page; at: number } | null = null;
   let later = false;
   let running = false;
   /** When the last action ended, and null before the first. */
@@ -101,8 +103,10 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   const tooLate = (): boolean => !running && actedAt !== null && now() - actedAt > TAB_CLAIM_MS;
   const onPage = (page: Page): void => {
     coming = coming.filter((at) => now() - at <= PAGE_AFTER_REQUEST_MS);
-    if (coming.length > 0) coming.shift();
-    else if (tooLate()) return void (later = true);
+    if (coming.length > 0) {
+      coming.shift();
+      if (tooLate()) borrowed = { page, at: now() };
+    } else if (tooLate()) return void (later = true);
     else unasked.push(now());
     opened.push(page);
   };
@@ -111,8 +115,11 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     unasked = unasked.filter((at) => now() - at <= REQUEST_AFTER_PAGE_MS);
     if (unasked.length > 0) unasked.shift();
     else if (tooLate()) {
-      // its page is on the way: an older request that never gave one must not lend it its place
+      // an older request that never gave a page must not lend this one its place: not to the page on its way, and not
+      // to the one that came just before this request
       coming = [];
+      if (borrowed !== null && now() - borrowed.at <= REQUEST_AFTER_PAGE_MS) opened.splice(opened.indexOf(borrowed.page), 1);
+      borrowed = null;
       return void (later = true);
     } else coming.push(now());
     requests.push(new URL(request.url()).origin);

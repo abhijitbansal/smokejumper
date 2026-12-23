@@ -23,7 +23,8 @@ function quietContext(stopped: string | null = null) {
     blocked = [];
     return taken;
   };
-  const guard = { takeBlockedNewTabs, foreignOrigin: () => null } as unknown as OriginGuard;
+  // as the real guard does, it knows the origin of a tab it stopped by the tab's page
+  const guard = { takeBlockedNewTabs, foreignOrigin: (page: Page) => (page === (stoppedTab as unknown as Page) ? stopped : null) } as unknown as OriginGuard;
   /** The guard stops the tab's first request, as it does before the request leaves. */
   const stop = (origin: string | null = stopped) => {
     if (origin !== null) blocked.push(origin);
@@ -182,16 +183,17 @@ describe('how long after an action a tab counts as its own', () => {
   });
 
   it.each([
-    ['on the app', tabRequest, null],
-    ['on another origin', request('http://other.test/x'), 'http://other.test'],
-  ])('gives a tab asked for too late, %s, no place of an older one that never came', async (_what, asked, stopped) => {
+    ['on the app', tabRequest, null, ['request', 'page']],
+    ['on another origin', request('http://other.test/x'), 'http://other.test', ['request', 'page']],
+    ['on the app, page first', tabRequest, null, ['page', 'request']],
+    ['on another origin, page first', request('http://other.test/x'), 'http://other.test', ['page', 'request']],
+  ])('gives a tab asked for too late, %s, no place of an older one that never came', async (_what, asked, stopped, events) => {
     const { tabs, first, emit, pass, stop } = clickedAgo(1000, stopped);
     emit('request', tabRequest); // a download: no page comes of it
     await tabs.follow(first);
     pass(9000);
-    emit('request', asked);
     stop();
-    emit('page', stopped === null ? openedTab : stoppedTab);
+    for (const event of events) emit(event, event === 'request' ? asked : stopped === null ? openedTab : stoppedTab);
     expect(await tabs.follow(first)).toBe(first);
     expect(tabs.openedLater()).toBe(true);
   });
