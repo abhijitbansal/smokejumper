@@ -10,13 +10,17 @@ interface Shape {
   children?: number;
   width?: number;
   height?: number;
+  /** its attributes beside `aria-hidden`; a guard says `tabindex` */
+  attributes?: Record<string, string>;
 }
 
 /** The element facts that are read, as a browser gives them. */
-function element({ tag = 'span', hidden = 'true', tabIndex = 0, text = '', children = 0, width = 0, height = 0 }: Shape): Element {
+function element({ tag = 'span', hidden = 'true', tabIndex = 0, text = '', children = 0, width = 0, height = 0, attributes = { tabindex: '0' } }: Shape): Element {
+  const all: Record<string, string> = hidden === null ? attributes : { ...attributes, 'aria-hidden': hidden };
   return {
     localName: tag,
-    getAttribute: (name: string) => (name === 'aria-hidden' ? hidden : null),
+    getAttribute: (name: string) => all[name] ?? null,
+    hasAttribute: (name: string) => name in all,
     tabIndex,
     textContent: text,
     children: { length: children },
@@ -28,7 +32,7 @@ describe('isFocusGuard', () => {
   it.each<[string, Shape]>([
     ['an empty span of no size', {}],
     ['an empty div of 1 by 1 px', { tag: 'div', width: 1, height: 1 }],
-    ['an empty button 1 px wide and flat', { tag: 'button', width: 1, height: 0 }],
+    ['an empty button 1 px wide and flat that says its tabindex', { tag: 'button', width: 1, height: 0 }],
   ])('is %s that is hidden from readers and takes the focus', (_name, shape) => {
     expect(isFocusGuard(element(shape))).toBe(true);
   });
@@ -46,6 +50,15 @@ describe('isFocusGuard', () => {
     ['is a text area', { tag: 'textarea' }],
     ['is a link', { tag: 'a' }],
     ['is a frame', { tag: 'iframe' }],
+    ['is a button that says no tabindex, as an ordinary button does', { tag: 'button', width: 1, height: 0, attributes: {} }],
+    ['is an editable box that says its tabindex', { tag: 'div', attributes: { tabindex: '0', contenteditable: '' } }],
+    ['is an area of a picture', { tag: 'area' }],
+    ['is an embedded object', { tag: 'object' }],
+    ['is a summary', { tag: 'summary' }],
+    ['takes the focus with no tabindex of its own, as an editable box does', { attributes: { contenteditable: '' } }],
+    ['is named by aria-label', { attributes: { tabindex: '0', 'aria-label': 'Close' } }],
+    ['is named by another element', { attributes: { tabindex: '0', 'aria-labelledby': 'heading' } }],
+    ['is named by its title', { attributes: { tabindex: '0', title: 'Close' } }],
   ])('is not one that %s', (_name, shape) => {
     expect(isFocusGuard(element(shape))).toBe(false);
   });
