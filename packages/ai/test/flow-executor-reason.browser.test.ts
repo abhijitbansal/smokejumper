@@ -13,6 +13,11 @@ import { client, executor } from './flow-executor-harness';
 import { fakeModel } from './helpers/fake-model';
 
 const page = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body><main>${body}</main></body></html>`;
+/** A handler that writes `text` into the page, so that an expectation can see which element was pressed. */
+const says = (text: string): string => `this.closest('main').insertAdjacentText('beforeend', '${text}')`;
+/** The two usual ways a design system hides a real input, whose label it then draws as the control. */
+const HIDDEN = '<style>.sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0) } .clear { position: absolute; opacity: 0; width: 20px; height: 20px } .drawn { position: relative; display: inline-block; padding: 12px 40px; background: #eee }</style>';
+const overlaid = (type: string, name: string): string => `${HIDDEN}<input class="clear" id="c" type="${type}" onchange="${says('Changed')}"><label class="drawn" for="c" style="margin-left: -10px">${name}</label>`;
 // made up, in the shape of a personal access token; joined here so that no scanner reads it as one
 const TOKEN = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
 /** Two buttons of one word; reading an attribute of the first runs `script` first. */
@@ -58,6 +63,21 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/checkbox': respond.html(page('<h2>Gift wrap</h2><label><input type="checkbox" onchange="this.after(\'Wrapped\')">Gift wrap</label>')),
         '/radio': respond.html(page('<h2>Express</h2><label><input type="radio" onchange="this.after(\'Chosen\')">Express</label>')),
         '/button-and-switch': respond.html(page('<button role="switch" aria-checked="false">Sound</button><button onclick="this.after(\'Played\')">Sound</button>')),
+        // a switch or checkbox whose name only holds the word, beside a text that says exactly the word
+        '/part-switch': respond.html(page(`<div onclick="${says('Archived')}">Archive</div><button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
+        '/part-checkboxes': respond.html(page(`<div onclick="${says('Opened')}">Terms</div><label><input type="checkbox">I agree to the Terms</label><label><input type="checkbox">I accept the Terms</label>`)),
+        '/part-switch-two-texts': respond.html(page(`<div>Archive</div><div>Archive</div><button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
+        '/part-only': respond.html(page(`<label><input type="checkbox" onchange="${says('Agreed')}">I agree to the Terms</label>`)),
+        '/part-only-two': respond.html(page('<label><input type="checkbox">I agree to the Terms</label><label><input type="checkbox">I accept the Terms</label>')),
+        // the input cannot be hit where it is: its label is what a visitor clicks
+        '/sr-checkbox': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="checkbox" onchange="${says('Changed')}"><label class="drawn" for="c">Gift wrap</label>`)),
+        '/sr-radio': respond.html(page(`${HIDDEN}<label class="drawn"><input class="sr" type="radio" onchange="${says('Changed')}">Express</label>`)),
+        '/sr-switch': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="checkbox" role="switch" onchange="${says('Changed')}"><label class="drawn" for="c">Dark mode</label>`)),
+        '/clear-checkbox': respond.html(page(overlaid('checkbox', 'Gift wrap'))),
+        '/clear-inside': respond.html(page(`${HIDDEN}<label class="drawn"><input class="clear" type="checkbox" onchange="${says('Changed')}"><span style="position: relative; display: inline-block; width: 100%">Gift wrap</span></label>`)),
+        '/off-screen': respond.html(page(`<input style="position: absolute; left: -9999px" id="c" type="checkbox" onchange="${says('Changed')}"><label for="c">Gift wrap</label>`)),
+        // a disabled box is not pressed through its label
+        '/sr-disabled': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="checkbox" disabled><label class="drawn" for="c">Gift wrap</label>`)),
         // two options of a list box hold the word, and one text does: no control of the click rules answers
         '/options': respond.html(page('<div role="listbox"><div role="option">Blue</div></div><p>Blue</p><p>Blue</p>')),
         // several links of one name: one address, written two ways, is one choice
@@ -188,6 +208,48 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const fake = fakeModel([{ when: 'Follow the docs', reply: { actions: [{ kind: 'click', target: { role: 'link', name: 'Docs' } }] } }]);
     const { result } = await runLinks('/query', 'Follow the docs', undefined, { model: client(fake) });
     expect(result.steps[0]?.error).toBe('{"role":"link","name":"Docs"} matches 2 visible elements, expected exactly one; they lead to different places');
+  });
+
+  it.each([
+    ['a switch', '/part-switch', 'Archive', 'Archived'],
+    ['two checkboxes', '/part-checkboxes', 'Terms', 'Opened'],
+  ])('clicks the text that says exactly the name, not %s whose name only holds it', async (_what, url, name, after) => {
+    const { result } = await runLinks(url, `Click "${name}"`, `shows "${after}"`);
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+  });
+
+  it('presses no switch whose name only holds the name when two texts say exactly it', async () => {
+    const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"');
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Archive"', status: 'skipped-no-model', reason: '"Archive" matches 3 visible elements, 1 of them a control (switch "Archive and delete all")' }]);
+  });
+
+  it('presses the one checkbox whose name holds the name when no text says exactly it', async () => {
+    const { result } = await runLinks('/part-only', 'Click "Terms"', 'shows "Agreed"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+  });
+
+  it('presses none of two checkboxes whose names hold the name when no text says exactly it', async () => {
+    const { result } = await runLinks('/part-only-two', 'Click "Terms"');
+    expect(result.steps).toEqual([expect.objectContaining({ status: 'skipped-no-model', reason: '"Terms" matches 2 visible elements (field "I agree to the Terms", field "I accept the Terms")' })]);
+  });
+
+  it.each([
+    ['a checkbox of one pixel', '/sr-checkbox', 'Gift wrap'],
+    ['a radio button of one pixel inside its label', '/sr-radio', 'Express'],
+    ['a switch of one pixel', '/sr-switch', 'Dark mode'],
+    ['a transparent checkbox under its label', '/clear-checkbox', 'Gift wrap'],
+    ['a transparent checkbox under the text of its label', '/clear-inside', 'Gift wrap'],
+    ['a checkbox moved off the screen', '/off-screen', 'Gift wrap'],
+  ])('clicks %s by its name, and does so again from the cache', async (_what, url, name) => {
+    const { result, dir } = await runLinks(url, `Click "${name}"`, 'shows "Changed"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const again = await runLinks(url, `Click "${name}"`, 'shows "Changed"', { cacheDir: dir });
+    expect(again.result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  it('fails the step on a disabled box that is hidden, and presses no label for it', async () => {
+    const { result } = await runLinks('/sr-disabled', 'Click "Gift wrap"');
+    expect(result.steps).toMatchObject([{ status: 'failed', resolvedBy: 'rules' }]);
   });
 
   it('says how many of several matches are controls, and names those', async () => {
