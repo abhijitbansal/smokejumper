@@ -19,11 +19,11 @@ async function originOf(stack: string): Promise<unknown> {
 
 describe('the script origin of an uncaught exception', () => {
   it('is that of the top frame', async () => {
-    expect(await originOf('Error: boom\n    at f (http://cdn.test/a.js:1:2)\n    at http://app.test/b.js:1:2')).toBe('http://cdn.test');
+    expect(await originOf('Error: boom\n    at f (http://cdn.app.test/a.js:1:2)\n    at http://app.test/b.js:1:2')).toBe('http://cdn.app.test');
   });
 
   it('is not read from a line longer than 4000 characters', async () => {
-    const long = `    at f (http://cdn.test/${'a'.repeat(4_000)}.js:1:2)`;
-    expect(await originOf(`Error: boom\n${long}\n    at http://other.test/b.js:1:2`)).toBe('http://other.test');
+    const long = `    at f (http://cdn.app.test/${'a'.repeat(4_000)}.js:1:2)`;
+    expect(await originOf(`Error: boom\n${long}\n    at http://other.app.test/b.js:1:2`)).toBe('http://other.app.test');
   });
 });

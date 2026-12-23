@@ -2,6 +2,7 @@ import type { ConsoleMessage, Page, Response } from 'playwright';
 import { matchesTextPattern, type Suppression } from '@smokejumper/spec';
 import { MAX_FOLDED_TEXTS, normalizeMessage, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
 import { asOneFinding } from './folded';
+import { isOwnSite } from './own-site';
 
 /** The most characters of a console message that a finding shows. */
 const MAX_MESSAGE_CHARS = 500;
@@ -20,6 +21,10 @@ const MAX_PROOFS_PER_TEXT = 10;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 /** The most addresses of frames, and origins of documents, that are kept. */
 const MAX_FRAME_ADDRESSES = 200;
+/** What `Function.prototype.toString` says of the browser's own `console.error`; a bound function or a proxy has no name. */
+const NATIVE_CONSOLE_ERROR = /^function error\(\) \{\s*\[native code\]\s*\}$/;
+/** A page that does not answer within this long is not waited for: what a third party logged on it is then kept. */
+const CONSOLE_READ_MS = 2_000;
 
 /**
  * Whose fault one occurrence may be. It is judged when the check evaluates, because the frame or the refusing answer may be
@@ -29,8 +34,11 @@ type Proof =
   | { kind: 'own' }
   /** An exception whose top stack frame is a script of another origin. */
   | { kind: 'script'; origin: string }
-  /** A `console.error` located at an address of another origin: not the app's if a frame there holds that document. */
-  | { kind: 'frame'; url: string; origin: string }
+  /**
+   * A `console.error` located at an address of another origin: not the app's if a frame there holds that document. One that a
+   * script of another site wrote (`foreign`) and that no frame holds is left out.
+   */
+  | { kind: 'frame'; url: string; origin: string; foreign: boolean }
   /** The browser refused a frame of another origin: not the app's if every document of it answered 403 or 429. */
   | { kind: 'refused'; origin: string };
 
@@ -55,6 +63,7 @@ interface Text {
   location?: string;
   /** Every distinct proof of its occurrences, by `keyOf`: one that is the app's own makes the text the app's. */
   proofs: Map<string, Proof>;
+  count: number;
 }
 
 /** The texts of one target that a spec suppresses, or those that none does. */
@@ -81,17 +90,11 @@ const STACK_FRAME_URL = /^\s*at\s+(?:.*?\()?((?:https?|file):\/\/[^\s)]+?)(?::\d
 // a page writes `error.stack`, and the pattern takes the square of a line's length: no real frame is this long
 const MAX_FRAME_LINE_CHARS = 4_000;
 
-/** The origin of the script that threw (the top stack frame), or undefined when the stack names none. */
-function topFrameOrigin(stack: string | undefined): string | undefined {
+/** The address of the script that threw (the top stack frame) and its origin, or undefined when the stack names none. */
+function topFrame(stack: string | undefined): { url: string; origin: string } | undefined {
   for (const line of (stack ?? '').split('\n')) {
     const match = line.length > MAX_FRAME_LINE_CHARS ? null : STACK_FRAME_URL.exec(line);
-    if (!match) continue;
-    try {
-      const origin = new URL(match[1] as string).origin;
-      return origin === 'null' ? undefined : origin;
-    } catch {
-      return undefined;
-    }
+    if (match) return webAddress(match[1]);
   }
   return undefined;
 }
@@ -105,6 +108,23 @@ function webAddress(url: string | undefined): { url: string; origin: string } | 
     return { url: parsed.href, origin: parsed.origin };
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Whether the page's `console.error` is still the browser's own. A script that wraps it, as error trackers do, is where the
+ * browser then places every call, the app's too. No answer counts as wrapped.
+ */
+async function consoleIsNative(page: Page): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const late = new Promise<null>((resolve) => void (timer = setTimeout(resolve, CONSOLE_READ_MS, null)));
+    const source = await Promise.race([page.evaluate<string>('Function.prototype.toString.call(console.error)'), late]);
+    return source !== null && NATIVE_CONSOLE_ERROR.test(source);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -126,6 +146,9 @@ class ConsoleSession implements CheckSession {
   // there were more than are kept: which of them came first must not decide, so none of them lowers a finding
   private tooManyFramed = false;
   private tooManyOrigins = false;
+  /** A script replaced `console.error`, so where a message stands does not say who wrote it: none is left out. */
+  private consoleWrapped = false;
+  private readingConsole: Promise<void> | undefined;
   constructor(private readonly ctx: CheckContext) {}
 
   /** The page's origin, or one the app named in `apiOrigins` (its own API or asset/CDN host, D157). */
@@ -146,12 +169,13 @@ class ConsoleSession implements CheckSession {
     seen.count++;
     const same = seen.texts.get(shown);
     if (same) {
+      same.count++;
       // one occurrence from the app itself makes the finding the app's again
       if (same.proofs.size < MAX_PROOFS_PER_TEXT || same.proofs.has(keyOf(proof))) same.proofs.set(keyOf(proof), proof);
       else same.proofs.set(keyOf(OWN), OWN);
       return;
     }
-    const entry: Text = { raw: text, suppressedBy, phase: this.ctx.phase(), proofs: new Map([[keyOf(proof), proof]]) };
+    const entry: Text = { raw: text, suppressedBy, phase: this.ctx.phase(), proofs: new Map([[keyOf(proof), proof]]), count: 1 };
     if (location !== undefined) entry.location = location;
     if (seen.texts.size < MAX_FOLDED_TEXTS) seen.texts.set(shown, entry);
     else this.drop(seen, shown, entry, proof);
@@ -174,7 +198,22 @@ class ConsoleSession implements CheckSession {
     const refused = lineNumber > 0 || columnNumber > 0 ? undefined : webAddress(REFUSED_FRAME.exec(text)?.[1]);
     if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', origin: refused.origin };
     const at = webAddress(url);
-    return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
+    if (!at || this.isFirstParty(at.origin)) return OWN;
+    return { kind: 'frame', ...at, foreign: (lineNumber > 0 || columnNumber > 0) && !this.isSameSite(at.origin) };
+  }
+
+  /** A host of the site's own domain, or of a named origin's: its code is not a third party's. */
+  private isSameSite(origin: string): boolean {
+    return isOwnSite(origin, [this.ctx.origin, ...(this.ctx.apiOrigins ?? [])]);
+  }
+
+  /** A third party's script wrote it, and no frame holds that script: not the owner's to fix. */
+  private isLeftOut(proof: Proof): boolean {
+    return proof.kind === 'frame' && proof.foreign && !this.consoleWrapped && !this.tooManyFramed && this.isAppsOwn(proof);
+  }
+
+  private isShown(text: Text): boolean {
+    return [...text.proofs.values()].some((proof) => !this.isLeftOut(proof));
   }
 
   private isAppsOwn(proof: Proof): boolean {
@@ -221,15 +260,16 @@ class ConsoleSession implements CheckSession {
   }
 
   private gates(text: Text): boolean {
-    return [...text.proofs.values()].some((proof) => this.isAppsOwn(proof));
+    return [...text.proofs.values()].some((proof) => !this.isLeftOut(proof) && this.isAppsOwn(proof));
   }
 
   /** The texts a finding shows: when none of them is the app's own, one that was left out and is takes the first place. */
   private textsOf(seen: Seen): Array<[string, Text]> {
-    const kept = [...seen.texts];
+    const all = [...seen.texts] as [[string, Text], ...Array<[string, Text]>];
+    const kept = all.filter(([, text]) => this.isShown(text));
     if (kept.some(([, text]) => this.gates(text))) return kept;
-    const [first, ...others] = kept as [[string, Text], ...Array<[string, Text]>];
-    const left = [...seen.dropped.values()].find(([, text]) => this.gates(text));
+    const [first = all[0], ...others] = kept;
+    const left =[...seen.dropped.values()].find(([, text]) => this.gates(text));
     if (left) return [left, ...others];
     return seen.unjudged ? [[first[0], { ...first[1], proofs: new Map([[keyOf(OWN), OWN]]) }], ...others] : kept;
   }
@@ -246,7 +286,7 @@ class ConsoleSession implements CheckSession {
     const { suppressedBy, phase, location, proofs } = text;
     const own = this.gates(text);
     const script = [...proofs.values()].find((proof) => proof.kind === 'script');
-    const why = own || suppressedBy ? undefined : [...proofs.values()].map((proof) => this.reasonOf(proof)).find(Boolean);
+    const why = own || suppressedBy ? undefined : [...proofs.values()].filter((proof) => !this.isLeftOut(proof)).map((proof) => this.reasonOf(proof)).find(Boolean);
     const finding: RawFinding = {
       checkId: 'console',
       severity: kind === 'exception' && own ? 'high' : 'medium',
@@ -270,23 +310,44 @@ class ConsoleSession implements CheckSession {
       const text = msg.text();
       const location = msg.location();
       if (isIgnoredConsoleError(text, location.url)) return;
-      this.record('console.error', text, this.proofOf(text, location), location.url || undefined);
+      const proof = this.proofOf(text, location);
+      // asked as the message arrives, while the document that wrote it is likely still there
+      if (proof.kind === 'frame' && proof.foreign) this.readConsole(page);
+      this.record('console.error', text, proof, location.url || undefined);
     });
     page.on('pageerror', (error) => {
       const text = error.message;
       if (text === 'Script error.' || text === 'Script error') return;
       if (error.stack && EXTENSION_SOURCE.test(/(?:chrome|moz|safari-web)-extension:\/\/\S+/.exec(error.stack)?.[0] ?? '')) return;
       if (/ResizeObserver loop/.test(text)) return;
-      // a throw whose top frame is another origin's script is that script's bug, not the app's: reported, never gating
-      const origin = topFrameOrigin(error.stack);
-      this.record('exception', text, origin !== undefined && !this.isFirstParty(origin) ? { kind: 'script', origin } : OWN);
+      // a throw whose top frame is a third party's script is that script's bug: left out. One of another host of the
+      // site is reported and never gates
+      const thrower = topFrame(error.stack);
+      if (thrower && !this.isSameSite(thrower.origin)) return;
+      const proof: Proof = thrower && !this.isFirstParty(thrower.origin) ? { kind: 'script', origin: thrower.origin } : OWN;
+      // the address of a script elsewhere is kept, so that a comparison knows that `apiOrigins` decides the finding
+      this.record('exception', text, proof, thrower && thrower.origin !== this.ctx.origin ? thrower.url : undefined);
+    });
+  }
+
+  private readConsole(page: Page): void {
+    this.readingConsole ??= consoleIsNative(page).then((native) => {
+      this.consoleWrapped ||= !native;
+      this.readingConsole = undefined;
     });
   }
 
   async collect(): Promise<void> {}
 
   async evaluate(): Promise<RawFinding[]> {
-    return [...this.seen.values()].map((seen) => asOneFinding(this.textsOf(seen).map(([shown, text]) => this.findingOf(seen, shown, text)), seen.more));
+    await this.readingConsole;
+    return [...this.seen.values()].flatMap((seen) => {
+      const texts = this.textsOf(seen).filter(([, text]) => this.isShown(text));
+      if (texts.length === 0) return [];
+      // what was left out is not counted
+      const count = [...seen.texts.values()].reduce((sum, text) => (this.isShown(text) ? sum : sum - text.count), seen.count);
+      return [asOneFinding(texts.map(([shown, text]) => this.findingOf({ ...seen, count }, shown, text)), seen.more)];
+    });
   }
 }
 

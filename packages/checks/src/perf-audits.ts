@@ -1,5 +1,6 @@
 import { isLongRequest, isStream, redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
 import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfBudgets, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
+import { isOwnSite } from './own-site';
 
 export interface PerfIssue {
   ruleId: PerfRuleId;
@@ -521,14 +522,17 @@ export function unusedBytes(sourceLength: number, functions: readonly CoverageFu
  */
 export function auditUnusedJs(
   scripts: ReadonlyArray<{ url: string; sourceLength: number; unused: number }>,
-  opts: { origin: string; thresholds: PerfThresholds },
+  opts: { origin: string; apiOrigins?: readonly string[]; thresholds: PerfThresholds },
 ): PerfIssue[] {
   const { thresholds } = opts;
   const floor = thresholds.unusedJsMinKb * BYTES_PER_KB;
+  const own = [opts.origin, ...(opts.apiOrigins ?? [])];
   const issues: PerfIssue[] = [];
   for (const { url, sourceLength, unused } of scripts) {
     // integers on both sides, so exactly 60 percent is not over 60 percent
     if (unused * 100 <= thresholds.unusedJsPercent * sourceLength || unused <= floor) continue;
+    // what a third party ships is not the owner's to trim; `large-js` and `heavy-page` still count its size
+    if (URL.canParse(url) && !isOwnSite(new URL(url).origin, own)) continue;
     const found = locate({ method: 'GET', url, resourceType: 'script', phase: 'load' }, { origin: opts.origin, apiOrigins: [] });
     if (found === null) continue;
     const percent = Math.round((unused / sourceLength) * 100);

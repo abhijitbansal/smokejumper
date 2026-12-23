@@ -63,9 +63,16 @@ describe('auditUnusedJs', () => {
     });
   });
 
-  it('names the host of a script from another origin, as the other audits do', () => {
-    const [issue] = auditUnusedJs([script(600_000, 400_000, 'http://cdn.test/v.js')], { origin: opts.origin, thresholds: DEFAULT_PERF });
-    expect(issue).toMatchObject({ target: 'unused-js cdn.test/v.js', path: '/v.js' });
+  const audited = (url: string, apiOrigins: string[] = []) =>
+    auditUnusedJs([{ url, sourceLength: 1_000_000, unused: 900_000 }], { origin: 'http://app.test', apiOrigins, thresholds: DEFAULT_PERF }).length;
+
+  it('leaves out the script of another site, unless it is a named origin', () => {
+    expect([audited('http://cdn.vendor.test/v.js'), audited('http://cdn.vendor.test/v.js', ['http://cdn.vendor.test'])]).toEqual([0, 1]);
+  });
+
+  it('names the host of a script from another origin of the site, as the other audits do', () => {
+    const [issue] = auditUnusedJs([script(600_000, 400_000, 'http://cdn.app.test/v.js')], { origin: opts.origin, thresholds: DEFAULT_PERF });
+    expect(issue).toMatchObject({ target: 'unused-js cdn.app.test/v.js', path: '/v.js' });
   });
 
   it('moves with the configured percent and floor', () => {

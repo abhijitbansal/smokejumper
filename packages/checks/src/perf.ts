@@ -243,7 +243,7 @@ class PerfSession implements CheckSession {
       ...(again ? { again } : {}),
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
-    issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));
+    issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, apiOrigins: this.ctx.apiOrigins ?? [], thresholds }));
     if (load) issues.push(load);
     const budgets = this.ctx.perf?.budgets;
     if (budgets) {

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { viewportFor, type CheckPlugin, type PerfContext, type RequestLogEntry } from '@smokejumper/core';
 import { DEFAULT_PERF, type PerfBudgets } from '@smokejumper/spec';
 import { blockNonLoopback } from '../../../test/helpers/browser';
-import { respond, type RouteHandler } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { perf, vitals } from '../src/index';
 import { createEnv, type Env } from './helpers';
 
@@ -387,6 +387,40 @@ describe('perf check', () => {
       expect(rules(r)).toEqual([]);
       // positive control: without the other profiler the same page reports the script
       expect(rules(await run('trigger-unused-js', { perf: widest }))).toEqual(['unused-js']);
+    });
+  });
+
+  describe('unused JavaScript of another site', () => {
+    let other: TestServer;
+    let site: Env;
+    let vendor: string;
+    beforeAll(async () => {
+      other = await startServer({ routes: { '/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)) } });
+      // by its name the other server is another site than the page's address
+      vendor = `http://localhost:${other.port}`;
+      site = await createEnv({
+        routes: {
+          '/perf/vendor-unused-js.html': respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1></main><script src="${vendor}/unused.js"></script></body></html>`),
+        },
+      });
+    });
+    afterAll(async () => {
+      await site.close();
+      await other.close();
+    });
+    const audited = (apiOrigins: string[]) =>
+      site.run({ path: '/perf/vendor-unused-js.html', checks: [perf], perf: { thresholds: DEFAULT_PERF, widest: true }, apiOrigins });
+
+    it('is not reported, and the log shows the script was loaded', async () => {
+      const r = await audited([]);
+      expect((await requestLog(r)).find((e) => e.url.endsWith('/unused.js'))).toMatchObject({ resourceType: 'script', status: 200 });
+      expect(ofRule(r, 'unused-js')).toEqual([]);
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('is reported when apiOrigins lists the origin it comes from', async () => {
+      const r = await audited([vendor]);
+      expect(ofRule(r, 'unused-js').map((f) => f.target)).toEqual([`unused-js localhost:${other.port}/unused.js`]);
     });
   });
 
