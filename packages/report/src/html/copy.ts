@@ -876,6 +876,7 @@ const RULES = new Map<string, RuleCopy>([
   ['page/redirected-elsewhere', { title: 'The page sent the run to another page', todo: 'If the move is intended, update the route in the spec. If not, fix the redirect.' }],
   ['security/secret-in-url', { title: 'A secret is in a web address', todo: 'Send it in a header or the request body instead, and replace the secret.' }],
   ['security/secret-in-page', { title: 'A secret is in the page', todo: 'Remove it from the page source and replace the secret. Keep keys on the server.' }],
+  ['security/secret-in-page:google-api-key', { title: 'Check that this Google API key is restricted', todo: 'A browser key is meant to be visible. In the Google Cloud console, limit it to your site and to the APIs it needs.' }],
   ['security/mixed-content', { title: 'A secure page loads something over http', todo: 'Change the address of the file to https.' }],
   ['security/cookie-flags', { title: 'A cookie is missing safety flags', todo: 'Set HttpOnly, Secure and SameSite on the cookie.' }],
   ['security/missing-headers', { title: 'A safety header is missing', todo: 'Add the header named in the finding in your server or hosting settings.' }],

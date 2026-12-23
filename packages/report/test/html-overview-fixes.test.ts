@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
-import { COPY, whatToDo } from '../src/html/copy';
+import { COPY, titleOf, whatToDo } from '../src/html/copy';
 import type { RouteSpecFacts } from '../src/html/extras';
 import { aiStatus, fixList, kindTable, limitsBlock, OVERVIEW_ROUTES, secretCallout } from '../src/html/tab-overview';
 import { THEME } from '../src/html/theme';
@@ -217,11 +217,29 @@ describe('the secret callout', () => {
     expect(textOf(html)).not.toContain(COPY.overview.secretTitle);
   });
 
+  const googleKey = { ruleId: 'secret-in-page', kind: 'google-api-key' };
+
   it.each([
     ['no finding', report([])],
     ['a secret that is suppressed', report([secretFinding({ status: 'suppressed' })])],
     ['another security finding', report([secretFinding({ details: { ruleId: 'cookie-flags' } })])],
+    ['a Google browser key in a page', report([secretFinding({ severity: 'medium', details: googleKey })])],
   ])('is absent with %s', (_label, r) => expect(secretCallout(ctxOf(r))).toBe(''));
+
+  it('counts only the other secrets beside a Google browser key', () => {
+    const html = secretCallout(ctxOf(report([secretFinding(), secretFinding({ id: 'key1', severity: 'medium', details: googleKey })])));
+    expect(textOf(html)).toContain(COPY.overview.secretTitle);
+    expect(html).toContain('href="#finding-secret1"');
+    expect(html).not.toContain('#finding-key1');
+  });
+
+  it('says of a Google browser key to check that it is restricted, in the list of fixes, and never that a secret leaked', () => {
+    const html = overviewOf(report([secretFinding({ severity: 'medium', details: googleKey })]));
+    expect(textOf(html)).toContain('Check that this Google API key is restricted');
+    expect(textOf(html)).toContain('limit it to your site and to the APIs it needs');
+    expect(textOf(html)).not.toContain(titleOf('security', 'secret-in-page'));
+    expect(textOf(html)).not.toContain(COPY.overview.secretTitle);
+  });
 });
 
 describe('what limited the run', () => {

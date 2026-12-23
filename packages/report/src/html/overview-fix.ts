@@ -3,7 +3,7 @@
  * by kind and by route. The lists name no more than the page has room for; the full list is on Findings.
  */
 import type { Finding, Report } from '@smokejumper/core';
-import { CATEGORIES, categoryOf, criticalityOf, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
+import { CATEGORIES, categoryOf, criticalityOf, isBrowserKey, levelOf, pageKindOf, type Criticality, type Level } from '../classify';
 import { escapeHtml as e } from '../escape';
 import { elementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
@@ -45,8 +45,9 @@ function byFixOrder(ctx: PageCtx, a: FindingGroup, b: FindingGroup): number {
 const urlCount = (g: FindingGroup): number =>
   new Set(g.members.filter((m) => m.route === g.first.route).flatMap((m) => (m.urls !== undefined && m.urls.length > 0 ? m.urls : [m.url]))).size;
 
-/** The rule of a finding for its sentence: `details.ruleId`, or the kind of a page finding. */
+/** The rule of a finding for its sentence: `details.ruleId`, or the kind of a page finding. A browser key has words of its own. */
 export function ruleOf(g: FindingGroup): string | undefined {
+  if (isBrowserKey(g.first)) return 'secret-in-page:google-api-key';
   const ruleId = g.first.details?.ruleId;
   return typeof ruleId === 'string' ? ruleId : pageKindOf(g.first);
 }
