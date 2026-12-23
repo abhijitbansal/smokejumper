@@ -5,7 +5,7 @@
 The report page tells you more without a second look.
 
 - A card in "Fix these first" names the element and the amount, such as `button.next, 7 px past the edge at 375 px` or `404 GET /about`, and an accessibility card names its rule in plain words.
-- Findings that read the same are one card with every route on it, so the list no longer repeats itself. Every number on the page counts problems; a card that stands for more than one says so and links to each. A request that failed for two HTTP methods stays two cards.
+- Findings that read the same are one card with every route on it, so the list no longer repeats itself. The number beside the heading and in "Show N more" now counts problems, as the verdict and the tabs do; a card that stands for more than one says so and links to each. A request that failed for two HTTP methods stays two cards.
 - "Also on N other pages" counts pages, not elements. More elements on the page you are reading are said apart.
 - Layout tips have a title of their own, `Something covers this content` and `Content runs into the next block`, and say what is covered or how far it spills.
 - A page slow on its first load only shows both times, and the Performance tab no longer says that nothing went over the fail limit.
