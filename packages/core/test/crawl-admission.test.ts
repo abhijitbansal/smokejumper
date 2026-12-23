@@ -16,6 +16,8 @@ interface Answer {
   longLinks?: true;
   /** links the pass probes itself, once every refused page of the test has been answered: a pass that is still open then */
   probes?: string[];
+  /** checks that did not complete on the page */
+  incomplete?: string[];
   links?: string[];
   refused?: number;
   findings?: PagePassResult['findings'];
@@ -69,6 +71,7 @@ async function fakePass(input: PagePassInput): Promise<PagePassResult> {
       durationMs: 0,
       metrics: {},
       ...(refused ? { incomplete: ['refused'] } : {}),
+      ...(answer.incomplete?.length ? { incomplete: answer.incomplete } : {}),
     },
     findings: answer.findings ?? [],
     links: (answer.links ?? []).map(absolute),
@@ -326,6 +329,20 @@ describe('a crawl that the site refuses', () => {
     answers['/p'] = { probes: ['/z'] };
     await crawl({ concurrency: 4 });
     expect(asked().includes('/z')).toBe(probed);
+  });
+
+  // a page that reads as fully checked would let a comparison call the broken links of an earlier run fixed (D451)
+  it.each([
+    ['a link the stop left unasked', ['/a', '/b', '/c'], ['/z'], [], ['broken-links']],
+    ['and a check that already did not complete', ['/a', '/b', '/c'], ['/z'], ['console'], ['console', 'broken-links']],
+    ['no link to ask after the stop', ['/a', '/b', '/c'], [], [], undefined],
+    ['a link asked because the run had not stopped', ['/a', '/b'], ['/z'], [], undefined],
+  ])('marks a pass that was still open: %s', async (_name, refused, probes, already, incomplete) => {
+    answers['/'] = { links: [...refused, '/p'] };
+    for (const path of refused) answers[path] = { refused: 403 };
+    answers['/p'] = { probes, incomplete: already };
+    const outcome = await crawl({ concurrency: 4 });
+    expect(outcome.pages.find((page) => page.route === '/p')?.incomplete).toEqual(incomplete);
   });
 
   // the perf check asks this before it loads a slow page a second time
