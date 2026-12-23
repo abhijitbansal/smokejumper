@@ -83,7 +83,7 @@ function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResu
 
 /**
  * Whether an element is a focus guard: what a dialog or a menu puts at its ends to keep the focus inside. It is an empty
- * `div`, `span` or `button` (some libraries use one) with a `tabindex` of its own, no name and nothing to edit, at most
+ * `div`, `span` or `button` (a guard may be a button of 1 px) with a `tabindex` of its own, no name and nothing to edit, at most
  * 1 px, hidden from screen readers, all on purpose.
  */
 export function isFocusGuard(el: Element | null): boolean {
