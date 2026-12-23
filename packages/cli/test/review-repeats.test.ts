@@ -60,7 +60,7 @@ describe('review --ingest drops a repeat and says which', () => {
     expect(r.code).toBe(0);
     expect(r.titles).toEqual(['The notice covers the price']);
     expect(r.stderr).toBe(
-      'dropped visual-answer-1.json findings[0] "The notice covers the price" (/pricing): repeats answer.json findings[0] "The notice covers the price" (same route, title and category)\n' +
+      'dropped visual-answer-1.json findings[0] "The notice covers the price" (/pricing): repeats answer.json findings[0] "The notice covers the price" (same route, title and category); the kept one takes its detail\n' +
         'attached 1 finding (2 in the files, 1 dropped as a repeat)\n',
     );
   });
@@ -71,7 +71,9 @@ describe('review --ingest drops a repeat and says which', () => {
       'visual-answer-1.json': [finding({ category: 'visual', title: 'Cookie notice hides the price', detail: 'The notice hides "$12 / month" on the phone.' })],
     });
     expect(r.titles).toEqual(['The notice covers the price']);
-    expect(r.stderr).toContain('(same route, quoted text "$12 / month" and kind of fault)\n');
+    expect(r.stderr).toContain('(same route, quoted text "$12 / month" and kind of fault); the kept one takes its detail\n');
+    // the later title says more than the kept one (the notice is the cookie notice), so it is kept with the detail
+    expect(r.findings?.[0]?.detail).toBe('A notice lies over "$12 / month". Also reported: Cookie notice hides the price. The notice hides "$12 / month" on the phone.');
   });
 
   it.each<[string, Partial<ReviewFinding>]>([
@@ -251,7 +253,7 @@ describe('a finding is dropped only with proof that it is the same fault', () =>
 
   it.each<[string, string, string]>([
     ['the same detail and no quoted text', 'The second line is cut.', 'The second line is cut!'],
-    ['the quoted texts of one hold those of the other', 'The text "Billed yearly" is cut.', 'In "Pro" the text "Billed yearly" is cut.'],
+    ['the quoted texts of the second within those of the first', 'In "Pro" the text "Billed yearly" is cut.', 'The text "Billed yearly" is cut.'],
   ])('drops the second of one title with %s', (_what, first, second) => {
     const title = 'Label is cut off';
     expect(pair({ title, detail: first, evidence: 'screen' }, { title, detail: second, evidence: 'screen' })).toBe(1);
@@ -309,14 +311,18 @@ describe('dropRepeats', () => {
     const { kept, dropped } = dropRepeats(input, [], [375, 1440]);
     const count = (lists: ReadonlyArray<readonly ReviewFinding[]>): number => lists.reduce((sum, list) => sum + list.length, 0);
     expect(count(kept) + dropped.length).toBe(count(input.map((f) => f.findings)));
-    // a kept finding is one of its own file; only these three may have been taken from a repeat of it
-    const own = ({ severity: _s, viewport: _v, loss: _l, ...rest }: ReviewFinding) => rest;
-    for (const [i, file] of input.entries()) for (const f of kept[i] ?? []) expect(file.findings.map(own)).toContainEqual(own(f));
+    // a kept finding is one of its own file; only these may have been taken from a repeat of it, and its detail only grows
+    const own = ({ severity: _s, viewport: _v, loss: _l, detail: _d, ...rest }: ReviewFinding) => rest;
+    for (const [i, file] of input.entries()) {
+      for (const f of kept[i] ?? []) expect(file.findings.some((o) => f.detail.startsWith(o.detail) && JSON.stringify(own(o)) === JSON.stringify(own(f)))).toBe(true);
+    }
     for (const drop of dropped) {
       expect(drop.file).not.toBe(drop.of?.file);
       expect(drop.of?.finding.route).toBe(drop.finding.route);
       expect(input.indexOf(input.find((f) => f.name === drop.of?.file)!)).toBeLessThan(input.indexOf(input.find((f) => f.name === drop.file)!));
       expect(kept.flat().map(own)).toContainEqual(own(drop.of!.finding));
+      // nothing is lost: what the dropped one said of the fault stands in a kept finding of its page
+      expect(kept.flat().some((f) => f.route === drop.finding.route && f.detail.includes(drop.finding.detail))).toBe(true);
     }
   });
 
