@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { findingId, fingerprint, groupKey, SEVERITY_RANK } from './findings';
+import { a11yShape, findingId, fingerprint, groupKey, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { isCheckId } from './pass-warnings';
@@ -206,10 +206,14 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
     (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
     first.severity,
   );
+  const rule = ruleOf(first);
+  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : first.target, rule);
+  // 0.4.0 keyed an a11y finding by its own target: an `ignore` entry or a report of that time names that key (D433)
+  const oldKey = first.checkId === 'a11y' ? groupKey('a11y', first.target, rule) : key;
   const finding: Finding = {
     id: findingId(fp),
     fingerprint: fp,
-    groupKey: groupKey(first.checkId, first.target, ruleOf(first)),
+    groupKey: key,
     source: first.checkId,
     severity,
     status,
@@ -225,6 +229,7 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
   if (suppression) finding.suppression = suppression;
   if (first.details !== undefined) finding.details = first.details;
+  if (oldKey !== key) finding.details = { ...finding.details, oldGroupKey: oldKey };
   // a raw of another pass or screen may be the one whose check left texts out: the finding says so all the same
   if (group.some((r) => r.details?.['moreTexts'] === true)) finding.details = { ...finding.details, moreTexts: true };
   // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs

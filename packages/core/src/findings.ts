@@ -81,6 +81,53 @@ export function groupKey(source: FindingSource, target: string, rule = ''): stri
     .digest('hex');
 }
 
+/** The most compound selectors that say what a control is; the ones further out differ from page to page. */
+const SHAPE_PARTS = 3;
+
+const ATTRIBUTE = /\[\s*([^\]\s~|^$*=]+)\s*(?:([~|^$*]?=)\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]]*))?\s*\]/g;
+/** A CSS identifier: its characters and escapes, of which a hex one ends with a space. */
+const IDENT = String.raw`(?:\\[0-9a-fA-F]{1,6} ?|\\[^\n0-9a-fA-F]|[\w-]|[^\x00-\x7f])+`;
+const ID = new RegExp(`#${IDENT}`, 'g');
+const CLASS = new RegExp(`\\.(${IDENT})`, 'g');
+const NTH = /:(nth-[a-z-]+)\([^)]*\)/g;
+const COMBINATOR = /(\s*[>+~]\s*|\s+)/;
+
+/** A class name without what a build or a list numbers: a part that mixes letters and digits and is long is a hash. */
+const foldClass = (name: string): string =>
+  name
+    .split(/([-_])/)
+    .map((part) => (part.length >= 5 && /\d/.test(part) && /[a-z]/i.test(part) ? '*' : part.replace(/\d+/g, '*')))
+    .join('');
+
+/** `selector` with ids, attribute values, positions and numbered classes folded to `*`, its last `SHAPE_PARTS` parts only. */
+function selectorShape(selector: string): string {
+  // attribute values first: they may hold spaces and combinators, which would split the selector in the wrong places
+  const folded = selector
+    .trim()
+    .replace(ATTRIBUTE, (_all, name: string, operator?: string) => (operator === undefined ? `[${name}]` : `[${name}=*]`))
+    .replace(ID, '#*')
+    .replace(NTH, ':$1(*)')
+    .replace(CLASS, (_all, name: string) => `.${foldClass(name)}`);
+  // compounds at the even places, the combinators between them at the odd ones
+  const parts = folded.split(COMBINATOR).slice(-(2 * SHAPE_PARTS - 1));
+  return parts.map((part, i) => (i % 2 === 0 ? part : part.trim() === '' ? ' ' : ` ${part.trim()} `)).join('');
+}
+
+/**
+ * The target part of an a11y finding's groupKey: what one fix repairs, not which element shows it (D433). A contrast fault
+ * is its colour pair; any other is the shape of its selector. It never feeds a fingerprint.
+ */
+export function a11yShape(finding: { target: string; selector?: string; details?: Record<string, unknown> }): string {
+  const contrast = finding.details?.['ruleId'] === 'color-contrast' ? (finding.details['contrast'] as { fg?: unknown; bg?: unknown } | undefined) : undefined;
+  if (typeof contrast?.fg === 'string' && typeof contrast.bg === 'string') return `${contrast.fg} on ${contrast.bg}`;
+  return selectorShape(finding.selector ?? finding.target);
+}
+
+/** The keys an `everywhere` entry may name a finding by: its groupKey, and the one an earlier version gave it. */
+export function everywhereKeys(finding: { groupKey?: string; details?: Record<string, unknown> }): string[] {
+  return [finding.groupKey, finding.details?.['oldGroupKey']].filter((key): key is string => typeof key === 'string');
+}
+
 export function findingId(fp: string): string {
   return fp.slice(0, 12);
 }

@@ -21,6 +21,8 @@ export interface FindingRec {
   fingerprint: string;
   /** `groupKey`; the fingerprint for a report that has none (the finding is a problem of its own) */
   groupKey: string;
+  /** `details.oldGroupKey`: the key 0.4.0 gave the same finding (D433); absent when the report names none */
+  oldGroupKey?: string;
   id: string;
   source: string;
   route: string;
@@ -343,9 +345,11 @@ function findingRec(f: Finding, runOrigin: string | null, failed: ReadonlyMap<st
   const subject = text(f.details?.subject);
   const flowId = text(f.details?.flowId);
   const specFile = text(f.evidence?.specFile);
+  const oldGroupKey = text(f.details?.oldGroupKey);
   return {
     fingerprint: f.fingerprint,
     groupKey: f.groupKey ?? f.fingerprint,
+    ...(oldGroupKey === null ? {} : { oldGroupKey }),
     id: f.id,
     source: f.source,
     route: safe(f.route),

@@ -76,6 +76,17 @@ describe('Save', () => {
     ]);
   });
 
+  it('shows a finding as ignored by an entry saved under the group key of an earlier version', async () => {
+    const OLD_KEY = '7'.repeat(64);
+    const report = liveReport();
+    const [a, ...rest] = report.findings;
+    const run = await liveRun({ ...report, findings: [{ ...a!, details: { ...a!.details, oldGroupKey: OLD_KEY } }, ...rest] });
+    const entry = { id: ID_A, scope: 'everywhere', key: OLD_KEY, check: a!.source, ...(typeof a!.details?.['ruleId'] === 'string' ? { rule: a!.details['ruleId'] } : {}), route: a!.route, message: a!.message, reason: 'saved before', addedAt: '2026-12-01T00:00:00.000Z' };
+    await writeIgnore(run, JSON.stringify({ version: 1, entries: [entry] }));
+    const { state } = await live(run);
+    expect((await state()).body.ignored).toEqual([{ finding: ID_A, entry: ID_A, scope: 'everywhere', reason: 'saved before' }]);
+  });
+
   it('never changes report.json or report.html', async () => {
     const { run, write } = await live();
     const files = () => Promise.all(['report.json', 'report.html'].map((f) => readFile(join(run.runDir, f), 'utf8')));
