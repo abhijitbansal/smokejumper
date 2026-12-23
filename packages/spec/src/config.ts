@@ -101,7 +101,7 @@ export interface ResolvedConfig {
   };
   cache: { dir: string };
   budget: { maxUsdPerRun: number; maxMinutes: number };
-  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; excludeQuery: string[]; auth?: string };
+  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; excludeQuery: string[]; robots: 'auto' | 'respect' | 'ignore'; auth?: string };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
@@ -161,7 +161,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
-  crawl: ['maxPages', 'sameOrigin', 'exclude', 'excludeQuery', 'auth'],
+  crawl: ['maxPages', 'sameOrigin', 'exclude', 'excludeQuery', 'robots', 'auth'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
@@ -400,6 +400,7 @@ export const ConfigSchema = z.object({
       sameOrigin: z.literal(true).default(true),
       exclude: z.array(z.string().min(1)).default([]),
       excludeQuery: z.array(z.string().min(1)).default([...DEFAULT_EXCLUDE_QUERY]),
+      robots: z.enum(['auto', 'respect', 'ignore']).default('auto'),
       auth: z.string().min(1).optional(),
     })
     .prefault({}),

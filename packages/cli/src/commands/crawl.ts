@@ -28,6 +28,14 @@ export interface CrawlOptions extends GlobalOptions {
   auth?: string;
   /** path globs of pages to leave out, added to the config's `exclude` and `crawl.exclude` (repeatable, D412) */
   exclude?: string[];
+  /** crawl the pages robots.txt disallows too, for this run (D439) */
+  ignoreRobots?: boolean;
+}
+
+/** `crawl.robots`: `auto` obeys robots.txt only for a site that is not the config's `baseURL` (none, with no config). */
+function obeysRobots(config: ResolvedConfig, options: CrawlOptions, own: boolean): boolean {
+  if (options.ignoreRobots === true || config.crawl.robots === 'ignore') return false;
+  return config.crawl.robots === 'respect' || !own;
 }
 
 function usageError(io: Io, message: string): number {
@@ -178,6 +186,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
       excludes: [...config.crawl.exclude, ...(exclusion?.globs ?? [])],
       viewports: (screens ?? config.screens).map((s) => s.width),
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
+      ...(obeysRobots(config, options, found !== null && !foreign) ? { obeyRobots: true } : {}),
     },
     ...(screens ? { screens } : {}),
     ...(exclusion ? { exclusion } : {}),
@@ -211,6 +220,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--json', 'print report.json on stdout')
     .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")
     .option('--auth <name>', "use this saved sign-in (a key of the config's auth) for every page")
+    .option('--ignore-robots', 'crawl the pages that robots.txt leaves out too')
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .option(...EXCLUDE_OPTION, collectExclude)
     .action(async (url: string, _opts: CrawlOptions, cmd: Command) => {

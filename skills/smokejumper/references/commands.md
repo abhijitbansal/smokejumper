@@ -160,7 +160,7 @@ Options:
 
 ## crawl
 
-For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).
+For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)). A crawl of another site obeys its robots.txt and says what it left out; `--ignore-robots` crawls those pages too: only on the user's yes.
 
 ```text
 Usage: smokejumper crawl [options] <url>
@@ -185,6 +185,7 @@ Options:
                      URL is not the config baseURL
   --auth <name>      use this saved sign-in (a key of the config's auth) for
                      every page
+  --ignore-robots    crawl the pages that robots.txt leaves out too
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
   --exclude <glob>   leave out the pages this path glob matches, such as

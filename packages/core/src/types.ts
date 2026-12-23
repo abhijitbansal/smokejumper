@@ -302,7 +302,7 @@ export interface RunPlan {
   baseURL: string;
   targets: SpecTarget[];
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string; obeyRobots?: boolean };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];

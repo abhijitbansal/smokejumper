@@ -1,15 +1,18 @@
+import { request as pwRequest } from 'playwright';
 import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
+import { apiContextOptions } from './http-access';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
+import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
-import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, recordLeftOutByRedirect, type RunSession } from './run-session';
+import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -416,7 +419,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
   if (refusedByPath(c, a, pathname, guarded && isDestructivePath(pathname))) return null;
-  if (!isStart && leftOutByQuery(s, new URL(url))) return null;
+  if (!isStart && (leftOutByQuery(s, new URL(url)) || leftOutByRobots(s, new URL(url)))) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== normalizeUrl(crawl.startURL)) noteAsked(c.trail, url);
   const landing = landingOfProbe(c, a, await probeAdmission(c, a));
@@ -482,6 +485,33 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
   return next;
 }
 
+/**
+ * Reads the robots.txt of the crawl origin, once, after the start URL was admitted: it is always visited. The request
+ * carries `http` for a trusted origin and never a saved sign-in, and follows no redirect into a path the run keeps from.
+ */
+async function obeyRobots(c: Crawler, start: string[]): Promise<void> {
+  const { s, origin } = c;
+  const api = await pwRequest.newContext(apiContextOptions(httpFor(s, origin), origin));
+  try {
+    const file = await readRobots(api, origin, (hop) => isDestructivePath(hop.pathname) || isLeftOut(s, hop.pathname) || isExcludedPath(s, hop.pathname));
+    if ('rules' in file) s.robots = { origin, start, rules: file.rules };
+    if ('tooLarge' in file) s.warnings.push(`robots.txt of ${origin} is over ${ROBOTS_MAX_BYTES / 1000} KB; its rules are not applied`);
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** Says how much robots.txt left out, and that the start page stands alone when it did: such a crawl is not a silent pass. */
+function sayWhatRobotsLeftOut(c: Crawler): void {
+  const links = c.s.robotsLinks.size;
+  if (links === 0) return;
+  const alone = c.visited.size <= 1;
+  const line = `robots.txt of ${c.origin} left out ${links} ${links === 1 ? 'link' : 'links'}${alone ? ' and only the start page was checked' : ''}; --ignore-robots (or crawl.robots: ignore) checks them`;
+  c.s.warnings.push(line);
+  // a run that checked the start page alone says so on the terminal too, not only in the report
+  if (alone) c.s.deps.log.warn(line);
+}
+
 /** A crawl: admit the start URL, then visit round after round until no page is new. */
 export async function runCrawl(s: RunSession): Promise<void> {
   const crawl = s.plan.crawl;
@@ -498,6 +528,7 @@ export async function runCrawl(s: RunSession): Promise<void> {
   if (first) {
     frontier = [first];
     noteNamed(c.trail, first);
+    if (crawl.obeyRobots) await obeyRobots(c, [startURL, first]);
   }
   let round = 0;
   while (frontier.length > 0) {
@@ -510,4 +541,5 @@ export async function runCrawl(s: RunSession): Promise<void> {
   }
   if (crawl.auth !== undefined && first) judgeLinkTrail(s, c.trail, first);
   if (s.refusedByLimit.size > 0) s.warnings.push(pageLimitSentence(crawl.maxPages, s.refusedByLimit.size));
+  sayWhatRobotsLeftOut(c);
 }

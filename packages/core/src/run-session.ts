@@ -5,6 +5,7 @@ import { isDestructivePath } from './destructive-paths';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
 import type { PassWarning } from './pass-warnings';
+import type { RobotsRules } from './robots';
 import type { FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** The probe cache of an auth state: its request context, its link checks, and how to close what it opened. */
@@ -49,6 +50,10 @@ export interface RunSession {
   queryLinks: Set<string>;
   /** True while a crawl admits its start URL, which the query rule does not apply to. */
   admittingStart: boolean;
+  /** The robots.txt rules of the crawl origin (D439), read after the start URL was admitted; `start` is never held to them. */
+  robots?: { origin: string; start: string[]; rules: RobotsRules };
+  /** The links those rules left out, each once. */
+  robotsLinks: Set<string>;
   budgetExhausted: boolean;
   /** What the one page pass that was asked to read the app's version found (D347). */
   appVersion: RunOutcome['appVersion'];
@@ -87,6 +92,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     refusedByLimit: new Set(),
     queryLinks: new Set(),
     admittingStart: false,
+    robotsLinks: new Set(),
     budgetExhausted: false,
     appVersion: undefined,
     keyOwners: new Map(),
@@ -132,9 +138,16 @@ export function leftOutByQuery(s: RunSession, url: URL): boolean {
   return true;
 }
 
+/** Whether the robots.txt of the crawl origin disallows `url`; the link is then counted as left out (D439). */
+export function leftOutByRobots(s: RunSession, url: URL): boolean {
+  if (s.robots?.origin !== url.origin || s.robots.start.includes(url.href) || s.robots.rules.allows(url)) return false;
+  s.robotsLinks.add(url.href);
+  return true;
+}
+
 // A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
 export function skipHop(s: RunSession, url: URL): boolean {
-  return isDestructivePath(url.pathname) || isLeftOut(s, url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname)) || leftOutByQuery(s, url);
+  return isDestructivePath(url.pathname) || isLeftOut(s, url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname)) || leftOutByQuery(s, url) || leftOutByRobots(s, url);
 }
 
 // What the messages of a crawl call the lists that left a page out.
