@@ -303,7 +303,7 @@ ignore:
 
 | Field | Matches |
 | --- | --- |
-| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `flow` |
+| `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `flow` |
 | `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security` |
 | `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
 | `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |

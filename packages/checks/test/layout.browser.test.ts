@@ -1,0 +1,110 @@
+/**
+ * The `layout` check, on fixture pages at 375 x 812: each rule has a page that triggers it, and each of its exclusions a page
+ * that must stay quiet. A quiet page has a control beside it that does fire, so the silence means something.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { layout } from '../src/index';
+import { createEnv, type Env } from './helpers';
+
+describe('layout check', () => {
+  let env: Env;
+  beforeAll(async () => {
+    env = await createEnv();
+  });
+  afterAll(() => env.close());
+
+  const run = async (page: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => {
+    const r = await env.run({ path: `/layout/${page}.html`, width: 375, checks: [layout], ...extra });
+    expect(r.warnings).toEqual([]);
+    expect(r.page.incomplete).toBeUndefined();
+    return r.findings;
+  };
+  const found = async (page: string) => (await run(page)).map((f) => [f.details?.['ruleId'], f.selector]);
+
+  describe('covered', () => {
+    it('reports a fixed banner over the only button, once, and never fails the run', async () => {
+      const findings = await run('trigger-banner');
+      expect(findings.map((f) => [f.checkId, f.severity, f.gating, f.target, f.selector])).toEqual([['layout', 'medium', false, 'covered:div.banner', 'div.banner']]);
+      expect(findings[0]!.message).toBe('div.banner covers "Start a project" at 375px');
+      expect(findings[0]!.details).toEqual({ ruleId: 'covered', viewportWidth: 375, covered: ['Start a project'], count: 1 });
+    });
+
+    it('reports a fixed banner over a sticky button bar, which never scrolls clear', async () => {
+      expect(await found('trigger-banner-over-sticky')).toEqual([['covered', 'div.banner']]);
+    });
+
+    it('reports a fixed side bar over the text beside it, which no scrolling uncovers', async () => {
+      const findings = await run('trigger-side-bar');
+      expect(findings.map((f) => [f.selector, f.details?.['count']])).toEqual([['div.side', 4]]);
+      expect(findings[0]!.details!['covered']).toEqual(['Line one', 'Line two', 'Line three']);
+    });
+
+    it.each([
+      ['a header across the top, a fifth of the height at most', 'clean-top-bar'],
+      ['a dialog that says aria-modal', 'clean-modal'],
+      ['a see-through backdrop over the whole screen', 'clean-backdrop'],
+      ['a bottom bar over the middle of a long page, which scrolls clear', 'clean-scrolls-clear'],
+      ['text less than half inside the screen', 'clean-half-out'],
+      ['a box with nothing drawn on it', 'clean-see-through'],
+      ['a box smaller than 40 px', 'clean-small-box'],
+      ['a hidden box', 'clean-hidden-box'],
+    ])('says nothing of %s', async (_name, page) => {
+      expect(await found(page)).toEqual([]);
+    });
+
+    it('reports a top bar that is a third of the screen high (control of the header exclusion)', async () => {
+      expect(await found('trigger-tall-top-bar')).toEqual([['covered', 'div.bar']]);
+    });
+  });
+
+  describe('spills', () => {
+    it('reports cards whose button reaches into the next card, once for the kind', async () => {
+      const findings = await run('trigger-spills');
+      expect(findings.map((f) => [f.target, f.severity, f.gating])).toEqual([['spills:div.card:nth-of-type(1)', 'medium', false]]);
+      expect(findings[0]!.details).toEqual({ ruleId: 'spills', viewportWidth: 375, past: 30, sameKind: 1 });
+      expect(findings[0]!.message).toBe('Content of div.card:nth-of-type(1) reaches 30px past it into the block that follows, at 375px (and 1 more like it)');
+    });
+
+    it('reports a column whose text reaches into the column beside it', async () => {
+      expect(await found('trigger-spills-beside')).toEqual([['spills', 'div.column:nth-of-type(1)']]);
+    });
+
+    it('reports a floated column whose text reaches into the column beside it (control of the float exclusion)', async () => {
+      expect(await found('trigger-spills-floats')).toEqual([['spills', 'div.column:nth-of-type(1)']]);
+    });
+
+    it.each([
+      ['a box that clips what is too much', 'clean-spills-clipped'],
+      ['content placed out of the flow', 'clean-spills-absolute'],
+      ['a transformed block', 'clean-spills-transformed'],
+      ['content 8 px past its block or less', 'clean-spills-little'],
+      ['content that reaches no next block', 'clean-spills-no-neighbour'],
+      ['content pulled out by a negative margin on purpose', 'clean-spills-negative-margin'],
+      ['a large heading whose line height is tighter than its letters', 'clean-spills-tight-heading'],
+      ['a float that sticks out of its wrapper, as floats do', 'clean-spills-float'],
+      ['a next block that is absolutely positioned', 'clean-spills-next-absolute'],
+      ['a next block that is hidden', 'clean-spills-next-hidden'],
+    ])('says nothing of %s', async (_name, page) => {
+      expect(await found(page)).toEqual([]);
+    });
+  });
+
+  it('lists ten findings of a rule and says that the list is cut', async () => {
+    const r = await env.run({ path: '/layout/trigger-spills-many.html', width: 375, checks: [layout] });
+    expect(r.findings).toHaveLength(10);
+    expect(r.page.capped).toEqual(['layout']);
+  });
+
+  it('turns a page it cannot read into a warning, not into a check that did not complete', async () => {
+    const r = await env.run({ path: '/layout/clean-unreadable.html', width: 375, checks: [layout] });
+    expect(r.findings).toEqual([]);
+    expect(r.warnings).toEqual([expect.stringContaining('layout could not read the page')]);
+    expect(r.page.incomplete).toBeUndefined();
+    expect(r.page.capped).toEqual(['layout']);
+  });
+
+  it('keeps a finding that checks.layout.ignore names, suppressed', async () => {
+    const findings = await run('trigger-banner', { checksConfig: { layout: { ignore: [{ pattern: '.banner', reason: 'on purpose' }] } } });
+    expect(findings.map((f) => [f.target, f.suppressedBy?.reason])).toEqual([['covered:div.banner', 'on purpose']]);
+  });
+});

@@ -14,6 +14,8 @@ export interface PerfFindingDetails {
   band?: 'warn' | 'fail';
   /** `slow-request`: the request had not finished when the page pass ended, and `actual` is how long it had been open. */
   pending?: true;
+  /** `slow-load` over the fail limit: the time of the second load, in ms (`actual` is the first). Absent when there was none. */
+  secondMs?: number;
   devServer: boolean;
 }
 
@@ -39,4 +41,6 @@ export interface PerfContext {
   gateBudgets?: boolean;
   /** Config `perf.longRequests`: pathname globs of requests that are meant to be long. Absent means none. */
   longRequests?: readonly string[];
+  /** When the run's time is up (epoch ms): a slow page is not loaded a second time after it. */
+  deadline?: number;
 }

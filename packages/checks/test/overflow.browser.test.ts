@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { respond } from '../../../test/helpers/static-server';
+import { respond, startServer } from '../../../test/helpers/static-server';
 import { overflow } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
@@ -47,6 +47,82 @@ describe('overflow check', () => {
       expect(r.findings[0]!.gating).toBe(true);
     }
     expect(summarize(await run('trigger-sideways-table.html', 1440))).toEqual([]);
+  });
+
+  describe('one sideways scroll, named by its cause', () => {
+    const named = async (path: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => {
+      const r = await run(path, 375, extra);
+      expect(r.warnings).toEqual([]);
+      return r.findings.map((f) => [f.selector, f.details?.['sameKind'], f.gating]);
+    };
+
+    it('names the first of two buttons of one class, once, for the spans inside them, and nothing of a fixed bar', async () => {
+      expect(await named('trigger-arrows.html')).toEqual([['div.row:nth-of-type(1) > button.arrow', 1, true]]);
+    });
+
+    it.each([
+      ['two elements of different classes', 'trigger-two-causes.html', [['div.banner:nth-of-type(1)', undefined, true], ['div.chart:nth-of-type(2)', undefined, true]]],
+      ['a table', 'trigger-wide-table.html', [['table.prices', undefined, true]]],
+      ['a button that is itself too wide', 'trigger-wide-button.html', [['button.cta', undefined, true]]],
+      ['a wide pre, when nothing else explains the scroll', 'trigger-wide-pre.html', [['pre.log', undefined, true]]],
+      ['a wide carousel that nothing clips', 'trigger-wide-carousel.html', [['div.gallery', undefined, true]]],
+      // a fixed box under a transformed parent is placed in that parent, so it does widen the page: the fault is named
+      ['a wide box inside a fixed one that a transformed parent holds', 'trigger-fixed-in-transform.html', [['div.pin', undefined, true]]],
+    ])('reports %s', async (_name, path, expected) => {
+      expect(await named(path)).toEqual(expected);
+    });
+
+    it('does not merge an ignored element with one of its class that is not ignored', async () => {
+      expect(await named('trigger-arrows.html', { checksConfig: { overflow: { ignore: [{ pattern: '[aria-label="Scroll up"]' }] } } })).toEqual([
+        ['div.row:nth-of-type(1) > button.arrow', undefined, false],
+        ['div.row:nth-of-type(2) > button.arrow', undefined, true],
+      ]);
+    });
+
+    it('says nothing of a fixed bar that is wider than the screen while the page does not scroll', async () => {
+      expect(await named('clean-fixed-bar.html')).toEqual([]);
+    });
+  });
+
+  describe('a box that scrolls its content by a control or by snapping does not clip it', () => {
+    const track = '<div class="track"><div class="slides"><div class="slide">Card one with some text</div><div class="slide">Card two with some text</div></div></div>';
+    const cards = (around: string, style = '') =>
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><style>body{margin:0;font:16px sans-serif}.track{overflow:hidden;width:100%}.slides{display:flex;width:max-content}.slide{width:300px;padding:8px;white-space:nowrap}${style}</style></head><body><main><h1>Cards</h1>${around.replace('TRACK', track)}</main></body></html>`;
+    const clipped = async (body: string, style?: string) => {
+      const site = await startServer({ routes: { '/cards.html': respond.html(cards(body, style)) } });
+      try {
+        const r = await env.run({ path: '/cards.html', width: 375, checks: [overflow], server: site });
+        expect(r.warnings).toEqual([]);
+        return r.findings.map((f) => f.selector);
+      } finally {
+        await site.close();
+      }
+    };
+
+    it('flags the clipped cards when no control moves them, and says nothing with a next button (the fixture pair)', async () => {
+      expect((await run('trigger-cards-no-arrows.html', 375)).findings.map((f) => f.target)).toEqual(['clip:div.track:nth-of-type(2)']);
+      const withButton = await run('clean-cards-next.html', 375);
+      expect(withButton.findings).toEqual([]);
+      expect(withButton.warnings).toEqual([]);
+    });
+
+    it.each([
+      ['a control named Previous beside the box', '<section><button type="button">Previous</button>TRACK</section>', ''],
+      ['a control with a class that says next, two levels up', '<section><span role="button" class="slick-next">&gt;</span><div>TRACK</div></section>', ''],
+      ['a link labelled Go back inside the box', '<div class="track"><a href="#a" aria-label="Go back">&lt;</a><div class="slides"><div class="slide">Card one with some text</div><div class="slide">Card two with some text</div></div></div>', ''],
+      ['a box that snaps', 'TRACK', '.track{scroll-snap-type:x mandatory}'],
+    ])('says nothing with %s', async (_name, body, style) => {
+      expect(await clipped(body, style)).toEqual([]);
+    });
+
+    it.each([
+      ['the control is three levels up', '<section><button type="button">Next</button><div><div>TRACK</div></div></section>'],
+      ['the control is hidden', '<section><button type="button" style="display:none">Next</button>TRACK</section>'],
+      ['the name only holds the word inside another one', '<section><button type="button" class="background">Context menu</button>TRACK</section>'],
+      ['the word is in plain text, not in a control', '<section><p class="next">Next week</p>TRACK</section>'],
+    ])('still flags the box when %s', async (_name, body) => {
+      expect(await clipped(body)).toEqual(['div.track']);
+    });
   });
 
   describe('re-check after the wait', () => {

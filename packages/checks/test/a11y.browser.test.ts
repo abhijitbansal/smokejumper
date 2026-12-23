@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { respond } from '../../../test/helpers/static-server';
-import { a11y } from '../src/index';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { a11y, consoleCheck } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
 // built from parts, so no committed file holds a secret-shaped string
@@ -94,6 +94,28 @@ describe('a11y check', () => {
     expect(f).toMatchObject({ severity: 'high', gating: true, selector: '#faint' });
   });
 
+  it('gives a contrast finding its ratio, the ratio needed and both colours, and says them in the message', async () => {
+    const r = await run('trigger-contrast.html');
+    const f = r.findings.find((x) => x.target.startsWith('color-contrast'));
+    expect(f?.details?.contrast).toEqual({ ratio: 2.16, needed: 4.5, fg: '#b0b0b0', bg: '#ffffff' });
+    expect(f?.message).toMatch(/ \(color-contrast\) at #faint \(2\.16:1, needs 4\.5:1\)$/);
+  });
+
+  // `scrollable-region-focusable` is serious to axe: it reads `low` and still fails a run that gates accessibility (D430)
+  it.each([
+    ['with the gate on', { gate: true }, true],
+    ['with the gate off', { gate: false }, false],
+  ])('reports the landmark, region and scrollable-region rules as low and gates by the impact axe gives: %s', async (_name, setting, serious) => {
+    const r = await run('trigger-advisory.html', { a11y: setting });
+    const seen = r.findings.map((f) => [f.details?.ruleId, f.severity, f.gating] as const).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect([...new Map(seen.map((row) => [row[0], row])).values()]).toEqual([
+      ['landmark-unique', 'low', false],
+      ['region', 'low', false],
+      ['scrollable-region-focusable', 'low', serious],
+    ]);
+    expect(r.warnings).toEqual([]);
+  });
+
   it('reports moderate and minor rules without gating', async () => {
     const r = await run('trigger-moderate.html');
     expect(r.findings.length).toBeGreaterThan(0);
@@ -135,6 +157,62 @@ describe('a11y check', () => {
       );
       expect(labels.some((f) => 'omittedNodes' in (f.details ?? {}))).toBe(false);
       expect(r.findings.filter((f) => f.gating).map((f) => f.target)).toEqual([]);
+      expect(r.warnings).toEqual([]);
+    });
+  });
+
+  describe('the scan causes no request of its own', () => {
+    // a second loopback origin: its stylesheet is unreadable to the page, so a scan that preloads the CSSOM would fetch it again
+    let styles: TestServer;
+    let site: TestServer;
+    beforeAll(async () => {
+      styles = await startServer({ routes: { '/site.css': respond.text(200, 'h1 { color: #000; }', 'text/css; charset=utf-8') } });
+      // five seconds of silence: 8 kHz, 8 bit, mono
+      const samples = 8000 * 5;
+      const wav = Buffer.alloc(44 + samples, 128);
+      wav.write('RIFF', 0);
+      wav.writeUInt32LE(36 + samples, 4);
+      wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24);
+      wav.writeUInt32LE(8000, 28);
+      wav.writeUInt16LE(1, 32);
+      wav.writeUInt16LE(8, 34);
+      wav.write('data', 36);
+      wav.writeUInt32LE(samples, 40);
+      site = await startServer({
+        routes: {
+          '/locked.html': (_req, res) => {
+            res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "connect-src 'self'" });
+            res.end(page('').replace('<title>t</title>', `<title>t</title><link rel="stylesheet" href="${styles.url}/site.css">`));
+          },
+          '/tone.wav': (_req, res) => {
+            res.writeHead(200, { 'content-type': 'audio/wav' });
+            res.end(wav);
+          },
+          '/audio.html': respond.html(page('<audio src="/tone.wav" autoplay></audio><img id="hero" src="/pixel.svg">')),
+          '/pixel.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>', 'image/svg+xml'),
+        },
+      });
+    });
+    afterAll(async () => {
+      await site.close();
+      await styles.close();
+    });
+
+    it('asks for a stylesheet of another origin once, and writes nothing to the console, under connect-src self', async () => {
+      const r = await env.run({ path: '/locked.html', checks: [consoleCheck, a11y], server: site });
+      expect(summarize(r)).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(styles.requests.map((q) => q.url)).toEqual(['/site.css']);
+    });
+
+    // axe marks `no-autoplay-audio` for a person to review, so it is never a violation; the page's other fault shows the scan ran
+    it('reports the same on a page with autoplaying audio over 3 s, whose metadata axe still preloads', async () => {
+      const r = await env.run({ path: '/audio.html', checks: [a11y], server: site });
+      expect(r.findings.map((f) => f.target)).toEqual(['image-alt #hero']);
       expect(r.warnings).toEqual([]);
     });
   });

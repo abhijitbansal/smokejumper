@@ -275,6 +275,7 @@ A spec describes a page, and the page changes. The AI review (D332, [review.md](
 | `broken-links` | `ignore` | path globs |
 | `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
 | `security` | `ignore` | a security rule id, optionally followed by a glob |
+| `layout` | `ignore` | CSS selectors |
 
 `vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
@@ -292,7 +293,7 @@ A suppression must name a selector, request or message. These are rejected (D28)
 
 | Check | Rejected |
 | --- | --- |
-| `overflow` | `*`, `html`, `body`, `:root` (any case) |
+| `overflow`, `layout` | `*`, `html`, `body`, `:root` (any case) |
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
 | `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
@@ -312,6 +313,18 @@ checks:
     ignore:
       - pattern: .order-summary-table
         reason: The summary table scrolls inside its own wrapper on phones, on purpose.
+```
+
+### `layout.ignore`: CSS selectors
+
+A finding is suppressed when the covering box (`covered`) or the block that spills (`spills`), or any ancestor of it, matches the selector. A selector the browser cannot parse matches nothing.
+
+```yaml
+checks:
+  layout:
+    ignore:
+      - pattern: .help-button
+        reason: The help button floats over the page on purpose.
 ```
 
 ### `duplicate-requests.allow` and `failed-requests.allow`: request patterns

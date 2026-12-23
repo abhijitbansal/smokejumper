@@ -19,6 +19,8 @@ export interface PerfIssue {
   band?: 'warn' | 'fail';
   /** `slow-request`: the request had not finished, so `actual` is how long it had been open. */
   pending?: true;
+  /** `slow-load`: the time of the second load, in ms; `actual` is the first. */
+  secondMs?: number;
 }
 
 /** What one page pass measured, for the budgets. `lcpMs` is null when the browser reported no Largest Contentful Paint. */
@@ -36,6 +38,8 @@ export interface AuditOptions {
   thresholds: PerfThresholds;
   /** Config `perf.longRequests`: pathname globs of requests that are meant to be long; `slow-request` never reads them. */
   longRequests: readonly string[];
+  /** The addresses of the page's own document, set when `slow-load` reports the page: its time is in that finding. */
+  reportedPage?: ReadonlySet<string>;
 }
 
 const BYTES_PER_KB = 1024;
@@ -70,6 +74,8 @@ function locate(entry: RequestLogEntry, opts: Pick<AuditOptions, 'origin' | 'api
   } catch {
     return null;
   }
+  // a `blob:` or `data:` address is made in the page: it has no server, no header and no cache to judge (D430)
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   const path = url.pathname + url.search;
   // another origin names its host, without the scheme: `normalizeTarget` strips a leading `scheme://host`, which
   // would give it the fingerprint of the same path on the page's own origin (D211)
@@ -201,10 +207,11 @@ const limitOf = (ms: number): string => `${ms / 1000} s`;
  * judged by how long it had been open (`pendingMs`, set when the pass ended) and only ever warns, and only while it has had
  * no response at all.
  */
-function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditOptions): PerfIssue | null {
+function slowRequestIssue(located: Located, { thresholds, longRequests, reportedPage }: AuditOptions): PerfIssue | null {
   const { entry, own, path, labelNoQuery } = located;
   if (entry.failure !== undefined || entry.resourceType === 'media' || isStream(entry)) return null;
   if (isLongRequest(entry.url, longRequests)) return null;
+  if (entry.resourceType === 'document' && reportedPage?.has(entry.url)) return null;
   const where = `${entry.method} ${labelNoQuery}`;
   const { slowWarnMs, slowFailMs } = thresholds;
   const base = { ruleId: 'slow-request', unit: 'ms', url: entry.url, path } as const;
@@ -254,28 +261,42 @@ function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditO
 const slowRequest: Audit = (located, _all, opts) =>
   located.flatMap((one) => slowRequestIssue(one, opts) ?? []);
 
+/** A second load of a page over the fail limit: its time, or why it gave none. */
+export type SecondLoad = { ms: number } | { failed: 'failed' | 'gave another page' };
+
+/** A page whose first load was over the fail limit: a second one under it makes this a warning, anything else a failure. */
+function overTheLimit(loadMs: number, { slowWarnMs, slowFailMs }: PerfThresholds, second: SecondLoad | undefined): PerfIssue {
+  const base = { ruleId: 'slow-load', unit: 'ms', actual: loadMs } as const;
+  const secondMs = second !== undefined && 'ms' in second ? second.ms : undefined;
+  const both = secondMs === undefined ? undefined : `Page took ${secondsOf(loadMs)}, then ${secondsOf(secondMs)} on a second load`;
+  if (both !== undefined && secondMs !== undefined && secondMs <= slowFailMs) {
+    return { ...base, severity: 'medium', band: 'warn', target: 'slow-load warn', message: both, threshold: slowWarnMs, secondMs };
+  }
+  const why = second !== undefined && 'failed' in second ? `, and a second load ${second.failed}` : '';
+  return {
+    ...base,
+    severity: 'high',
+    band: 'fail',
+    gates: true,
+    target: 'slow-load fail',
+    message: `${both ?? `Page took ${secondsOf(loadMs)} to load${why}`} (over ${limitOf(slowFailMs)})`,
+    threshold: slowFailMs,
+    ...(secondMs === undefined ? {} : { secondMs }),
+  };
+}
+
 /**
  * `slow-load`: the page's own load time (`loadEventEnd` of its navigation, in whole ms), or null when it was not read. A
  * time of 0 means the load had not ended, which is no measurement. Over `slowWarnMs` it warns; over `slowFailMs` it fails
- * the run (the check decides whether a dev server lets it). The band is part of the target, so a baselined warning does
- * not cover a later failure. Pure.
+ * the run (the check decides whether a dev server lets it), unless the `second` load was under it (D432). The band is part
+ * of the target, so a baselined warning does not cover a later failure. Pure.
  */
-export function slowLoadIssue(loadMs: number | null, thresholds: PerfThresholds): PerfIssue | null {
+export function slowLoadIssue(loadMs: number | null, thresholds: PerfThresholds, second?: SecondLoad): PerfIssue | null {
   if (loadMs === null || !Number.isFinite(loadMs) || loadMs <= 0) return null;
   const { slowWarnMs, slowFailMs } = thresholds;
   if (loadMs <= slowWarnMs) return null;
+  if (loadMs > slowFailMs) return overTheLimit(loadMs, thresholds, second);
   const base = { ruleId: 'slow-load', unit: 'ms', actual: loadMs } as const;
-  if (loadMs > slowFailMs) {
-    return {
-      ...base,
-      severity: 'high',
-      band: 'fail',
-      gates: true,
-      target: 'slow-load fail',
-      message: `Page took ${secondsOf(loadMs)} to load (over ${limitOf(slowFailMs)})`,
-      threshold: slowFailMs,
-    };
-  }
   return {
     ...base,
     severity: 'medium',

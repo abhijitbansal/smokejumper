@@ -32,6 +32,8 @@ export interface ChecksConfig {
   perf?: { ignore: Suppression[] };
   /** Each entry is `<rule>` or `<rule> <glob>`; see `parseSecurityPattern`. */
   security?: { ignore: Suppression[] };
+  /** Each entry is a CSS selector of the covering box or of the block whose content spills. */
+  layout?: { ignore: Suppression[] };
 }
 export interface Flow {
   id: string;
@@ -81,6 +83,7 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
   'broken-links': 'ignore',
   perf: 'ignore',
   security: 'ignore',
+  layout: 'ignore',
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
@@ -137,6 +140,7 @@ export const ChecksSchema = z.object({
   'broken-links': suppressionList('ignore').optional(),
   perf: suppressionList('ignore').optional(),
   security: suppressionList('ignore').optional(),
+  layout: suppressionList('ignore').optional(),
 });
 
 export const BudgetsSchema = z.object({

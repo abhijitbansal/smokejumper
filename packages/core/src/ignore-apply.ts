@@ -1,6 +1,6 @@
 // Which findings the ignore file and the config's `ignore` suppress (D413). It runs in the report builder, once fingerprints and group keys exist.
 import { matchesRouteGlobs, matchTexts, REGEX_BUDGET_MS, REGEX_LIMIT_MS, type IgnoreRule } from '@smokejumper/spec';
-import { MAX_FOLDED_TEXTS, SEVERITY_RANK } from './findings';
+import { everywhereKeys, MAX_FOLDED_TEXTS, SEVERITY_RANK } from './findings';
 import { entryRuleText, entryText, IGNORE_FILE, MAX_IGNORE_ROUTE, MAX_IGNORE_RULE, type IgnoreEntry } from './ignore-file';
 import { capText, MAX_REPORT_STRING_CHARS, redactText } from './redact';
 import type { Finding, FindingSuppression } from './types';
@@ -75,7 +75,7 @@ function entryCandidate(entry: IgnoreEntry): Candidate {
   return {
     name: `${IGNORE_FILE} entry ${entry.id}`,
     suppression: { pattern: entry.id, reason: entry.reason, by: 'file' },
-    matches: (f) => (entry.scope === 'page' ? f.fingerprint : f.groupKey) === entry.key,
+    matches: (f) => (entry.scope === 'page' ? f.fingerprint === entry.key : everywhereKeys(f).includes(entry.key)),
     refusal: (f) => entryRefusal(entry, f),
   };
 }

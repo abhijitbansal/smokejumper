@@ -15,7 +15,7 @@ interface RuleResult {
   impact: string | null;
   help: string;
   helpUrl: string;
-  nodes: Array<{ selector: string; html: string; suppressedIdx: number }>;
+  nodes: Array<{ selector: string; html: string; suppressedIdx: number; contrast?: unknown }>;
 }
 
 // The functions down to `runAxe` run in the page (evalInPage sends them as source, D71): each refers to nothing but the
@@ -24,6 +24,8 @@ interface RuleResult {
 interface AxeNode {
   target: Array<string | string[]>;
   html: string;
+  /** The checks of the rule that found the fault; `color-contrast` keeps what it measured in the first one's `data`. */
+  any?: Array<{ data?: unknown }>;
 }
 interface AxeViolation {
   id: string;
@@ -76,14 +78,20 @@ function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResu
   const el = elementOf(first);
   const suppressedIdx = ignoredBy(ignore, v.id, el);
   // bounded for the way back only: what the finding shows is masked first and cut in Node
-  return { selector, html: wholeHtml(n, el).slice(0, 100_001), suppressedIdx };
+  return { selector, html: wholeHtml(n, el).slice(0, 100_001), suppressedIdx, ...(v.id === 'color-contrast' ? { contrast: n.any?.[0]?.data } : {}) };
 }
 
 async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<RuleResult[]> {
   const w = window as unknown as {
     axe: { run(context: Document, options: unknown): Promise<{ violations: AxeViolation[] }> };
   };
-  const res = await w.axe.run(document, { runOnly: { type: 'tag', values: arg.tags }, resultTypes: ['violations'] });
+  // axe preloads the CSSOM by default, which fetches each stylesheet it cannot read: a request the app never made, and a
+  // console error under a strict `connect-src`. No rule of `AXE_TAGS` reads it; `no-autoplay-audio` reads the media (D429)
+  const res = await w.axe.run(document, {
+    runOnly: { type: 'tag', values: arg.tags },
+    resultTypes: ['violations'],
+    preload: { assets: ['media'] },
+  });
   return res.violations.map((v) => ({
     id: v.id,
     impact: v.impact,
@@ -102,6 +110,35 @@ const SEVERITY: Record<string, { severity: Severity; gating: boolean }> = {
   moderate: { severity: 'medium', gating: false },
   minor: { severity: 'low', gating: false },
 };
+
+/**
+ * Rules whose axe impact says more than a visitor meets, so they read `low` (D430). Only the severity: whether a rule fails
+ * a run under the gate stays what axe's impact says, so nothing that gated stops gating.
+ */
+const SEVERITY_OF_RULE: Readonly<Record<string, { severity: Severity; reason: string }>> = {
+  'landmark-unique': { severity: 'low', reason: 'two landmarks of one name slow down a screen reader user, and nothing is out of reach' },
+  region: { severity: 'low', reason: 'content outside a landmark is read in order all the same' },
+  'scrollable-region-focusable': { severity: 'low', reason: 'some browsers scroll such a box from the keyboard without it, and most are small boxes of text' },
+};
+
+/** What `color-contrast` measured, for the report: the ratio found, the ratio needed and the two colours. */
+export interface Contrast {
+  ratio: number;
+  needed: number;
+  fg: string;
+  bg: string;
+}
+
+const COLOUR = /^#[0-9a-f]{6}$/i;
+
+/** axe's `data` of a contrast node, or undefined when a part of it is missing: a colour it could not tell, a picture behind. */
+function contrastOf(data: unknown): Contrast | undefined {
+  const { contrastRatio, expectedContrastRatio, fgColor, bgColor } = (data ?? {}) as Record<string, unknown>;
+  const needed = typeof expectedContrastRatio === 'string' ? Number.parseFloat(expectedContrastRatio) : Number.NaN;
+  if (typeof contrastRatio !== 'number' || !Number.isFinite(contrastRatio) || !Number.isFinite(needed)) return undefined;
+  if (typeof fgColor !== 'string' || typeof bgColor !== 'string' || !COLOUR.test(fgColor) || !COLOUR.test(bgColor)) return undefined;
+  return { ratio: contrastRatio, needed, fg: fgColor, bg: bgColor };
+}
 
 class A11ySession implements CheckSession {
   private results: RuleResult[] = [];
@@ -145,11 +182,13 @@ class A11ySession implements CheckSession {
       for (const node of rule.nodes) {
         const suppression: Suppression | undefined =
           node.suppressedIdx >= 0 ? this.ctx.suppressions[node.suppressedIdx] : undefined;
+        const contrast = contrastOf(node.contrast);
+        const measured = contrast ? ` (${contrast.ratio}:1, needs ${contrast.needed}:1)` : '';
         const finding: RawFinding = {
           checkId: 'a11y',
-          severity: mapping.severity,
+          severity: SEVERITY_OF_RULE[rule.id]?.severity ?? mapping.severity,
           gating: gate && mapping.gating && suppression === undefined,
-          message: `${rule.help} (${rule.id}) at ${node.selector}`,
+          message: `${rule.help} (${rule.id}) at ${node.selector}${measured}`,
           target: `${rule.id} ${node.selector}`,
           selector: node.selector,
           details: {
@@ -159,6 +198,7 @@ class A11ySession implements CheckSession {
             helpUrl: rule.helpUrl,
             // for the HTML that only axe could give: a secret it shortened is masked on its prefix
             html: redactAndCut(maskCutShapes(node.html), MAX_HTML_CHARS),
+            ...(contrast ? { contrast } : {}),
           },
         };
         if (suppression) finding.suppressedBy = suppression;

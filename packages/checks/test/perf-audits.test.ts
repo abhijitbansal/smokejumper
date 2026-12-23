@@ -4,6 +4,20 @@ import { DEFAULT_PERF } from '@smokejumper/spec';
 import { auditRequests, slowLoadIssue } from '../src/perf-audits';
 import { e, opts, only } from './perf-audits-shared';
 
+describe('auditRequests: the addresses it reads', () => {
+  // each row would be a finding of several audits under an http address: no header, over the size limits, render-blocking
+  const heavy = { resourceType: 'script', transferBytes: 900_000, bodyBytes: 900_000, contentType: 'application/javascript', renderBlocking: true, ms: 12_000 } as const;
+  const rules = (url: string) => auditRequests([e({ ...heavy, url })], opts).map((i) => i.ruleId).filter((id) => id !== 'heavy-page');
+
+  it.each(['blob:http://app.test/6f9b1c2a-0d3e-4a6b-9c1d-2e3f4a5b6c7d', 'data:text/javascript;base64,YWxlcnQoMSk='])('gives no finding about %s', (url) => {
+    expect(rules(url)).toEqual([]);
+  });
+
+  it.each(['http://app.test/bundle.js', 'https://app.test/bundle.js'])('reads %s', (url) => {
+    expect(rules(url)).toContain('large-js');
+  });
+});
+
 describe('auditRequests: uncompressed-text', () => {
   it.each<[string, Partial<RequestLogEntry>]>([
     ['just over 10 KB of JSON', { bodyBytes: 10241, contentType: 'application/json' }],

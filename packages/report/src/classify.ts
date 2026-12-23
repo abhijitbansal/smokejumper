@@ -33,6 +33,7 @@ const CATEGORY_OF_SOURCE: Record<Finding['source'], Category> = {
   vitals: 'performance',
   perf: 'performance',
   security: 'security',
+  layout: 'layout',
   page: 'unchecked',
 };
 
