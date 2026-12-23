@@ -194,10 +194,14 @@ class ConsoleSession implements CheckSession {
     return isOwnSite(origin, [this.ctx.origin, ...(this.ctx.apiOrigins ?? [])]);
   }
 
-  /** Whether an embedded document's address says nothing of this site: `about:`, `data:`, or a `blob:` of an opaque or other origin. */
+  /**
+   * Whether an embedded document's address says nothing of this site: none yet, `about:`, `data:`, or a `blob:` of an
+   * opaque or other origin. The browser's own error page for a frame that failed is not one of these.
+   */
   private isNameless(url: string): boolean {
-    if (webAddress(url)) return false;
-    const origin = url.startsWith('blob:') && URL.canParse(url) ? new URL(url).origin : 'null';
+    if (url === '' || url.startsWith('about:') || url.startsWith('data:')) return true;
+    if (!url.startsWith('blob:') || !URL.canParse(url)) return false;
+    const { origin } = new URL(url);
     return origin === 'null' || !this.isSameSite(origin);
   }
 

@@ -196,7 +196,8 @@ describe('a console.error at a script of another site that cannot be tied to the
     expect(rows(findings)).toEqual([[UNTOLD, false]]);
   });
 
-  it.each([`${APP}/help`, `blob:${APP}/1f0c`])('gates when the only frame that is on the page holds %s', async (url) => {
+  // a frame of the site that failed to load, or was refused, holds the browser's own error page
+  it.each([`${APP}/help`, `blob:${APP}/1f0c`, 'chrome-error://chromewebdata/'])('gates when the only frame that is on the page holds %s', async (url) => {
     const findings = await evaluate((p) => {
       p.holds(url);
       p.log('failed', lost);
@@ -222,7 +223,7 @@ describe('a console.error at a script of another site that cannot be tied to the
   it.each<[string, string, string[]]>([
     ['the page\'s own origin', `blob:${APP}/1f0c`, []],
     ['another host of the site', 'blob:https://help.shop.test/1f0c', []],
-    ['an origin of apiOrigins', 'blob:https://embed.vendor.test/1f0c', ['https://embed.vendor.test']],
+    ['an origin of apiOrigins', 'blob:https://api.example/1f0c', ['https://api.example']],
   ])('gates when a blob: frame of %s writes it', async (_name, document, apiOrigins) => {
     const findings = await evaluate((p) => {
       p.frame(WIDGET);
