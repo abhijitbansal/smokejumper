@@ -187,6 +187,13 @@ describe('pack.md (D351)', () => {
     expect(line).toMatch(/never put one into a step or an `expect`/i);
   });
 
+  it('says how the address of an expectation is compared, in one rule line (D459)', () => {
+    const lines = text.split('\n').filter((line) => line.startsWith('- A `URL contains` path'));
+    expect(lines).toEqual([
+      '- A `URL contains` path is compared by whole segments with the path and query of the address: `/x` also matches `/x/42`, `/x.html` and `/x/index.html` but not `/x-error`, and a `#` part of the address counts only when the path you write has one (`/docs#install`).',
+    ]);
+  });
+
   it('shows an example answer that the ingest accepts, with the three keys in it', () => {
     const example = /```json\n([\s\S]*?)\n```/.exec(text)?.[1] ?? '';
     const parsed = PlanAnswerSchema.safeParse(JSON.parse(example));
