@@ -27,6 +27,8 @@ let server: TestServer;
 let root: string;
 let loaded: string[];
 let answers: Record<string, Answer>;
+/** what each pass that probes was told about the run, at the time it probed */
+let toldStopped: Array<boolean | undefined>;
 
 const addressOf = (url: string): string => url.slice(server.url.length);
 const absolute = (path: string): string => `${server.url}${path}`;
@@ -53,6 +55,7 @@ async function fakePass(input: PagePassInput): Promise<PagePassResult> {
   const refused = answer.refused !== undefined;
   if (answer.probes) {
     await refusalsAnswered(Object.values(answers).filter((other) => other.refused !== undefined).length);
+    toldStopped.push(input.perf?.stopped?.());
     for (const path of answer.probes) await input.links.check(absolute(path));
   }
   if (refused) queueMicrotask(answered);
@@ -79,6 +82,7 @@ beforeEach(async () => {
   root = await freshRunDir();
   loaded = [];
   answers = {};
+  toldStopped = [];
   refusalGate();
   vi.mocked(runPagePass).mockImplementation(fakePass);
   server = await startServer({
@@ -322,6 +326,18 @@ describe('a crawl that the site refuses', () => {
     answers['/p'] = { probes: ['/z'] };
     await crawl({ concurrency: 4 });
     expect(asked().includes('/z')).toBe(probed);
+  });
+
+  // the perf check asks this before it loads a slow page a second time
+  it.each([
+    [['/a', '/b', '/c'], true],
+    [['/a', '/b'], false],
+  ])('a pass still open when %j were refused is told that the run has stopped: %s', async (refused, stopped) => {
+    answers['/'] = { links: [...refused, '/p'] };
+    for (const path of refused) answers[path] = { refused: 403 };
+    answers['/p'] = { probes: [] };
+    await crawl({ concurrency: 4 });
+    expect(toldStopped).toEqual([stopped]);
   });
 
   it('does not count a link it had asked before it stopped', async () => {

@@ -43,4 +43,6 @@ export interface PerfContext {
   longRequests?: readonly string[];
   /** When the run's time is up (epoch ms): a slow page is not loaded a second time after it. */
   deadline?: number;
+  /** Whether the site has stopped the run by refusing it (D451), asked when a second load would be made. Absent means not. */
+  stopped?: () => boolean;
 }
