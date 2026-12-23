@@ -142,11 +142,11 @@ describe('flows, judge and the model through the CLI', () => {
     expect(report.summary).toMatchObject({ modelCalls: 0, costUsd: 0, exitCode: 3 });
     expect(report.summary.flows).toMatchObject({ skipped: 1, needModel: 1 });
     expect(report.judgments).toEqual([]);
-    // no model judged, so the judge's input is saved for an agent (D236); positive control for the three "none" tests above
+    // no model judged, so the judge's input is listed for an agent (D236, D474); positive control for the three "none" tests above
     expect(report.judgeInputs).toEqual([
       {
         specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
-        screenshot: 'screenshots/shop-judge.png', snapshot: 'snapshots/shop-judge.yml', reason: 'no model',
+        screenshot: 'screenshots/shop@1440.png', snapshot: 'snapshots/shop@1440.yml', reason: 'no model', firstVisit: true,
       },
     ]);
 
@@ -170,16 +170,16 @@ describe('flows, judge and the model through the CLI', () => {
     );
     expect(report.flows[0].status).toBe('skipped-no-model');
     expect(calls()).toBe(0);
-    // no key: the judge's input is saved, with both files in the run directory
+    // no key: the judge's input is listed, with both files in the run directory
     expect(report.judgeInputs).toEqual([
       {
         specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
-        screenshot: 'screenshots/shop-judge.png', snapshot: 'snapshots/shop-judge.yml', reason: 'no model',
+        screenshot: 'screenshots/shop@1440.png', snapshot: 'snapshots/shop@1440.yml', reason: 'no model', firstVisit: true,
       },
     ]);
     const { dir } = await latestRun(cwd);
-    expect(await readFile(join(dir, 'snapshots/shop-judge.yml'), 'utf8')).toContain('Place order');
-    expect((await readFile(join(dir, 'screenshots/shop-judge.png'))).subarray(1, 4).toString()).toBe('PNG');
+    expect(await readFile(join(dir, 'snapshots/shop@1440.yml'), 'utf8')).toContain('Place order');
+    expect((await readFile(join(dir, 'screenshots/shop@1440.png'))).subarray(1, 4).toString()).toBe('PNG');
   });
 
   it('exits 3 when flows were skipped for the budget and nothing gates', async () => {

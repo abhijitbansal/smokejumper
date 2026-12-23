@@ -281,17 +281,28 @@ export interface JudgeInput {
   route: string;
   url: string;
   viewport: number;
-  /** `screenshots/<spec id>-judge.png` */
+  /** the screenshot of the widest page pass of the spec (D474); `screenshots/<spec id>-judge.png` for a spec with no page pass */
   screenshot: string;
-  /** `snapshots/<spec id>-judge.yml` (redacted) */
+  /** the page text of the same pass (redacted); `snapshots/<spec id>-judge.yml` for a spec with no page pass */
   snapshot: string;
   /** why no model verdict was made: no model, the budget ran out, the call failed, or it gave no verdict for an invariant */
   reason: 'no model' | 'budget' | 'call failed' | 'no verdict';
+  /** The pictures and the text are of the page as the run first loaded it, before any journey (D474). Absent in an earlier report. */
+  firstVisit?: true;
   /**
-   * The same page at the narrowest width of the run (D444): `screenshots/<spec id>-judge-narrow.png`, or the page pass
-   * screenshot for a spec with no flows. Absent for a run at one width and when that picture could not be taken.
+   * The same page at the narrowest width of the run (D444). Absent for a run at one width and when that picture could not
+   * be taken.
    */
-  narrow?: { viewport: number; screenshot: string };
+  narrow?: {
+    viewport: number;
+    screenshot: string;
+    /**
+     * The slices of the whole page that the page pass took at this width (D442): `shown` is the height in px they show
+     * together and `of` the height of the page (at most `FULL_PAGE_MAX_HEIGHT`). `of` is absent for a box that scrolls
+     * inside the page, and both are when a picture could not be read.
+     */
+    slices?: { screenshots: string[]; shown?: number; of?: number };
+  };
 }
 export interface Judge {
   /** baseURL: the app origin; a page on another origin is never sent to the model */

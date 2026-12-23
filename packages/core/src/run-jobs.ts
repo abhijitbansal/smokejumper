@@ -250,9 +250,15 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
     key,
     flows: deps.flows as NonNullable<RunDeps['flows']>,
     ...(deps.judge ? { judge: deps.judge } : {}),
-    ...(deps.captureJudgeInputs ? { captureJudgeInputs: true } : {}),
+    ...judgeInputOptions(s, spec),
     ...(deps.scrubSaved ? { scrub: deps.scrubSaved } : {}),
   };
+}
+
+/** Where the judge input of a spec comes from: its page passes (D474), else the flow pass saves its own. */
+function judgeInputOptions(s: RunSession, spec: Spec): Pick<FlowPassInput, 'captureJudgeInputs' | 'judgeFromPages'> {
+  if (!s.deps.captureJudgeInputs) return {};
+  return s.plan.targets.some((t) => t.spec.id === spec.id && t.viewports.length > 0) ? { judgeFromPages: true } : { captureJudgeInputs: true };
 }
 
 /** What a flow pass found goes into the run: its page, flows, judgments, warnings and findings. */
@@ -266,6 +272,7 @@ function recordFlows(s: RunSession, spec: Spec, width: number, result: FlowPassR
   s.flowResults.push(...result.flows);
   s.judgments.push(...result.judgments);
   s.judgeInputs.push(...result.judgeInputs);
+  if (result.judgeReason !== undefined) s.judgeReasons.set(spec.id, result.judgeReason);
   for (const message of result.warnings) s.passWarnings.push({ route, kind: 'flows', width, message });
   for (const f of result.findings) {
     const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
