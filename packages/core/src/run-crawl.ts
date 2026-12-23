@@ -9,7 +9,7 @@ import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
-import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
+import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -74,6 +74,8 @@ function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boo
     return null;
   }
   if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
+  // a hop that only its query names is counted already (D438), and its path is left out for nothing else
+  if (!isExcludedPath(s, stopped.pathname) && !isLeftOut(s, stopped.pathname)) return null;
   // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
   const where = new URL(url);
   warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`);
@@ -414,6 +416,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
   if (refusedByPath(c, a, pathname, guarded && isDestructivePath(pathname))) return null;
+  if (!isStart && leftOutByQuery(s, new URL(url))) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== normalizeUrl(crawl.startURL)) noteAsked(c.trail, url);
   const landing = landingOfProbe(c, a, await probeAdmission(c, a));
@@ -489,7 +492,9 @@ export async function runCrawl(s: RunSession): Promise<void> {
   const widest = Math.max(...crawl.viewports);
 
   let frontier: string[] = [];
+  s.admittingStart = true;
   const first = await admit(c, startURL, true);
+  s.admittingStart = false;
   if (first) {
     frontier = [first];
     noteNamed(c.trail, first);

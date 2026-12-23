@@ -109,7 +109,7 @@ describe('resolveConfig', () => {
     expect(c.viewports).toEqual(['phone', 'tablet', 'windows-16', 'macbook-16']);
     expect(c.screens.map((s) => `${s.width}x${s.height}`)).toEqual(['375x812', '768x1024', '1536x960', '1728x1117']);
     expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
-    expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [] });
+    expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [], excludeQuery: ['add-to-cart', 'addtocart', 'add_to_cart', 'remove_item', 'action', 'delete'] });
     expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
     expect(c.framework).toBe('generic');
     expect(c.specsDir).toBe('smokejumper/specs');
@@ -284,7 +284,7 @@ describe('crawl.auth (one saved sign-in for every crawled page)', () => {
   });
 
   it('resolveConfig lists crawl.auth among the accepted crawl keys', () => {
-    expect(() => resolveWith({ crawl: { auht: 'user' } })).toThrow('accepted keys: maxPages, sameOrigin, exclude, auth');
+    expect(() => resolveWith({ crawl: { auht: 'user' } })).toThrow('accepted keys: maxPages, sameOrigin, exclude, excludeQuery, auth');
   });
 });
 

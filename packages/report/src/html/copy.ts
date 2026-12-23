@@ -668,6 +668,7 @@ export const COPY = {
     atDefaultNotPrinted: (n: number) => `${n} more at ${n === 1 ? 'its' : 'their'} default ${n === 1 ? 'is' : 'are'} not printed.`,
     excludedPatterns: 'Patterns',
     excludedPaths: 'Paths they matched',
+    excludedByQuery: (links: number) => `${plural(links, 'link')} left out by their query (crawl.excludeQuery)`,
     /** `openRunFolder` of the CLI reads git for neither of the two crawls named here (`packages/cli/test/report-setup-copy.test.ts` holds the claim). */
     gitNone: "This report holds no git facts. A crawl of an address that is not the project's baseURL, and a crawl with no config file of its own, do not record the git status.",
     detached: 'none (detached HEAD)',

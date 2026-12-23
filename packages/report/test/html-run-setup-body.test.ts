@@ -272,6 +272,12 @@ describe('the rest of the expander', () => {
     expect(textOf(section(html, 'excluded'))).toBe(`${COPY.setup.heading.excluded} ${COPY.setup.excludedPatterns} /admin/** ${COPY.setup.excludedPaths} /admin/a ${COPY.setup.more(4)}`);
   });
 
+  it('counts the links left out by their query, with no pattern or path when nothing else was left out', () => {
+    const base = exampleReport();
+    const html = renderHtml({ ...base, run: { ...base.run, excluded: { patterns: [], paths: [], more: 0, byQuery: 3 } } });
+    expect(textOf(section(html, 'excluded'))).toBe(`${COPY.setup.heading.excluded} 3 links left out by their query (crawl.excludeQuery)`);
+  });
+
   it('has no section of routes left out for a report that records none', () => {
     expect(foldOf(renderHtml(exampleReport()))).not.toContain('data-rs="excluded"');
   });

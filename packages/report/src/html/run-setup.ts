@@ -57,7 +57,10 @@ function setupFacts(ctx: PageCtx): Fact[] {
   const list: Fact[] = [fact('config-file', label.configFile, configFileText(run.config)), fact('mode', label.mode, run.command ?? run.mode)];
   const screens = screensHtml(ctx.report);
   if (screens !== '') list.push({ name: 'widths', label: label.widths, value: screens });
-  if (run.excluded !== undefined) list.push(fact('excluded', label.excluded, COPY.setup.excluded(run.excluded.patterns.length + (run.excluded.patternCount ?? 0), run.excluded.paths.length + run.excluded.more)));
+  // a block that only counts links left out by their query (D438) names no route, so it is no "Routes left out" fact
+  const globs = run.excluded === undefined ? 0 : run.excluded.patterns.length + (run.excluded.patternCount ?? 0);
+  const paths = run.excluded === undefined ? 0 : run.excluded.paths.length + run.excluded.more;
+  if (globs + paths > 0) list.push(fact('excluded', label.excluded, COPY.setup.excluded(globs, paths)));
   list.push({ name: 'ignored', label: label.ignored, value: ignoredHtml(ctx) });
   if (run.config !== undefined) list.push(fact('changed', label.changed, COPY.setup.changed(run.config.settings.filter((s) => s.state === 'changed').length)));
   return list;

@@ -55,7 +55,7 @@ import { draftInOwnBrowser, NO_BROWSER } from './drafts';
 import { scrubFound } from '../report-scrub';
 import { signedInKey, watchSignIn } from '../screens-note';
 import { postedSpecsDir, type SpecsFolder } from '../specs-folder';
-import { excludedSentence, leftOutRoute, type Exclusion } from '../exclude';
+import { excludedSentence, leftOutRoute, queryExcludedSentence, type Exclusion } from '../exclude';
 import { buildReportExtras, readRunReads } from './report-extras';
 import { runIgnores, unusedIgnoreLine, type RunIgnores } from '../ignoring';
 import { runUser } from './run-name';
@@ -519,6 +519,7 @@ function runPlanOf(args: ExecuteArgs, runDir: string, deadline: number): RunPlan
     specs: args.specs,
     excludes: [...config.crawl.exclude, ...(args.exclusion?.globs ?? [])],
     ...(args.exclusion?.globs.length ? { leftOut: args.exclusion.globs } : {}),
+    excludeQuery: config.crawl.excludeQuery,
     concurrency: config.concurrency,
     loginPaths: config.loginPaths,
     http: config.http,
@@ -730,8 +731,9 @@ async function finishRun(args: ExecuteArgs, setup: RunSetup, folder: RunFolder, 
   const limit = report.run.crawl;
   if (limit && limit.moreFound > 0 && !setup.cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
   // how much was left out on purpose, so that a PASS is not read as covering it (D412)
-  const leftOut = excludedSentence(report.run.excluded, args.exclusion?.by ?? '');
-  if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
+  for (const leftOut of [excludedSentence(report.run.excluded, args.exclusion?.by ?? ''), queryExcludedSentence(report.run.excluded)]) {
+    if (leftOut !== undefined && !setup.cli.quiet) io.err(`${leftOut}\n`);
+  }
   const stale = unusedIgnoreLine(setup.ignores.unused, report, { narrowed: args.narrowed, specs: args.specs.length });
   if (stale !== undefined && !setup.cli.quiet) io.err(`${stale}\n`);
   // the request logs are on disk by now; they are read once, for the anomaly scan and for the page

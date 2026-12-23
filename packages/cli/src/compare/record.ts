@@ -276,7 +276,8 @@ function fullPathsOf(pairs: ReadonlyArray<readonly [string, string]>): ReadonlyM
 
 function excludedOf(report: Report): RunRec['excluded'] {
   const excluded = report.run.excluded;
-  if (excluded === undefined) return null;
+  // a block that only counts links left out by their query (D438) is a run that was told to leave no route out
+  if (excluded === undefined || (excluded.byQuery !== undefined && excluded.patterns.length + excluded.paths.length + excluded.more + (excluded.patternCount ?? 0) === 0)) return null;
   const globs = excluded.patterns.filter(isStoredGlob);
   const globsRead = (excluded.patternCount ?? 0) === 0 && globs.length === excluded.patterns.length;
   return { paths: new Set(excluded.paths.map((p) => safe(p))), globs, partial: excluded.more > 0 || !globsRead, globsRead };

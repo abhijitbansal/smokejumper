@@ -62,6 +62,7 @@ const runExcluded = z.object({
   paths: z.array(z.string()).max(MAX_EXCLUDED_PATHS),
   more: z.number().int().min(0),
   patternCount: z.number().int().min(0).optional(),
+  byQuery: z.number().int().min(1).optional(),
 });
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);

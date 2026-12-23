@@ -178,6 +178,8 @@ export interface RunExcluded {
   more: number;
   /** how many globs there were, written only when `patterns` may not list them: a crawl of another site */
   patternCount?: number;
+  /** how many distinct links `crawl.excludeQuery` left out; no name or value of them is stored (D438) */
+  byQuery?: number;
 }
 
 export interface Finding {
@@ -310,6 +312,8 @@ export interface RunPlan {
    * leads into one of them is not checked, and no probe follows a redirect into one.
    */
   leftOut?: string[];
+  /** Config `crawl.excludeQuery` (D438): a link with one of these parameters is neither visited nor requested by the link check. */
+  excludeQuery?: string[];
   concurrency: number;
   devServer: boolean;
   runDir: string;
@@ -443,6 +447,8 @@ export interface RunOutcome {
   excludedPaths?: string[];
   /** the paths of `excludedPaths` that a page was asked for and a redirect or a script took to an excluded page: kept whatever their own name is (D412) */
   leftOutByRedirect?: string[];
+  /** How many distinct links were left out by their query (D438). Absent when none. */
+  queryLinks?: number;
   /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
   crawlAuth?: string;
   /**
