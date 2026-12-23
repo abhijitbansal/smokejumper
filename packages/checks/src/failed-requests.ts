@@ -19,6 +19,9 @@ const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may r
 const IMAGE_NOTE = ' (not gating: an image of another site; open the page to see the gap)';
 // the failure of a request that was stopped on this side, by an extension or by the run itself
 const BLOCKED_HERE = 'net::ERR_BLOCKED_BY_CLIENT';
+// the page pass bounds a check's read of the page and the flow pass does not, so this read bounds itself
+const IMAGE_READ_MS = 5000;
+const MAX_REASON_CHARS = 200;
 // a request with one of these changes nothing on the server, so it cannot have signed anyone in
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 // the headers by which a script shows the server who the visitor is; a CSRF token is none, an anonymous page sends it too
@@ -94,6 +97,8 @@ class FailedRequestsSession implements CheckSession {
   private readonly beforeSignIn = new WeakSet<Request>();
   /** Failed images of another origin, by the address asked for: reported only when the page shows a gap for one. */
   private readonly images = new Map<string, Seen>();
+  /** Why the page did not say which images stand empty. */
+  private unreadImages: string | undefined;
   /** The pass has sent the app a request that may have signed the visitor in, or one that shows a visitor who is. */
   private mayBeSignedIn = false;
 
@@ -262,12 +267,28 @@ class FailedRequestsSession implements CheckSession {
     page.on('console', (msg) => this.onConsole(msg));
   }
 
+  /** A read that fails or hangs drops the images of other sites and nothing else: what the check heard is still reported. */
   async collect(page: Page): Promise<void> {
     if (this.images.size === 0) return;
-    for (const url of await evalInPage(page, brokenImages, null)) {
-      const seen = this.images.get(url);
-      if (seen) this.add(seen);
+    let timer: NodeJS.Timeout | undefined;
+    const tooLate = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer from the page within ${IMAGE_READ_MS / 1000} s`)), IMAGE_READ_MS);
+    });
+    try {
+      for (const url of await Promise.race([evalInPage(page, brokenImages, null), tooLate])) {
+        const seen = this.images.get(url);
+        if (seen) this.add(seen);
+      }
+    } catch (e) {
+      // the message of a failed read can hold text of the page
+      this.unreadImages = redactText((e as Error).message.split('\n')[0] ?? '').slice(0, MAX_REASON_CHARS);
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  warnings(): string[] {
+    return this.unreadImages === undefined ? [] : [`failed-requests: images of other sites could not be read: ${this.unreadImages}`];
   }
 
   private findingOf(s: Seen): RawFinding {

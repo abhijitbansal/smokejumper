@@ -3,7 +3,7 @@
  * pixel (amends R2). The scan of the page runs here against stand-ins of the images.
  */
 import type { Page } from 'playwright';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CheckContext, RawFinding } from '@smokejumper/core';
 import { failedRequests } from '../src/failed-requests';
 
@@ -123,5 +123,47 @@ describe('an image of another origin that leaves no gap', () => {
     ['that is no image', { url: `${CDN}/p.gif`, status: 403, type: 'font' }],
   ])('is not reported for a request %s', async (_name, answer) => {
     expect(await findings([answer], [{ src: `${CDN}/p.gif` }])).toEqual([]);
+  });
+});
+
+describe('a page that cannot be asked for its images', () => {
+  const failing = async (evaluate: () => Promise<unknown>) => {
+    const context = emitter();
+    const page = { ...emitter(), context: () => context, evaluate };
+    const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load' } as unknown as CheckContext);
+    await check.setup(page as unknown as Page);
+    for (const [url, status] of [[`${CDN}/a.png`, 403], [`${APP}/own.png`, 404]] as const) {
+      const request = { url: () => url, method: () => 'GET', resourceType: () => 'image', headers: () => ({}), failure: () => null, redirectedFrom: () => null };
+      page.emit('response', { status: () => status, request: () => request });
+    }
+    return { check, collect: check.collect(page as unknown as Page) };
+  };
+
+  it('still reports what it heard when the read fails, and says which part it did not read', async () => {
+    const { check, collect } = await failing(async () => {
+      throw new Error('page.evaluate: Target page has been closed\n    at somewhere');
+    });
+
+    await collect;
+
+    expect((await check.evaluate()).map((f) => f.target)).toEqual(['GET /own.png 404']);
+    expect(check.warnings?.()).toEqual(['failed-requests: images of other sites could not be read: page.evaluate: Target page has been closed']);
+  });
+
+  it('gives up on a read that never answers, so that no pass waits for ever', async () => {
+    vi.useFakeTimers();
+    try {
+      const { check, collect } = await failing(() => new Promise(() => {}));
+      let done = false;
+      void collect.then(() => (done = true));
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(done).toBe(true);
+      expect((await check.evaluate()).map((f) => f.target)).toEqual(['GET /own.png 404']);
+      expect(check.warnings?.()).toEqual(['failed-requests: images of other sites could not be read: no answer from the page within 5 s']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
