@@ -53,6 +53,8 @@ export async function preflightSignIn(input: {
   baseURL: string;
   loginPaths: readonly string[];
   http?: HttpOptions;
+  /** `crawl.excludeQuery`, as the check after the copy takes it */
+  excludeQuery?: readonly string[];
   launch: () => Promise<Browser>;
   timeoutMs?: number;
   /** The probe of the redirect chain (default `refuseBeforeLoad`): a unit test with a fake browser has no app to ask. */
@@ -65,7 +67,7 @@ export async function preflightSignIn(input: {
     // A chain that leaves the origin is where the sign-in page is, and it is not loaded; one that touches a logout or delete
     // path, or cannot be followed to its end, says nothing, as an unreachable page does.
     if (hasHttpAccess(http)) {
-      const refusal = await refuse(baseURL, { ...(http ? { http } : {}), skip: skipDestructiveHop(baseURL), timeoutMs });
+      const refusal = await refuse(baseURL, { ...(http ? { http } : {}), skip: skipDestructiveHop(baseURL, input.excludeQuery), timeoutMs });
       if (refusal?.kind === 'left-origin') {
         const { why, landed } = offsiteRefusal(baseURL, refusal.landed);
         return { kind: why === 'moved' ? 'moved' : 'elsewhere', landed };

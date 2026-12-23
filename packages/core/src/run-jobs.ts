@@ -219,6 +219,7 @@ function flowPassInput(s: RunSession, spec: Spec, width: number, key: string, ur
     links,
     ...(state !== undefined || sendsAccessTo(s, url) ? { guardDestructive: true } : {}),
     excludes: plan.excludes,
+    ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}),
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key,

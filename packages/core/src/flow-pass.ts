@@ -57,6 +57,8 @@ export interface FlowPassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** `crawl.excludeQuery`, as `PagePassInput.excludeQuery`: the probe by hand also stops before a hash whose query acts. */
+  excludeQuery?: string[];
   /** The globs of `exclude` and `--exclude`, as `PagePassInput.leftOut`: no flow runs on a page that moved to one of them. */
   leftOut?: string[];
   /** The pass carries credentials: see `PagePassInput.guardDestructive`. The flow pass collects no links, so the guard is the browser route and the checks' `isSkippedPath`. */
@@ -252,6 +254,7 @@ async function navigate(st: FlowPassState): Promise<void> {
         ...(input.http ? { http: input.http } : {}),
         ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
         ownUrl: url,
+        ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
       })
     : undefined;
   if (st.refused?.kind === 'unreachable') {

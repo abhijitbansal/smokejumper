@@ -15,6 +15,7 @@ import {
   redactText,
   redirectIntoLeftOut,
   refuseBeforeLoad,
+  skipDestructiveHop,
   routeOfUrl,
   sendAccessTo,
 } from '@smokejumper/core';
@@ -44,6 +45,11 @@ export const REDIRECTS_INTO_DESTRUCTIVE = 'it redirects to a logout or delete pa
 const redirectsIntoDestructive = (pathname: string): string =>
   `${REDIRECTS_INTO_DESTRUCTIVE} (${maskPath(pathname)}), which a run that sends http.headers or http.credentials never requests`;
 
+/** The start of the `error` of a page whose redirect chain leads to a query that acts; the route follows, masked, and no value of the query. */
+export const REDIRECTS_INTO_ACTING = 'it redirects to an address that acts by its query';
+const redirectsIntoActing = (route: string): string =>
+  `${REDIRECTS_INTO_ACTING} (${maskPath(route)}, crawl.excludeQuery), which a run that sends http.headers or http.credentials never requests`;
+
 /** The start of the `error` of a page that a redirect (a hop of the chain, or where it lands) leads into an excluded path; the path follows, redacted. */
 export const REDIRECTS_INTO_EXCLUDED = 'redirected to the excluded path';
 export const redirectsIntoExcluded = (pathname: string): string => `${REDIRECTS_INTO_EXCLUDED} ${redactText(pathname)}`;
@@ -66,17 +72,20 @@ const REDIRECT_CHAIN_UNSEEN = `${REDIRECT_CHAIN_NOT_FOLLOWED}, and a run that se
  * first other origin. A chain that leaves the origin is not loaded either: the headers are re-applied on every later hop,
  * so it could come back into a logout path through a hop the probe never sees (B2). A probe that cannot finish refuses.
  */
-async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[]): Promise<string | undefined> {
+async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[], excludeQuery: readonly string[]): Promise<string | undefined> {
   // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
   // a hop into a hash page is judged by the path behind its hash too: the server never sees it, a client router acts on it
   const asked = new URL(url);
-  const skip = (hop: URL): boolean => destructiveRoute(hop, asked) !== undefined || addressPaths(hop).some((path) => matchesExcludeGlobs(excludes, path));
-  const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip });
+  const isExcluded = (hop: URL): boolean => addressPaths(hop).some((path) => matchesExcludeGlobs(excludes, path));
+  // as a pass of `run`: a hop behind a hash whose query holds a parameter of `crawl.excludeQuery` acts too (D438)
+  const acts = skipDestructiveHop(url, excludeQuery);
+  const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip: (hop) => destructiveRoute(hop, asked) !== undefined || isExcluded(hop) || acts(hop) });
   if (refusal === undefined) return undefined;
   if (refusal.kind === 'stopped') {
     const stopped = new URL(refusal.at);
     const destructive = destructiveRoute(stopped, asked);
-    return destructive !== undefined ? redirectsIntoDestructive(destructive) : redirectsIntoExcluded(routeOfUrl(stopped));
+    if (destructive !== undefined) return redirectsIntoDestructive(destructive);
+    return isExcluded(stopped) ? redirectsIntoExcluded(routeOfUrl(stopped)) : redirectsIntoActing(routeOfUrl(stopped));
   }
   // the origin only: an identity provider's address carries state, nonce and client_id (D178)
   if (refusal.kind === 'left-origin') return `${OFF_ORIGIN_ERROR} (${new URL(refusal.landed).origin})`;
@@ -170,12 +179,14 @@ export async function visit(
   deadline?: number,
   /** how long each read of the loaded page, and the close of its context, may take */
   readMs: number = READ_TIMEOUT_MS,
+  /** `crawl.excludeQuery`: a visit with http access follows no redirect to a hash whose query holds one of these */
+  excludeQuery: readonly string[] = [],
 ): Promise<Crawled | NotCrawled> {
   const read: Read = (work) => bounded(work, readMs);
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && addressPaths(new URL(url)).some(isDestructivePath)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
   if (carriesAccess) {
-    const refused = await refusalBeforeLoad(url, http, excludes);
+    const refused = await refusalBeforeLoad(url, http, excludes, excludeQuery);
     if (refused !== undefined) return { status: null, error: refused };
   } else if (leftOut.length > 0) {
     // a page that `exclude` names is not requested through a redirect either (D412)
