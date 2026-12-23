@@ -157,6 +157,9 @@ describe('an image of another origin that the page shows a gap for', () => {
     ['is right of the screen, as the next slide of a carousel is', { at: [5000, 0] }],
     ['is drawn although CSS gives it a width of 0, as `min-width: 100%` fills a box', { box: [300, 200], css: { width: '0px' } }],
     ['is drawn although CSS gives it a height of 0', { box: [300, 200], css: { height: '0px' } }],
+    // the side that CSS gives 0 is the one that has to be drawn 0
+    ['is drawn wide although CSS gives it a width of 0, with no height', { box: [300, 0], css: { width: '0px' } }],
+    ['is drawn high although CSS gives it a height of 0, with no width', { box: [0, 200], css: { height: '0px' } }],
     ['lies above the screen in a box that scrolls', { at: [0, -9999], within: [{ overflowY: 'auto' }] }],
     ['lies left in a box that hides what overflows, as a slide gone by', { at: [-9999, 0], within: [{}, { overflowX: 'hidden', overflowY: 'hidden' }] }],
     ['lies left in a box that a transform moved', { at: [-9999, 0], within: [{ transform: 'matrix(1, 0, 0, 1, -9999, 0)' }] }],

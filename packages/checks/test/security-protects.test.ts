@@ -8,6 +8,7 @@ import { hasSomethingToProtect, isDomRead, readSecurityDom } from '../src/securi
 
 interface Fake {
   tag: string;
+  localName: string;
   type: string | undefined;
   attributes: Record<string, string>;
   inSearch: boolean;
@@ -27,7 +28,7 @@ const TYPES: Record<string, string> = { textarea: 'textarea', select: 'select-on
 
 function el(tag: string, attributes: Record<string, string> = {}, extra: Extra = {}): Fake {
   const type = tag === 'input' ? (attributes['type'] ?? 'text') : TYPES[tag];
-  return { tag, type, attributes, inSearch: extra.inSearch === true, form: null, fields: [], postButton: extra.postButton === true, shadowRoot: extra.shadow ?? null };
+  return { tag, localName: tag, type, attributes, inSearch: extra.inSearch === true, form: null, fields: [], postButton: extra.postButton === true, shadowRoot: extra.shadow ?? null };
 }
 
 /** A form and the fields it holds. */
@@ -88,7 +89,8 @@ describe('hasSomethingToProtect', () => {
     ['an address field of a site', el('input', { type: 'url' })],
     ['a list to pick from in a form that posts', form({ method: 'post' }, el('select', { name: 'country' }))],
     ['a text that can be edited in place, in a form that posts', form({ method: 'post' }, el('div', { contenteditable: '' }))],
-    ['a text field beside a list', form({}, el('select', { name: 'country' }), el('input', { name: 'note' }))],
+    ['a password field that says it can be edited in place', el('input', { type: 'password', contenteditable: '' })],
+    ['a text field beside a list',form({}, el('select', { name: 'country' }), el('input', { name: 'note' }))],
     ['a field whose id speaks of research in camel case', el('input', { id: 'marketResearch' })],
     ['a field whose name speaks of research with a capital', el('input', { name: 'Research' })],
     ['an email field whose id speaks of research', el('input', { type: 'email', id: 'research-contact-email' })],

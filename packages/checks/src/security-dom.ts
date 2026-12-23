@@ -150,7 +150,7 @@ function postsMore(form: Element): boolean {
  * form that posts (`postsMore`), or beside a field that counts, and never alone.
  */
 function isTypedInto(field: Element): boolean {
-  return (field as HTMLSelectElement).type?.startsWith('select') !== true && !Element.prototype.hasAttribute.call(field, 'contenteditable');
+  return field.localName === 'input' || field.localName === 'textarea';
 }
 
 /**

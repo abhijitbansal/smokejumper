@@ -9,8 +9,7 @@
  * Whether what stands outside the document can still come into view: in an element that scrolls or hides what overflows, as
  * a list or a carousel does, or moved by a transform. `body` and the root scroll the document itself.
  */
-export function canComeIntoView(image: Element): boolean {
-  for (let el: Element | null = image; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+export function canComeIntoView(image: Element): boolean {  for (let el: Element | null = image; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
     const style = getComputedStyle(el);
     if (style.transform !== 'none' || style.translate !== 'none') return true;
     // the image itself holds nothing to scroll
@@ -30,10 +29,11 @@ export function brokenImages(): string[] {
       const box = image.getBoundingClientRect();
       // parked outside the document, left of it or above it, where nothing brings it into view
       if (((box.left < 0 && box.right + window.scrollX <= 0) || (box.top < 0 && box.bottom + window.scrollY <= 0)) && !canComeIntoView(image)) return false;
-      // sized to 0 by CSS, and drawn with no side. The computed value tells that from an image with no size of its own, which
-      // is `auto`; the drawn side, from one that is given 0 and fills its box all the same (`width: 0; min-width: 100%`)
+      // sized to 0 by CSS, and drawn with that side 0. The computed value tells that from an image with no size of its own,
+      // which is `auto`; the drawn side, from one that is given 0 and fills its box all the same (`width: 0; min-width: 100%`)
       const css = image.computedStyleMap();
-      if ((box.width === 0 || box.height === 0) && ['width', 'height', 'max-width', 'max-height'].some((property) => String(css.get(property)) === '0px')) return false;
+      const none = (side: number, ...properties: string[]) => side === 0 && properties.some((property) => String(css.get(property)) === '0px');
+      if (none(box.width, 'width', 'max-width') || none(box.height, 'height', 'max-height')) return false;
       // a pixel: one by one, by its box or by what its tag asks for. An image with no size at all is not one
       const sides = [
         [box.width, image.getAttribute('width')],
