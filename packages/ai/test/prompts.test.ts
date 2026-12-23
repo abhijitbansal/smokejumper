@@ -152,6 +152,19 @@ describe('buildResolverPrompt', () => {
     expect(text.slice(0, text.indexOf('----- BEGIN'))).toMatch(/previous attempt failed/i);
   });
 
+  // both callers pass `page.url()` as it is: the address is masked here, before it leaves the machine
+  it.each(['step', 'expect'] as const)('%s mode: masks a token in the query and in the hash of the address', (mode) => {
+    const url = 'http://localhost:3100/callback?token=madeupQuery0123456789&view=list#access_token=madeupHash0123456789';
+    const text = onlyText(buildResolverPrompt({ mode, ...resolver, url }).user);
+    expect(text).toContain('URL: http://localhost:3100/callback?token=REDACTED&view=list#access_token=REDACTED\n');
+    expect(text).not.toContain('madeup');
+  });
+
+  it('gives an address with no secret as it is, hash included, so that an assertion about it can be written', () => {
+    const url = 'http://localhost:3100/docs/?tab=2&page=3#install';
+    expect(onlyText(buildResolverPrompt({ mode: 'expect', ...resolver, url }).user)).toContain(`URL: ${url}\n`);
+  });
+
   it('truncates the snapshot to maxChars', () => {
     const text = onlyText(buildResolverPrompt({ mode: 'step', ...resolver, ariaSnapshot: 'z'.repeat(500), maxChars: 100 }).user);
     expect(text).toContain(`${'z'.repeat(100)}\n[truncated]`);

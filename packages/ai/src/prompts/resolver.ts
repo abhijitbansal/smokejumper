@@ -1,3 +1,4 @@
+import { redactText } from '@smokejumper/core';
 import { DEFAULT_SNAPSHOT_CHARS, JSON_ONLY, truncate, untrustedBlock, UNTRUSTED_RULES, type Prompt } from './shared';
 
 export interface ResolverPromptInput {
@@ -78,7 +79,8 @@ export function buildResolverPrompt(input: ResolverPromptInput): Prompt {
       : []),
   ].join('\n');
   const page = [
-    `URL: ${input.url}`,
+    // the callers pass the page's address as it is, and a query or hash can hold a token
+    `URL: ${redactText(input.url)}`,
     ...(failed ? [`Previous attempt failed: ${truncate(input.previousError as string, MAX_ERROR_CHARS)}`] : []),
     `Accessibility snapshot:\n${truncate(input.ariaSnapshot, input.maxChars ?? DEFAULT_SNAPSHOT_CHARS)}`,
   ].join('\n');
