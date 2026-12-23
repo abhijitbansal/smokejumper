@@ -58,12 +58,12 @@ const review = (judgments: StoredReviewJudgment[]): NonNullable<Report['review']
 describe('the failed rule verdicts beside the verdict', () => {
   it('counts those of the judge and of the agent, as advisory', () => {
     const r = report([], { judgments: [judged('fail', 'one'), judged('pass', 'two')], review: review([agent('fail', 'three'), agent('unsure', 'four')]) });
-    expect(lineOf(r, 'judgments')).toBe('AI judged 2 spec rules as failed (advisory)');
+    expect(lineOf(r, 'judgments')).toBe('AI judged 2 spec rules as failed (advisory): “one” (/a), “three” (/a)');
   });
 
   it('counts a rule both judged as failed once', () => {
     const r = report([], { judgments: [judged('fail')], review: review([agent('fail')]) });
-    expect(lineOf(r, 'judgments')).toBe('AI judged 1 spec rule as failed (advisory)');
+    expect(lineOf(r, 'judgments')).toBe('AI judged 1 spec rule as failed (advisory): “i” (/a)');
   });
 
   it('mark AI in the colour the report gives to AI', () => {
