@@ -5,7 +5,7 @@ import type { Finding, Report } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { report } from '../../report/test/helpers';
+import { finding, report } from '../../report/test/helpers';
 import { manyMembers } from '../../report/test/members-shared';
 import { writeReportFixture } from './report-fixture';
 
@@ -14,7 +14,11 @@ const FIRST = 'c00000000001';
 const ROUTES = ['/a', '/a', '/a', '/b', '/c', '/c'];
 
 function countsFixture(): Report {
-  const findings: Finding[] = manyMembers(ROUTES.length, (i) => ({ route: ROUTES[i]!, url: `http://localhost:3100${ROUTES[i]!}` }));
+  const findings: Finding[] = [
+    ...manyMembers(ROUTES.length, (i) => ({ route: ROUTES[i]!, url: `http://localhost:3100${ROUTES[i]!}` })),
+    // two groups that read the same, so one fix card stands for both
+    ...['/c', '/d'].map((route, i) => finding({ id: `stand${i + 1}`, groupKey: `stand${i + 1}`, route, url: `http://localhost:3100${route}`, selector: '.same', evidence: {} })),
+  ];
   const pages = findings.map((f) => ({
     route: f.route, url: f.url, viewport: 375, kind: 'page' as const, status: 200, durationMs: 100, metrics: { lcpMs: 100, cls: 0, inpMs: null, ttfbMs: 5 },
   }));
@@ -60,6 +64,20 @@ describe('the counts of a card in a browser', () => {
       expect(await card(page).locator('details.also:not([data-here]) a:visible').allInnerTexts()).toEqual(['/a', '/b']);
       await page.locator('#f-route').selectOption('/b');
       expect(await folds(page)).toEqual(['Also on 2 other pages']);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a fix card of two groups opens its list and goes to the card of the second', async () => {
+    const { page, errors, close } = await open('#overview');
+    try {
+      const fix = page.locator('#overview [data-fix="stand1"]');
+      await fix.locator('summary', { hasText: 'stands for 2 problems' }).click();
+      await fix.locator('a', { hasText: 'Problem 2 on /d' }).click();
+      await page.locator('#findings article[data-finding="stand2"]').waitFor({ state: 'visible' });
+      expect(await page.locator('#findings').isVisible()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await close();

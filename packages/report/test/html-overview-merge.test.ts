@@ -31,7 +31,7 @@ describe('two groups with the same title, element and amount', () => {
   it('are one card on one route too, which is then named once', () => {
     const html = fixList(ctxOf(report([scroll('a'), scroll('b', { route: '/a' })])));
     expect(dataValues(html, 'fix')).toEqual(['a']);
-    expect(textOf(html)).toContain('button.next, 7 px past the edge at 375 px · /a Make');
+    expect(textOf(html)).toContain('button.next, 7 px past the edge at 375 px · /a stands for 2 problems');
   });
 
   it('take the criticality of the most critical of all their routes', () => {
@@ -72,16 +72,16 @@ describe('the heading of the fix list', () => {
   const heading = (findings: Finding[]): string => textOf(/<h2[^>]*>(.*?)<\/h2>/s.exec(fixList(ctxOf(report(findings))))![1]!);
   const distinct = (n: number): Finding[] => times(n, (i) => scroll(`r${i}`, { selector: `.e${i}` }));
 
-  it('counts the cards it lists, not the findings behind them', () => {
-    expect(heading([scroll('a'), scroll('b'), scroll('c', { selector: '.other' })])).toBe(`${COPY.overview.fixTitle} 2`);
+  it('counts the groups its cards stand for, not the cards', () => {
+    expect(heading([scroll('a'), scroll('b'), scroll('c', { selector: '.other' })])).toBe(`${COPY.overview.fixTitle} 3`);
   });
 
-  it('says how many of all the cards are listed when some are on Findings only', () => {
+  it('says how many of all the groups are listed when some are on Findings only', () => {
     const shown = THEME.layout.fixesShown;
     expect(heading(distinct(shown + 2))).toBe(`${COPY.overview.fixTitle} ${shown} of ${shown + 2}`);
   });
 
-  it('counts merged cards in the link to the rest', () => {
+  it('counts the groups it does not list in the link to the rest', () => {
     const shown = THEME.layout.fixesShown;
     const html = fixList(ctxOf(report([...distinct(shown + 1), scroll('twin', { selector: '.e0' })])));
     expect(textOf(html)).toContain(COPY.overview.fixRest(1));

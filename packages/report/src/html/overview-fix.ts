@@ -108,7 +108,14 @@ function fixItem(ctx: PageCtx, card: Card): string {
   const g = card.group;
   const f = g.first;
   const chips = `${levelChip(groupLevel(g))}${criticalityChip(groupCriticality(ctx, g))}`;
-  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p><p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
+  return `<li data-fix="${e(f.id)}"><div class="chips">${chips}</div><h3><a href="#finding-${e(f.id)}">${e(titleFor(g))}</a></h3><p class="where">${named(card)}${whereOf(card)}</p>${standsFor(card)}<p class="todo">${e(whatToDo(f.source, ruleOf(g)))}</p></li>`;
+}
+
+/** A card of several groups says how many and links to each, closed: Findings has no filter that would show just these. */
+function standsFor({ groups }: Card): string {
+  if (groups.length < 2) return '';
+  const items = groups.map((g, i) => `<li><a href="#finding-${e(g.first.id)}">${e(COPY.overview.problemOn(i + 1))} <code>${e(g.first.route)}</code></a></li>`);
+  return `<details class="also"><summary>${e(COPY.overview.standsFor(groups.length))}</summary><ul>${items.join('')}</ul></details>`;
 }
 
 /**
@@ -133,12 +140,14 @@ export function fixList(ctx: PageCtx): string {
   const cards = cardsOf((suggestions ? suggest : must).sort((a, b) => byFixOrder(ctx, a, b)));
   if (cards.length === 0) return `<div data-part="all-clear"><p>${e(COPY.overview.allClear)}</p></div>`;
   const shown = cards.slice(0, THEME.layout.fixesShown);
-  const rest = cards.length - shown.length;
+  // every count on the page is of groups: a card of three counts three
+  const groupsOf = (list: readonly Card[]): number => list.reduce((sum, card) => sum + card.groups.length, 0);
+  const rest = groupsOf(cards) - groupsOf(shown);
   const more = rest > 0 ? `<p class="more"><a href="#findings?level=${suggestions ? 'should' : 'must'}">${e(COPY.overview.fixRest(rest))}</a></p>` : '';
   const title = suggestions ? COPY.overview.fixTitleSuggestions : COPY.overview.fixTitle;
   const hint = suggestions ? COPY.hint.fixSuggest : COPY.hint.fix;
   const list = `<ol class="fixes">${shown.map((card) => fixItem(ctx, card)).join('')}</ol>${more}`;
-  return `<div data-part="fix-list"${suggestions ? ' data-list="suggestions"' : ''}>${panel(title, list, { hint, note: COPY.overview.fixCount(shown.length, cards.length) })}</div>`;
+  return `<div data-part="fix-list"${suggestions ? ' data-list="suggestions"' : ''}>${panel(title, list, { hint, note: COPY.overview.fixCount(groupsOf(shown), groupsOf(cards)) })}</div>`;
 }
 
 const LEVEL_COLUMNS = ['must', 'should', 'look'] as const;

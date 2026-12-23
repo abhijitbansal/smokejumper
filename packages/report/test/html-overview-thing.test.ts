@@ -38,19 +38,19 @@ describe('the thing a fix names', () => {
       '/about did not answer',
     ],
     [
-      'a failed request, by its status and path',
+      'a failed request, by its status, method and path',
       mustFix({ source: 'failed-requests', selector: undefined, request: { method: 'GET', url: 'http://localhost:3100/api/x?page=2', status: 500 } }),
-      '500 /api/x?page=2',
+      '500 GET /api/x?page=2',
     ],
     [
       'a failed request to another host, with the host',
       mustFix({ source: 'failed-requests', selector: undefined, request: { method: 'GET', url: 'https://cdn.example.test/a.js', status: 404 } }),
-      '404 cdn.example.test/a.js',
+      '404 GET cdn.example.test/a.js',
     ],
     [
       'a request with no response, by the browser error',
-      mustFix({ source: 'failed-requests', selector: undefined, request: { method: 'GET', url: 'http://localhost:3100/api/x', failure: 'net::ERR_FAILED' } }),
-      'net::ERR_FAILED /api/x',
+      mustFix({ source: 'failed-requests', selector: undefined, request: { method: 'POST', url: 'http://localhost:3100/api/x', failure: 'net::ERR_FAILED' } }),
+      'net::ERR_FAILED POST /api/x',
     ],
     [
       'a duplicate request, by its count',

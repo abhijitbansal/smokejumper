@@ -11,6 +11,8 @@ import { secs, whatWasAsked } from './perf-slow';
 const THING_MAX = 80;
 /** The most characters of the words before the element, such as a browser error. */
 const BEFORE_MAX = 40;
+/** The most characters of a request method. */
+const METHOD_MAX = 10;
 
 /** `before` and `after` are the amount; only `element` is cut, from the side that says less. */
 interface Parts {
@@ -69,7 +71,9 @@ function failedRequestThing(f: Finding): Parts {
   const element = addressOf(f.request?.url, f.url);
   const said = numberOf(f.request?.status) ?? textOf(f.request?.failure);
   if (element === '') return { element: textOf(f.message) };
-  return said === '' ? { element } : { before: `${cutText(String(said), BEFORE_MAX)} `, element };
+  // the method is part of what failed: a GET and a POST of one address are two faults
+  const before = [cutText(String(said), BEFORE_MAX), cutText(textOf(f.request?.method), METHOD_MAX)].filter((word) => word !== '').join(' ');
+  return before === '' ? { element } : { before: `${before} `, element };
 }
 
 function duplicateThing(f: Finding): Parts {

@@ -182,8 +182,11 @@ export const COPY = {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
     fixRest: (n: number) => `Show ${n} more on Findings`,
-    /** Beside the heading of the fix list: how many cards it lists, of how many there are (D447). */
+    /** Beside the heading of the fix list: how many problems (groups) its cards stand for, of how many there are (D447). */
     fixCount: (listed: number, all: number) => (listed === all ? String(all) : `${listed} of ${all}`),
+    /** Under a card of several groups, and the link to each of them; its route follows the words. */
+    standsFor: (n: number) => `stands for ${n} problems`,
+    problemOn: (n: number) => `Problem ${n} on`,
     /** After the routes a merged card names. */
     andMore: (n: number) => `and ${n} more`,
     /** The strongest suggestions of the AI review, under the fix list (D448). */

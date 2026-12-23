@@ -214,10 +214,10 @@ th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-chi
 #findings pre{margin:0}
 /* a card of several pages (D414): what differs between them is swapped whole; in the list of the More fold the wrapper of one page takes no box of its own */
 #findings .more dl>div{display:contents}
-#findings .also{margin-top:8px}
-#findings .also summary{cursor:pointer}
-#findings .also ul{margin:6px 0 0;padding-left:1.3em}
-#findings .also a{display:inline-block;min-height:24px}
+#findings .also,#overview .also{margin-top:8px}
+#findings .also summary,#overview .also summary{cursor:pointer}
+#findings .also ul,#overview .also ul{margin:6px 0 0;padding-left:1.3em}
+#findings .also a,#overview .also a{display:inline-block;min-height:24px}
 /* the Ignore button, its choices and the bar of the chosen findings (D413); the bar stays at the foot of the window while the tab scrolls */
 #findings .ig,#findings .ig>span{display:flex;flex-wrap:wrap;gap:8px}
 #findings .ig{margin-top:10px}
@@ -412,6 +412,7 @@ h2{margin-top:12px}
 #overview .fixes h3{margin:6px 0 2px;font-size:19px;line-height:1.25}
 #overview .fixes p{margin:2px 0}
 #overview .fixes .todo{color:var(--muted)}
+#overview .fixes .also li{padding:0;border-top:0}
 #overview .more{margin:10px 0 0}
 #overview table.kinds,#overview table.routes-count{min-width:0}
 #overview table.kinds td,#overview table.kinds th[scope="col"]:not(:first-child){text-align:center}
