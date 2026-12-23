@@ -3,8 +3,8 @@ import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { watchTabs } from '../src/flow-tabs';
 
-/** A context that says what was waited for; nothing it is waited for ever comes. */
-function quietContext() {
+/** A context that says what was waited for; nothing it is waited for ever comes. `stopped` is what the guard stopped. */
+function quietContext(stopped: string | null = null) {
   const waited: Array<[string, number | undefined]> = [];
   const listeners = new Map<string, (value: unknown) => void>();
   const context = {
@@ -17,9 +17,19 @@ function quietContext() {
     },
   };
   const first = { context: () => context, isClosed: () => false } as unknown as Page;
-  const guard = { takeBlockedNewTab: () => null, foreignOrigin: () => null } as unknown as OriginGuard;
+  let blocked: string | null = null;
+  const takeBlockedNewTab = () => {
+    const taken = blocked;
+    blocked = null;
+    return taken;
+  };
+  const guard = { takeBlockedNewTab, foreignOrigin: () => null } as unknown as OriginGuard;
+  /** The guard stops the tab's first request, as it does before the request leaves. */
+  const stop = () => {
+    blocked = stopped;
+  };
   const emit = (event: string, value: unknown) => listeners.get(event)?.(value);
-  return { tabs: watchTabs(first, guard, 5000), first, waited, emit };
+  return { tabs: watchTabs(first, guard, 5000), first, waited, emit, stop };
 }
 
 /** The first request of a new tab: a navigation with no frame yet. */
@@ -73,6 +83,17 @@ describe('a tab that is heard of after a step', () => {
     emit('page', openedTab);
     tabs.mark();
     expect(tabs.late()).toBe(true);
+  });
+
+  it('is late when its request was stopped and its page had already come, with no web address', async () => {
+    const { tabs, first, emit, stop } = quietContext('http://other.test');
+    tabs.mark();
+    tabs.acted('can-open');
+    emit('request', tabRequest);
+    stop();
+    emit('page', { ...openedTab, url: () => 'chrome-error://chromewebdata/', waitForURL: async () => undefined, waitForLoadState: async () => undefined });
+    expect(tabs.late()).toBe(true);
+    await expect(tabs.follow(first)).rejects.toThrow('the link opened a new tab on other.test');
   });
 
   it('is not late when the last action opens no tab', () => {

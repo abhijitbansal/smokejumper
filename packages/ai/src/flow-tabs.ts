@@ -91,11 +91,9 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number): Flow
     if (expected && requested === since.requested && opened.length === since.opened) await started();
     expected = false;
     // the request of a tab can be heard before the tab: it is waited for, but not for ever (an aborted one may give none)
-    if (onItsWay()) {
-      await context.waitForEvent('page', { timeout: loadMs }).catch(() => undefined);
-      // one that did not come in this time is not waited for again; the tab is still heard of if it comes
-      since = { ...since, requested };
-    }
+    if (onItsWay()) await context.waitForEvent('page', { timeout: loadMs }).catch(() => undefined);
+    // what was asked for has been looked at: one that did not come is not waited for again, and is still heard of if it comes
+    since = { ...since, requested };
     return opened.slice(since.opened);
   }
 
@@ -120,7 +118,8 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number): Flow
       effect = made;
       expected = made === 'opens';
     },
-    late: () => effect !== 'none' && (onItsWay() || opened.slice(since.opened).some((tab) => !tab.isClosed() && WEB_ADDRESS.test(tab.url()))),
+    // a tab that was stopped has a page with no web address: its request is what tells of it
+    late: () => effect !== 'none' && (requested > since.requested || opened.slice(since.opened).some((tab) => !tab.isClosed() && WEB_ADDRESS.test(tab.url()))),
     async follow(current) {
       const tabs = await newTabs();
       await Promise.all(tabs.map(arrived));
