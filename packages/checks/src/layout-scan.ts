@@ -160,22 +160,39 @@ export function hides(hit: Element, box: Element): boolean {
   return false;
 }
 /**
- * Whether the box lies over `r`: at the centre and the four inner corners, at least three points show the box. A point outside
- * the screen hits nothing, so an element less than half inside it never gets three.
+ * Whether the box lies over `e`, whose content is at `r`: at the centre and the four inner corners, at least three points show
+ * the box. A point outside the screen hits nothing, so an element less than half inside it never gets three.
+ *
+ * Not when the centre shows `e` itself: a box that covers three corners of a rectangle covers its centre too, so what shows at
+ * the corners of a round button is what lies behind it. And a hit test passes through what takes no clicks, painted above
+ * or not: such an element is read once more with its clicks on, and its `style` is put back.
  */
-export function liesOver(box: Element, r: DOMRect): boolean {
+export function liesOver(box: Element, r: DOMRect, e: Element): boolean {
   const inset = 2;
+  const centre: [number, number] = [r.left + r.width / 2, r.top + r.height / 2];
   const points: Array<[number, number]> = [
-    [r.left + r.width / 2, r.top + r.height / 2],
+    centre,
     [r.left + inset, r.top + inset],
     [r.right - inset, r.top + inset],
     [r.left + inset, r.bottom - inset],
     [r.right - inset, r.bottom - inset],
   ];
-  return points.filter(([x, y]) => {
-    const hit = document.elementFromPoint(x, y);
-    return hit !== null && box.contains(hit) && hides(hit, box);
-  }).length >= 3;
+  const covers = () => {
+    const front = document.elementFromPoint(...centre);
+    if (front !== null && e.contains(front)) return false;
+    return points.filter(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return hit !== null && box.contains(hit) && hides(hit, box);
+    }).length >= 3;
+  };
+  if (!covers()) return false;
+  if (styleOf(e).pointerEvents !== 'none') return true;
+  const style = e.getAttribute('style');
+  (e as HTMLElement).style.setProperty('pointer-events', 'auto', 'important');
+  const still = covers();
+  if (style === null) e.removeAttribute('style');
+  else e.setAttribute('style', style);
+  return still;
 }
 /**
  * Whether the reader can scroll `e` out from under the box and still see it: what a fixed bar lies over in the middle of a
@@ -257,7 +274,7 @@ export function coveredCandidates(els: Element[], arg: LayoutArg, cssPath: (el: 
       if (r.width <= 1 || r.height <= 1) continue;
       // hit tests are the slow part: only for what the box's own rect touches
       if (r.right <= boxRect.left || r.left >= boxRect.right || r.bottom <= boxRect.top || r.top >= boxRect.bottom) continue;
-      if (!liesOver(box, r) || canScrollClear(e, r, boxRect)) continue;
+      if (!liesOver(box, r, e) || canScrollClear(e, r, boxRect)) continue;
       under.push(e);
     }
     if (under.length === 0) continue;
