@@ -23,7 +23,7 @@ import { ingestRefresh } from './plan-refresh-ingest';
 import { shellQuote } from './review-pack';
 import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
-import { atPageAddress, CREDENTIAL_PATH, holdsCredentialPath, holdsMasked, queryLeftOutLines, type QueryLeftOut } from './spec-address';
+import { atPageAddress, CREDENTIAL_PATH, holdsCredentialPath, holdsMasked, queryKeptLine, queryLeftOutLines, type QueryLeftOut } from './spec-address';
 import { reviewDay, type RefreshStamp } from './spec-refresh-plan';
 
 const MAX_ERRORS_SHOWN = 50;
@@ -193,16 +193,26 @@ async function standingSpecs(answered: readonly PlanPackRoute[], project: Ingest
   return standing;
 }
 
+/** The `--cwd` and `--config` this command was given, as a shell takes them. */
+const projectFlags = (options: PlanOptions): string =>
+  [
+    ['--cwd', options.cwd],
+    ['--config', options.config],
+  ]
+    .map(([flag, value]) => (value === undefined ? '' : ` ${flag} ${shellQuote(plainLine(value))}`))
+    .join('');
+
 /**
  * The line of a route whose spec is kept: why, which spec it is, and the command that changes it. `plan` skips a covered
- * route, so the way to a spec that exists is `plan --refresh`, by the spec's own route.
+ * route, so the way to a spec that exists is `plan --refresh`, by the spec's own route. `flags` are those that chose the
+ * project of this ingest: without them the printed command would act on another one.
  */
-function keptLine(shown: string, { why, specs }: Kept): string {
+function keptLine(shown: string, { why, specs }: Kept, flags: string): string {
   const named = specs.map((s) => plainLine(redactText(s.file.endsWith('.md') ? s.relFile : `${s.id} in ${s.relFile}`)));
   // `plan --refresh` takes a route: one that holds a mask or a credential cannot be printed, and a command with the mask names no spec
   const masked = specs.some((s) => holdsMasked(s.frontmatter.route));
   const routes = [...new Set(specs.map((s) => shellQuote(plainLine(s.frontmatter.route))))];
-  const update = masked ? ', edit that file: its route holds a credential or a mask, so no command can name it' : `: smokejumper plan --refresh ${routes.join(' ')}`;
+  const update = masked ? ', edit that file: its route holds a credential or a mask, so no command can name it' : `: smokejumper plan --refresh ${routes.join(' ')}${flags}`;
   return `skipped: a spec now covers ${shown} (not replaced: ${why}). Kept: ${named.join(', ')}. To update it${update}\n`;
 }
 
@@ -313,9 +323,12 @@ async function writeIngested(
     const kept = changed === undefined ? left.covered.get(r.route) : { why: NOT_AS_WRITTEN, specs: [changed] };
     if (label !== undefined) io.out(`${redrafted.has(route) ? 'redrafted' : 'drafted'} ${plainLine(label)} (${shown})\n`);
     else if (left.barred.has(r.route)) io.out(`not drafted: ${shown} (${CREDENTIAL_PATH})\n`);
-    else io.out(kept === undefined ? `not drafted: ${shown}\n` : keptLine(shown, kept));
+    else io.out(kept === undefined ? `not drafted: ${shown}\n` : keptLine(shown, kept, projectFlags(options)));
   }
-  for (const t of done) if (t.queryLeftOut.length > 0) io.err(queryLeftOutLines(t.route, t.queryLeftOut));
+  for (const t of done) {
+    const said = `${queryLeftOutLines(t.route, t.queryLeftOut)}${queryKeptLine(t.route, t.draft.frontmatter.url)}`;
+    if (said !== '') io.err(said);
+  }
   if (written.length > 0) {
     const problem = await recordWritten(record.planDir, project.root, record.earlier, written);
     if (problem !== null) io.err(`warning: ${plainLine(problem)}; a later ingest of this run will not replace these drafts\n`);
