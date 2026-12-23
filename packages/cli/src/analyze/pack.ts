@@ -36,7 +36,7 @@ export interface AnalysisPackRoute {
     /** absolute: the request log of the same page in the compare run, to read beside this one; never a cite */
     compareRequestLog?: string;
   }>;
-  /** the request logs of the route's journeys (its flow passes): not part of the numbers, and citable (D459) */
+  /** the request logs of the route's journeys (its flow passes): not part of the numbers, and citable */
   journeys?: Array<{ viewport: number; requestLog: string }>;
 }
 

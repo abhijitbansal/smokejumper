@@ -38,7 +38,14 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
   it('says to leave the viewport out when its width is none of the page widths of the run', () => {
     const shot = 'screenshots/a@1920-flows.png';
     const md = renderPackMarkdown(packOf(report([flow({ viewport: 1920 })], { viewport: 1920, screenshot: shot })));
-    expect(md).toContain(`(1920 px, first viewport only): ${RUN_DIR}/${shot}; 1920 px is not a width of this run, so leave \`viewport\` out of a finding seen on it\n`);
+    expect(md).toContain(`(1920 px, first viewport only): ${RUN_DIR}/${shot}; 1920 px is not a width of this run, so leave \`viewport\` out of a finding seen on it, and 1920 out of \`reviewed\`\n`);
+  });
+
+  it('says to leave its width out of `reviewed` when the run has that width and the pack does not', () => {
+    const shot = 'screenshots/a@768-flows.png';
+    const pages = [pg('/a', 375), pg('/a', 768), pg('/a', 1440), pass({ viewport: 768, screenshot: shot })];
+    const md = renderPackMarkdown(packOf({ ...report([flow({ viewport: 768 })]), pages }));
+    expect(md).toContain(`(768 px, first viewport only): ${RUN_DIR}/${shot}; 768 px is not a width of this pack, so leave 768 out of \`reviewed\`\n`);
   });
 
   it.each<[string, FlowResult[]]>([
@@ -57,6 +64,8 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
     ['the call of the model judge failed after the page was loaded again', report([flow()], {}, { judgeInputs: [judgeInput('call failed')] })],
     // the judge's reload failed or landed elsewhere: no judgment and no judge input, only this warning
     ['the page loaded again for the judge was sent elsewhere', report([flow()], {}, { warnings: ['/a@1440 (flows): judge skipped for a: after the flows the page was sent to /login (login)'] })],
+    // the judge threw, and the page it stood on could not be saved for an agent either: again only a warning
+    ['the judge failed after the page was loaded again and nothing was saved of it', report([flow()], {}, { warnings: ['/a@1440 (flows): judge failed for a: page closed'] })],
   ])('is left out when %s', (_what, r) => {
     expect(journeysOfA(r)).toBeUndefined();
     expect(renderPackMarkdown(packOf(r))).not.toContain('-flows.png');

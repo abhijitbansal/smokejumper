@@ -24,7 +24,7 @@ export interface ReviewRoute {
   variants?: ReviewVariant[];
   /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
   unusableName?: true;
-  /** the pictures of the page after the journeys of the route, one per flow pass that shows where they ended (D459); absent with none */
+  /** the pictures of the page after the journeys of the route, one per flow pass that shows where they ended; absent with none */
   journeys?: Array<{ viewport: number; screenshot: string }>;
 }
 
@@ -298,12 +298,15 @@ function packWidths(opts: PackOptions, all: number[]): number[] {
 /**
  * Whether the picture of a flow pass shows where its journeys ended. It does not when no journey ran (the page did not load,
  * or landed elsewhere), when one went to another origin (the picture may be of another site), or when a model judged the
- * spec: the judge loads the page again before the picture is taken. When that load failed, only the warning says so.
+ * spec: the judge loads the page again before the picture is taken. When that load or the judge failed, only a warning may
+ * say so.
  */
 function showsJourneyEnd(report: Report, pass: Page): boolean {
   const flows = report.flows.filter((f) => f.specId === pass.specId && f.viewport === pass.viewport);
   if (!flows.some((f) => f.attempts > 0) || flows.some((f) => saysOffOrigin(f.error ?? ''))) return false;
-  if (report.warnings.some((w) => w.includes(`judge skipped for ${pass.specId}: `))) return false;
+  // the words of the flow pass of core: the load for the judge failed (`skipped`), or the judge threw and nothing was saved
+  const marks = [`judge skipped for ${pass.specId}: `, `judge failed for ${pass.specId}: `];
+  if (report.warnings.some((w) => marks.some((mark) => w.includes(mark)))) return false;
   const ofSpec = (entry: { specId: string }): boolean => entry.specId === pass.specId;
   return !report.judgments.some(ofSpec) && !(report.judgeInputs ?? []).some((input) => ofSpec(input) && input.reason !== 'no model');
 }
@@ -511,8 +514,13 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<str
     lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${textFile(variant.snapshot)}`);
   }
   for (const journey of route.journeys ?? []) {
-    // a finding's `viewport` must be a width of a page pass, which a flow pass's width need not be
-    const leaveOut = pack.runWidths.includes(journey.viewport) ? '' : `; ${journey.viewport} px is not a width of this run, so leave \`viewport\` out of a finding seen on it`;
+    // ingest refuses a finding's `viewport` that is no width of the run, and a `reviewed` width that is none of the pack's
+    const w = journey.viewport;
+    const leaveOut = !pack.runWidths.includes(w)
+      ? `; ${w} px is not a width of this run, so leave \`viewport\` out of a finding seen on it, and ${w} out of \`reviewed\``
+      : pack.widths.includes(w)
+        ? ''
+        : `; ${w} px is not a width of this pack, so leave ${w} out of \`reviewed\``;
     lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
   }
   if (route.codeFindings.length === 0) {
