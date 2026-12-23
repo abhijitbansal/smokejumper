@@ -335,6 +335,7 @@ describe('a crawl that the site refuses', () => {
   it.each([
     ['a link the stop left unasked', ['/a', '/b', '/c'], ['/z'], [], ['broken-links']],
     ['and a check that already did not complete', ['/a', '/b', '/c'], ['/z'], ['console'], ['console', 'broken-links']],
+    ['the link check named once when it had not completed', ['/a', '/b', '/c'], ['/z'], ['broken-links'], ['broken-links']],
     ['no link to ask after the stop', ['/a', '/b', '/c'], [], [], undefined],
     ['a link asked because the run had not stopped', ['/a', '/b'], ['/z'], [], undefined],
   ])('marks a pass that was still open: %s', async (_name, refused, probes, already, incomplete) => {

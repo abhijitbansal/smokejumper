@@ -121,8 +121,9 @@ async function pageAttempt(s: RunSession, job: Job, cache: LinkStatusCache, sign
     unasked = true;
   });
   const result = await runPagePass(pagePassInput(s, job, links, signInAgain, state));
-  if (!unasked) return result;
-  return { ...result, page: { ...result.page, incomplete: [...(result.page.incomplete ?? []), LINK_CHECK] } };
+  const incomplete = result.page.incomplete ?? [];
+  if (!unasked || incomplete.includes(LINK_CHECK)) return result;
+  return { ...result, page: { ...result.page, incomplete: [...incomplete, LINK_CHECK] } };
 }
 
 /**
