@@ -99,6 +99,7 @@ export {
   DESTRUCTIVE_WORDS,
   guardDestructiveRequests,
   isDestructivePath,
+  isStaticFile,
   maskPath,
   maskPathKeepingWords,
   SAFETY_STOP_MARK,

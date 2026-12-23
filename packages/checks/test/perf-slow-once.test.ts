@@ -17,6 +17,7 @@ interface Planned {
   ms: number | 'never';
   method?: string;
   status?: number;
+  type?: string;
   /** how long after the load starts the page asks for it */
   after?: number;
 }
@@ -48,7 +49,7 @@ async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [] }: 
     const emit = (event: string, value: unknown) => listeners.get(event)?.forEach((listener) => listener(value));
     let guard: ((route: unknown) => unknown) | undefined;
     const send = (planned: Planned) => {
-      const request = { method: () => planned.method ?? 'GET', url: () => planned.url, resourceType: () => 'fetch', failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
+      const request = { method: () => planned.method ?? 'GET', url: () => planned.url, resourceType: () => planned.type ?? 'fetch', failure: () => ({ errorText: 'net::ERR_ABORTED' }) };
       emit('request', request);
       let isAborted = false;
       guard?.({ request: () => request, fallback: () => undefined, abort: () => void (isAborted = true) });
@@ -67,6 +68,7 @@ async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [] }: 
       on: (event: string, listener: (event: unknown) => void) => listeners.set(event, [...(listeners.get(event) ?? []), listener]),
       route: async (_glob: string, handler: (route: unknown) => unknown) => void (guard = handler),
       addInitScript: async () => undefined,
+      routeWebSocket: async () => undefined,
       goto: async () => {
         if (secondLoadMs === 'fails') throw new Error('Timeout');
         for (const planned of second) {
@@ -172,12 +174,32 @@ describe('perf: a slow request is reported only when a second load is slow too',
     expect([rows(result), result.loads]).toEqual([[], 0]);
   });
 
-  it.each([
-    ['drops a slow-api call that was quick the second time', 200, []],
-    ['keeps a slow-api call that was slow both times', 2500, [['slow-api GET /api/x', false]]],
-  ])('%s', async (_name, ms, expected) => {
-    const result = await run({ log: [logged('/api/x', { ms: 2500 })], second: [answers('/api/x', ms)] });
-    expect([rows(result), result.loads]).toEqual([expected, 1]);
+  it('judges a slow-api call by the first load, and loads the page no second time for one', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 2500 })] });
+    expect([rows(result), result.loads]).toEqual([[['slow-api GET /api/x', false]], 0]);
+  });
+
+  it('keeps a slow-api call as the first load saw it when the page is loaded again for something else', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 2500 })], loadMs: 7000, second: [answers('/api/x', 200)] });
+    expect([rows(result), result.loads]).toEqual([[['slow-api GET /api/x', false]], 1]);
+  });
+
+  // the wait ends 15 s after the second load began: a request asked at 11 s has then been open for 4 s, under its limit
+  it.each<[string, Planned[]]>([
+    ['one that was asked late', [answers('/api/x', 'never', { after: 11_000 })]],
+    ['one of two that was asked late, beside a quick one', [answers('/api/x', 100), answers('/api/x', 'never', { after: 11_000 })]],
+  ])('judges a request by the first load when the second load has not waited its limit for %s', async (_name, second) => {
+    const result = await run({ log: [logged('/api/x', { ms: 12_000 })], secondLoadMs: 11_500, second });
+    expect(rows(result)).toEqual([['slow-request fail GET /api/x', true]]);
+  });
+
+  it('sends from the second load no request that acts by its query, and no script at a sign-out address', async () => {
+    const script = (path: string) => answers(path, 100, { type: 'script' });
+    const result = await run({
+      log: [logged('/api/x', { ms: 7000 })],
+      second: [answers('/api/x', 100), answers('/api/item?action=delete&id=1', 100), script('/logout?callback=done'), script('/assets/DeleteDialog.js')],
+    });
+    expect(result.aborted).toEqual([`${APP}/api/item?action=delete&id=1`, `${APP}/logout?callback=done`]);
   });
 });
 

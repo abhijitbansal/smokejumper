@@ -170,6 +170,21 @@ describe('perf: a slow page is measured twice', () => {
     expect(['/page.html', '/api/thing', '/count', '/beacon'].map((path) => asked(server, path))).toEqual([2, 2, 1, 1]);
   });
 
+  it('asks nothing a second time that acts by its query or by its path, a script and a socket among them', async () => {
+    const body =
+      '<script>fetch("/count?action=delete"); new WebSocket(location.origin.replace("http", "ws") + "/socket");</script><script src="/count?remove_item=1"></script><script src="/logout?callback=done"></script>';
+    const { found, server } = await run([SLOW_MS, 0], { body });
+    expect(found.filter((f) => String(f[1]).startsWith('slow-'))).toEqual([]);
+    // the page ran twice; each of the others went out once
+    expect(['/page.html', '/count?action=delete', '/count?remove_item=1', '/logout?callback=done', '/socket'].map((path) => asked(server, path))).toEqual([2, 1, 1, 1, 1]);
+  });
+
+  it('loads a page once when its address acts by its query', async () => {
+    const { found, server } = await run([SLOW_MS, 0], { path: '/page.html?action=delete' });
+    expect(found).toEqual([['perf', 'slow-load fail', true]]);
+    expect(asked(server, '/page.html?action=delete')).toBe(1);
+  });
+
   it('opens no window from the second load', async () => {
     const { server } = await run([SLOW_MS, 0], { body: '<script>window.open("/opened.html")</script>' });
     expect([asked(server, '/page.html'), asked(server, '/opened.html')]).toEqual([2, 1]);

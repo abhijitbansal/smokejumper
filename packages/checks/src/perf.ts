@@ -1,9 +1,9 @@
 import type { Page } from 'playwright';
-import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
+import { DEFAULT_EXCLUDE_QUERY, DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
 import { addressPaths, isDestructivePath, redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, slowSuspects, unusedBytes, type AuditOptions, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
-import { loadAgain, maySend, readLoad, type LoadRead } from './perf-load';
+import { actsByQuery, loadAgain, maySend, readLoad, type LoadRead } from './perf-load';
 import { readVitals, VITALS_INIT_SCRIPT, type VitalsReading } from './vitals-probe';
 
 /** The first `checks.perf.ignore` entry that names the issue's rule and, when it has a glob, matches the resource path. */
@@ -159,20 +159,23 @@ class PerfSession implements CheckSession {
 
   /**
    * A second load of a page that was slow, or that made a slow request it can make again; never on a dev server, not once
-   * the run is out of time or the site has stopped it (D451), and not of an address that may change something (a sign-out,
-   * a one-time link).
+   * the run is out of time or the site has stopped it (D451), and not of an address that may change something: one with a
+   * sign-out or delete path, or with a parameter of `crawl.excludeQuery`. Nothing here knows a one-time link by its path.
    */
   private async measureAgain(page: Page): Promise<void> {
     const options = this.requestOptions();
     const { slowWarnMs, slowFailMs } = options.thresholds;
     const deadline = this.ctx.perf?.deadline;
     if (this.load === null || this.ctx.devServer) return;
-    const suspects = slowSuspects(this.ctx.requests?.() ?? [], options).filter(({ entry }) => maySend(entry.method, entry.url, entry.resourceType));
+    const excludeQuery = this.ctx.excludeQuery ?? DEFAULT_EXCLUDE_QUERY;
+    const suspects = slowSuspects(this.ctx.requests?.() ?? [], options).filter(({ entry }) => maySend(entry.method, entry.url, entry.resourceType, excludeQuery));
     if (this.load.loadMs <= slowWarnMs && suspects.length === 0) return;
     if ((deadline !== undefined && Date.now() >= deadline) || this.ctx.perf?.stopped?.() === true) return;
     // the asked address and the one it landed on, each with the path behind a hash (D452)
-    if ([this.ctx.url, this.load.document].some((address) => URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)))) return;
-    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, suspects);
+    const acts = (address: string): boolean =>
+      actsByQuery(address, excludeQuery) || (URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)));
+    if ([this.ctx.url, this.load.document].some(acts)) return;
+    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, excludeQuery, suspects);
   }
 
   /** The LCP and CLS of the page; an `lcpMs` budget with no LCP measured is a warning, not a finding. */
