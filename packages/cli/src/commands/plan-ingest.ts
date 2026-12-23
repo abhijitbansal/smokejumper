@@ -17,7 +17,7 @@ import { routeCovered } from './plan-pages';
 import { maskedText, scrubbedDraft } from './plan-scrub';
 import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, specsYamlProblem, todayUtc, writeDrafts, type DraftFormat, type DraftWho, type WrittenDraft } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
-import { readWritten, recordWritten, redraftOf, rewriteDraft, type WrittenRecord } from './plan-redraft';
+import { NOT_AS_WRITTEN, readWritten, recordWritten, redraftOf, rewriteDraft, type Redraft, type WrittenRecord } from './plan-redraft';
 import { ingestRefresh } from './plan-refresh-ingest';
 import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
@@ -190,14 +190,14 @@ async function readPack(answerFile: string, io: Io): Promise<Loaded<PlanPack>> {
 
 type IngestProject = Exclude<Awaited<ReturnType<typeof projectOf>>, string>;
 /** `replaces`: the draft of an earlier ingest of this run that this one is written over (D440). */
-type PlannedDraft = { route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[]; replaces?: Spec };
+type PlannedDraft = { route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[]; replaces?: Redraft };
 
-/** What stands at each covered route of the pack: a draft that may be replaced, or why its spec is left alone. */
-type Standing = Map<string, { spec: Spec } | { why: string }>;
+/** What stands at each covered route the answer drafts: a draft that may be replaced, or why its spec is left alone. */
+type Standing = Map<string, Redraft | { why: string }>;
 
-async function standingSpecs(pack: PlanPack, project: IngestProject, earlier: Map<string, WrittenRecord>): Promise<Standing> {
+async function standingSpecs(answered: readonly PlanPackRoute[], project: IngestProject, earlier: Map<string, WrittenRecord>): Promise<Standing> {
   const standing: Standing = new Map();
-  for (const r of pack.routes) {
+  for (const r of answered) {
     const covering = project.specs.filter((s) => routeCovered([s], project.baseURL, r.route));
     if (covering.length > 0) standing.set(r.route, await redraftOf(covering, earlier.get(project.scrub(r.route))));
   }
@@ -246,27 +246,42 @@ function collectDrafts(
       problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
       continue;
     }
-    todo.push({ route, draft: scrubbedDraft(draft, project.scrub), flows: planned.flows, ...(stands === undefined ? {} : { replaces: stands.spec }) });
+    todo.push({ route, draft: scrubbedDraft(draft, project.scrub), flows: planned.flows, ...(stands === undefined ? {} : { replaces: stands }) });
   }
   return { todo, covered };
 }
 
-/** Writes the new drafts, then the ones that replace a draft of this run; returns them in the order of `todo`. */
-async function writeAll(project: IngestProject, options: PlanOptions, todo: PlannedDraft[], mark: { who: DraftWho; day: string }): Promise<WrittenDraft[]> {
-  const where = { root: project.root, baseURL: project.baseURL };
+/**
+ * Writes the new drafts, then the ones that replace a draft of this run. `done` and `written` are in the order of `todo`, one for
+ * one; `refused` is the routes whose draft was changed while the ingest ran.
+ */
+async function writeAll(
+  project: IngestProject,
+  options: PlanOptions,
+  todo: PlannedDraft[],
+  mark: { who: DraftWho; day: string },
+): Promise<{ done: PlannedDraft[]; written: WrittenDraft[]; refused: Set<string> }> {
   const fresh = await writeDrafts({
-    ...where,
+    root: project.root,
+    baseURL: project.baseURL,
     specsDir: project.specsDir,
     drafts: todo.filter((t) => t.replaces === undefined),
     who: mark.who,
     day: mark.day,
     ...(options.format !== undefined ? { format: options.format } : {}),
   });
+  const done: PlannedDraft[] = [];
   const written: WrittenDraft[] = [];
+  const refused = new Set<string>();
   for (const t of todo) {
-    written.push(t.replaces === undefined ? (fresh.shift() as WrittenDraft) : await rewriteDraft({ ...where, spec: t.replaces, route: t.route, draft: t.draft, ...mark }));
+    const draft = t.replaces === undefined ? (fresh.shift() as WrittenDraft) : await rewriteDraft({ baseURL: project.baseURL, replaces: t.replaces, route: t.route, draft: t.draft, ...mark });
+    if (draft === null) refused.add(t.route);
+    else {
+      done.push(t);
+      written.push(draft);
+    }
   }
-  return written;
+  return { done, written, refused };
 }
 
 /** Writes the checked drafts, prints a line for each route of the pack and files the flows of the drafts as proposals. */
@@ -281,16 +296,16 @@ async function writeIngested(
   target: Awaited<ReturnType<typeof flowsTarget>> | null,
   record: { planDir: string; earlier: Map<string, WrittenRecord> },
 ): Promise<number> {
-  const written = await writeAll(project, options, todo, mark);
+  const { done, written, refused } = await writeAll(project, options, todo, mark);
   setOutcome(io, 'plan', { drafted: written.length });
-  const redrafted = new Set(todo.filter((t) => t.replaces !== undefined).map((t) => t.route));
+  const redrafted = new Set(done.filter((t) => t.replaces !== undefined).map((t) => t.route));
   const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));
   for (const r of pack.routes) {
     const shown = plainLine(redactText(r.route));
     // a draft was written under the masked route
     const route = project.scrub(r.route);
     const label = labelOf.get(route);
-    const why = covered.get(r.route);
+    const why = refused.has(route) ? NOT_AS_WRITTEN : covered.get(r.route);
     if (label !== undefined) io.out(`${redrafted.has(route) ? 'redrafted' : 'drafted'} ${plainLine(label)} (${shown})\n`);
     else io.out(why === undefined ? `not drafted: ${shown}\n` : `skipped: a spec now covers ${shown} (not replaced: ${why})\n`);
   }
@@ -299,7 +314,7 @@ async function writeIngested(
     if (problem !== null) io.err(`warning: ${plainLine(problem)}; a later ingest of this run will not replace these drafts\n`);
   }
   const stamp = stampOf(mark);
-  return target?.ok === true ? await proposeFlows({ specsDir: project.specsDir, root: project.root, todo, written, stamp, target, left: 'only in the answer file', io }) : 0;
+  return target?.ok === true ? await proposeFlows({ specsDir: project.specsDir, root: project.root, todo: done, written, stamp, target, left: 'only in the answer file', io }) : 0;
 }
 
 /** The mark of a review the drafter stamps: the day and who. */
@@ -353,7 +368,8 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
   const mark = { who: drafter, day: packDay ?? todayUtc() };
 
   const record = { planDir: dirname(answerFile), earlier: await readWritten(dirname(answerFile)) };
-  const standing = await standingSpecs(pack, project, record.earlier);
+  const answered = parsed.success ? parsed.data.drafts.flatMap((d) => byRoute.get(d.route) ?? []) : [];
+  const standing = await standingSpecs(answered, project, record.earlier);
   const { todo, covered } = collectDrafts(parsed, project, options, byRoute, mark, packDay, problems, standing);
   if (problems.length > 0) {
     const shown = problems.slice(0, MAX_ERRORS_SHOWN).map((p) => `\n  ${plainLine(p.text)}`).join('');

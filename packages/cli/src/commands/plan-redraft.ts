@@ -67,32 +67,46 @@ export async function recordWritten(planDir: string, root: string, earlier: Map<
   return result.ok ? null : result.message;
 }
 
+export const NOT_AS_WRITTEN = 'it is not as the last ingest of this run wrote it';
+
+/** A draft of this run that nobody has changed: the spec, and the hash its part of the file had. */
+export interface Redraft {
+  spec: Spec;
+  sha256: string;
+}
+
+const holds = (text: string | null, spec: Spec, sha256: string): boolean => {
+  const part = text === null ? null : specPart(text, spec.file, spec.id);
+  return part !== null && sha256Of(part) === sha256;
+};
+
 /** The spec that a new draft may replace, among the ones that cover its route, or why none may be. */
-export async function redraftOf(covering: readonly Spec[], record: WrittenRecord | undefined): Promise<{ spec: Spec } | { why: string }> {
+export async function redraftOf(covering: readonly Spec[], record: WrittenRecord | undefined): Promise<Redraft | { why: string }> {
   if (covering.some((s) => s.frontmatter.status !== 'draft')) return { why: 'its status is not draft' };
   // the ingest writes a draft with no flow (D368), so a flow of it is one a person accepted or wrote
   if (covering.some((s) => s.frontmatter.flows.length > 0)) return { why: 'a flow of it was accepted' };
   const [spec, ...others] = covering;
-  const asWritten = { why: 'it is not as the last ingest of this run wrote it' };
-  if (spec === undefined || others.length > 0 || record === undefined || spec.id !== record.id) return asWritten;
+  if (spec === undefined || others.length > 0 || record === undefined || spec.id !== record.id) return { why: NOT_AS_WRITTEN };
   const { text } = await readSpecsYaml(spec.file);
-  const part = text === null ? null : specPart(text, spec.file, spec.id);
-  return part !== null && sha256Of(part) === record.sha256 ? { spec } : asWritten;
+  return holds(text, spec, record.sha256) ? { spec, sha256: record.sha256 } : { why: NOT_AS_WRITTEN };
 }
 
 /**
- * Writes `draft` in place of `spec`: the whole `.md` file, or the lines of the entry, the rest of the YAML file as it was.
+ * Writes `draft` in place of the spec of `replaces`: the whole `.md` file, or the lines of the entry, the rest of the YAML file as
+ * it was. null, with nothing written, when the spec was changed since `redraftOf` looked at it.
  * @throws SpecsFileChangedError when the file changes while it is written.
  */
-export async function rewriteDraft(args: { root: string; baseURL: string; spec: Spec; route: string; draft: DraftSpecResult; who: DraftWho; day: string }): Promise<WrittenDraft> {
-  const { root, baseURL, spec, route, draft, who, day } = args;
+export async function rewriteDraft(args: { baseURL: string; replaces: Redraft; route: string; draft: DraftSpecResult; who: DraftWho; day: string }): Promise<WrittenDraft | null> {
+  const { baseURL, route, draft, who, day } = args;
+  const { spec, sha256 } = args.replaces;
   const snapshot = await readSpecsYaml(spec.file);
+  if (!holds(snapshot.text, spec, sha256)) return null;
   const written: WrittenDraft = { file: join(spec.relFile), route, id: spec.id, format: isMarkdown(spec.file) ? 'md' : 'yaml' };
   if (written.format === 'md') {
     await commitSpecsYaml(snapshot, draftText(baseURL, route, draft, who, day));
     return written;
   }
-  const lines = (snapshot.text ?? '').split('\n');
+  const lines = (snapshot.text as string).split('\n');
   const fresh = appendDraftEntries('', [{ id: spec.id, route, draft }], baseURL, who, day, written.file).split('\n');
   const [old, next] = [entrySpan(lines, spec.id), entrySpan(fresh, spec.id)];
   if (old === null || next === null) throw new SpecsFileChangedError(written.file);

@@ -8,6 +8,7 @@ import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
 import { proposeFlows } from '../src/commands/plan-ingest-flows';
+import { readWritten, redraftOf, rewriteDraft, type Redraft } from '../src/commands/plan-redraft';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
@@ -396,6 +397,22 @@ describe('plan --ingest', () => {
         const proposals = JSON.parse(await readFile(join(runDirOf(p), PROPOSALS), 'utf8')) as { proposals: Array<{ specId: string }> };
         expect(proposals.proposals.map((x) => x.specId)).toEqual(['about']);
         expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => s.frontmatter.flows)).toEqual([[], []]);
+      });
+
+      it.each([['md'], ['yaml']])('writes nothing over a %s draft that changed after it was looked at', async (format) => {
+        const p = await first(['--format', format]);
+        const spec = (await loadSpecs(p.specsDir, p.cwd)).specs.find((s) => s.id === 'about')!;
+        const record = (await readWritten(dirname(p.answerPath))).get('/about');
+        const stands = await redraftOf([spec], record);
+        expect(stands).toMatchObject({ spec });
+        const edited = (await readFile(spec.file, 'utf8')).replace('What /about is for.', 'Edited while the ingest ran.');
+        await writeFile(spec.file, edited);
+        const newDraft = { frontmatter: { ...spec.frontmatter, purpose: 'The corrected purpose.' }, body: spec.body, drafted: 'model' as const };
+
+        const written = await rewriteDraft({ baseURL: 'http://localhost:3100', replaces: stands as Redraft, route: '/about', draft: newDraft, who: {}, day: '2026-12-22' });
+
+        expect(written).toBeNull();
+        expect(await readFile(spec.file, 'utf8')).toBe(edited);
       });
 
       it('leaves a draft alone that another run wrote', async () => {
