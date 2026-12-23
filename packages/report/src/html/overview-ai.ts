@@ -15,7 +15,7 @@ const LINE_MAX = 80;
 const RANK: Record<ReviewFinding['severity'], number> = { high: 0, medium: 1, low: 2 };
 
 const itemOf = (f: ReviewFinding): string =>
-  `<li data-ai-item="finding"><p class="muted">${e(COPY.overview.aiSuggestMark(f.severity, f.confidence))}</p><h3><a href="#review">${e(cutText(f.title, LINE_MAX))}</a></h3><p class="where"><code>${e(cutText(f.route, LINE_MAX))}</code></p></li>`;
+  `<li data-ai-item="finding"><p class="muted"><b>${e(COPY.ai.badge)}</b> · ${e(COPY.overview.aiSuggestMark(f.severity, f.confidence))}</p><h3><a href="#review">${e(cutText(f.title, LINE_MAX))}</a></h3><p class="where"><code>${e(cutText(f.route, LINE_MAX))}</code></p></li>`;
 
 export function aiSuggestions(ctx: PageCtx): string {
   const strong = (ctx.report.review?.findings ?? []).filter((f) => f.severity !== 'low');

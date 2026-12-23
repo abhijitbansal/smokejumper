@@ -187,7 +187,7 @@ export const COPY = {
     andMore: (n: number) => `and ${n} more`,
     /** The strongest suggestions of the AI review, under the fix list (D448). */
     aiSuggestTitle: 'AI suggestions (advisory)',
-    aiSuggestMark: (severity: string, confidence: string) => `AI · ${severity} importance · ${confidence} confidence`,
+    aiSuggestMark: (severity: string, confidence: string) => `${severity} importance · ${confidence} confidence`,
     /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
     whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
     kindTitle: 'Problems by kind',

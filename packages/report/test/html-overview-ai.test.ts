@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Report, ReviewFinding } from '@smokejumper/core';
 import { COPY } from '../src/html/copy';
+import { CSS } from '../src/html/css';
 import { aiSuggestions } from '../src/html/tab-overview';
 import { dataValues, report, textOf } from './helpers';
 import { ctxOf, mustFix, overviewOf, partsOf, T } from './html-overview-shared';
@@ -33,6 +34,12 @@ describe('the AI suggestions on the Overview', () => {
     expect(textOf(html)).toContain('/pricing');
     expect(html).toContain('<a href="#review">');
     expect(dataValues(html, 'level')).toEqual([]);
+  });
+
+  it('mark AI in the colour the report gives to AI', () => {
+    const page = overviewOf(reviewed([item('x', 'high')]));
+    expect(page).toContain(`<b>${COPY.ai.badge}</b>`);
+    expect(CSS).toMatch(/\[data-part="ai-findings"\] b[^{]*\{[^}]*color:var\(--sj-ai\)/);
   });
 
   it('are said to be advisory in the heading', () => {
