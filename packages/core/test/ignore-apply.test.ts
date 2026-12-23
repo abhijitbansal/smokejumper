@@ -281,6 +281,8 @@ describe('a rule of the config', () => {
     ['another check', rule({ check: 'a11y', match: 'boom' }), {}, 'new'],
     ['the route', rule({ route: '/a' }), {}, 'suppressed'],
     ['another route', rule({ route: '/b' }), {}, 'new'],
+    ['the route of a page behind a hash', rule({ route: '/#/a' }), { route: '/#/a', url: 'http://localhost:3100/#/a' }, 'suppressed'],
+    ['the route of the document that a hash page is in', rule({ route: '/' }), { route: '/#/a', url: 'http://localhost:3100/#/a' }, 'new'],
     ['the path of the page', rule({ route: '/a/**' }), { url: 'http://localhost:3100/a/7' }, 'suppressed'],
     ['the selector', rule({ match: '.vendor' }), { selector: 'div.vendor' }, 'suppressed'],
     ['the request', rule({ match: 'GET http://cdn.test/x' }), { request: { method: 'GET', url: 'http://cdn.test/x.js' } }, 'suppressed'],

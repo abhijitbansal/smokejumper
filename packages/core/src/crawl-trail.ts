@@ -1,6 +1,7 @@
 // Where the links of a signed-in crawl led. A lost sign-in that sends to the login page or answers 401 or 403 gates its
 // page; one that sends to another address is only seen across the links, so it is judged when the crawl has ended.
 import { maskPath } from './destructive-paths';
+import { routeOfUrl } from './hash-page';
 import { LOST_SIGN_IN, UNREAD_LINKS } from './pass-warnings';
 import type { RunSession } from './run-session';
 
@@ -21,13 +22,14 @@ export interface LinkTrail {
   asked: Map<string, SentTo | null>;
 }
 
-const pathKey = (pathname: string): string => pathname.replace(/(?<=.)\/+$/, '');
+/** The route of an address without its trailing slash: a hash page is an address of its own (D452). */
+const pathKey = (url: URL): string => routeOfUrl(url).replace(/(?<=.)\/+$/, '');
 
 export const newLinkTrail = (): LinkTrail => ({ named: new Set(), asked: new Map() });
 
 /** A URL that the start or a link names. */
 export function noteNamed(trail: LinkTrail, url: string): void {
-  trail.named.add(pathKey(new URL(url).pathname));
+  trail.named.add(pathKey(new URL(url)));
 }
 
 /** A link that is about to be asked for. */
@@ -39,9 +41,10 @@ export function noteAsked(trail: LinkTrail, link: string): void {
 export function noteSent(trail: LinkTrail, link: string, to: string, origin: string): void {
   if (!trail.asked.has(link)) return;
   const url = new URL(to);
-  const path = pathKey(url.pathname);
-  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${maskPath(url.pathname)}` });
-  else if (path !== pathKey(new URL(link).pathname)) trail.asked.set(link, { key: path, address: maskPath(url.pathname), path });
+  const path = pathKey(url);
+  const address = maskPath(routeOfUrl(url));
+  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${address}` });
+  else if (path !== pathKey(new URL(link))) trail.asked.set(link, { key: path, address, path });
 }
 
 /** The address that two or more links were sent to, the most first, with how many addresses more there are. */

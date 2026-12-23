@@ -5,6 +5,7 @@ import { isDestructivePath } from './destructive-paths';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
 import type { PassWarning } from './pass-warnings';
+import { newRefusals, type Refusals } from './refusal';
 import type { RobotsRules } from './robots';
 import type { FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
@@ -48,6 +49,8 @@ export interface RunSession {
   // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
   // A set, so a URL linked from many pages and rounds counts once (D309).
   refusedByLimit: Set<string>;
+  /** What the site refused in a crawl with no sign-in and no `http` access (D451). */
+  refusals: Refusals;
   /** The links left out by their query (D438): held to count each once, never written anywhere. */
   queryLinks: Set<string>;
   /** True while a crawl admits its start URL, which the query rule does not apply to. */
@@ -92,6 +95,7 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     leftOutByRedirect: new Set(),
     movedToLeftOut: 0,
     refusedByLimit: new Set(),
+    refusals: newRefusals(),
     queryLinks: new Set(),
     admittingStart: false,
     robotsLinks: new Set(),

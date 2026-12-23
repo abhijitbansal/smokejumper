@@ -1,4 +1,4 @@
-import { redactText, type Finding, type PageResult, type RequestLogEntry } from '@smokejumper/core';
+import { isHashPage, redactText, type Finding, type PageResult, type RequestLogEntry } from '@smokejumper/core';
 import { requestOutcome, type RequestOutcome } from '@smokejumper/report';
 import { ANALYZE, type CallRef, type PageStats, type StatusMix } from './types';
 
@@ -225,7 +225,8 @@ function perfAudits(page: PageResult, findings: readonly Finding[]): Record<stri
 function pageOriginOf(url: string): { origin: string; path: string | null } {
   try {
     const u = new URL(url);
-    return { origin: u.origin, path: u.pathname + u.search };
+    // a hash page is a page of its own (D452): its hash is part of which page this is
+    return { origin: u.origin, path: u.pathname + u.search + (isHashPage(u) ? u.hash : '') };
   } catch {
     return { origin: '', path: null };
   }

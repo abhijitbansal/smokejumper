@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { defaultChecks } from '@smokejumper/checks';
-import { boundedAsked, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
+import { boundedAsked, isHashPage, lookedOf, normalizeTarget, redactText, type Finding, type PageResult, type Report, type RunAsked } from '@smokejumper/core';
 import { levelOf, pageKindOf, type Level } from '@smokejumper/report';
 import { withoutQuery } from '../provenance/shown';
 import { isStoredGlob } from './stored-globs';
@@ -186,15 +186,21 @@ const cut = (text: string, max: number): string => (text.length <= max ? text : 
 const safe = (text: string, max = DIGEST_TEXT_MAX): string => cut(redactText(text), max);
 const isOk = (status: number | null): boolean => status !== null && status >= 200 && status < 400;
 
-/** `pathname + search` of an address, the identity of a page across runs (as `passId` reads it); the route when it does not parse. */
+/**
+ * `pathname + search` of an address, and the hash of a hash page (D452): the identity of a page across runs (as `passId`
+ * reads it); the route when it does not parse.
+ */
 export function pathOf(url: string, route: string): string {
   try {
     const u = new URL(url);
-    return u.pathname + u.search;
+    return u.pathname + u.search + (isHashPage(u) ? u.hash : '');
   } catch {
     return route;
   }
 }
+
+/** A path of `pathOf` without its queries, the one behind a hash included: the form of a route. */
+export const withoutQueries = (path: string): string => path.replace(/\?[^#]*/g, '');
 
 const verdictOf = (exitCode: number): Verdict => (exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE');
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);

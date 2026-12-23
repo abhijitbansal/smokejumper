@@ -5,6 +5,7 @@ import { captureAriaSnapshot } from './aria';
 import { savedPageText } from './page-text';
 import { cleanAppVersion } from './app-version';
 import { isDestructivePath, maskPath } from './destructive-paths';
+import { addressPaths, isHashPage, routeOfUrl } from './hash-page';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
 import { findScroller, scrollThrough, takeScrollerSlices, takeSlices } from './page-slices';
@@ -48,7 +49,10 @@ function firstAppVersion(fromPage: unknown, header: unknown): PagePassResult['ap
   return undefined;
 }
 
-/** The same-origin links the page lists, without fragments; a logout or delete link and an excluded one are named, not kept. */
+/**
+ * The same-origin links the page lists, without fragments except one that names a page (`#/…`, D452); a logout or delete
+ * link and an excluded one are named, not kept.
+ */
 function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<string>): string[] {
   const { input, excludes, guard } = st;
   const pageOrigin = new URL(st.page.url()).origin;
@@ -62,15 +66,16 @@ function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<stri
     }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
     if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
-    u.hash = '';
+    if (!isHashPage(u)) u.hash = '';
+    const paths = addressPaths(u);
     // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
     // on the safety list, also when a built-in exclude matches it too (D304): that list is checked first
-    if (guard && isDestructivePath(u.pathname)) {
-      st.skippedPaths.add(u.pathname);
+    if (guard && paths.some(isDestructivePath)) {
+      st.skippedPaths.add(routeOfUrl(u));
       continue;
     }
-    if (matchesExcludeGlobs(excludes, u.pathname)) {
-      excludedLinks.add(maskPath(u.pathname));
+    if (paths.some((path) => matchesExcludeGlobs(excludes, path))) {
+      excludedLinks.add(maskPath(routeOfUrl(u)));
       continue;
     }
     seen.add(u.href);
@@ -130,7 +135,8 @@ export interface FullPageCapture {
 function movedTo(before: URL, now: string): string | undefined {
   const at = new URL(now);
   if (at.origin !== before.origin) return 'to another origin';
-  return at.pathname === before.pathname ? undefined : `to ${maskPath(at.pathname)}`;
+  const place = (url: URL): string => (isHashPage(before) ? routeOfUrl(url) : url.pathname);
+  return place(at) === place(before) ? undefined : `to ${maskPath(place(at))}`;
 }
 
 /** The warning and the capture of a page that moved: what was written of it is removed, so that no zip of the run takes it. */

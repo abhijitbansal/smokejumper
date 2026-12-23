@@ -5,6 +5,9 @@ import { DEFAULT_LOGIN_PATHS, DEFAULT_PERF, type ChecksConfig, type HttpOptions,
 import { needsPage, cappedMarks } from './coverage';
 import { addFindingPictures } from './finding-pictures';
 import { guardDestructiveRequests, stoppedRequestWarning } from './destructive-paths';
+import { isHashPage, routeOfUrl } from './hash-page';
+import { REFUSED } from './pass-warnings';
+import { isRefusal } from './refusal';
 import { sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
@@ -206,10 +209,24 @@ async function settleOnLanding(st: PagePassState): Promise<void> {
   if (st.navigated && st.landing === null) {
     // not a finding: a canonical redirect (`/dashboard` to `/dashboard/overview`) is normal, but the checks ran
     // on another page than the one asked for, and a report reader should be able to see that (D175)
-    const asked = new URL(input.url).pathname.replace(/\/+$/, '') || '/';
-    const landed = new URL(st.page.url()).pathname.replace(/\/+$/, '') || '/';
+    const wanted = new URL(input.url);
+    // a hash page is compared with the hash it ends on, a document by its path alone: it may write any hash to itself
+    const place = (url: URL): string => (isHashPage(wanted) ? routeOfUrl(url) : url.pathname).replace(/\/+$/, '') || '/';
+    const asked = place(wanted);
+    const landed = place(new URL(st.page.url()));
     if (asked !== landed) warnings.push(`landed on ${landed} instead of ${asked}; checked where it landed`);
   }
+}
+
+/**
+ * The result of a document that the site refused (D451). Its body is not the site's page: no check runs on it, and it
+ * gives no finding, link, picture or metric. A refusal that sent the pass elsewhere stays the landing finding it is.
+ */
+function refusedResult(st: PagePassState): PagePassResult | undefined {
+  const { input } = st;
+  if (!st.navigated || !isRefusal(input, st.status) || classify(st) !== null) return undefined;
+  const page: PageResult = { route: input.route, url: input.url, viewport: input.width, kind: 'page', status: st.status, durationMs: Date.now() - st.started, metrics: {}, incomplete: [REFUSED] };
+  return { page, findings: [], links: [], linksUnread: true, warnings: st.warnings };
 }
 
 /** One check's `collect`: a stall closes the page; one that needs no page answers from what it holds (D292). */
@@ -379,6 +396,8 @@ function movedToLeftOut(st: PagePassState): string | undefined {
 async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const { input } = st;
   await navigate(st);
+  const refusal = refusedResult(st);
+  if (refusal !== undefined) return refusal;
   await settleOnLanding(st);
   const movedTo = movedToLeftOut(st);
   if (movedTo !== undefined) {

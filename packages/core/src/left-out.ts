@@ -2,6 +2,7 @@
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import type { StorageState } from './auth-state';
 import { isDestructivePath, maskPath } from './destructive-paths';
+import { addressPaths, routeOfUrl } from './hash-page';
 import { DEFAULT_EXCLUDES } from './page-pass-state';
 import { classifyLanding, isSameSiteMove } from './landing';
 import { firstStoppedHop } from './redirect-follow';
@@ -24,10 +25,10 @@ export function movedToExcluded(
   const own = new URL(asked);
   const to = new URL(landed);
   // the page asked for is never one of them: an excluded route is left out before its pass
-  if (!isOfSite(own, to) || to.pathname === own.pathname || !matchesExcludeGlobs(options.globs, to.pathname)) return undefined;
+  if (!isOfSite(own, to) || routeOfUrl(to) === routeOfUrl(own) || !addressPaths(to).some((path) => matchesExcludeGlobs(options.globs, path))) return undefined;
   // the landing's path on the asked origin: another scheme or `www.` of the site is judged by its path, as the probe before a page judges it
-  const problem = classifyLanding(asked, `${own.origin}${to.pathname}`, { loginPaths: options.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: options.signedIn });
-  return problem === null ? maskPath(to.pathname) : undefined;
+  const problem = classifyLanding(asked, `${own.origin}${to.pathname}${to.hash}`, { loginPaths: options.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: options.signedIn });
+  return problem === null ? maskPath(routeOfUrl(to)) : undefined;
 }
 
 /**

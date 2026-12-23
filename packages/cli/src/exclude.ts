@@ -1,5 +1,5 @@
 // `exclude` and `--exclude` (D412): what a command leaves out, and what it says of it.
-import { maskPath } from '@smokejumper/core';
+import { addressPaths, maskPath, routeOfUrl } from '@smokejumper/core';
 import { isExcludeGlob, matchesRouteGlobs, resolveSpecUrl, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { errorText } from './error-text';
 import { plainLine, redactTyped } from './text';
@@ -51,6 +51,9 @@ export function exclusionOf(config: ResolvedConfig, flags: readonly string[] | u
   return { globs, ...told, paths: [], routes: [], by };
 }
 
+/** Whether a glob names a spec's route or a path of the address it is visited at, the one behind a hash included (D452). */
+export const excludesAddress = (globs: readonly string[], route: string, address: URL): boolean => addressPaths(address).some((path) => matchesRouteGlobs(globs, route, path));
+
 /** The specs that stay, and the exclusion with the routes and paths of those that are left out. */
 export function leaveOutSpecs(specs: readonly Spec[], exclusion: Exclusion, baseURL: string): { specs: Spec[]; exclusion: Exclusion } {
   const kept: Spec[] = [];
@@ -58,12 +61,12 @@ export function leaveOutSpecs(specs: readonly Spec[], exclusion: Exclusion, base
   const routes: string[] = [];
   for (const spec of specs) {
     const { route, url } = spec.frontmatter;
-    const pathname = new URL(resolveSpecUrl(baseURL, url ?? route)).pathname;
-    if (!matchesRouteGlobs(exclusion.globs, route, pathname)) {
+    const address = new URL(resolveSpecUrl(baseURL, url ?? route));
+    if (!excludesAddress(exclusion.globs, route, address)) {
       kept.push(spec);
       continue;
     }
-    paths.push(maskPath(pathname));
+    paths.push(maskPath(routeOfUrl(address)));
     routes.push(route);
   }
   return { specs: kept, exclusion: { ...exclusion, paths, routes } };
@@ -124,7 +127,7 @@ export function leftOutRoute(
   baseURL: string,
 ): (route: string) => boolean {
   if (exclusion === undefined) return () => false;
-  const pathOf = (url: string): string => maskPath(new URL(resolveSpecUrl(baseURL, url)).pathname);
+  const pathOf = (url: string): string => maskPath(routeOfUrl(new URL(resolveSpecUrl(baseURL, url))));
   const redirected = targets.filter((t) => excludedPaths.includes(pathOf(t.url))).map((t) => t.spec.frontmatter.route);
   const globs = [...exclusion.globs, ...exclusion.patterns];
   const routes = new Set([...exclusion.routes, ...redirected, ...excludedPaths]);

@@ -1,12 +1,11 @@
 import { resolve } from 'node:path';
-import { DEFAULT_EXCLUDES, hasHttpAccess, InfraError, isDestructivePath, maskPath, redactText } from '@smokejumper/core';
+import { addressPaths, DEFAULT_EXCLUDES, hasHttpAccess, InfraError, isDestructivePath, isHashPage, maskPath, pageUrl, redactText, routeOfUrl, specClaimsRoute } from '@smokejumper/core';
 import {
   applyEnvHeaders,
   hasListedQuery,
   loadSpecs,
   matchesExcludeGlobs,
   resolveSpecUrl,
-  routeMatches,
   type ResolvedConfig,
   type Spec,
 } from '@smokejumper/spec';
@@ -39,14 +38,13 @@ function planFailure(r: { status: number | null; error?: string | undefined }): 
 }
 
 /**
- * A URL as a link or the user wrote it, without its fragment. The path keeps its trailing slash: a static host
- * may serve `/about/` and answer 404 for `/about` (D229), so the page is loaded as it was given.
+ * A URL as a link or the user wrote it, without its fragment unless that names a page (`#/…`, D452). The path keeps its
+ * trailing slash: a static host may serve `/about/` and answer 404 for `/about` (D229), so the page is loaded as it was given.
  */
-function normalize(raw: string): URL {
-  const u = new URL(raw);
-  u.hash = '';
-  return u;
-}
+const normalize = (raw: string): URL => new URL(pageUrl(raw));
+
+/** Why `plan` reads no page behind a hash. */
+const NO_HASH_PAGES = 'plan does not draft pages behind "#/" or "#!/" yet';
 
 /** The path of `baseURL` without its trailing slash: `/app` for `https://host/app/`, empty for a root. */
 const basePathOf = (baseURL: string): string => new URL(baseURL).pathname.replace(/\/+$/, '');
@@ -110,6 +108,8 @@ interface CrawlState {
   /** links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page */
   seen: Set<string>;
   failed: Array<{ path: string; skip: SkippedPage }>;
+  /** the links to pages behind a hash, which are counted and not visited */
+  hashPages: Set<string>;
 }
 
 /** Visits the URLs of a frontier, `CONCURRENCY` at a time; a page that cannot be read is recorded in `state.failed`, the start page that cannot be read ends the crawl. */
@@ -152,12 +152,18 @@ function followLinks(page: Crawled, state: CrawlState, found: string[]): void {
     }
     if (u.origin !== state.start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
     if (!isInBase(state.prefix, u.pathname)) continue;
-    if (state.carriesAccess && isDestructivePath(u.pathname)) {
-      const target = maskPath(trimSlash(u.pathname));
+    const paths = addressPaths(u);
+    if (state.carriesAccess && paths.some(isDestructivePath)) {
+      const target = maskPath(trimSlash(routeOfUrl(u)));
       state.unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
       continue;
     }
-    if (matchesExcludeGlobs(state.excludes, u.pathname) || hasListedQuery(u, state.excludeQuery) || state.seen.has(u.href)) continue;
+    if (paths.some((path) => matchesExcludeGlobs(state.excludes, path)) || hasListedQuery(u, state.excludeQuery)) continue;
+    if (isHashPage(u)) {
+      state.hashPages.add(u.href);
+      continue;
+    }
+    if (state.seen.has(u.href)) continue;
     state.seen.add(u.href);
     found.push(u.href);
   }
@@ -168,7 +174,7 @@ export async function crawlAll(
   start: URL,
   config: ResolvedConfig,
   withScreenshot: boolean,
-): Promise<{ pages: Crawled[]; skipped: SkippedPage[] }> {
+): Promise<{ pages: Crawled[]; skipped: SkippedPage[]; hashPages: number }> {
   const excludes = excludesOf(config);
   const state: CrawlState = {
     start,
@@ -179,6 +185,7 @@ export async function crawlAll(
     unrequested: new Map(),
     seen: new Set<string>([start.href]),
     failed: [],
+    hashPages: new Set(),
   };
   if (state.carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
   const startGlob = excludingGlob(excludes, start.pathname);
@@ -200,7 +207,7 @@ export async function crawlAll(
   const skipped = [...state.failed.filter((f) => !pages.some((p) => p.pathname === f.path)).map((f) => f.skip), ...state.unrequested.values()].sort((a, b) =>
     a.target.localeCompare(b.target),
   );
-  return { pages: pages.sort((a, b) => a.pathname.localeCompare(b.pathname)), skipped };
+  return { pages: pages.sort((a, b) => a.pathname.localeCompare(b.pathname)), skipped, hashPages: state.hashPages.size };
 }
 
 /** What `plan` and `plan --pack` both need before they visit a page: the config, the base URL, the specs folder and the specs in it. */
@@ -263,7 +270,7 @@ export function routeCovered(specs: Spec[], baseURL: string, pathname: string): 
 
 /** `routeCovered` for one spec. */
 function specCovers(spec: Spec, baseURL: string, pathname: string): boolean {
-  const covers = (path: string): boolean => spec.frontmatter.route === path || routeMatches(spec.frontmatter.route, path);
+  const covers = (path: string): boolean => specClaimsRoute(spec.frontmatter.route, path);
   const relative = draftSpecUrl(baseURL, pathname);
   return covers(pathname) || (relative !== undefined && covers(relative));
 }
@@ -333,7 +340,7 @@ export function requestCovered(setup: PlanSetup, request: RouteRequest): boolean
   if (request.route !== undefined && specs.some((s) => s.frontmatter.route === request.route)) return true;
   try {
     const url = typedUrl(baseURL, request.target);
-    return url.origin === new URL(baseURL).origin && routeCovered(specs, baseURL, url.pathname);
+    return url.origin === new URL(baseURL).origin && routeCovered(specs, baseURL, routeOfUrl(url));
   } catch {
     return false;
   }
@@ -349,7 +356,7 @@ export function specsCoveringRequest(setup: PlanSetup, request: RouteRequest): S
   let pathname: string | undefined;
   try {
     const url = typedUrl(baseURL, request.target);
-    if (url.origin === new URL(baseURL).origin) pathname = url.pathname;
+    if (url.origin === new URL(baseURL).origin) pathname = routeOfUrl(url);
   } catch {
     pathname = undefined;
   }
@@ -399,6 +406,11 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
   if (!isInBase(prefix, url.pathname)) {
     const why = `outside the base path ${prefix} of ${redactText(baseURL)}`;
     return { error: `${redactTyped(typed)} is ${why}`, why };
+  }
+  // before the other refusals: such a page is not read at all, whatever its path (the visit would draft its document)
+  if (isHashPage(url)) {
+    const why = NO_HASH_PAGES;
+    return { error: `cannot plan ${redactText(routeOfUrl(url))}: ${why}`, why };
   }
   const excludes = excludesOf(config);
   if (hasHttpAccess(config.http) && isDestructivePath(url.pathname)) {
@@ -496,6 +508,8 @@ export async function visitPages(
     const result = await crawlAll(browser, normalize(resolveSpecUrl(baseURL, '/')), config, withScreenshot);
     // `why` was redacted where it was made (`planFailure`); the whole line is not, because a value runs up to the next `:`
     for (const s of result.skipped) io.err(`warning: skipped ${redactText(s.target)}: ${s.why}\n`);
+    const left = result.hashPages;
+    if (left > 0) io.err(`warning: ${left === 1 ? '1 page behind "#/" or "#!/" was' : `${left} pages behind "#/" or "#!/" were`} left out: plan does not draft pages behind a hash yet\n`);
     return result.pages;
   }
   const visited = await visitRequest(browser, setup, routeArg as string, withScreenshot);

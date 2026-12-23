@@ -1,3 +1,4 @@
+import { REFUSED } from './pass-warnings';
 import type { Report } from './types';
 
 /** The six numbers every surface that sums up a run quotes (D310). A route and a URL are different things: `/p/[id]` is one route and many URLs. */
@@ -8,7 +9,7 @@ export interface RunCounts {
   urls: number;
   /** distinct viewports of kind `page`, ascending */
   widths: number[];
-  /** pages of kind `page` that ran: an entry with `skipped: 'time'` is not a check */
+  /** pages of kind `page` that ran: an entry with `skipped: 'time'`, or a refused page, is not a check */
   pageChecks: number;
   /** the flows of `flows[]` by how they ended (D440): each flow once, not the pass that ran the flows of a page */
   journeys: JourneyCounts;
@@ -71,7 +72,8 @@ export function countRun(report: Pick<Report, 'pages' | 'findings' | 'flows'>): 
     if (p.kind === 'flows') continue;
     urls.add(p.url);
     widths.add(p.viewport);
-    if (p.skipped === undefined) {
+    // a page the site refused was loaded and not checked (D451)
+    if (p.skipped === undefined && p.incomplete?.includes(REFUSED) !== true) {
       pageChecks++;
       ranRoutes.add(p.route);
     }
