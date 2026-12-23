@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { isRefusal, lowerRefusedLinks, newRefusals, noteCheck, refusalSentence, stoppedByRefusals } from '../src/refusal';
 import { isCheckId, REFUSED } from '../src/pass-warnings';
 import { countRun } from '../src/run-counts';
+import { buildReport, ReportSchema, type IgnoreEntry } from '../src/index';
+import { meta, outcome } from './report-builder-helpers';
 import type { RunOutcome } from '../src/types';
 
 describe('isRefusal', () => {
@@ -102,6 +104,29 @@ describe('lowerRefusedLinks', () => {
     const finding = link(403);
     lowerRefusedLinks([finding]);
     expect(finding.gating).toBe(true);
+  });
+});
+
+describe('the report of a refused run', () => {
+  const found = link(403);
+  const reportOf = (findings: Raw[], options: Partial<Parameters<typeof buildReport>[2]> = {}, incomplete: string[] = []) =>
+    buildReport(outcome(findings, { pages: [{ route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 403, durationMs: 1, metrics: {}, ...(incomplete.length > 0 ? { incomplete } : {}) }] }), { ...meta, mode: 'crawl' }, { baseline: null, specs: [], ...options });
+  const original = reportOf([found]).findings[0]!;
+
+  it('keeps the fingerprint of a lowered link finding', () => {
+    expect(reportOf(lowerRefusedLinks([found]) as Raw[]).findings[0]?.fingerprint).toBe(original.fingerprint);
+  });
+
+  it('still knows the lowered finding by a baseline entry and an ignore entry of the original', () => {
+    const baseline = { version: 1 as const, createdAt: '2026-12-01T00:00:00.000Z', entries: [{ fingerprint: original.fingerprint, source: original.source, route: original.route, message: original.message }] };
+    const entry: IgnoreEntry = { id: original.id, scope: 'page', key: original.fingerprint, check: original.source, route: original.route, message: original.message, reason: 'known', addedAt: '2026-12-21T09:00:00.000Z' };
+    const lowered = lowerRefusedLinks([found]) as Raw[];
+    expect([reportOf(lowered, { baseline }).findings[0]?.status, reportOf(lowered, { ignore: { rules: [], entries: [entry] } }).findings[0]?.status]).toEqual(['baseline', 'suppressed']);
+  });
+
+  it('parses and is incomplete, also when the only finding is a lowered link', () => {
+    const report = reportOf(lowerRefusedLinks([found]) as Raw[], {}, [REFUSED]);
+    expect([ReportSchema.safeParse(report).success, report.summary.exitCode, report.pages[0]?.incomplete]).toEqual([true, 3, [REFUSED]]);
   });
 });
 

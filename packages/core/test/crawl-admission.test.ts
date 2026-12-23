@@ -195,6 +195,16 @@ describe('a crawl that the site refuses', () => {
     expect(outcome.warnings[0]).toContain('at least 1 more page was not checked');
   });
 
+  it('counts each size of a page at two widths, and goes on to no further size once three loads were refused', async () => {
+    answers['/'] = { links: ['/a', '/b', '/c'] };
+    for (const path of ['/a', '/b', '/c']) answers[path] = { refused: 403 };
+    const outcome = await crawl({ crawl: { startURL: `${server.url}/`, maxPages: 30, excludes: [], viewports: [375, 1440] } });
+    expect(loaded).toEqual(['/', '/', '/a', '/a', '/b']);
+    expect(outcome.warnings).toEqual([
+      'the site refused 3 of 5 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 1 more page was not checked',
+    ]);
+  });
+
   it('counts two refusals and goes on', async () => {
     answers['/'] = { links: ['/a', '/b', '/c'] };
     answers['/a'] = { refused: 403 };
