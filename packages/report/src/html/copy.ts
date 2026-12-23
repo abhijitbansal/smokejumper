@@ -532,7 +532,7 @@ export const COPY = {
     notRecorded:
       'Nothing recorded whether a review ran. The run was made without the smokejumper skill, or before 0.3. To add one, ask your coding agent to review this run.',
     who: 'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
-    looks: 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
+    looks: 'What it looks at: the screenshots and text of up to 25 routes and the start page, problems first. Every route left out is named below.',
     difference: 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
     ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
     ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',

@@ -75,7 +75,7 @@ Also:
 - When in doubt, it is not public: ask.
 - Anything else is not public and gets the consent question below.
 
-**What counts as the yes.** When a yes is needed (a site that is not public), ask the user once, before the first run: "After the run I will send screenshots and page text of up to 25 routes (the pack limit), and up to 3 pages of each route that stands for many, to your coding agent's model for a review. OK?"
+**What counts as the yes.** When a yes is needed (a site that is not public), ask the user once, before the first run: "After the run I will send screenshots and page text of up to 25 routes (the pack limit), and up to 3 pages of each route that stands for many, to your coding agent's model for a review. The start page goes too when the limit would cut it. OK?"
 
 The question:
 
