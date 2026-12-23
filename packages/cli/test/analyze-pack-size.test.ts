@@ -26,7 +26,7 @@ function logOf(route: number, width: number, view: number): RequestLogEntry[] {
   const ads = Array.from({ length: 12 }, (_, i) =>
     entry({ url: `https://ads-server-number-${i}.advertising-network.example/deliver/banner/${hex(view * 1000 + route * 100 + width + i)}${hex(i + view)}/creative`, resourceType: 'image', ms: 300 + i }),
   );
-  const challenge = entry({ url: `${ORIGIN}/challenge-platform/h/g/rc/${hex(view + route + width)}${hex(view * 7)}`, method: 'POST' });
+  const challenge = entry({ url: `${ORIGIN}/challenge/h/g/rc/${hex(view + route + width)}${hex(view * 7)}`, method: 'POST' });
   // one page is far heavier and slower than the rest, so that there are outliers too
   const heavy = route === 3 ? [own('/media/a-very-large-picture-of-the-whole-product-range.png', { resourceType: 'image', transferBytes: 3_000_000, ms: 2400 })] : [];
   return [...assets, ...assets.slice(0, 10), ...api, ...api.slice(0, 2), ...ads, challenge, ...heavy];

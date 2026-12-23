@@ -87,17 +87,21 @@ function slowBody(own: readonly LoadedCall[]): PagePattern[] {
   return [{ kind: 'slow-body', endpoint: endpointOf(slowest), ms: Math.round(timing?.downloadMs as number), bytes: bodyBytes as number, others: late.length - 1 }];
 }
 
-/** Whether a part of a file name is what a build writes for the file's content. */
-function isHash(part: string): boolean {
+/**
+ * Whether a part of a file name is what a build writes for the file's content. Eight letters alone are a hash only where
+ * one stands, at the end and after a name (`index-DiwrgTda`): `HomePage` is a name.
+ */
+function isHash(part: string, mayBeLetters: boolean): boolean {
   if (part.length < 8 || !/^[A-Za-z0-9]+$/.test(part)) return false;
   if (/^[0-9a-f]+$/i.test(part)) return /\d/.test(part);
   if (!/[a-z]/.test(part) || !/[A-Z]/.test(part)) return false;
-  return /\d/.test(part) || (part.length === 8 && (part.match(/[A-Z]/g)?.length ?? 0) >= 2);
+  return /\d/.test(part) || (mayBeLetters && part.length === 8 && (part.match(/[A-Z]/g)?.length ?? 0) >= 2);
 }
 
 const hasHashedName = (path: string): boolean => {
   const name = (path.split('?')[0] ?? '').split('/').pop() ?? '';
-  return name.slice(0, name.lastIndexOf('.')).split(/[-._~]/).some(isHash);
+  const parts = name.slice(0, name.lastIndexOf('.')).split(/[-._~]/);
+  return parts.some((part, index) => isHash(part, index > 0 && index === parts.length - 1));
 };
 
 function uncachedFiles(own: readonly LoadedCall[]): PagePattern[] {

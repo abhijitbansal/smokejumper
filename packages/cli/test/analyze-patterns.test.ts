@@ -118,6 +118,7 @@ describe('the flag for hashed files without a cache header', () => {
     ['files with a Cache-Control header', files(HASHED, { cacheControl: 'public, max-age=31536000, immutable' })],
     ['files with plain names', files(['/s/main.js', '/s/navigation.js', '/s/react-dom.production.min.js', '/s/version-2.0.1.js', '/s/theme.css'])],
     ['files of another site', files(HASHED.map((path) => `https://cdn.example.net${path}`))],
+    ['names of two words written as one', files(['/s/HomePage.js', '/s/DataGrid.js', '/s/UserList.js', '/s/NavLinks.js', '/s/AuthForm.js'])],
     ['data, not files', files(HASHED, { resourceType: 'fetch' })],
   ])('does not flag %s', (_name, calls) => {
     expect(after(...calls).filter(([kind]) => kind === 'uncached-files')).toEqual([]);
