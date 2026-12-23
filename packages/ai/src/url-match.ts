@@ -1,4 +1,4 @@
-import { redactText } from '@smokejumper/core';
+import { maskAddress } from './mask-address';
 
 /** What may follow a pattern inside the compared text: the end of a segment or of a query value. */
 const BOUNDARY = new Set(['/', '?', '&']);
@@ -90,5 +90,5 @@ export function urlMismatch(landed: string, baseURL: string, pattern: string): s
   const url = new URL(landed);
   const base = new URL(baseURL);
   if (url.origin !== base.origin) return `the page is on ${url.origin}, not ${base.origin}`;
-  return `the URL ${redactText(`${url.pathname}${url.search}${url.hash}`)} does not match ${JSON.stringify(pattern)}`;
+  return `the URL ${maskAddress(`${url.pathname}${url.search}${url.hash}`)} does not match ${JSON.stringify(pattern)}`;
 }
