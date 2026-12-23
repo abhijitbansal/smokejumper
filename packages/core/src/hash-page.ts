@@ -70,13 +70,17 @@ const decodedSegment = (segment: string): string => {
   }
 };
 
+/** What the words behind a hash are joined to, to be read as an address: any host serves, and none of it is ever asked. */
+const READ_BASE = 'http://x';
+
 /**
  * The ways a client router may read the path behind a hash. No URL parser and no server has touched it: a router may
  * decode `%2F` first and so see more segments, and may resolve `..`.
  */
-function routerReadings(origin: string, inside: string): string[] {
+function routerReadings(inside: string): string[] {
   const decoded = inside.split('/').map(decodedSegment).join('/');
-  const resolved = (path: string): string => new URL(`${origin}${path}`).pathname;
+  // joined and not resolved against the base: `//a/b` is a path here, and no host
+  const resolved = (path: string): string => new URL(`${READ_BASE}${path}`).pathname;
   return [inside, decoded, resolved(inside), resolved(decoded)];
 }
 
@@ -87,14 +91,15 @@ function routerReadings(origin: string, inside: string): string[] {
  */
 export function addressPaths(url: URL): string[] {
   const inside = hashPathOf(url);
-  return inside === undefined ? [url.pathname] : [...new Set([url.pathname, ...routerReadings(url.origin, inside), routeOfUrl(url)])];
+  return inside === undefined ? [url.pathname] : [...new Set([url.pathname, ...routerReadings(inside), routeOfUrl(url)])];
 }
 
 /** The path and query inside a hash, as an address of their own, for the rules that read a query; undefined with none. */
 export function hashQueryUrl(url: URL): URL | undefined {
   if (!isHashPage(url)) return undefined;
   const inside = url.hash.replace(/^#!?/, '');
-  return inside.includes('?') ? new URL(`${url.origin}${inside}`) : undefined;
+  // `about:`, `data:` and `file:` addresses have the origin `null`
+  return inside.includes('?') ? new URL(`${url.origin === 'null' ? READ_BASE : url.origin}${inside}`) : undefined;
 }
 
 /** Whether the query inside a hash holds a parameter of `listed` (`#/cart?action=delete`), as the query of an address can (D438). */
