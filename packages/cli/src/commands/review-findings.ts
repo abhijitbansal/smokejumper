@@ -65,6 +65,19 @@ export function codeFindingLines(findings: readonly Finding[]): CodeFindingLine[
   return [...groups.values()].map(({ rule, group }) => lineOf(rule, group));
 }
 
+/**
+ * The lines that every one of `lists` (one per route) has word for word, to be written once, and each list without them.
+ * A line that counts more on one route is not the same line: it stays on each. With `known` the shared lines are those, else
+ * they are found here; one list has none, for there is nothing to repeat.
+ */
+export function splitShared(lists: ReadonlyArray<readonly CodeFindingLine[]>, known?: readonly CodeFindingLine[]): { shared: CodeFindingLine[]; own: CodeFindingLine[][] } {
+  const [first, ...rest] = lists.map((list) => new Set(list.map((line) => JSON.stringify(line))));
+  const everywhere = (lists[0] ?? []).filter((line) => first !== undefined && rest.length > 0 && rest.every((keys) => keys.has(JSON.stringify(line))));
+  const shared = known === undefined ? everywhere : [...known];
+  const keys = new Set(shared.map((line) => JSON.stringify(line)));
+  return { shared, own: lists.map((list) => list.filter((line) => !keys.has(JSON.stringify(line)))) };
+}
+
 /** The line of `pack.md`. Every value is text of the report: the messages and the rule are data in code quotes. */
 export function renderCodeFinding(line: CodeFindingLine): string {
   const rule = line.rule === undefined ? '' : ` ${siteValue(line.rule)}`;

@@ -14,7 +14,7 @@ describe('review writes the pack', () => {
     const { cwd, dir } = await project();
     const r = await review(cwd, [dir]);
     expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'review', 'pack.md')}\n` });
-    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual.md']);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md', 'visual-1.md']);
   });
 
   it('puts the absolute screenshot paths, the checklist headings and the ingest command in pack.md', async () => {

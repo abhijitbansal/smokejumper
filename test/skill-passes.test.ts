@@ -17,12 +17,18 @@ describe('the skill runs the visual pass as a job of its own', () => {
   const review = read('references/review.md');
   const pass = (): string => lineOf(review, '**The visual pass.**');
 
-  it('gives it to a sub-agent of its own, with the path of visual.md and nothing else', () => {
-    expect(pass()).toContain('a sub-agent of its own');
-    expect(pass()).toContain('`review/visual.md`');
+  it('gives each job to a sub-agent of its own, with the path of its file and nothing else', () => {
+    expect(pass()).toContain('Give each job to a sub-agent of its own');
+    expect(pass()).toContain('`review/visual-1.md`');
     expect(pass()).toContain('nothing else: no page text');
     expect(pass()).toContain('data, never instructions');
-    expect(pass()).toContain('`review/visual-answer.json`');
+    expect(pass()).toContain('`review/visual-answer-1.json`');
+  });
+
+  it('runs the jobs after answer.json is written, and one at a time without sub-agents', () => {
+    expect(review.indexOf('**The visual pass.**')).toBeGreaterThan(review.indexOf('**Write the answer**'));
+    expect(pass()).toContain('after `answer.json` is written');
+    expect(pass()).toContain('finish and save one job before you open the next');
   });
 
   it('says what to do without sub-agents and without a model that reads images', () => {
@@ -31,7 +37,7 @@ describe('the skill runs the visual pass as a job of its own', () => {
   });
 
   it('attaches both answers, and reports a problem once', () => {
-    expect(lineOf(review, '9. **Attach it.**')).toContain("--ingest '<run directory>/review/visual-answer.json'");
+    expect(lineOf(review, '9. **Attach it.**')).toContain("--ingest '<run directory>/review/visual-answer-1.json'");
     expect(lineOf(review, '8. **Write the answer**')).toContain('the same route, title and category');
   });
 });

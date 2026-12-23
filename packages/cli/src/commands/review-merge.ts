@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { validateReviewAnswer, type ReviewAnswer, type ReviewAnswerContext } from '@smokejumper/core';
-import { VISUAL_ANSWER } from './review-visual';
+import { isVisualAnswerName } from './review-visual';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
 
 /** One answer file, redacted, with its `specUpdates` taken out. */
@@ -31,11 +31,11 @@ function judgeOnlyProblems(answer: ReviewAnswer): string[] {
 }
 
 /**
- * The answer of the visual pass: the file `visual.md` asks for, or one that answers its questions. No answer of 0.4.0 is
- * either, so one with a `visual` finding and no `loss` is still taken.
+ * The answer of the visual pass: a file a job asks for (`visual.md` of 0.5.0 asked for `visual-answer.json`), or one that
+ * answers its questions. No answer of 0.4.0 is either, so one with a `visual` finding and no `loss` is still taken.
  */
 const isVisualAnswer = (part: AnswerPart): boolean =>
-  basename(part.file) === VISUAL_ANSWER || (typeof part.rest === 'object' && part.rest !== null && 'answers' in part.rest);
+  isVisualAnswerName(basename(part.file)) || (typeof part.rest === 'object' && part.rest !== null && 'answers' in part.rest);
 
 /** One file checked: the errors of the schema, those a judge-only pack adds, and those of `specUpdates`, in that order. */
 function checkPart(part: AnswerPart, ctx: MergeContext, partial: boolean, visual = isVisualAnswer(part)): MergedAnswer {

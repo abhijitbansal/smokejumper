@@ -1,4 +1,4 @@
-import { lstat, readFile, unlink } from 'node:fs/promises';
+import { lstat, readdir, readFile, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
@@ -27,7 +27,8 @@ import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
 import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
 import { mergeAnswers } from './review-merge';
-import { renderVisualMarkdown, VISUAL_ANSWER, VISUAL_PAGES, visualPages } from './review-visual';
+import { splitShared } from './review-findings';
+import { isVisualAnswerName, isVisualFile, jobRecord, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
 
 export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
@@ -575,43 +576,46 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
 }
 
 /**
- * Removes what an earlier pack left of the visual pass, whatever it is: its answer (it answered other pictures) and, when this
- * pack writes none, `visual.md`. Removing a link removes the link. `writeRunFiles` has checked the folder, and a name that is a
- * folder stays.
+ * Removes what an earlier pack left of the visual pass, whatever it is: its answers (they answered other pictures) and the job
+ * files this pack does not write (`written`). Removing a link removes the link. `writeRunFiles` has checked the folder, and a
+ * name that is a folder stays.
  */
-async function clearVisualPass(runDir: string, visual: boolean, io: Io): Promise<void> {
-  for (const name of [VISUAL_ANSWER, ...(visual ? [] : [VISUAL_PAGES])]) {
+async function clearVisualPass(runDir: string, written: ReadonlySet<string>, io: Io): Promise<void> {
+  const names = await readdir(join(runDir, 'review'));
+  for (const name of names.filter((n) => isVisualFile(n) && !written.has(n)).sort()) {
     const path = join(runDir, 'review', name);
     const info = await lstat(path).catch(() => null);
     if (info === null || info.isDirectory()) continue;
     await unlink(path);
-    if (name === VISUAL_ANSWER) io.err(`warning: removed ${plainLine(path)}: it answered an earlier visual pass\n`);
+    if (isVisualAnswerName(name)) io.err(`warning: removed ${plainLine(path)}: it answered an earlier visual pass\n`);
   }
 }
 
-/** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, `visual.md`, and prints the path of `pack.md`. */
+/** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, its jobs, and prints the path of `pack.md`. */
 async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io): Promise<number> {
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
   const cut = await cutSnapshots(plan.linked.report, pack.runDir);
-  const pages = plan.visual ? visualPages(plan.linked.report, pack) : [];
-  const visual = pages.length > 0;
+  const jobs = plan.visual ? await visualJobs(plan.linked.report, pack) : [];
+  const whole = jobs.length > 0 ? { ...pack, visualJobs: jobs.map(jobRecord) } : pack;
+  const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
+  const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared)] as const);
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)
   // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
   const written = await writeRunFiles(
     pack.runDir,
     'review',
     [
-      ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut, visual)],
-      ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
+      ['pack.md', renderPackMarkdown(whole, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut)],
+      ['pack.json', `${JSON.stringify(whole, null, 2)}\n`],
       ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
-      ...(visual ? [[VISUAL_PAGES, renderVisualMarkdown(pages)] as const] : []),
+      ...jobFiles,
     ],
-    visual ? ['answer.json', VISUAL_ANSWER] : ['answer.json'],
+    ['answer.json', ...jobs.map((job) => visualAnswerFile(job.job))],
   );
   if (!written.ok) return usageError(io, written.message);
   for (const path of written.removed) io.err(removedAnswerWarning(path));
-  await clearVisualPass(pack.runDir, visual, io);
+  await clearVisualPass(pack.runDir, new Set(jobFiles.map(([name]) => name)), io);
   io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
   return 0;
 }
@@ -690,7 +694,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack; repeat it to merge several files", collectTag)
-    .option('--no-visual', 'write no visual pass (review/visual.md), the second job that reads the pictures only')
+    .option('--no-visual', 'write no picture jobs (review/visual-<n>.md), which read the pictures only')
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')
     .option('--tag <tag>', 'pack only the routes and invariants of the specs that carry this tag, and offer only those specs to refresh (repeat it for more: any of them)', collectTag)

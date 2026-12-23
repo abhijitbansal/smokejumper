@@ -192,12 +192,13 @@ function statesShown(entries: JudgeEntry[]): string {
 const shows = (entry: JudgeEntry): string =>
   entry.firstVisit ? '- Shows: a first visit, as the run loaded the page, before any flow' : '- Shows: the page loaded again after its flows (a spec with no flows: as the run loaded it)';
 
-/** What the slices of a narrow page leave out, in one line. */
-function notShown(slices: { shown?: number; of?: number }): string {
-  const { shown, of } = slices;
-  if (shown === undefined || of === undefined) return 'There may be more of the page below the last slice.';
-  if (of >= FULL_PAGE_MAX_HEIGHT && shown < of) return `The slices show the top ${shown} px of a page at least ${of} px high: the rest is not shown.`;
-  return shown >= of ? 'The slices show the whole page.' : `The slices show the top ${shown} px of a page ${of} px high: the last ${of - shown} px are not shown.`;
+/** What the pictures of a page leave out, in one line: its slices, or its first screen when it has none. */
+export function notShown(seen: { shown?: number; of?: number }, pictures: 'slices' | 'screen' = 'slices'): string {
+  const { shown, of } = seen;
+  const [subject, last] = pictures === 'slices' ? ['The slices show', 'the last slice'] : ['The screen shows', 'the screen'];
+  if (shown === undefined || of === undefined) return `There may be more of the page below ${last}.`;
+  if (of >= FULL_PAGE_MAX_HEIGHT && shown < of) return `${subject} the top ${shown} px of a page at least ${of} px high: the rest is not shown.`;
+  return shown >= of ? `${subject} the whole page.` : `${subject} the top ${shown} px of a page ${of} px high: the last ${of - shown} px are not shown.`;
 }
 
 const bothWidths = (entries: JudgeEntry[]): string[] => {

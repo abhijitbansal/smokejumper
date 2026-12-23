@@ -53,6 +53,7 @@ export {
   type PreLoadRefusal,
 } from './pre-load-probe';
 export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, SNAPSHOT_MAX_CHARS, type PagePassInput, type PagePassResult } from './page-pass';
+export { pngHeight } from './judge-pages';
 export {
   isLongRequest,
   isStream,
