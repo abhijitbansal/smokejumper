@@ -73,6 +73,19 @@ describe('a row that joins several elements', () => {
     expect(commentElements(notes())).toEqual(['aside.tip and 2 more elements like it']);
   });
 
+  it('counts one box once, at whatever place among its siblings each page has it', () => {
+    const rows = [box('/a', 'div.container'), box('/b', 'div.container:nth-of-type(2)'), box('/c', 'div.container:nth-of-type(5)')];
+    expect(whereOfFix(rows)).toBe('div.container, 24 px past the edge at 375 px · /a seen on 3 routes');
+    expect(textOf(cardOf(rows))).not.toContain('like it');
+    expect(commentElements(rows)).toEqual(['div.container']);
+  });
+
+  it('still counts two boxes of one page that read alike with their places left out', () => {
+    const rows = [box('/a', 'div.card:nth-of-type(1)'), box('/a', 'div.card:nth-of-type(2)'), box('/b', 'div.card')];
+    expect(whereOfFix(rows)).toContain(' and 1 more element on this page · ');
+    expect(commentElements(rows)).toEqual(['div.card:nth-of-type(1) and 1 more element like it']);
+  });
+
   it('says in the comment how many elements one page holds too', () => {
     expect(commentElements([box('/a', 'aside.tip'), box('/a', 'aside.caution')])).toEqual(['aside.tip and 1 more element like it']);
   });
