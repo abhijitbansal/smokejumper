@@ -33,12 +33,21 @@ export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boole
   return config?.['duplicate-requests']?.crossOrigin === true;
 }
 
+/** Whether an address holds a user or a password before its host (`https://ann:pw@preview.test`), which a browser signs in with. */
+export function addressHasUserInfo(address: string | undefined): boolean {
+  if (address === undefined || !URL.canParse(address)) return false;
+  const { username, password } = new URL(address);
+  return username !== '' || password !== '';
+}
+
 /**
  * Nothing in the pass could sign the visitor in: no saved sign-in, no spec that signs in, no header or password of `http`
- * (`ignoreHTTPSErrors` alone is no access). A check is told so, and only then may it take a 401 for expected (D455).
+ * (`ignoreHTTPSErrors` alone is no access) and none in the address. A check is told so, and only then may it take a 401 for
+ * expected (D455).
  */
-export function isAnonymous({ storageState, signedInBySpec, http }: Pick<PagePassInput, 'storageState' | 'signedInBySpec' | 'http'>): boolean {
-  return storageState === undefined && signedInBySpec !== true && Object.keys(http?.headers ?? {}).length === 0 && http?.credentials === undefined;
+export function isAnonymous({ storageState, signedInBySpec, http, url, baseURL }: Pick<PagePassInput, 'storageState' | 'signedInBySpec' | 'http' | 'baseURL'> & { url?: string }): boolean {
+  if (storageState !== undefined || signedInBySpec === true || addressHasUserInfo(url) || addressHasUserInfo(baseURL)) return false;
+  return Object.keys(http?.headers ?? {}).length === 0 && http?.credentials === undefined;
 }
 
 export class ReadTimeout extends Error {}
