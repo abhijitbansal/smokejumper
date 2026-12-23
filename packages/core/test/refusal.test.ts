@@ -54,11 +54,11 @@ describe('the refusals of a run', () => {
     expect(refusalSentence(noted(429, 403))).toContain('(403, 429)');
   });
 
-  it('counts the pages that were not loaded for that reason', () => {
+  it('counts the links that were not followed for that reason', () => {
     const refusals = noted(403, 403, 403);
     refusals.notLoaded.add('http://127.0.0.1:3000/a').add('http://127.0.0.1:3000/b');
     expect(refusalSentence(refusals)).toBe(
-      'the site refused 3 of 3 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more pages were not checked',
+      'the site refused 3 of 3 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more links were not checked',
     );
   });
 });

@@ -55,8 +55,9 @@ export const stoppedByRefusals = (refusals: Refusals): boolean => refusals.refus
 export function refusalSentence({ checks, refused, statuses, notLoaded }: Refusals): string {
   const said = `${REFUSAL_PREFIX}${refused} of ${checks} page checks (${[...statuses].sort().join(', ')}), which looks like protection against automated visits; those pages were not checked`;
   if (notLoaded.size === 0) return said;
-  const pages = notLoaded.size === 1 ? '1 more page was' : `${notLoaded.size} more pages were`;
-  return `${said}; after ${REFUSAL_LIMIT} refusals the crawl loaded no further page and probed no further link, so at least ${pages} not checked`;
+  // links, not pages: nothing was asked, so one of them can lead to a file, to nothing, or to a page seen already
+  const links = notLoaded.size === 1 ? '1 more link was' : `${notLoaded.size} more links were`;
+  return `${said}; after ${REFUSAL_LIMIT} refusals the crawl loaded no further page and probed no further link, so at least ${links} not checked`;
 }
 
 type Raw = RunOutcome['findings'][number];

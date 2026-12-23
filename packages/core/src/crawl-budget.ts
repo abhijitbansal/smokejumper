@@ -11,6 +11,8 @@ export interface PageBudget {
   maxPages: number;
   /** the addresses that are crawled, as `placeOf` compares them */
   visited: Set<string>;
+  /** the links that were probed, admitted or not, as `placeOf` compares them */
+  asked: Set<string>;
   /** the visited pages that were kept as requested although they were sent elsewhere */
   kept: Set<string>;
   /** what the documents of two spellings answered, asked once each */
@@ -26,6 +28,7 @@ export interface PageBudget {
 export const newPageBudget = (maxPages: number, overLimit: Set<string>): PageBudget => ({
   maxPages,
   visited: new Set(),
+  asked: new Set(),
   kept: new Set(),
   answers: new Map(),
   languages: new Map(),
@@ -66,12 +69,12 @@ export function isLanguageVariant(budget: PageBudget, address: string): boolean 
 }
 
 /**
- * Whether `address` is a page of its own beside the ones that are crawled and the ones counted in `refusals`: no other
- * spelling and no other language of one of them. Asks nothing, so a count made with it may be low and is never high.
+ * Whether `address` is a link of its own to count: not asked before, and no other spelling or language of a crawled page
+ * or of one counted in `refusals`. It asks nothing, so it cannot say that the link leads to a page.
  */
 export function isFurtherPage(budget: PageBudget, refusals: Pick<Refusals, 'notLoaded' | 'notLoadedGroups'>, address: string): boolean {
   const same = [address, ...spellingsOf(address)].map(placeOf);
-  if (same.some((other) => budget.visited.has(other) || refusals.notLoaded.has(other))) return false;
+  if (budget.asked.has(placeOf(address)) || same.some((other) => budget.visited.has(other) || refusals.notLoaded.has(other))) return false;
   const language = languageOf(address);
   if (language === undefined) return true;
   return !budget.languages.has(language.group) && !refusals.notLoadedGroups.has(language.group) && !isVisited(budget, language.plain);

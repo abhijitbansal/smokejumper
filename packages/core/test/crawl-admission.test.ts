@@ -294,7 +294,7 @@ describe('a crawl that the site refuses', () => {
     const outcome = await crawl();
     expect(loaded).toEqual(['/', '/a', '/b', '/c']);
     expect(outcome.warnings).toEqual([
-      'the site refused 3 of 4 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more pages were not checked',
+      'the site refused 3 of 4 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more links were not checked',
     ]);
     expect(outcome.pages.map((page) => [page.route, page.incomplete ?? []])).toEqual([
       ['/', []],
@@ -310,7 +310,7 @@ describe('a crawl that the site refuses', () => {
     for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 429 };
     const outcome = await crawl();
     expect(asked()).not.toContain('/z');
-    expect(outcome.warnings[0]).toContain('at least 1 more page was not checked');
+    expect(outcome.warnings[0]).toContain('at least 1 more link was not checked');
   });
 
   it.each([
@@ -324,6 +324,14 @@ describe('a crawl that the site refuses', () => {
     expect(asked().includes('/z')).toBe(probed);
   });
 
+  it('does not count a link it had asked before it stopped', async () => {
+    answers['/'] = { links: ['/a', '/b', '/c', '/d', '/dead'] };
+    answers['/a'] = { links: ['/dead', '/z'] };
+    for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 403 };
+    const outcome = await crawl();
+    expect(outcome.warnings[0]).toContain('at least 1 more link was not checked');
+  });
+
   it('does not count another spelling or language of a loaded page as a page it left unchecked', async () => {
     answers['/'] = { links: ['/a', '/b', '/c', '/d', '/e#/f'] };
     answers['/a'] = { links: ['/a.html', '/a?hl=de', '/z', '/z.html', '/e#/f/'] };
@@ -331,7 +339,7 @@ describe('a crawl that the site refuses', () => {
     const outcome = await crawl();
     expect(loaded).toEqual(['/', '/a', '/b', '/c', '/d']);
     // `/e#/f`, admitted and not loaded, and `/z`
-    expect(outcome.warnings[0]).toContain('at least 2 more pages were not checked');
+    expect(outcome.warnings[0]).toContain('at least 2 more links were not checked');
   });
 
   it('counts each size of a page at two widths, and goes on to no further size once three loads were refused', async () => {
@@ -340,7 +348,7 @@ describe('a crawl that the site refuses', () => {
     const outcome = await crawl({ crawl: { startURL: `${server.url}/`, maxPages: 30, excludes: [], viewports: [375, 1440] } });
     expect(loaded).toEqual(['/', '/', '/a', '/a', '/b']);
     expect(outcome.warnings).toEqual([
-      'the site refused 3 of 5 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 1 more page was not checked',
+      'the site refused 3 of 5 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 1 more link was not checked',
     ]);
   });
 

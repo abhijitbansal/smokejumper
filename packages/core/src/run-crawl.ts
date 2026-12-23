@@ -391,6 +391,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   if (!isStart && isLanguageVariant(c.budget, url)) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== pageUrl(crawl.startURL)) noteAsked(c.trail, url);
+  c.budget.asked.add(placeOf(url));
   const landing = landingOfProbe(c, a, await probeAdmission(c, a));
   if (landing === null) return null;
   if (refusedLanding(c, a, landing.admitted)) return null;
