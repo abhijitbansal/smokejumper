@@ -265,6 +265,7 @@ describe('a crawl of a link that is redirected into a page behind a hash', () =>
     ['to another path', {}, '/go?action=delete', '/cart?action=delete', '/cart?action=delete'],
     ['to a trailing slash, with credentials', { http: { headers: { 'x-bypass': '1' } } }, '/dir?action=delete', '/dir/?action=delete', '/dir/?action=delete'],
     ['with the same query inside the hash', {}, '/go#/cart?action=delete', '/cart#/cart?action=delete', '/cart#/cart?action=delete'],
+    ['with the same query inside the hash, with credentials', { http: { headers: { 'x-bypass': '1' } } }, '/go#/cart?action=delete', '/cart#/cart?action=delete', '/cart#/cart?action=delete'],
   ])('follows the start address moved with the query the user typed: %s', async (_name, over, start, to, visited) => {
     await server.close();
     server = await startServer({ routes: { '/go': respond.redirect(to), '/dir': respond.redirect(to), '/dir/': html('Dir'), '/cart': html('Cart') } });

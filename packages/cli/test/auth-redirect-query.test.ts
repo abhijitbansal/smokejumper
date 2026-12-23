@@ -8,7 +8,8 @@ import { verifyBeforeSave } from '../src/auth/verify';
 
 let site: TestServer;
 beforeAll(async () => {
-  site = await startServer({ routes: { '/': respond.html('<p>app</p>'), '/act': respond.redirect('/#/cart?action=delete') } });
+  const bare = { '/bye': respond.redirect('/#logout'), '/out': respond.redirect('/help#logout'), '/help': respond.html('<p>help</p>') };
+  site = await startServer({ routes: { '/': respond.html('<p>app</p>'), '/act': respond.redirect('/#/cart?action=delete'), ...bare } });
 });
 afterAll(() => site.close());
 beforeEach(() => {
@@ -29,6 +30,16 @@ describe('a baseURL that redirects to a hash whose query acts', () => {
 
     expect(outcome).toEqual({ kind: 'unconfirmed', why: 'acting-redirect' });
     expect([goto.mock.calls, asked()]).toEqual([[], ['/act']]);
+  });
+
+  // `crawl.excludeQuery` names nothing here: the reason given must not send the user to it
+  it.each(['/bye', '/out'])('calls a redirect to a bare logout word behind a hash a logout path: %s', async (path) => {
+    const context = { route: async () => undefined, newPage: async () => ({ goto: vi.fn() }), close: async () => undefined };
+    const launch = async () => ({ newContext: async () => context, close: async () => undefined, isConnected: () => true }) as unknown as Browser;
+
+    const outcome = await verifyBeforeSave({ launch, baseURL: `${site.url}${path}`, state: { cookies: [], origins: [] }, loginPaths });
+
+    expect(outcome).toEqual({ kind: 'unconfirmed', why: 'unsafe-redirect' });
   });
 
   it('is not loaded by the visit before the copy, which then says nothing of it', async () => {
