@@ -241,6 +241,20 @@ describe('a name that says personal data or a capability is left out, whatever i
     'state=abcdefghijklmnopqrstuvwx',
     'verifier=correct-horse-battery',
     'challenge=correct-horse',
+    'cell=4155551212',
+    'passport=X1234567',
+    'account=12345678',
+    'address=12+Main+St',
+    'first_name=Jane',
+    'last_name=Doe',
+    'fullname=jane',
+    'customer=jane',
+    'login=jane',
+    'taxid=123456789',
+    'mail=jane',
+    'whatsapp=4155551212',
+    'userid=5',
+    'zip=94107',
   ])('%s: personal data', async (parameter) => {
     expect(await written('/item', `http://h/item?id=1&${parameter}&tab=a`)).toMatchObject({ url: '/item?id=1&tab=a', leftOut: ['personal'] });
   });
@@ -255,11 +269,14 @@ describe('a name that says personal data or a capability is left out, whatever i
     `view=${UUID}`,
     'link=0123456789ab',
     'publicLink=k3j9x2',
+    'shared=ab12cd',
+    'preview=ab12cd34',
+    'invitee=ab12cd',
   ])('%s: a capability', async (parameter) => {
     expect(await written('/item', `http://h/item?id=1&${parameter}&tab=a`)).toMatchObject({ url: '/item?id=1&tab=a', leftOut: ['credential'] });
   });
 
-  it.each(['view=grid', 'ref=homepage', 'ref=nav-2024', 'public=true', 'link=1', 'share=twitter', 'hotel=ritz', 'statement=2024', 'superuser=0', `product_id=${UUID}`])(
+  it.each(['view=grid', 'ref=homepage', 'ref=nav-2024', 'public=true', 'link=1', 'share=twitter', 'hotel=ritz', 'statement=2024', 'superuser=0', 'shared=team', 'preview=true', 'zipper=metal', `product_id=${UUID}`])(
     'keeps %s',
     async (parameter) => {
       expect(await written('/item', `http://h/item?${parameter}`)).toMatchObject({ url: `/item?${parameter}`, leftOut: [] });
@@ -282,7 +299,18 @@ describe('a path that holds a credential or an email address', () => {
     `/app#!/verify/${UUID}`,
   ])('%s gets no spec', (address) => expect(holdsCredentialPath(address)).toBe(true));
 
-  it.each([`/share/products/${UUID}`, `/product/${UUID}`, `/orders/${UUID}?token=abc`, '/item#access_token=abc', '/#/settings', '/reset-password'])('%s is drafted', (address) =>
-    expect(holdsCredentialPath(address)).toBe(false),
-  );
+  it.each([
+    `/share/products/${UUID}`,
+    `/product/${UUID}`,
+    `/orders/${UUID}?token=abc`,
+    '/item#access_token=abc',
+    '/#/settings',
+    '/reset-password',
+    '/shared/iphone15-pro-max-silicone-case',
+    '/help/reset/how-to-reset-2fa-on-your-phone',
+    '/token/erc20-usd-coin-on-ethereum',
+    '/confirmation/order-2025-000123456-thanks',
+    '/wiki/Token:Definition',
+    '/@jane@mastodon.social',
+  ])('%s is drafted', (address) => expect(holdsCredentialPath(address)).toBe(false));
 });

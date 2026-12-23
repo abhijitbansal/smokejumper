@@ -12,14 +12,15 @@ type Judgment = QueryLeftOut | 'tracking' | null;
 
 /** Credential names a spec is kept free of beyond those `redactText` masks, each a whole word of a name (or the whole name). */
 const CREDENTIAL_WORDS: ReadonlySet<string> = new Set([
-  'access', 'assertion', 'confirm', 'confirmation', 'hash', 'invitation', 'invite', 'magic', 'relaystate', 'reset', 'saml', 'samlrequest', 'samlresponse', 'verification', 'verify',
+  'access', 'assertion', 'confirm', 'confirmation', 'hash', 'invitation', 'invite', 'invitee', 'magic', 'relaystate', 'reset', 'saml', 'samlrequest', 'samlresponse', 'verification', 'verify',
 ]);
 /** Names that say personal data or a secret of a sign-in, each a whole word of a name (or the whole name). */
 const PERSONAL_WORDS: ReadonlySet<string> = new Set([
-  'birth', 'birthdate', 'birthday', 'challenge', 'dob', 'email', 'emailaddress', 'mobile', 'phone', 'phonenumber', 'ssn', 'state', 'tel', 'telephone', 'user', 'username', 'verifier',
+  'account', 'address', 'birth', 'birthdate', 'birthday', 'cell', 'challenge', 'customer', 'dob', 'email', 'emailaddress', 'firstname', 'fullname', 'lastname', 'login', 'mail', 'mobile',
+  'passport', 'phone', 'phonenumber', 'ssn', 'state', 'taxid', 'tel', 'telephone', 'user', 'userid', 'username', 'verifier', 'whatsapp', 'zip',
 ]);
 /** Names under which a UUID or a token is what opens a page to whoever has it; `?view=grid` under one is a setting. */
-const CAPABILITY_WORDS: ReadonlySet<string> = new Set(['guest', 'link', 'public', 'ref', 'share', 'view']);
+const CAPABILITY_WORDS: ReadonlySet<string> = new Set(['guest', 'link', 'preview', 'public', 'ref', 'share', 'shared', 'view']);
 // letters and digits mixed of 6 or more, or 12 or more hex: a value made by a machine rather than chosen as a word
 const TOKEN_CHUNK = /^(?:(?=.*\p{L})(?=.*\p{N})[\p{L}\p{N}]{6,}|[0-9a-f]{12,})$/iu;
 const CHUNK_BREAK = /[ +,._-]+/;
