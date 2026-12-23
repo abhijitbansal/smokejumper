@@ -64,6 +64,10 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
   ctx.startUrl = a.startUrl;
   ctx.noteSkipped = a.noteSkipped;
   ctx.followTab = () => followTab(ctx, a.tabs);
+  ctx.lateTab = async () => {
+    if (a.tabs.late()) await followTab(ctx, a.tabs);
+  };
+  ctx.acted = (effect) => a.tabs.acted(effect);
   try {
     return await runSteps(ctx, a, held);
   } finally {
@@ -83,6 +87,12 @@ async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Pr
   if (ctx.flow.expect === undefined && stepsEnd.skipped === null) {
     const drifted = ctx.guard.foreignOrigin(ctx.page);
     if (drifted !== null) return { status: 'failed', retryable: false, steps, error: new OffOriginError(drifted).message };
+  }
+
+  // a tab that the last click opened late is where the expectation is read; on another origin it is that step's failure
+  if (ctx.flow.expect !== undefined && stepsEnd.skipped === null) {
+    const elsewhere = await openedElsewhere(() => ctx.lateTab?.());
+    if (elsewhere !== null) return failLastStep(steps, elsewhere.message);
   }
 
   const { expectResult, skipped } = await runExpectation(ctx, a, steps.length, stepsEnd.skipped);
@@ -118,11 +128,8 @@ async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], 
       await settle(ctx);
       // the navigation that the step started after its action returned lands here, or in the next step
       // and a tab it opened is where the flow goes on, unless a stop is on record: then nothing is read from any tab
-      const late = ctx.halted() ?? (await openedElsewhere(ctx, a.tabs));
-      if (late !== null) {
-        steps[steps.length - 1] = { ...step, status: 'failed', error: late.message };
-        return { failure: { status: 'failed', retryable: false, steps, error: `step ${index} ("${text}") failed: ${late.message}` } };
-      }
+      const late = ctx.halted() ?? (await openedElsewhere(() => ctx.followTab?.()));
+      if (late !== null) return { failure: failLastStep(steps, late.message) };
       // the step passed and nothing stopped it yet: held, and written when the flow ends with no stop on record (B2)
       if (trace.pending !== undefined) held.push(trace.pending);
     }
@@ -138,10 +145,17 @@ async function followTab(ctx: FlowRunCtx, tabs: FlowTabs): Promise<void> {
   await settle(ctx);
 }
 
-/** `followTab` for the step loop: the tab on another origin is the step's failure, returned rather than thrown. */
-async function openedElsewhere(ctx: FlowRunCtx, tabs: FlowTabs): Promise<NewTabError | null> {
+/** The flow's failure for what was seen after its last step had passed: that step fails, and nothing is retried. */
+function failLastStep(steps: StepResult[], message: string): FlowRun {
+  const step = steps.at(-1) as StepResult;
+  steps[steps.length - 1] = { ...step, status: 'failed', error: message };
+  return { status: 'failed', retryable: false, steps, error: `step ${step.index} ("${step.text}") failed: ${message}` };
+}
+
+/** `followTab` or `lateTab` for the step loop: the tab on another origin is a step's failure, returned rather than thrown. */
+async function openedElsewhere(follow: () => Promise<void> | undefined): Promise<NewTabError | null> {
   try {
-    await followTab(ctx, tabs);
+    await follow();
     return null;
   } catch (e) {
     if (e instanceof NewTabError) return e;

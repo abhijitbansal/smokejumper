@@ -36,7 +36,9 @@ describe('flow executor', () => {
       site = await startServer({
         routes: {
           '/shop': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><a href="/users/sign_out">Sign out</a></main></body></html>'),
-          '/users/sign_out': respond.html('<!doctype html><html lang="en"><title>login</title><body><main><h1>Login</h1></main></body></html>'),
+          // the Confirm form is here too: a flow goes on in a tab that its click opened, late as well, and the controls that are
+          // not signed in post it from this tab; a signed-in pass never loads this page
+          '/users/sign_out': respond.html('<!doctype html><html lang="en"><title>login</title><body><main><h1>Login</h1><form method="post" action="/api/confirm"><button>Confirm</button></form></main></body></html>'),
           // a button and a form post: the step is not a link
           '/shop-button': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><button onclick="location.href = \'/users/sign_out\'">Sign out</button></main></body></html>'),
           '/shop-form': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><form method="post" action="/users/sign_out"><button>Sign out</button></form></main></body></html>'),

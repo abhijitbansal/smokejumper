@@ -41,6 +41,17 @@ beforeAll(async () => {
       ),
       // a tab that is opened blank and given its address a second later
       '/later': respond.html(page('<h1>Shop</h1><button onclick="const w = window.open(\'\'); setTimeout(() => { w.location = \'/help\'; }, 1000)">Help</button>')),
+      // a link that says it opens a new tab, which its own script opens a moment after the click; `Ask` is on this page too
+      '/link-late': respond.html(page('<h1>Shop</h1><button>Ask</button><a href="/help" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Help</a>')),
+      // the same from a button, which says nothing about a tab
+      '/window-late': respond.html(page('<h1>Shop</h1><button onclick="setTimeout(() => window.open(\'/help\'), 1000)">Help</button>')),
+      // a tab whose page answers after the flow has given up waiting for it
+      '/link-slow': respond.html(page('<h1>Shop</h1><a href="/help-slow" target="_blank">Help</a>')),
+      '/help-slow': respond.delay(3000, respond.html(page('<h1>Help centre</h1><button onclick="this.after(\'Sent\')">Ask</button>'))),
+      '/partner-late': respond.html(page(`<h1>Shop</h1><a href="${other.url}/x" target="_blank" onclick="event.preventDefault(); setTimeout(() => window.open(this.href), 800)">Partner</a>`)),
+      '/partner-window-late': respond.html(page(`<h1>Shop</h1><button onclick="setTimeout(() => window.open('${other.url}/x'), 1000)">Partner</button>`)),
+      // the page opens a tab on its own, a while after it loaded
+      '/own-tab': respond.html(page('<h1>Shop</h1><input aria-label="Name"><script>setTimeout(() => window.open(\'/help\'), 1500);</script>')),
     },
   });
 });
@@ -62,13 +73,13 @@ const tabSpec = (url: string, steps: string[], expectation?: string): Spec =>
   ).spec;
 
 /** `untracked` opens one more page before the flow: a tab that no step of the flow is heard to open. */
-async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUICK.settleMs, untracked = false) {
+async function run(spec: Spec, model: ModelClient | null = null, settleMs = QUICK.settleMs, untracked = false, timeouts: Partial<typeof QUICK> = {}) {
   const dir = await makeTempDir('sj-tabs-');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await blockNonLoopback(context);
   const first = await context.newPage();
   if (untracked) await context.newPage();
-  const ex = createFlowExecutor({ cacheDir: dir, client: model, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, settleMs } });
+  const ex = createFlowExecutor({ cacheDir: dir, client: model, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, settleMs, ...timeouts } });
   const result = await ex.run(first, { spec, flow: spec.frontmatter.flows[0]!, baseURL: site.url, setPhase: () => undefined, runDir: '/unused' });
   const left = context.pages().length;
   await context.close();
@@ -142,5 +153,51 @@ describe('a flow click that opens a new tab', () => {
     const { result, openPages } = await run(tabSpec('/link', ['Click Help']), null, QUICK.settleMs, true);
     expect(result.status).toBe('passed');
     expect(openPages).toBe(1);
+  });
+});
+
+// long enough that a tab which opens about a second after the click is there before the wait for it ends
+const PATIENT = { resolveMs: 4000 };
+const late = (spec: Spec, model: ModelClient | null = null) => run(spec, model, QUICK.settleMs, false, PATIENT);
+
+describe('a tab that opens a moment after the click', () => {
+  it.each<[string, string, string[], string]>([
+    ['the next step, on a page that has the same button', '/link-late', ['Click Help', 'Click Ask'], 'shows "Sent" and goes to /help'],
+    ['the expectation of a link', '/link-late', ['Click Help'], 'goes to /help'],
+    ['the next step after a button', '/window-late', ['Click Help', 'Click Ask'], 'shows "Sent" and goes to /help'],
+    ['the expectation of a button', '/window-late', ['Click Help'], 'goes to /help'],
+    ['the next step, when the page of the tab answers slowly', '/link-slow', ['Click Help', 'Click Ask'], 'shows "Sent" and goes to /help-slow'],
+  ])('is where the flow goes on for %s', async (_what, url, steps, expectation) => {
+    const { result, openPages } = await late(tabSpec(url, steps, expectation));
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, expect: { status: 'passed' } });
+    expect(result.steps.map((s) => s.status)).toEqual(steps.map(() => 'passed'));
+    expect(openPages).toBe(1);
+  });
+
+  it('is where every clause of the expectation is read, one that held on the first page too', async () => {
+    const { result } = await late(tabSpec('/window-late', ['Click Help'], 'shows "Shop" and goes to /help'));
+    expect(result.expect).toMatchObject({ status: 'failed', error: 'no visible element matches {"text":"Shop"}' });
+  });
+
+  it('fails the step on another origin as an early one would, with no request there and no model call', async () => {
+    const fake = fakeModel([]);
+    const { result } = await late(tabSpec('/partner-late', ['Click Partner', 'Click Ask']), client(fake));
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', error: `the link opened a new tab on ${new URL(other.url).host}` })]);
+    expect(other.requests).toEqual([]);
+  });
+
+  it('fails the expectation on another origin, with no request there', async () => {
+    const { result } = await late(tabSpec('/partner-window-late', ['Click Partner'], 'goes to /x'));
+    expect(result).toMatchObject({ status: 'failed', expect: { status: 'failed', error: expect.stringContaining(`the link opened a new tab on ${new URL(other.url).host}`) } });
+    expect(other.requests).toEqual([]);
+    expect(site.requests.map((r) => r.url)).toContain('/partner-window-late'); // positive control: the flow ran
+  });
+
+  it('is not followed when the page opened it on its own and no click or press was made', async () => {
+    const { result } = await late(tabSpec('/own-tab', ['Fill Name with x'], 'shows "Help centre"'));
+    expect(result.steps).toMatchObject([{ status: 'passed' }]);
+    expect(result.expect).toMatchObject({ status: 'failed', error: 'no visible element matches {"text":"Help centre"} (a new tab was opened and not followed)' });
   });
 });

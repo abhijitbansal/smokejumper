@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { resolveSpecUrl } from '@smokejumper/spec';
+import type { TabEffect } from './flow-tabs';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
@@ -23,6 +24,13 @@ export interface ActionScope {
   timeouts: Timeouts;
   /** Goes on in a tab that an action opened (D436); called between the actions of one step. */
   followTab?: () => Promise<void>;
+  /**
+   * Goes on in a tab that the last click or press opened late, and does nothing while there is none. Asked while an
+   * element or an expectation is looked for, so `page` can change under a wait.
+   */
+  lateTab?: () => Promise<void>;
+  /** Told of each action that was made, for the tabs it can open. */
+  acted?: (effect: TabEffect) => void;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -75,10 +83,11 @@ async function pollUntil<T>(ms: number, probe: () => Promise<T | null>): Promise
 }
 
 /** The one visible element a locator names, or an error saying how many it matched. */
-async function resolveOne(page: Page, t: Locator, ms: number): Promise<PwLocator> {
-  const visible = locate(page, t).filter({ visible: true });
+async function resolveOne(scope: ActionScope, t: Locator, ms: number): Promise<PwLocator> {
   let seen = 0;
   const found = await pollUntil(ms, async () => {
+    await scope.lateTab?.();
+    const visible = locate(scope.page, t).filter({ visible: true });
     seen = await visible.count();
     return seen === 1 ? visible : null;
   });
@@ -88,28 +97,41 @@ async function resolveOne(page: Page, t: Locator, ms: number): Promise<PwLocator
   return found;
 }
 
-async function fingerprintOf(el: PwLocator): Promise<string> {
-  const raw = await el.evaluate((node) => {
+/** The element's fingerprint, and whether it is in a link that opens a web address in a new tab. */
+async function readTarget(el: PwLocator): Promise<{ fp: string; opensTab: boolean }> {
+  const [raw, opensTab] = await el.evaluate((node): [string, boolean] => {
     const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement>; value?: string };
     const name = e.getAttribute('aria-label') ?? e.labels?.[0]?.textContent ?? (e.textContent ?? '').trim().slice(0, 80) ?? e.value ?? '';
-    return [e.tagName.toLowerCase(), e.getAttribute('role') ?? '', name.trim(), e.id, e.getAttribute('data-testid') ?? ''].join('|');
+    const link = e.closest<HTMLAnchorElement>('a[href], area[href]');
+    const target = link?.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
+    const opens = link !== null && target.toLowerCase() === '_blank' && /^https?:$/.test(link.protocol) && !link.hasAttribute('download');
+    return [[e.tagName.toLowerCase(), e.getAttribute('role') ?? '', name.trim(), e.id, e.getAttribute('data-testid') ?? ''].join('|'), opens];
   });
-  return createHash('sha256').update(raw).digest('hex');
+  return { fp: createHash('sha256').update(raw).digest('hex'), opensTab };
 }
 
 /** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
 async function runAction(scope: ActionScope, action: Action): Promise<string | undefined> {
-  const { page, guard } = scope;
+  const { guard } = scope;
+  let { page } = scope;
   let fp: string | undefined;
   // a navigation the signed-in guard stops never commits, so the action would wait for it until its own timeout
-  const watch = watchStoppedNavigation(page);
+  let watch = watchStoppedNavigation(page);
+  const unlessStopped = <T>(work: Promise<T>): Promise<T> => {
+    if (watch === undefined) return work;
+    work.catch(() => undefined); // what lost the race may still fail later: that is no news
+    return Promise.race([work, watch.stopped.then((path) => Promise.reject(new SafetyStopError(path)))]);
+  };
   try {
-    const performing = perform(scope, action, watch !== undefined);
-    if (watch === undefined) fp = await performing;
-    else {
-      performing.catch(() => undefined); // the action that lost the race may still fail later: that is no news
-      fp = await Promise.race([performing, watch.stopped.then((path) => Promise.reject(new SafetyStopError(path)))]);
+    const target = 'target' in action ? action.target : undefined;
+    const el = target === undefined ? undefined : await unlessStopped(resolveOne(scope, target, scope.timeouts.resolveMs));
+    // a tab that opened late, while the element was looked for, is the page the action is made and watched on
+    if (scope.page !== page) {
+      watch?.close();
+      page = scope.page;
+      watch = watchStoppedNavigation(page);
     }
+    fp = await unlessStopped(perform(scope, action, el, watch !== undefined));
   } catch (e) {
     if (e instanceof SafetyStopError) throw e;
     if (watch?.path != null) throw new SafetyStopError(watch.path);
@@ -141,10 +163,10 @@ function barredRoute(url: URL, startUrl: string | undefined): string | undefined
   return `${url.pathname}${url.hash.split('?')[0]}`;
 }
 
-/** `guarded` is a pass that carries a sign-in or http access. */
-async function perform(scope: ActionScope, action: Action, guarded: boolean): Promise<string | undefined> {
+/** `el` is the element the action names, when it names one; `guarded` is a pass that carries a sign-in or http access. */
+async function perform(scope: ActionScope, action: Action, el: PwLocator | undefined, guarded: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
-  const { resolveMs, actionMs } = scope.timeouts;
+  const { actionMs } = scope.timeouts;
   // A stop that is on record when the action is about to act is read here, after the element was found (that can take
   // seconds) and before it is touched: the per-action watch hears the navigations of its own page only (B3, D354).
   const stopIfHalted = (): void => {
@@ -163,42 +185,45 @@ async function perform(scope: ActionScope, action: Action, guarded: boolean): Pr
       }
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
+      scope.acted?.('none');
       return undefined;
     }
     case 'wait':
       await page.waitForTimeout(action.ms);
       return undefined;
-    case 'press': {
-      if (!action.target) {
-        stopIfHalted();
-        await page.keyboard.press(action.key);
+    default: {
+      stopIfHalted();
+      if (el === undefined) {
+        // only a key press can name no element
+        await page.keyboard.press((action as Extract<Action, { kind: 'press' }>).key);
+        scope.acted?.('can-open');
         return undefined;
       }
-      const el = await resolveOne(page, action.target, resolveMs);
-      stopIfHalted();
-      const fp = await fingerprintOf(el);
-      await el.press(action.key, { timeout: actionMs });
-      return fp;
-    }
-    default: {
-      const el = await resolveOne(page, action.target, resolveMs);
-      stopIfHalted();
-      const fp = await fingerprintOf(el);
+      const { fp, opensTab } = await readTarget(el);
       if (action.kind === 'click') await el.click({ timeout: actionMs });
+      else if (action.kind === 'press') await el.press(action.key, { timeout: actionMs });
       else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
       else if (action.kind === 'select') await el.selectOption(action.value, { timeout: actionMs });
       else if (action.kind === 'check') await el.check({ timeout: actionMs });
       else await el.uncheck({ timeout: actionMs });
+      scope.acted?.(tabEffect(action, opensTab));
       return fp;
     }
   }
 }
 
+/** What an action on an element can do about tabs: no browser lets a fill or a select open one. */
+function tabEffect(action: Action, opensTab: boolean): TabEffect {
+  if (action.kind === 'fill' || action.kind === 'select') return 'none';
+  return opensTab && (action.kind === 'click' || (action.kind === 'press' && action.key === 'Enter')) ? 'opens' : 'can-open';
+}
+
 export async function runActions(scope: ActionScope, actions: Action[]): Promise<string | undefined> {
   let first: string | undefined;
   for (const [index, a] of actions.entries()) {
-    // the next action of one step is for the tab the last one opened
+    // the next action of one step is for the tab the last one opened, and any action for one a click opened late
     if (index > 0) await scope.followTab?.();
+    await scope.lateTab?.();
     // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
     const stop = scope.halted();
     if (stop !== null) throw stop;
@@ -247,6 +272,7 @@ export async function firstResolvable(scope: ActionScope, alternatives: Action[]
   const controls = alternatives.filter((alt) => !isText(alt));
   const texts = alternatives.filter(isText);
   return pollUntil(scope.timeouts.resolveMs, async () => {
+    await scope.lateTab?.();
     const preferred = alternatives[0];
     if (preferred !== undefined && targetOf(preferred) === undefined) return preferred;
     for (const group of [controls, texts]) {
@@ -394,32 +420,46 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
   return `no visible element is named "${name}"`;
 }
 
-async function checkUrl(scope: ActionScope, a: Extract<Assertion, { kind: 'url' }>): Promise<void> {
-  const { page, base } = scope;
-  const ok = await pollUntil(scope.timeouts.resolveMs, async () => (urlAssertionHolds(page.url(), base.href, a.pathIncludes, a.anchored === true) ? true : null));
-  if (ok) return;
-  throw new Error(urlMismatch(page.url(), base.href, a.pathIncludes));
+/** Polls what holds on the page the flow is on, which is another one when a tab opens late. */
+function holds(scope: ActionScope, probe: (page: Page) => Promise<boolean>): Promise<true | null> {
+  return pollUntil(scope.timeouts.resolveMs, async () => {
+    await scope.lateTab?.();
+    return (await probe(scope.page)) ? true : null;
+  });
 }
 
-export async function check(scope: ActionScope, assertions: Assertion[]): Promise<void> {
-  const { resolveMs } = scope.timeouts;
+async function checkUrl(scope: ActionScope, a: Extract<Assertion, { kind: 'url' }>): Promise<void> {
+  const { base } = scope;
+  if (await holds(scope, async (page) => urlAssertionHolds(page.url(), base.href, a.pathIncludes, a.anchored === true))) return;
+  throw new Error(urlMismatch(scope.page.url(), base.href, a.pathIncludes));
+}
+
+async function checkEach(scope: ActionScope, assertions: Assertion[]): Promise<void> {
   for (const a of assertions) {
     if (a.kind === 'url') {
       await checkUrl(scope, a);
       continue;
     }
-    const visible = locate(scope.page, a.target).filter({ visible: true });
+    const visible = (page: Page): PwLocator => locate(page, a.target).filter({ visible: true });
     if (a.kind === 'visible') {
-      const ok = await pollUntil(resolveMs, async () => ((await visible.count()) > 0 ? true : null));
+      const ok = await holds(scope, async (page) => (await visible(page).count()) > 0);
       if (!ok) throw new Error(`no visible element matches ${JSON.stringify(a.target)}`);
     } else {
-      const ok = await pollUntil(resolveMs, async () => {
-        if ((await visible.count()) === 0) return null;
-        return (await visible.first().innerText()).includes(a.contains) ? true : null;
-      });
+      const ok = await holds(scope, async (page) => (await visible(page).count()) > 0 && (await visible(page).first().innerText()).includes(a.contains));
       if (!ok) throw new Error(`no visible element matching ${JSON.stringify(a.target)} contains ${JSON.stringify(a.contains)}`);
     }
   }
+}
+
+export async function check(scope: ActionScope, assertions: Assertion[]): Promise<void> {
+  const on = scope.page;
+  try {
+    await checkEach(scope, assertions);
+  } catch (e) {
+    if (scope.page === on) throw e;
+  }
+  // a tab that opened late moved the flow while the page was checked: every assertion is read again, there
+  if (scope.page !== on) await check(scope, assertions);
 }
 
 export async function settle(scope: ActionScope): Promise<void> {

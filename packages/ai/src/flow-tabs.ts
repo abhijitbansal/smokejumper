@@ -6,6 +6,8 @@ import { within } from './flow-actions';
 
 /** How long a blank tab is given to be sent somewhere: a page can open one first and give it the address after. */
 const BLANK_TAB_MS = 2000;
+/** How long a click on a link that opens a new tab is given to show the first sign of one: its script may open it. */
+const TAB_START_MS = 2000;
 /** How long one page is given to close. */
 const CLOSE_MS = 2000;
 const WEB_ADDRESS = /^https?:/;
@@ -18,9 +20,22 @@ export class NewTabError extends Error {
   }
 }
 
+/**
+ * What an action that was made can do about tabs: `opens` is a click on a link that opens a new one, `can-open` any other
+ * click or press (a script may open one, at once or later), `none` an action no browser lets open one (fill, goto).
+ */
+export type TabEffect = 'opens' | 'can-open' | 'none';
+
 export interface FlowTabs {
-  /** Forgets what was seen so far: called before an action, so that only its own tabs are followed. */
+  /**
+   * Forgets what was seen so far: called before a step, so that only its own tabs are followed. After a click or a press
+   * nothing is forgotten: a tab that comes late is still that click's, until another action is made.
+   */
   mark(): void;
+  /** Records the last action that was made on the page. */
+  acted(effect: TabEffect): void;
+  /** Whether a tab of the last click or press is here, or asked for, and not yet followed. It never waits. */
+  late(): boolean;
   /**
    * The tab the flow goes on in after the actions since `mark`: the newest tab they opened, when it is on the app's
    * origin, else `current` (the first page again when `current` closed itself). Throws `NewTabError` when any tab opened
@@ -48,8 +63,13 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number): Flow
   const context = first.context();
   const opened: Page[] = [];
   const followed = new Set<Page>();
+  /** The tabs that were given their time to be sent somewhere. */
+  const blank = new Set<Page>();
   let requested = 0;
   let since = { opened: 0, requested: 0 };
+  let effect: TabEffect = 'none';
+  /** A link that opens a new tab was clicked, and the first sign of the tab has not been waited for. */
+  let expected = false;
   const onPage = (page: Page): void => void opened.push(page);
   const onRequest = (request: Request): void => {
     if (isNewTabRequest(request)) requested += 1;
@@ -57,26 +77,50 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number): Flow
   context.on('page', onPage);
   context.on('request', onRequest);
 
+  /** A tab was asked for and is not there yet. */
+  const onItsWay = (): boolean => requested > since.requested && opened.length === since.opened;
+
+  /** Waits a short time for the request of a tab, or the tab itself (a blank one asks for nothing). */
+  async function started(): Promise<void> {
+    const options = { timeout: TAB_START_MS };
+    await Promise.race([context.waitForEvent('request', { ...options, predicate: isNewTabRequest }), context.waitForEvent('page', options)]).catch(() => undefined);
+  }
+
   /** The tabs opened since `mark`; one whose first request is on its way is waited for. */
   async function newTabs(): Promise<Page[]> {
+    if (expected && requested === since.requested && opened.length === since.opened) await started();
+    expected = false;
     // the request of a tab can be heard before the tab: it is waited for, but not for ever (an aborted one may give none)
-    if (requested > since.requested && opened.length === since.opened) await context.waitForEvent('page', { timeout: loadMs }).catch(() => undefined);
+    if (onItsWay()) {
+      await context.waitForEvent('page', { timeout: loadMs }).catch(() => undefined);
+      // one that did not come in this time is not waited for again; the tab is still heard of if it comes
+      since = { ...since, requested };
+    }
     return opened.slice(since.opened);
   }
 
-  /** Waits for a tab to have loaded what it was sent to; one that stays blank is waited for only a short time. */
+  /** Waits for a tab to have loaded what it was sent to; one that stays blank is waited for only once, a short time. */
   async function arrived(tab: Page): Promise<void> {
     // a navigation that the guard stops ends the wait too
-    if (!WEB_ADDRESS.test(tab.url())) await tab.waitForURL(WEB_ADDRESS, { waitUntil: 'commit', timeout: BLANK_TAB_MS }).catch(() => undefined);
+    if (!WEB_ADDRESS.test(tab.url()) && !blank.has(tab)) {
+      blank.add(tab);
+      await tab.waitForURL(WEB_ADDRESS, { waitUntil: 'commit', timeout: BLANK_TAB_MS }).catch(() => undefined);
+    }
     await tab.waitForLoadState('load', { timeout: loadMs }).catch(() => undefined);
   }
 
   return {
     mark() {
+      if (effect !== 'none') return;
       since = { opened: opened.length, requested };
       // a tab that the page opened on its own, before this action, is not this action's
       guard.takeBlockedNewTab();
     },
+    acted(made) {
+      effect = made;
+      expected = made === 'opens';
+    },
+    late: () => effect !== 'none' && (onItsWay() || opened.slice(since.opened).some((tab) => !tab.isClosed() && WEB_ADDRESS.test(tab.url()))),
     async follow(current) {
       const tabs = await newTabs();
       await Promise.all(tabs.map(arrived));
