@@ -140,6 +140,11 @@ describe('plan --ingest about a Click that several elements answer', () => {
     expect(await clicked('Click Read more', links(...addresses))).toEqual([readMore(said)]);
   });
 
+  it('says a run may stop at menu items, whose addresses the page text does not show', async () => {
+    const snapshot = '- menuitem "Read more"\n- menuitem "Read more"\n';
+    expect(await clicked('Click Read more', snapshot)).toEqual([readMore('2 controls of the page are named "Read more": the page text does not show whether they are links to one address, so a run may stop here')]);
+  });
+
   it('counts no links as one after two buttons of the name, which leave the step open', async () => {
     const snapshot = `- button "Read more"\n- button "Read more"\n${links('/a', '/a')}`;
     expect(await clicked('Click Read more', snapshot)).toEqual([readMore('2 controls of the page are named "Read more", so a run takes neither')]);

@@ -79,8 +79,17 @@ const onPage = (nodes: readonly Node[], text: string): boolean => nodes.some((n)
 const controlRoles = (alternatives: readonly RuleCandidate[]): string[] =>
   alternatives.flatMap((alt) => ('target' in alt && alt.target !== undefined && 'role' in alt.target ? [alt.target.role] : []));
 
-/** `mayTake`: the several are links to one address, which a run takes the first of when they are plain links. */
-type Answer = { found: true } | { found: false; several: number; mayTake?: true };
+/**
+ * `mayTake`: the several may be one choice for a run, which takes the first when they are plain links to one address.
+ * `one-address`: links that all have one address. `unshown`: menu items, for which page text shows no address.
+ */
+type MayTake = 'one-address' | 'unshown';
+type Answer = { found: true } | { found: false; several: number; mayTake?: MayTake };
+
+function mayTakeOf(role: string, found: readonly Node[], pageURL: string): MayTake | undefined {
+  if (role === 'menuitem') return 'unshown';
+  return role === 'link' && leadToOneAddress(found, pageURL) ? 'one-address' : undefined;
+}
 
 /** The roles that a run asks by a part of a name only when no text says the name exactly (D471). */
 const TOGGLE_ROLES: ReadonlySet<string> = new Set(['switch', 'checkbox', 'radio']);
@@ -103,19 +112,20 @@ function leadToOneAddress(links: readonly Node[], pageURL: string): boolean {
 
 /**
  * One pass of the run over the roles: the first role that one element answers for is taken, also after a role that several
- * answered for. Links to one address are one choice only when no earlier role was left open.
+ * answered for. Links are one choice only when no earlier role was left open.
  */
 function answering(nodes: readonly Node[], roles: readonly string[], matches: (node: Node) => boolean, pageURL: string): Answer {
   let several = 0;
-  let oneAddress = 0;
+  let choice: Answer | undefined;
   for (const role of roles) {
     const found = nodes.filter((n) => n.role === role && matches(n));
     if (found.length === 1) return { found: true };
     if (found.length === 0) continue;
-    if (several === 0 && role === 'link' && leadToOneAddress(found, pageURL)) oneAddress = found.length;
-    else several = Math.max(several, found.length);
+    const mayTake = several === 0 ? mayTakeOf(role, found, pageURL) : undefined;
+    if (mayTake === undefined) several = Math.max(several, found.length);
+    else choice ??= { found: false, several: found.length, mayTake };
   }
-  return oneAddress > 0 ? { found: false, several: oneAddress, mayTake: true } : { found: false, several };
+  return choice ?? { found: false, several };
 }
 
 /** Whether one control answers, by its whole name and then by a part of it; else how many shared a name. */
@@ -155,9 +165,10 @@ function firstClick(steps: readonly string[]): { step: string; name: string; rol
 }
 
 /** What is said of several controls of one name. It names no address: page text is untrusted and may hold a secret. */
-function severalWords(name: string, { several, mayTake }: { several: number; mayTake?: true }): string {
+function severalWords(name: string, { several, mayTake }: { several: number; mayTake?: MayTake }): string {
   const counted = `${several} controls of the page are named "${name}"`;
-  if (mayTake) return `${counted}, all links to one address: the page text does not show that they are plain links, so a run may stop here`;
+  if (mayTake === 'one-address') return `${counted}, all links to one address: the page text does not show that they are plain links, so a run may stop here`;
+  if (mayTake === 'unshown') return `${counted}: the page text does not show whether they are links to one address, so a run may stop here`;
   return `${counted}, so a run takes ${several === 2 ? 'neither' : 'none of them'}`;
 }
 
