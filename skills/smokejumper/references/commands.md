@@ -84,7 +84,9 @@ Commands:
                               over time, or one route with LCP, CLS, INP and
                               transfer per screen size
   plan [options] [routes...]  draft a spec (status: draft) for each route that
-                              has none; never overwrites an existing spec
+                              has none; never overwrites an existing spec, but
+                              --ingest corrects an untouched draft that the same
+                              run wrote
   spec                        show or accept the spec edits that a review
                               proposed
   comment [options]           create or update the smokejumper comment on a pull
@@ -509,7 +511,7 @@ Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--
 Usage: smokejumper plan [options] [routes...]
 
 draft a spec (status: draft) for each route that has none; never overwrites an
-existing spec
+existing spec, but --ingest corrects an untouched draft that the same run wrote
 
 Arguments:
   routes                a path such as /checkout, or a full URL on the base
