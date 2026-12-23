@@ -394,6 +394,7 @@ describe('flow pass', () => {
             emptied = true;
             respond.html('<!doctype html><title>e</title>')(req, res);
           },
+          '/boom': respond.status(500),
           '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
         },
       });
@@ -425,10 +426,11 @@ describe('flow pass', () => {
     const pngWidth = async (file: string): Promise<number> => (await readFile(file)).readUInt32BE(16);
 
     it('is the page before the journey emptied the cart, at the widest and the narrowest width, and changes no finding', async () => {
-      const [first, second] = [await shop(), await shop()];
+      const failing = '<script>fetch("/boom").catch(() => {})</script>';
+      const [first, second] = [await shop(failing), await shop(failing)];
       try {
-        const off = await runAt(first, [375, 1440], {});
-        const { outcome, runDir } = await runAt(second, [375, 1440], { captureJudgeInputs: true });
+        const off = await runAt(first, [375, 1440], { checks: [failedStatusListener([])] });
+        const { outcome, runDir } = await runAt(second, [375, 1440], { checks: [failedStatusListener([])], captureJudgeInputs: true });
         expect(outcome.judgeInputs).toEqual([
           {
             specId: 'shop', route: '/shop', url: `${second.url}/shop`, viewport: 1440,
@@ -439,6 +441,7 @@ describe('flow pass', () => {
         expect(await readFile(join(runDir, 'snapshots/shop@1440.yml'), 'utf8')).toContain('Cart row');
         expect(await pngWidth(join(runDir, 'screenshots/shop@375.png'))).toBe(375);
         expect(existsSync(join(runDir, 'screenshots/shop-judge.png'))).toBe(false);
+        expect(off.outcome.findings.map((f) => f.target)).toContain('500 /boom'); // there is a finding to compare
         expect(outcome.findings.map((f) => f.target)).toEqual(off.outcome.findings.map((f) => f.target));
         expect(outcome.warnings).toEqual(off.outcome.warnings);
       } finally {
