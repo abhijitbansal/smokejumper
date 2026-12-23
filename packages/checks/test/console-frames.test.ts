@@ -25,8 +25,14 @@ interface Act {
   answer(url: string, status: number, type?: string): void;
 }
 
-/** `writtenIn` is what the document of a message's first argument answers when asked for its address. */
-async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {}, writtenIn?: () => Promise<string>): Promise<RawFinding[]> {
+/** What a document answers when asked of itself; undefined stands for a document that is gone. */
+type WrittenIn = (location: string) => Promise<{ url: string; top: boolean } | undefined>;
+
+/**
+ * `writtenIn` is what the document of a message's first argument answers when asked for its address, by the message's
+ * location. With none, a message has no argument to ask.
+ */
+async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {}, writtenIn?: WrittenIn): Promise<RawFinding[]> {
   const listeners = new Map<string, (event: unknown) => void>();
   const main = { url: () => `${APP}/` };
   const page = {
@@ -47,7 +53,7 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
       listeners.get('framenavigated')?.(main);
     },
     log: (text, location = '', column = 0, line = 0) =>
-      listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: line, columnNumber: column }), args: () => (writtenIn ? [{ evaluate: writtenIn }] : []) }),
+      listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: line, columnNumber: column }), args: () => (writtenIn ? [{ evaluate: () => writtenIn(location) }] : []) }),
     throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
     answer: (url, status, type = 'document') => respond(url, status, type, 'text/html'),
   });
@@ -82,19 +88,35 @@ describe('a console.error written by an embedded frame', () => {
     expect(gating(findings)).toEqual([[false]]);
   });
 
-  it.each([
-    ['is written by a script of another origin on the main page, such as the app\'s bundle on a CDN', FRAME, 'https://cdn.app.example/bundle.js', {}],
-    ['is written by a script inside a frame, not by the frame\'s document', FRAME, `${EMBED}/inner.js`, {}],
+  const onThePage: WrittenIn = async () => ({ url: `${APP}/`, top: true });
+
+  it.each<[string, string, string, Partial<CheckContext>, WrittenIn?]>([
+    ['is written by a script of another origin on the main page, such as the app\'s bundle on a CDN', FRAME, 'https://cdn.app.example/bundle.js', {}, onThePage],
     ['comes from a frame of the page\'s own origin', `${APP}/inner`, `${APP}/inner`, {}],
     ['comes from a frame of an origin of apiOrigins', FRAME, FRAME, { apiOrigins: [EMBED] }],
     ['comes from a srcdoc frame', 'about:srcdoc', 'about:srcdoc', {}],
     ['names no location', FRAME, '', {}],
-  ])('still gates, with the message of before, when it %s', async (_name, frame, location, ctx: Partial<CheckContext>) => {
-    const [finding] = await evaluate((p) => {
-      p.frame(frame);
-      p.log(ERROR, location);
-    }, ctx);
+  ])('still gates, with the message of before, when it %s', async (_name, frame, location, ctx, writtenIn) => {
+    const [finding] = await evaluate(
+      (p) => {
+        p.frame(frame);
+        p.log(ERROR, location);
+      },
+      ctx,
+      writtenIn,
+    );
     expect(finding).toMatchObject({ gating: true, message: `console.error: ${ERROR}` });
+  });
+
+  it('is advisory and says why, when a script inside a frame writes it and no document can be asked', async () => {
+    const [finding] = await evaluate((p) => {
+      p.frame(FRAME);
+      p.log(ERROR, `${EMBED}/inner.js`);
+    });
+    expect(finding).toMatchObject({
+      gating: false,
+      message: `console.error: ${ERROR} (not gating: written at an address of ${EMBED}, another site, on a page with a frame of another site; which document wrote it could not be told)`,
+    });
   });
 
   // a frame can open the address of a script: what that script logs on the page is still the page's
@@ -104,10 +126,14 @@ describe('a console.error written by an embedded frame', () => {
     ['a document that no answer was seen for', null],
   ])('still gates when the frame at that address holds %s', async (_name, contentType) => {
     const script = `${EMBED}/app.js`;
-    const findings = await evaluate((p) => {
-      p.frame(script, contentType);
-      p.log(ERROR, script);
-    });
+    const findings = await evaluate(
+      (p) => {
+        p.frame(script, contentType);
+        p.log(ERROR, script);
+      },
+      {},
+      onThePage,
+    );
     expect(gating(findings)).toEqual([[true]]);
   });
 
@@ -192,11 +218,16 @@ describe('a console.error written by an embedded frame', () => {
   });
 
   it('gates when the one text past the list is on another origin that turns out to be no frame', async () => {
-    const findings = await evaluate((p) => {
-      p.frame(FRAME);
-      for (const text of many) p.log(text, FRAME);
-      p.log(own, 'https://cdn.app.example/bundle.js');
-    });
+    const findings = await evaluate(
+      (p) => {
+        p.frame(FRAME);
+        for (const text of many) p.log(text, FRAME);
+        p.log(own, 'https://cdn.app.example/bundle.js');
+      },
+      {},
+      // the frame's documents are gone; the bundle's text is in the page's own
+      async (location) => (location === FRAME ? undefined : { url: `${APP}/`, top: true }),
+    );
     expect(gatesAtAll(findings)).toEqual([true]);
   });
 
@@ -401,7 +432,7 @@ describe('the documents asked where a message was written', () => {
     let reads = 0;
     const findings = await evaluate(act, {}, async () => {
       reads++;
-      return FRAME;
+      return { url: FRAME, top: false };
     });
     return [reads, findings];
   }

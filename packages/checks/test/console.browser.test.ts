@@ -152,6 +152,7 @@ describe('console check on what comes from frames (D454)', () => {
         '/frame.html': page(`<script>console.error('${ERROR}');</script>`),
         '/logs.js': respond.text(200, `console.error('${ERROR}');`, 'text/javascript'),
         '/frame-script.html': page('<script src="/logs.js"></script>'),
+        '/frame-goes.html': page('<script src="/logs.js"></script><script>parent.postMessage("logged", "*");</script>'),
         '/noisy.js': respond.text(200, `for (let i = 0; i < 250; i++) console.error('${ERROR}');`, 'text/javascript'),
         '/frame-noisy.html': page('<script src="/noisy.js"></script>'),
         '/refused-403': refusing(403),
@@ -167,6 +168,11 @@ describe('console check on what comes from frames (D454)', () => {
         '/frames/trigger-noisy-frame.html': page(iframe(`${elsewhere}/frame-noisy.html`)),
         '/frames/trigger-cdn-script.html':page(`<script src="${other.url}/logs.js"></script>`),
         '/frames/trigger-vendor-script.html': page(`<script src="${elsewhere}/logs.js"></script>`),
+        // the page takes the frame out as soon as it has logged, and says so itself
+        '/frames/trigger-removed-frame.html': page(
+          `<script>addEventListener('message', function () { document.querySelector('iframe').remove(); console.error('frame removed'); });</script>${iframe(`${elsewhere}/frame-goes.html`)}`,
+        ),
+        '/frames/trigger-srcdoc-ad.html': page(`<iframe title="embedded" srcdoc="<script src='${elsewhere}/logs.js'></script>"></iframe>`),
         '/frames/trigger-own-frame.html': page(iframe('/frames/inner.html')),
         '/frames/inner.html': page(`<script>console.error('${ERROR}');</script>`),
         '/frames/trigger-refused-403.html': page(iframe(`${other.url}/refused-403`)),
@@ -207,6 +213,22 @@ describe('console check on what comes from frames (D454)', () => {
     const r = await run(name);
     expect(r.warnings).toEqual([]);
     expect(r.findings.map((f) => [f.message, f.gating])).toEqual([[`console.error: ${ERROR}`, true]]);
+  });
+
+  // whether the frame still answers when it is asked is a race: it is left out, or reported and advisory
+  it('does not fail on an error of a frame of another site that is removed at once', async () => {
+    const r = await run('trigger-removed-frame');
+    expect(r.warnings).toEqual([]);
+    // the page's own line says that the frame logged and was removed
+    expect(r.findings.filter((f) => f.gating).map((f) => f.message)).toEqual(['console.error: frame removed']);
+  });
+
+  it('reports an error that a script of another site writes from a srcdoc frame as advisory, saying why', async () => {
+    const r = await run('trigger-srcdoc-ad');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.message, f.gating])).toEqual([
+      [`console.error: ${ERROR} (not gating: written at an address of ${elsewhere}, another site, by an embedded document with no address of its own, as a srcdoc or blank frame)`, false],
+    ]);
   });
 
   it('does not fail on a frame of another site that writes more errors than are asked about', async () => {
