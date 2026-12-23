@@ -709,7 +709,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('review')
     .description('write a review pack for a run: screenshots, page text and what the code checks found, for an agent to review like a manual tester')
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
-    .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
+    .option('--max-pages <n>', `review at most this many routes, and the start page on top (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'screen sizes to review, comma-separated: widths or names of the run\'s screens (default: the smallest and the largest of the run)')
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
