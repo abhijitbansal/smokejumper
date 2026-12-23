@@ -35,12 +35,13 @@ export function brokenImages(): string[] {
       const css = image.computedStyleMap();
       const none = (side: number, ...properties: string[]) => side === 0 && properties.some((property) => String(css.get(property)) === '0px');
       if (none(box.width, 'width', 'max-width') || none(box.height, 'height', 'max-height')) return false;
-      // a pixel: one by one, by its box or by what its tag asks for. An image with no size at all is not one
+      // a pixel: a side drawn 1 px, or one that its tag asks to be 0 or 1 and that is drawn no larger, since CSS may draw
+      // it large all the same (`width="0"` with `width: 100%`). An image with no size at all is not one
       const sides = [
         [box.width, image.getAttribute('width')],
         [box.height, image.getAttribute('height')],
       ] as const;
-      return !sides.some(([drawn, asked]) => drawn === 1 || asked === '0' || asked === '1');
+      return !sides.some(([drawn, asked]) => drawn === 1 || (drawn < 1 && (asked === '0' || asked === '1')));
     })
     .map((image) => image.currentSrc || image.src);
 }

@@ -164,6 +164,14 @@ describe('an image of another origin that the page shows a gap for', () => {
     ['lies left in a box that hides what overflows, as a slide gone by', { at: [-9999, 0], within: [{}, { overflowX: 'hidden', overflowY: 'hidden' }] }],
     ['lies left in a box that a transform moved', { at: [-9999, 0], within: [{ transform: 'matrix(1, 0, 0, 1, -9999, 0)' }] }],
     ['was moved left by its own transform', { at: [-9999, 0], style: { translate: '-9999px' } }],
+    // what the tag asks for is not what CSS draws (`width: 100%; height: auto`)
+    ['is drawn large although its tag asks for 0 by 0', { box: [300, 200], attributes: { width: '0', height: '0' } }],
+    ['is drawn large although its tag asks for 1 by 1', { box: [300, 200], attributes: { width: '1', height: '1' } }],
+    ['is drawn 2 wide where its tag asks for a width of 1', { box: [2, 150], attributes: { width: '1' } }],
+    ['is drawn 2 high where its tag asks for a height of 0', { box: [200, 2], attributes: { height: '0' } }],
+    // an attribute counts for its own side only
+    ['is drawn wide where its tag asks for a width of 1, with no height', { box: [300, 0], attributes: { width: '1' } }],
+    ['is drawn high where its tag asks for a height of 1, with no width', { box: [0, 200], attributes: { height: '1' } }],
   ])('is reported when it %s', async (_name, image) => {
     expect(await findings([{ url: `${CDN}/a.png`, status: 404 }], [{ src: `${CDN}/a.png`, ...image }])).toHaveLength(1);
   });
@@ -176,6 +184,11 @@ describe('an image of another origin that leaves no gap', () => {
     ['is on no img element, as a beacon or a CSS picture', []],
     ['is a pixel by its attributes', [{ src: `${CDN}/p.gif`, box: [0, 0], attributes: { width: '1', height: '1' } }]],
     ['is a pixel by its box', [{ src: `${CDN}/p.gif`, box: [1, 1] }]],
+    ['asks for a width of 1 and is drawn 1 wide', [{ src: `${CDN}/p.gif`, box: [1, 150], attributes: { width: '1' } }]],
+    ['asks for a height of 1 and is drawn 1 high', [{ src: `${CDN}/p.gif`, box: [200, 1], attributes: { height: '1' } }]],
+    ['asks for a width of 0 and is drawn with no width', [{ src: `${CDN}/p.gif`, box: [0, 150], attributes: { width: '0' } }]],
+    ['asks for a height of 0 and is drawn with no height', [{ src: `${CDN}/p.gif`, box: [200, 0], attributes: { height: '0' } }]],
+    ['asks for a width of 1 and is drawn under 1 wide', [{ src: `${CDN}/p.gif`, box: [0.5, 150], attributes: { width: '1' } }]],
     ['is hidden', [{ src: `${CDN}/p.gif`, hidden: true }]],
     ['lies wholly left of the document', [{ src: `${CDN}/p.gif`, at: [-9999, 0] }]],
     ['lies wholly above the document', [{ src: `${CDN}/p.gif`, at: [0, -9999] }]],

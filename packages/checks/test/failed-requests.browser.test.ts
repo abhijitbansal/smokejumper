@@ -23,7 +23,7 @@ describe('failed-requests check', () => {
         '/failed-requests/trigger-cross-origin-script.html': (req, res) =>
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title><script src="${other.url}/missing.js"></script><link rel="stylesheet" href="${other.url}/missing.css"></head><body><main><h1>Page</h1></main></body></html>`)(req, res),
         '/failed-requests/clean-cross-origin-fetch-image.html': (req, res) =>
-          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="x" width="1" height="1"><script>fetch('${other.url}/beacon', { mode: 'no-cors' }).catch(function () {});</script></main></body></html>`)(req, res),
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="" width="1" height="1"><script>fetch('${other.url}/beacon', { mode: 'no-cors' }).catch(function () {});</script></main></body></html>`)(req, res),
         '/failed-requests/trigger-cross-origin-image.html': (req, res) =>
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="A product" width="200" height="150"><img src="${other.url}/pixel.gif" alt="" style="display: none"></main></body></html>`)(req, res),
         // images a visitor misses (one with no size at all; one whose words Chromium draws in spite of the size 0, as it does
@@ -34,6 +34,9 @@ describe('failed-requests check', () => {
         // by; and an element that takes the place of `document.images`
         '/failed-requests/trigger-moved-images.html': (req, res) =>
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><form name="images"></form><div style="width:300px;height:200px"><img src="${other.url}/missing.png?filled" alt="" style="width:0;min-width:100%"></div><div style="width:300px;height:200px"><img src="${other.url}/missing.png?filled-bare" style="width:0;min-width:100%"></div><div style="width:300px;height:200px"><img src="${other.url}/missing.png?filled-block" alt="A product" style="display:block;width:0;min-width:100%"></div><div id="list" style="height:100px;overflow:auto"><img src="${other.url}/missing.png?scrolled" alt="" width="200" height="150" style="display:block"><div style="height:2000px"></div></div><div style="width:300px;overflow:hidden"><div style="display:flex;transform:translateX(-900px)"><img src="${other.url}/missing.png?gone" alt="" width="200" height="150"></div></div><script>document.getElementById('list').scrollTop = 1500</script></main></body></html>`)(req, res),
+        // a tag that asks for a size of 0 by 0 on a picture that CSS sizes to its box, as a responsive image often is
+        '/failed-requests/trigger-responsive-image.html': (req, res) =>
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><div style="width:300px"><img src="${other.url}/missing.png?fluid" alt="A product" width="0" height="0" style="width:100%;height:auto"></div></main></body></html>`)(req, res),
         '/failed-requests/trigger-cors.html': respond.html(
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>fetch('${other.url}/data').catch(function () {});</script></main></body></html>`,
         ),
@@ -111,6 +114,12 @@ describe('failed-requests check', () => {
     const r = await run('trigger-moved-images.html');
     expect(r.warnings).toEqual([]);
     expect(r.findings.map((f) => new URL(f.request!.url).search).sort()).toEqual(['?filled', '?filled-bare', '?filled-block', '?gone', '?scrolled']);
+  });
+
+  it('reports a failed image whose tag asks for 0 by 0 and that CSS draws large', async () => {
+    const r = await run('trigger-responsive-image.html');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [new URL(f.request!.url).search, f.gating])).toEqual([['?fluid', false]]);
   });
 
   it('reports a cross-origin image that the page shows a gap for, not one that is hidden, and does not gate', async () => {
