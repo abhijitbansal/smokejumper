@@ -1,15 +1,18 @@
+import { request as pwRequest } from 'playwright';
 import { routeMatches, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
+import { apiContextOptions } from './http-access';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
+import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
 import { authFor } from './run-probes';
 import { emit } from './run-progress';
-import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, recordLeftOutByRedirect, type RunSession } from './run-session';
+import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -22,6 +25,8 @@ interface Crawler {
   /** The crawl origin; it moves when the start URL leads to another origin of the same site. */
   origin: string;
   visited: Set<string>;
+  /** The visited pages that were kept as requested although they were sent elsewhere. */
+  kept: Set<string>;
   /** Where the links led; judged at the end of a signed-in crawl. */
   trail: LinkTrail;
 }
@@ -74,6 +79,8 @@ function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boo
     return null;
   }
   if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
+  // a hop that only its query names is counted already (D438), and its path is left out for nothing else
+  if (!isExcludedPath(s, stopped.pathname) && !isLeftOut(s, stopped.pathname)) return null;
   // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
   const where = new URL(url);
   warnOnce(s, `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`);
@@ -387,14 +394,27 @@ async function refusedThroughAnotherOrigin(c: Crawler, a: Admission, admitted: s
   return to !== undefined && refuseStoppedHop(c.s, new URL(to, admitted), a.url, a.isStart) === null;
 }
 
-/** The page URL to visit, or null when it was visited already or the page limit is reached. */
-function admitVisit(c: Crawler, admitted: string): string | null {
-  if (c.visited.has(admitted)) return null;
+/** The other spelling of a URL: `/x/` for `/x` and the reverse, with the same query. The root has none. */
+function slashTwin(url: string): string {
+  const u = new URL(url);
+  if (u.pathname !== '/') u.pathname = u.pathname.endsWith('/') ? u.pathname.slice(0, -1) : `${u.pathname}/`;
+  return u.href;
+}
+
+/**
+ * The page URL to visit, or null when it was visited already or the page limit is reached. `/x` and `/x/` are one page
+ * when both answered with one (D439); `kept` marks a page kept for where it was sent, which answers differently.
+ */
+function admitVisit(c: Crawler, admitted: string, kept: boolean): string | null {
+  const twin = slashTwin(admitted);
+  const onePage = !kept && !c.kept.has(twin);
+  if (c.visited.has(admitted) || (onePage && c.visited.has(twin))) return null;
   if (c.visited.size >= c.crawl.maxPages) {
-    c.s.refusedByLimit.add(admitted);
+    if (!(onePage && c.s.refusedByLimit.has(twin))) c.s.refusedByLimit.add(admitted);
     return null;
   }
   c.visited.add(admitted);
+  if (kept) c.kept.add(admitted);
   return admitted;
 }
 
@@ -414,6 +434,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
   if (refusedByPath(c, a, pathname, guarded && isDestructivePath(pathname))) return null;
+  if (!isStart && (leftOutByQuery(s, new URL(url)) || leftOutByRobots(s, new URL(url)))) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== normalizeUrl(crawl.startURL)) noteAsked(c.trail, url);
   const landing = landingOfProbe(c, a, await probeAdmission(c, a));
@@ -426,7 +447,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
     warnOnce(s, `${new URL(url).pathname} was redirected to the login page (${new URL(landing.admitted).pathname}); the crawl checked the login page, not the page behind it`);
   }
-  return admitVisit(c, landing.admitted);
+  return admitVisit(c, landing.admitted, landing.keepRequested);
 }
 
 /** The jobs of one round: each admitted page at each crawl viewport. */
@@ -479,20 +500,50 @@ async function crawlRound(c: Crawler, frontier: string[], round: number, widest:
   return next;
 }
 
+/**
+ * Reads the robots.txt of the crawl origin, once, after the start URL was admitted: it is always visited. The request
+ * carries `http` for a trusted origin and never a saved sign-in, and follows no redirect into a path the run keeps from.
+ */
+async function obeyRobots(c: Crawler, start: string[]): Promise<void> {
+  const { s, origin } = c;
+  const api = await pwRequest.newContext(apiContextOptions(httpFor(s, origin), origin));
+  try {
+    const file = await readRobots(api, origin, (hop) => isDestructivePath(hop.pathname) || isLeftOut(s, hop.pathname) || isExcludedPath(s, hop.pathname));
+    if ('rules' in file) s.robots = { origin, start, rules: file.rules };
+    if ('tooLarge' in file) s.warnings.push(`robots.txt of ${origin} is over ${ROBOTS_MAX_BYTES / 1000} KB; its rules are not applied`);
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** Says how much robots.txt left out, and that the start page stands alone when it did: such a crawl is not a silent pass. */
+function sayWhatRobotsLeftOut(c: Crawler): void {
+  const links = c.s.robotsLinks.size;
+  if (links === 0) return;
+  const alone = c.visited.size <= 1;
+  const line = `robots.txt of ${c.origin} left out ${links} ${links === 1 ? 'link' : 'links'}${alone ? ' and only the start page was checked' : ''}; --ignore-robots (or crawl.robots: ignore) checks them`;
+  c.s.warnings.push(line);
+  // a run that checked the start page alone says so on the terminal too, not only in the report
+  if (alone) c.s.deps.log.warn(line);
+}
+
 /** A crawl: admit the start URL, then visit round after round until no page is new. */
 export async function runCrawl(s: RunSession): Promise<void> {
   const crawl = s.plan.crawl;
   if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
   const startURL = normalizeUrl(crawl.startURL);
-  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), trail: newLinkTrail() };
+  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), kept: new Set(), trail: newLinkTrail() };
   s.trustedOrigins.add(c.origin);
   const widest = Math.max(...crawl.viewports);
 
   let frontier: string[] = [];
+  s.admittingStart = true;
   const first = await admit(c, startURL, true);
+  s.admittingStart = false;
   if (first) {
     frontier = [first];
     noteNamed(c.trail, first);
+    if (crawl.obeyRobots) await obeyRobots(c, [startURL, first]);
   }
   let round = 0;
   while (frontier.length > 0) {
@@ -505,4 +556,5 @@ export async function runCrawl(s: RunSession): Promise<void> {
   }
   if (crawl.auth !== undefined && first) judgeLinkTrail(s, c.trail, first);
   if (s.refusedByLimit.size > 0) s.warnings.push(pageLimitSentence(crawl.maxPages, s.refusedByLimit.size));
+  sayWhatRobotsLeftOut(c);
 }

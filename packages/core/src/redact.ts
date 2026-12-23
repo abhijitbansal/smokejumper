@@ -25,6 +25,19 @@ export { REDACTED };
 
 /** A query parameter whose value is a credential, by its name (case-insensitive substring: `access_token`, `apiKey`, `X-Amz-Signature`). */
 const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce|bypass/i;
+// Whole words that only hold a short stem (`key`, `code`, `sig`, `auth`) and name no credential (D435). Every other word
+// keeps the substring rule, joined forms included (`apikey`, `sessionid`, `passcode`), so the list is what becomes
+// readable and nothing else: when in doubt a word stays off it.
+const READABLE_WORDS: ReadonlySet<string> = new Set([
+  'author', 'authors',
+  'keyword', 'keywords',
+  'design', 'designs', 'designer',
+  'assign', 'assignee', 'assignment',
+  'postcode', 'zipcode',
+  'monkey',
+]);
+// A word of a name: it ends at `-`, `_`, `.`, a bracket, a digit or a change of case
+const NAME_WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g;
 
 // A separator, a name, `=`, a value.
 // Separator: `&amp;` (tried ahead of a plain `&`), `?`, `&`, `#` (an OAuth implicit-flow redirect carries its token after
@@ -66,7 +79,8 @@ function decoded(name: string): string {
 
 /** Whether a query parameter name is a credential name (the list `redactText` uses), decoded first. */
 export function isSensitiveQueryName(name: string): boolean {
-  return SENSITIVE_QUERY_NAME.test(decoded(name));
+  const rest = decoded(name).replace(NAME_WORD, (word) => (READABLE_WORDS.has(word.toLowerCase()) ? ' ' : word));
+  return SENSITIVE_QUERY_NAME.test(rest);
 }
 
 /** A name with a sensitive word in it, decoded, bracket suffix included; a suffix after `#` (a selector) does not count. */

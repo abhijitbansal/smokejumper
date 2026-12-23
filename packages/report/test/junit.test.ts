@@ -199,6 +199,66 @@ describe('renderJunit', () => {
     expect(checkout.attrs).toMatchObject({ tests: '5', failures: '0', errors: '0', skipped: '2' });
   });
 
+  it('names the skipped step and says why in the skipped message', () => {
+    const root = parse(
+      renderJunit(
+        report([], {
+          pages: [],
+          flows: [
+            flow({
+              flowId: 'f',
+              status: 'skipped-no-model',
+              steps: [{ index: 0, text: 'Click zebra', status: 'skipped-no-model', reason: 'no visible element is named "zebra"' }],
+            }),
+          ],
+        }),
+      ),
+    );
+    expect(suite(root, '/checkout').children[0]?.children.map((x) => x.attrs.message)).toEqual([
+      'skipped-no-model: a step needs a model and none is configured: step 1 "Click zebra": no visible element is named "zebra"',
+    ]);
+  });
+
+  it('never writes a draft flow as a pass when it failed at one width and passed at another', () => {
+    const run = (viewport: number, status: 'passed' | 'failed') => flow({ draft: true, flowId: 'two-widths', viewport, status, steps: [] });
+    const flows = [run(375, 'failed'), run(1440, 'passed')];
+    for (const order of [flows, [...flows].reverse()]) {
+      const testcase = renderJunit({ ...report([]), flows: order }).split('\n').filter((l) => l.includes('flow:two-widths') || l.includes('<skipped'));
+      expect(testcase).toHaveLength(2);
+      expect(testcase[1]).toContain('draft: failed, does not fail the run');
+    }
+  });
+
+  it('writes a failed flow of a draft spec as skipped, with why it failed and that it does not fail the run', () => {
+    const steps: FlowResult['steps'] = [
+      { index: 0, text: 'Fill Email with a@b.co', status: 'passed', resolvedBy: 'rules' },
+      { index: 1, text: 'Click Place order', status: 'failed', error: 'no element matches' },
+    ];
+    const at = fingerprint('flow', '/checkout', 'flow:a-step:1');
+    const finding = make(0, { id: findingId(at), fingerprint: at, source: 'flow', route: '/checkout', viewports: [1440], message: 'Flow a-step failed at step 2', gating: false });
+    const root = parse(
+      renderJunit(
+        report([finding], {
+          pages: [],
+          flows: [
+            flow({ flowId: 'a-step', draft: true, status: 'failed', steps }),
+            flow({ flowId: 'b-expect', draft: true, status: 'failed', steps: [], expect: { text: 'the cart shows 1 item', status: 'failed', error: 'it shows 0' } }),
+            flow({ flowId: 'c-error', draft: true, status: 'error', attempts: 0, steps: [], error: 'the page did not load' }),
+            flow({ flowId: 'd-passed', draft: true }),
+          ],
+        }),
+      ),
+    );
+    const checkout = suite(root, '/checkout');
+    expect(checkout.children.map((c) => [c.attrs.name, c.children.map((x) => `${x.name}|${x.attrs.message}`)])).toEqual([
+      ['flow:a-step', ['skipped|draft: failed, does not fail the run: step 2 "Click Place order": no element matches']],
+      ['flow:b-expect', ['skipped|draft: failed, does not fail the run: expected "the cart shows 1 item": it shows 0']],
+      ['flow:c-error', ['skipped|draft: failed, does not fail the run: the page did not load']],
+      ['flow:d-passed', []],
+    ]);
+    expect(checkout.attrs).toMatchObject({ tests: '4', failures: '0', errors: '0', skipped: '3' });
+  });
+
   // Final review A7: a flow that never ran because its page did not load, or landed on the login page or another
   // origin (status `error`, attempts 0), has no flow finding (D143), so it used to read as a passed testcase.
   it('writes a flow with status error as an <error type="incomplete"> with its message, counted in errors, never a pass', () => {

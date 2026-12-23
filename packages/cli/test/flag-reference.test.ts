@@ -60,7 +60,7 @@ describe('FLAG_REFERENCE', () => {
   it('lets a crawl of another site store only flags that name nothing of the project', () => {
     const same = FLAG_REFERENCE.filter((r) => r.elsewhere === 'same').map((r) => r.flag);
 
-    expect(same).toEqual(['--quiet', '--verbose', '--dev-server', '--lighthouse', '--json', '--no-model', '--no-judge', '<url>', '--max-pages', '--viewports']);
+    expect(same).toEqual(['--quiet', '--verbose', '--dev-server', '--lighthouse', '--json', '--no-model', '--no-judge', '<url>', '--max-pages', '--viewports', '--ignore-robots']);
   });
 });
 

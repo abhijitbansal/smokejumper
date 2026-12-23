@@ -179,6 +179,8 @@ export interface RunExcluded {
   more: number;
   /** how many globs there were, written only when `patterns` may not list them: a crawl of another site */
   patternCount?: number;
+  /** how many distinct links `crawl.excludeQuery` left out; no name or value of them is stored (D438) */
+  byQuery?: number;
 }
 
 export interface Finding {
@@ -207,6 +209,8 @@ export interface Finding {
 }
 
 export interface StepResult {
+  /** Why a step was not run (D437): what the rules could not do with its sentence. */
+  reason?: string;
   index: number;
   text: string;
   status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
@@ -232,6 +236,8 @@ export interface FlowResult {
   modelCalls: number;
   durationMs: number;
   error?: string;
+  /** Set (true) in a report for a flow of a `status: draft` spec, which never fails the run; absent otherwise (D440). */
+  draft?: true;
 }
 export interface Judgment {
   specId: string;
@@ -304,7 +310,7 @@ export interface RunPlan {
   baseURL: string;
   targets: SpecTarget[];
   /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string; obeyRobots?: boolean };
   /** The screens of the run (D411): the height of each width a page is opened at. A width with no screen here has its own size (`screenForWidth`). */
   screens?: Screen[];
   specs: Spec[];
@@ -314,6 +320,8 @@ export interface RunPlan {
    * leads into one of them is not checked, and no probe follows a redirect into one.
    */
   leftOut?: string[];
+  /** Config `crawl.excludeQuery` (D438): a link with one of these parameters is neither visited nor requested by the link check. */
+  excludeQuery?: string[];
   concurrency: number;
   devServer: boolean;
   runDir: string;
@@ -449,6 +457,8 @@ export interface RunOutcome {
   excludedPaths?: string[];
   /** the paths of `excludedPaths` that a page was asked for and a redirect or a script took to an excluded page: kept whatever their own name is (D412) */
   leftOutByRedirect?: string[];
+  /** How many distinct links were left out by their query (D438). Absent when none. */
+  queryLinks?: number;
   /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
   crawlAuth?: string;
   /**

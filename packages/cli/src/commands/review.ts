@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
+import { checkAppVersion, judgmentSummary, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
@@ -155,11 +155,22 @@ function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefi
 }
 
 /**
+ * The `summary` key with `judgments` counted again (D440), when this review or the one it replaces holds verdicts; else
+ * nothing, so the summary stays as it was read. The exit code is the run's: a verdict of an agent never gates.
+ */
+function countedSummary(raw: Record<string, unknown>, report: Report, review: Record<string, unknown>): { summary?: unknown } {
+  const earlier = (raw.review as { judgments?: unknown } | undefined)?.judgments;
+  if (review.judgments === undefined && earlier === undefined) return {};
+  const verdicts = (review.judgments ?? []) as ReadonlyArray<Report['judgments'][number]>;
+  return { summary: { ...(raw.summary as object), judgments: judgmentSummary(report.judgments, verdicts) } };
+}
+
+/**
  * `review --ingest <file>`: redacts the text of the answer an agent wrote like the findings of the report, then checks
  * it against the answer schema and the run (its routes and widths) and, for the verdicts, against the invariants that
  * `review/pack.json` froze (not the spec files, which may have changed since), so the limits apply to the text as it is
  * stored, and adds it to `report.json` as `review`, in place of any earlier one, with its `kind` and the `coverage` of the
- * pack (D314). A judge-only pack (D236) keeps the findings, the coverage and the kind of an earlier review and replaces only the judgments. Every other key of `report.json` is written back as it
+ * pack (D314). A judge-only pack (D236) keeps the findings, the coverage and the kind of an earlier review and replaces only the judgments. `summary.judgments` counts the verdicts (D440); every other key of `report.json` is written back as it
  * was read, `report.html` is rendered again with the advisory section, and `summary.md` gets the one AI review line between its
  * markers (D317) and nothing else; `junit.xml` and the exit code of the run are not touched: the review never gates (D233).
  * Nothing is written when the answer is not accepted.
@@ -206,7 +217,7 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
   }
   const judgeOnly = packed?.judgeOnly === true;
   const review = storedReview(raw, packed, merged.answer);
-  const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), review };
+  const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), ...countedSummary(raw, report, review), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
   // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment

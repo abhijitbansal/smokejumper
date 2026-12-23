@@ -10,25 +10,65 @@ export interface RunCounts {
   widths: number[];
   /** pages of kind `page` that ran: an entry with `skipped: 'time'` is not a check */
   pageChecks: number;
-  /** pages of kind `flows` that ran (not `skipped`) */
-  flowPasses: number;
+  /** the flows of `flows[]` by how they ended (D440): each flow once, not the pass that ran the flows of a page */
+  journeys: JourneyCounts;
   /** distinct routes with an unsuppressed finding of source `page`, or with no page pass that ran */
   notChecked: number;
 }
 
-export function countRun(report: Pick<Report, 'pages' | 'findings'>): RunCounts {
+/** `passed` holds the healed flows, `failed` the ones that never ran because their page did not load, `skipped` those left out for the budget or the want of a model. */
+export interface JourneyCounts {
+  passed: number;
+  failed: number;
+  skipped: number;
+}
+
+const JOURNEY_KINDS = ['passed', 'skipped', 'failed'] as const;
+const KIND_OF: Record<Report['flows'][number]['status'], (typeof JOURNEY_KINDS)[number]> = {
+  passed: 'passed',
+  healed: 'passed',
+  failed: 'failed',
+  error: 'failed',
+  'skipped-budget': 'skipped',
+  'skipped-no-model': 'skipped',
+};
+
+/** A flow that is listed more than once (one per width) counts once, by its worst end. */
+function journeysOf(flows: Report['flows']): JourneyCounts {
+  const ended = new Map<string, number>();
+  for (const f of flows) {
+    const key = JSON.stringify([f.specId, f.flowId]);
+    ended.set(key, Math.max(ended.get(key) ?? 0, JOURNEY_KINDS.indexOf(KIND_OF[f.status])));
+  }
+  const counts: JourneyCounts = { passed: 0, failed: 0, skipped: 0 };
+  for (const rank of ended.values()) counts[JOURNEY_KINDS[rank] as keyof JourneyCounts]++;
+  return counts;
+}
+
+/**
+ * `summary.judgments` of a report that a review was attached to (D440): the verdicts of the run, with those of the review
+ * in place of the run's for the same invariant of a spec, and added for the others.
+ */
+export function judgmentSummary(
+  run: ReadonlyArray<Pick<Report['judgments'][number], 'specId' | 'invariant' | 'verdict'>>,
+  review: ReadonlyArray<Pick<Report['judgments'][number], 'specId' | 'invariant' | 'verdict'>>,
+): Report['summary']['judgments'] {
+  const key = (j: (typeof run)[number]): string => JSON.stringify([j.specId, j.invariant]);
+  const answered = new Set(review.map(key));
+  const verdicts = [...run.filter((j) => !answered.has(key(j))), ...review];
+  const count = (verdict: Report['judgments'][number]['verdict']): number => verdicts.filter((j) => j.verdict === verdict).length;
+  return { pass: count('pass'), fail: count('fail'), unsure: count('unsure'), skipped: count('skipped-budget') };
+}
+
+export function countRun(report: Pick<Report, 'pages' | 'findings' | 'flows'>): RunCounts {
   const routes = new Set<string>();
   const urls = new Set<string>();
   const widths = new Set<number>();
   const ranRoutes = new Set<string>();
   let pageChecks = 0;
-  let flowPasses = 0;
   for (const p of report.pages) {
     routes.add(p.route);
-    if (p.kind === 'flows') {
-      if (p.skipped === undefined) flowPasses++;
-      continue;
-    }
+    if (p.kind === 'flows') continue;
     urls.add(p.url);
     widths.add(p.viewport);
     if (p.skipped === undefined) {
@@ -39,7 +79,7 @@ export function countRun(report: Pick<Report, 'pages' | 'findings'>): RunCounts 
   const notChecked = new Set<string>();
   for (const route of routes) if (!ranRoutes.has(route)) notChecked.add(route);
   for (const f of report.findings) if (f.source === 'page' && f.status !== 'suppressed') notChecked.add(f.route);
-  return { routes: routes.size, urls: urls.size, widths: [...widths].sort((a, b) => a - b), pageChecks, flowPasses, notChecked: notChecked.size };
+  return { routes: routes.size, urls: urls.size, widths: [...widths].sort((a, b) => a - b), pageChecks, journeys: journeysOf(report.flows), notChecked: notChecked.size };
 }
 
 /** The severities that make a finding worth fixing soon even when it does not fail the run. */
@@ -64,13 +104,18 @@ export function fixCounts(report: Pick<Report, 'findings'>): { mustFix: number; 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The one phrase that says what a run covered: `35 routes at 3 screen sizes = 105 checks, plus 2 user journeys`.
+ * The one phrase that says what a run covered: `35 routes at 3 screen sizes = 105 checks, plus 8 user journeys (6 passed, 2 failed)`.
  * `= N checks` only when every route was checked at every width; otherwise `, N checks` so the sum is never claimed.
  */
 export function countPhrase(counts: RunCounts): string {
-  const { routes, urls, widths, pageChecks, flowPasses } = counts;
-  const journeys = flowPasses > 0 ? `, plus ${plural(flowPasses, 'user journey')}` : '';
-  if (pageChecks === 0 && flowPasses === 0) return '0 routes checked';
+  const { routes, urls, widths, pageChecks } = counts;
+  const { passed, failed, skipped } = counts.journeys;
+  const flows = passed + failed + skipped;
+  const ends = Object.entries({ passed, failed, skipped })
+    .filter(([, n]) => n > 0)
+    .map(([end, n]) => `${n} ${end}`);
+  const journeys = flows > 0 ? `, plus ${plural(flows, 'user journey')} (${ends.join(', ')})` : '';
+  if (pageChecks === 0 && flows === 0) return '0 routes checked';
   if (pageChecks === 0) return `0 page checks${journeys}`;
   const urlPart = urls > routes ? ` (${urls} URLs)` : '';
   const joiner = pageChecks === Math.max(urls, routes) * widths.length ? ' = ' : ', ';

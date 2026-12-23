@@ -102,6 +102,12 @@ export function excludedSentence(excluded: { paths: string[]; more: number } | u
   return `excluded: ${total} ${total === 1 ? 'route' : 'routes'} left out by ${by}: ${plainLine(named.join(', '))}${rest > 0 ? ` and ${rest} more` : ''}`;
 }
 
+/** The terminal line of the links `crawl.excludeQuery` left out, or undefined when there was none (D438). */
+export function queryExcludedSentence(excluded: { byQuery?: number } | undefined): string | undefined {
+  const links = excluded?.byQuery;
+  return links === undefined ? undefined : `excluded: ${links} ${links === 1 ? 'link' : 'links'} left out by their query (crawl.excludeQuery)`;
+}
+
 /** What says that a run has nothing to do because every selected spec is left out. */
 export function everySpecLeftOut(by: string, bySpecFlag: boolean): string {
   return errorText(`every selected spec is left out by ${by}: nothing to run${bySpecFlag ? ' (an exclude wins over --spec)' : ''}`);

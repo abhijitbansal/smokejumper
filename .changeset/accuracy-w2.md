@@ -1,0 +1,18 @@
+---
+'smokejumper': minor
+---
+
+Crawls and flows on real sites:
+
+- A flow click that opens a new tab is followed: the next steps run in that tab, under the same guards.
+- A step is matched against the whole name of a control first, and a skipped step says why (how many controls answer to the name, or none).
+- A crawl no longer visits links that act on a plain visit (`add-to-cart`, `delete`, `action` and the like); `crawl.excludeQuery` sets the names.
+- A crawl of a site that is not your base URL obeys its `robots.txt`; `--ignore-robots` or `crawl.robots` changes that. `/about` and `/about/` are checked once.
+- Query values such as `author=` and `keyword=` are no longer hidden in reports; secrets still are.
+
+Reports and drafts:
+
+- The summary counts user journeys by how they ended (`8 user journeys (6 passed, 2 failed)`).
+- A failed flow of a draft spec shows as skipped, with why, in the JUnit report, not as passed.
+- After `review --ingest`, the judgment counts include your agent's verdicts.
+- A second `plan --ingest` corrects a draft that nobody has changed, instead of skipping it.

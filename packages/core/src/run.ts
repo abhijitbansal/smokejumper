@@ -196,6 +196,7 @@ function buildOutcome(s: RunSession, started: number, startedAt: string): RunOut
     ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
     ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
     ...(byRedirect.length > 0 ? { leftOutByRedirect: byRedirect } : {}),
+    ...(s.queryLinks.size > 0 ? { queryLinks: s.queryLinks.size } : {}),
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: s.refusedByLimit.size } } : {}),
     ...(s.appVersion ? { appVersion: s.appVersion } : {}),

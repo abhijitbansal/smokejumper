@@ -90,6 +90,7 @@ describe('renderSummaryBox', () => {
       '╭──────────────────────────────────────────────────────────╮',
       '│ FAIL  exit 1                                             │',
       '│ 3 routes at 1 screen size = 3 checks                     │',
+      '│   plus 1 user journey (1 failed)                         │',
       '│ Must fix 4   Should fix 2   1 suppressed, 1 baseline     │',
       '│ Fix first                                                │',
       '│   1. [critical] a11y /cart@375,1280: Missing alt text    │',
@@ -137,7 +138,7 @@ describe('renderSummaryBox', () => {
     });
 
     it('colours Must fix red and Should fix yellow only when above 0', () => {
-      const counts = (report: Report): string => renderSummaryBox({ report, reportPath: '/r/report.html' }, RICH_STYLE_60)[3] as string;
+      const counts = (report: Report): string => renderSummaryBox({ report, reportPath: '/r/report.html' }, RICH_STYLE_60).find((line) => line.includes('Must fix')) as string;
 
       expect(counts(failing())).toContain('Must fix \u001b[31m4\u001b[39m   Should fix \u001b[33m2\u001b[39m');
       expect(counts(passing())).toContain('Must fix 0   Should fix 0');
@@ -156,7 +157,7 @@ describe('renderSummaryBox', () => {
         'INCOMPLETE: 1 page pass skipped for the time budget',
         '1 flow passed only on a retry (flaky)',
       ]);
-      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60)).slice(3, 6)).toEqual(plain);
+      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60)).slice(4, 7)).toEqual(plain);
     });
 
     it('has no INCOMPLETE line for a run that exited 1 (control: the same pages)', () => {
@@ -288,6 +289,22 @@ describe('renderSummaryBox', () => {
       expect(after).toEqual(['\u001b[2m  first warning\u001b[22m', '\u001b[2m  second warning\u001b[22m', 'report: /r/report.html']);
       // the box no longer sends the reader to --verbose
       expect(rows(renderSummaryBox({ report: failing(), reportPath: '/r/report.html', verbose: true }, STYLE_60))).toContain('2 warnings (listed below)');
+    });
+  });
+
+  describe('a skipped step (D437)', () => {
+    it('is named in the box with why it was not run', () => {
+      const report: Report = {
+        ...failing(),
+        flows: [
+          {
+            specId: 's', route: '/cart', flowId: 'f', viewport: 1440, status: 'skipped-no-model', attempts: 1, modelCalls: 0, durationMs: 1,
+            steps: [{ index: 0, text: 'Click go', status: 'skipped-no-model', reason: 'gone' }],
+          },
+        ],
+      };
+
+      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60))).toContain('skipped step: /cart f, step 1 "Click go": gone');
     });
   });
 

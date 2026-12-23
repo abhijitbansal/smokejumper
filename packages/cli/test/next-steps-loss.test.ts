@@ -39,6 +39,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--base-url': 'scope',
   '--spec': 'scope',
   '--exclude': 'scope',
+  '--ignore-robots': 'scope',
   '--tag': 'scope',
   '--changed': 'scope',
   '--base': 'scope',
@@ -103,7 +104,10 @@ const OWN_ADDRESS = 'the hinted command names its own address in its words, and 
 const NOT_THE_OWN_ADDRESS = '--project changes nothing for the address of the config, and a hint for another address is not offered (H11), so nothing is dropped';
 const SETS_UP_THE_SAVE = 'it says where to read the sign-in from or which origins to keep, which only the save used; run reads the saved file';
 
+const ROBOTS_ONLY_FEWER = 'without it the hinted command reads robots.txt as usual, so it loads fewer pages and never more';
 const LOSSES: Readonly<Record<string, string>> = {
+  '--ignore-robots baseline': ROBOTS_ONLY_FEWER,
+  '--ignore-robots plan': ROBOTS_ONLY_FEWER,
   '--no-judge baseline': 'baseline turns the model off before it runs, so there is no judge for the hinted command to turn off',
   '--no-judge plan': 'plan has no advisory judge: only a run judges its pages, and plan drafts the specs',
   '--no-model baseline': 'baseline turns the model off itself (recordBaseline), so the hinted command calls none either',

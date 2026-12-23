@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { DEFAULT_EXCLUDES, hasHttpAccess, InfraError, isDestructivePath, maskPath, redactText } from '@smokejumper/core';
 import {
   applyEnvHeaders,
+  hasListedQuery,
   loadSpecs,
   matchesExcludeGlobs,
   resolveSpecUrl,
@@ -101,6 +102,8 @@ interface CrawlState {
   /** the base path: a page outside it is not the app being planned (D230) */
   prefix: string;
   excludes: string[];
+  /** `crawl.excludeQuery` (D438): a link with one of these parameters is not followed */
+  excludeQuery: readonly string[];
   /** a crawl that sends http.headers or http.credentials never requests a logout or delete path, as a run does (D304) */
   carriesAccess: boolean;
   unrequested: Map<string, SkippedPage>;
@@ -154,7 +157,7 @@ function followLinks(page: Crawled, state: CrawlState, found: string[]): void {
       state.unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
       continue;
     }
-    if (matchesExcludeGlobs(state.excludes, u.pathname) || state.seen.has(u.href)) continue;
+    if (matchesExcludeGlobs(state.excludes, u.pathname) || hasListedQuery(u, state.excludeQuery) || state.seen.has(u.href)) continue;
     state.seen.add(u.href);
     found.push(u.href);
   }
@@ -171,6 +174,7 @@ export async function crawlAll(
     start,
     prefix: basePathOf(start.href),
     excludes,
+    excludeQuery: config.crawl.excludeQuery,
     carriesAccess: hasHttpAccess(config.http),
     unrequested: new Map(),
     seen: new Set<string>([start.href]),

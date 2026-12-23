@@ -267,8 +267,10 @@ function flowDetail(f: FlowResult): string {
     }
     case 'skipped-budget':
       return 'the model or time budget ran out';
-    case 'skipped-no-model':
-      return 'a step needs a model and none is configured';
+    case 'skipped-no-model': {
+      const step = f.steps.find((s) => s.reason !== undefined);
+      return step ? `step ${step.index + 1} "${step.text}" needs a model: ${step.reason}` : 'a step needs a model and none is configured';
+    }
     case 'healed': {
       const healed = f.steps.filter((s) => s.status === 'healed').map((s) => s.index + 1);
       if (healed.length === 0) return 'healed; commit the updated cache';

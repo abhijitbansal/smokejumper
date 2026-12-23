@@ -28,7 +28,7 @@ const LINES = [
   '[12/42] /checkout@375 2 findings 1.8s\n',
   'round 2: 14 new pages\n',
   'crawling signed in as "user"\n',
-  'smokejumper FAIL (exit 1): 14 routes at 3 screen sizes = 42 checks, plus 2 user journeys; 9 findings (7 fail the run, 1 suppressed, 0 baseline)\n',
+  'smokejumper FAIL (exit 1): 14 routes at 3 screen sizes = 42 checks, plus 2 user journeys (2 passed); 9 findings (7 fail the run, 1 suppressed, 0 baseline)\n',
   '  [high] overflow /products@375: Text is clipped\n',
   'shareable copy: /app/.smokejumper/runs/20261203-153012-a1b2/smokejumper-20261203-153012-a1b2.html\n',
   'report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html\n',

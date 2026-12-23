@@ -27,10 +27,10 @@ type _RolesFitPlaywright = Assert<[LocatorRole] extends [PlaywrightRole] ? true 
 
 export type Locator =
   | { role: LocatorRole; name: string; exact?: boolean }
-  | { label: string }
-  | { placeholder: string }
+  | { label: string; exact?: boolean }
+  | { placeholder: string; exact?: boolean }
   | { testId: string }
-  | { text: string }
+  | { text: string; exact?: boolean }
   | { css: string };
 
 export const ACTION_KINDS = ['click', 'fill', 'select', 'check', 'uncheck', 'press', 'goto', 'wait'] as const;
@@ -79,10 +79,10 @@ const kindError = (kinds: readonly string[]) => (issue: RawIssue) =>
 export const LocatorSchema = z.union(
   [
     z.strictObject({ role: z.enum(LOCATOR_ROLES), name: nonEmpty(200), exact: z.boolean().optional() }),
-    z.strictObject({ label: nonEmpty(200) }),
-    z.strictObject({ placeholder: nonEmpty(200) }),
+    z.strictObject({ label: nonEmpty(200), exact: z.boolean().optional() }),
+    z.strictObject({ placeholder: nonEmpty(200), exact: z.boolean().optional() }),
     z.strictObject({ testId: nonEmpty(200) }),
-    z.strictObject({ text: nonEmpty(200) }),
+    z.strictObject({ text: nonEmpty(200), exact: z.boolean().optional() }),
     z.strictObject({ css: nonEmpty(500) }),
   ],
   { error: locatorError },

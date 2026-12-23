@@ -308,7 +308,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
   program
     .command('plan')
-    .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec')
+    .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec, but --ingest corrects an untouched draft that the same run wrote')
     .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>; with --refresh, the routes whose specs to refresh')
     .option('--all', 'crawl from the base URL and draft every route without a spec')
     .option('--base-url <url>', 'override baseURL from the config')

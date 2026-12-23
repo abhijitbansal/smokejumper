@@ -39,6 +39,19 @@ export const DEFAULT_LOGIN_PATHS: readonly string[] = [
   '/api/auth/signin/**',
 ];
 
+/**
+ * Query parameters that make a plain GET do something (`crawl.excludeQuery`, D438): a link with one is neither visited
+ * nor requested by the link check. Matched as whole names, in any case. A list in the config replaces this one.
+ */
+export const DEFAULT_EXCLUDE_QUERY: readonly string[] = ['add-to-cart', 'addtocart', 'add_to_cart', 'remove_item', 'action', 'delete'];
+
+/** Whether `url` carries one of the parameters `names` lists: whole names, in any case. */
+export function hasListedQuery(url: URL, names: readonly string[]): boolean {
+  if (names.length === 0 || url.search === '') return false;
+  const listed = new Set(names.map((name) => name.toLowerCase()));
+  return [...url.searchParams.keys()].some((name) => listed.has(name.toLowerCase()));
+}
+
 export interface ModelPricing {
   inputPerMTok: number;
   outputPerMTok: number;
@@ -88,7 +101,7 @@ export interface ResolvedConfig {
   };
   cache: { dir: string };
   budget: { maxUsdPerRun: number; maxMinutes: number };
-  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; auth?: string };
+  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; excludeQuery: string[]; robots: 'auto' | 'respect' | 'ignore'; auth?: string };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
@@ -148,7 +161,7 @@ export const NESTED_KEYS: Record<string, readonly string[]> = {
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
-  crawl: ['maxPages', 'sameOrigin', 'exclude', 'auth'],
+  crawl: ['maxPages', 'sameOrigin', 'exclude', 'excludeQuery', 'robots', 'auth'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
@@ -386,6 +399,8 @@ export const ConfigSchema = z.object({
       maxPages: z.number().int().min(1).max(1000).default(50),
       sameOrigin: z.literal(true).default(true),
       exclude: z.array(z.string().min(1)).default([]),
+      excludeQuery: z.array(z.string().min(1)).default([...DEFAULT_EXCLUDE_QUERY]),
+      robots: z.enum(['auto', 'respect', 'ignore']).default('auto'),
       auth: z.string().min(1).optional(),
     })
     .prefault({}),

@@ -62,6 +62,7 @@ const runExcluded = z.object({
   paths: z.array(z.string()).max(MAX_EXCLUDED_PATHS),
   more: z.number().int().min(0),
   patternCount: z.number().int().min(0).optional(),
+  byQuery: z.number().int().min(1).optional(),
 });
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
@@ -156,6 +157,7 @@ const stepResult = z.object({
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model']),
   resolvedBy: z.enum(['cache', 'rules', 'model']).optional(),
   error: z.string().optional(),
+  reason: z.string().optional(),
 });
 const flowResult = z.object({
   specId: reportName,
@@ -165,6 +167,7 @@ const flowResult = z.object({
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error']),
   attempts: z.number(),
   flaky: z.boolean().optional(),
+  draft: z.literal(true).optional(),
   steps: z.array(stepResult),
   expect: z
     .object({

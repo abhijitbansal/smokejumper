@@ -49,7 +49,7 @@ const FAILING_CHANGED_COMMENT = [
   '<!-- smokejumper:report -->',
   '## smokejumper: FAIL',
   '',
-  '**1 gating finding.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
+  '**1 gating finding.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, plus 2 user journeys (1 passed, 1 failed), 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
   '',
   'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
   '',
@@ -175,9 +175,12 @@ describe('renderMarkdown', () => {
     for (let r = 1; r <= 35; r++) {
       for (const viewport of [375, 768, 1440]) pages.push({ ...base.pages[0]!, route: `/r${r}`, url: `http://localhost:3100/r${r}`, viewport });
     }
-    pages.push({ ...base.pages[0]!, route: '/r1', kind: 'flows', viewport: 1440 }, { ...base.pages[0]!, route: '/r2', kind: 'flows', viewport: 1440 });
-    const md = renderMarkdown({ ...base, pages, summary: { ...base.summary, pages: pages.length } });
-    expect(md).toContain('35 routes at 3 screen sizes = 105 checks, plus 2 user journeys, 1 finding (');
+    pages.push({ ...base.pages[0]!, route: '/r1', kind: 'flows', viewport: 1440 });
+    const journey = { specId: 'r1', route: '/r1', viewport: 1440, status: 'passed' as const, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+    // two journeys, one pass
+    const flows = [{ ...journey, flowId: 'buy' }, { ...journey, flowId: 'return' }];
+    const md = renderMarkdown({ ...base, pages, flows, summary: { ...base.summary, pages: pages.length } });
+    expect(md).toContain('35 routes at 3 screen sizes = 105 checks, plus 2 user journeys (2 passed), 1 finding (');
     expect(md).not.toContain('page passes');
     expect(md).not.toContain('107');
   });
@@ -482,6 +485,24 @@ describe('renderMarkdown', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  it('names the skipped step and says why, on one table line whatever the page text holds', () => {
+    const md = renderMarkdown(
+      report([], {
+        flows: [
+          flow({
+            flowId: 'b',
+            status: 'skipped-no-model',
+            steps: [
+              { index: 0, text: 'Click Help', status: 'passed' },
+              { index: 1, text: 'Click "api"', status: 'skipped-no-model', reason: '"api" matches 2 visible elements (link "api", link "a|b")' },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(md).toContain('\n| /checkout | b | skipped-no-model | step 2 "Click "api"" needs a model: "api" matches 2 visible elements (link "api", link "a\\|b") |\n');
   });
 
   it('links the CI run when runUrl is given, and not otherwise', () => {

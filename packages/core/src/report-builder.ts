@@ -309,6 +309,9 @@ function judgmentCounts(outcome: RunOutcome): Report['summary']['judgments'] {
 
 /** The `run` block: what the run was and did, with the safety list cut at `MAX_SAFETY_PATHS`. */
 function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[]): Report['run'] {
+  // `run.excluded` is there when the run was told to leave something out, or left a link out by its query (D438)
+  const told = meta.excluded === undefined ? undefined : runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect);
+  const excluded = outcome.queryLinks === undefined ? told : { ...(told ?? { patterns: [], paths: [], more: 0 }), byQuery: outcome.queryLinks };
   return {
     id: meta.runId,
     runName: meta.runName ?? null,
@@ -333,7 +336,7 @@ function runBlock(outcome: RunOutcome, meta: ReportMeta, skippedPaths: string[])
     ...(meta.asked !== undefined ? { asked: boundedAsked(meta.asked) } : {}),
     ...(meta.screens !== undefined && outcome.pages.length > 0 ? { screens: runScreensOf(outcome.pages.map((p) => p.viewport), meta.screens) } : {}),
     ...(outcome.looked !== undefined ? { looked: outcome.looked } : {}),
-    ...(meta.excluded !== undefined ? { excluded: runExcludedOf(meta.excluded, outcome.excludedPaths, outcome.leftOutByRedirect) } : {}),
+    ...(excluded !== undefined ? { excluded } : {}),
     ...(meta.anonymous === true ? { anonymous: true as const } : {}),
   };
 }
@@ -439,7 +442,7 @@ export function buildReport(outcome: RunOutcome, meta: ReportMeta, opts: BuildRe
     summary: summaryOf(outcome, meta, findings, specById),
     pages: outcome.pages.map(withoutDraftIncomplete(specById)).map(withCappedRules(cutRules)),
     findings,
-    flows: outcome.flows,
+    flows: outcome.flows.map((f) => (specById.get(f.specId)?.frontmatter.status === 'draft' ? { ...f, draft: true } : f)),
     judgments: outcome.judgments,
     ...(outcome.judgeInputs.length > 0 ? { judgeInputs: outcome.judgeInputs } : {}),
     ...(meta.impact ? { impact: meta.impact } : {}),

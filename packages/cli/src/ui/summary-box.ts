@@ -1,5 +1,5 @@
 import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { anomalyLine } from '../commands/summary';
+import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { screensLine, wasSignedIn } from '../screens-note';
@@ -118,11 +118,19 @@ function nextSection(hints: readonly Hint[], inner: number, room: number): strin
 type Add = (...parts: Part[]) => void;
 type SummaryReport = SummaryInput['report'];
 
+/** The count phrase, its user journeys on a row of their own when the box is too narrow for one: how they ended must not be cut off. */
+function countRows(report: SummaryReport, inner: number): string[] {
+  const phrase = countPhrase(countRun(report));
+  const at = phrase.indexOf(', plus ');
+  if (at === -1 || visibleWidth(phrase) <= inner) return [phrase];
+  return [phrase.slice(0, at), `${HINT_INDENT}${phrase.slice(at + 2)}`];
+}
+
 /** The verdict, the counts and what the run did not finish. */
-function addHead(report: SummaryReport, add: Add): void {
+function addHead(report: SummaryReport, add: Add, inner: number): void {
   const { word, tone } = verdictOf(report.summary.exitCode);
   add([word, tone, 'bold'], [`  exit ${report.summary.exitCode}`]);
-  add([countPhrase(countRun(report))]);
+  for (const row of countRows(report, inner)) add([row]);
   const { mustFix: must, shouldFix: should } = fixCounts(report);
   add(
     ['Must fix '], count(must, 'fail'),
@@ -168,6 +176,7 @@ function compareRows(text: string, inner: number): string[] {
 function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
+  for (const line of skippedStepLines(report)) add([line]);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {
@@ -194,7 +203,7 @@ export function renderSummaryBox(input: SummaryInput, style: Style): string[] {
   const body: string[] = [];
   const add = (...parts: Part[]): void => void body.push(boxLine(parts, inner, style));
 
-  addHead(report, add);
+  addHead(report, add, inner);
   addFixes(report, add, style);
   addSlowest(report, add);
   addNotes(input, add, inner);

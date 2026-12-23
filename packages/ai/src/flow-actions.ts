@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
+import { redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { resolveSpecUrl } from '@smokejumper/spec';
 import { urlAssertionHolds } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
@@ -21,6 +21,8 @@ export interface ActionScope {
   /** The stop on record for the whole flow (a navigation the guard stopped in any tab), or null. */
   halted: Halted;
   timeouts: Timeouts;
+  /** Goes on in a tab that an action opened (D436); called between the actions of one step. */
+  followTab?: () => Promise<void>;
 }
 
 const POLL_MS = 100;
@@ -48,10 +50,10 @@ export const msg = (e: unknown): string => (e instanceof Error ? e.message : Str
 
 export function locate(page: Page, t: Locator): PwLocator {
   if ('role' in t) return page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name: t.name, ...(t.exact ? { exact: true } : {}) });
-  if ('label' in t) return page.getByLabel(t.label);
-  if ('placeholder' in t) return page.getByPlaceholder(t.placeholder);
+  if ('label' in t) return page.getByLabel(t.label, t.exact ? { exact: true } : {});
+  if ('placeholder' in t) return page.getByPlaceholder(t.placeholder, t.exact ? { exact: true } : {});
   if ('testId' in t) return page.getByTestId(t.testId);
-  if ('text' in t) return page.getByText(t.text);
+  if ('text' in t) return page.getByText(t.text, t.exact ? { exact: true } : {});
   return page.locator(t.css);
 }
 
@@ -165,7 +167,9 @@ async function perform(scope: ActionScope, action: Action): Promise<string | und
 
 export async function runActions(scope: ActionScope, actions: Action[]): Promise<string | undefined> {
   let first: string | undefined;
-  for (const a of actions) {
+  for (const [index, a] of actions.entries()) {
+    // the next action of one step is for the tab the last one opened
+    if (index > 0) await scope.followTab?.();
     // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
     const stop = scope.halted();
     if (stop !== null) throw stop;
@@ -175,15 +179,103 @@ export async function runActions(scope: ActionScope, actions: Action[]): Promise
   return first;
 }
 
-/** The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. */
+/** The same target matching the whole name only, or null for a locator that has no name to be whole. */
+function wholeName(t: Locator): Locator | null {
+  return 'testId' in t || 'css' in t ? null : { ...t, exact: true };
+}
+
+const visibleCount = (page: Page, t: Locator): Promise<number> => locate(page, t).filter({ visible: true }).count();
+
+/** The first alternative that one element answers by its whole name; `ambiguous` when some name is whole on several. */
+async function byWholeName(page: Page, alternatives: Action[]): Promise<{ found: Action | null; ambiguous: boolean }> {
+  let ambiguous = false;
+  for (const alt of alternatives) {
+    const target = 'target' in alt && alt.target !== undefined ? wholeName(alt.target) : null;
+    if (target === null) continue;
+    const count = await visibleCount(page, target);
+    // a text match is any element that says the word: it does not settle two controls of one name
+    if (count === 1 && !(ambiguous && 'text' in target)) return { found: { ...alt, target } as Action, ambiguous };
+    if (count > 1) ambiguous = true;
+  }
+  return { found: null, ambiguous };
+}
+
+/**
+ * The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. A
+ * whole-name match is tried over every alternative before a part-of-the-name match, and two of the same whole name are
+ * never settled by a part of another (D437).
+ */
 export async function firstResolvable(scope: ActionScope, alternatives: Action[]): Promise<Action | null> {
   return pollUntil(scope.timeouts.resolveMs, async () => {
+    const preferred = alternatives[0];
+    if (preferred !== undefined && (!('target' in preferred) || preferred.target === undefined)) return preferred;
+    const whole = await byWholeName(scope.page, alternatives);
+    if (whole.found !== null || whole.ambiguous) return whole.found;
     for (const alt of alternatives) {
       if (!('target' in alt) || alt.target === undefined) return alt;
-      if ((await locate(scope.page, alt.target).filter({ visible: true }).count()) === 1) return alt;
+      if ((await visibleCount(scope.page, alt.target)) === 1) return alt;
     }
     return null;
   });
+}
+
+/** The most matching elements a reason names, and the most characters of one name. */
+const NAMED_MATCHES = 3;
+const MAX_NAME_CHARS = 40;
+
+/**
+ * How an element reads in a reason: its kind and its name on one line, masked and cut. The name is page text, so what is
+ * inside a form control or an editable element (what somebody typed) is never part of it.
+ */
+async function describe(el: PwLocator): Promise<string> {
+  const [kind, name] = await el.evaluate((node): [string, string] => {
+    const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null };
+    const controls = 'input, select, textarea, [contenteditable]';
+    const written = (root: Node | undefined): string | undefined => {
+      if (root === undefined) return undefined;
+      const copy = root.cloneNode(true) as HTMLElement;
+      for (const control of copy.querySelectorAll(controls)) control.remove();
+      return copy.textContent ?? '';
+    };
+    const tag = e.tagName.toLowerCase();
+    const field = e.matches(controls) || e.isContentEditable;
+    const byTag = tag === 'a' ? 'link' : tag === 'button' ? 'button' : field ? 'field' : 'element';
+    const own = field ? (written(e.labels?.[0]) ?? e.getAttribute('placeholder')) : written(e);
+    return [e.getAttribute('role') ?? byTag, e.getAttribute('aria-label') ?? own ?? ''];
+  });
+  return `${kind} "${redactAndCut(name.replace(/\s+/g, ' ').trim(), MAX_NAME_CHARS)}"`;
+}
+
+/** The name the alternatives look for: the one of their first target. */
+function nameSought(alternatives: Action[]): string | undefined {
+  const target = alternatives.flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []))[0];
+  if (target === undefined) return undefined;
+  if ('role' in target) return target.name;
+  if ('label' in target) return target.label;
+  if ('placeholder' in target) return target.placeholder;
+  return 'text' in target ? target.text : undefined;
+}
+
+/** Why no rule alternative could be taken: how many visible elements answer to the name, and which. */
+export async function whyUnresolved(scope: ActionScope, alternatives: Action[]): Promise<string | undefined> {
+  const name = nameSought(alternatives);
+  if (name === undefined) return undefined;
+  const targets = alternatives.flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []));
+  const controls = targets.filter((t) => !('text' in t));
+  const whole = controls.flatMap((t) => wholeName(t) ?? []);
+  // what was ambiguous is what is named: whole names before parts of names, and controls before texts (a text match counts
+  // every element that says the word)
+  for (const group of [whole, controls, targets]) {
+    const [head, ...rest] = group.map((t) => locate(scope.page, t));
+    if (head === undefined) continue;
+    const all = rest.reduce((joined, next) => joined.or(next), head).filter({ visible: true });
+    const count = await all.count();
+    if (count < 2) continue;
+    const named: string[] = [];
+    for (let i = 0; i < Math.min(count, NAMED_MATCHES); i++) named.push(await describe(all.nth(i)));
+    return `"${name}" matches ${count} visible elements (${named.join(', ')}${count > NAMED_MATCHES ? ', …' : ''})`;
+  }
+  return `no visible element is named "${name}"`;
 }
 
 async function checkUrl(scope: ActionScope, a: Extract<Assertion, { kind: 'url' }>): Promise<void> {

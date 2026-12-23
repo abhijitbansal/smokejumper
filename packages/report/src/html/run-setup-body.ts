@@ -66,7 +66,8 @@ function excludedBody(excluded: RunExcluded): string {
   const patterns = excluded.patterns.length === 0 ? '' : `<p class="rs-note">${e(COPY.setup.excludedPatterns)}</p>${codeList(excluded.patterns)}`;
   const paths = excluded.paths.length === 0 ? '' : `<p class="rs-note">${e(COPY.setup.excludedPaths)}</p>${codeList(excluded.paths)}`;
   const more = excluded.more >= 1 ? `<p class="rs-note">${e(COPY.setup.more(excluded.more))}</p>` : '';
-  return `${patterns}${paths}${more}`;
+  const byQuery = excluded.byQuery === undefined ? '' : `<p class="rs-note">${e(COPY.setup.excludedByQuery(excluded.byQuery))}</p>`;
+  return `${patterns}${paths}${more}${byQuery}`;
 }
 
 function flagRows(flags: RunConfig['flags']): string {

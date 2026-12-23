@@ -8,6 +8,7 @@ import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
 import { proposeFlows } from '../src/commands/plan-ingest-flows';
+import { readWritten, redraftOf, rewriteDraft, type Redraft } from '../src/commands/plan-redraft';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { configYaml } from './helpers';
@@ -324,10 +325,108 @@ describe('plan --ingest', () => {
 
       expect(r.code).toBe(0);
       expect(r.stdout).toBe(
-        ['skipped: a spec now covers /pricing', `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`, 'not drafted: /contact', ''].join('\n'),
+        ['skipped: a spec now covers /pricing (not replaced: its status is not draft)', `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`, 'not drafted: /contact', ''].join('\n'),
       );
       expect(await readFile(join(p.specsDir, 'pricing.md'), 'utf8')).toBe(SPEC('/pricing'));
       expect(await specFiles(p.specsDir)).toEqual(['pricing.md', 'specs.yaml']);
+    });
+
+    describe('a later ingest of the same run corrects its own drafts (D440)', () => {
+      const YAML = join('smokejumper', 'specs', 'specs.yaml');
+      const first = async (args: string[] = []) => {
+        const p = await packed({}, ['/pricing', '/about']);
+        expect((await ingest(p, answerOf([draft('/pricing'), draft('/about')]), args)).code).toBe(0);
+        return p;
+      };
+      const corrected = answerOf([draft('/about', { purpose: 'The corrected purpose.' })]);
+      const purposes = async (p: Packed) => (await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.purpose]);
+      const yamlOf = (p: Packed) => readFile(join(p.specsDir, 'specs.yaml'), 'utf8');
+      const notReplaced = (why: string) => `skipped: a spec now covers /about (not replaced: ${why})`;
+
+      it('rewrites the entry of specs.yaml it wrote and leaves the rest of the file as it was, as often as asked', async () => {
+        const p = await first();
+        await writeFile(join(p.specsDir, 'specs.yaml'), (await yamlOf(p)).replace('What /pricing is for.', 'Edited by a person.'));
+        const before = await yamlOf(p);
+
+        const r = await ingest(p, corrected);
+
+        expect(r).toMatchObject({ code: 0, stderr: '' });
+        expect(r.stdout).toBe(`not drafted: /pricing\nredrafted about in ${YAML} (/about)\n`);
+        expect(await yamlOf(p)).toBe(before.replace('What /about is for.', 'The corrected purpose.'));
+        const again = await ingest(p, answerOf([draft('/about', { purpose: 'A third purpose.' })]));
+        expect(again.stdout).toContain(`redrafted about in ${YAML} (/about)`);
+        expect(await purposes(p)).toEqual([['pricing', 'Edited by a person.'], ['about', 'A third purpose.']]);
+      });
+
+      it('rewrites a .md draft it wrote', async () => {
+        const p = await first(['--format', 'md']);
+
+        const r = await ingest(p, corrected);
+
+        expect(r.stdout).toBe(`not drafted: /pricing\nredrafted ${join('smokejumper', 'specs', 'about.md')} (/about)\n`);
+        expect(await specFiles(p.specsDir)).toEqual(['about.md', 'pricing.md']);
+        expect(await purposes(p)).toEqual([['about', 'The corrected purpose.'], ['pricing', 'What /pricing is for.']]);
+      });
+
+      it.each([
+        // at the start of a line: the legend comment of the file speaks of statuses too
+        ['its status is not draft', (text: string) => text.replace(/^status: draft/m, 'status: approved')],
+        ['a flow of it was accepted', (text: string) => text.replace('flows: []', 'flows:\n  - id: pick\n    steps: [Click Pro]\n    expect: shows "Pro"')],
+        ['it is not as the last ingest of this run wrote it', (text: string) => text.replace('What /about is for.', 'Edited by a person.')],
+      ])('leaves a draft alone and says why: %s', async (why, change) => {
+        const p = await first(['--format', 'md']);
+        const file = join(p.specsDir, 'about.md');
+        const edited = change(await readFile(file, 'utf8'));
+        expect(edited).not.toBe(await readFile(file, 'utf8'));
+        await writeFile(file, edited);
+        expect((await loadSpecs(p.specsDir, p.cwd)).errors).toEqual([]);
+
+        const r = await ingest(p, corrected);
+
+        expect(r.code).toBe(0);
+        expect(r.stdout).toBe(`not drafted: /pricing\n${notReplaced(why)}\n`);
+        expect(await readFile(file, 'utf8')).toBe(edited);
+      });
+
+      it('files the flows of a corrected draft as a proposal, and writes none into the draft', async () => {
+        const p = await first();
+
+        const r = await ingest(p, answerOf([draft('/about', { flows: [FLOW] })]));
+
+        expect(r.stderr).toContain('spec about: proposal (flows)');
+        const proposals = JSON.parse(await readFile(join(runDirOf(p), PROPOSALS), 'utf8')) as { proposals: Array<{ specId: string }> };
+        expect(proposals.proposals.map((x) => x.specId)).toEqual(['about']);
+        expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => s.frontmatter.flows)).toEqual([[], []]);
+      });
+
+      it.each([['md'], ['yaml']])('writes nothing over a %s draft that changed after it was looked at', async (format) => {
+        const p = await first(['--format', format]);
+        const spec = (await loadSpecs(p.specsDir, p.cwd)).specs.find((s) => s.id === 'about')!;
+        const record = (await readWritten(dirname(p.answerPath))).get('/about');
+        const stands = await redraftOf([spec], record);
+        expect(stands).toMatchObject({ spec });
+        const edited = (await readFile(spec.file, 'utf8')).replace('What /about is for.', 'Edited while the ingest ran.');
+        await writeFile(spec.file, edited);
+        const newDraft = { frontmatter: { ...spec.frontmatter, purpose: 'The corrected purpose.' }, body: spec.body, drafted: 'model' as const };
+
+        const written = await rewriteDraft({ baseURL: 'http://localhost:3100', replaces: stands as Redraft, route: '/about', draft: newDraft, who: {}, day: '2026-12-22' });
+
+        expect(written).toBeNull();
+        expect(await readFile(spec.file, 'utf8')).toBe(edited);
+      });
+
+      it('leaves a draft alone that another run wrote', async () => {
+        const p = await first();
+        const otherPlan = join(p.cwd, '.smokejumper', 'runs', '20261212-090000-efgh', 'plan');
+        await mkdir(otherPlan, { recursive: true });
+        await writeFile(join(otherPlan, 'pack.json'), await readFile(join(dirname(p.answerPath), 'pack.json'), 'utf8'));
+        const before = await yamlOf(p);
+
+        const r = await ingest({ ...p, answerPath: join(otherPlan, 'answer.json') }, corrected);
+
+        expect(r.stdout).toBe(`not drafted: /pricing\n${notReplaced('it is not as the last ingest of this run wrote it')}\n`);
+        expect(await yamlOf(p)).toBe(before);
+      });
     });
 
     it('is not overwritten when it holds the file name of a draft for another route: the draft takes the next free name', async () => {

@@ -19,6 +19,7 @@ const RULES = ['secret-in-url', 'secret-in-page', 'mixed-content', 'cookie-flags
 export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fromEntries([
   ['exclude', 'added-less'],
   ['crawl.exclude', 'added-less'],
+  ['crawl.excludeQuery', 'added-less'],
   ['perf.longRequests', 'added-less'],
   ['apiOrigins', 'removed-less'],
   ['ignore', 'added-softer'],
@@ -34,7 +35,7 @@ export const SETTING_DIRECTIONS: Readonly<Record<string, Direction>> = Object.fr
   ...listed(
     'baseURL', 'framework', 'specsDir', 'viewports', 'auth', 'http.headers', 'http.credentials', 'http.ignoreHTTPSErrors',
     'app.version', 'model.baseURL', 'model.name', 'model.planner', 'model.apiKeyEnv', 'model.pricing', 'cache.dir', 'budget.maxUsdPerRun',
-    'budget.maxMinutes', 'crawl.sameOrigin', 'crawl.auth', 'baseline.file', 'impact.ignore', 'impact.global', 'capture.fullPage',
+    'budget.maxMinutes', 'crawl.sameOrigin', 'crawl.auth', 'baseline.file', 'impact.ignore', 'impact.global', 'capture.fullPage', 'crawl.robots',
     'checks.security.enabled', 'lighthouse.enabled', 'lighthouse.formFactor', 'logs.keep', 'runsDir', 'runIdHost', 'concurrency',
   ),
   ...listed(...RULES.map((rule) => `checks.security.rules.${rule}`)),
