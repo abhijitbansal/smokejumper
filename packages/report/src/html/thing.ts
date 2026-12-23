@@ -5,12 +5,17 @@
 import type { Finding } from '@smokejumper/core';
 import { cutText } from '../escape';
 import { fmtUnit } from './parts';
-import { secs, whatWasAsked } from './perf-slow';
+import { loadTimes, secs, whatWasAsked } from './perf-slow';
 
 /** The most characters of the whole line. */
 const THING_MAX = 80;
 /** The most characters of the words before the element, such as a browser error. */
 const BEFORE_MAX = 40;
+/** The most characters of one covered name, and the fewest the names of a long selector's card may take. */
+const NAME_MAX = 20;
+const AFTER_MIN = 40;
+/** The most characters of a request method. */
+const METHOD_MAX = 10;
 
 /** `before` and `after` are the amount; only `element` is cut, from the side that says less. */
 interface Parts {
@@ -69,7 +74,9 @@ function failedRequestThing(f: Finding): Parts {
   const element = addressOf(f.request?.url, f.url);
   const said = numberOf(f.request?.status) ?? textOf(f.request?.failure);
   if (element === '') return { element: textOf(f.message) };
-  return said === '' ? { element } : { before: `${cutText(String(said), BEFORE_MAX)} `, element };
+  // the method is part of what failed: a GET and a POST of one address are two faults
+  const before = [cutText(String(said), BEFORE_MAX), cutText(textOf(f.request?.method), METHOD_MAX)].filter((word) => word !== '').join(' ');
+  return before === '' ? { element } : { before: `${before} `, element };
 }
 
 function duplicateThing(f: Finding): Parts {
@@ -78,19 +85,6 @@ function duplicateThing(f: Finding): Parts {
   const count = numberOf(f.details?.count);
   const after = count === null || count < 2 ? undefined : `, sent ${count} times`;
   return { before: `${textOf(f.request?.method)} `.trimStart(), element: path, ...(after === undefined ? {} : { after }) };
-}
-
-/**
- * A page over the fail limit is loaded twice and `secondMs` holds the second time. Where `actual` is that same time, the first
- * one is only in the check's message.
- */
-function loadTimes(f: Finding): string {
-  const [actual, second] = [numberOf(f.details?.actual), numberOf(f.details?.secondMs)];
-  if (actual === null) return '';
-  if (second === null) return secs(actual);
-  if (actual !== second) return `${secs(actual)}, then ${secs(second)}`;
-  const said = /(\d+(?:\.\d+)? m?s), then (\d+(?:\.\d+)? m?s)/.exec(f.message);
-  return said === null ? `${secs(second)} on a second load` : `${said[1]}, then ${said[2]}`;
 }
 
 function perfThing(f: Finding): Parts {
@@ -108,10 +102,41 @@ function perfThing(f: Finding): Parts {
   return amount === '' ? { element } : { element, after: `, ${amount}` };
 }
 
+/**
+ * `, covers "Buy", "Total" and 3 more`: the names that fit in `room`, one at least, then how many are left. With no name the
+ * count stands alone, and with neither there is nothing to say.
+ */
+function coversWords(d: Record<string, unknown>, room: number): string | undefined {
+  const names = (Array.isArray(d.covered) ? d.covered : []).map(textOf).filter((name) => name !== '');
+  const stored = numberOf(d.count);
+  const all = Math.max(names.length, stored !== null && Number.isInteger(stored) ? stored : 0);
+  if (all === 0) return undefined;
+  if (names.length === 0) return `, covers ${all} ${all === 1 ? 'item' : 'items'}`;
+  const words = (n: number): string => {
+    const named = names.slice(0, n).map((name) => `"${cutText(name, NAME_MAX)}"`).join(', ');
+    return `, covers ${named}${all > n ? ` and ${all - n} more` : ''}`;
+  };
+  let n = 1;
+  while (n < names.length && [...words(n + 1)].length <= room) n++;
+  return words(n);
+}
+
+/** The amount of a layout finding, by its rule: what a box covers, or how far content runs past its block. */
+function layoutThing(f: Finding): Parts {
+  const d = f.details ?? {};
+  const element = selectorOf(f);
+  const past = numberOf(d.past);
+  const after = d.ruleId === 'spills'
+    ? past === null || past <= 0 ? undefined : `, ${Math.round(past)} px into the next block`
+    : coversWords(d, Math.max(AFTER_MIN, THING_MAX - [...element.element].length));
+  return after === undefined ? element : { ...element, after };
+}
+
 /** By source; a source with no entry is named by its element, else by what the check wrote. */
 const THINGS: Partial<Record<Finding['source'], (f: Finding) => Parts>> = {
   overflow: overflowThing,
   a11y: a11yThing,
+  layout: layoutThing,
   'broken-links': brokenLinkThing,
   'failed-requests': failedRequestThing,
   'duplicate-requests': duplicateThing,

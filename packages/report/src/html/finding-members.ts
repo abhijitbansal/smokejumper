@@ -7,8 +7,8 @@
  * which holds no picture and no link, so it never shows the files of another page.
  */
 import { countRun, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { escapeHtml as e } from '../escape';
-import { seenOn, type FindingGroup } from '../groups';
+import { cutText, escapeHtml as e } from '../escape';
+import { elementsOn, seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { picturesOf } from './finding-picture';
@@ -20,6 +20,8 @@ import { evidenceLinks, isRunPath } from './parts';
 export const MEMBERS_PER_CARD = 20;
 /** At most this many rendered members beyond the first of each card, over the whole page: a crawl can hold thousands. */
 export const EXTRA_MEMBERS_PAGE = 1000;
+/** The most characters of a line that names one element in a list. */
+const LINE_MAX = 80;
 
 export const ruleIdOf = (f: Finding): string => (typeof f.details?.ruleId === 'string' ? f.details.ruleId : '');
 
@@ -183,16 +185,44 @@ export function anchorsOf(g: FindingGroup): string {
   return g.members.slice(1).map((m) => `<span id="finding-${e(m.id)}" data-anchor="${e(m.id)}"></span>`).join('');
 }
 
+const fold = (summary: string, items: string, attrs = ''): string => `<details class="also"${attrs}><summary>${e(summary)}</summary><ul>${items}</ul></details>`;
+
+/** A selector is named by its end, which holds the element; a finding with none is named by what was seen. */
+const elementName = (m: Finding): string => (m.selector === undefined ? cutText(m.message || m.id, LINE_MAX) : cutText(m.selector, LINE_MAX, 'end'));
+
 /**
- * The other pages of the problem, closed until the reader opens them: each is a link that sets the route filter to it. The
- * list holds every member, the one on screen hidden, so the script only moves that one mark.
+ * The other elements of one route, closed: a block per route that has them, shown while that route is on screen. A link pins its
+ * member and sets no filter, since the reader stays on the page.
  */
-export function alsoOn(g: FindingGroup): string {
-  if (g.members.length < 2) return '';
-  const items = g.members.map(
-    (m, i) =>
-      `<li data-other="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#findings?route=${routeQuery(m.route)}" data-also="${e(m.id)}"><code>${e(m.route)}</code></a>`
-      + ` <span class="muted">${e(m.viewports.join(', '))} px</span></li>`,
-  );
-  return `<details class="also"><summary>${e(COPY.findings.alsoOn(g.members.length - 1))}</summary><ul>${items.join('')}</ul></details>`;
+function onThisPage(g: FindingGroup): string {
+  return g.routes
+    .map((route, at) => {
+      const elements = elementsOn(g.members, route);
+      if (elements.length < 2) return '';
+      const items = elements.map(
+        (m, i) => `<li data-el="${e(m.id)}"${i === 0 ? ' hidden' : ''}><a href="#finding-${e(m.id)}" data-also="${e(m.id)}"><code>${e(elementName(m))}</code></a></li>`,
+      );
+      const summary = COPY.findings.moreHere(elements.length - 1, elements.every((m) => m.selector !== undefined));
+      return fold(summary, items.join(''), ` data-here="${e(route)}"${at === 0 ? '' : ' hidden'}`);
+    })
+    .join('');
 }
+
+/**
+ * The other pages of the problem, closed until the reader opens them: each route once, as a link that sets the route filter to
+ * it. The list holds every route, the one on screen hidden, so the script only moves that one mark.
+ */
+function onOtherPages(g: FindingGroup): string {
+  if (g.routes.length < 2) return '';
+  const items = g.routes.map((route, i) => {
+    const onIt = g.members.filter((m) => m.route === route);
+    const widths = [...new Set(onIt.flatMap((m) => m.viewports))].sort((a, b) => a - b);
+    const id = (onIt[0] as Finding).id;
+    return `<li data-other="${e(id)}"${i === 0 ? ' hidden' : ''}><a href="#findings?route=${routeQuery(route)}" data-also="${e(id)}"><code>${e(route)}</code></a>`
+      + ` <span class="muted">${e(widths.join(', '))} px</span></li>`;
+  });
+  return fold(COPY.findings.alsoOn(g.routes.length - 1), items.join(''));
+}
+
+/** What else the card stands for: the other elements of the page on screen, then the other pages. */
+export const alsoOn = (g: FindingGroup): string => onThisPage(g) + onOtherPages(g);

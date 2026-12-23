@@ -174,6 +174,9 @@ const STRINGS: Record<string, string> = {
 
   'performance.notMeasured': 'not measured',
   'performance.verdictBad': 'A page or request went over the fail limit, so the run fails.',
+  'performance.verdictOnce': 'No page was over the fail limit twice. Tips never fail the run.',
+  'review.loss': 'What the visitor loses:',
+  'review.onlySmall': 'Every finding of this review is a small thing: they are under the line at the end of this tab.',
   'performance.vitalsTitle': 'How fast pages feel',
   'performance.vitalsIntro': 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
   'performance.inpNote':
@@ -468,6 +471,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['verdict.ruleFails', () => COPY.verdict.ruleFails(2), 'judged 2 spec rules as failed (advisory)'],
   ['overview.fixCount', () => COPY.overview.fixCount(3, 3), '3'],
   ['overview.fixCount', () => COPY.overview.fixCount(4, 9), '4 of 9'],
+  ['overview.standsFor', () => COPY.overview.standsFor(3), 'stands for 3 problems'],
+  ['overview.problemOn', () => COPY.overview.problemOn(2), 'Problem 2 on'],
   ['overview.andMore', () => COPY.overview.andMore(2), 'and 2 more'],
   ['overview.aiSuggestMark', () => COPY.overview.aiSuggestMark('high', 'medium'), 'high importance · medium confidence'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 8), '/[[...path]] (8 URLs)'],
@@ -523,6 +528,9 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['findings.ignoredToggle', () => COPY.findings.ignoredToggle(1), 'Show 1 ignored'],
   ['findings.alsoOn', () => COPY.findings.alsoOn(1), 'Also on 1 other page'],
   ['findings.alsoOn', () => COPY.findings.alsoOn(19), 'Also on 19 other pages'],
+  ['findings.moreHere', () => COPY.findings.moreHere(1, true), 'and 1 more element on this page'],
+  ['findings.moreHere', () => COPY.findings.moreHere(164, true), 'and 164 more elements on this page'],
+  ['findings.moreHere', () => COPY.findings.moreHere(2, false), 'and 2 more on this page'],
   ['findings.ignoredFold', () => COPY.findings.ignoredFold(1), '1 finding ignored on purpose'],
   ['findings.ignoredFold', () => COPY.findings.ignoredFold(3), '3 findings ignored on purpose'],
   ['findings.widthsNamed', () => COPY.findings.widthsNamed(['phone', 'tablet']), 'on phone, tablet'],
@@ -630,6 +638,9 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ],
   ['performance.verdictOk', () => COPY.performance.verdictOk('4 s'), 'No page or request went over the fail limit of 4 s. Tips never fail the run.'],
   ['performance.verdictOk', () => COPY.performance.verdictOk(undefined), 'No page or request went over the fail limit. Tips never fail the run.'],
+  ['performance.slowTwice', () => COPY.performance.slowTwice('10.7 s, then 2.0 s', undefined), 'Page took 10.7 s, then 2.0 s on a second load'],
+  ['review.smallThings', () => COPY.review.smallThings(3), 'Small things (3)'],
+  ['performance.slowTwice', () => COPY.performance.slowTwice('2.0 s on a second load', '10 s'), 'Page took 2.0 s on a second load (over 10 s)'],
   [
     'performance.slowIntro',
     () => COPY.performance.slowIntro('5 s', '10 s'),
@@ -912,7 +923,7 @@ const RULE_ROWS: ReadonlyArray<readonly [source: Parameters<typeof titleOf>[0], 
   // D446: the 25 axe rules with a title in plain words; their "What to do" stays that of the source
   ...(
     [
-      ['color-contrast', 'Text is too pale to read easily'],
+      ['color-contrast', 'Text is hard to read against its background'],
       ['image-alt', 'A picture has no text for screen readers'],
       ['link-name', 'A link has no name a screen reader can say'],
       ['button-name', 'A button has no name a screen reader can say'],

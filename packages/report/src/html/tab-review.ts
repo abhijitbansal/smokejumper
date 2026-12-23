@@ -9,6 +9,7 @@ import { escapeHtml as e, relativeHref } from '../escape';
 import { coverageFacts } from '../review-coverage';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
+import { lossLine } from './overview-ai';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
 
 type Review = NonNullable<Report['review']>;
@@ -79,6 +80,43 @@ function reviewJudgmentsTable(judgments: readonly NonNullable<Review['judgments'
   return scrollTable('AI review judgments table', table);
 }
 
+/**
+ * One row per finding, with a caption that counts the rows; `item` marks each row as something the AI wrote.
+ *
+ * The page lets any word break anywhere (`overflow-wrap:anywhere`), which also shrinks a column's minimum width to one
+ * letter, so a table that must fit 1100 px broke words one or two letters per line (field test at 1280 px). Route and
+ * kind are short and never wrap (`.nowrap`, header cells too); title, detail and evidence get a minimum width and break
+ * only at a space (`.review-text`), or inside a word only when one word is longer than the cell (a long URL). The kind cell
+ * says the importance and the confidence in words, on the review's own scale: a level chip is for the code checks.
+ */
+function findingsTable(findings: Review['findings'], caption: string, label: string, item: string): string {
+  const rows = findings
+    .map((f) => {
+      const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
+      return `<tr${item}><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${lossLine(f)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td class="review-text">${e(f.evidence)}</td></tr>`;
+    })
+    .join('');
+  const table = `<table><caption>${e(caption)}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return scrollTable(label, table);
+}
+
+const AI_ROW = ' data-ai-item="finding"';
+const isSmall = (f: Review['findings'][number]): boolean => f.severity === 'low';
+const countWords = (n: number): string => `${n} ${n === 1 ? 'finding' : 'findings'}`;
+
+/**
+ * The `low` findings under one closed line, so the stronger ones lead. A closed fold does not print, so a second, open copy
+ * is for print (as the run setup has); it marks no row, so nothing counts a finding twice.
+ */
+function smallThings(review: Review): string {
+  const small = review.findings.filter(isSmall);
+  if (small.length === 0) return '';
+  const heading = e(COPY.review.smallThings(small.length));
+  const table = (item: string): string => findingsTable(small, `${countWords(small.length)} of low importance`, 'AI review small things table', item);
+  return `<details class="small-things" data-part="small-things"><summary>${heading}</summary>${table(AI_ROW)}</details>
+<div class="small-print" data-part="small-things-print"><h3>${heading}</h3>${table('')}</div>`;
+}
+
 /** The advisory review an agent attached with `review --ingest` (D233): one row per finding, then one per judgment, never counted in the verdict. */
 function itemsPanel(review: Review): string {
   const judgments = reviewJudgmentsTable(review.judgments ?? []);
@@ -90,19 +128,11 @@ function itemsPanel(review: Review): string {
     const none = (review.judgments ?? []).length > 0 ? 'No page findings are attached; the verdicts on the invariants follow.' : 'The reviewer found nothing to report.';
     return panel('AI review (advisory)', `${intro}<p>${none}</p>${judgments}`, { hint: COPY.hint.reviewItems });
   }
-  // The page lets any word break anywhere (`overflow-wrap:anywhere`), which also shrinks a column's minimum width to one
-  // letter, so a table that must fit 1100 px broke words one or two letters per line (field test at 1280 px). Route and
-  // kind are short and never wrap (`.nowrap`, header cells too); title, detail and evidence get a minimum width and break
-  // only at a space (`.review-text`), or inside a word only when one word is longer than the cell (a long URL). The kind cell
-  // says the importance and the confidence in words, on the review's own scale: a level chip is for the code checks.
-  const rows = review.findings
-    .map((f) => {
-      const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
-      return `<tr data-ai-item="finding"><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td class="review-text">${e(f.evidence)}</td></tr>`;
-    })
-    .join('');
-  const table = `<table><caption>${e(review.findings.length)} ${review.findings.length === 1 ? 'finding' : 'findings'} from a review of the pages (the code checks' findings are above)</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return panel('AI review (advisory)', `${intro}${scrollTable('AI review table', table)}${judgments}`, { hint: COPY.hint.reviewItems });
+  const strong = review.findings.filter((f) => !isSmall(f));
+  const table = strong.length === 0
+    ? `<p>${e(COPY.review.onlySmall)}</p>`
+    : findingsTable(strong, `${countWords(strong.length)} from a review of the pages (the code checks' findings are above)`, 'AI review table', AI_ROW);
+  return panel('AI review (advisory)', `${intro}${table}${judgments}`, { hint: COPY.hint.reviewItems });
 }
 
 /** The CLI judge's verdicts, one row each. */
@@ -125,7 +155,7 @@ function draftsSection(drafts: NonNullable<Report['drafts']>): string {
   return `<div data-part="drafts">${panel('Drafts', `<ul>${items}</ul>`, { hint: COPY.hint.drafts })}</div>`;
 }
 
-/** Review: what happened, what it covered, the CLI judge's Judgments, the AI review's items, then the drafts written for new routes. */
+/** Review: what happened, what it covered, the CLI judge's Judgments, the AI review's items, the drafts written for new routes, then the small things. */
 export function renderReview(ctx: PageCtx): string {
   const { report } = ctx;
   const state = reviewState(report);
@@ -134,5 +164,6 @@ export function renderReview(ctx: PageCtx): string {
   if (report.judgments.length > 0) parts.push(judgmentsSection(report.judgments));
   if (report.review) parts.push(itemsPanel(report.review));
   if (report.drafts && report.drafts.length > 0) parts.push(draftsSection(report.drafts));
+  if (report.review) parts.push(smallThings(report.review));
   return parts.filter((part) => part !== '').join('\n');
 }

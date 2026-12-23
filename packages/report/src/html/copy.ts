@@ -182,8 +182,11 @@ export const COPY = {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
     fixRest: (n: number) => `Show ${n} more on Findings`,
-    /** Beside the heading of the fix list: how many cards it lists, of how many there are (D447). */
+    /** Beside the heading of the fix list: how many problems (groups) its cards stand for, of how many there are (D447). */
     fixCount: (listed: number, all: number) => (listed === all ? String(all) : `${listed} of ${all}`),
+    /** Under a card of several groups, and the link to each of them; its route follows the words. */
+    standsFor: (n: number) => `stands for ${n} problems`,
+    problemOn: (n: number) => `Problem ${n} on`,
     /** After the routes a merged card names. */
     andMore: (n: number) => `and ${n} more`,
     /** The strongest suggestions of the AI review, under the fix list (D448). */
@@ -267,8 +270,10 @@ export const COPY = {
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,
     urlsMore: (total: number) => `Showing ${KEPT_URLS} of ${total} URLs (the report keeps ${KEPT_URLS}).`,
-    /** The disclosure of a card that stands for several pages (D414). */
+    /** The disclosure of a card that stands for several pages (D414): `n` counts routes. */
     alsoOn: (n: number) => `Also on ${n} other ${n === 1 ? 'page' : 'pages'}`,
+    /** The other elements of the page on screen; `named` is whether every finding of that page names an element. */
+    moreHere: (n: number, named: boolean) => `and ${n} more${named ? ` ${n === 1 ? 'element' : 'elements'}` : ''} on this page`,
     address: 'Address',
     /** Under a page past the ones a card renders; the finding's id follows it. */
     beyond: 'The pictures and files of this page are not on this report page. Look in report.json for the id',
@@ -382,6 +387,8 @@ export const COPY = {
     /** `fail` is the fail limit the run was judged by (`10 s`); with none stored the sentence names no number. */
     verdictOk: (fail: string | undefined) => `No page or request went over the fail limit${fail === undefined ? '' : ` of ${fail}`}. Tips never fail the run.`,
     verdictBad: 'A page or request went over the fail limit, so the run fails.',
+    /** In place of `verdictOk` when a page was over the fail limit on its first load and not on its second. */
+    verdictOnce: 'No page was over the fail limit twice. Tips never fail the run.',
     vitalsTitle: 'How fast pages feel',
     vitalsIntro: 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
     limitLine: (good: string, poor: string) => `Good: ${good} or less. Poor: over ${poor}.`,
@@ -419,6 +426,9 @@ export const COPY = {
     slowNotMeasured: 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
     slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
+    /** `times` is `10.7 s, then 2.0 s`; `limit` is said when both loads were over it. */
+    slowTwice: (times: string, limit: string | undefined) =>
+      `Page took ${times}${times.endsWith('load') ? '' : ' on a second load'}${limit === undefined ? '' : ` (over ${limit})`}`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */
     slowRequest: (where: string, took: string, limit: string) => `${where} took ${took} (over ${limit})`,
     /** `limit` is the fail limit the check wrote on the finding (`details.threshold`). */
@@ -523,6 +533,9 @@ export const COPY = {
       'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
     notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',
     model: (model: string) => `Reviewer: ${model}`,
+    loss: 'What the visitor loses:',
+    smallThings: (n: number) => `Small things (${n})`,
+    onlySmall: 'Every finding of this review is a small thing: they are under the line at the end of this tab.',
     coverageTitle: 'What the AI looked at',
     coverageHint: "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
     /** `urls` is shown only when it is more than the routes; `widths` are the screen sizes the AI was offered. */
@@ -823,7 +836,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
  * titled with axe's own help text.
  */
 const A11Y_TITLES: ReadonlyArray<readonly [rule: string, title: string]> = [
-  ['color-contrast', 'Text is too pale to read easily'],
+  ['color-contrast', 'Text is hard to read against its background'],
   ['image-alt', 'A picture has no text for screen readers'],
   ['link-name', 'A link has no name a screen reader can say'],
   ['button-name', 'A button has no name a screen reader can say'],
@@ -855,6 +868,8 @@ const TITLE_MAX = 80;
 /** The rules that have a sentence of their own, keyed `<source>/<rule>`: the four page kinds, the accessibility titles, the security rules and the perf rules. */
 const RULES = new Map<string, RuleCopy>([
   ...A11Y_TITLES.map(([rule, title]) => [`a11y/${rule}`, { title, todo: SOURCES.a11y.todo }] as [string, RuleCopy]),
+  ['layout/covered', { title: 'Something covers this content', todo: 'Open the page at that width, then move the box, make it smaller or let it be closed, so what is under it can be read and pressed. A tip does not fail the run.' }],
+  ['layout/spills', { title: 'Content runs into the next block', todo: 'Give the block room for what it holds: let it grow or wrap, and drop a fixed height. A tip does not fail the run.' }],
   ['page/unreachable', { title: 'The page did not load', todo: 'Open the address in a browser. Start the server or fix the address, then run again.' }],
   ['page/redirected-offsite', { title: 'The page sent the run to another site', todo: 'If the move is intended, set the spec to the new address. If not, fix the redirect.' }],
   ['page/redirected-to-login', { title: 'The page needs a sign-in the run does not have', todo: 'Give the run a saved sign-in (smokejumper auth), or refresh the saved one if it expired.' }],
