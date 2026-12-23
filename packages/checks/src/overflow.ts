@@ -16,6 +16,9 @@ interface Candidate {
   selector: string;
   ignoreIdx: number;
   right?: number;
+  /** The tag and the left edge of the element of a page-scroll finding: with the right edge they say which fix it is (D457). */
+  tag?: string;
+  left?: number;
   scrollWidth?: number;
   clientWidth?: number;
   /** How many more elements of the same tag and class list reach past the edge. */
@@ -42,6 +45,8 @@ function candidateOf(value: unknown): Candidate {
     selector: selectorOf(c['selector']),
     ignoreIdx: numberOf(c['ignoreIdx']),
     ...(c['right'] !== undefined ? { right: numberOf(c['right']) } : {}),
+    ...(c['tag'] !== undefined ? { tag: selectorOf(c['tag']) } : {}),
+    ...(c['left'] !== undefined ? { left: numberOf(c['left']) } : {}),
     ...(c['scrollWidth'] !== undefined ? { scrollWidth: numberOf(c['scrollWidth']) } : {}),
     ...(c['clientWidth'] !== undefined ? { clientWidth: numberOf(c['clientWidth']) } : {}),
     ...(c['sameKind'] !== undefined ? { sameKind: numberOf(c['sameKind']) } : {}),
@@ -134,6 +139,7 @@ function kindOf(e: Element, ignoreIdx: number): string {
 
 interface Reaching {
   el: Element;
+  left: number;
   right: number;
   ignoreIdx: number;
   sameKind: number;
@@ -166,7 +172,8 @@ function overflowingElements(els: Element[], ignore: string[], vw: number, limit
     const known = kinds.get(kind);
     if (known) known.sameKind++;
     else if (kinds.size >= limit) cut = true;
-    else kinds.set(kind, { el: owner, right: r.right, ignoreIdx, sameKind: 0 });
+    // the box of what is named: a link or a button stands for what is inside it
+    else kinds.set(kind, { el: owner, left: owner.getBoundingClientRect().left, right: r.right, ignoreIdx, sameKind: 0 });
   }
   return { found: Array.from(kinds.values()), cut, picked, reach };
 }
@@ -199,14 +206,16 @@ function pageScrollCandidates(els: Element[], arg: { ignore: string[]; maxPageSc
   const widest = widestElement(els, vw, clock);
   const right = widest?.getBoundingClientRect().right ?? 0;
   if (widest && (found.length === 0 || (right >= reach + arg.farther && !isPickedAlready(widest, picked)))) {
-    found.push({ el: widest, right, ignoreIdx: ignoreIndex(widest, arg.ignore), sameKind: 0 });
+    found.push({ el: widest, left: widest.getBoundingClientRect().left, right, ignoreIdx: ignoreIndex(widest, arg.ignore), sameKind: 0 });
   }
   if (found.length === 0) return { candidates: [{ kind: 'page-scroll', selector: 'html', ignoreIdx: -1, right: de.scrollWidth }], cut };
-  const candidates = found.map(({ el, right, ignoreIdx, sameKind }): Candidate => ({
+  const candidates = found.map(({ el, left, right, ignoreIdx, sameKind }): Candidate => ({
     kind: 'page-scroll',
     selector: cssPath(el),
     ignoreIdx,
     right: Math.round(right),
+    tag: el.tagName.toLowerCase(),
+    left: Math.round(left),
     ...(sameKind > 0 ? { sameKind } : {}),
   }));
   return { candidates, cut };
@@ -401,6 +410,8 @@ class OverflowSession implements CheckSession {
     return r.candidates.map((c): RawFinding => {
       const details: Record<string, unknown> = { kind: c.kind, viewportWidth: r.viewportWidth };
       if (c.right !== undefined) details.rightEdge = c.right;
+      if (c.tag !== undefined) details.tag = c.tag;
+      if (c.left !== undefined) details.leftEdge = c.left;
       if (c.scrollWidth !== undefined) details.scrollWidth = c.scrollWidth;
       if (c.clientWidth !== undefined) details.clientWidth = c.clientWidth;
       if (c.sameKind !== undefined) details.sameKind = c.sameKind;

@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { a11yShape, boxShape, findingId,fingerprint, groupKey, SEVERITY_RANK } from './findings';
+import { a11yShape, boxShape, findingId,fingerprint, groupKey, pageScrollShape, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { isCheckId } from './pass-warnings';
@@ -208,9 +208,12 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
   );
   const rule = ruleOf(first);
   const covers = first.checkId === 'layout' && rule === 'covered';
-  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : covers ? boxShape(first.target) : first.target, rule);
-  // 0.4.0 keyed an a11y finding by its own target: an `ignore` entry or a report of that time names that key (D433)
-  const oldKey = first.checkId === 'a11y' ? groupKey('a11y', first.target, rule) : key;
+  // the edges and the width of one raw: the group is in a fixed order, the narrowest screen first
+  const scrolls = first.checkId === 'overflow' ? group.map((r) => pageScrollShape(r.details)).find((shape) => shape !== null) : undefined;
+  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : covers ? boxShape(first.target) : (scrolls ?? first.target), rule);
+  // 0.4.0 keyed an a11y finding (D433), and a page that scrolls sideways (D457), by its own target: an `ignore` entry or a
+  // report of that time names that key
+  const oldKey = first.checkId === 'a11y' || scrolls !== undefined ? groupKey(first.checkId, first.target, rule) : key;
   const finding: Finding = {
     id: findingId(fp),
     fingerprint: fp,

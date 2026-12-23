@@ -87,6 +87,17 @@ export function groupKey(source: FindingSource, target: string, rule = ''): stri
  */
 export const boxShape = (target: string): string => target.replace(/([.#](?:\\.|[\w-])+):nth-of-type\(\d+\)/g, '$1');
 
+/**
+ * The target part of the groupKey of a box that makes the page scroll sideways: boxes of one tag with the same edges at the
+ * same width are one fix, whatever their classes and route (D457). Null for any other finding, and for one that does not say
+ * all four (the page as a whole, or a report written before the left edge was kept): its key is that of its target.
+ */
+export function pageScrollShape(details: Record<string, unknown> | undefined): string | null {
+  const { kind, tag, leftEdge, rightEdge, viewportWidth } = details ?? {};
+  if (kind !== 'page-scroll' || typeof tag !== 'string' || typeof leftEdge !== 'number' || typeof rightEdge !== 'number' || typeof viewportWidth !== 'number') return null;
+  return `page-scroll ${tag} ${leftEdge}..${rightEdge} at ${viewportWidth}`;
+}
+
 /** The most compound selectors that say what a control is; the ones further out differ from page to page. */
 const SHAPE_PARTS = 3;
 /** The longest selector that is read for its shape: a page chooses the length, and axe sets none. */
