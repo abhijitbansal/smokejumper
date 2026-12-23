@@ -5,7 +5,7 @@ import {
   type ParsedRequestPattern,
   type Suppression,
 } from '@smokejumper/spec';
-import { maskPathKeepingWords, MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { maskImagePath, MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 import { brokenImages } from './broken-images';
 import { asOneFinding } from './folded';
 import { evalInPage } from './in-page';
@@ -60,7 +60,7 @@ function pathOf(url: string): string {
 function shownImage(url: string): string {
   try {
     const u = new URL(url);
-    return `${u.origin}${maskPathKeepingWords(u.pathname)}${u.search}`;
+    return `${u.origin}${maskImagePath(u.pathname)}${u.search}`;
   } catch {
     return url;
   }

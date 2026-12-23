@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
-import { pathSpans, type PairRules } from './path-secrets.ts';
+import { hidesValue, pathSpans, type PairRules } from './path-secrets.ts';
 import {
   applySpans,
   boundedText,
@@ -213,7 +213,7 @@ function encodedSecretSpans(text: string): Span[] {
  * that still overruns the pattern engine is replaced whole.
  */
 export function redactText(text: string): string {
-  return masked(text, (head) => pathSpans(head, PATH_RULES));
+  return masked(text, (head) => [...pathSpans(head, PATH_RULES), ...valueSpans(head)]);
 }
 
 /**
@@ -226,6 +226,19 @@ export function redactForIdentity(text: string): string {
 }
 
 const PATH_RULES: PairRules = { isCredentialName: isSensitiveQueryName, holdsCredential, decode: percentDecoded, maxDecodes: MAX_DECODES };
+
+/** The values of parameters that `hidesValue` finds a credential in, under whatever name. */
+function valueSpans(text: string): Span[] {
+  if (!MAY_HOLD_SECRET.test(text)) return [];
+  const spans: Span[] = [];
+  for (const m of text.matchAll(QUERY_PAIR)) {
+    const [, sep = '', name = '', value = ''] = m;
+    if (!hidesValue(value, PATH_RULES)) continue;
+    const start = m.index + sep.length + name.length + 1;
+    spans.push(hiddenSpan(start, start + value.length));
+  }
+  return spans;
+}
 
 function masked(text: string, more: (head: string) => Span[]): string {
   const { head, note } = boundedText(text);

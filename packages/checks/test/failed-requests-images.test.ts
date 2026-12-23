@@ -189,6 +189,32 @@ describe('a failed image of another origin whose path holds a token', () => {
     expect(found[0]?.request?.url).toBe(`${CDN}${path}`);
   });
 
+  it.each([
+    ['/img/hero.3f2b8c1e9a4d4e6f.jpg'],
+    ['/img/hero-3f2b8c1e9a4d4e6f8b2a.webp'],
+    [`/media/${secret}.png`],
+    ['/wp-content/uploads/2024/06/IMG_20240612_101112.jpg'],
+    ['/img/hero.3f2b8c1e9a4d4e6f@2x.png'],
+  ])('keeps the hash of a file name, which opens nothing: %s', async (path) => {
+    const found = await findings([{ url: `${CDN}${path}`, status: 403 }], [{ src: `${CDN}${path}` }]);
+
+    expect(found[0]?.request?.url).toBe(`${CDN}${path}`);
+  });
+
+  it.each([
+    // a file in a folder that is itself the token goes with it, and so does one that follows a word such as share
+    [`/private/${secret}/hero.3f2b8c1e9a4d4e6f.jpg`, '/private/REDACTED/REDACTED'],
+    [`/share/${secret}.png`, '/share/REDACTED'],
+    [`/reset/MQ/${secret}.png`, '/reset/MQ/REDACTED'],
+    [`/img/jane%40example.test.png`, '/img/REDACTED'],
+    // a last segment with no file ending is no file name
+    ['/photo-1506744038136-46273834b3fb', '/REDACTED'],
+  ])('masks %s', async (path, shown) => {
+    const found = await findings([{ url: `${CDN}${path}`, status: 403 }], [{ src: `${CDN}${path}` }]);
+
+    expect(found[0]?.request?.url).toBe(`${CDN}${shown}`);
+  });
+
   it('keeps the target it had, so the baseline still matches it', async () => {
     const found = await findings([{ url: src, status: 403 }], [{ src }]);
 

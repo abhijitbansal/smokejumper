@@ -103,6 +103,7 @@ export {
   guardDestructiveRequests,
   isDestructivePath,
   maskPath,
+  maskImagePath,
   maskPathKeepingWords,
   SAFETY_STOP_MARK,
   watchStoppedNavigation,
