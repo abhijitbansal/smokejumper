@@ -11,6 +11,10 @@ const HOOK = 'Zq8Xw3Lm9Rt2Vb7Nc5Hd4Jf6';
 /** The shapes of the password reset of Django and of the address verification of Laravel. */
 const DJANGO = `c3x9ab-${HEX}`;
 const LARAVEL = '0123456789abcdef0123456789abcdef01234567';
+/** A primary key that is a UUID, as Django writes it in a reset address. */
+const LONG_UID = Buffer.from(UUID).toString('base64url');
+/** Built from parts, so that no scanner reads a token in this file. */
+const ENCODED_TOKEN = 'gh' + 'p%5F' + 'a1B2'.repeat(9);
 
 describe('a credential or an email address in a path is masked', () => {
   it.each([
@@ -32,6 +36,11 @@ describe('a credential or an email address in a path is masked', () => {
     ['/go/app%3Ap%40ss%24%40redis', '/go/REDACTED'],
     ['/go/%3As3cret%40redis', '/go/REDACTED'],
     ['GET http://h.test/go/user:pass@localhost.', 'GET http://h.test/go/REDACTED'],
+    // a name longer than a shape's mask would leave it: the first pass must see what a second would
+    [`/go/${'a'.repeat(80)}:pass@db`, '/go/REDACTED'],
+    // a plain pair in the same segment does not excuse an encoded one
+    ['/x/a%3Btoken%3Dtopsecret1;jsessionid=abc1', '/x/REDACTED'],
+    ['/x/token=abc1&q%3Dz%26password%3Dtopsecret1', '/x/REDACTED'],
     ['/u/jane@example.md', '/u/REDACTED'],
     ['/a/apiKey=ABC123DEF456/next', '/a/apiKey=REDACTED/next'],
     ['/a/token%3DABC123DEF456', '/a/REDACTED'],
@@ -59,6 +68,12 @@ describe('a credential or an email address in a path is masked', () => {
     [`/invite/1234567890/${UUID}`, '/invite/1234567890/REDACTED'],
     [`/reset/v2/${HEX}`, '/reset/v2/REDACTED'],
     [`/reset-password/Mjk/${DJANGO}?next=1`, '/reset-password/Mjk/REDACTED?next=1'],
+    // a part that is masked itself is the id between: a second pass would read its mask as one
+    [`/reset/${UUID}/${UUID}`, '/reset/REDACTED/REDACTED'],
+    [`/verify/jane@example.test/${LARAVEL}`, '/verify/REDACTED/REDACTED'],
+    [`/reset/${LONG_UID}/${DJANGO}`, '/reset/REDACTED/REDACTED'],
+    [`/reset/${ENCODED_TOKEN}/${UUID}`, '/reset/REDACTED/REDACTED'],
+    [`/invite/https%3A%2F%2Fu%3Ap%40h.test/${UUID}`, '/invite/REDACTED/REDACTED'],
     // the webhook shape
     [`/services/T00000000/B00000000/${HOOK}`, '/services/T00000000/B00000000/REDACTED'],
     // an email address, plain or encoded
@@ -70,6 +85,28 @@ describe('a credential or an email address in a path is masked', () => {
   ])('%s', (text, masked) => {
     expect(redactText(text)).toBe(masked);
     expect(redactText(masked)).toBe(masked);
+  });
+});
+
+describe('one pass masks all that a second would', () => {
+  // `report.json` is masked twice and a request log or a pack once: the two must not differ
+  const segments = [
+    'reset', 'share', '1', 'MQ', 'abc', UUID, HEX, LONG_UID, 'jane@example.test', ENCODED_TOKEN, 'token=x1', 'a;sid=1', 'user:pass@db',
+    'https%3A%2F%2Fu%3Ap%40h', 'REDACTED', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlMTIz',
+  ];
+
+  it('holds for every path of up to four such segments', () => {
+    let paths = [''];
+    const differs: string[] = [];
+    for (let length = 1; length <= 4; length += 1) {
+      paths = paths.flatMap((path) => segments.map((segment) => `${path}/${segment}`));
+      for (const path of paths) {
+        const once = redactText(path);
+        if (redactText(once) !== once) differs.push(path);
+      }
+    }
+
+    expect(differs.slice(0, 5)).toEqual([]);
   });
 });
 
@@ -161,6 +198,8 @@ describe('an ordinary path stays as it is written', () => {
     [`/reset/1/2/${UUID}`],
     [`/orders/1/${UUID}`],
     ['/verify/1/how-to-verify-your-address'],
+    // a known limit: a short id is up to 8 characters or a number, and the id of a 7-digit key is 10 in Django's base64
+    [`/reset/MTIzNDU2Nw/${DJANGO}`],
   ])('%s', (text) => {
     expect(redactText(text)).toBe(text);
   });

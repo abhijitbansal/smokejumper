@@ -53,6 +53,20 @@ describe('the ignore file and the rules of the config', () => {
     expect(withIgnore({ entries: [entry(route)] })?.status).toBe('suppressed');
   });
 
+  it('applies an entry with the route of a report, where a token stands behind a masked id', () => {
+    const route = `/reset/${FIRST}/${SECOND}`;
+    const key = fingerprint('console', route, 'console:boom');
+
+    const report = buildReport(outcome([raw({ checkId: 'console', target: 'console:boom', message: 'boom', route })]), meta, {
+      baseline: null,
+      specs: [spec('a', 'approved')],
+      ignore: { entries: [{ ...entry('/reset/REDACTED/REDACTED'), key }], rules: [] },
+    });
+
+    expect(report.findings[0]?.route).toBe('/reset/REDACTED/REDACTED');
+    expect(report.findings[0]?.status).toBe('suppressed');
+  });
+
   it('applies a text rule written for the address as it was shown before', () => {
     const report = buildReport(outcome([raw({ checkId: 'console', target: 'console:x', message: 'no user at /u/jane@example.test here' })]), meta, {
       baseline: null,
