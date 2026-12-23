@@ -545,16 +545,19 @@ describe('the first screen of the reference reports', () => {
 // D449 adds lines under the verdict, and the reference reports hold neither a failed rule nor a draft count, so both are added here.
 describe('the first screen when the verdict is explained', () => {
   const NAMES = ['buggy-shop', 'catch-all', 'buggy-shop-pass'] as const;
-  type Name = (typeof NAMES)[number];
+  type Name = (typeof NAMES)[number] | 'two-long';
+  // two failed statements, each as long as the first screen shows one
+  const LONG = ['Each line of the cart shows its quantity, its unit price and its total', 'A removed item is gone from the cart, the badge and the stored session'] as const;
   let browser: Browser;
   const servers = new Map<Name, TestServer>();
   beforeAll(async () => {
     browser = await connectBrowser();
-    for (const name of NAMES) {
-      const { report, extras } = referenceReport(name);
+    for (const name of [...NAMES, 'two-long'] as const) {
+      const { report, extras } = referenceReport(name === 'two-long' ? 'buggy-shop' : name);
+      const statements = name === 'two-long' ? LONG : ['The total is the sum of the lines'];
       const explained: Report = {
         ...report,
-        judgments: [...report.judgments, { specId: 'checkout', route: '/checkout', invariant: 'The total is the sum of the lines', verdict: 'fail', reason: 'r', evidence: {} }],
+        judgments: [...report.judgments, ...statements.map((invariant) => ({ specId: 'checkout', route: '/checkout', invariant, verdict: 'fail' as const, reason: 'r', evidence: {} }))],
         summary: { ...report.summary, ...(name === 'buggy-shop-pass' ? { draftFailures: { specs: 14, findings: 119, journeys: 12 } } : {}) },
       };
       servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-explained-${name}-`), explained, extras) }));
@@ -591,6 +594,32 @@ describe('the first screen when the verdict is explained', () => {
 
   it.each([['1280', 1280, 800, 'own'], ['390', 390, 844, 'own'], ['390 in the face of a Linux computer', 390, 844, 'plain']] as const)('at %s a green run of drafts keeps the secret callout', async (_label, width, height, face) => {
     await onFirstScreen('buggy-shop-pass', width, height, face, '[data-part="secret-callout"]');
+  });
+
+  it.each([['390', 'own'], ['390 in the face of a Linux computer', 'plain'], ['390 in a wide fallback face', 'wide']] as const)('at %s two statements of 70 characters keep the first fix on the first screen', async (_label, face) => {
+    expect(LONG.map((s) => s.length)).toEqual([70, 70]); // control: nothing is cut shorter than this
+    await onFirstScreen('two-long', 390, 844, face, '[data-fix]');
+  });
+
+  it.each([[1280, 800, false], [390, 844, true]] as const)('at %i wide each failed statement is shown and read aloud once, below the first fix only on a phone', async (width, height, phone) => {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+    try {
+      await blockNonLoopback(context);
+      const page = await context.newPage();
+      await page.goto(`${servers.get('two-long')!.url}/report.html`);
+      const overview = page.locator('#overview');
+      const [shown, read] = [await overview.innerText(), await overview.ariaSnapshot()];
+      const fix = (await page.locator('[data-fix]').first().boundingBox())!;
+      expect(fix.y + fix.height, 'the first fix is on the first screen').toBeLessThanOrEqual(height);
+      for (const statement of LONG) {
+        expect(shown.split(statement), 'shown').toHaveLength(2);
+        expect(read.split(statement), 'read aloud').toHaveLength(2);
+        const name = (await overview.getByText(statement).filter({ visible: true }).boundingBox())!;
+        expect(name.y > fix.y, statement).toBe(phone);
+      }
+    } finally {
+      await context.close();
+    }
   });
 });
 

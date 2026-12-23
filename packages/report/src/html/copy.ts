@@ -178,6 +178,8 @@ export const COPY = {
     },
     /** follows the AI mark, on one line of a phone's first screen (D364) */
     ruleFails: (n: number) => `judged ${plural(n, 'spec rule')} as failed (advisory)`,
+    /** follows the AI mark, before the names that a phone shows below the list of fixes (D473) */
+    failedNamed: 'judged as failed',
   },
 
   overview: {

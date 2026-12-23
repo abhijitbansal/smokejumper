@@ -48,6 +48,7 @@ const STRINGS: Record<string, string> = {
   'verdict.word.fail': 'Failed',
   'verdict.word.pass': 'Passed',
   'verdict.word.incomplete': 'Incomplete',
+  'verdict.failedNamed': 'judged as failed',
 
   'overview.fixTitle': 'Fix these first',
   'overview.fixTitleSuggestions': 'Suggestions',
