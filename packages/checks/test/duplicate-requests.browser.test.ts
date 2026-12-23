@@ -54,7 +54,8 @@ describe('duplicate-requests check', () => {
     expect(r.findings[0]).toMatchObject({ gating: false, suppressedBy: { pattern: 'GET /api/cart' } });
   });
 
-  it.each(['clean-single-fetch', 'clean-polling', 'clean-prefetch', 'clean-prefetch-header'])(
+  // the page is loaded twice and each load asks once: two documents, not one that asked twice (D470)
+  it.each(['clean-single-fetch', 'clean-polling', 'clean-prefetch', 'clean-prefetch-header', 'clean-reload'])(
     'raises nothing on %s',
     async (name) => {
       const r = await run(`${name}.html`);

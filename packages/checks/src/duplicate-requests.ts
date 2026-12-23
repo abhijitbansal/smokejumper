@@ -22,6 +22,8 @@ export interface DuplicateLogEntry {
   failed?: boolean;
   /** the first request of the redirect chain this one is a hop of; absent: a request of its own */
   chain?: unknown;
+  /** which document of the tab sent it, counted from the first: a page that is loaded again asks for its data again */
+  document?: number;
 }
 
 export interface DuplicateGroup {
@@ -114,7 +116,7 @@ export function findDuplicateRequests(
   const groups = new Map<string, DuplicateLogEntry[]>();
   for (const e of [...log].sort((a, b) => a.t - b.t)) {
     if (isPrefetch(e.headers)) continue;
-    const key = [e.phase, e.method, e.url, e.bodyHash].join('\u0000');
+    const key = [e.document ?? 0, e.phase, e.method, e.url, e.bodyHash].join('\u0000');
     const list = groups.get(key);
     if (list) list.push(e);
     else groups.set(key, [e]);
@@ -164,6 +166,9 @@ class DuplicateRequestsSession implements CheckSession {
 
   async setup(page: Page): Promise<void> {
     const entries = new Map<PwRequest, DuplicateLogEntry & { sentAt?: number }>();
+    // The documents of the tab so far. A new one counts when the server answers for it: until then the old page is still
+    // there and what it asks is its own. A history change in the page is no request, so it starts none.
+    let documents = 0;
     page.on('request', (req) => {
       const type = req.resourceType();
       if (type !== 'fetch' && type !== 'xhr') return;
@@ -173,6 +178,7 @@ class DuplicateRequestsSession implements CheckSession {
       for (let from = req.redirectedFrom(); from !== null; from = from.redirectedFrom()) chain = from;
       const entry: DuplicateLogEntry & { sentAt?: number } = {
         chain,
+        document: entries.get(chain)?.document ?? documents,
         t: Date.now(),
         method: req.method(),
         url: req.url(),
@@ -184,6 +190,8 @@ class DuplicateRequestsSession implements CheckSession {
       this.log.push(entry);
     });
     page.on('response', (res) => {
+      const sent = res.request();
+      if (sent.resourceType() === 'document' && sent.isNavigationRequest() && sent.frame() === page.mainFrame()) documents += 1;
       const e = entries.get(res.request());
       if (!e) return;
       e.status = res.status();
