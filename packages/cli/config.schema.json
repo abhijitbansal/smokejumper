@@ -420,15 +420,24 @@
             "addtocart",
             "add_to_cart",
             "remove_item",
-            "action",
-            "delete"
+            "delete",
+            "action=delete",
+            "action=remove",
+            "action=add",
+            "action=empty",
+            "action=clear",
+            "action=logout",
+            "action=signout",
+            "action=cancel",
+            "action=unsubscribe",
+            "action=buy"
           ],
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
           },
-          "description": "Query parameter names: no link with one is visited or checked, in any command."
+          "description": "Query parameters, as name or name=value: no link with one is visited or checked, in any command."
         },
         "robots": {
           "anyOf": [
