@@ -145,6 +145,7 @@ function introLines(pack: AnalysisPack): string[] {
     '## Rules',
     '',
     '- No cite, no anomaly.',
+    '- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.',
     '- Open the request log before you claim a pattern: the numbers here are summaries.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent an anomaly to have something to report.',
     '- An empty `anomalies` list is a valid answer.',

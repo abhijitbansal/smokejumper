@@ -94,6 +94,7 @@ These six come from one load of the page, so they need no other page and no earl
 ## Rules
 
 - No anomaly without a cite: a flag id or a file of the pack, nothing else.
+- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.
 - Set `confidence: "low"` when unsure. An empty answer (`"anomalies": []`) is fine.
 - Do not change code because of an anomaly unless the user asks.
 - `--compare <run>` picks the run `analyze` compares with, and `--no-compare` leaves the comparison out.

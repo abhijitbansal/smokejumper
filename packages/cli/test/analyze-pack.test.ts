@@ -209,8 +209,9 @@ describe('renderAnalysisPackMarkdown', () => {
   it('gives the rules of an answer', () => {
     const lines = markdown(statsOf([page()])).split('\n');
     const section = lines.slice(lines.indexOf('## Rules'), lines.indexOf('## Attach the answer')).filter((line) => line.startsWith('- '));
-    expect(section).toHaveLength(5);
+    expect(section).toHaveLength(6);
     expect(section.join('\n')).toContain('No cite, no anomaly');
+    expect(section).toContain('- An anomaly names its cause and what it costs a visitor (a wait, data loaded twice, a picture that is missing). A number that is only unusual, with no cost, is not one.');
     expect(section.join('\n')).toContain('`confidence: "low"`');
     expect(section.join('\n')).toContain('empty `anomalies` list is a valid answer');
     expect(section.join('\n')).toContain('Do not change any code');
