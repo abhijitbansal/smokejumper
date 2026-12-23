@@ -273,6 +273,69 @@ describe('perf: a second load that refused a request the first load waited for',
     expect([loadRows(result), result.loads]).toEqual([[], 1]);
   });
 
+  // the refused script adds twelve more, one after another: none is a tenth of the load, and together they are the load
+  it('says nothing when many requests it did not ask, each under a tenth, held the load after a refusal', async () => {
+    const steps = Array.from({ length: 12 }, (_, i) => waited(`/step${i}.js`, 1000));
+    const result = await run({ loadMs: 12_400, second: [script('/boot.js?action=remove')], during: [waited('/boot.js?action=remove', 100), ...steps] });
+    expect(loadRows(result)).toEqual([['slow-load fail', true]]);
+  });
+
+  it.each<[string, number, unknown[]]>([
+    ['a tenth of the load is still a measure', 600, []],
+    ['more than a tenth says nothing', 601, [['slow-load fail', true]]],
+  ])('judges a refused request and one it did not ask together: %s', async (_name, unasked, expected) => {
+    const result = await run({
+      loadMs: 12_000,
+      second: [script('/a.js?action=remove')],
+      during: [waited('/a.js?action=remove', 600), waited('/b.js', unasked)],
+    });
+    expect(loadRows(result)).toEqual(expected);
+  });
+
+  const elsewhere = (name: string, ms: number) => ({ name, ms });
+
+  // an ad's address is another on every load
+  it('is still a measure when what it did not ask is of another site', async () => {
+    const result = await run({
+      loadMs: 12_000,
+      second: [script('/w.js?action=remove'), { url: 'https://ads.example/creative-2.js', ms: 100 }],
+      during: [elsewhere('https://ads.example/creative-1.js', 1300)],
+    });
+    expect([loadRows(result), result.loads]).toEqual([[], 1]);
+  });
+
+  it('says nothing when what it did not ask is of another host of the site', async () => {
+    const result = await run({ loadMs: 12_000, second: [script('/w.js?action=remove')], during: [elsewhere('http://cdn.app.test/late.js', 1300)] });
+    expect(loadRows(result)).toEqual([['slow-load fail', true]]);
+  });
+
+  it('counts a refused request to another site', async () => {
+    const result = await run({
+      loadMs: 12_000,
+      second: [answers('/api/save', 100, { method: 'POST', url: 'https://ads.example/beacon' })],
+      during: [elsewhere('https://ads.example/beacon', 1300)],
+    });
+    expect(loadRows(result)).toEqual([['slow-load fail', true]]);
+  });
+
+  // one address, asked with two methods: the log of the first load says how long each took
+  const twice = (getMs: number, postMs: number) => ({
+    log: [logged('/api/items', { ms: getMs }), logged('/api/items', { method: 'POST', ms: postMs })],
+    loadMs: 12_000,
+    second: [answers('/api/items', 60), answers('/api/items', 60, { method: 'POST' })],
+    during: [waited('/api/items', getMs), waited('/api/items', postMs)],
+  });
+
+  it('lets a refused POST say nothing about a slow GET of the same address', async () => {
+    const result = await run(twice(11_000, 100));
+    expect(rows(result).filter(([target]) => String(target).startsWith('slow-'))).toEqual([]);
+  });
+
+  it('says nothing when the refused POST was the slow one of the two', async () => {
+    const result = await run(twice(100, 11_000));
+    expect(loadRows(result)).toEqual([['slow-load fail', true]]);
+  });
+
   it('judges a slow request by the first load as well', async () => {
     const result = await run({ log: [logged('/api/x', { ms: 7000 })], loadMs: 12_000, second: [answers('/api/x', 100), script('/w.js?action=remove')], during: [waited('/w.js?action=remove', 11_000)] });
     expect(rows(result)).toContainEqual(['slow-request warn GET /api/x', false]);

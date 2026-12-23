@@ -15,26 +15,35 @@ const VENDOR_SCRIPT = 'https://cdn.vendor.test/tag.js';
 
 /**
  * What the argument of a message says of the document it was written in: its address (of the top document only for the
- * app's page, unless said), no answer, or no argument.
+ * app's page, unless said), no answer, no argument, or a worker of the named address: the question is then run where there
+ * is a `location` and no `window`, as in a worker.
  */
-type Writer = string | 'fails' | 'silent' | 'none' | { url: string; top: boolean };
+type Writer = string | 'fails' | 'silent' | 'none' | { url: string; top: boolean } | { worker: string };
 
 interface Act {
   log(text: string, at: { script: string; document: Writer }): void;
   throws(message: string, topFrame: string): void;
   frame(url: string): void;
+  /** A child frame that fired no event and is on the page when it is read. */
+  holds(url: string): void;
+  /** A child frame is taken out, holding `url`. */
+  detached(url: string): void;
 }
 
 const argsOf = (document: Writer) => {
   if (document === 'none') return [];
-  const answer = typeof document === 'string' ? { url: document, top: document === APP_PAGE } : document;
+  if (typeof document === 'object' && 'worker' in document) {
+    return [{ evaluate: async (ask: () => unknown) => new Function('location', `return (${String(ask)})();`)({ href: document.worker }) as unknown }];
+  }
+  const answer =typeof document === 'string' ? { url: document, top: document === APP_PAGE } : document;
   const evaluate = () => (document === 'silent' ? new Promise<never>(() => undefined) : document === 'fails' ? Promise.reject(new Error('frame was detached')) : Promise.resolve(answer));
   return [{ evaluate }];
 };
 
 async function session(act: (page: Act) => void, apiOrigins: string[] = []) {
   const listeners = new Map<string, (event: unknown) => void>();
-  const page = { on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener), mainFrame: () => null } as unknown as Page;
+  const held: Array<{ url: () => string }> = [];
+  const page = { on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener), mainFrame: () => null, frames: () => held } as unknown as Page;
   const check = consoleCheck.create({ origin: APP, apiOrigins, suppressions: [], phase: () => 'load' } as unknown as CheckContext);
   await check.setup(page);
   act({
@@ -44,8 +53,12 @@ async function session(act: (page: Act) => void, apiOrigins: string[] = []) {
     frame: (url) => {
       listeners.get('response')?.({ url: () => url, status: () => 200, headers: () => ({ 'content-type': 'text/html' }), request: () => ({ resourceType: () => 'document' }) });
       listeners.get('framenavigated')?.({ url: () => url });
+      held.push({ url: () => url });
     },
+    holds: (url) => void held.push({ url: () => url }),
+    detached: (url) => listeners.get('framedetached')?.({ url: () => url }),
   });
+  await check.collect(page);
   return check;
 }
 
@@ -120,7 +133,7 @@ describe('a console.error of the page is reported as before', () => {
 describe('a console.error at a script of another site that cannot be tied to the page\'s own document', () => {
   const AT = 'written at an address of https://cdn.vendor.test, another site';
   const BLANK = `console.error: failed (not gating: ${AT}, by an embedded document with no address of its own, as a srcdoc or blank frame)`;
-  const UNTOLD = `console.error: failed (not gating: ${AT}, on a page with a frame of another site; which document wrote it could not be told)`;
+  const UNTOLD = `console.error: failed (not gating: ${AT}, on a page with a frame of another site or a blank one; which document wrote it could not be told)`;
   const lost = { script: VENDOR_SCRIPT, document: 'fails' } as const;
   const own = { script: VENDOR_SCRIPT, document: APP_PAGE } as const;
 
@@ -156,6 +169,84 @@ describe('a console.error at a script of another site that cannot be tied to the
       p.frame(WIDGET);
     });
     expect(rows(findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  // an ad tag writes into a frame with no address of its own, and takes it out again
+  it.each(['about:blank', 'about:srcdoc'])('does not gate when the only frame on the page is an %s one', async (frame) => {
+    const findings = await evaluate((p) => {
+      p.frame(frame);
+      p.log('failed', lost);
+    });
+    expect(rows(findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  it.each(['', 'about:blank'])('does not gate when a frame was taken out before it got an address (%j)', async (url) => {
+    const findings = await evaluate((p) => {
+      p.detached(url);
+      p.log('failed', lost);
+    });
+    expect(rows(findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  it.each(['', 'about:blank'])('does not gate when a blank frame that fired no event is on the page (%j)', async (url) => {
+    const findings = await evaluate((p) => {
+      p.holds(url);
+      p.log('failed', lost);
+    });
+    expect(rows(findings)).toEqual([[UNTOLD, false]]);
+  });
+
+  // a frame of the site that failed to load, or was refused, holds the browser's own error page
+  it.each([`${APP}/help`, `blob:${APP}/1f0c`, 'chrome-error://chromewebdata/'])('gates when the only frame that is on the page holds %s', async (url) => {
+    const findings = await evaluate((p) => {
+      p.holds(url);
+      p.log('failed', lost);
+    });
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  it('gates when the only frame that was taken out held a page of the site', async () => {
+    const findings = await evaluate((p) => {
+      p.detached(`${APP}/help`);
+      p.log('failed', lost);
+    });
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  it.each(['data:text/html,ad', 'blob:https://embed.vendor.test/1f0c', 'blob:null/1f0c'])(
+    'does not gate when an embedded document of the address %s writes it',
+    async (document) => {
+      expect(rows(await evaluate((p) => p.log('failed', { script: VENDOR_SCRIPT, document })))).toEqual([[BLANK, false]]);
+    },
+  );
+
+  it.each<[string, string, string[]]>([
+    ['the page\'s own origin', `blob:${APP}/1f0c`, []],
+    ['another host of the site', 'blob:https://help.shop.test/1f0c', []],
+    ['an origin of apiOrigins', 'blob:https://api.example/1f0c', ['https://api.example']],
+  ])('gates when a blob: frame of %s writes it', async (_name, document, apiOrigins) => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.log('failed', { script: VENDOR_SCRIPT, document });
+    }, apiOrigins);
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  // a worker has no `window`: it is no embedded document, and it says its own address
+  it.each([`${APP}/worker.js`, `blob:${APP}/1f0c`])('gates when a worker of the app at %s writes it, beside a frame of another site', async (worker) => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.log('failed', { script: VENDOR_SCRIPT, document: { worker } });
+    });
+    expect(rows(findings)).toEqual([['console.error: failed', true]]);
+  });
+
+  it('is left out when a worker of another site writes it', async () => {
+    const findings = await evaluate((p) => {
+      p.frame(WIDGET);
+      p.log('failed', { script: VENDOR_SCRIPT, document: { worker: 'https://embed.vendor.test/worker.js' } });
+    });
+    expect(findings).toEqual([]);
   });
 
   it.each<[string, string, string[]]>([

@@ -157,6 +157,18 @@ describe('console check on what comes from frames (D454)', () => {
         '/frame-noisy.html': page('<script src="/noisy.js"></script>'),
         '/refused-403': refusing(403),
         '/refused-200': refusing(200),
+        '/quiet.html': page('<p>Ad</p>'),
+        // an ad tag: a blank frame, a script in it that logs, and the frame is taken out again; the page says so itself
+        '/blank-ad.js': respond.text(
+          200,
+          `var ad = document.body.appendChild(document.createElement('iframe'));
+           ad.title = 'ad';
+           var tag = ad.contentDocument.createElement('script');
+           tag.src = document.currentScript.src.replace('blank-ad.js', 'logs.js');
+           tag.onload = function () { ad.remove(); console.error('frame removed'); };
+           ad.contentDocument.body.appendChild(tag);`,
+          'text/javascript',
+        ),
       },
     });
     elsewhere = `http://vendor.localhost:${other.port}`;
@@ -173,6 +185,10 @@ describe('console check on what comes from frames (D454)', () => {
           `<script>addEventListener('message', function () { document.querySelector('iframe').remove(); console.error('frame removed'); });</script>${iframe(`${elsewhere}/frame-goes.html`)}`,
         ),
         '/frames/trigger-srcdoc-ad.html': page(`<iframe title="embedded" srcdoc="<script src='${elsewhere}/logs.js'></script>"></iframe>`),
+        // the app's own worker runs a script of another site, on a page with a frame of another site
+        '/frames/trigger-worker.html': page(`<script>new Worker('/frames/worker.js');</script>${iframe(`${elsewhere}/quiet.html`)}`),
+        '/frames/worker.js': respond.text(200, `importScripts('${elsewhere}/logs.js');`, 'text/javascript'),
+        '/frames/trigger-blank-ad.html': page(`<script src="${elsewhere}/blank-ad.js"></script>`),
         '/frames/trigger-own-frame.html': page(iframe('/frames/inner.html')),
         '/frames/inner.html': page(`<script>console.error('${ERROR}');</script>`),
         '/frames/trigger-refused-403.html': page(iframe(`${other.url}/refused-403`)),
@@ -209,6 +225,7 @@ describe('console check on what comes from frames (D454)', () => {
     ['a script of another origin on the main page', 'trigger-cdn-script'],
     ['a script of another site on the main page', 'trigger-vendor-script'],
     ['a frame of the page\'s own origin', 'trigger-own-frame'],
+    ['the app\'s worker, through a script of another site,', 'trigger-worker'],
   ])('gates the same error when %s writes it', async (_name, name) => {
     const r = await run(name);
     expect(r.warnings).toEqual([]);
@@ -221,6 +238,16 @@ describe('console check on what comes from frames (D454)', () => {
     expect(r.warnings).toEqual([]);
     // the page's own line says that the frame logged and was removed
     expect(r.findings.filter((f) => f.gating).map((f) => f.message)).toEqual(['console.error: frame removed']);
+  });
+
+  it('does not fail on an error of a blank frame that a script of another site makes and takes out', async () => {
+    const r = await run('trigger-blank-ad');
+    expect(r.warnings).toEqual([]);
+    // the page's own line says that the script in the frame ran and the frame was removed
+    expect(r.findings.map((f) => [f.message.split(' (')[0], f.gating]).sort()).toEqual([
+      ['console.error: frame removed', true],
+      [`console.error: ${ERROR}`, false],
+    ]);
   });
 
   it('reports an error that a script of another site writes from a srcdoc frame as advisory, saying why', async () => {

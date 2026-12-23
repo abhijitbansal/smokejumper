@@ -4,8 +4,9 @@
  */
 import type { Page } from 'playwright';
 import { hasListedQuery } from '@smokejumper/spec';
-import { hashQueryListed, isDestructivePath, isStaticFile, namesMoreThanTheWord, recordRequests, type RequestLogEntry } from '@smokejumper/core';
+import { hashQueryListed, isDestructivePath, isStaticFile, namesMoreThanTheWord, recordRequests, redactForIdentity, type RequestLogEntry } from '@smokejumper/core';
 import { evalInPage } from './in-page';
+import { isOwnSite } from './own-site';
 import type { SecondLoad } from './perf-audits';
 
 /** The extra time a second load may take over the fail limit before it is given up. */
@@ -122,16 +123,46 @@ function timeAgain(suspect: Suspect, seen: readonly RequestLogEntry[], openFor: 
   return unsettled && slowest <= suspect.untilMs ? undefined : slowest;
 }
 
+/** What the second load asked, by `placeOf`: all of it, what it sent, and the methods it refused to send. */
+interface AskedAgain {
+  asked: Set<string>;
+  sent: Set<string>;
+  refused: Map<string, Set<string>>;
+}
+
+/** What the two loads are compared by, beside what each one measured. */
+export interface FirstLoadContext {
+  /** the page's origin: its other hosts are the site's own too, and no setting decides here */
+  origin: string;
+  /** the request log of the first load, which says the method of each request */
+  log: readonly RequestLogEntry[];
+}
+
+/** How long the first load's requests of these methods at this place took; endless when its log names none, or one with no end. */
+function loggedMs(log: readonly RequestLogEntry[], methods: ReadonlySet<string>, place: string): number {
+  const logged = placeOf(redactForIdentity(place));
+  const found = log.filter((one) => methods.has(one.method) && placeOf(one.url) === logged);
+  return found.length === 0 ? Infinity : found.reduce((sum, one) => sum + (one.ms ?? Infinity), 0);
+}
+
 /**
- * Whether the second load sent enough of what the first one waited for to be a measure of it. What it refused counts
- * together. Once it has refused anything, a request that held the first load and was not asked may be what a refused one
- * went on to ask for, however quick that one was.
+ * Whether the second load sent enough of what the first one waited for to be a measure of it. Once it has refused
+ * anything, what it refused counts together with what it did not ask of the site's own: a refused request may be what
+ * asks for those, however quick it was itself. Another site's address that is not asked says nothing, as an ad's that is
+ * another on every load.
  */
-function isComparable(first: LoadRead, asked: ReadonlySet<string>, refused: ReadonlySet<string>): boolean {
+function isComparable(first: LoadRead, { asked, sent, refused }: AskedAgain, { origin, log }: FirstLoadContext): boolean {
   if (refused.size === 0) return true;
-  const share = SMALL_SHARE * first.loadMs;
-  if (first.during.some((one) => one.ms > share && !asked.has(placeOf(one.name)))) return false;
-  return first.during.filter((one) => refused.has(placeOf(one.name))).reduce((sum, one) => sum + one.ms, 0) <= share;
+  const during = new Map<string, number>();
+  for (const one of first.during) during.set(placeOf(one.name), (during.get(placeOf(one.name)) ?? 0) + one.ms);
+  let missed = 0;
+  for (const [place, ms] of during) {
+    const methods = refused.get(place);
+    // an address that was also sent was asked with two methods: the refused one took what the log says it took
+    if (methods) missed += sent.has(place) ? Math.min(ms, loggedMs(log, methods, place)) : ms;
+    else if (!asked.has(place) && URL.canParse(place) && isOwnSite(new URL(place).origin, [origin])) missed += ms;
+  }
+  return missed <= SMALL_SHARE * first.loadMs;
 }
 
 /**
@@ -142,7 +173,15 @@ function isComparable(first: LoadRead, asked: ReadonlySet<string>, refused: Read
  * page or another document is no second measure of this one, however quick it is, and neither is a load that did not send
  * what the first one waited for.
  */
-export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number, excludeQuery: readonly string[], suspects: readonly Suspect[] = []): Promise<SecondLoad> {
+export async function loadAgain(
+  page: Page,
+  url: string,
+  first: LoadRead,
+  slowFailMs: number,
+  excludeQuery: readonly string[],
+  suspects: readonly Suspect[],
+  context: FirstLoadContext,
+): Promise<SecondLoad> {
   const mostMs = slowFailMs + SECOND_LOAD_MARGIN_MS;
   let second: Page | undefined;
   try {
@@ -156,15 +195,18 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
     });
     const openFor = (one: RequestLogEntry): number => Date.now() - (startedAt.get(one) ?? Date.now());
     // the addresses as the page asked for them, as `first.during` has them: the request log redacts its own
-    const asked = new Set<string>();
-    second.on('request', (request) => void asked.add(placeOf(request.url())));
-    const refused = new Set<string>();
+    const again: AskedAgain = { asked: new Set(), sent: new Set(), refused: new Map() };
+    second.on('request', (request) => void again.asked.add(placeOf(request.url())));
     // a route also turns the browser's cache off for this page: from a warm cache a heavy page would look quick
     await bounded(
       second.route('**/*', (route) => {
         const request = route.request();
-        if (maySend(request.method(), request.url(), request.resourceType(), excludeQuery)) return route.fallback();
-        refused.add(placeOf(request.url()));
+        const place = placeOf(request.url());
+        if (maySend(request.method(), request.url(), request.resourceType(), excludeQuery)) {
+          again.sent.add(place);
+          return route.fallback();
+        }
+        again.refused.set(place, (again.refused.get(place) ?? new Set()).add(request.method()));
         return route.abort();
       }),
     );
@@ -177,7 +219,7 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
     if (placeOf(read.document) !== placeOf(first.document) || read.status !== first.status) return { failed: 'gave another page' };
     if (read.loadMs <= 0) return { failed: 'failed' };
     await waitForSuspects(suspects, recorder.entries, openFor, started, mostMs);
-    if (!isComparable(first, asked, refused)) return { failed: 'could not be compared' };
+    if (!isComparable(first, again, context)) return { failed: 'could not be compared' };
     const requests = new Map<RequestLogEntry, number>();
     for (const suspect of suspects) {
       const ms = timeAgain(suspect, recorder.entries, openFor);
