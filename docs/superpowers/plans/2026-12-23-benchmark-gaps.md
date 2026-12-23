@@ -35,26 +35,30 @@ Files: `packages/cli/src/commands/plan-pages.ts`, `plan-write.ts`, `plan-pack.ts
 Files: `packages/core/src/flow-pass.ts`, `judge-input.ts`, `packages/cli/src/commands/review-judge.ts`, the summary writer, `packages/checks/src/duplicate-requests.ts`, their tests.
 - [ ] The narrow picture of a judged page comes with slices of the whole page, at most as many as the page pass takes; the pack lists them and says how much of the page is not shown.
 - [ ] The wide picture and the page text for the judge are those of the page as a visitor first gets it, before a journey changed it.
-- [ ] A rule that names something one width does not have is judged on the width that has it, and the pack says so.
 - [ ] `summary.md` and the report's first screen name the statements that a review judged as failed, beside the verdict, without changing the exit code.
 - [ ] A request that repeats only because the run loads the page and a first step goes to the same page again is no duplicate-request finding.
 
 ## Task 3: pictures in small jobs, then sort
+**Starts only after the AI part of the build before it is measured on the benchmark.**
+
 Files: `packages/cli/src/commands/review-visual.ts`, `review-visual-text.ts`, `review-pack.ts`, `review-merge.ts`, `packages/cli/src/analyze/pack.ts`, `flags.ts`, `skills/smokejumper/references/{review,analyze,answer,checklist}.md`, `SKILL.md`, their tests.
 - [ ] One picture job per 2 routes (`review/visual-1.md`, ...), each with its own answer file and usable by a fresh reader; for an agent without helpers the text says to finish and save one job before opening the next.
 - [ ] Each job says how much of each page its pictures do not show.
 - [ ] A `found: true` with no finding on that page is a warning at the ingest.
 - [ ] A last step sorts before attaching: join one kind of small fault, drop taste and third-party content, name the evidence for a claim about a link or a missing thing. The findings of the crawl's review that a spec run would repeat are listed as known.
 - [ ] An anomaly needs a cause and what it costs a visitor. The analysis pack fits one file read (under 20,000 tokens by characters / 4); flags name the page address with its query, masked.
-- [ ] Four questions are added in place of weaker ones: a way to refuse in a consent notice, a unit or currency where a number needs one, a stated count that matches the list, a fixed control that covers content on a phone.
 
-## Task 4: clicks, cards and three checks
-Files: `packages/ai/src/rules.ts`, `flow-step.ts`, `packages/report/src/groups.ts`, `packages/checks/src/layout.ts`, `layout-scan.ts`, `a11y.ts` (rules beside it), fixtures, their tests.
+## Task 4: clicks and cards
+Files: `packages/ai/src/rules.ts`, `flow-step.ts`, `packages/report/src/groups.ts`, their tests.
 - [ ] `Click <name>` reaches a switch, checkbox and radio after button, link, menu item and tab, before plain text; the message for several matches names which of them are controls.
 - [ ] Findings of one rule with one cause (the same component on many places) make one card that lists the places.
-- [ ] Layout, advisory: a row of controls or a form that is off centre by 8 px or more among centred neighbours.
-- [ ] Advisory: a menu item marked as the current page whose link is another section.
-- [ ] Advisory: a required mark that exists only inside a placeholder.
+
+## Task 5: what the label tables show
+**Written when the blind labels are in.** Every must-fix or sampled row of the new build that both reviewers call trivial or false gets a cause and a fix here. Findings-true, clear report and setup lost more points than problems found and the AI part together, so this task is as large as task 3.
+
+## Left out, with the reason
+- Three new advisory checks (off-centre rows, a wrong current menu item, a required mark only in a placeholder): about 0.6 points by estimate, and each risks false advisory findings. Again when a second kind of site shows the fault.
+- New questions in the picture job: a trial with added questions found nothing more.
 
 ## Measuring
 The benchmark, the lists, the labels and the counting stay as fixed on 2026-12-23. The build before these tasks has its score first; then the same benchmark is scored again, both totals side by side. The crawl of each site stays the same; the AI part is done again, once per build, by agents that do not know the lists.
