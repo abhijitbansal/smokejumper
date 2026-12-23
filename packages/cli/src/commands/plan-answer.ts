@@ -37,8 +37,10 @@ export interface PlanPackRoute {
   /** the address the page ended at, same origin as `baseURL`; credentials in it are redacted */
   url: string;
   title: string;
-  /** http(s) links to the origin of `baseURL`, redacted and clipped to 300 characters, at most 100 */
+  /** the distinct http(s) links to the origin of `baseURL`, redacted and clipped to 300 characters, at most 100: the page's own before the ones every page of the pack has */
   links: string[];
+  /** how many distinct links are not in `links`; absent when all of them are */
+  linksLeftOut?: number;
   /** relative to `runDir`; absent when the page gave no screenshot */
   screenshot?: string;
   /** the page text (redacted accessibility snapshot), relative to `runDir` */
