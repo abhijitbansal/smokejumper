@@ -1,3 +1,4 @@
+import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { redactForIdentity, redactText } from '../src/index';
 
@@ -115,6 +116,9 @@ describe('one pass masks all that a second would', () => {
     const shapes = [
       ...segments, 'key', 'aB3xY9QkaB3xY9Qk.aB3xY9Qk', `MQ-c3x1ab-${HEX}`, 'password:Xk9mQ2vL7pRt', 'ci:pw@10.0.0.1',
       `bot123456789:${'AAExample'.repeat(4)}`, 'main.css.gz',
+      // a code in groups, a run of letters, the action words and the joined ones, and a token with what may stand in or behind it
+      'M43M-XERT-XFAA', 'kowgovqoobejqtutibydugsv', 'password', 'accept', 'resetpassword', `${HEX}==--${HEX}`, `${HEX},x`,
+      `${HEX}@x`, `${HEX}$`, 'token=a1B2c3D4e5F6g7H8i9J0',
     ];
     let paths = [''];
     const differs: string[] = [];
@@ -293,7 +297,201 @@ describe('an ordinary address of a shop, a blog, a wiki, a doc or a package stay
     '/shared/useLocalStorageState.mts',
     '/assets/shared/main-B3xK9aQzB3xK.css.gz',
     `/share/${HEX}.zip`,
+    // folders of a shared link, a token list and a shop: a longer folder name is no id, whatever follows it
+    `/share/Engineering/${UUID}`,
+    `/share/blog-posts/${UUID}`,
+    `/shared/team-files/${UUID}`,
+    `/confirm/order-status/${UUID}`,
+    `/share/video_clips/${HEX}`,
+    '/docs/tokens/design-system/spacing-2xl-and-3xl-examples',
+    '/docs/tokens/api-reference/oauth2-access-token-lifetimes',
+    '/token/ethereum-pos/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    '/magic/card-sets/modern-horizons3-booster-box',
+    '/reset/how-to/reset-series9-watch-to-factory-settings',
   ])('%s', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+});
+
+describe('a code in groups after a trigger word is a token', () => {
+  it.each([
+    ['/invite/M43M-XERT-XFAA-Z244-AZYZ', '/invite/REDACTED'],
+    ['/reset/AB1-CDE-FGH', '/reset/REDACTED'],
+    ['/reset/ABCD1234-EFGHJKLM-NPQRSTUV/done', '/reset/REDACTED/done'],
+    ['failed to open /verify/7KQ2X-MB9TD-PLW4C.', 'failed to open /verify/REDACTED.'],
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+
+  it.each([
+    ['two groups', '/invite/M43M-XERT'],
+    ['groups of two', '/invite/A1-B2-C3'],
+    ['groups of nine, read as words', '/invite/WORKSHOPS-DEVELOPER-SPRING202'],
+    ['groups of two among them, a date', '/invite/2025-07-14'],
+    ['groups of unequal length, an order number', '/confirmation/ORD-2025-0001'],
+    ['groups of unequal length, each long enough', '/invite/ABC1-DEF-GHIJ'],
+    ['no digit at all', '/reset/FAQ-NEW-OLD'],
+    ['lower case', '/reset/ab1-cde-fgh'],
+    ['no trigger word', '/product/M43M-XERT-XFAA'],
+  ])('but not with %s: %s', (_why, text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  const codes = fc.integer({ min: 3, max: 8 }).chain((size) =>
+    fc.array(fc.string({ unit: fc.constantFrom(...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'), minLength: size, maxLength: size }), { minLength: 3, maxLength: 6 }),
+  );
+
+  // the digit that a code needs stands in place of the first character
+  test.prop([codes])('any three to six groups of one length with a digit are masked', (groups) => {
+    expect(redactText(`/invite/7${groups.join('-').slice(1)}`)).toBe('/invite/REDACTED');
+  });
+});
+
+describe('a long run of lower-case letters after a trigger word is a token', () => {
+  it.each([
+    ['/reset/kowgovqoobejqtutibydugsv', '/reset/REDACTED'],
+    ['/reset/kowgovqoobejqtutibydugs', '/reset/REDACTED'], // 23 letters, the shortest
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+
+  it.each([['/reset/kowgovqoobejqtutibydug'], ['/product/kowgovqoobejqtutibydugsv']])('leaves %s', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  test.prop([fc.string({ unit: fc.constantFrom(...'abcdefghijklmnopqrstuvwxyz'), minLength: 23, maxLength: 64 })])('any 23 letters or more are masked', (token) => {
+    expect(redactText(`/reset/${token}`)).toBe('/reset/REDACTED');
+  });
+
+  // ordinary long names of a help, documentation or blog page: none may read as a token
+  it.each([
+    'internationalization', 'internationalisation', 'institutionalization', 'compartmentalization', 'uncharacteristically',
+    'counterrevolutionary', 'counterrevolutionaries', 'electroencephalogram', 'electroencephalograph', 'electroencephalography',
+    'electroencephalographs', 'immunohistochemistry', 'indistinguishability', 'counterproductiveness', 'deinstitutionalization',
+    'disproportionateness', 'acknowledgements', 'anthropologically', 'authentication', 'autobiographical', 'bioluminescence',
+    'cardiopulmonary', 'characteristically', 'chronologically', 'circumnavigation', 'collaboratively', 'commercialization',
+    'comprehensiveness', 'conceptualization', 'confidentiality', 'congratulations', 'conscientiousness', 'constitutionality',
+    'containerization', 'contextualization', 'contraindications', 'conversationalist', 'counterargument', 'counterintelligence',
+    'counterintuitive', 'decentralization', 'decommissioning', 'deindustrialization', 'demilitarization', 'democratization',
+    'departmentalization', 'desensitization', 'differentiation', 'disadvantageously', 'disenfranchisement', 'disestablishment',
+    'disproportionately', 'electrocardiogram', 'electrocardiography', 'electromagnetically', 'electromagnetism',
+    'entrepreneurialism', 'entrepreneurship', 'environmentalists', 'experimentation', 'extraordinarily', 'extraterritorial',
+    'familiarization', 'gastroenterology', 'gastrointestinal', 'generalizability', 'gerrymandering', 'hypersensitivity',
+    'immunodeficiency', 'implementations', 'inaccessibility', 'incompatibility', 'incomprehensibility', 'inconsequentially',
+    'individualization', 'industrialization', 'instrumentation', 'intellectualization', 'interchangeability', 'interconnectedness',
+    'interdependencies', 'interdisciplinary', 'intergovernmental', 'interrelationships', 'irresponsibility', 'jurisprudential',
+    'macroeconomics', 'mischaracterization', 'misinterpretation', 'misrepresentation', 'misunderstandings', 'multiculturalism',
+    'multidimensionality', 'multidisciplinary', 'nationalization', 'neurotransmitters', 'nonproliferation', 'notwithstanding',
+    'operationalization', 'oversimplification', 'parliamentarians', 'particularities', 'personalization', 'pharmaceuticals',
+    'philanthropically', 'predetermination', 'professionalization', 'psychotherapeutic', 'rationalization', 'reconceptualization',
+    'reconfiguration', 'recommendations', 'representativeness', 'representationalism', 'responsibilities', 'sentimentalization',
+    'socioeconomically', 'standardization', 'straightforwardness', 'superintendents', 'sustainability', 'synchronization',
+    'telecommunications', 'transcontinental', 'transformational', 'transgenerational', 'troubleshooting', 'trustworthiness',
+    'uncompromisingly', 'unconstitutionally', 'unconventionally', 'underappreciated', 'underrepresentation', 'understandability',
+    'unpredictability', 'vulnerabilities', 'weatherproofing', 'otorhinolaryngology', 'misappropriation', 'anticonvulsant',
+    'bioavailability', 'cryptocurrencies', 'decarbonization', 'electrification', 'hyperparameters', 'microarchitecture',
+    'parameterization', 'reproducibility', 'virtualization', 'accountability', 'administratively', 'appropriateness',
+    'biotechnological', 'chlorofluorocarbons', 'diversification', 'epidemiologically', 'interoperability', 'maintainability',
+    'configurations', 'administrators', 'announcements', 'classifications', 'discontinuation', 'personalisation',
+    'magnetohydrodynamics', 'anthropomorphization', 'compartmentalisation', 'internationalizations', 'deinstitutionalisation',
+    'spectrophotometrically', 'psychophysiologically', 'immunoelectrophoresis', 'electrophysiologically', 'otorhinolaryngological',
+    'magnetoencephalography', 'psychoneuroimmunology', 'radiopharmaceuticals', 'crystallographically', 'photolithographically',
+    'counterdemonstrations',
+    // the same, written as a slug of words
+    'how-to-reset-your-password', 'getting-started-with-internationalization', 'frequently-asked-questions-about-shipping',
+    'terms-and-conditions-of-service', 'privacy-policy-and-cookie-settings', 'announcing-our-new-mobile-application',
+    'ten-ways-to-improve-your-sleep', 'understanding-electroencephalography', 'a-beginners-guide-to-sourdough-bread',
+    'why-we-moved-to-server-side-rendering', 'troubleshooting-slow-network-connections', 'our-responsibilities-to-the-environment',
+    'release-notes-for-the-spring-update', 'how-we-handle-your-personal-information', 'recommendations-for-first-time-visitors',
+    'annual-report-and-financial-statements', 'meet-the-people-behind-the-product', 'choosing-the-right-subscription-plan',
+    'what-happens-when-your-trial-ends', 'keyboard-shortcuts-and-accessibility', 'moving-your-data-to-another-service',
+    'holiday-opening-hours-and-delivery', 'setting-up-two-factor-authentication', 'the-complete-guide-to-home-composting',
+    'careers-in-software-and-design', 'community-guidelines-and-code-of-conduct', 'returns-refunds-and-exchanges',
+    'how-to-contact-customer-support', 'safety-instructions-for-outdoor-heaters', 'comparing-electric-and-petrol-lawnmowers',
+    'a-short-history-of-the-printing-press', 'preparing-your-garden-for-winter', 'what-is-new-in-version-twelve',
+    'student-discounts-and-how-to-claim-them',
+  ])('keeps the slug %s', (slug) => {
+    expect(redactText(`/share/${slug}`)).toBe(`/share/${slug}`);
+  });
+});
+
+describe('a token with a `=` in it, or with a parameter behind it, is read as the token it is', () => {
+  const SIGNED = 'BAh7CEkiD3Nlc3Npb25faWQGOgZFVA';
+
+  it.each([
+    // the signed message of an older Rails: base64, its padding, `--` and a digest
+    [`/unsubscribe/${SIGNED}==--${LARAVEL}`, '/unsubscribe/REDACTED'],
+    [`/reset/${RUN}=${RUN}`, '/reset/REDACTED'],
+    [`/reset/${RUN},x`, '/reset/REDACTED,x'],
+    [`/reset/${RUN}@x`, '/reset/REDACTED@x'],
+    [`/reset/${RUN}$`, '/reset/REDACTED$'],
+    [`/reset/${RUN}.,x`, '/reset/REDACTED.,x'],
+    // a credential name keeps its place
+    [`/verify/token=${RUN}`, '/verify/token=REDACTED'],
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+
+  it.each([
+    ['/share/category=electronics-and-home'],
+    ['/share/id=summer-sale-2024-berlin'],
+    ['/shared/company-team-photo-banner@2x.png'],
+    // a file of an image service, its name a hash: a file opens nothing
+    [`/share/${RUN}@2x.png`],
+    [`/share/${RUN},w_300.jpg`],
+  ])('leaves %s', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+});
+
+describe('a trigger word written together with another, or in the plural, counts', () => {
+  it.each([
+    [`/resetpassword/${HEX}`, '/resetpassword/REDACTED'],
+    [`/passwordreset/${HEX}`, '/passwordreset/REDACTED'],
+    [`/verifyemail/${HEX}`, '/verifyemail/REDACTED'],
+    [`/emailverification/${OPAQUE}`, '/emailverification/REDACTED'],
+    [`/magiclink/${UUID}`, '/magiclink/REDACTED'],
+    [`/auth/magiclinks/${UUID}`, '/auth/magiclinks/REDACTED'],
+    [`/accountactivation/${OPAQUE}`, '/accountactivation/REDACTED'],
+    [`/password_resets/${RUN}/edit`, '/password_resets/REDACTED/edit'],
+    [`/resets/${HEX}`, '/resets/REDACTED'],
+    [`/invited/${UUID}`, '/invited/REDACTED'],
+    [`/shares/${UUID}`, '/shares/REDACTED'],
+    [`/verifications/${HEX}`, '/verifications/REDACTED'],
+    [`/activations/${OPAQUE}`, '/activations/REDACTED'],
+    [`/recoveries/${HEX}`, '/recoveries/REDACTED'],
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+
+  it.each([
+    [`/shareholders/${UUID}`],
+    [`/sharepoint/${UUID}`],
+    [`/resettlement/${UUID}`],
+    [`/teams/${UUID}`],
+    [`/emaillist/${UUID}`],
+  ])('leaves %s', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+});
+
+describe('an action word may stand between a trigger word and its token', () => {
+  it.each([
+    [`/verify/email/${HEX}`, '/verify/email/REDACTED'],
+    [`/reset/password/${RUN}`, '/reset/password/REDACTED'],
+    [`/invite/accept/${RUN}`, '/invite/accept/REDACTED'],
+    [`/share/link/${UUID}`, '/share/link/REDACTED'],
+    [`/invite/team/${UUID}`, '/invite/team/REDACTED'],
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+
+  it.each([[`/share/emails/${UUID}`], [`/share/link/list/${UUID}`], [`/orders/email/${UUID}`]])('leaves %s', (text) => {
     expect(redactText(text)).toBe(text);
   });
 });
@@ -361,6 +559,17 @@ describe('the path rules on long hostile text', () => {
     ['dots', `/reset/${'aB3.'.repeat(50_000)}`],
     ['line and column', `/reset/a.js${':1'.repeat(100_000)}x`],
     ['a value behind a colon', `/a/token:${'aB3.'.repeat(50_000)}`],
+    ['a code in groups', `/reset/${'AB1-'.repeat(25_000)}`],
+    ['lower-case letters', `/reset/${'a'.repeat(100_000)}`],
+    ['letters that end in a digit', `/reset/${'z'.repeat(100_000)}1`],
+    ['an = between parts', `/reset/${'a='.repeat(50_000)}`],
+    ['a long run of =', `/reset/aB3${'='.repeat(100_000)}!x`],
+    ['commas', `/reset/a${',x'.repeat(50_000)}`],
+    ['punctuation before a comma', `/reset/a${'.,'.repeat(50_000)}^`],
+    ['at signs', `/reset/a${'@x'.repeat(50_000)}`],
+    ['dollar signs', `/reset/a${'$'.repeat(100_000)}`],
+    ['joined trigger words', `/${'resetpassword'.repeat(8_000)}/x`],
+    ['words between hyphens', `/${'password-'.repeat(11_000)}/x`],
   ])('finishes one long segment of %s in linear time', (_name, text) => {
     const started = performance.now();
     redactText(text);

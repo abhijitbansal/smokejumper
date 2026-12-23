@@ -22,24 +22,39 @@ const PATH_PAIR = /^([A-Za-z_][A-Za-z0-9_.-]{0,63})([=:])([^&;,)\]}]+)/;
 // the line and column of a file in a stack trace (`auth.js:12:5`, `/auth:12`)
 const LINE_AND_COLUMN = /^\d+(?::\d+)*$/;
 // the words of a segment after which an opaque segment is the secret itself, and a shop's ids are not (`/product/<uuid>`)
+const TRIGGER_WORDS = [
+  'reset', 'resets', 'invite', 'invites', 'invited', 'invitation', 'invitations', 'verify', 'verification', 'verifications', 'confirm',
+  'confirmation', 'confirmations', 'activate', 'activation', 'activations', 'token', 'tokens', 'magic', 'share', 'shares', 'shared',
+  'unsubscribe', 'recover', 'recovery', 'recoveries',
+];
+// what names the action of such a word: it may stand between the word and its token (`/verify/email/<token>`)
+const ACTION_WORDS = ['email', 'password', 'accept', 'link', 'team'];
+// what an address writes together with such a word, before or behind it: `resetpassword`, `magiclink`, `accountactivation`
+const JOINED_WORDS = [...ACTION_WORDS, 'account', 'token'].flatMap((word) => [word, `${word}s`]);
 const TOKEN_WORDS: ReadonlySet<string> = new Set([
-  'reset', 'invite', 'invites', 'invitation', 'invitations', 'verify', 'verification', 'confirm', 'confirmation', 'activate', 'activation',
-  'token', 'tokens', 'magic', 'share', 'shared', 'unsubscribe', 'recover', 'recovery',
+  ...TRIGGER_WORDS,
+  ...TRIGGER_WORDS.flatMap((trigger) => JOINED_WORDS.flatMap((word) => [`${trigger}${word}`, `${word}${trigger}`])),
 ]);
 // an id that may stand between such a word and the token: a number, or up to 8 characters that are no plain word, as in
 // `/reset/MQ/<token>/` of Django and `/email/verify/1/<hash>` of Laravel
 const SHORT_ID = /^(?:\d+|(?![a-z]+$).{1,8})$/;
 // django-allauth: `/password/reset/key/<id>-<token>/`
-const WORDS_BETWEEN: ReadonlySet<string> = new Set(['key']);
+const WORDS_BETWEEN: ReadonlySet<string> = new Set(['key', ...ACTION_WORDS]);
 // a longer id between them is one only when it is a number in base64, as Django writes the key of a user (`MTIzNDU2Nw`)
 const BASE64_ID = /^[A-Za-z0-9_-]{9,27}$/;
 const isShortId = (segment: string): boolean =>
   SHORT_ID.test(segment) || (BASE64_ID.test(segment) && /^\d+$/.test(Buffer.from(segment, 'base64url').toString('latin1')));
 const WORD_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/;
-// what may be one token after such a word: hex and base64url, with `.` `~` `:` or an encoded `=` or `:` inside it, and
-// what may follow it in a sentence or a path parameter. Each repeat starts at a separator, so it backtracks once
-const RUN = /^([A-Za-z0-9_~-]*(?:(?:%3[ADad]|[.:](?=[A-Za-z0-9_~%-]))[A-Za-z0-9_~-]*)*)(?:[;&].*|[.,:!=)\]}|]*)$/;
+// what may be one token after such a word: hex and base64url, with `.` `~` `:` `=` or an encoded `=` or `:` inside it,
+// and what may follow it in a sentence, or as a parameter in its segment (`;x`, `&x`, `,x`, `@x`, `$`). Each repeat starts
+// at a separator, so it backtracks once
+const RUN = /^([A-Za-z0-9_~-]*(?:(?:%3[ADad]|[.:](?=[A-Za-z0-9_~%-])|=+(?=[A-Za-z0-9_~%-]))[A-Za-z0-9_~-]*)*)[.,:!=)\]}|]*(?:[;&,@$].*)?$/;
 const TOKEN_CHARS = 20;
+// a code in groups, as an invite or a recovery code is printed: `M43M-XERT-XFAA`
+const CODE_GROUP = /^[A-Z0-9]{3,8}$/;
+const CODE_GROUPS = 3;
+// a token of lower-case letters alone: one letter longer than the long words of a page's name (`electroencephalography`)
+const LETTER_TOKEN = /^[a-z]{23,}$/;
 // a file at the end of a run, perhaps with its line and column: any short ending, as no token ends in one
 const FILE_NAME = /\.[A-Za-z0-9]{1,5}(?::\d+)*$/;
 // the parts of such a run
@@ -111,6 +126,21 @@ function isOpaque(run: string): boolean {
   const odd = parts.filter((part) => !isWordPart(part) && !(amongWords && part.length <= SHORT_PART_CHARS && NUMBERED_WORD.test(part)));
   return odd.join('').length * 2 > all.length;
 }
+
+/** Three or more groups of one length, of capitals and digits with a digit among them. */
+function isGroupedCode(run: string): boolean {
+  const groups = run.split('-');
+  if (groups.length < CODE_GROUPS || !/\d/.test(run)) return false;
+  return groups.every((group) => CODE_GROUP.test(group) && group.length === groups[0]?.length);
+}
+
+/** Whether what follows a trigger word is its token. An `=` sets parts apart here, as in `category=electronics`. */
+const isTokenRun = (run: string): boolean =>
+  isGroupedCode(run) || LETTER_TOKEN.test(run) || (run.length >= TOKEN_CHARS && isOpaque(run.replaceAll('=', '-')));
+
+/** Whether `run`, or the segment with what follows the run, names a file: `…@2x.png`, `…,w_300.jpg` of an image service. */
+const namesFile = (run: string, segment: string): boolean =>
+  FILE_NAME.test(run) || (/^[,@$]/.test(segment.slice(run.length)) && FILE_NAME.test(segment));
 
 /** Whether a value behind `name:` reads as a token: `Key:Value_store` of a wiki and `key:c-major` do not. */
 const isTokenValue = (value: string): boolean => value.length > SHORT_PART_CHARS && isOpaque(value);
@@ -194,8 +224,10 @@ function segmentSpans(segment: string, at: number, afterWord: boolean, rules: Pa
   const spans: Span[] = [];
   const value = pairValue(segment, rules);
   if (value !== null) spans.push(hiddenSpan(at + value[0], at + value[1]));
-  const run = afterWord ? RUN.exec(segment)?.[1] : undefined;
-  if (run !== undefined && run.length >= TOKEN_CHARS && !FILE_NAME.test(run) && isOpaque(run)) spans.push(hiddenSpan(at, at + run.length));
+  // `token=<token>` keeps its name, which the pair rule leaves standing; a name as long as a token is a part of one
+  const namedByPair = value !== null && segment[value[0] - 1] === '=' && value[0] <= TOKEN_CHARS;
+  const run = afterWord && !namedByPair ? RUN.exec(segment)?.[1] : undefined;
+  if (run !== undefined && !namesFile(run, segment) && isTokenRun(run)) spans.push(hiddenSpan(at, at + run.length));
   return spans;
 }
 

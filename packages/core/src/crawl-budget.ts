@@ -102,11 +102,11 @@ function takeLanguage(budget: PageBudget, address: string): void {
 }
 
 /**
- * The page URL to visit, or null when it was visited already or the page limit is reached. `/x`, `/x/`, `/x.html` and
- * `/x/index.html` are one page when they answer with the same title and nearly the same length; `kept` marks a page kept
- * for where it was sent, which answers differently.
+ * The page URL to visit, or null when it was visited already or the page limit is reached, which `atLimit` is told. `/x`,
+ * `/x/`, `/x.html` and `/x/index.html` are one page when they answer with the same title and nearly the same length; `kept`
+ * marks a page kept for where it was sent, which answers differently.
  */
-export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted: string, kept: boolean): Promise<string | null> {
+export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted: string, kept: boolean, atLimit: () => void): Promise<string | null> {
   if (isVisited(budget, admitted)) return null;
   const spellings = kept ? [] : spellingsOf(admitted).filter((other) => !budget.kept.has(other));
   for (const other of spellings) {
@@ -116,6 +116,7 @@ export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted:
     // one page counts once, however many of its addresses are linked: the count stays a floor
     if (!spellings.some((other) => budget.overLimit.has(other))) budget.overLimit.add(admitted);
     takeLanguage(budget, admitted);
+    atLimit();
     return null;
   }
   budget.visited.add(placeOf(admitted));

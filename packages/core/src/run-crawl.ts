@@ -6,7 +6,7 @@ import { destructiveRoute, isDestructivePath, maskPath } from './destructive-pat
 import { InfraError } from './errors';
 import { hasHttpAccess } from './http-access';
 import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from './hash-page';
-import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
+import { classifyLanding, isLoginPath, isSameSiteMove, isSignInAddress } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
 import { languageOf, languageSentence } from './page-variants';
@@ -210,10 +210,13 @@ function sentToSignIn(c: Crawler, requested: string, landed: string): boolean {
 /** What an OAuth or a SAML sign-in request carries in its query, whatever its path is. */
 const SIGN_IN_PARAMS = ['client_id', 'SAMLRequest'];
 
-/** Whether an address of another origin is a sign-in: a path of `loginPaths` or an authorisation endpoint, or such a request. */
+/**
+ * Whether an address of another origin is a sign-in: one that would be on the site's own origin, an authorisation
+ * endpoint, or a sign-in request by its query.
+ */
 function isSignInElsewhere(c: Crawler, landed: URL): boolean {
   const loginPaths = [...(c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS), '**/authorize'];
-  return isLoginPath(landed.pathname, loginPaths) || SIGN_IN_PARAMS.some((name) => landed.searchParams.has(name));
+  return isSignInAddress(landed.href, loginPaths) || SIGN_IN_PARAMS.some((name) => landed.searchParams.has(name));
 }
 
 /**
@@ -222,6 +225,19 @@ function isSignInElsewhere(c: Crawler, landed: URL): boolean {
 function cannotTell(c: Crawler): void {
   c.s.pageFacts.push({ facts: [] });
 }
+
+/**
+ * A link that the crawl does not read. When one of its `addresses`, its own or the one it was redirected to, is a
+ * sign-in, the run knows of one and has not seen what stands there.
+ */
+function leaveUnread(c: Crawler, ...addresses: string[]): null {
+  const loginPaths = c.s.plan.loginPaths ?? DEFAULT_LOGIN_PATHS;
+  if (addresses.some((address) => isSignInAddress(address, loginPaths))) cannotTell(c);
+  return null;
+}
+
+/** What a probe answers when the site has nothing at an address: no page is left unread there. */
+const NOTHING_THERE: ReadonlySet<number | null> = new Set([404, 410]);
 
 /**
  * A link that refuses the sign-in it was asked with, its spec's or the crawl's, is loaded all the same, so that its page
@@ -425,19 +441,23 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // the link. A link found on a page that carried credentials is held to the same rule: its own probe may send
   // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
-  if (refusedByPath(c, a, guarded)) return null;
+  if (refusedByPath(c, a, guarded)) return leaveUnread(c, url);
   const parsed = new URL(url);
-  if (!isStart && (leftOutByQuery(s, parsed) || leftOutByRobots(s, parsed))) return null;
+  if (!isStart && (leftOutByQuery(s, parsed) || leftOutByRobots(s, parsed))) return leaveUnread(c, url);
   // another language of a page that is crawled is not asked for
   if (!isStart && !isSpecAddress(c, url) && isLanguageVariant(c.budget, url)) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== pageUrl(crawl.startURL)) noteAsked(c.trail, url);
   c.budget.asked.add(placeOf(url));
-  const landing = landingOfProbe(c, a, await probeAdmission(c, a));
-  if (landing === null) return null;
-  if (refusedLanding(c, a, landing.admitted)) return null;
-  if (await refusedOnReprobe(c, a, landing.admitted)) return null;
-  if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return null;
+  const probed = await probeAdmission(c, a);
+  const landing = landingOfProbe(c, a, probed);
+  // where the probe ended, which is not `landing.admitted` for a page that is kept as requested
+  const landed = keepHashPage(probed.res.finalUrl ?? probed.probedFrom, probed.probedFrom);
+  const unread = (): null => leaveUnread(c, url, landed);
+  if (landing === null) return NOTHING_THERE.has(probed.res.status) ? null : unread();
+  if (refusedLanding(c, a, landing.admitted)) return unread();
+  if (await refusedOnReprobe(c, a, landing.admitted)) return unread();
+  if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return unread();
   if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);
   if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
@@ -447,7 +467,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   // be found after a variant of it was taken; a page kept as requested is a problem to report
   const dropsAsLanguage = !isStart && !landing.keepRequested && !isSpecAddress(c, landing.admitted);
   if (dropsAsLanguage && (isLanguageVariant(c.budget, landing.admitted) || isPlainOfTaken(c.budget, landing.admitted))) return null;
-  return admitPage(c.budget, cache, landing.admitted, landing.keepRequested);
+  return admitPage(c.budget, cache, landing.admitted, landing.keepRequested, unread);
 }
 
 /** The jobs of one round: each admitted page at each crawl viewport. */
