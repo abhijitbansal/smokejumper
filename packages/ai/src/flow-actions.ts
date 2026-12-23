@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { addressPaths, isDestructivePath, maskPath, redactAndCut, routeOfUrl, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
+import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { resolveSpecUrl } from '@smokejumper/spec';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
@@ -120,14 +120,6 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   return fp;
 }
 
-/**
- * Whether a signed-in flow may not go to `url`. The guard reads the path of each request; a hash is sent to no server, so
- * the paths behind it are read here (D452).
- */
-function isBarred(url: URL): boolean {
-  return addressPaths(url).some(isDestructivePath);
-}
-
 /** `guarded` is a pass that carries a sign-in or http access. */
 async function perform(scope: ActionScope, action: Action, guarded: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
@@ -144,7 +136,9 @@ async function perform(scope: ActionScope, action: Action, guarded: boolean): Pr
       if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
       stopIfHalted();
       const isStart = scope.startUrl !== undefined && url.href === new URL(scope.startUrl).href;
-      if (guarded && !isStart && isBarred(url)) throw new SafetyStopError(maskPath(routeOfUrl(url)));
+      // the guard reads the path of each request; a hash is sent to no server, so what is behind it is read here (D452)
+      const barred = guarded && !isStart ? destructiveRoute(url) : undefined;
+      if (barred !== undefined) throw new SafetyStopError(maskPath(barred));
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
       return undefined;

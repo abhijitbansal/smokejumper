@@ -41,6 +41,10 @@ describe('a goto step of a flow that carries a sign-in', () => {
     ['/#!/account/delete', '/#!/account/delete'],
     ['/app#/account%2Flogout', '/app#/account%2Flogout'],
     ['/app#/x/%2E%2E/signout?from=menu', '/app#/x/%2E%2E/signout'],
+    // a hash that names no page, and words a router may decode twice
+    ['/#logout', '/#logout'],
+    ['/#!logout', '/#!logout'],
+    ['/#/account%252Flogout', '/#/account%252Flogout'],
   ])('is refused to %s before anything is loaded', async (path, named) => {
     expect(await goTo(path)).toEqual({ stopped: stopOf(named), loaded: [] });
   });
