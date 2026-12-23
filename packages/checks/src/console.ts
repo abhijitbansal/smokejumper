@@ -1,4 +1,4 @@
-import type { Page, Response } from 'playwright';
+import type { ConsoleMessage, Page, Response } from 'playwright';
 import { matchesTextPattern, type Suppression } from '@smokejumper/spec';
 import { MAX_FOLDED_TEXTS, normalizeMessage, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
 import { asOneFinding } from './folded';
@@ -8,8 +8,8 @@ const MAX_MESSAGE_CHARS = 500;
 
 const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
-// Chromium's words when an answer forbids the frame. Other wording gates: a fault is not lowered on a guess (D454)
-const REFUSED_FRAME = /^Refused to display '([^']+)' in a frame because it set 'X-Frame-Options' to /;
+// Chromium's whole sentence when an answer forbids the frame. Other wording gates: a fault is not lowered on a guess (D454)
+const REFUSED_FRAME = /^Refused to display '([^']+)' in a frame because it set 'X-Frame-Options' to '[^']*'\.$/;
 const PAGE_CONTENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i;
 /** A document that answered one of these refused this browser. */
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
@@ -155,12 +155,17 @@ class ConsoleSession implements CheckSession {
     else seen.unjudged = true;
   }
 
-  /** What a `console.error` says about whose it is: by the frame it was refused, else by where it was written. */
-  private proofOf(text: string, location: string | undefined): Proof {
+  /**
+   * What a `console.error` says about whose it is: by the frame it was refused, else by where it was written. The browser's
+   * own message stands at no line or column; one that a script of the app wrote is the app's, whatever it says.
+   */
+  private proofOf(text: string, { url, lineNumber, columnNumber }: ReturnType<ConsoleMessage['location']>): Proof {
+    const at = webAddress(url);
+    const own = at !== undefined && this.isFirstParty(at.origin);
     const refused = webAddress(REFUSED_FRAME.exec(text)?.[1]);
-    if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', ...refused };
-    const at = webAddress(location);
-    return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
+    const byAppScript = own && (lineNumber > 0 || columnNumber > 0);
+    if (refused && !byAppScript && !this.isFirstParty(refused.origin)) return { kind: 'refused', ...refused };
+    return at && !own ? { kind: 'frame', ...at } : OWN;
   }
 
   private isAppsOwn(proof: Proof): boolean {
@@ -250,9 +255,9 @@ class ConsoleSession implements CheckSession {
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
       const text = msg.text();
-      const url = msg.location().url;
-      if (isIgnoredConsoleError(text, url)) return;
-      this.record('console.error', text, this.proofOf(text, url), url || undefined);
+      const location = msg.location();
+      if (isIgnoredConsoleError(text, location.url)) return;
+      this.record('console.error', text, this.proofOf(text, location), location.url || undefined);
     });
     page.on('pageerror', (error) => {
       const text = error.message;
