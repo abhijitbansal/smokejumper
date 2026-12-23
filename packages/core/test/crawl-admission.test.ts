@@ -240,24 +240,86 @@ describe('a crawl of a link that is redirected into a page behind a hash', () =>
     expect(loaded.sort()).toEqual(['/', '/a']);
   });
 
-  // the address the user typed is theirs to name; where the server sends it from there is not
+  // D438: the plain query of the start address and of where it redirects is never judged, and a query inside a hash only
+  // in a run that carries credentials
+  const signedIn = (over: Partial<RunPlan> & { crawlAuth?: string }, startURL: string) => {
+    const state = join(root, 'state.json');
+    const auth = over.specs === undefined && over.crawlAuth === undefined ? undefined : { storageStatePath: async () => state };
+    const { crawlAuth, ...plan } = over;
+    const from = { startURL, maxPages: 30, excludes: [], viewports: [1440], ...(crawlAuth === undefined ? {} : { auth: crawlAuth }) };
+    return writeFile(state, JSON.stringify({ cookies: [], origins: [] })).then(() =>
+      crawl({ ...plan, excludeQuery: ['action=delete', 'action=remove'], crawl: from }, {}, auth),
+    );
+  };
+  const headers = { http: { headers: { 'x-bypass': '1' } } };
+
   it.each([
-    ['without credentials, to a hash whose query acts', {}, '/#/cart?action=delete'],
-    ['with credentials, to a hash whose query acts', { http: { headers: { 'x-bypass': '1' } } }, '/#/cart?action=delete'],
-    ['to an address that acts by its query', {}, '/cart?action=delete'],
-  ])('does not follow the start address %s', async (_name, over, to) => {
+    ['to an address that acts by its query', {}, '/go', '/cart?action=delete', '/cart?action=delete'],
+    ['to another parameter that acts, with credentials', headers, '/go?action=delete', '/cart?action=remove', '/cart?action=remove'],
+    ['to a hash whose query acts, in a run without credentials', {}, '/go', '/#/cart?action=delete', '/#/cart?action=delete'],
+  ])('follows the start address %s', async (_name, over, start, to, visited) => {
     await server.close();
     server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(to), '/cart': html('Cart') } });
-    const from = { startURL: `${server.url}/go`, maxPages: 30, excludes: [], viewports: [1440] };
-    await expect(crawl({ ...over, excludeQuery: ['action=delete'], crawl: from })).rejects.toThrow('which crawl.excludeQuery names, so no page would be visited');
+    await signedIn(over, `${server.url}${start}`);
+    expect(loaded).toEqual([visited]);
+  });
+
+  it.each([
+    ['http.headers', () => headers],
+    ['the sign-in of the crawl', () => ({ crawlAuth: 'user' })],
+    ['the sign-in of the start page', () => ({ specs: [mkSpecIn(root, 'go', 'route: /go\nauth: user\npurpose: p\nstatus: approved')] })],
+    // the page pass signs in with the spec of where the redirect leads, and would load it with that session
+    ['the sign-in of the page it leads to', () => ({ specs: [mkSpecIn(root, 'home', 'route: /#/cart\nauth: user\npurpose: p\nstatus: approved')] })],
+  ])('does not follow the start address to a hash whose query acts, with %s', async (_name, over) => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect('/#/cart?action=delete') } });
+    await expect(signedIn(over(), `${server.url}/go`)).rejects.toThrow('which crawl.excludeQuery names, so no page would be visited');
     expect(loaded).toEqual([]);
-    // the address the redirect leads to is never asked
-    expect(asked()).toEqual(['/go']);
   });
 
   it.each(['/?action=delete', '/?action=delete#/a'])('visits the start address the user typed, whatever its query: %s', async (start) => {
     await crawl({ excludeQuery: ['action=delete'], crawl: { startURL: `${server.url}${start}`, maxPages: 30, excludes: [], viewports: [1440] } });
     expect(loaded).toEqual([start]);
+  });
+
+  // http to https, `www.` and a trailing slash keep the query: the hop asks for nothing the user did not type
+  it('follows the start address moved with the query the user typed inside the hash, with credentials', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/go': respond.redirect('/cart#/cart?action=delete'), '/cart': html('Cart') } });
+    await signedIn(headers, `${server.url}/go#/cart?action=delete`);
+    expect(loaded).toEqual(['/cart#/cart?action=delete']);
+  });
+
+  it('does not follow a start address moved to another query inside the hash, with credentials', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/go': respond.redirect('/cart#/x?action=remove'), '/cart': html('Cart') } });
+    await expect(signedIn(headers, `${server.url}/go#/cart?action=delete`)).rejects.toThrow('which crawl.excludeQuery names');
+    expect([loaded, asked()]).toEqual([[], ['/go']]);
+  });
+
+  // R5: a link and a start address are judged as a redirect is; a router may decode the hash twice
+  it.each([
+    ['with credentials, leaves it on the safety list', headers, ['/'], ['/#/account%252Flogout']],
+    ['without credentials, visits it', {}, ['/', '/#/account%252Flogout'], []],
+  ])('a link to a doubly encoded logout path behind a hash: %s', async (_name, over, visited, skipped) => {
+    answers['/'] = { links: ['/#/account%252Flogout'] };
+    const outcome = await crawl(over);
+    expect(loaded.sort()).toEqual(visited);
+    expect(outcome.skippedPaths ?? []).toEqual(skipped);
+  });
+
+  it('refuses a start address that is a doubly encoded logout path behind a hash, with credentials', async () => {
+    await expect(signedIn(headers, `${server.url}/#/account%252Flogout`)).rejects.toThrow('is a logout or delete path, which a signed-in run never requests');
+    expect(loaded).toEqual([]);
+  });
+
+  // the sign-in of the landing is not the probe's, so the landing is judged once more
+  it('keeps a link off a doubly encoded logout path that a redirect leads to, for a page whose spec signs in', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect('/#/account%252Flogout') } });
+    answers['/'] = { links: ['/go'] };
+    await signedIn({ specs: [mkSpecIn(root, 'home', 'route: /#/account%252Flogout\nauth: user\npurpose: p\nstatus: approved')] }, `${server.url}/`);
+    expect(loaded).toEqual(['/']);
   });
 
   it('gives the page pass the parameters that act, for the pages it asks by hand', async () => {

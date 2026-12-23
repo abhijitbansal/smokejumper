@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { createSkippedPaths, recordSkippedProbes } from '../src/destructive-paths';
+import { createSkippedPaths, destructiveRoute, recordSkippedProbes } from '../src/destructive-paths';
 import { executeRun, silentLogger, type RunDeps, type RunPlan } from '../src/index';
 import { redirectIntoLeftOut } from '../src/left-out';
 import { runPagePass } from '../src/page-pass';
@@ -41,7 +41,8 @@ beforeAll(async () => {
       '/a': html,
       '/help': html,
       '/to-section': respond.redirect('/help#section-2'),
-      '/moved': respond.redirect('/help#delete-account'),
+      '/moved': respond.redirect('/help#delete'),
+      '/prose': respond.redirect('/help#delete-your-account'),
       ...Object.fromEntries(ACTING.map(([door, to]) => [door, respond.redirect(to)])),
     },
   });
@@ -77,10 +78,32 @@ describe('the probe before a page that carries credentials, for a redirect onto 
     expect(await refuseGuardedLoad(at('/to-section'), { http: HTTP })).toBeUndefined();
   });
 
+  // an anchor is prose far more often than a path is: only the whole word of the list counts
+  it('loads a page it is sent to with an anchor that only starts with such a word', async () => {
+    expect(await refuseGuardedLoad(at('/prose'), { http: HTTP })).toBeUndefined();
+  });
+
   // the browser keeps the anchor of the asked address: it is the link's own word, not the redirect's
   it('loads a page whose address was asked with that very anchor', async () => {
-    const own = at('/moved#delete-account');
+    const own = at('/moved#delete');
     expect(await refuseGuardedLoad(own, { http: HTTP, ownUrl: own })).toBeUndefined();
+  });
+});
+
+describe('the word of a bare hash', () => {
+  const route = (hash: string) => destructiveRoute(new URL(`http://app.test/faq${hash}`));
+
+  it.each(['#logout', '#!logout', '#sign-out', '#Sign_Out', '#%6Cogout', '#delete?id=7'])('%s is a logout or delete address', (hash) => {
+    expect(route(hash)).toBe(`/faq${hash.split('?')[0]}`);
+  });
+
+  it.each(['#delete-your-account', '#delete-a-file', '#logout-help', '#unsubscribed'])('%s is a place on the page', (hash) => {
+    expect(route(hash)).toBeUndefined();
+  });
+
+  // with a slash it is read as a path, where a segment that starts with a word counts
+  it.each(['#account/delete-all', '#account%252Flogout-now'])('%s is read as a path', (hash) => {
+    expect(route(hash)).toBe(`/faq${hash}`);
   });
 });
 

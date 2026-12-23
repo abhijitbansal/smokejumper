@@ -100,7 +100,7 @@ function refusedByPath(c: Crawler, a: Admission, guarded: boolean): boolean {
   const { s } = c;
   const paths = addressPaths(new URL(a.url));
   const masked = maskedRoute(a.url);
-  const destructive = guarded && paths.some(isDestructivePath);
+  const destructive = guarded && destructiveRoute(new URL(a.url)) !== undefined;
   if (destructive && !a.isStart) {
     s.skippedByAdmission.add(masked);
     return true;
@@ -308,7 +308,7 @@ function refusedLanding(c: Crawler, a: Admission, admitted: string): boolean {
   // The page pass signs in with the spec of the path it is given, which is the landing's, not the requested path's:
   // a link that an anonymous page sends to a path a spec with `auth` covers would be requested with the session.
   const landedGuarded = a.foundOnGuardedPage || specForRoute(s.plan.specs, routeOfUrl(landed))?.frontmatter.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
-  if (landedGuarded && paths.some(isDestructivePath)) {
+  if (landedGuarded && destructiveRoute(landed) !== undefined) {
     if (a.isStart) {
       throw new InfraError(`cannot crawl ${a.url}: it redirects to ${maskedLanding}, which a signed-in run never requests (logout and delete paths are skipped)`);
     }
@@ -343,6 +343,9 @@ async function refusedOnReprobe(c: Crawler, a: Admission, admitted: string): Pro
   const maskedLanding = maskedRoute(admitted);
   const landingAuth = specForRoute(s.plan.specs, routeOfUrl(new URL(admitted)))?.frontmatter.auth ?? c.crawl.auth;
   if (landingAuth === undefined || landingAuth === (a.spec?.frontmatter.auth ?? c.crawl.auth)) return false;
+  // The start's probe may have carried no credential and so not judged the query behind the landing's hash (D438); the session
+  // that loads the page is judged here, because the re-probe asks the document alone
+  if (a.isStart && leftOutByQuery(s, new URL(admitted), true)) return refuseStoppedHop(s, new URL(admitted), a.url, true) === null;
   const again = await (await authFor(s, landingAuth, a.foundOnGuardedPage)).links.check(documentUrl(admitted));
   if (again.skipped) return refuseStoppedHop(s, new URL(again.finalUrl ?? admitted), a.url, a.isStart) === null;
   // The answer is read in full (F3, D352): a re-probe that cannot finish, leaves the origin or ends anywhere but on the

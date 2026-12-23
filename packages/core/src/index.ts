@@ -71,7 +71,7 @@ export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, userSlug, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
-export { bounded, READ_TIMEOUT_MS, ReadTimeout } from './page-pass-state';
+export { addressHasUserInfo, bounded, READ_TIMEOUT_MS, ReadTimeout } from './page-pass-state';
 export { savedPageText, showHiddenCharacters } from './page-text';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT, judgeNarrowPath } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';

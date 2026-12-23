@@ -4,6 +4,7 @@ import type { Browser, BrowserContext, Page } from 'playwright';
 import {
   classifyLanding,
   createSkippedPaths,
+  destructiveRoute,
   guardDestructiveRequests,
   httpContextOptions,
   isSameSiteMove,
@@ -30,7 +31,7 @@ export type VerifyOutcome =
   | { kind: 'unloadable' }
   /** the browser of the check was closed or crashed under it: no answer, and so nothing is saved, file or not */
   | { kind: 'lost' }
-  | { kind: 'unconfirmed'; why: 'did-not-load' | 'error-status' | 'no-browser' | 'unreadable' | 'unsafe-redirect' };
+  | { kind: 'unconfirmed'; why: 'did-not-load' | 'error-status' | 'no-browser' | 'unreadable' | 'unsafe-redirect' | 'acting-redirect' };
 
 /** The outcomes that neither pass nor refuse a sign-in. */
 export type NotConfirmed = Extract<VerifyOutcome, { kind: 'skipped' | 'unconfirmed' }>;
@@ -65,7 +66,7 @@ async function probeBeforeLoad(
   timeoutMs: number | undefined,
   refuse: typeof refuseBeforeLoad,
   excludeQuery: readonly string[] | undefined,
-): Promise<null | 'unsafe-redirect' | 'unseen' | { landed: string }> {
+): Promise<null | 'unsafe-redirect' | 'acting-redirect' | 'unseen' | { landed: string }> {
   try {
     const refusal = await refuse(baseURL, {
       ...(http ? { http } : {}),
@@ -74,7 +75,8 @@ async function probeBeforeLoad(
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     });
     if (refusal === undefined) return null;
-    if (refusal.kind === 'stopped') return 'unsafe-redirect';
+    // a hop that only its query stopped is no logout or delete path (D438)
+    if (refusal.kind === 'stopped') return destructiveRoute(new URL(refusal.at)) === undefined ? 'acting-redirect' : 'unsafe-redirect';
     return refusal.kind === 'left-origin' ? { landed: refusal.landed } : 'unseen';
   } catch {
     return 'unseen';
@@ -102,7 +104,7 @@ async function outcomeBeforeLoad(input: VisitInput): Promise<VerifyOutcome | nul
   // The person's session goes only to a page whose redirect chain was seen to its end: asked by hand first, it never leaves the
   // origin and never reaches a logout or delete path (F4, D352). The browser would not hand a redirect hop to the guard.
   const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse, input.excludeQuery);
-  if (before === 'unsafe-redirect') return { kind: 'unconfirmed', why: 'unsafe-redirect' };
+  if (before === 'unsafe-redirect' || before === 'acting-redirect') return { kind: 'unconfirmed', why: before };
   if (before === 'unseen') return wentAway(browser, undefined) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
   if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed), via: 'probe' };
   return null;
@@ -265,6 +267,7 @@ export function warningSentence(outcome: NotConfirmed, origin: string): string {
     'no-browser': `saved, but the sign-in at ${origin} was NOT confirmed: the browser for the check did not start (npx playwright install chromium)`,
     unreadable: `saved, but the sign-in at ${origin} was NOT confirmed: it could not be read back after the check`,
     'unsafe-redirect': `saved, but the sign-in at ${origin} was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests`,
+    'acting-redirect': `saved, but the sign-in at ${origin} was NOT confirmed: baseURL redirects to an address that crawl.excludeQuery names, which a check with a saved sign-in never requests`,
   };
   return why[outcome.why];
 }
@@ -279,6 +282,10 @@ const NOT_CONFIRMED = {
   'no-browser': ['the browser for the check did not start', 'install it with: npx playwright install chromium'],
   unreadable: ['the sign-in could not be read back', 'run this again'],
   'unsafe-redirect': ['baseURL redirects to a logout or delete path, which is never requested', 'give --base-url a page behind the sign-in that does not'],
+  'acting-redirect': [
+    'baseURL redirects to an address that crawl.excludeQuery names, which is never requested',
+    'give --base-url a page behind the sign-in that does not',
+  ],
 } as const;
 
 /** Why a state file that is there was not replaced. */

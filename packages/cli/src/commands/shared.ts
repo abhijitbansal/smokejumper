@@ -20,6 +20,7 @@ import {
   countRun,
   createRunDir,
   DEFAULT_EXCLUDES,
+  addressHasUserInfo,
   executeRun,
   hasHttpAccess,
   InfraError,
@@ -78,6 +79,7 @@ import {
   loadLighthouse,
   requestKey,
   runLighthouse,
+  SKIP_ADDRESS,
   SKIP_HTTP,
   SKIP_NO_PORT,
   SKIP_REFUSED,
@@ -119,15 +121,16 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
 }
 
 /**
- * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials` never requests a logout or
- * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
+ * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials`, or whose address holds a
+ * user or password (D455), never requests a logout or delete path or an excluded one (D304), and the check would send them to
+ * a start URL that admission refuses afterwards:
  * the origin's root answers instead, and admission then refuses the start with its own message. A page that `exclude` names
  * is not asked for either, with or without access (D412): the root, or else a page of the run (`pages`), answers for it.
  * When all of them are left out, the root is asked.
  */
 export function reachableTarget(url: string, config: ResolvedConfig, leftOut: readonly string[] = [], pages: readonly string[] = []): string {
   const { origin } = new URL(url);
-  const sends = hasHttpAccess(config.http);
+  const sends = hasHttpAccess(config.http) || [url, config.baseURL].some(addressHasUserInfo);
   const skipped = (path: string): boolean => sends && (isDestructivePath(path) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], path));
   const mayAsk = (candidate: string): boolean => {
     const at = new URL(candidate);
@@ -350,7 +353,7 @@ export async function addLighthouse(input: {
   // nothing loaded (a crashed run never gets here): nothing to measure and nothing to say
   if (targets.length === 0) return outcome;
   if (outcome.pages.some(wasRefused)) return { ...outcome, warnings: [...outcome.warnings, SKIP_REFUSED] };
-  if (input.blockedByHttp) return { ...outcome, warnings: [...outcome.warnings, SKIP_HTTP] };
+  if (input.blockedByHttp) return { ...outcome, warnings: [...outcome.warnings, hasHttpAccess(args.config.http) ? SKIP_HTTP : SKIP_ADDRESS] };
   if (input.cdpPort === null) return { ...outcome, warnings: [...outcome.warnings, SKIP_NO_PORT] };
   try {
     const { byKey, warnings } = await runLighthouse({
@@ -468,14 +471,15 @@ async function checkRunSetup(args: ExecuteArgs, useBaseline: boolean): Promise<R
   assertConfigAppVersion(config);
   const lighthouseOn = args.command !== 'baseline' && (cli.lighthouse === true || config.lighthouse.enabled);
   const lighthouse = lighthouseOn && !nothingToRun ? await loadLighthouse() : null;
-  // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
-  // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
-  const blockedByHttp = hasHttpAccess(config.http);
+  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
+  // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's
+  // tab, and that tab has no logout guard for a password in an address (D455): known now, so no DevTools port is opened for a run
+  // that skips Lighthouse anyway
+  const blockedByHttp = hasHttpAccess(config.http) || [args.baseURL, args.reachableURL, ...pages].some(addressHasUserInfo);
   // an ignore file that cannot be used stops the command before a browser starts (D413)
   const ignores = await runIgnores(args);
   // the same for a baseline that cannot be read: found after the passes it would cost the report of the whole run
   const baseline = useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
-  const pages = args.targets.map((t) => resolveSpecUrl(args.baseURL, t.url));
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config, args.exclusion?.globs, pages), config.http);
   return { cli, log, user, nothingToRun, lighthouse, blockedByHttp, ignores, baseline };
 }

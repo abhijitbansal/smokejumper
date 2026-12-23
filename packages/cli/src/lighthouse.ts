@@ -21,6 +21,7 @@ const SKIP_SIGNED_IN = 'its page is signed in, and the requests of a Lighthouse 
 export const SKIP_NO_PORT = `lighthouse: skipped: the browser was connected through SMOKEJUMPER_BROWSER_WS and ${CDP_PORT_ENV} is not set`;
 export const SKIP_REFUSED = 'lighthouse: skipped: the site refused pages of this run, and a Lighthouse run would load its pages again';
 export const SKIP_HTTP = "lighthouse: skipped: http.headers and http.credentials cannot be limited to the app's origin in a Lighthouse run";
+export const SKIP_ADDRESS = 'lighthouse: skipped: the address holds a user or password, and a Lighthouse run cannot keep it from a logout or delete path';
 
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 const MAX_OPPORTUNITIES = 5;
