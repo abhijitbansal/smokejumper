@@ -207,6 +207,7 @@ describe('a finding is dropped only with proof that it is the same fault', () =>
   it.each<[string, string, Partial<ReviewFinding>]>([
     ['another box is said to cover the text', 'div.chat covers "Buy" at 375px', overlay('The cookie notice covers the button', 'The cookie notice covers "Buy".')],
     ['one sentence names a second cover', 'div.notice covers "Buy" at 375px', overlay('The notice covers the button', 'The notice covers "Buy" and the chat bubble covers it too.')],
+    ['another box of the same sort is named', 'div.cookie-banner covers "Buy" at 375px', overlay('The chat banner covers the button', 'The chat banner covers "Buy".')],
     ['no cover is named', 'div.chat covers "Buy" at 375px', overlay('The button is covered', '"Buy" is hidden.')],
     ['another box is said to be in front', 'div.chat covers "Buy" at 375px', overlay('The button is hidden behind the cookie notice', '"Buy" cannot be pressed.')],
     ['the selector names no element', 'div:nth-of-type(2) covers "Buy" at 375px', overlay('The notice covers the button', 'The notice covers "Buy".')],

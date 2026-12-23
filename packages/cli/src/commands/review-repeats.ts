@@ -114,11 +114,18 @@ function elementWords(selector: string): string[] {
   return words.map((w) => w.toLowerCase()).filter((w) => w.length >= 3 && !GENERIC.has(w));
 }
 
-/** The finding says what covers, and every cover it says is the element of the check. */
+/**
+ * The finding says what covers, and every cover it says is the element of the check, by every word of the element's name:
+ * a "chat banner" is not the "cookie-banner".
+ */
 function namesOnlyThisCover(f: ReviewFinding, selector: string): boolean {
   const element = elementWords(selector);
   const covers = namedCovers(f);
-  return covers.length > 0 && covers.every((phrase) => (phrase.match(/\p{L}+/gu) ?? []).some((word) => element.includes(word) || element.includes(word.replace(/s$/, ''))));
+  if (element.length === 0 || covers.length === 0) return false;
+  return covers.every((phrase) => {
+    const words = (phrase.match(/\p{L}+/gu) ?? []).flatMap((word) => [word, word.replace(/s$/, '')]);
+    return element.every((name) => words.includes(name));
+  });
 }
 
 /** The names of the pictures of a run, which a finding cites as evidence: never a picture of the site. */
