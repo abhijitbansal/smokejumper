@@ -23,8 +23,13 @@ describe('the Review tab with findings of an earlier review', () => {
 
   it('folds them under a line that counts them and says they were not checked', () => {
     expect(fold).toMatch(/^<details(?![^>]*\sopen)[^>]*><summary>Reported by an earlier review, not checked again here \(2\)<\/summary>/);
-    expect(textOf(fold)).toContain('/a wording · medium Pricing is misspelled run 20261201-080000-aaaa');
-    expect(textOf(fold)).toContain('/cart wording · low The total is cut off run 20261130-070000-bbbb');
+    expect(textOf(fold)).toContain('Pricing is misspelled /a · wording · medium · run 20261201-080000-aaaa');
+    expect(textOf(fold)).toContain('The total is cut off /cart · wording · low · run 20261130-070000-bbbb');
+  });
+
+  it.each(['known', 'known-print'])('leads each line of "%s" with the title in bold, the rest on a quiet second line', (part) => {
+    const box = new RegExp(`<(details|div)[^>]*data-part="${part}"[^>]*>.*?</\\1>`, 's').exec(html)?.[0] ?? '';
+    expect(box).toMatch(/<li><b[^>]*>Pricing is misspelled<\/b><br><span class="muted">.*?medium.*?<\/span><\/li>/);
   });
 
   it('counts none of them as a finding of this run', () => {
