@@ -26,9 +26,13 @@ export function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isSta
     s.skippedByAdmission.add(masked);
     return null;
   }
-  if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
+  const named = paths.some((path) => isExcludedPath(s, path) || isLeftOut(s, path));
+  if (isStart) {
+    const why = named ? `which is excluded (${excludeListsOf(s)})` : 'which crawl.excludeQuery names';
+    throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, ${why}, so no page would be visited`);
+  }
   // a hop that only its query names is counted already (D438), and its path is left out for nothing else
-  if (!paths.some((path) => isExcludedPath(s, path) || isLeftOut(s, path))) return null;
+  if (!named) return null;
   // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
   warnOnce(s, `link ${new URL(url).origin}${maskedRoute(url)} redirects to the excluded path ${masked}; not visited`);
   s.excludedByAdmission.add(masked);

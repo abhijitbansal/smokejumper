@@ -240,6 +240,26 @@ describe('a crawl of a link that is redirected into a page behind a hash', () =>
     expect(loaded.sort()).toEqual(['/', '/a']);
   });
 
+  // the address the user typed is theirs to name; where the server sends it from there is not
+  it.each([
+    ['without credentials, to a hash whose query acts', {}, '/#/cart?action=delete'],
+    ['with credentials, to a hash whose query acts', { http: { headers: { 'x-bypass': '1' } } }, '/#/cart?action=delete'],
+    ['to an address that acts by its query', {}, '/cart?action=delete'],
+  ])('does not follow the start address %s', async (_name, over, to) => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(to), '/cart': html('Cart') } });
+    const from = { startURL: `${server.url}/go`, maxPages: 30, excludes: [], viewports: [1440] };
+    await expect(crawl({ ...over, excludeQuery: ['action=delete'], crawl: from })).rejects.toThrow('which crawl.excludeQuery names, so no page would be visited');
+    expect(loaded).toEqual([]);
+    // the address the redirect leads to is never asked
+    expect(asked()).toEqual(['/go']);
+  });
+
+  it.each(['/?action=delete', '/?action=delete#/a'])('visits the start address the user typed, whatever its query: %s', async (start) => {
+    await crawl({ excludeQuery: ['action=delete'], crawl: { startURL: `${server.url}${start}`, maxPages: 30, excludes: [], viewports: [1440] } });
+    expect(loaded).toEqual([start]);
+  });
+
   it('gives the page pass the parameters that act, for the pages it asks by hand', async () => {
     await crawl({ excludeQuery: ['action=delete'] });
     expect(vi.mocked(runPagePass).mock.lastCall?.[0].excludeQuery).toEqual(['action=delete']);

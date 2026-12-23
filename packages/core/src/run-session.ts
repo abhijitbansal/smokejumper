@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import { destructiveRoute } from './destructive-paths';
-import { addressPaths, hashQueryListed } from './hash-page';
+import { addressPaths, documentUrl, hashQueryListed } from './hash-page';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
 import { addressHasUserInfo } from './page-pass-state';
@@ -55,8 +55,8 @@ export interface RunSession {
   refusals: Refusals;
   /** The links left out by their query (D438): held to count each once, never written anywhere. */
   queryLinks: Set<string>;
-  /** True while a crawl admits its start URL, which the query rule does not apply to. */
-  admittingStart: boolean;
+  /** The start URL a crawl was given, while it admits it: the query rule does not apply to that one address. */
+  typedStart?: string;
   /** The robots.txt rules of the crawl origin (D439), read after the start URL was admitted; `start` is never held to them. */
   robots?: { origin: string; start: string[]; rules: RobotsRules };
   /** The links those rules left out, each once. */
@@ -99,7 +99,6 @@ export function createSession(plan: RunPlan, deps: RunDeps, browser: Browser): R
     refusedByLimit: new Set(),
     refusals: newRefusals(),
     queryLinks: new Set(),
-    admittingStart: false,
     robotsLinks: new Set(),
     budgetExhausted: false,
     appVersion: undefined,
@@ -145,7 +144,9 @@ export function recordLeftOutByRedirect(s: RunSession, requested: string): void 
  */
 export function leftOutByQuery(s: RunSession, url: URL): boolean {
   const listed = s.plan.excludeQuery ?? [];
-  if (s.admittingStart || !(hasListedQuery(url, listed) || hashQueryListed(url, listed))) return false;
+  // the address the user typed is theirs to name, and what is asked of the server for it; a redirect hop from it is not
+  const typed = s.typedStart;
+  if ((typed !== undefined && (url.href === typed || url.href === documentUrl(typed))) || !(hasListedQuery(url, listed) || hashQueryListed(url, listed))) return false;
   s.queryLinks.add(url.href);
   return true;
 }

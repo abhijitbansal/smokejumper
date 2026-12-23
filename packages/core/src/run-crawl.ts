@@ -549,9 +549,9 @@ export async function runCrawl(s: RunSession): Promise<void> {
   s.trustedOrigins.add(c.origin);
   const widest = Math.max(...crawl.viewports);
 
-  s.admittingStart = true;
+  s.typedStart = startURL;
   const first = await admit(c, startURL, true);
-  s.admittingStart = false;
+  delete s.typedStart;
   let round = 0;
   if (first) {
     noteNamed(c.trail, first);
