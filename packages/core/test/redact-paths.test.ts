@@ -327,6 +327,10 @@ describe('a code in groups after a trigger word is a token', () => {
     ['/reset/ABC-123-DEF-GHI', '/reset/REDACTED'],
     ['/reset/ABCD-2024-WXYZ', '/reset/REDACTED'],
     ['/reset/ABCD1234-EFGHJKLM-NPQRSTUV/done', '/reset/REDACTED/done'],
+    // numbers alone, as a recovery code is printed; only years stay
+    ['/recovery/1234-5678-9012', '/recovery/REDACTED'],
+    ['/recovery/2024-5678-9012', '/recovery/REDACTED'],
+    ['/recovery/482913-551207-900341', '/recovery/REDACTED'],
     ['failed to open /verify/7KQ2X-MB9TD-PLW4C.', 'failed to open /verify/REDACTED.'],
   ])('%s', (text, masked) => {
     expect(redactText(text)).toBe(masked);
@@ -350,8 +354,7 @@ describe('a code in groups after a trigger word is a token', () => {
     ['digits of their own, of three', '/shared/BMW-320-GTI'],
     ['one that mixes, of three', '/magic/MTG-MH3-PSA'],
     ['years', '/share/2023-2024-2025'],
-    ['digits only', '/invite/1234-5678-9012'],
-    ['digits only, four groups', '/invite/100-200-300-400'],
+    ['numbers of three digits', '/invite/100-200-300-400'],
   ])('but not with %s: %s', (_why, text) => {
     expect(redactText(text)).toBe(text);
   });

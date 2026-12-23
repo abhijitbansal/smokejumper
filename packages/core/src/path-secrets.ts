@@ -57,7 +57,8 @@ const CODE_GROUPS = 3;
 const SHORT_GROUP_CHARS = 3;
 const MIXED_SHORT_GROUPS = 2;
 const MIXED_GROUP = /[A-Z]\d|\d[A-Z]/;
-const DIGITS_ONLY = /^\d+$/;
+// numbers that are a name all the same: years, and groups of three digits (`100-200-300-400`)
+const PLAIN_NUMBER = /^(?:(?:19|20)\d{2}|\d{3})$/;
 // a token of letters alone, in one case or capitalised: one letter longer than the long words of a page's name
 // (`electroencephalography`)
 const LETTER_TOKEN = /^(?:[a-z]{23,}|[A-Z]{23,}|[A-Z][a-z]{22,})$/;
@@ -134,13 +135,13 @@ function isOpaque(run: string): boolean {
 }
 
 /**
- * Three or more groups of one length, of capitals and digits with a digit among them, not all of them numbers (years,
- * `100-200-300`). Of exactly three groups of three, two have to mix letters and digits.
+ * Three or more groups of one length, of capitals and digits with a digit among them, not all of them years or numbers of
+ * three digits. Of exactly three groups of three, two have to mix letters and digits.
  */
 function isGroupedCode(run: string): boolean {
   const groups = run.split('-');
   const size = groups[0]?.length;
-  if (groups.length < CODE_GROUPS || !/\d/.test(run) || groups.every((group) => DIGITS_ONLY.test(group))) return false;
+  if (groups.length < CODE_GROUPS || !/\d/.test(run) || groups.every((group) => PLAIN_NUMBER.test(group))) return false;
   if (!groups.every((group) => CODE_GROUP.test(group) && group.length === size)) return false;
   return size !== SHORT_GROUP_CHARS || groups.length > CODE_GROUPS || groups.filter((group) => MIXED_GROUP.test(group)).length >= MIXED_SHORT_GROUPS;
 }
