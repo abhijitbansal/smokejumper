@@ -162,6 +162,9 @@ describe('parseExpectRule', () => {
     ['URL contains /checkout/confirmation', [url('/checkout/confirmation')]],
     ['the url includes "/confirmation"', [url('/confirmation')]],
     ['URL contains /search?q=sale', [url('/search?q=sale')]],
+    // a "#" part is kept: the comparison then includes the hash (D459)
+    ['URL contains /sponsor/#tiers', [url('/sponsor/#tiers')]],
+    ['goes to /#/cart', [goesTo('/#/cart')]],
     ['Goes to /checkout/confirmation', [goesTo('/checkout/confirmation')]],
     ['Redirects to /login.', [goesTo('/login')]],
     ['Redirects to /', [goesTo('/')]],

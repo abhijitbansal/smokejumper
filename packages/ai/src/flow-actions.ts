@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
 import { redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { resolveSpecUrl } from '@smokejumper/spec';
-import { urlAssertionHolds } from './url-match';
+import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
 /** milliseconds the executor waits to resolve a locator, to act, for network idle, and to settle after a step */
@@ -342,9 +342,7 @@ async function checkUrl(scope: ActionScope, a: Extract<Assertion, { kind: 'url' 
   const { page, base } = scope;
   const ok = await pollUntil(scope.timeouts.resolveMs, async () => (urlAssertionHolds(page.url(), base.href, a.pathIncludes, a.anchored === true) ? true : null));
   if (ok) return;
-  const landed = new URL(page.url());
-  if (landed.origin !== base.origin) throw new Error(`the page is on ${landed.origin}, not ${base.origin}`);
-  throw new Error(`the URL ${landed.pathname}${landed.search} does not match ${JSON.stringify(a.pathIncludes)}`);
+  throw new Error(urlMismatch(page.url(), base.href, a.pathIncludes));
 }
 
 export async function check(scope: ActionScope, assertions: Assertion[]): Promise<void> {

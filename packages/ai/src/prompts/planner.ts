@@ -32,7 +32,8 @@ const SYSTEM = [
     '"Click <button or link text>", "Fill <field label> with <value>", "Select <option>" or "Select <option> from <field label>", ' +
     '"Check <checkbox label>", "Uncheck <checkbox label>", "Press Enter" (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ' +
     'ArrowRight, Space, Backspace) and "Go to /<path>". Put a name in double quotes when it contains "with", "as", "into", ' +
-    '"in" or "from". Write "expect" as shows "<exact visible text>" or URL contains /<path>, joined with "and" when both apply.',
+    '"in" or "from". Write "expect" as shows "<exact visible text>" or URL contains /<path>, joined with "and" when both apply. ' +
+    'In "URL contains /<path>", /x also matches /x.html and /x/index.html, and a "#" part of the address counts only when the path you write has one.',
   'Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real ' +
     'people or change account security settings. Leave a flow out rather than guess at one.',
 ].join('\n\n');

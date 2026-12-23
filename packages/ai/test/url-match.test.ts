@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { urlAssertionHolds } from '../src/url-match';
+import { fc, it } from '@fast-check/vitest';
+import { describe, expect } from 'vitest';
+import { urlAssertionHolds, urlMismatch } from '../src/url-match';
 
 const ORIGIN = 'http://localhost:3100';
 const holds = (path: string, pattern: string, anchored = false, landedOrigin = ORIGIN): boolean =>
@@ -36,9 +37,52 @@ describe('urlAssertionHolds', () => {
     ['/search?q=salesman', '/search?q=sale', false, false],
     ['/search?q=sale', '/search', true, true],
     ['/search', '/search?q=sale', false, false],
-    // a hash is not compared
+    // a pattern without a "#" does not compare the hash
     ['/cart#reviews', '/cart', true, true],
-    ['/cart#reviews', '/cart#reviews', false, false],
+    // a pattern with a "#" compares path, search and hash together, by the same boundary rule (D459)
+    ['/cart#reviews', '/cart#reviews', true, true],
+    ['/cart#reviews-2', '/cart#reviews', false, false],
+    ['/cart', '/cart#reviews', false, false],
+    ['/sponsor/#tiers', '/sponsor/#tiers', true, true],
+    ['/#/cart', '/#/cart', true, true],
+    ['/#/cart/42', '/#/cart', true, true],
+    ['/#/cart?x=1', '/#/cart', true, true],
+    ['/#/cart-error', '/#/cart', false, false],
+    ['/#/', '/#/cart', false, false],
+    ['/shop/#/cart', '/#/cart', true, false],
+    ['/docs/#install', '/docs/#install', true, true],
+    ['/docs/#installation', '/docs/#install', false, false],
+    ['/#/login?next=/#/cart', '/#/cart', false, false],
+    ['/login?next=/cart#a', '/cart#a', false, false],
+    ['/a?x=1#b', '/a#b', false, false],
+    ['/a?x=1#b', '/a?x=1#b', true, true],
+    // a pattern of the hash alone starts at the hash, so only "contains" can find it
+    ['/shop/#/cart', '#/cart', true, false],
+    ['/docs#install', '#install', true, false],
+    ['/docs#install', '#inst', false, false],
+    ['/#/login?next=#/cart', '#/cart', false, false],
+    // a static server serves a page as its file too: "/x" is /x.html and /x/index.html (D459)
+    ['/guide/quick-start.html', '/guide/quick-start', true, true],
+    ['/cart.html?x=1', '/cart?x=1', true, true],
+    ['/cart/index.html', '/cart', true, true],
+    ['/cart/index.html?x=1', '/cart?x=1', true, true],
+    ['/cart/index.html', '/cart/', true, true],
+    ['/index.html', '/', true, true],
+    ['/index.html#/cart', '/#/cart', true, true],
+    ['/docs/index.html#install', '/docs#install', true, true],
+    ['/cart.html', 'cart', true, false],
+    ['/cart.htmlx', '/cart', false, false],
+    ['/cart.htm', '/cart', false, false],
+    ['/cart.json', '/cart', false, false],
+    ['/cart-error.html', '/cart', false, false],
+    ['/cartindex.html', '/cart', false, false],
+    ['/login.html?next=/cart', '/cart', false, false],
+    ['/login?next=/cart.html', '/cart', false, false],
+    ['/orders/index.html', '/', false, false],
+    // the file name in a pattern still names the file, as before
+    ['/cart.html', '/cart.html', true, true],
+    ['/cart/index.html', '/cart/index.html', true, true],
+    ['/cart', '/cart.html', false, false],
     // a pattern that itself ends with a slash
     ['/cart/42', '/cart/', true, true],
     ['/cart', '/cart/', false, false],
@@ -76,6 +120,11 @@ describe('urlAssertionHolds', () => {
       ['/app/orders', '/', false, false],
       ['/app/search?q=sale', '/search?q=sale', true, true],
       ['/app/shop/cart', '/cart', true, false],
+      ['/app/cart.html', '/cart', true, true],
+      ['/app/index.html', '/', true, true],
+      ['/app/#/cart', '/#/cart', true, true],
+      ['/app/index.html#/cart', '/#/cart', true, true],
+      ['/app.html', '/', false, false],
       // a match inside the query still does not count
       ['/app/login?next=/cart', '/cart', false, false],
       // the prefix is not part of the compared text: it must not satisfy a pattern by itself
@@ -100,5 +149,43 @@ describe('urlAssertionHolds', () => {
 
   it('an unparseable url does not match instead of throwing', () => {
     expect(urlAssertionHolds('not a url', ORIGIN, '/cart')).toBe(false);
+  });
+
+  const segment = fc.stringMatching(/^[a-z0-9-]{1,8}$/);
+
+  it.prop([segment, segment])('a pattern without a "#" gives the same answer whatever hash the address has', (page, hash) => {
+    expect(holds(`/${page}#${hash}`, `/${page}`)).toBe(true);
+    expect(holds(`/${page}#/${hash}`, `/${page}`)).toBe(true);
+    expect(holds(`/#/${page}`, `/${page}`)).toBe(false);
+  });
+
+  it.prop([segment, segment])('a pattern with a "#" never holds on an address that has no hash', (page, hash) => {
+    for (const path of [`/${page}`, `/${page}/${hash}`, `/${page}.html`, `/${page}?q=${hash}`]) {
+      expect(holds(path, `/${page}#${hash}`)).toBe(false);
+      expect(holds(path, `#${hash}`)).toBe(false);
+    }
+  });
+});
+
+describe('urlMismatch', () => {
+  it('shows the whole address, hash included, so a step that moved to a #part does not read as a dead click', () => {
+    expect(urlMismatch(`${ORIGIN}/sponsor/#tiers`, ORIGIN, '/sponsor/#plans')).toBe('the URL /sponsor/#tiers does not match "/sponsor/#plans"');
+  });
+
+  it('keeps the search of the address', () => {
+    expect(urlMismatch(`${ORIGIN}/search?q=salesman`, ORIGIN, '/search?q=sale')).toBe('the URL /search?q=salesman does not match "/search?q=sale"');
+  });
+
+  // made-up tokens: an OAuth redirect carries its own in the hash
+  it.each<[string, string]>([
+    ['/callback#access_token=madeup0123456789abcdef&state=ok', '/callback#access_token=REDACTED&state=ok'],
+    ['/#/reset?token=madeup0123456789abcdef', '/#/reset?token=REDACTED'],
+    ['/cart?session=madeup0123456789abcdef', '/cart?session=REDACTED'],
+  ])('masks a credential in %s as other addresses are masked', (landed, shown) => {
+    expect(urlMismatch(`${ORIGIN}${landed}`, ORIGIN, '/orders')).toBe(`the URL ${shown} does not match "/orders"`);
+  });
+
+  it('names the other origin, and nothing of its address, when the page left the app', () => {
+    expect(urlMismatch('http://evil.example/cart#access_token=madeup', ORIGIN, '/cart')).toBe(`the page is on http://evil.example, not ${ORIGIN}`);
   });
 });
