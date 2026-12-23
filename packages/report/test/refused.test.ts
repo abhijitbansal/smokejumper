@@ -59,6 +59,11 @@ describe('JUnit of a refused page', () => {
     expect(cases(root, 'smokejumper')).toEqual([['run', 'error', `run did not complete: ${CAUSE_ONE}`]]);
   });
 
+  it('at one width, a checked URL keeps its testcases and the refused URL is still an error', () => {
+    const root = parseXml(renderJunit(incompleteRun([ran('/p/[id]', 375, '/p/1'), refused('/p/[id]', 375, '/p/2')])));
+    expect(cases(root, '/p/[id]')).toEqual([...CHECKS.map((c) => [`${c}@375`, 'passed', undefined]), ['refused@375', 'error', REFUSED_ERROR]]);
+  });
+
   it('a route refused at one width and checked at another keeps the results of the width that was checked', () => {
     const wide = finding({ route: '/a', url: 'http://localhost:3100/a', viewports: [375], message: 'Text is clipped horizontally' });
     const root = parseXml(renderJunit(report([wide], { pages: [ran('/a', 375), refused('/a', 1440)] })));
