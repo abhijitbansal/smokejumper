@@ -158,8 +158,8 @@ describe('the title of an accessibility fix', () => {
 
   it('names a common rule in plain words, the same on the fix list and on its card', () => {
     const ctx = ctxOf(report([a11y('color-contrast', 'Elements must meet minimum color contrast ratio thresholds')]));
-    expect(textOf(fixList(ctx))).toContain('Text is too pale to read easily');
-    expect(textOf(findingItem(ctx, ctx.groups[0]!))).toContain('Text is too pale to read easily');
+    expect(textOf(fixList(ctx))).toContain('Text is hard to read against its background');
+    expect(textOf(findingItem(ctx, ctx.groups[0]!))).toContain('Text is hard to read against its background');
   });
 
   it("uses axe's own help text for a rule with no words of its own, on both", () => {

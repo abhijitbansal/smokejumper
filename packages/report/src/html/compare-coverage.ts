@@ -6,6 +6,7 @@
  */
 import { changeGroups, coverageHeadline, isUnheld, SIGN_WORDS, softenedWords, specLineWords, specsNote, specTitle, type CoverageVerdict } from '../coverage-words';
 import { escapeHtml as e } from '../escape';
+import { visible } from './shown';
 import { COPY } from './copy';
 import { cut, type ListEnv } from './compare-lists';
 import {
@@ -65,7 +66,7 @@ function changes(coverage: CoverageDiff): string {
 
 function problemRow(kind: 'softened' | 'ignored-now', p: CompareProblem, why: string, env: ListEnv): string {
   const card = p.id === undefined ? undefined : env.cards.get(p.id);
-  const message = e(cut(p.message));
+  const message = e(cut(visible(p.message)));
   const text = card === undefined ? message : `<a href="#finding-${e(card)}">${message}</a>`;
   const others = p.moreRoutes ?? Math.max(0, p.routes - 1);
   const id = kind === 'softened' && p.id !== undefined ? ` <code>${e(cut(p.id))}</code>` : '';

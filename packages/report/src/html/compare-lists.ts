@@ -4,6 +4,7 @@
  * A list with no row is left out (the comparison closes with one sentence that names the empty ones), and a cut list says how many more there are. Every text is a report's text and is escaped.
  */
 import { escapeHtml as e } from '../escape';
+import { visible } from './shown';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
 import { COMPARE_LIST_MAX, COMPARE_MESSAGE_MAX, type ComparePage, type CompareProblem, type PageList, type ProblemList } from './extras';
@@ -45,7 +46,8 @@ function problemRow(kind: 'gating' | 'fresh' | 'fixed', p: CompareProblem, env: 
   // a fixed problem is no longer on this page: its level is a word and takes no level colour, so it does not read as a verdict on this run
   const level = kind === 'fixed' ? `<span class="cmp-level">${e(COPY.level[p.level])}</span>` : levelChip(p.level);
   const card = p.id === undefined ? undefined : env.cards.get(p.id);
-  const message = e(cut(p.message));
+  // the earlier runs are not part of this report, so their words are made visible here
+  const message = e(cut(visible(p.message)));
   const text = kind !== 'fixed' && card !== undefined ? `<a href="#finding-${e(card)}">${message}</a>` : message;
   const others = p.moreRoutes ?? Math.max(0, p.routes - 1);
   const where = COPY.widths(p.viewports, env.widths, env.screens);

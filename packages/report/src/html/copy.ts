@@ -833,7 +833,7 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
  * titled with axe's own help text.
  */
 const A11Y_TITLES: ReadonlyArray<readonly [rule: string, title: string]> = [
-  ['color-contrast', 'Text is too pale to read easily'],
+  ['color-contrast', 'Text is hard to read against its background'],
   ['image-alt', 'A picture has no text for screen readers'],
   ['link-name', 'A link has no name a screen reader can say'],
   ['button-name', 'A button has no name a screen reader can say'],
