@@ -21,6 +21,7 @@ export const NARROWS_THE_RUN: Readonly<Record<string, string>> = {
 export const KEEPS_THE_SCOPE: Readonly<Record<string, string>> = {
   '--base-url': 'the address the run was made against: a hint repeats it',
   '--dev-server': 'which checks apply, not which pages: a hint repeats it',
+  '--ignore-robots': 'the crawl takes more pages, not fewer: a command without it looks at nothing the person did not',
   '--lighthouse': 'an extra audit of the pages the run visits, which never gates',
   '--json': 'how the result is printed',
   '--no-model': 'whether the model may be called, not which pages are looked at',

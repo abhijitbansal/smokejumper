@@ -15,7 +15,7 @@ type GroupId = keyof typeof COPY.setup.group;
 const GROUP_ORDER: readonly GroupId[] = ['pages', 'checks', 'speed', 'access', 'model', 'files', 'run', 'other'];
 const GROUP_OF_KEY: ReadonlyMap<string, GroupId> = new Map<string, GroupId>([
   ['baseURL', 'pages'], ['framework', 'pages'], ['viewports', 'pages'], ['exclude', 'pages'], ['crawl.maxPages', 'pages'], ['crawl.sameOrigin', 'pages'],
-  ['crawl.exclude', 'pages'], ['capture.fullPage', 'pages'],
+  ['crawl.exclude', 'pages'], ['crawl.excludeQuery', 'pages'], ['crawl.robots', 'pages'], ['capture.fullPage', 'pages'],
   ['ignore', 'checks'], ['apiOrigins', 'checks'],
   ['auth', 'access'], ['loginPaths', 'access'], ['http.headers', 'access'], ['http.credentials', 'access'], ['http.ignoreHTTPSErrors', 'access'], ['crawl.auth', 'access'],
   ['budget.maxUsdPerRun', 'model'],

@@ -413,6 +413,40 @@
           },
           "description": "Path globs a crawl does not visit."
         },
+        "excludeQuery": {
+          "default": [
+            "add-to-cart",
+            "addtocart",
+            "add_to_cart",
+            "remove_item",
+            "action",
+            "delete"
+          ],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Query parameter names: no link with one is visited or checked, in any command."
+        },
+        "robots": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "auto",
+                "respect",
+                "ignore"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "\\$\\{"
+            }
+          ],
+          "default": "auto",
+          "description": "Whether a crawl obeys robots.txt: auto (only for a site that is not your baseURL), respect or ignore."
+        },
         "auth": {
           "type": "string",
           "minLength": 1,
