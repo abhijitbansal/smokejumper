@@ -33,9 +33,9 @@ To install, take these steps in order:
    - On a no, stop; when the user gives another way to run it (a path), use that.
    - When npm stands in for a program that is not there, say so in that same question: npm writes a `package-lock.json` next to the project's lockfile and also installs the project's other dependencies, maybe at other versions, and with a `yarn.lock` it rewrites that file too; `--no-package-lock` leaves both lockfiles as they are.
 4. Only after a yes, run the install:
-   - `pnpm add -D smokejumper@0.4.0` with pnpm, plus `-w` at a pnpm workspace root
-   - `yarn add -D smokejumper@0.4.0` with Yarn
-   - `npm i -D smokejumper@0.4.0` with npm, also when it stands in; add `--no-package-lock` when the user wants no lockfile change
+   - `pnpm add -D smokejumper@0.5.0` with pnpm, plus `-w` at a pnpm workspace root
+   - `yarn add -D smokejumper@0.5.0` with Yarn
+   - `npm i -D smokejumper@0.5.0` with npm, also when it stands in; add `--no-package-lock` when the user wants no lockfile change
    - when `package.json` already lists `smokejumper`, that program's plain install instead
 5. In the two kinds of project of step 2, do not start npm: over a `node_modules` of pnpm it installs far too much, and with `workspace:` ranges it fails with `EUNSUPPORTEDPROTOCOL`. Do not force it: say why npm cannot do it, or show the error when you met it only then, and offer the project's own package manager through npx, which downloads it. That is the pnpm or Yarn line of step 4 with `npx --yes pnpm@<version>` or `npx --yes yarn@1` in place of the program name (for Yarn 2 or later `npx --yes @yarnpkg/cli-dist@<version>`), with the version of the `packageManager` field; with no such field, ask which. Run it only after a yes to this offer, from the human user as in step 3. For any other error, show it and stop.
 6. Then `npx --yes playwright@1.64.1 install chromium`, then run the version check again. If it still fails, show the error and stop: do not install again.
