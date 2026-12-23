@@ -1,10 +1,11 @@
-import { fingerprint, LOST_SIGN_IN, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { fingerprint, LOST_SIGN_IN, ranChecks, REFUSED, UNREAD_LINKS, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { incompleteCauses } from './incomplete';
 
-/** What the two marks of a crawl in `pages[].incomplete` say; every other entry is a check that did not complete. */
+/** What the marks in `pages[].incomplete` that are no check say; every other entry is a check that did not complete. */
 const INCOMPLETE_MARKS: Partial<Record<string, string>> = {
-  [UNREAD_LINKS]: 'the links of the start page could not be read, so no other page was looked for',
+  [REFUSED]: 'the site refused the page, which looks like protection against automated visits, so no check ran on it',
+  [UNREAD_LINKS]:'the links of the start page could not be read, so no other page was looked for',
   [LOST_SIGN_IN]: 'every link of the signed-in crawl was sent to another origin, so no linked page was checked; the sign-in may be lost',
 };
 
@@ -15,6 +16,7 @@ const PAGE_CHECKS: readonly string[] = ['overflow', 'duplicate-requests', 'conso
 const CRASH_SUITE = 'smokejumper';
 
 const SKIP_PAGE ='the time budget ran out before this page pass';
+const SKIP_REFUSED = 'the site refused this page, so this check did not run';
 const SKIP_FLOW: Partial<Record<FlowResult['status'], string>> = {
   'skipped-budget': 'skipped-budget: the model or time budget ran out',
   'skipped-no-model': 'skipped-no-model: a step needs a model and none is configured',
@@ -138,8 +140,8 @@ function addPageCases(book: CaseBook, report: Report): Map<string, number> {
     if (p.kind !== 'page') continue;
     for (const check of PAGE_CHECKS) {
       const tc = book.checkCase(p.route, check, p.viewport);
-      if (p.skipped === undefined) tc.ran = true;
-      else tc.skip ??= SKIP_PAGE;
+      if (ranChecks(p)) tc.ran = true;
+      else tc.skip ??= p.skipped === undefined ? SKIP_REFUSED : SKIP_PAGE;
     }
   }
   return suiteMs;
@@ -292,6 +294,7 @@ function runSuiteXml(runError: { type: 'crashed' | 'incomplete'; message: string
  * Every gating finding is a `<failure>` in the testcase of each width it was seen at (a gating
  * `flow` finding in its flow's testcase), so the failures match the exit code. Flows skipped
  * for the budget or for want of a model, and page passes skipped for time, are `<skipped/>`.
+ * So is every check of a page the site refused, and its `refused@<width>` testcase is an `<error>`.
  * A gating `page` finding (the page never loaded) makes every check testcase at its widths an
  * `<error>`: the checks could not run, so none of them may read as passed. So does a check that
  * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`. A flow

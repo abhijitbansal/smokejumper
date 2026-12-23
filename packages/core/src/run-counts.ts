@@ -61,6 +61,11 @@ export function judgmentSummary(
   return { pass: count('pass'), fail: count('fail'), unsure: count('unsure'), skipped: count('skipped-budget') };
 }
 
+/** A page the site refused was loaded and not checked (D451). */
+export const wasRefused = (p: Pick<Report['pages'][number], 'incomplete'>): boolean => p.incomplete?.includes(REFUSED) === true;
+/** Whether the checks of a page pass ran: it was neither skipped for time nor refused. */
+export const ranChecks = (p: Pick<Report['pages'][number], 'skipped' | 'incomplete'>): boolean => p.skipped === undefined && !wasRefused(p);
+
 export function countRun(report: Pick<Report, 'pages' | 'findings' | 'flows'>): RunCounts {
   const routes = new Set<string>();
   const urls = new Set<string>();
@@ -72,8 +77,7 @@ export function countRun(report: Pick<Report, 'pages' | 'findings' | 'flows'>): 
     if (p.kind === 'flows') continue;
     urls.add(p.url);
     widths.add(p.viewport);
-    // a page the site refused was loaded and not checked (D451)
-    if (p.skipped === undefined && p.incomplete?.includes(REFUSED) !== true) {
+    if (ranChecks(p)) {
       pageChecks++;
       ranRoutes.add(p.route);
     }

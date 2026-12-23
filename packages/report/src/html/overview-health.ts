@@ -67,7 +67,9 @@ function incompleteView(report: Report, counts: ReturnType<typeof countRun>): In
   const stoppedEarly = why.budget || causes.length === 0;
   const sentence = stoppedEarly
     ? COPY.verdict.incomplete(checked, counts.routes)
-    : counts.notChecked > 0
+    : why.refused > 0
+      ? COPY.verdict.incompleteRefused(why.refused)
+      : counts.notChecked > 0
       ? COPY.verdict.incompleteUnchecked(checked, counts.routes)
       : why.pagesThrew > 0
         ? COPY.verdict.incompleteThrew(why.pagesThrew)

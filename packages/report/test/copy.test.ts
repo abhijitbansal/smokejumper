@@ -62,6 +62,7 @@ const STRINGS: Record<string, string> = {
   'overview.kindWord.redirected-to-login': 'needs a sign-in',
   'overview.kindWord.redirected-elsewhere': 'sent to another page',
   'overview.kindWordUnknown': 'was not checked',
+  'overview.kindWordRefused': 'refused by the site',
   'specs.criticality.high': 'High criticality',
   'specs.criticality.low': 'Low criticality',
   'specs.summaryCut': 'The summary is cut here; the spec file holds all of it.',
@@ -306,6 +307,7 @@ const STRINGS: Record<string, string> = {
   'anomalies.anEarlierRun': 'an earlier run',
   'anomalies.why.noPages': 'The run visited no page, so there was nothing to scan.',
   'anomalies.why.allSkipped': 'Every page was skipped, so there was nothing to scan.',
+  'anomalies.why.allRefused': 'The site refused the pages of this run, so there was nothing to scan.',
   'anomalies.why.noLog': 'No page of this run has a request log that could be read, so there was nothing to scan.',
   'anomalies.why.missing':
     'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
@@ -596,6 +598,10 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   // `links` is no check: a reader must not take it for broken-links
   ['routes.incomplete', () => COPY.routes.incomplete(['console', 'links']), 'incomplete: console, start page links not read'],
   ['routes.incomplete', () => COPY.routes.incomplete(['sign-in']), 'incomplete: links led to another site, sign-in may be lost'],
+  ['routes.incomplete', () => COPY.routes.incomplete(['refused']), 'incomplete: the site refused the page'],
+  ['verdict.incompleteRefused', () => COPY.verdict.incompleteRefused(1), 'The site refused 1 page check, which looks like protection against automated visits. What it refused was not checked.'],
+  ['verdict.incompleteRefused', () => COPY.verdict.incompleteRefused(3), 'The site refused 3 page checks, which looks like protection against automated visits. What it refused was not checked.'],
+  ['overview.refused', () => COPY.overview.refused(1), 'The site refused 1 page check, which looks like protection against automated visits. No check ran on what it refused.'],
   ['routes.tagCount', () => COPY.routes.tagCount(1), '1 route'],
   ['routes.tagCount', () => COPY.routes.tagCount(12), '12 routes'],
   ['routes.urlsShown', () => COPY.routes.urlsShown(20, 212), 'Showing the first 20 of 212 URLs.'],

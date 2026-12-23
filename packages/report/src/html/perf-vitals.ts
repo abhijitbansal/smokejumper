@@ -5,7 +5,7 @@
  * measured by a click or a key press, which a plain page load has none of, so with no value it is left out and a note says why.
  * The glossary at the end explains each measure and does not print.
  */
-import type { PageResult } from '@smokejumper/core';
+import { ranChecks, type PageResult } from '@smokejumper/core';
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
@@ -136,7 +136,7 @@ const isMeasured = (group: Group): boolean => [...group.worst.values()].some((va
 
 export function vitalsPanel(ctx: PageCtx): string {
   const hint = { hint: COPY.hint.vitals };
-  const passes = ctx.report.pages.filter((p) => p.kind === 'page' && p.skipped === undefined);
+  const passes = ctx.report.pages.filter((p) => p.kind === 'page' && ranChecks(p));
   if (passes.length === 0) return panel(COPY.performance.vitalsTitle, '<p>No vitals were measured in this run.</p>', hint);
   const measured = (v: Vital): boolean => passes.some((p) => valueOf(p, v) !== null);
   const vitals = VITALS.filter((v) => ALWAYS_SHOWN.has(v.key) || measured(v));
@@ -156,7 +156,7 @@ export function vitalsPanel(ctx: PageCtx): string {
 
 /** What each measure means, in a fold that does not print. INP is explained even when it was not measured; TBT only when it was. */
 export function glossary(ctx: PageCtx): string {
-  const passes = ctx.report.pages.filter((p) => p.kind === 'page' && p.skipped === undefined);
+  const passes = ctx.report.pages.filter((p) => p.kind === 'page' && ranChecks(p));
   const shown = VITALS.filter((v) => v.key !== 'tbt' || passes.some((p) => valueOf(p, v) !== null));
   const entries = shown
     .map((v) => {
