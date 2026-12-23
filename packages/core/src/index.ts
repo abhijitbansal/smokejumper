@@ -99,6 +99,7 @@ export {
   guardDestructiveRequests,
   isDestructivePath,
   maskPath,
+  maskPathKeepingWords,
   SAFETY_STOP_MARK,
   watchStoppedNavigation,
   destructiveRoute,

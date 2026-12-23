@@ -101,16 +101,41 @@ function mayHoldToken(segment: string): boolean {
   return bare.length >= TOKEN_LENGTH && /^[A-Za-z0-9]+$/.test(bare) && (/\d/.test(bare) || (/[a-z]/.test(bare) && /[A-Z]/.test(bare)));
 }
 
+/** A part of a segment that reads as a word or a short number: letters of one case or capitalised, digits, `v2`, `3x`. */
+const WORD_PART = /^(?:\p{Ll}{1,24}|\p{Lu}{1,24}|\p{Lu}\p{Ll}{0,23}|\d{1,4}|[vV]\d{1,3}|\d{1,3}[xX])?$/u;
+/** A run of hex letters that no word is as long as. */
+const HEX_LETTERS = /^(?:[a-f]{16,}|[A-F]{16,})$/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** Whether a segment, decoded, is words and short numbers between `-` `_` `.` `~`. A UUID never is. */
+function readsAsWords(segment: string): boolean {
+  const text = decodeSegment(segment);
+  return !UUID.test(text) && text.split(/[-_.~]/).every((part) => WORD_PART.test(part) && !HEX_LETTERS.test(part));
+}
+
+function maskSegmentsWhere(pathname: string, isHidden: (segment: string) => boolean): string {
+  const masked = redactText(pathname)
+    .split('/')
+    .map((segment) => (isHidden(segment) ? 'REDACTED' : segment))
+    .join('/');
+  return masked.slice(0, MAX_MASKED_PATH);
+}
+
 /**
  * A pathname made safe to record: secrets redacted, every segment that may hold a token replaced by `REDACTED`, then
  * a cut at 200 characters. A delete-confirm or unsubscribe link often carries a token in its path.
  */
 export function maskPath(pathname: string): string {
-  const masked = redactText(pathname)
-    .split('/')
-    .map((segment) => (mayHoldToken(segment) ? 'REDACTED' : segment))
-    .join('/');
-  return masked.slice(0, MAX_MASKED_PATH);
+  return maskSegmentsWhere(pathname, mayHoldToken);
+}
+
+/**
+ * `maskPath` for a name that has to stay readable, that of a file or of a page in a prompt: a segment that reads as
+ * words stays, however long (`internationalization`, a dated post). A token of letters only, of one case and no longer
+ * than a word, is one of these and stays too.
+ */
+export function maskPathKeepingWords(pathname: string): string {
+  return maskSegmentsWhere(pathname, (segment) => mayHoldToken(segment) && !readsAsWords(segment));
 }
 
 /** The pathnames a pass did not request because of the safety list: each masked when added, listed sorted and distinct. */
