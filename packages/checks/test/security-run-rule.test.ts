@@ -22,15 +22,20 @@ interface Facts {
   signedIn?: boolean;
   /** What the page's own document answered. */
   status?: number;
+  /** The address asked for, and the one the page ended on when it is another. */
+  asked?: string;
+  landed?: string;
+  /** Config `loginPaths`. */
+  loginPaths?: string[];
   /** The read of the page, or of the browser's cookies, throws. */
   fails?: 'dom' | 'cookies';
 }
 
-async function factsOf({ protects = false, cookie, from = 'http://app.test/api/login', held, signedIn = false, fails, status }: Facts): Promise<string[]> {
+async function factsOf({ protects = false, cookie, from = 'http://app.test/api/login', held, signedIn = false, fails, status, asked = 'http://app.test/about', landed = asked, loginPaths }: Facts): Promise<string[]> {
   const handlers: Record<string, (event: unknown) => void> = {};
   const page = {
     on: (event: string, handler: (event: unknown) => void) => void (handlers[event] = handler),
-    url: () => 'http://app.test/login',
+    url: () => landed,
     mainFrame: () => mainFrame,
     evaluate: async () => {
       if (fails === 'dom') throw new Error('Execution context was destroyed');
@@ -39,16 +44,16 @@ async function factsOf({ protects = false, cookie, from = 'http://app.test/api/l
     context: () => ({
       cookies: async (url: string) => {
         if (fails === 'cookies') throw new Error('Target closed');
-        return held && url === 'http://app.test/login' ? [held] : [];
+        return held && url === landed ? [held] : [];
       },
     }),
   } as unknown as Page;
-  const ctx = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, suppressions: [], ...(signedIn ? {} : { anonymous: true }) };
+  const ctx = { url: asked, origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, suppressions: [], ...(signedIn ? {} : { anonymous: true }), ...(loginPaths ? { loginPaths } : {}) };
   const check = security.create(ctx as unknown as CheckContext);
   await check.setup(page);
   if (status !== undefined) {
     handlers['response']?.({
-      url: () => 'http://app.test/login',
+      url: () => landed,
       status: () => status,
       request: () => ({ isNavigationRequest: () => true, frame: () => mainFrame }),
       headersArray: async () => [],
@@ -106,6 +111,20 @@ describe('what a page shows the run', () => {
   ])('cannot tell when %s', async (_name, page) => {
     expect(await factsOf(page)).toEqual([]);
   });
+
+  // such a page may hold links to identity providers only, and no field
+  it.each<[string, Facts]>([
+    ['the page asked for', { asked: 'http://app.test/login' }],
+    ['the page it was sent to', { asked: 'http://app.test/account', landed: 'http://app.test/sso/start' }],
+    ['the page asked for, which moved on', { asked: 'http://app.test/register', landed: 'http://app.test/welcome' }],
+    ['a path of the config', { asked: 'http://app.test/members/enter', loginPaths: ['/members/enter'] }],
+  ])('is not clear when %s is a sign-in by its address, though it shows no field', async (_name, page) => {
+    expect(await factsOf(page)).toEqual([]);
+  });
+
+  it('is clear at an address that only speaks of signing in', async () => {
+    expect(await factsOf({ asked: 'http://app.test/docs/authentication-guide' })).toEqual(['nothing-to-protect']);
+  });
 });
 
 describe('the run\'s rule for the header findings', () => {
@@ -122,7 +141,7 @@ describe('the run\'s rule for the header findings', () => {
     expect(applyRunRules([security], pages, [headerFinding], looked)).toEqual({
       findings: [],
       looked: { checks: ['security'], rulesOff: ['missing-headers'] },
-      warnings: ['security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames'],
+      warnings: ['security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames, or the address of a sign-in'],
     });
   });
 

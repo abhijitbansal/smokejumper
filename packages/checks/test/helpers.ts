@@ -18,6 +18,8 @@ export interface RunOptions {
   devServer?: boolean;
   excludes?: string[];
   apiOrigins?: string[];
+  /** Config `loginPaths`; absent means the default list. */
+  loginPaths?: string[];
   /** A saved sign-in and `http` access of the pass, as `run.ts` hands them over. */
   storageState?: string;
   http?: HttpOptions;
@@ -73,6 +75,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         ...(opts.guardDestructive === true ? { guardDestructive: true } : {}),
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
+        ...(opts.loginPaths ? { loginPaths: opts.loginPaths } : {}),
         ...(opts.storageState !== undefined ? { storageState: opts.storageState } : {}),
         ...(opts.http ? { http: opts.http } : {}),
         ...(opts.perf ? { perf: opts.perf } : {}),

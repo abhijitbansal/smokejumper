@@ -3,8 +3,8 @@
  * that hold no header value and no cookie value (D287). Advisory: it never gates and never throws.
  */
 import type { ConsoleMessage, Page, Request, Response } from 'playwright';
-import { capText, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
-import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type SecurityRuleId, type Suppression } from '@smokejumper/spec';
+import { capText, isSignInAddress, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
+import { DEFAULT_LOGIN_PATHS, matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type SecurityRuleId, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 import {
   auditCookies,
@@ -40,7 +40,7 @@ import { shortenOpaque } from './url-credentials';
 
 /** A page of the run takes something from its visitor that is worth protecting: without one, no header is judged. */
 const CLEAR_OF_SECRETS = 'nothing-to-protect';
-const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames';
+const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames, or the address of a sign-in';
 /** A document answering 400 or more was not the page asked for. These two are how some apps answer their own routes. */
 const ANSWERS_ITS_ROUTE = new Set([404, 410]);
 
@@ -335,13 +335,15 @@ class SecuritySession implements CheckSession {
 
   /**
    * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no field or form
-   * that takes something, and no sign-in cookie of its origin. What could not be read says nothing, and neither does an
-   * error page: see `runRules`.
+   * that takes something, no sign-in cookie of its origin, and no address of a sign-in, whose page may hold links to
+   * identity providers only. What could not be read says nothing, and neither does an error page: see `runRules`.
    */
   runFacts(): string[] {
     if (this.documentStatus >= 400 && !ANSWERS_ITS_ROUTE.has(this.documentStatus)) return [];
     const clear = this.ctx.anonymous === true && this.dom?.protects === false && !this.mayHoldCookie && !this.responses.some((response) => response.cookies.some(isSignInSet));
-    return clear ? [CLEAR_OF_SECRETS] : [];
+    const loginPaths = this.ctx.loginPaths ?? DEFAULT_LOGIN_PATHS;
+    // asked last: the page that was read has an address, one that was not may have none
+    return clear && ![this.ctx.url, this.pageUrl].some((address) => isSignInAddress(address, loginPaths)) ? [CLEAR_OF_SECRETS] : [];
   }
 
   /**

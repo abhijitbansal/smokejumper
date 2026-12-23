@@ -74,6 +74,8 @@ export interface CheckContext {
   readonly anonymous?: boolean;
   /** Config `crawl.excludeQuery`: an address with one of these parameters may act (D438). Absent: the default list. */
   readonly excludeQuery?: readonly string[];
+  /** Config `loginPaths`: the paths where the app signs a visitor in (D481). Absent: the default list. */
+  readonly loginPaths?: readonly string[];
   /** This attempt's request log; valid from `collect()` on, once the recorder has settled and joined Resource Timing. */
   readonly requests?: () => readonly RequestLogEntry[];
   /** Thresholds and the viewport role of this pass, for the `perf` check. */

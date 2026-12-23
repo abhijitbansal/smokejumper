@@ -323,6 +323,10 @@ describe('security: what a page shows of something to protect', () => {
     expect((await env.run({ path, checks: [security] })).runFacts).toEqual(facts);
   });
 
+  it('hands the check the sign-in paths of the config, so a page there with no field is not clear', async () => {
+    expect((await env.run({ path: '/no-field', checks: [security], loginPaths: ['/no-field'] })).runFacts).toBeUndefined();
+  });
+
   it('reads a page whose elements are named as the methods of the document', async () => {
     const r = await env.run({ path: '/shadowed-document', checks: [security] });
     expect(r.warnings.filter((w) => w.startsWith('security:'))).toEqual([]);

@@ -220,6 +220,7 @@ export async function startAttempt(env: PagePassEnv): Promise<{ page: Page; reco
       ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
       ...(isAnonymous(input) ? { anonymous: true } : {}),
       ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
+      ...(input.loginPaths ? { loginPaths: input.loginPaths } : {}),
       requests: () => attemptRecorder.entries,
       ...(input.perf ? { perf: input.perf } : {}),
       ...(input.security ? { security: input.security } : {}),

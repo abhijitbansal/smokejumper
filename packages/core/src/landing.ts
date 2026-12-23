@@ -1,6 +1,6 @@
 import { matchesPathGlobs, withoutTrailingSlashes } from '@smokejumper/spec';
 import { maskPath } from './destructive-paths';
-import { hashPathOf, isHashPage, routeOfUrl } from './hash-page';
+import { addressPaths, hashPathOf, isHashPage, routeOfUrl } from './hash-page';
 import type { RawFinding } from './types';
 
 export type LandingProblem = 'redirected-offsite' | 'redirected-to-login' | 'redirected-elsewhere';
@@ -53,6 +53,19 @@ export function classifyLanding(requested: string, landed: string, options: Land
 /** Whether a path is a sign-in page by `loginPaths`, in any letter case: `/Login` and `/LOGIN/` are sign-in pages too (D175). */
 export function isLoginPath(pathname: string, loginPaths: readonly string[]): boolean {
   return matchesPathGlobs(loginPaths, trimTrailingSlashes(pathname), { nocase: true });
+}
+
+/** The words that name a sign-in or a sign-up when they are a whole part of a path, without `-`, `_` and a file ending. */
+const SIGN_IN_WORDS = new Set(['login', 'signin', 'signup', 'register', 'sso', 'oauth', 'oauth2', 'auth']);
+
+/**
+ * Whether an address is, by its path, one where a visitor signs in or up: a path of `loginPaths`, or one with such a word
+ * as a whole part (`/sso/start`, `/docs/auth`; not `/docs/authentication-guide`). Wider than `isLoginPath`, so it is no
+ * proof of a lost sign-in: it only keeps a rule from calling such a page harmless.
+ */
+export function isSignInAddress(address: string, loginPaths: readonly string[]): boolean {
+  const words = (path: string): string[] => path.toLowerCase().split('/').map((part) => part.replace(/\.[a-z]+$/, '').replace(/[-_]/g, ''));
+  return addressPaths(new URL(address)).some((path) => isLoginPath(path, loginPaths) || words(path).some((word) => SIGN_IN_WORDS.has(word)));
 }
 
 /** The route of a page of the app as a message names it, masked: a token can sit in a path, and behind a hash. */

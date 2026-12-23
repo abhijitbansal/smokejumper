@@ -89,7 +89,7 @@
   - A slow page or request is reported only when it is slow a second time too. A page that looked slow once gets one more load, never one whose address may change something.
   - A picture is called too large only when a right-sized one would save at least 100 KB.
   - A missing `Secure` flag is reported only for cookies that look like a sign-in.
-  - Missing security headers are reported only for a site that has something to protect, such as a sign-in or a form that takes input. They are left out only when every page of the run was read and none has any, and the run says so.
+  - Missing security headers are reported only for a site that has something to protect, such as a sign-in (also a page that only links to other sign-ins) or a form that takes input. They are left out only when every page of the run was read and none has any, and the run says so.
   - The invisible focus guards of menus and dialogs are no longer accessibility findings, and a background behind a round button is no longer said to cover it.
   - Errors logged inside another company's embedded frame are no longer reported, nor is unused code in other companies' scripts. If your own files come from a CDN on another domain, add it to `apiOrigins` to keep their unused code reported.
 

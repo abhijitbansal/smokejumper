@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOGIN_PATHS } from '@smokejumper/spec';
-import { classifyLanding, isSameSiteMove, landingFinding, type LandingProblem } from '../src/landing';
+import { classifyLanding, isSameSiteMove, isSignInAddress, landingFinding, type LandingProblem } from '../src/landing';
 
 const base = 'http://127.0.0.1:3000';
 const defaults = { loginPaths: DEFAULT_LOGIN_PATHS };
@@ -235,5 +235,47 @@ describe('isSameSiteMove', () => {
     ['the very same origin', 'https://example.com/a', 'https://example.com/b'],
   ])('refuses %s', (_name, from, to) => {
     expect(isSameSiteMove(from, to)).toBe(false);
+  });
+});
+
+describe('isSignInAddress', () => {
+  it.each([
+    '/login',
+    '/log-in/',
+    '/users/sign_in',
+    '/Sign-In/',
+    '/signup',
+    '/sign-up',
+    '/account/sign_up',
+    '/register',
+    '/register/company',
+    '/sso/start',
+    '/oauth/github',
+    '/oauth2/authorize',
+    '/docs/auth',
+    '/login.html',
+    '/register.php?next=%2Fhome',
+    '/#/auth/login',
+    '/app#!/register',
+  ])('takes %s for a page where a visitor signs in or up', (path) => {
+    expect(isSignInAddress(`${base}${path}`, DEFAULT_LOGIN_PATHS)).toBe(true);
+  });
+
+  it.each([
+    '/',
+    '/docs/authentication-guide',
+    '/authors',
+    '/blog/how-to-sign-in',
+    '/registered-users',
+    '/design/login-form',
+    '/about?next=/login',
+    '/guide#login',
+  ])('does not take %s for one', (path) => {
+    expect(isSignInAddress(`${base}${path}`, DEFAULT_LOGIN_PATHS)).toBe(false);
+  });
+
+  it('takes a path the config lists, and only then', () => {
+    expect(isSignInAddress(`${base}/members/enter`, ['/members/*'])).toBe(true);
+    expect(isSignInAddress(`${base}/members/enter`, DEFAULT_LOGIN_PATHS)).toBe(false);
   });
 });
