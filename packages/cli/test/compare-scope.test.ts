@@ -64,7 +64,7 @@ const HEADERS = [
 ];
 const without = (name: string) => HEADERS.filter((h) => h.name !== name);
 const documentPage = { isHttps: true, devServer: false, metaCsp: false, metaReferrer: false };
-const cookie = (n: number) => ({ name: `session${n}`, secure: false, httpOnly: false, sameSite: false, deletes: false });
+const cookie = (n: number) => ({ name: `session${n}`, secure: false, httpOnly: false, sameSite: false, deletes: false, tokenLike: false });
 
 /** the security audits, each on a page with another header, cookie, host or kind of secret for each `n` */
 const SECURITY_SCENARIOS: Record<SecurityRuleId, (n: number) => SecurityIssue[]> = {
