@@ -240,6 +240,26 @@ describe('a crawl of a link that is redirected into a page behind a hash', () =>
     expect(loaded.sort()).toEqual(['/', '/a']);
   });
 
+  // the address the user typed is theirs to name; where the server sends it from there is not
+  it.each([
+    ['without credentials, to a hash whose query acts', {}, '/#/cart?action=delete'],
+    ['with credentials, to a hash whose query acts', { http: { headers: { 'x-bypass': '1' } } }, '/#/cart?action=delete'],
+    ['to an address that acts by its query', {}, '/cart?action=delete'],
+  ])('does not follow the start address %s', async (_name, over, to) => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(to), '/cart': html('Cart') } });
+    const from = { startURL: `${server.url}/go`, maxPages: 30, excludes: [], viewports: [1440] };
+    await expect(crawl({ ...over, excludeQuery: ['action=delete'], crawl: from })).rejects.toThrow('which crawl.excludeQuery names, so no page would be visited');
+    expect(loaded).toEqual([]);
+    // the address the redirect leads to is never asked
+    expect(asked()).toEqual(['/go']);
+  });
+
+  it.each(['/?action=delete', '/?action=delete#/a'])('visits the start address the user typed, whatever its query: %s', async (start) => {
+    await crawl({ excludeQuery: ['action=delete'], crawl: { startURL: `${server.url}${start}`, maxPages: 30, excludes: [], viewports: [1440] } });
+    expect(loaded).toEqual([start]);
+  });
+
   it('gives the page pass the parameters that act, for the pages it asks by hand', async () => {
     await crawl({ excludeQuery: ['action=delete'] });
     expect(vi.mocked(runPagePass).mock.lastCall?.[0].excludeQuery).toEqual(['action=delete']);
@@ -480,6 +500,39 @@ describe('a crawl of addresses that are one page', () => {
     answers['/q'] = { links: ['/p'] };
     const outcome = await crawl();
     expect(loaded.sort()).toEqual(['/', '/p?hl=de', '/q']);
+    expect(outcome.warnings).toEqual(['1 link that differs only in its language parameter (hl, lang, locale or language) was not visited']);
+  });
+
+  // a spec was written for its address, in that language: another language of the page does not stand in for it
+  const claiming = (frontmatter: string): Partial<RunPlan> => ({ specs: [mkSpecIn(root, 'p', `${frontmatter}\npurpose: p\nstatus: approved`)] });
+
+  it.each([
+    ['its plain address, found after a variant of it', 'route: /p', ['/p?hl=de', '/q'], '/p', ['/', '/p', '/p?hl=de', '/q']],
+    ['its plain address, reached by a later redirect', 'route: /p', ['/p?hl=de', '/q'], '/go', ['/', '/p', '/p?hl=de', '/q']],
+    ['a plain address that its pattern claims', 'route: /[page]\nurl: /q', ['/p?hl=de', '/q'], '/p', ['/', '/p', '/p?hl=de', '/q']],
+    ['its address with a language, found after the plain one', 'route: /p\nurl: /p?hl=fr', ['/p', '/p?hl=fr'], undefined, ['/', '/p', '/p?hl=fr']],
+    ['its address with a language, found after another language', 'route: /p\nurl: /p?hl=fr', ['/p?hl=de', '/p?hl=fr'], undefined, ['/', '/p?hl=de', '/p?hl=fr']],
+  ])('visits the address a spec claims: %s', async (_name, frontmatter, links, later, visited) => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/p': html('P'), '/q': html('Q'), '/go': respond.redirect('/p') } });
+    answers['/'] = { links };
+    if (later !== undefined) answers['/q'] = { links: [later] };
+    const outcome = await crawl(claiming(frontmatter));
+    expect(loaded.sort()).toEqual(visited);
+    expect(outcome.warnings).toEqual([]);
+  });
+
+  // a crawl can move to another scheme or `www.`, while the base address stays where it was
+  it('visits the address of a spec with a language on the origin the crawl moved to', async () => {
+    answers['/'] = { links: ['/p?hl=de', '/p?hl=fr'] };
+    await crawl({ ...claiming('route: /p\nurl: /p?hl=fr'), baseURL: 'http://127.0.0.1:1' });
+    expect(loaded.sort()).toEqual(['/', '/p?hl=de', '/p?hl=fr']);
+  });
+
+  it('still takes one language of a page a spec claims, when the address is not the one of the spec', async () => {
+    answers['/'] = { links: ['/p?hl=de', '/p?hl=fr'] };
+    const outcome = await crawl(claiming('route: /p'));
+    expect(loaded.sort()).toEqual(['/', '/p?hl=de']);
     expect(outcome.warnings).toEqual(['1 link that differs only in its language parameter (hl, lang, locale or language) was not visited']);
   });
 
