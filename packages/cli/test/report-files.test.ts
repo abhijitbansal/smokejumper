@@ -108,7 +108,7 @@ describe('failWithPartialReport', () => {
     const f = fakeIo(dir);
     await expect(failWithPartialReport(f.io, dir, richReport(), {}, DEFAULT_FOLDER, crash)).rejects.toBe(crash);
     expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'smokejumper-20261206-090000-abcd.html', 'summary.md']);
-    expect(f.stderr()).toBe(`partial report (3 routes at 1 screen size, 1 check, plus 1 user journey before the run stopped): ${join(dir, 'report.html')}\n`);
+    expect(f.stderr()).toBe(`partial report (3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed) before the run stopped): ${join(dir, 'report.html')}\n`);
   });
 
   it('the partial report carries the extras too', async () => {

@@ -145,10 +145,24 @@ function addPageCases(book: CaseBook, report: Report): Map<string, number> {
   return suiteMs;
 }
 
+/** Why a flow that did not pass failed: its first failed step, else its `expect`, else its error; '' with none of them. */
+function flowFailure(f: FlowResult): string {
+  const step = f.steps.find((s) => s.error !== undefined);
+  if (step !== undefined) return `step ${step.index + 1} "${step.text}": ${step.error}`;
+  if (f.expect?.error !== undefined) return `expected "${f.expect.text}": ${f.expect.error}`;
+  return f.error ?? '';
+}
+
 function addFlowCases(book: CaseBook, report: Report): void {
   for (const f of report.flows) {
     const tc = book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
     tc.timeMs = (tc.timeMs ?? 0) + f.durationMs;
+    // A draft's flow never gates, so no finding would fail its testcase: it must not read as passed either (D440).
+    if (f.draft === true && (f.status === 'failed' || f.status === 'error')) {
+      const why = flowFailure(f);
+      tc.skip ??= `draft: failed, does not fail the run${why === '' ? '' : `: ${why}`}`;
+      continue;
+    }
     const skip = SKIP_FLOW[f.status];
     const why = f.steps.find((s) => s.reason !== undefined);
     if (skip === undefined) tc.ran = true;
@@ -278,7 +292,8 @@ function runSuiteXml(runError: { type: 'crashed' | 'incomplete'; message: string
  * A gating `page` finding (the page never loaded) makes every check testcase at its widths an
  * `<error>`: the checks could not run, so none of them may read as passed. So does a check that
  * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`. A flow
- * with status `error` (it never ran) is an `<error type="incomplete">` in its testcase.
+ * with status `error` (it never ran) is an `<error type="incomplete">` in its testcase. A flow of a draft spec that
+ * failed, or never ran, is `<skipped/>` with why: it does not fail the run, and it is not a pass.
  * A crashed run (`exitCode` 2) adds a `run` testcase, an `<error type="crashed">` naming the crash,
  * since the pages after it never ran and have no testcase of their own. An incomplete run
  * (`exitCode` 3: skipped work, a check that threw, a flow that needs a model) adds one too, an

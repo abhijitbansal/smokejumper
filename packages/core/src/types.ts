@@ -235,6 +235,8 @@ export interface FlowResult {
   modelCalls: number;
   durationMs: number;
   error?: string;
+  /** Set (true) in a report for a flow of a `status: draft` spec, which never fails the run; absent otherwise (D440). */
+  draft?: true;
 }
 export interface Judgment {
   specId: string;

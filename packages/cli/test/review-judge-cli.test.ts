@@ -292,17 +292,16 @@ describe('review with invariants to judge (D236)', () => {
       return p;
     };
 
-    it('writes review.judgments with route and invariant text, and leaves everything else of report.json byte-identical', async () => {
+    it('writes review.judgments with route and invariant text, counts them in the summary, and leaves everything else of report.json as it was', async () => {
       const { cwd, dir, original } = await judged();
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2, { evidence: 'heading "Pricing"' }), [GOOD_FINDING]))]);
       expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
       const text = await readFile(join(dir, 'report.json'), 'utf8');
-      expect(text.startsWith(`${original.slice(0, -'\n}\n'.length)},\n  "review": {`)).toBe(true);
       const { review: attached, ...rest } = JSON.parse(text);
       const { review: _none, ...originalRest } = JSON.parse(original);
-      expect(rest).toEqual(originalRest);
-      expect(rest.judgments).toEqual(originalRest.judgments);
-      expect(rest.summary).toEqual(originalRest.summary);
+      // the run itself judged two invariants of another spec (a fail and an unsure); the two new verdicts add to them
+      expect(originalRest.summary.judgments).toEqual({ pass: 0, fail: 1, unsure: 1, skipped: 0 });
+      expect(rest).toEqual({ ...originalRest, summary: { ...originalRest.summary, judgments: { pass: 1, fail: 2, unsure: 1, skipped: 0 } } });
       expect(rest.summary.exitCode).toBe(1);
       expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings', 'coverage', 'judgments']);
       expect(attached.judgments).toEqual([

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { printImpact } from '../src/commands/run';
 import { summary } from '../src/commands/shared';
+import { styleFor } from '../src/ui/style';
+import { renderSummaryBox } from '../src/ui/summary-box';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
@@ -27,7 +29,7 @@ describe('summary: the whole text of a run with no git data', () => {
     // copied from the output of this function before the git line was added (a pin, not a red-first test)
     expect(summary(richReport(), '/r/report.html', {})).toBe(
       [
-        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey; 7 findings (5 fail the run, 1 suppressed, 1 baseline)',
+        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey (1 failed); 7 findings (5 fail the run, 1 suppressed, 1 baseline)',
         '  [critical] a11y /shop/route-2@375,768,1440: Images must have alternative text (image-alt) at main > section.catalogue > ul.product-grid > li.product-card:nth-child(3) > div.product-card__body > a.product-card__link > span.product-card__title--truncated-without-spaces',
         '  [high] overflow /shop/route-1@375,768,1440: Text is clipped horizontally',
         '  [high] failed-requests /shop/route-3@375,768,1440: Request failed with 500',
@@ -184,7 +186,7 @@ describe('summary: the shareable copy (D339)', () => {
 });
 
 describe('summary: the first line counts the run in one phrase (D310)', () => {
-  /** 35 routes at 3 widths and 2 flow passes, with 29 findings of which 9 gate. */
+  /** 35 routes at 3 widths and 8 user journeys of which 2 failed, with 29 findings of which 9 gate. */
   function wide(): Report {
     const base = richReport();
     const template = base.findings[0]!;
@@ -195,18 +197,25 @@ describe('summary: the first line counts the run in one phrase (D310)', () => {
     pages.push({ route: '/r1', url: 'http://localhost:3100/r1', viewport: 1440, kind: 'flows', status: 200, durationMs: 5, metrics: {} });
     pages.push({ route: '/r2', url: 'http://localhost:3100/r2', viewport: 1440, kind: 'flows', status: 200, durationMs: 5, metrics: {} });
     const findings = Array.from({ length: 29 }, (_, i) => ({ ...template, id: `f${i}`, gating: i < 9, status: 'new' as const, route: '/r1' }));
-    return { ...base, pages, findings, summary: { ...base.summary, exitCode: 1, pages: pages.length, findings: 29, gating: 9, new: 29, baseline: 0, suppressed: 0 } };
+    const flows = Array.from({ length: 8 }, (_, i) => ({ ...base.flows[0]!, flowId: `j${i}`, status: i < 2 ? ('failed' as const) : ('passed' as const) }));
+    return { ...base, pages, findings, flows, summary: { ...base.summary, exitCode: 1, pages: pages.length, findings: 29, gating: 9, new: 29, baseline: 0, suppressed: 0 } };
   }
 
   it('says routes, screen sizes, checks and user journeys, and "fail the run" for the findings that gate', () => {
     const first = lines(summary(wide(), '/r/report.html', {}))[0];
-    expect(first).toBe('smokejumper FAIL (exit 1): 35 routes at 3 screen sizes = 105 checks, plus 2 user journeys; 29 findings (9 fail the run, 0 suppressed, 0 baseline)');
+    expect(first).toBe('smokejumper FAIL (exit 1): 35 routes at 3 screen sizes = 105 checks, plus 8 user journeys (6 passed, 2 failed); 29 findings (9 fail the run, 0 suppressed, 0 baseline)');
+  });
+
+  it('gives the journeys a row of their own in the box when the phrase is wider than the box, so no count is cut off', () => {
+    const style = styleFor({ layout: 'rich', color: false, unicode: true, links: false }, () => 81);
+    const rows = renderSummaryBox({ report: wide(), reportPath: '/r/report.html' }, style);
+    expect(rows.slice(2, 4).map((row) => row.replace(/^│ | *│$/g, ''))).toEqual(['35 routes at 3 screen sizes = 105 checks', '  plus 8 user journeys (6 passed, 2 failed)']);
   });
 
   it('does not count a pass skipped for time as a check', () => {
     const report = wide();
     const pages = report.pages.map((p, i) => (i === 0 ? { ...p, skipped: 'time' as const } : p));
-    expect(lines(summary({ ...report, pages }, '/r/report.html', {}))[0]).toContain(': 35 routes at 3 screen sizes, 104 checks, plus 2 user journeys; ');
+    expect(lines(summary({ ...report, pages }, '/r/report.html', {}))[0]).toContain(': 35 routes at 3 screen sizes, 104 checks, plus 8 user journeys (6 passed, 2 failed); ');
   });
 });
 

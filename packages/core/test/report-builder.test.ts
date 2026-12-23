@@ -37,6 +37,13 @@ describe('buildReport', () => {
     expect(r.findings).toHaveLength(3);
   });
 
+  it('marks the flows of a draft spec, and no other flow', () => {
+    const flow = (specId: string) => ({ specId, route: `/${specId}`, flowId: 'f', viewport: 375, status: 'failed' as const, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 });
+    const r = buildReport(outcome([], { flows: [flow('a'), flow('d')] }), meta, { baseline: null, specs: [spec('a', 'approved'), spec('d', 'draft')] });
+    expect(r.flows.map((f) => [f.specId, f.draft])).toEqual([['a', undefined], ['d', true]]);
+    expect(r.flows[0]).not.toHaveProperty('draft');
+  });
+
   it('never gates a finding from a draft spec', () => {
     const r = build([raw()], [spec('a', 'draft')]);
     expect(r.findings[0]).toMatchObject({ status: 'new', gating: false });

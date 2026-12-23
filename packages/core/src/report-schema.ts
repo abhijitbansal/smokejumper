@@ -165,6 +165,7 @@ const flowResult = z.object({
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error']),
   attempts: z.number(),
   flaky: z.boolean().optional(),
+  draft: z.literal(true).optional(),
   steps: z.array(stepResult),
   expect: z
     .object({

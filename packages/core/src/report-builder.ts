@@ -418,7 +418,7 @@ export function buildReport(outcome: RunOutcome, meta: ReportMeta, opts: BuildRe
     summary: summaryOf(outcome, meta, findings, specById),
     pages: outcome.pages.map(withoutDraftIncomplete(specById)).map(withCappedRules(cutRules)),
     findings,
-    flows: outcome.flows,
+    flows: outcome.flows.map((f) => (specById.get(f.specId)?.frontmatter.status === 'draft' ? { ...f, draft: true } : f)),
     judgments: outcome.judgments,
     ...(outcome.judgeInputs.length > 0 ? { judgeInputs: outcome.judgeInputs } : {}),
     ...(meta.impact ? { impact: meta.impact } : {}),
