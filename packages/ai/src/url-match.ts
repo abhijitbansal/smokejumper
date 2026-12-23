@@ -71,6 +71,14 @@ export function urlAssertionHolds(landed: string, baseURL: string, pattern: stri
 }
 
 /**
+ * Whether the error of a flow says that its page went to another origin: `OffOriginError` of a step, or `urlMismatch`
+ * below. A picture taken after such a flow may show another site.
+ */
+export function saysOffOrigin(error: string): boolean {
+  return /navigated off-origin to |the page is on \S+, not /.test(error);
+}
+
+/**
  * Why a `url` assertion did not hold. The whole address is shown, hash included, so that a step which moved to a
  * `#part` does not read as a click that did nothing; a credential in it is masked (D178), before the text reaches a
  * model that is asked for a new assertion.

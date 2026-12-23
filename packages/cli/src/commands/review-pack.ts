@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path';
 import { fingerprint, type Report } from '@smokejumper/core';
+import { saysOffOrigin } from '@smokejumper/ai';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { CUT_NOTE } from './review-cut';
@@ -23,6 +24,8 @@ export interface ReviewRoute {
   variants?: ReviewVariant[];
   /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
   unusableName?: true;
+  /** the pictures of the page after the journeys of the route, one per flow pass that shows where they ended (D459); absent with none */
+  journeys?: Array<{ viewport: number; screenshot: string }>;
 }
 
 /** One more URL of a route, with its own screenshots and page text (same paths as a `ReviewRoute`). */
@@ -292,6 +295,29 @@ function packWidths(opts: PackOptions, all: number[]): number[] {
   return [...new Set([all[0], all[all.length - 1]].filter((w): w is number => w !== undefined))];
 }
 
+/**
+ * Whether the picture of a flow pass shows where its journeys ended. It does not when no journey ran (the page did not load,
+ * or landed elsewhere), when one went to another origin (the picture may be of another site), or when a model judged the
+ * spec: the judge loads the page again before the picture is taken.
+ */
+function showsJourneyEnd(report: Report, pass: Page): boolean {
+  const flows = report.flows.filter((f) => f.specId === pass.specId && f.viewport === pass.viewport);
+  if (!flows.some((f) => f.attempts > 0) || flows.some((f) => saysOffOrigin(f.error ?? ''))) return false;
+  const ofSpec = (entry: { specId: string }): boolean => entry.specId === pass.specId;
+  return !report.judgments.some(ofSpec) && !(report.judgeInputs ?? []).some((input) => ofSpec(input) && input.reason !== 'no model');
+}
+
+/** The pictures of the journeys of a route, narrowest first; a name the tool does not write is left out. */
+function journeyPictures(report: Report, route: string): NonNullable<ReviewRoute['journeys']> {
+  return report.pages
+    .filter((p) => p.kind === 'flows' && p.route === route && showsJourneyEnd(report, p))
+    .flatMap((p) => {
+      const shot = checkNamedPath(p.screenshot, 'screenshot');
+      return shot !== undefined && 'path' in shot ? [{ viewport: p.viewport, screenshot: shot.path }] : [];
+    })
+    .sort((a, b) => byNumber(a.viewport, b.viewport) || byText(a.screenshot, b.screenshot));
+}
+
 /** The entry of one route: one of its URLs (more with `--variants`), the code findings of the route and the pages of each URL. */
 function reviewableRoute(report: Report, route: string, shots: CheckedPage[], routePages: CheckedPage[], widths: number[], variants: number): ReviewRoute {
   // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them (more with
@@ -310,12 +336,14 @@ function reviewableRoute(report: Report, route: string, shots: CheckedPage[], ro
     };
   });
   const unusable = routePages.some((p) => p.snapshotProblem === UNUSABLE_NAME || (widths.includes(p.viewport) && p.screenshotProblem === UNUSABLE_NAME));
+  const journeys = journeyPictures(report, route);
   return {
     route,
     ...(first as ReviewVariant),
     codeFindings: codeFindingLines(report.findings.filter((f) => f.route === route)),
     ...(others.length > 0 ? { variants: others } : {}),
     ...(unusable ? { unusableName: true as const } : {}),
+    ...(journeys.length > 0 ? { journeys } : {}),
   };
 }
 
@@ -480,6 +508,11 @@ function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<str
     lines.push(`- Another URL of this route: ${siteValue(variant.url)}`, '  - Screenshots (first viewport only):');
     for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);
     lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${textFile(variant.snapshot)}`);
+  }
+  for (const journey of route.journeys ?? []) {
+    // a finding's `viewport` must be a width of a page pass, which a flow pass's width need not be
+    const leaveOut = pack.runWidths.includes(journey.viewport) ? '' : `; ${journey.viewport} px is not a width of this run, so leave \`viewport\` out of a finding seen on it`;
+    lines.push(`- Picture of the page after the journeys of this route, as the last one left it (${journey.viewport} px, first viewport only): ${abs(journey.screenshot)}${leaveOut}`);
   }
   if (route.codeFindings.length === 0) {
     lines.push('- Already reported by the code checks: none.');

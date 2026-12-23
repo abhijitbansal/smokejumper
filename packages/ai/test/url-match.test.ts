@@ -1,5 +1,7 @@
 import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
+import { OffOriginError } from '../src/flow-actions';
+import { saysOffOrigin } from '../src/index';
 import { urlAssertionHolds, urlMismatch } from '../src/url-match';
 
 const ORIGIN = 'http://localhost:3100';
@@ -164,6 +166,24 @@ describe('urlAssertionHolds', () => {
       expect(holds(path, `/${page}#${hash}`)).toBe(false);
       expect(holds(path, `#${hash}`)).toBe(false);
     }
+  });
+});
+
+// the CLI leaves a journey's picture out of a pack by this: the words come from the errors themselves, so they cannot drift apart
+describe('saysOffOrigin', () => {
+  it.each<[string, string]>([
+    ['a step that left the app', new OffOriginError('http://id.example').message],
+    ['a URL expectation read on another origin', urlMismatch('http://id.example/login', ORIGIN, '/cart')],
+  ])('is true for the error of %s, also inside the error of its flow', (_what, error) => {
+    expect(saysOffOrigin(`step 0 ("Sign in") failed: ${error}`)).toBe(true);
+  });
+
+  it.each<[string, string]>([
+    ['an address of the app that did not match', urlMismatch(`${ORIGIN}/orders`, ORIGIN, '/cart')],
+    ['a locator that matched nothing', 'no visible element matches {"role":"button","name":"Pay"}'],
+    ['a new tab on another site, which leaves the first tab on the app', 'the link opened a new tab on id.example'],
+  ])('is false for %s', (_what, error) => {
+    expect(saysOffOrigin(error)).toBe(false);
   });
 });
 
