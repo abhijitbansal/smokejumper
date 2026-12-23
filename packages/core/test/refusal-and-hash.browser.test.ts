@@ -141,7 +141,7 @@ describe('a crawl in a real browser', () => {
       const root = await freshRunDir();
       const stateFile = join(root, 'user.json');
       await writeFile(stateFile, '{"cookies":[],"origins":[]}');
-      const spec = mkSpecIn(root, 'account', 'route: /account\nauth: user');
+      const spec = mkSpecIn(root, 'account', 'route: /account\npurpose: p\nauth: user\nstatus: approved');
       const outcome = await executeRun(
         basePlanOf(server, root, { specs: [spec], targets: [{ spec, url: '/account', viewports: [1440], flowViewport: null }] }),
         { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
