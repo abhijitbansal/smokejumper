@@ -33,7 +33,6 @@ interface Run {
   second?: Planned[];
   /** what the first load waited for, and for how long */
   during?: Array<{ name: string; ms: number }>;
-  apiOrigins?: string[];
 }
 
 interface Result {
@@ -46,7 +45,7 @@ interface Result {
 
 const read = (loadMs: number, during: Array<{ name: string; ms: number }> = []) => ({ loadMs, document: PAGE, status: 200, during });
 
-async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], during = [], apiOrigins = [] }: Run): Promise<Result> {
+async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], during = [] }: Run): Promise<Result> {
   let loads = 0;
   const aborted: string[] = [];
   const secondPage = () => {
@@ -95,7 +94,7 @@ async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], du
       },
     }),
   } as unknown as Page;
-  const ctx = { url: PAGE, origin: APP, apiOrigins, suppressions: [],devServer: false, phase: () => 'load', requests: () => log } as unknown as CheckContext;
+  const ctx = { url: PAGE, origin: APP, suppressions: [], devServer: false, phase: () => 'load', requests: () => log } as unknown as CheckContext;
   const check = perf.create(ctx);
   const collected = check.collect(page);
   await vi.runAllTimersAsync();
@@ -305,11 +304,8 @@ describe('perf: a second load that refused a request the first load waited for',
     expect([loadRows(result), result.loads]).toEqual([[], 1]);
   });
 
-  it.each<[string, string, string[]]>([
-    ['another host of the site', 'http://cdn.app.test/late.js', []],
-    ['an origin of apiOrigins', 'https://api.example/late', ['https://api.example']],
-  ])('says nothing when what it did not ask is of %s', async (_name, address, apiOrigins) => {
-    const result = await run({ loadMs: 12_000, second: [script('/w.js?action=remove')], during: [elsewhere(address, 1300)], apiOrigins });
+  it('says nothing when what it did not ask is of another host of the site', async () => {
+    const result = await run({ loadMs: 12_000, second: [script('/w.js?action=remove')], during: [elsewhere('http://cdn.app.test/late.js', 1300)] });
     expect(loadRows(result)).toEqual([['slow-load fail', true]]);
   });
 

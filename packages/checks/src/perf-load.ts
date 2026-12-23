@@ -132,8 +132,8 @@ interface AskedAgain {
 
 /** What the two loads are compared by, beside what each one measured. */
 export interface FirstLoadContext {
-  /** the page's origin and `apiOrigins` */
-  origins: readonly string[];
+  /** the page's origin: its other hosts are the site's own too, and no setting decides here */
+  origin: string;
   /** the request log of the first load, which says the method of each request */
   log: readonly RequestLogEntry[];
 }
@@ -151,7 +151,7 @@ function loggedMs(log: readonly RequestLogEntry[], methods: ReadonlySet<string>,
  * asks for those, however quick it was itself. Another site's address that is not asked says nothing, as an ad's that is
  * another on every load.
  */
-function isComparable(first: LoadRead, { asked, sent, refused }: AskedAgain, { origins, log }: FirstLoadContext): boolean {
+function isComparable(first: LoadRead, { asked, sent, refused }: AskedAgain, { origin, log }: FirstLoadContext): boolean {
   if (refused.size === 0) return true;
   const during = new Map<string, number>();
   for (const one of first.during) during.set(placeOf(one.name), (during.get(placeOf(one.name)) ?? 0) + one.ms);
@@ -160,7 +160,7 @@ function isComparable(first: LoadRead, { asked, sent, refused }: AskedAgain, { o
     const methods = refused.get(place);
     // an address that was also sent was asked with two methods: the refused one took what the log says it took
     if (methods) missed += sent.has(place) ? Math.min(ms, loggedMs(log, methods, place)) : ms;
-    else if (!asked.has(place) && URL.canParse(place) && isOwnSite(new URL(place).origin, origins)) missed += ms;
+    else if (!asked.has(place) && URL.canParse(place) && isOwnSite(new URL(place).origin, [origin])) missed += ms;
   }
   return missed <= SMALL_SHARE * first.loadMs;
 }

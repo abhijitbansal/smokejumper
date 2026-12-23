@@ -175,7 +175,7 @@ class PerfSession implements CheckSession {
     const acts = (address: string): boolean =>
       actsByQuery(address, excludeQuery) || (URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)));
     if ([this.ctx.url, this.load.document].some(acts)) return;
-    const context = { origins: [options.origin, ...options.apiOrigins], log: this.ctx.requests?.() ?? [] };
+    const context = { origin: options.origin, log: this.ctx.requests?.() ?? [] };
     this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, excludeQuery, suspects, context);
   }
 
