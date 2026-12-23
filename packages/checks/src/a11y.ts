@@ -83,7 +83,13 @@ async function runAxe(arg: { tags: string[]; ignore: IgnoreRule[] }): Promise<Ru
   const w = window as unknown as {
     axe: { run(context: Document, options: unknown): Promise<{ violations: AxeViolation[] }> };
   };
-  const res = await w.axe.run(document, { runOnly: { type: 'tag', values: arg.tags }, resultTypes: ['violations'] });
+  // axe preloads the CSSOM by default, which fetches each stylesheet it cannot read: a request the app never made, and a
+  // console error under a strict `connect-src`. No rule of `AXE_TAGS` reads it; `no-autoplay-audio` reads the media (D429)
+  const res = await w.axe.run(document, {
+    runOnly: { type: 'tag', values: arg.tags },
+    resultTypes: ['violations'],
+    preload: { assets: ['media'] },
+  });
   return res.violations.map((v) => ({
     id: v.id,
     impact: v.impact,
