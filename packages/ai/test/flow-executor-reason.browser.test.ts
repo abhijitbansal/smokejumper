@@ -137,8 +137,9 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/pick-nine': respond.html(page('<label>Quantity<select><option>1</option><option>9</option></select></label>')),
         '/pick-three': respond.html(page('<label>Quantity<select onchange="fetch(\'/picked\')"><option>1</option><option>3</option></select></label>')),
         '/pick-field': respond.html(page('<label>Quantity<input></label>')),
-        // the choice is made, and the handler holds the page for longer than the action is given
-        '/pick-slow': respond.html(page('<label>Quantity<select onchange="fetch(\'/picked\'); const until = Date.now() + 4000; while (Date.now() < until) {}"><option>1</option><option>3</option></select></label>')),
+        // the choice is made, and the handler holds the page for longer than the action is given. The request that records it
+        // is synchronous: one that a held page only queues is never sent
+        '/pick-slow': respond.html(page('<label>Quantity<select onchange="const asked = new XMLHttpRequest(); asked.open(\'GET\', \'/picked\', false); asked.send(); const until = Date.now() + 4000; while (Date.now() < until) {}"><option>1</option><option>3</option></select></label>')),
         // the server answers, then sends the browser to a port that refuses
         '/moved': (_req, res) => void res.writeHead(302, { location: refused }).end(),
         // one checkbox, whose label says the name of the step as a text of its own
@@ -226,6 +227,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     excludeQuery?: string[];
     /** the action cache of an earlier run */
     cacheDir?: string;
+    /** how long an element and an assertion are waited for; the short time of the harness when absent */
+    resolveMs?: number;
   }
 
   async function runLinks(url: string, step: string, expectation?: string, extra: Extra = {}) {
@@ -238,7 +241,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await blockNonLoopback(context);
     const first = await context.newPage();
-    const run = executor(dir, extra.model ?? null);
+    const run = executor(dir, extra.model ?? null, extra.resolveMs);
     const result = await run.run(first, {
       spec,
       flow: spec.frontmatter.flows[0]!,
@@ -604,8 +607,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   it('chooses an option once when the page holds the choice for longer than the action is given', async () => {
     const before = links.requests.length;
     const { result } = await runLinks('/pick-slow', 'Select 3 in Quantity');
-    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', error: expect.stringContaining('the step had selected, so nothing else was tried') }] });
     expect(asks('/picked', before)).toBe(1);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', error: expect.stringContaining('the step had selected, so nothing else was tried') }] });
   });
 
   it.each([
@@ -637,12 +640,14 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(asks('/check-clicked', before)).toBe(1);
   });
 
+  // the box that is set late gets its text after 1000 ms: the assertion is given the product's own time for it, not the
+  // 300 ms of this harness, which a `Click` on the same box would not meet either
   it.each([
-    ['met by a box that is set late', '/check-late', 'passed'],
-    ['not met by a box that stays as it was', '/check-refuses', 'failed'],
-  ])('lets the expectation decide after such a check: %s', async (_what, url, status) => {
+    ['met by a box that is set late', '/check-late', 'passed', { resolveMs: 5000 }],
+    ['not met by a box that stays as it was', '/check-refuses', 'failed', {}],
+  ])('lets the expectation decide after such a check: %s', async (_what, url, status, extra) => {
     const before = links.requests.length;
-    const { result } = await runLinks(url, 'Check "Terms"', 'shows "Changed"');
+    const { result } = await runLinks(url, 'Check "Terms"', 'shows "Changed"', extra);
     expect(result).toMatchObject({ status, attempts: 1, steps: [{ status: 'passed' }] });
     expect(asks('/check-clicked', before)).toBe(1);
   });
