@@ -2,7 +2,7 @@ import type { Report, StoredAnomaly } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { COPY } from '../src/html/copy';
 import { renderHtml } from '../src/index';
-import { dataValues, finding, panelHints, report, tab, textOf } from './helpers';
+import { dataValues, finding, panelHints, report, tab, textOf, withoutRoles } from './helpers';
 
 type Analysis = NonNullable<Report['analysis']>;
 type Review = NonNullable<Report['review']>;
@@ -246,7 +246,7 @@ describe('the Review tab', () => {
 
   it('AI items carry their words for importance and confidence and no level chip', () => {
     const html = renderHtml(report([], { review: review({ kind: 'pages', findings: [aiFinding({ severity: 'medium', confidence: 'low' }), aiFinding()] }) }));
-    const items = tab(html, 'review').match(/<tr data-ai-item="[^"]*">[\s\S]*?<\/tr>/g) ?? [];
+    const items = withoutRoles(tab(html, 'review')).match(/<tr data-ai-item="[^"]*">[\s\S]*?<\/tr>/g) ?? [];
     expect(items).toHaveLength(2);
     expect(textOf(items[0] as string)).toContain('wording · medium · low conf · 375 px');
     expect(textOf(items[1] as string)).toContain('wording · low · high conf · 375 px');

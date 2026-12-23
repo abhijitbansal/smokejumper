@@ -45,6 +45,9 @@ export function dataValues(html: string, name: string): string[] {
  * The end of a block (`</p>`, `</li>`, `</td>`, ...) and a `<br>` leave a space, so two blocks never run together; an inline tag leaves none,
  * so `<code>/a</code>, <code>/b</code>.` reads `/a, /b.`.
  */
+/** The markup without the table roles the Review tab writes on every part, for assertions about cells and their content. */
+export const withoutRoles = (html: string): string => html.replace(/ role="(?:table|rowgroup|row|columnheader|cell)"/g, '');
+
 export function textOf(html: string): string {
   return html
     .replace(/<\/(?:p|li|h[1-6]|div|tr|td|th|dt|dd|summary|section|header|figure|figcaption|caption|ul|ol|table)>|<br\s*\/?>/gi, ' ')

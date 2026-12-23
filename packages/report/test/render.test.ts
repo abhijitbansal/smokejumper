@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ReportSchema, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderJson, renderMarkdown } from '../src/index';
-import { finding, pageScripts, report } from './helpers';
+import { finding, pageScripts, report, withoutRoles } from './helpers';
 
 describe('renderJson', () => {
   it('produces 2-space JSON with a trailing newline that parses with ReportSchema', () => {
@@ -264,13 +264,14 @@ describe('renderHtml', () => {
     it('renders one row per finding with route, one kind cell, title, detail and evidence', () => {
       const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'medium', confidence: 'low', title: 'Cards misaligned' };
       const html = reviewed([typo, second]);
-      const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
+      const body = withoutRoles(html.slice(html.indexOf('>AI review (advisory)</h2>')));
       expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">/g)).toHaveLength(2);
       expect(body).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · 375 px</td>');
       expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · medium · low conf · 375 px</td>');
       expect(body).toContain('<thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
       expect(body).toContain('<td class="review-text">Typo in the heading</td>');
-      expect(body).toContain('<td class="review-text">The h1 reads &quot;Pricng&quot;<p>Suggestion: Write &quot;Pricing&quot;</p></td><td class="review-text">heading &quot;Pricng that scales&quot;</td>');
+      // the suggestion stands twice, for the wide row and for the phone's block; the style shows one
+      expect(body).toContain('<td class="review-text">The h1 reads &quot;Pricng&quot;<p class="stack-wide">Suggestion: Write &quot;Pricing&quot;</p></td><td class="review-text">heading &quot;Pricng that scales&quot;<p class="stack-narrow">Suggestion: Write &quot;Pricing&quot;</p></td>');
       expect(body).toContain('The h1 reads &quot;Pricng&quot;');
       expect(body).toContain('heading &quot;Pricng that scales&quot;');
       expect(body).toContain('Write &quot;Pricing&quot;');
@@ -282,7 +283,7 @@ describe('renderHtml', () => {
     // whose routes are all short, and the Title column all had to be protected; the markup below is what does that.
     it('keeps the route and kind cells and their headers from wrapping, and gives the text cells a minimum width that breaks only at spaces', () => {
       const html = reviewed([typo, { ...typo, route: '/telemetry/', viewport: 1440, severity: 'high', confidence: 'medium' }]);
-      const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
+      const body = withoutRoles(html.slice(html.indexOf('>AI review (advisory)</h2>')));
       const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">.*?<\/tr>/g) ?? [];
       expect(rows).toHaveLength(2);
       for (const row of rows) {
@@ -325,12 +326,12 @@ describe('renderHtml', () => {
       const cliJudgments = [{ specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'pass' as const, reason: 'ok', evidence: {} }];
       const withReview = (judgments?: StoredReviewJudgment[], findings: ReviewFinding[] = [typo]) =>
         renderHtml(report([], { judgments: cliJudgments, review: { reviewer: { model: 'm' }, ingestedAt: '2026-12-10T09:00:00.000Z', findings, ...(judgments === undefined ? {} : { judgments }) } }));
-      const sectionOf = (html: string, title: string) => html.slice(Math.max(0, html.indexOf(`>${title}</h2>`))).match(/^.*?<\/section>/s)?.[0] ?? '';
+      const sectionOf = (html: string, title: string) => withoutRoles(html.slice(Math.max(0, html.indexOf(`>${title}</h2>`))).match(/^.*?<\/section>/s)?.[0] ?? '');
 
       it('lists agent judgments after the findings, escaped, and leaves the Judgments section alone', () => {
         const html = withReview(judged);
         const review = sectionOf(html, 'AI review (advisory)');
-        expect(review).toContain('<table><caption>1 verdict');
+        expect(review).toContain('<table class="stack stack-verdicts"><caption>1 verdict');
         expect(review).toContain(
           '<tr data-ai-item="verdict"><td class="nowrap"><code>/checkout</code></td><td class="review-text">Total is &lt;script&gt;alert(1)&lt;/script&gt; the sum</td><td class="nowrap">fail</td><td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text">total 40.00 &amp; no &lt;b&gt;shipping&lt;/b&gt;</td></tr>',
         );
@@ -374,7 +375,7 @@ describe('renderHtml', () => {
     it('renders a finding with no viewport and no suggestion', () => {
       const { viewport: _v, suggestion: _s, ...bare } = typo;
       const html = reviewed([bare]);
-      expect(html).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · all widths</td>');
+      expect(withoutRoles(html)).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · all widths</td>');
       expect(html).not.toContain('Suggestion:');
     });
   });

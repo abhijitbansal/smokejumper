@@ -152,15 +152,18 @@ export function fixList(ctx: PageCtx): string {
 
 const LEVEL_COLUMNS = ['must', 'should', 'look'] as const;
 
-/** One row per category that has a finding: a count for each level that has one anywhere, a link to the category's findings. */
-function kindRows(report: Report): string {
-  const live = report.findings.filter((f) => f.status !== 'suppressed');
-  const present = LEVEL_COLUMNS.filter((level) => live.some((f) => levelOf(f) === level));
+/**
+ * One row per category that has a problem: a count for each level that has one anywhere, a link to the category's findings.
+ * A problem is a group, counted once at the group's level as the header counts it, so a column adds up to the header's number.
+ */
+function kindRows(groups: readonly FindingGroup[]): string {
+  const live = groups.filter((g) => levelOf(g) !== 'ignored');
+  const present = LEVEL_COLUMNS.filter((level) => live.some((g) => levelOf(g) === level));
   const rows = CATEGORIES.map((category) => {
-    const ofCategory = live.filter((f) => categoryOf(f) === category);
+    const ofCategory = live.filter((g) => categoryOf(g.first) === category);
     if (ofCategory.length === 0) return '';
     const cells = present.map((level) => {
-      const n = ofCategory.filter((f) => levelOf(f) === level).length;
+      const n = ofCategory.filter((g) => levelOf(g) === level).length;
       return `<td>${n === 0 ? '' : n}</td>`;
     });
     return `<tr data-category="${category}"><th scope="row"><a href="#findings?cat=${category}">${e(COPY.category[category])}</a></th>${cells.join('')}</tr>`;
@@ -174,16 +177,21 @@ function kindRows(report: Report): string {
 /** A route as the value of a filter link. Half of a surrogate pair (a hand-edited report) cannot be encoded, so U+FFFD stands for it. */
 export const routeQuery = (route: string): string =>encodeURIComponent(route.replace(/\p{Surrogate}/gu, '\ufffd'));
 
-/** The routes with the most unsuppressed findings, most first, a more critical route before a less critical one on a tie. */
+/**
+ * The routes with the most problems, most first, a more critical route before a less critical one on a tie. A problem counts
+ * once on each route that has a finding of it that is not ignored, at the level its card has on Findings (the group's).
+ */
 function routeTable(ctx: PageCtx): string {
   const counts = new Map<string, { must: number; should: number; look: number; total: number }>();
-  for (const f of ctx.report.findings) {
-    const level = levelOf(f);
+  for (const group of ctx.groups) {
+    const level = levelOf(group);
     if (level === 'ignored') continue;
-    const entry = counts.get(f.route) ?? { must: 0, should: 0, look: 0, total: 0 };
-    entry[level]++;
-    entry.total++;
-    counts.set(f.route, entry);
+    for (const route of new Set(group.members.filter((m) => m.status !== 'suppressed').map((m) => m.route))) {
+      const entry = counts.get(route) ?? { must: 0, should: 0, look: 0, total: 0 };
+      entry[level]++;
+      entry.total++;
+      counts.set(route, entry);
+    }
   }
   const listed = [...counts.entries()]
     .map(([route, c], index) => ({ route, c, index, criticality: criticalityOf(route, ctx.extras.specs) }))
@@ -201,5 +209,5 @@ function routeTable(ctx: PageCtx): string {
 /** The counts by kind and by route; empty when no finding is left to count. */
 export function kindTable(ctx: PageCtx): string {
   if (ctx.report.findings.every((f) => f.status === 'suppressed')) return '';
-  return `${kindRows(ctx.report)}${routeTable(ctx)}`;
+  return `${kindRows(ctx.groups)}${routeTable(ctx)}`;
 }
