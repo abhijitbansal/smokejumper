@@ -139,8 +139,9 @@ class FailedRequestsSession implements CheckSession {
     const path = pathOf(req.url());
     const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
     const type = req.resourceType();
-    // the app asks who the visitor is, and there is nobody: with a sign-in or http access the same answer is a fault (D455)
-    const unsigned = status === 401 && this.ctx.anonymous === true && req.method() === 'GET' && (type === 'fetch' || type === 'xhr');
+    // the app asks who the visitor is, and there is nobody: with a sign-in or http access the same answer is a fault (D455).
+    // Only while the page loads: a later step of a flow may have signed the visitor in through the page's own form
+    const unsigned = status === 401 && this.ctx.anonymous === true && this.ctx.phase() === 'load' && req.method() === 'GET' && (type === 'fetch' || type === 'xhr');
     this.add({
       target: `${req.method()} ${path} ${status}`,
       message: `${req.method()} ${path} returned ${status} (${type})${unsigned ? ANONYMOUS_NOTE : ''}`,

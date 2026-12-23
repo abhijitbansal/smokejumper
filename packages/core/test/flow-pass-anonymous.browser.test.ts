@@ -20,7 +20,7 @@ describe('the check context of a flow pass', () => {
   });
 
   /** `anonymous` of every context that a listener check of the run got: those of the page passes and of the flow pass. */
-  async function anonymousOf(http?: RunPlan['http']): Promise<Array<boolean | undefined>> {
+  async function anonymousOf(http?: RunPlan['http'], frontmatter = ''): Promise<Array<boolean | undefined>> {
     const seen: Array<boolean | undefined> = [];
     const check: CheckPlugin = {
       id: 'failed-requests',
@@ -31,7 +31,7 @@ describe('the check context of a flow pass', () => {
       },
     };
     const flows: FlowExecutor = { async run(_page, input) { return flowResult(input.flow.id, 'passed'); } };
-    const s = spec(FLOWS);
+    const s = spec(FLOWS, frontmatter);
     const plan: RunPlan = {
       mode: 'run', baseURL: server.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
       specs: [s], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-fp-anon-'), deadline: Date.now() + 60_000,
@@ -43,6 +43,10 @@ describe('the check context of a flow pass', () => {
 
   it('is anonymous without a sign-in and without http access', async () => {
     expect(await anonymousOf()).toEqual([true]);
+  });
+
+  it('is not anonymous when the spec signs in, even if the run holds no saved sign-in for it', async () => {
+    expect(await anonymousOf(undefined, 'auth: user\n')).toEqual([undefined]);
   });
 
   it('is not anonymous when the run sends a header of http access', async () => {

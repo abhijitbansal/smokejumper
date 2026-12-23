@@ -225,7 +225,7 @@ async function startAttempt(env: FlowPassEnv): Promise<{ page: Page; recorder: R
         isSkippedPath: env.isSkippedPath,
         ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
         ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
-        ...(isAnonymous(input) ? { anonymous: true } : {}),
+        ...(isAnonymous({ ...input, signedInBySpec: input.spec.frontmatter.auth !== undefined }) ? { anonymous: true } : {}),
       }),
     }));
   // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)

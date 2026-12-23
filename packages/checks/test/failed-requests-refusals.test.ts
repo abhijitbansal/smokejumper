@@ -94,6 +94,9 @@ describe('a 401', () => {
   it.each([
     ['the pass has a sign-in or http access', {}, { url: `${APP}/api/me`, type: 'fetch' }],
     ['the pass is said not to be anonymous', { anonymous: false }, { url: `${APP}/api/me`, type: 'fetch' }],
+    // a step of a flow may have signed the visitor in through the page's own form
+    ['it comes during a step of a flow', { anonymous: true, phase: () => 'flow:buy:0' }, { url: `${APP}/api/me`, type: 'fetch' }],
+    ['it comes during the reload for the judge, after the flows', { anonymous: true, phase: () => 'judge' }, { url: `${APP}/api/me`, type: 'fetch' }],
     ['the request is a POST', { anonymous: true }, { url: `${APP}/api/me`, type: 'fetch', method: 'POST' }],
     ['the request is a document', { anonymous: true }, { url: `${APP}/me`, type: 'document' }],
     ['the request is a script', { anonymous: true }, { url: `${APP}/me.js`, type: 'script' }],

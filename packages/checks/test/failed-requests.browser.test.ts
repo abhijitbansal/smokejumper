@@ -230,7 +230,9 @@ describe('failed-requests check on a script that another site refuses (D454)', (
   it('reports a script whose server closes without an answer as advisory', async () => {
     const r = await run('trigger-dropped');
     expect(r.warnings).toEqual([]);
-    expect(r.findings.map((f) => [f.target, f.gating])).toEqual([[`GET ${new URL(other.url).host}/dropped.js net::ERR_EMPTY_RESPONSE`, false]]);
+    expect(r.findings.map((f) => f.gating)).toEqual([false]);
+    // which of the two a destroyed socket gives is the browser's choice, and both are refusals
+    expect(r.findings[0]!.target).toMatch(new RegExp(`^GET ${new URL(other.url).host.replace(/[.]/g, '\\.')}/dropped\\.js net::ERR_(EMPTY_RESPONSE|CONNECTION_RESET)$`));
   });
 
   it('gates the same answers from an origin of apiOrigins', async () => {
