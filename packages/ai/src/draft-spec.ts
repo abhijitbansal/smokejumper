@@ -1,6 +1,6 @@
 import { redactText } from '@smokejumper/core';
 import { isDynamicRoute, type SpecFrontmatter } from '@smokejumper/spec';
-import { refusingMask } from './mask-address';
+import { refusingMask } from './mask-answer';
 import type { ModelClient } from './model-client';
 import { buildPlannerPrompt } from './prompts/planner';
 import { PlannerOutputSchema, type PlannerOutput } from './schemas';
