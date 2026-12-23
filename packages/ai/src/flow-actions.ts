@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { ElementHandle, Locator as PwLocator, Page } from 'playwright';
+import type { Locator as PwLocator, Page } from 'playwright';
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
 import type { TabEffect } from './flow-tabs';
-import { namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
+import { clickByLabel, labelToClick, namesPartOfToggle, saidInAnyCase, saysExactly } from './flow-toggles';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
@@ -146,25 +146,6 @@ async function readTarget(el: PwLocator): Promise<{ fp: string; opensTab: boolea
   return { fp: createHash('sha256').update(raw).digest('hex'), opensTab };
 }
 
-/**
- * The label to click for a checkbox or radio button that cannot be hit where it is (one pixel small, transparent under
- * its label, or moved off the screen), or null when the element takes the click itself. The label of a disabled one is
- * refused by the click, as the element is.
- */
-async function labelToClick(el: PwLocator, ms: number): Promise<ElementHandle | null> {
-  const toggleLabel = (node: Node): HTMLLabelElement | null => {
-    if (!(node instanceof HTMLInputElement) || (node.type !== 'checkbox' && node.type !== 'radio')) return null;
-    node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    const box = node.getBoundingClientRect();
-    const root = node.getRootNode() as Document | ShadowRoot;
-    if (root.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node) return null;
-    return [...(node.labels ?? [])].find((l) => l.getBoundingClientRect().width > 1) ?? null;
-  };
-  // the element can be gone by now: the wait for it is the action's, not the default of the page
-  const label = await el.evaluateHandle(toggleLabel, undefined, { timeout: ms });
-  return label.asElement() as ElementHandle | null;
-}
-
 /** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
 async function runAction(scope: ActionScope, action: Action): Promise<string | undefined> {
   const { guard } = scope;
@@ -261,7 +242,11 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         return undefined;
       }
       const { fp, opensTab } = await readTarget(el);
-      if (action.kind === 'click') await ((await labelToClick(el, actionMs)) ?? el).click({ timeout: actionMs });
+      const label = action.kind === 'click' ? await labelToClick(el, actionMs) : null;
+      // reading the element takes turns of the page: a stop that came meanwhile is heard before it is touched
+      stopIfHalted();
+      if (label !== null) await clickByLabel(el, label, actionMs, stopIfHalted);
+      else if (action.kind === 'click') await el.click({ timeout: actionMs });
       else if (action.kind === 'press') await el.press(action.key, { timeout: actionMs });
       else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
       else if (action.kind === 'select') await el.selectOption(action.value, { timeout: actionMs });

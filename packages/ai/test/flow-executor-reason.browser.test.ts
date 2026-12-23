@@ -20,6 +20,8 @@ const HIDDEN = '<style>.sr { position: absolute; width: 1px; height: 1px; margin
 const overlaid = (type: string, name: string): string => `${HIDDEN}<input class="clear" id="c" type="${type}" onchange="${says('Changed')}"><label class="drawn" for="c" style="margin-left: -10px">${name}</label>`;
 // made up, in the shape of a personal access token; joined here so that no scanner reads it as one
 const TOKEN = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+/** A checkbox of one pixel, which only its label can reach; it says when it changes. */
+const box = (attributes = ''): string => `<input class="sr" id="c" type="checkbox" ${attributes} onchange="${says('Changed')}">`;
 /** Two links written alike. */
 const twins = (attributes: string): string => `<a ${attributes}>Open</a><a ${attributes}>Open</a>`;
 /** Attributes that say a script or a library handles the click. */
@@ -83,6 +85,18 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/off-screen': respond.html(page(`<input style="position: absolute; left: -9999px" id="c" type="checkbox" onchange="${says('Changed')}"><label for="c">Gift wrap</label>`)),
         // a disabled box is not pressed through its label
         '/sr-disabled': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="checkbox" disabled><label class="drawn" for="c">Gift wrap</label>`)),
+        // labels that hold a link: the box cannot be hit, so a point of its label that belongs to no link is clicked
+        '/label-link-middle': respond.html(page(`${HIDDEN}${box()}<label for="c" style="display: inline-block">I agree to <a href="/terms">our very long terms of service</a> ok</label>`)),
+        '/label-link-first': respond.html(page(`${HIDDEN}${box()}<label for="c"><a href="/terms">Terms of service</a> apply</label>`)),
+        '/label-link-padded': respond.html(page(`${HIDDEN}${box('aria-label="Accept"')}<label class="drawn" for="c"><a href="/terms">Terms</a></label>`)),
+        '/label-all-link': respond.html(page(`${HIDDEN}${box('aria-label="Add gift wrap"')}<label for="c"><a href="/terms">Gift wrap</a></label>`)),
+        // the label is under a cover that goes away
+        '/label-covered': respond.html(page(`${HIDDEN}${box()}<label for="c" style="display: inline-block">I agree to <a href="/terms">our very long terms of service</a> ok</label><div id="o" style="position: fixed; inset: 0"></div><script>setTimeout(() => document.querySelector('#o').remove(), 700)</script>`)),
+        // what the click does to the box is read afterwards
+        '/label-refuses': respond.html(page(`${HIDDEN}${box('onclick="event.preventDefault()"')}<label class="drawn" for="c">Gift wrap</label>`)),
+        '/label-late': respond.html(page(`${HIDDEN}${box('onclick="event.preventDefault(); setTimeout(() => { this.checked = true; }, 200)"')}<label class="drawn" for="c">Gift wrap</label>`)),
+        '/label-radio-chosen': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="radio" checked><label class="drawn" for="c">Express</label>`)),
+        '/terms': target('Terms of service'),
         // two options of a list box hold the word, and one text does: no control of the click rules answers
         '/options': respond.html(page('<div role="listbox"><div role="option">Blue</div></div><p>Blue</p><p>Blue</p>')),
         // several links of one name: one address, written two ways, is one choice
@@ -365,6 +379,40 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   it('fails the step on a disabled box that is hidden, and presses no label for it', async () => {
     const { result } = await runLinks('/sr-disabled', 'Click "Gift wrap"');
     expect(result.steps).toMatchObject([{ status: 'failed', resolvedBy: 'rules' }]);
+  });
+
+  it.each([
+    ['in its middle', '/label-link-middle', 'I agree to our very long terms of service ok'],
+    ['at its start', '/label-link-first', 'Terms of service apply'],
+    ['as all of its text, inside its padding', '/label-link-padded', 'Accept'],
+    ['in its middle, under a cover that goes away', '/label-covered', 'I agree to our very long terms of service ok'],
+  ])('ticks the box, and follows no link, when the label holds a link %s', async (_what, url, name) => {
+    const before = links.requests.length;
+    const { result } = await runLinks(url, `Click "${name}"`, 'shows "Changed"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const asked = links.requests.slice(before).map((r) => r.url);
+    expect(asked).toContain(url); // positive control: the page was loaded
+    expect(asked).not.toContain('/terms');
+  });
+
+  it('fails the step, and follows no link, when the label is nothing but a link', async () => {
+    const before = links.requests.length;
+    const { result } = await runLinks('/label-all-link', 'Click "Add gift wrap"');
+    expect(result.steps).toMatchObject([{ status: 'failed', error: expect.stringContaining('no point of its label is free of a link or another control') }]);
+    expect(links.requests.slice(before).map((r) => r.url)).not.toContain('/terms');
+  });
+
+  it('fails the step when the click on the label leaves the box as it was', async () => {
+    const { result } = await runLinks('/label-refuses', 'Click "Gift wrap"');
+    expect(result.steps).toMatchObject([{ status: 'failed', error: 'the click on the label of the box did not change it' }]);
+  });
+
+  it.each([
+    ['ticks the box a moment after the click', '/label-late', 'Gift wrap'],
+    ['holds a radio button that is chosen already', '/label-radio-chosen', 'Express'],
+  ])('passes a click on a label when the page %s', async (_what, url, name) => {
+    const { result } = await runLinks(url, `Click "${name}"`);
+    expect(result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]);
   });
 
   it('says how many of several matches are controls, and names those', async () => {
