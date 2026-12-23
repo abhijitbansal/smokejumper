@@ -239,6 +239,11 @@ function leaveUnread(c: Crawler, ...addresses: string[]): null {
 /** What a probe answers when the site has nothing at an address: no page is left unread there. */
 const NOTHING_THERE: ReadonlySet<number | null> = new Set([404, 410]);
 
+const isHtml = (res: LinkStatus): boolean => (res.contentType ?? '').toLowerCase().includes('html');
+
+/** A probe that was answered with a file: it is no page where a visitor signs in, whatever its path says. */
+const isFile = (res: LinkStatus): boolean => res.status !== null && res.status >= 200 && res.status < 300 && res.contentType !== undefined && !isHtml(res);
+
 /**
  * A link that refuses the sign-in it was asked with, its spec's or the crawl's, is loaded all the same, so that its page
  * pass gates it: a redirect to the login page (a spec's is judged by `classifyAdmission`), or a 401 or 403 to the
@@ -263,7 +268,7 @@ function startAnswer(res: LinkStatus, html: boolean): string {
  */
 function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
   if (refusesSignIn(c, a, res)) return false;
-  const html = (res.contentType ?? '').toLowerCase().includes('html');
+  const html = isHtml(res);
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
   if (a.isStart) throw new InfraError(`cannot crawl ${a.url}: ${startAnswer(res, html)}`);
   // a 404 or a file says nothing of the app; a refusal or a server error hides a page of it
@@ -452,9 +457,9 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   const probed = await probeAdmission(c, a);
   const landing = landingOfProbe(c, a, probed);
   // where the probe ended, which is not `landing.admitted` for a page that is kept as requested
-  const landed = keepHashPage(probed.res.finalUrl ?? probed.probedFrom, probed.probedFrom);
+  const landed = keepHashPage(probed.res.finalUrl ?? probed.res.lastUrl ?? probed.probedFrom, probed.probedFrom);
   const unread = (): null => leaveUnread(c, url, landed);
-  if (landing === null) return NOTHING_THERE.has(probed.res.status) ? null : unread();
+  if (landing === null) return NOTHING_THERE.has(probed.res.status) || isFile(probed.res) ? null : unread();
   if (refusedLanding(c, a, landing.admitted)) return unread();
   if (await refusedOnReprobe(c, a, landing.admitted)) return unread();
   if (landing.problem === 'redirected-offsite' && (await refusedThroughAnotherOrigin(c, a, landing.admitted))) return unread();

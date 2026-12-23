@@ -43,6 +43,8 @@ export interface LinkStatus {
   leftOrigin?: true;
   /** The probe stopped before requesting `finalUrl` because the `skip` predicate named it; `status` is null and nothing was sent to it. */
   skipped?: true;
+  /** The last URL a redirect led on to before the probe gave up (no answer, too many redirects); `status` is null. */
+  lastUrl?: string;
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {

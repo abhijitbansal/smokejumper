@@ -116,6 +116,12 @@ beforeEach(async () => {
       '/login/': (_req, res) => accountAnswer(res),
       '/signin': html('Sign in'),
       '/sso/terms': (_req, res) => void res.writeHead(200, { 'content-type': 'application/pdf' }).end('x'),
+      '/signin/drop': (_req, res) => void res.destroy(),
+      '/signin/loop': (_req, res) => void res.writeHead(302, { location: '/signin/loop' }).end(),
+      '/help/drop': (_req, res) => void res.destroy(),
+      '/docs/auth.pdf': (_req, res) => void res.writeHead(200, { 'content-type': 'application/pdf' }).end('x'),
+      '/downloads/auth/sdk.zip': (_req, res) => void res.writeHead(200, { 'content-type': 'application/zip' }).end('x'),
+      '/img/sso/diagram.svg': (_req, res) => void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('x'),
       '/robots.txt': (_req, res) => void res.writeHead(200, { 'content-type': 'text/plain' }).end('User-agent: *\nDisallow: /login\n'),
     },
   });
@@ -595,9 +601,12 @@ describe('a rule that every page of a crawl has to clear', () => {
   it.each<[string, (res: ServerResponse) => void, Crawled]>([
     ['is past the page limit', answersWith(200), { maxPages: 2 }],
     ['is excluded', answersWith(200), { excludes: ['/login'] }],
-    ['leads to a file', answersWith(200, 'application/pdf'), {}],
+    ['is answered with no type', (res) => void res.writeHead(200).end('x'), {}],
     ['answers 400', answersWith(400), {}],
     ['answers 429', answersWith(429), {}],
+    // only an answer that succeeded is a file
+    ['answers 400 with JSON', answersWith(400, 'application/json'), {}],
+    ['answers 429 with JSON', answersWith(429, 'application/json'), {}],
     ['cannot be reached', (res) => void res.destroy(), {}],
     ['leaves for another origin, whatever the path there', sendsTo(`${ELSEWHERE}/u/identifier`), {}],
     ['is redirected to an excluded path', sendsTo('/d'), { excludes: ['/d'] }],
@@ -609,9 +618,20 @@ describe('a rule that every page of a crawl has to clear', () => {
   it.each<[string, (res: ServerResponse) => void, Crawled]>([
     ['past the page limit', sendsTo('/signin'), { maxPages: 2 }],
     ['that is excluded', sendsTo('/signin'), { excludes: ['/signin'] }],
-    ['that is a file', sendsTo('/sso/terms'), {}],
+    ['that gives no answer', sendsTo('/signin/drop'), {}],
+    ['that redirects for ever', sendsTo('/signin/loop'), {}],
   ])('keeps its findings when a link is redirected to a sign-in %s', async (_name, account, limits) => {
     expect(await crawled(account, limits)).toEqual([1, []]);
+  });
+
+  // a file is no page where a visitor signs in, whatever its path says
+  it.each<[string, string[], (res: ServerResponse) => void]>([
+    ['a link to /login leads to a file', ['/login'], answersWith(200, 'application/pdf')],
+    ['a link is redirected to a file under a sign-in word', ['/account'], sendsTo('/sso/terms')],
+    ['a page links to files under such words', ['/docs/auth.pdf', '/downloads/auth/sdk.zip', '/img/sso/diagram.svg'], answersWith(200)],
+    ['a link is redirected to a page that is no sign-in and gives no answer', ['/account'], sendsTo('/help/drop')],
+  ])('leaves them out when %s', async (_name, links, account) => {
+    expect(await crawledTo(links, account)).toEqual([0, ['missing-headers']]);
   });
 
   it('keeps its findings when the page of a spec, kept as requested, is redirected to a sign-in past the page limit', async () => {

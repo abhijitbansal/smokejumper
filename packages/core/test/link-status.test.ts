@@ -115,6 +115,19 @@ describe('createLinkStatusCache', () => {
       }
     });
 
+    // apart from `finalUrl`, which says where an answer came from
+    it('says the last address it reached when a redirect leads to no answer', async () => {
+      const origin = await startServer({ routes: { '/go': respond.redirect('/drop'), '/drop': (_req, res) => void res.destroy() } });
+      try {
+        const r = await createLinkStatusCache(api).check(`${origin.url}/go`);
+        expect(r).toMatchObject({ status: null, lastUrl: `${origin.url}/drop` });
+        expect(r.finalUrl).toBeUndefined();
+        expect(r.error).not.toContain('/drop');
+      } finally {
+        await origin.close();
+      }
+    });
+
     it('reports a redirect with no Location header as the response it is', async () => {
       const origin = await startServer({ routes: { '/bare': respond.status(302) } });
       try {
