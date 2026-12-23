@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { a11yShape, findingId, fingerprint, groupKey, SEVERITY_RANK } from './findings';
+import { a11yShape, boxShape, findingId,fingerprint, groupKey, SEVERITY_RANK } from './findings';
 import { applyIgnores, type Ignoring } from './ignore-apply';
 import { runExcludedOf } from './left-out';
 import { isCheckId } from './pass-warnings';
@@ -207,7 +207,8 @@ function findingOfGroup(fp: string, group: RunOutcome['findings'], specById: Map
     first.severity,
   );
   const rule = ruleOf(first);
-  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : first.target, rule);
+  const covers = first.checkId === 'layout' && rule === 'covered';
+  const key = groupKey(first.checkId, first.checkId === 'a11y' ? a11yShape(first) : covers ? boxShape(first.target) : first.target, rule);
   // 0.4.0 keyed an a11y finding by its own target: an `ignore` entry or a report of that time names that key (D433)
   const oldKey = first.checkId === 'a11y' ? groupKey('a11y', first.target, rule) : key;
   const finding: Finding = {

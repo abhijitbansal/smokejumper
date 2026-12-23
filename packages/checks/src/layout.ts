@@ -3,9 +3,10 @@
  * block into the next one (`spills`). Both are advisory: a finding never fails a run, and a page it cannot read is a warning.
  */
 import type { Page } from 'playwright';
-import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
+import { redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { LAYOUT_HELPERS, scanLayout, type LayoutCandidate, type LayoutScan } from './layout-scan';
+import { flagOf, listOf, numberOf, recordOf, selectorOf, stringOf } from './scan-answer';
 
 const ELEMENT_CAP = 5000;
 const MAX_PER_RULE = 10;
@@ -14,6 +15,40 @@ const MIN_BOX_PX = 40;
 const TOP_BAR = { width: 0.9, height: 0.2 };
 const SPILL_PX = 8;
 const NAMED = 3;
+/** The most characters of a covered text that a finding shows. */
+const SHOWN_NAME_CHARS = 40;
+const MAX_BOXES = 50;
+const BUDGET_MS = 5000;
+/** The length of a covered name as the scan sends it: whole, to be masked here before it is cut. */
+const MAX_NAME_CHARS = 100_001;
+
+function candidateOf(value: unknown): LayoutCandidate {
+  const c = recordOf(value);
+  const rule = stringOf(c['rule']);
+  if (rule !== 'covered' && rule !== 'spills') throw new Error('the page gave an answer of another shape');
+  return {
+    rule,
+    selector: selectorOf(c['selector']),
+    ignoreIdx: numberOf(c['ignoreIdx']),
+    ...(c['covered'] !== undefined ? { covered: listOf(c['covered'], NAMED).map((name) => stringOf(name).slice(0, MAX_NAME_CHARS)) } : {}),
+    ...(c['count'] !== undefined ? { count: numberOf(c['count']) } : {}),
+    ...(c['past'] !== undefined ? { past: numberOf(c['past']) } : {}),
+    ...(c['sameKind'] !== undefined ? { sameKind: numberOf(c['sameKind']) } : {}),
+  };
+}
+
+function scanOf(value: unknown): LayoutScan {
+  const scan = recordOf(value);
+  return {
+    // two rules
+    candidates: listOf(scan['candidates'], 2 * MAX_PER_RULE).map(candidateOf),
+    examined: numberOf(scan['examined']),
+    total: numberOf(scan['total']),
+    cut: flagOf(scan['cut']),
+    late: flagOf(scan['late']),
+    viewportWidth: numberOf(scan['viewportWidth']),
+  };
+}
 
 function message(c: LayoutCandidate, width: number): string {
   if (c.rule === 'covered') {
@@ -32,13 +67,9 @@ class LayoutSession implements CheckSession {
 
   async setup(): Promise<void> {}
 
-  private measure(page: Page): Promise<LayoutScan> {
-    return evalInPage(
-      page,
-      scanLayout,
-      { ignore: this.ctx.suppressions.map((s) => s.pattern), cap: ELEMENT_CAP, max: MAX_PER_RULE, minBox: MIN_BOX_PX, topBar: TOP_BAR, spill: SPILL_PX, named: NAMED },
-      LAYOUT_HELPERS,
-    );
+  private async measure(page: Page): Promise<LayoutScan> {
+    const arg = { ignore: this.ctx.suppressions.map((s) => s.pattern), cap: ELEMENT_CAP, max: MAX_PER_RULE, minBox: MIN_BOX_PX, topBar: TOP_BAR, spill: SPILL_PX, named: NAMED, maxBoxes: MAX_BOXES, budgetMs: BUDGET_MS };
+    return scanOf(await evalInPage(page, scanLayout, arg, LAYOUT_HELPERS));
   }
 
   /** Measured twice, 1 s apart: what is there only once is moving. */
@@ -52,7 +83,7 @@ class LayoutSession implements CheckSession {
       await page.waitForTimeout(RECHECK_MS);
       const second = await this.measure(page);
       const stable = new Set(first.candidates.map((c) => `${c.rule}:${c.selector}`));
-      this.result = { ...second, candidates: second.candidates.filter((c) => stable.has(`${c.rule}:${c.selector}`)) };
+      this.result = { ...second, cut: first.cut || second.cut, late: first.late || second.late, candidates: second.candidates.filter((c) => stable.has(`${c.rule}:${c.selector}`)) };
     } catch (error) {
       this.failure = `layout could not read the page: ${(error as Error).message.split('\n')[0]}`;
     }
@@ -61,19 +92,22 @@ class LayoutSession implements CheckSession {
   warnings(): string[] {
     if (this.failure !== null) return [this.failure];
     const r = this.result;
-    return r && r.examined < r.total ? [`layout examined ${r.examined} of ${r.total} elements`] : [];
+    const notes = r?.late ? [`layout stopped after ${BUDGET_MS / 1000} s and examined part of the page only`] : [];
+    return r && r.examined < r.total ? [...notes, `layout examined ${r.examined} of ${r.total} elements`] : notes;
   }
 
-  /** `layout` when it looked at part of the page only, or had more findings of a rule than it lists. */
+  /** `layout` when it looked at part of the page only, or had more boxes or findings of a rule than it takes. */
   capped(): string[] {
     const r = this.result;
-    return this.failure !== null || (r && (r.cut || r.examined < r.total)) ? ['layout'] : [];
+    return this.failure !== null || (r && (r.cut || r.late || r.examined < r.total)) ? ['layout'] : [];
   }
 
   async evaluate(): Promise<RawFinding[]> {
     const r = this.result;
     if (!r) return [];
-    return r.candidates.map((c): RawFinding => {
+    return r.candidates.map((found): RawFinding => {
+      // masked before it is cut (D291): the page sends each name whole
+      const c = found.covered === undefined ? found : { ...found, covered: found.covered.map((name) => redactAndCut(name, SHOWN_NAME_CHARS)) };
       const details: Record<string, unknown> = { ruleId: c.rule, viewportWidth: r.viewportWidth };
       if (c.covered !== undefined) details.covered = c.covered;
       if (c.count !== undefined) details.count = c.count;

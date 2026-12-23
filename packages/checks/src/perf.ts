@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
-import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
+import { isDestructivePath, redactText, type CheckContext,type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue, type SecondLoad } from './perf-audits';
 import { loadAgain, readLoad, type LoadRead } from './perf-load';
@@ -146,12 +146,17 @@ class PerfSession implements CheckSession {
     await this.measureAgain(page);
   }
 
-  /** A second load of a page over the fail limit; never on a dev server, and not once the run is out of time. */
+  /**
+   * A second load of a page over the fail limit; never on a dev server, not once the run is out of time, and not of an
+   * address that may change something (a sign-out, a one-time link).
+   */
   private async measureAgain(page: Page): Promise<void> {
     const { slowFailMs } = this.ctx.perf?.thresholds ?? DEFAULT_PERF;
     const deadline = this.ctx.perf?.deadline;
     if (this.load === null || this.load.loadMs <= slowFailMs || this.ctx.devServer) return;
     if (deadline !== undefined && Date.now() >= deadline) return;
+    // the asked address and the one it landed on
+    if ([this.ctx.url, this.load.document].some((address) => URL.canParse(address) && isDestructivePath(new URL(address).pathname))) return;
     this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs);
   }
 
@@ -211,6 +216,10 @@ class PerfSession implements CheckSession {
     const load = slowLoadIssue(this.load?.loadMs ?? null, thresholds, this.second);
     // the time of the page's own document is in the load time: once `slow-load` reports the page, it is not reported again
     const reportedPage = load && this.load ? new Set([this.ctx.url, this.load.document].filter(Boolean).map(logged)) : undefined;
+    // slow once, under the limit the second time: what held that load up is not failed either
+    const inTime = this.second !== undefined && 'ms' in this.second && this.second.ms <= thresholds.slowFailMs;
+    // the addresses come from the page: what is no address is left out
+    const slowOnce = inTime && this.load ? new Set(this.load.during.filter((address) => URL.canParse(address)).map(logged)) : undefined;
     const issues = auditRequests(log, {
       origin: this.ctx.origin,
       apiOrigins: this.ctx.apiOrigins ?? [],
@@ -218,6 +227,7 @@ class PerfSession implements CheckSession {
       thresholds,
       longRequests: this.ctx.perf?.longRequests ?? [],
       ...(reportedPage ? { reportedPage } : {}),
+      ...(slowOnce ? { slowOnce } : {}),
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
     issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));

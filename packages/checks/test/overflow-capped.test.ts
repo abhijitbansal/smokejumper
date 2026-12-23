@@ -13,6 +13,7 @@ const scanned = (over: { capped?: boolean; pageScrollCut?: boolean }) => ({
   total: 10,
   capped: false,
   pageScrollCut: false,
+  late: false,
   viewportWidth: 375,
   ...over,
 });

@@ -11,7 +11,7 @@ const scroll = (selector: string, right: number, ignoreIdx = -1) => ({ kind: 'pa
 const clip = (selector: string) => ({ kind: 'clip', selector, ignoreIdx: -1, scrollWidth: 200, clientWidth: 100 });
 
 async function findings(first: unknown[], second: unknown[]) {
-  const scans = [first, second].map((candidates) => ({ candidates, examined: 10, total: 10, capped: false, pageScrollCut: false, viewportWidth: 375 }));
+  const scans = [first, second].map((candidates) => ({ candidates, examined: 10, total: 10, capped: false, pageScrollCut: false, late: false, viewportWidth: 375 }));
   const page = { evaluate: () => Promise.resolve(scans.shift()), waitForTimeout: async () => {} } as unknown as Page;
   const session = overflow.create({ suppressions: [{ pattern: '.ticker', reason: 'moves' }] } as unknown as CheckContext);
   await session.collect(page);

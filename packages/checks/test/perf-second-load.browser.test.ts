@@ -14,8 +14,11 @@ import { createEnv, type Env } from './helpers';
 const LIMITS = { slowWarnMs: 500, slowFailMs: 1000 };
 const SLOW_MS = 2000;
 
-/** How the server answers one request of the page: after this many ms, or with an error. */
-type Answer = number | 'error' | 'drop';
+/** How the server answers one request of the page: after this many ms, with an error, or with a page that never reads. */
+type Answer = number | 'error' | 'drop' | 'stuck';
+
+/** A page whose main thread never answers again once something asks for its performance entries. */
+const STUCK = '<script>performance.getEntriesByType = () => { for (;;) {} };</script>';
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -29,12 +32,38 @@ function sendPage(res: ServerResponse, body: string): void {
 /** A server whose `/page.html` is answered by `plan`, one entry a request (the last one repeats), beside the other routes. */
 function site(plan: Answer[], body = '<script>fetch("/api/thing")</script>'): Promise<TestServer> {
   let asked = 0;
+  let askedOnce = 0;
+  let stamp = 0;
+  const done = (_req: unknown, res: ServerResponse) => void res.writeHead(204).end();
+  const slow = async (_req: unknown, res: ServerResponse) => {
+    await wait(SLOW_MS);
+    sendPage(res, '');
+  };
   return startServer({
     routes: {
+      '/count': done,
+      '/beacon': done,
+      '/opened.html': (_req, res) => sendPage(res, ''),
+      // a landing address that differs on every load
+      '/stamped.html': (_req, res) => void res.writeHead(302, { location: `/page.html?n=${stamp++}` }).end(),
+      // addresses that must not be asked for twice: one the run names, one it lands on
+      '/unsubscribe.html': slow,
+      '/leave.html': (_req, res) => void res.writeHead(302, { location: '/logout.html' }).end(),
+      '/logout.html': slow,
+      // slow the first time it is asked for, as a cold server is
+      '/once.js': async (_req, res) => {
+        await wait(askedOnce++ === 0 ? SLOW_MS : 0);
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=600' }).end('window.ready = true;');
+      },
+      '/always':async (_req, res) => {
+        await wait(SLOW_MS);
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+      },
       '/page.html': async (_req, res) => {
         const answer = plan[Math.min(asked++, plan.length - 1)]!;
         if (answer === 'drop') return void res.destroy();
         if (answer === 'error') return void res.writeHead(500, { 'content-type': 'text/html' }).end('<p>no</p>');
+        if (answer === 'stuck') return sendPage(res, STUCK);
         await wait(answer);
         sendPage(res, body);
       },
@@ -109,6 +138,41 @@ describe('perf: a slow page is measured twice', () => {
     expect(asked(server, '/page.html')).toBe(2);
   });
 
+  it('compares the origin and the path of the two loads, not a query that changes on every load', async () => {
+    const { found, server } = await run([SLOW_MS, 0], { path: '/stamped.html' });
+    expect(found).toEqual([['perf', 'slow-load warn', false]]);
+    expect(asked(server, '/stamped.html')).toBe(2);
+  });
+
+  it.each([
+    ['the address it is asked for', '/unsubscribe.html', '/unsubscribe.html'],
+    ['the address it lands on', '/leave.html', '/logout.html'],
+  ])('loads a page once when %s may change something', async (_name, path, landed) => {
+    const { found, load, server } = await run([0], { path });
+    expect(found).toEqual([['perf', 'slow-load fail', true]]);
+    expect(load!.message).toMatch(/^Page took 2\.\d s to load \(over 1 s\)$/);
+    expect([asked(server, path), asked(server, landed)]).toEqual([1, 1]);
+  });
+
+  it('sends nothing that writes on the second load', async () => {
+    const body = '<script>fetch("/count", { method: "POST", body: "x" }); navigator.sendBeacon("/beacon", "x"); fetch("/api/thing", { method: "HEAD" });</script>';
+    const { found, server } = await run([SLOW_MS, 0], { body });
+    expect(found).toEqual([['perf', 'slow-load warn', false]]);
+    // the page ran twice and its HEAD went out twice: what writes went out once
+    expect(['/page.html', '/api/thing', '/count', '/beacon'].map((path) => asked(server, path))).toEqual([2, 2, 1, 1]);
+  });
+
+  it('opens no window from the second load', async () => {
+    const { server } = await run([SLOW_MS, 0], { body: '<script>window.open("/opened.html")</script>' });
+    expect([asked(server, '/page.html'), asked(server, '/opened.html')]).toEqual([2, 1]);
+  });
+
+  it('gives up a second load that stops answering after it has loaded', async () => {
+    const { found, load } = await run([SLOW_MS, 'stuck']);
+    expect(found).toEqual([['perf', 'slow-load fail', true]]);
+    expect(load!.message).toMatch(/^Page took 2\.\d s to load, and a second load failed \(over 1 s\)$/);
+  }, 30_000);
+
   it.each([
     ['an error page', 'error' as const, 'gave another page'],
     ['no answer at all', 'drop' as const, 'failed'],
@@ -125,6 +189,22 @@ describe('perf: a slow page is measured twice', () => {
       ['perf', 'slow-load fail', true],
       ['perf', 'slow-request fail GET /slow.js', true],
     ]);
+  });
+
+  // one slow moment: the script held the first load up, and was quick the second time
+  it('does not fail for a request that was slow while the page was slow once, and says why', async () => {
+    const { r, found } = await run([0], { body: '<script src="/once.js"></script>' });
+    expect(found).toEqual([
+      ['perf', 'slow-load warn', false],
+      ['perf', 'slow-request warn GET /once.js', false],
+    ]);
+    expect(r.findings[1]!.message).toMatch(/^GET \/once\.js took 2\.\d s \(over 0\.5 s; the page loaded under the limit the second time, so it does not fail the run\)$/);
+  });
+
+  it('fails a request made after that load, which the second load says nothing about', async () => {
+    const { found } = await run([0], { body: '<script src="/once.js"></script><script>addEventListener("load", () => setTimeout(() => fetch("/always"), 50))</script>' });
+    expect(found).toContainEqual(['perf', 'slow-request fail GET /always', true]);
+    expect(found).toContainEqual(['perf', 'slow-request warn GET /once.js', false]);
   });
 
   it.each([

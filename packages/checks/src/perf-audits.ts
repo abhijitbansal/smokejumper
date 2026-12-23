@@ -40,6 +40,11 @@ export interface AuditOptions {
   longRequests: readonly string[];
   /** The addresses of the page's own document, set when `slow-load` reports the page: its time is in that finding. */
   reportedPage?: ReadonlySet<string>;
+  /**
+   * The addresses asked for during a load that was over the fail limit while a second load was under it: one slow moment, so
+   * a slow request among them warns and does not fail (D432).
+   */
+  slowOnce?: ReadonlySet<string>;
 }
 
 const BYTES_PER_KB = 1024;
@@ -207,7 +212,7 @@ const limitOf = (ms: number): string => `${ms / 1000} s`;
  * judged by how long it had been open (`pendingMs`, set when the pass ended) and only ever warns, and only while it has had
  * no response at all.
  */
-function slowRequestIssue(located: Located, { thresholds, longRequests, reportedPage }: AuditOptions): PerfIssue | null {
+function slowRequestIssue(located: Located, { thresholds, longRequests, reportedPage, slowOnce }: AuditOptions): PerfIssue | null {
   const { entry, own, path, labelNoQuery } = located;
   if (entry.failure !== undefined || entry.resourceType === 'media' || isStream(entry)) return null;
   if (isLongRequest(entry.url, longRequests)) return null;
@@ -233,7 +238,8 @@ function slowRequestIssue(located: Located, { thresholds, longRequests, reported
     };
   }
   if (entry.ms <= slowWarnMs) return null;
-  if (entry.ms > slowFailMs && own) {
+  const once = slowOnce?.has(entry.url) === true;
+  if (entry.ms > slowFailMs && own && !once) {
     return {
       ...base,
       severity: 'high',
@@ -245,14 +251,15 @@ function slowRequestIssue(located: Located, { thresholds, longRequests, reported
       threshold: slowFailMs,
     };
   }
-  // another site is never ours to fail: past the fail limit it still only warns, and says why
-  const elsewhere = entry.ms > slowFailMs ? '; another site, so it does not fail the run' : '';
+  // another site is never ours to fail, and one slow moment fails nothing: past the fail limit these only warn, and say why
+  const why = own ? 'the page loaded under the limit the second time' : 'another site';
+  const excused = entry.ms > slowFailMs ? `; ${why}, so it does not fail the run` : '';
   return {
     ...base,
     severity: 'medium',
     band: 'warn',
     target: `slow-request warn ${where}`,
-    message: `${where} took ${secondsOf(entry.ms)} (over ${limitOf(slowWarnMs)}${elsewhere})`,
+    message: `${where} took ${secondsOf(entry.ms)} (over ${limitOf(slowWarnMs)}${excused})`,
     actual: entry.ms,
     threshold: slowWarnMs,
   };

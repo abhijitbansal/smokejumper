@@ -81,46 +81,115 @@ export function groupKey(source: FindingSource, target: string, rule = ''): stri
     .digest('hex');
 }
 
+/**
+ * The target part of the groupKey of a box that covers the page: one box is one fix on every route (D434). Its place among
+ * the elements of its tag differs from route to route, so it is left out where a class or an id names the element.
+ */
+export const boxShape = (target: string): string => target.replace(/([.#](?:\\.|[\w-])+):nth-of-type\(\d+\)/g, '$1');
+
 /** The most compound selectors that say what a control is; the ones further out differ from page to page. */
 const SHAPE_PARTS = 3;
+/** The longest selector that is read for its shape: a page chooses the length, and axe sets none. */
+const MAX_SHAPE_SELECTOR_CHARS = 2_000;
+/** The attributes whose value tells one element from another. */
+const KEPT_ATTRIBUTES: ReadonlySet<string> = new Set(['name', 'type', 'src', 'alt', 'for', 'role', 'aria-label']);
+const HEX_ESCAPE = /^\\[0-9a-fA-F]{1,6} ?/;
+const COMBINATOR_CHAR = /[\s>+~]/;
 
-const ATTRIBUTE = /\[\s*([^\]\s~|^$*=]+)\s*(?:([~|^$*]?=)\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\]]*))?\s*\]/g;
-/** A CSS identifier: its characters and escapes, of which a hex one ends with a space. */
-const IDENT = String.raw`(?:\\[0-9a-fA-F]{1,6} ?|\\[^\n0-9a-fA-F]|[\w-]|[^\x00-\x7f])+`;
-const ID = new RegExp(`#${IDENT}`, 'g');
-const CLASS = new RegExp(`\\.(${IDENT})`, 'g');
-const NTH = /:(nth-[a-z-]+)\([^)]*\)/g;
-const COMBINATOR = /(\s*[>+~]\s*|\s+)/;
+/** The index after the character at `at`: an escape (a hex one ends with its space) and a quoted text are one. */
+function afterToken(text: string, at: number): number {
+  const first = text[at];
+  if (first === '\\') return at + (HEX_ESCAPE.exec(text.slice(at, at + 8))?.[0].length ?? 2);
+  if (first !== '"' && first !== "'") return at + 1;
+  let end = at + 1;
+  while (end < text.length && text[end] !== first) end += text[end] === '\\' ? 2 : 1;
+  return end + 1;
+}
 
-/** A class name without what a build or a list numbers: a part that mixes letters and digits and is long is a hash. */
-const foldClass = (name: string): string =>
-  name
-    .split(/([-_])/)
-    .map((part) => (part.length >= 5 && /\d/.test(part) && /[a-z]/i.test(part) ? '*' : part.replace(/\d+/g, '*')))
+/** `text` cut before each character that `starts` a piece, outside brackets, parentheses, quotes and escapes. One pass. */
+function piecesOf(text: string, starts: (char: string, previous: string) => boolean): string[] {
+  const pieces: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let previous = '';
+  for (let at = 0; at < text.length; at = afterToken(text, at)) {
+    const char = text[at] as string;
+    if (depth === 0 && at > 0 && starts(char, previous)) {
+      pieces.push(text.slice(start, at));
+      start = at;
+    }
+    if (char === '[' || char === '(') depth += 1;
+    else if ((char === ']' || char === ')') && depth > 0) depth -= 1;
+    previous = char;
+  }
+  pieces.push(text.slice(start));
+  return pieces;
+}
+
+/** A part of a name that a build made up: long, with letters between its numbers (`1a2b3c`, not `email2`), or long hex. */
+const isHash = (part: string): boolean => (part.length >= 5 && (part.match(/\d+(?=[a-z])/gi)?.length ?? 0) >= 2) || /^(?=[a-f]*\d)[0-9a-f]{8,}$/i.test(part);
+
+/** An id or a class name with only what differs between builds or rows folded: digit runs and hash-like parts. */
+function foldName(name: string): string {
+  // CSS writes a digit that starts a name as a hex escape: it is a digit all the same. Any other escape stays as it is
+  return name
+    .replace(/\\3(\d) ?/g, '$1')
+    .split(/([-_]|\\[0-9a-fA-F]{1,6} ?|\\[\s\S])/)
+    .map((part, i) => (i % 2 === 1 ? part : isHash(part) ? '*' : part.replace(/\d+/g, '*')))
     .join('');
+}
 
-/** `selector` with ids, attribute values, positions and numbered classes folded to `*`, its last `SHAPE_PARTS` parts only. */
-function selectorShape(selector: string): string {
-  // attribute values first: they may hold spaces and combinators, which would split the selector in the wrong places
-  const folded = selector
-    .trim()
-    .replace(ATTRIBUTE, (_all, name: string, operator?: string) => (operator === undefined ? `[${name}]` : `[${name}=*]`))
-    .replace(ID, '#*')
-    .replace(NTH, ':$1(*)')
-    .replace(CLASS, (_all, name: string) => `.${foldClass(name)}`);
+interface Simple {
+  text: string;
+  /** it still says which element this is */
+  identifies: boolean;
+}
+
+/** One simple selector of a compound, folded. An `href` is folded only where `foldHref` says that something else is left. */
+function simpleShape(simple: string, foldHref: boolean): Simple {
+  const sigil = simple[0];
+  if (sigil === '#' || sigil === '.') {
+    const name = foldName(simple.slice(1));
+    return { text: `${sigil}${name}`, identifies: name.replace(/[*_-]/g, '') !== '' };
+  }
+  if (sigil === ':') return { text: simple.replace(/^(:nth-[a-z-]+)\([\s\S]*\)$/, '$1(*)'), identifies: false };
+  if (sigil !== '[') return { text: simple, identifies: false };
+  const inner = simple.slice(1, simple.endsWith(']') ? -1 : undefined).trim();
+  const [, name = inner, operator] = /^([^\s~|^$*=]+)\s*([~|^$*]?=)?/.exec(inner) ?? [];
+  if (operator === undefined) return { text: `[${name}]`, identifies: false };
+  const attribute = name.toLowerCase();
+  if (!KEPT_ATTRIBUTES.has(attribute) && (attribute !== 'href' || foldHref)) return { text: `[${name}=*]`, identifies: false };
+  // without its `//`, so that `normalizeTarget` keeps the host: two sites are two links
+  return { text: simple.replace(/(https?):\/\//gi, '$1:'), identifies: true };
+}
+
+/**
+ * The last `SHAPE_PARTS` compounds of `selector`, with numbers, positions and the values that tell nothing folded to `*`; null
+ * when nothing that tells one element from another would be left.
+ */
+function selectorShape(selector: string): string | null {
   // compounds at the even places, the combinators between them at the odd ones
-  const parts = folded.split(COMBINATOR).slice(-(2 * SHAPE_PARTS - 1));
-  return parts.map((part, i) => (i % 2 === 0 ? part : part.trim() === '' ? ' ' : ` ${part.trim()} `)).join('');
+  const parts = piecesOf(selector.trim(), (char, previous) => COMBINATOR_CHAR.test(char) !== COMBINATOR_CHAR.test(previous)).slice(-(2 * SHAPE_PARTS - 1));
+  const compounds = parts.filter((_, i) => i % 2 === 0).map((compound) => piecesOf(compound, (char, previous) => '#.[:'.includes(char) && previous !== ':'));
+  const classed = compounds.some((simples) => simples.some((simple) => simple.startsWith('.') && simpleShape(simple, true).identifies));
+  const shaped = compounds.map((simples) => simples.map((simple) => ({ from: simple, ...simpleShape(simple, classed || compounds.length > 1) })));
+  const all = shaped.flat();
+  // a tag alone says which element only where a parent stands beside it
+  const placed = compounds.length > 1 && compounds.some(([first = '']) => /^[a-z]/i.test(first));
+  if (!placed && !all.some((simple) => simple.identifies) && all.some((simple) => simple.text !== simple.from)) return null;
+  return parts.map((part, i) => (i % 2 === 0 ? (shaped[i / 2] as Simple[]).map((simple) => simple.text).join('') : part.trim() === '' ? ' ' : ` ${part.trim()} `)).join('');
 }
 
 /**
  * The target part of an a11y finding's groupKey: what one fix repairs, not which element shows it (D433). A contrast fault
- * is its colour pair; any other is the shape of its selector. It never feeds a fingerprint.
+ * is its colour pair; any other is the shape of its selector, and the whole target where the shape would tell nothing. It
+ * never feeds a fingerprint.
  */
 export function a11yShape(finding: { target: string; selector?: string; details?: Record<string, unknown> }): string {
   const contrast = finding.details?.['ruleId'] === 'color-contrast' ? (finding.details['contrast'] as { fg?: unknown; bg?: unknown } | undefined) : undefined;
   if (typeof contrast?.fg === 'string' && typeof contrast.bg === 'string') return `${contrast.fg} on ${contrast.bg}`;
-  return selectorShape(finding.selector ?? finding.target);
+  const selector = finding.selector ?? finding.target;
+  return (selector.length > MAX_SHAPE_SELECTOR_CHARS ? null : selectorShape(selector)) ?? finding.target;
 }
 
 /** The keys an `everywhere` entry may name a finding by: its groupKey, and the one an earlier version gave it. */

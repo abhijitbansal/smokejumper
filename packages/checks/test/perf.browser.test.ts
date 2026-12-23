@@ -572,10 +572,11 @@ describe('perf check', () => {
       const request = ofRule(r, 'slow-request')[0]!;
       expect([request.target, request.severity, request.gating]).toEqual(['slow-request fail GET /img', 'high', true]);
       expect(request.details).toMatchObject({ band: 'fail', threshold: 4000, unit: 'ms' });
-      expect(request.details!.actual).toBeGreaterThanOrEqual(5500);
+      // the server waits 5.5 s; the browser's clock may start a few ms after it
+      expect(request.details!.actual).toBeGreaterThanOrEqual(5000);
       const loads = ofRule(r, 'slow-load').map((f) => Number(f.details?.actual));
       expect(loads).toHaveLength(1);
-      expect(loads[0]).toBeGreaterThanOrEqual(5500);
+      expect(loads[0]).toBeGreaterThanOrEqual(5000);
     });
 
     it('no slow finding gates on a dev server, and both are still reported', { timeout: 60_000 }, async () => {

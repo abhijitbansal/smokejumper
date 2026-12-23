@@ -248,6 +248,20 @@ describe('findings that share one fingerprint, with many entries on it (S14)', (
     expect([r.body.removed, r.body.note]).toEqual([1, undefined]);
   });
 
+  it('takes back the entry of the 0.4.0 key with the entry of the new key, so that one undo is enough', async () => {
+    const NEW_KEY = '1'.repeat(64);
+    const OLD_KEY = '2'.repeat(64);
+    const run = await liveRun({ ...liveReport(), findings: [finding({ id: hex(0x100), fingerprint: FINGERPRINT, groupKey: NEW_KEY, source: 'a11y', route: '/shop', details: { oldGroupKey: OLD_KEY } })] });
+    const wide = (n: number, key: string) => ({ ...entry(n), scope: 'everywhere', key, check: 'a11y' });
+    await writeIgnore(run, JSON.stringify({ version: 1, entries: [wide(1, OLD_KEY), wide(2, NEW_KEY), wide(3, 'unrelated-key')] }));
+    const { write, state } = await live(run);
+    const shown = (await state()).body.ignored;
+    const r = await write({ action: 'undo', entries: [shown?.[0]?.entry] });
+
+    expect([shown?.length, r.status, r.body.removed, r.body.ignored]).toEqual([1, 200, 2, []]);
+    expect((await stored(run)).entries.map((e) => e.key)).toEqual(['unrelated-key']);
+  });
+
   it('shows a page entry and an everywhere entry for one finding as two items', async () => {
     const run = await crowded();
     const wide = { ...entry(0), id: hex(0x900), scope: 'everywhere', key: hex(0x100).padEnd(64, '1') };

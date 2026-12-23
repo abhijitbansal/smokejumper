@@ -29,6 +29,19 @@ describe('layout check', () => {
       expect(findings[0]!.details).toEqual({ ruleId: 'covered', viewportWidth: 375, covered: ['Start a project'], count: 1 });
     });
 
+    it('says nothing of plain text under a box that a button closes: it is read once the box is gone', async () => {
+      expect(await found('clean-closable-over-text')).toEqual([]);
+    });
+
+    it('still reports a control under such a box, and counts no plain text with it', async () => {
+      const findings = await run('trigger-closable-over-button');
+      expect(findings.map((f) => [f.selector, f.details?.['covered'], f.details?.['count']])).toEqual([['div.banner', ['Start a project'], 1]]);
+    });
+
+    it('reports plain text under a box whose only button is hidden (control of the closable exclusion)', async () => {
+      expect(await found('trigger-hidden-close')).toEqual([['covered', 'div.banner']]);
+    });
+
     it('reports a fixed banner over a sticky button bar, which never scrolls clear', async () => {
       expect(await found('trigger-banner-over-sticky')).toEqual([['covered', 'div.banner']]);
     });
@@ -48,8 +61,18 @@ describe('layout check', () => {
       ['a box with nothing drawn on it', 'clean-see-through'],
       ['a box smaller than 40 px', 'clean-small-box'],
       ['a hidden box', 'clean-hidden-box'],
+      ['a transparent iframe in a box with nothing drawn on it', 'clean-see-through-frame'],
+      ['a gradient that fades to nothing', 'clean-fading-gradient'],
+      ['a dialog over a backdrop made see-through by its opacity', 'clean-opacity-backdrop'],
     ])('says nothing of %s', async (_name, page) => {
       expect(await found(page)).toEqual([]);
+    });
+
+    it.each([
+      ['an iframe with a background', 'trigger-painted-frame'],
+      ['a gradient with no see-through stop', 'trigger-solid-gradient'],
+    ])('reports %s over the button (control of the exclusion)', async (_name, page) => {
+      expect(await found(page)).toEqual([['covered', 'div.layer']]);
     });
 
     it('reports a top bar that is a third of the screen high (control of the header exclusion)', async () => {
@@ -73,7 +96,12 @@ describe('layout check', () => {
       expect(await found('trigger-spills-floats')).toEqual([['spills', 'div.column:nth-of-type(1)']]);
     });
 
+    it('reports padded inline links with a background, which is drawn into the next line (control of the bare link exclusion)', async () => {
+      expect((await run('trigger-spills-padded-links')).map((f) => [f.details?.['ruleId'], f.details?.['sameKind']])).toEqual([['spills', 1]]);
+    });
+
     it.each([
+      ['padded inline links with nothing drawn round them', 'clean-spills-padded-links'],
       ['a box that clips what is too much', 'clean-spills-clipped'],
       ['content placed out of the flow', 'clean-spills-absolute'],
       ['a transformed block', 'clean-spills-transformed'],

@@ -84,6 +84,40 @@ describe('overflow check', () => {
     });
   });
 
+  describe('a cause that a smaller one would hide', () => {
+    /** A page whose `div.nudge` is 2 px past a 375 px screen, beside `more`. */
+    const beside = async (more: string) => {
+      const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><style>body{margin:0;font:16px sans-serif}.nudge{width:377px}pre{margin:0}</style></head><body><main><h1>Widths</h1><div class="nudge">A line</div>${more}</main></body></html>`;
+      const site = await startServer({ routes: { '/widths.html': respond.html(body) } });
+      try {
+        const r = await env.run({ path: '/widths.html', width: 375, checks: [overflow], server: site });
+        expect(r.warnings).toEqual([]);
+        return r.findings.map((f) => [f.selector, f.message]);
+      } finally {
+        await site.close();
+      }
+    };
+    const NUDGE = ['div.nudge', 'Page scrolls sideways at 375px: div.nudge extends past the right edge (to 377px)'];
+
+    it('names a code block that reaches much farther than the element it found', async () => {
+      expect(await beside('<pre class="log" style="width:900px">log</pre>')).toEqual([NUDGE, ['pre.log', 'Page scrolls sideways at 375px: pre.log extends past the right edge (to 900px)']]);
+    });
+
+    it('adds it from 40 px farther, and not under that', async () => {
+      expect((await beside('<pre class="log" style="width:417px">log</pre>')).map(([selector]) => selector)).toEqual(['div.nudge', 'pre.log']);
+      expect(await beside('<pre class="log" style="width:416px">log</pre>')).toEqual([NUDGE]);
+    });
+
+    it('adds nothing that is inside an element it found', async () => {
+      expect((await beside('<div class="outer" style="width:390px"><pre class="log" style="width:900px">log</pre></div>')).map(([selector]) => selector)).toEqual(['div.nudge:nth-of-type(1)', 'div.outer:nth-of-type(2)']);
+    });
+
+    it('says how many more elements of the kind there are', async () => {
+      const found = await beside('<p class="row" style="width:500px">a</p>'.repeat(3));
+      expect(found.map(([, message]) => message)).toEqual([NUDGE[1], 'Page scrolls sideways at 375px: p.row:nth-of-type(1) extends past the right edge (to 500px) (and 2 more like it)']);
+    });
+  });
+
   describe('a box that scrolls its content by a control or by snapping does not clip it', () => {
     const track = '<div class="track"><div class="slides"><div class="slide">Card one with some text</div><div class="slide">Card two with some text</div></div></div>';
     const cards = (around: string, style = '') =>
@@ -120,8 +154,41 @@ describe('overflow check', () => {
       ['the control is hidden', '<section><button type="button" style="display:none">Next</button>TRACK</section>'],
       ['the name only holds the word inside another one', '<section><button type="button" class="background">Context menu</button>TRACK</section>'],
       ['the word is in plain text, not in a control', '<section><p class="next">Next week</p>TRACK</section>'],
+      ['the control is a link that leaves the page', '<section><a href="/next">Next</a>TRACK</section>'],
+      ['the name is over three words', '<section><button type="button">Go to next page</button>TRACK</section>'],
+      ['the class says next and the text says something else', '<section><button type="button" class="next">Subscribe</button>TRACK</section>'],
+      ['the control is inside a nav', '<section><nav><button type="button">Next</button></nav>TRACK</section>'],
+      ['the control is inside a pagination block', '<section><span class="post-pagination"><button type="button">Next</button></span>TRACK</section>'],
+      ['the control is inside a breadcrumb', '<section><ol aria-label="Breadcrumb"><li><button type="button">Back</button></li></ol>TRACK</section>'],
     ])('still flags the box when %s', async (_name, body) => {
       expect(await clipped(body)).toEqual(['div.track']);
+    });
+
+    it.each([
+      ['a link to a part of the page', '<section><a href="#two">Next</a>TRACK</section>'],
+      ['a link with no address', '<section><a tabindex="0">Next</a>TRACK</section>'],
+      ['an arrow button that only its label names', '<section><button type="button" aria-label="Next slide">&gt;</button>TRACK</section>'],
+      ['a name of three words', '<section><button type="button">Go to next</button>TRACK</section>'],
+    ])('says nothing with %s', async (_name, body) => {
+      expect(await clipped(body)).toEqual([]);
+    });
+
+    it.each([
+      ['one item only', '<div class="track"><div class="slides"><div class="slide">Card one with some text that is far too long for the screen</div></div></div>'],
+      ['two items under each other', '<div class="track"><div class="slide">Card one with some text that is far too long for the screen</div><div class="slide">Card two</div></div>'],
+    ])('still flags a box that holds %s, beside a next button', async (_name, box) => {
+      expect(await clipped(`<section><button type="button">Next</button>${box}</section>`, '.slide{width:600px}')).toEqual(['div.track']);
+    });
+
+    // what a "previous" or "back" nearby used to hide: each is a clipped box with no carousel
+    it.each([
+      ['every card of a paginated list', 'trigger-cards-pagination.html', 'div.card'],
+      ['a headline beside a "Back to blog" link', 'trigger-article-back-link.html', 'h1'],
+      ['a card whose own link reads "Money-back guarantee"', 'trigger-card-own-link.html', 'div.card'],
+    ])('flags %s', async (_name, page, selector) => {
+      const r = await run(page, 375);
+      expect(r.warnings).toEqual([]);
+      expect(r.findings.map((f) => f.target)).toEqual([`clip:${selector}`]);
     });
   });
 
