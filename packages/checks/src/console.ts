@@ -129,7 +129,7 @@ class ConsoleSession implements CheckSession {
     const same = seen.texts.get(shown);
     if (same) {
       // one occurrence from the app itself makes the finding the app's again
-      if (same.proofs.size < MAX_PROOFS_PER_TEXT) same.proofs.set(keyOf(proof), proof);
+      if (same.proofs.size < MAX_PROOFS_PER_TEXT || same.proofs.has(keyOf(proof))) same.proofs.set(keyOf(proof), proof);
       else same.proofs.set(keyOf(OWN), OWN);
       return;
     }

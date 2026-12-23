@@ -123,6 +123,26 @@ describe('a console.error written by an embedded frame', () => {
     ]);
   });
 
+  // one text is told apart by at most ten places
+  const places = Array.from({ length: 10 }, (_, i) => `${EMBED}/widget/${i}`);
+
+  it('stays advisory when ten frames write one text and one of them writes it again', async () => {
+    const findings = await evaluate((p) => {
+      for (const place of places) p.frame(place);
+      for (const place of [...places, places[0]!]) p.log(ERROR, place);
+    });
+    expect(gating(findings)).toEqual([[false]]);
+  });
+
+  it('gates when one text comes from more places than are told apart', async () => {
+    const eleven = [...places, `${EMBED}/widget/10`];
+    const findings = await evaluate((p) => {
+      for (const place of eleven) p.frame(place);
+      for (const place of eleven) p.log(ERROR, place);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
   // digits are folded out of a target, so these texts are one finding, and only so many of them are kept
   const many = Array.from({ length: MAX_FOLDED_TEXTS }, (_, i) => `Failed for item ${i}`);
   const own = `Failed for item ${MAX_FOLDED_TEXTS}`;
