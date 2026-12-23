@@ -97,6 +97,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/label-late': respond.html(page(`${HIDDEN}${box('onclick="event.preventDefault(); setTimeout(() => { this.checked = true; }, 200)"')}<label class="drawn" for="c">Gift wrap</label>`)),
         '/label-radio-chosen': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="radio" checked><label class="drawn" for="c">Express</label>`)),
         '/terms': target('Terms of service'),
+        '/label-word': respond.html(page(`<label><input type="checkbox" onchange="${says('Agreed')}">I agree to the <b>Terms</b></label>`)),
         // two options of a list box hold the word, and one text does: no control of the click rules answers
         '/options': respond.html(page('<div role="listbox"><div role="option">Blue</div></div><p>Blue</p><p>Blue</p>')),
         // several links of one name: one address, written two ways, is one choice
@@ -166,7 +167,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await blockNonLoopback(context);
     const first = await context.newPage();
-    const result = await executor(dir, extra.model ?? null).run(first, {
+    const run = executor(dir, extra.model ?? null);
+    const result = await run.run(first, {
       spec,
       flow: spec.frontmatter.flows[0]!,
       baseURL: links.url,
@@ -175,7 +177,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
       ...(extra.excludeQuery ? { excludeQuery: extra.excludeQuery } : {}),
     });
     await context.close();
-    return { result, dir };
+    return { result, dir, warnings: run.warnings() };
   }
 
   it('clicks the one element whose whole name is the quoted word, and caches it as a whole-name match', async () => {
@@ -304,6 +306,27 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   ])('clicks the text that says exactly the name, not %s whose name only holds it', async (_what, url, name, after) => {
     const { result } = await runLinks(url, `Click "${name}"`, `shows "${after}"`);
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+  });
+
+  it.each([
+    ['the checkbox', '/part-checkboxes', 'Terms', 'the checkbox "I agree to the Terms"'],
+    ['the switch', '/part-switch', 'Archive', 'the switch "Archive and delete all"'],
+  ])('warns that it clicked a text and not %s that holds the word, from the cache too', async (_what, url, name, box) => {
+    const warning = `shop flow f step 0 ("Click "${name}""): clicked a text, not ${box} that holds the same words; to tick it, name it whole in the step`;
+    const first = await runLinks(url, `Click "${name}"`);
+    expect(first.warnings).toEqual([warning]);
+    const again = await runLinks(url, `Click "${name}"`, undefined, { cacheDir: first.dir });
+    expect(again.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'cache' }]); // positive control
+    expect(again.warnings).toEqual([warning]);
+  });
+
+  it.each([
+    ['the text is part of the label of the box, which it ticks', '/label-word', 'Terms', 'Agreed'],
+    ['no box holds the word', '/text-only', 'Help', 'Opened'],
+  ])('warns of nothing when %s', async (_what, url, name, after) => {
+    const { result, warnings } = await runLinks(url, `Click "${name}"`, `shows "${after}"`);
+    expect(result).toMatchObject({ status: 'passed' });
+    expect(warnings).toEqual([]);
   });
 
   it('presses no switch whose name only holds the name when two texts say exactly it', async () => {

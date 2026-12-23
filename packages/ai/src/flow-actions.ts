@@ -41,6 +41,8 @@ export interface ActionScope {
   namedTexts?: Locator[];
   /** The sentence of the current step. */
   stepText?: string;
+  /** Puts a line about the current step in the flow's warnings. */
+  warnStep?: (message: string) => void;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -146,6 +148,23 @@ async function readTarget(el: PwLocator): Promise<{ fp: string; opensTab: boolea
   return { fp: createHash('sha256').update(raw).digest('hex'), opensTab };
 }
 
+/**
+ * What to say of a click on a text beside a switch, checkbox or radio button that holds the step's words only in part, or
+ * null: the text was taken, and nothing was turned on. A text inside a label or a control is that control's own.
+ */
+async function boxPassedBy(scope: ActionScope, clicked: PwLocator): Promise<string | null> {
+  if (await clicked.evaluate((node, controls) => node.closest(controls) !== null, CONTROLS, { timeout: REASON_MS })) return null;
+  for (const named of scope.namedTexts ?? []) {
+    if (!('role' in named) || !(await namesPartOfToggle(scope.page, named))) continue;
+    const boxes = locate(scope.page, named).filter({ visible: true });
+    if ((await boxes.count()) === 0) continue;
+    const described = await describe(boxes.first());
+    const name = described.slice(described.indexOf(' ') + 1);
+    return `clicked a text, not the ${named.role} ${name} that holds the same words; to tick it, name it whole in the step`;
+  }
+  return null;
+}
+
 /** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
 async function runAction(scope: ActionScope, action: Action): Promise<string | undefined> {
   const { guard } = scope;
@@ -167,6 +186,8 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
       page = scope.page;
       watch = watchStoppedNavigation(page);
     }
+    // read before the click, which can leave the page
+    const passedBy = action.kind === 'click' && 'text' in action.target && el !== undefined ? await within(REASON_MS, boxPassedBy(scope, el)) : null;
     // a wait does nothing to the page, so it gives no tab a later time to open in
     const ended = action.kind === 'wait' ? undefined : scope.acting?.();
     try {
@@ -174,6 +195,7 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
     } finally {
       ended?.();
     }
+    if (passedBy !== null) scope.warnStep?.(passedBy);
   } catch (e) {
     if (e instanceof SafetyStopError) throw e;
     if (watch?.path != null) throw new SafetyStopError(watch.path);
