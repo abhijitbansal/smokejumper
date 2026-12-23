@@ -17,8 +17,6 @@ export interface FlowExecutorOptions {
   log: Logger;
   /** the known secrets out of a text: an action that holds one is not kept in the action cache, which is committed (D427) */
   scrub?: (text: string) => string;
-  /** `crawl.excludeQuery` (D438): a signed-in flow does not go to an address whose hash holds a listed query */
-  excludeQuery?: readonly string[];
   /** milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to settle */
   timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number };
 }
@@ -27,7 +25,8 @@ export interface ConfiguredFlowExecutor extends FlowExecutor {
   warnings(): string[];
 }
 
-type RunInput = Parameters<FlowExecutor['run']>[1];
+/** What `run` is given; `noteSkipped` is that of `ActionScope`, from a pass that records what it skipped. */
+type RunInput = Parameters<FlowExecutor['run']>[1] & { noteSkipped?: (route: string) => void };
 
 /** What one attempt of a flow needs besides the context its steps work in. */
 interface FlowAttempt {
@@ -41,6 +40,7 @@ interface FlowAttempt {
   stoppedPath: () => string | null;
   tabs: FlowTabs;
   startUrl: string;
+  noteSkipped: ((route: string) => void) | undefined;
 }
 
 /** How the steps of a flow ended: a failed flow to return at once, or whether a step or the model skipped the rest. */
@@ -62,8 +62,8 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
     return path === null ? null : new SafetyStopError(path);
   };
   const ctx: FlowRunCtx = { page: a.page, base: a.base, guard: a.guard, halted: lateStop, timeouts: env.timeouts, env, spec: a.spec, flow: a.flow, cache, counters: a.counters };
-  ctx.excludeQuery = env.excludeQuery;
   ctx.startUrl = a.startUrl;
+  ctx.noteSkipped = a.noteSkipped;
   ctx.followTab = () => followTab(ctx, a.tabs);
   try {
     return await runSteps(ctx, a, held);
@@ -186,7 +186,7 @@ async function gotoStart(page: Page, startUrl: string, guard: OriginGuard): Prom
 
 /** At most two attempts: only a failed step is retried; an unmet expectation is a result, not flakiness. */
 async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL, startUrl: string, guard: OriginGuard, counters: { calls: number }): Promise<{ attempts: number; outcome: FlowRun }> {
-  const { spec, flow, setPhase } = input;
+  const { spec, flow, setPhase, noteSkipped } = input;
   let attempts = 0;
   let outcome: FlowRun = { status: 'error', steps: [] };
   // For the whole run, any page of the context: a navigation that starts after an action returned (a timer, an `await`
@@ -200,7 +200,7 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
       try {
         setPhase(`flow:${flow.id}:0`);
         await gotoStart(page, startUrl, guard);
-        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, tabs, startUrl, stoppedPath: () => flowWatch?.path ?? null });
+        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, tabs, startUrl, noteSkipped, stoppedPath: () => flowWatch?.path ?? null });
       } catch (e) {
         if ((e as Error).name === 'CacheError') throw e;
         outcome = { status: 'error', steps: [], error: msg(e) };
@@ -275,11 +275,11 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     if (!warnings.includes(w)) warnings.push(w);
   };
   const cacheFor = createCacheFor(opts, warn);
-  const env: FlowEnv = { client, model, timeouts, warn, cacheFor, log, excludeQuery: opts.excludeQuery };
+  const env: FlowEnv = { client, model, timeouts, warn, cacheFor, log };
 
   return {
     warnings: () => [...warnings, ...(client?.warnings ?? [])],
-    async run(page, input): Promise<FlowResult> {
+    async run(page, input: RunInput): Promise<FlowResult> {
       const { spec, flow, baseURL } = input;
       const started = Date.now();
       const base = new URL(baseURL);

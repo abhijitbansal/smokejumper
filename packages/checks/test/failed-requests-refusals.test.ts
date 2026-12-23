@@ -152,6 +152,32 @@ describe('a 401', () => {
     expect(finding).toMatchObject({ severity: 'high', gating: true, message: 'GET /api/orders returned 401 (fetch)' });
   });
 
+  // what a script sends when it has nothing to send is no credential: many apps do before a sign-in
+  describe.each(['', '  ', 'Bearer', 'Bearer ', 'Bearer null', 'bearer undefined', 'BEARER NULL', 'Basic', 'Token undefined'])(
+    'of an anonymous pass, with the authorization header "%s"',
+    (authorization) => {
+      const empty: Sent = { url: `${APP}/api/me`, type: 'fetch', status: 401, headers: { authorization } };
+
+      it.each(['load', 'flow:buy:0', 'judge'])('is advisory in %s', async (phase) => {
+        const findings = await evaluate([empty], { anonymous: true, phase: () => phase });
+        expect(gatesOf(findings)).toEqual([['GET /api/me 401', false]]);
+      });
+
+      it('leaves a later 401 advisory, as no visitor was shown by it', async () => {
+        const s = await session({ anonymous: true, phase: () => 'flow:buy:1' });
+        s.send({ url: `${APP}/api/cart`, type: 'fetch', status: 200, headers: { authorization } })();
+        s.send({ url: `${APP}/api/me`, type: 'fetch', status: 401 })();
+        expect(gatesOf(await s.findings())).toEqual([['GET /api/me 401', false]]);
+      });
+    },
+  );
+
+  // the other side: a value that may be a credential, with a scheme or without
+  it.each(['Bearer abc', 'Bearer nullable', 'Bearer abc null', 'abc123', 'null'])('gates while the page loads when the authorization header is "%s"', async (authorization) => {
+    const findings = await evaluate([{ url: `${APP}/api/me`, type: 'fetch', status: 401, headers: { authorization } }], { anonymous: true });
+    expect(gatesOf(findings)).toEqual([['GET /api/me 401', true]]);
+  });
+
   // the phase of a flow's first page load is already `flow:<id>:0`, and until a form was sent nobody can be signed in
   describe('after the page load of an anonymous pass', () => {
     const me: Sent = { url: `${APP}/api/me`, type: 'fetch', status: 401 };

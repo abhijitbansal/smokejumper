@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { addressPaths, isDestructivePath, isHashPage, maskPath, redactAndCut, routeOfUrl, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
-import { DEFAULT_EXCLUDE_QUERY, hasListedQuery, resolveSpecUrl } from '@smokejumper/spec';
+import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
+import { resolveSpecUrl } from '@smokejumper/spec';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
 
@@ -23,10 +23,13 @@ export interface ActionScope {
   timeouts: Timeouts;
   /** Goes on in a tab that an action opened (D436); called between the actions of one step. */
   followTab?: () => Promise<void>;
-  /** `crawl.excludeQuery` (D438); the default list when the run names none. */
-  excludeQuery?: readonly string[] | undefined;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
+  /**
+   * Records the route of a `goto` refused for a signed-in flow among the paths the pass skipped: such a step sends no
+   * request, so the request guard records nothing. It is given the route as written; the one who records it masks it.
+   */
+  noteSkipped?: ((route: string) => void) | undefined;
 }
 
 const POLL_MS = 100;
@@ -122,14 +125,20 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   return fp;
 }
 
+const withoutHash = (url: URL): string => url.href.split('#')[0] as string;
+
 /**
- * Whether a signed-in flow may not go to `url`. The guard reads the path of each request; a hash is sent to no server, so
- * the paths and the query behind it are read here (D452).
+ * The logout or delete address that a signed-in `goto` would open, or undefined. The guard reads the path of each request;
+ * a hash is sent to no server, so what is behind it is read here (D452). The guard loads the start page of the flow whatever
+ * it is called, so a `goto` to that address with another hash is judged by what the hash adds only.
  */
-function isBarred(url: URL, excludeQuery: readonly string[]): boolean {
-  if (addressPaths(url).some(isDestructivePath)) return true;
-  const inside = isHashPage(url) ? url.hash.replace(/^#!?/, '') : '';
-  return inside.includes('?') && hasListedQuery(new URL(`${url.origin}${inside}`), excludeQuery);
+function barredRoute(url: URL, startUrl: string | undefined): string | undefined {
+  const start = startUrl === undefined ? undefined : new URL(startUrl);
+  if (start === undefined || withoutHash(url) !== withoutHash(start)) return destructiveRoute(url);
+  if (url.hash === start.hash) return undefined;
+  // the same hash on the root: whatever is refused there is what the hash does, not what the page is called
+  if (destructiveRoute(new URL(`/${url.hash}`, url)) === undefined) return undefined;
+  return `${url.pathname}${url.hash.split('?')[0]}`;
 }
 
 /** `guarded` is a pass that carries a sign-in or http access. */
@@ -147,8 +156,11 @@ async function perform(scope: ActionScope, action: Action, guarded: boolean): Pr
       const url = new URL(resolveSpecUrl(base.href, action.path));
       if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
       stopIfHalted();
-      const isStart = scope.startUrl !== undefined && url.href === new URL(scope.startUrl).href;
-      if (guarded && !isStart && isBarred(url, scope.excludeQuery ?? DEFAULT_EXCLUDE_QUERY)) throw new SafetyStopError(maskPath(routeOfUrl(url)));
+      const barred = guarded ? barredRoute(url, scope.startUrl) : undefined;
+      if (barred !== undefined) {
+        scope.noteSkipped?.(barred);
+        throw new SafetyStopError(maskPath(barred));
+      }
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
       return undefined;

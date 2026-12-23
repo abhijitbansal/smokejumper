@@ -1,6 +1,8 @@
 /**
- * No planner or resolver prompt holds a token that the report masks, and no answer that writes the mask is used: it would
- * go into a draft spec or into the committed action cache, where it can only fail.
+ * In a planner or resolver prompt the address, the route and the links are masked by shape, as a file name is (D459). The
+ * title, the page snapshot and an error text have named secrets redacted only, so a token of no named kind can stand there.
+ * No answer that writes the mask is used: it would go into a draft spec or into the committed action cache, where it can
+ * only fail.
  */
 import { describe, expect, it } from 'vitest';
 import type { CompletionRequest } from '../src/index';
@@ -139,6 +141,38 @@ describe('a resolver answer that writes the mask', () => {
     expect(step.sent).toEqual([files]);
     const expectation = flowOn(files, '- heading "Files"', { assertions: [{ kind: 'url', pathIncludes: '/REDACTED-files' }] });
     expect(await resolveExpect(expectation.ctx, 1, 'we are still on the files')).toMatchObject({ status: 'passed' });
+  });
+
+  // the error of a failed attempt holds the mask that the tool put there: it is not a word of the page
+  it('is turned down when only the error of the attempt before holds the word, for an expectation', async () => {
+    const stale = { kind: 'expect', assertions: [{ kind: 'url', pathIncludes: '/done' }] };
+    const f = flowOn(at, '- heading "Welcome"', { assertions: [{ kind: 'url', pathIncludes: '/invite/REDACTED' }] });
+    f.ctx.cache.get = () => stale as ReturnType<FlowRunCtx['cache']['get']>;
+    const result = await resolveExpect(f.ctx, 1, 'we are done');
+    expect(asked(f.fake.requests[0]!)).toContain('Previous attempt failed: the URL /invite/REDACTED does not match "/done"');
+    expect(result).toMatchObject({ status: 'failed', error: 'the URL /invite/REDACTED does not match "/done"' });
+    expect(result).not.toHaveProperty('proposed');
+  });
+
+  it('proposes a clean expectation for a person to review when the cached one fails', async () => {
+    const stale = { kind: 'expect', assertions: [{ kind: 'url', pathIncludes: '/done' }] };
+    const f = flowOn(at, '- heading "Welcome"', { assertions: [{ kind: 'url', pathIncludes: '/invite' }] });
+    f.ctx.cache.get = () => stale as ReturnType<FlowRunCtx['cache']['get']>;
+    expect(await resolveExpect(f.ctx, 1, 'we are done')).toMatchObject({ status: 'failed', proposed: [{ kind: 'url', pathIncludes: '/invite' }] });
+  });
+
+  it('is turned down when only the error of the attempt before holds the word, for a step', async () => {
+    const stale = { kind: 'step', actions: [{ kind: 'goto', path: '/invite/REDACTED-gone' }] };
+    const f = flowOn(at, '- heading "Welcome"', { actions: [{ kind: 'goto', path: '/invite/REDACTED' }] });
+    f.ctx.cache.get = () => stale as ReturnType<FlowRunCtx['cache']['get']>;
+    // the cached action fails with an error that names the masked address
+    f.ctx.page.goto = async (url) => {
+      throw new Error(`page.goto: Timeout at ${url.replace(INVITE, 'REDACTED')}, /invite/REDACTED`);
+    };
+    const result = await resolveStep(f.ctx, f.trace, 0, 'Open the invitation again');
+    expect(asked(f.fake.requests[0]!)).toContain('Previous attempt failed: page.goto: Timeout');
+    expect(result).toMatchObject({ status: 'failed', error: expect.stringMatching(/^the model gave no usable actions .*REDACTED/) });
+    expect(f.trace.pending).toBeUndefined();
   });
 
   it('asks the resolver with the address masked', async () => {

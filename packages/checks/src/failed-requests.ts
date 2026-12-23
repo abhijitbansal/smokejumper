@@ -18,6 +18,13 @@ const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may r
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 // the headers by which a script shows the server who the visitor is; a CSRF token is none, an anonymous page sends it too
 const CREDENTIAL_HEADERS = ['authorization', 'x-auth-token', 'x-access-token', 'x-session-token'];
+// what a script sends as `authorization` when it has nothing to send: an empty value, a scheme alone, or a scheme with the
+// word for a missing value. A value that is one unknown word may be a key, so it counts as a credential
+const EMPTY_AUTHORIZATION = /^(?:|bearer|basic|token|apikey|digest|jwt|oauth|\S+\s+(?:null|undefined))$/i;
+const holdsCredential = (headers: Record<string, string>, name: string): boolean => {
+  const value = headers[name];
+  return value !== undefined && (name !== 'authorization' || !EMPTY_AUTHORIZATION.test(value.trim()));
+};
 const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
 
 interface Seen {
@@ -137,16 +144,16 @@ class FailedRequestsSession implements CheckSession {
   /**
    * Judged when the request leaves, so that the order in which answers arrive does not matter. A page load sends no form of
    * its own; after it, a step of a flow can sign in: by a form, which is sent with a method that writes, or elsewhere, and
-   * then the app's own requests carry a token. A request with an `authorization` header is never one of a visitor the
-   * server does not know, in any phase: a server that refuses a credential is at fault.
+   * then the app's own requests carry a token. A request with a credential in its `authorization` header is never one of a
+   * visitor the server does not know, in any phase: a server that refuses a credential is at fault.
    */
   private onSent(req: Request): void {
     const loading = this.ctx.phase() === 'load';
     const { origin } = new URL(req.url());
     const toApp = origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
     const headers = req.headers();
-    if (!loading && toApp && CREDENTIAL_HEADERS.some((name) => name in headers)) this.mayBeSignedIn = true;
-    if (!('authorization' in headers) && (loading || !this.mayBeSignedIn)) this.beforeSignIn.add(req);
+    if (!loading && toApp && CREDENTIAL_HEADERS.some((name) => holdsCredential(headers, name))) this.mayBeSignedIn = true;
+    if (!holdsCredential(headers, 'authorization') && (loading || !this.mayBeSignedIn)) this.beforeSignIn.add(req);
     if (toApp && !SAFE_METHODS.has(req.method())) this.mayBeSignedIn = true;
   }
 
