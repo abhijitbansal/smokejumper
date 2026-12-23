@@ -169,6 +169,23 @@ describe('urlAssertionHolds', () => {
   });
 });
 
+// "/docs" holds on the folder "/docs/", so "/docs#install" holds on "/docs/#install" too
+describe('a #part of a folder address', () => {
+  it.each<[string, string, boolean, boolean]>([
+    ['/docs/#install', '/docs#install', true, true],
+    ['/docs/#install', '/docs/#install', true, true],
+    ['/en/docs/#install', '/docs#install', true, false],
+    ['/docs/other#install', '/docs#install', false, false],
+    ['/docs/#installer', '/docs#install', false, false],
+    ['/docs/', '/docs#install', false, false],
+    ['/docs/?tab=1#install', '/docs#install', false, false],
+    ['/docs-old/#install', '/docs#install', false, false],
+  ])('%s against %s: contains %s, goes to %s', (landed, pattern, contains, goesTo) => {
+    expect(urlAssertionHolds(`${ORIGIN}${landed}`, `${ORIGIN}/`, pattern)).toBe(contains);
+    expect(urlAssertionHolds(`${ORIGIN}${landed}`, `${ORIGIN}/`, pattern, true)).toBe(goesTo);
+  });
+});
+
 // the CLI leaves a journey's picture out of a pack by this: the words come from the errors themselves, so they cannot drift apart
 describe('saysOffOrigin', () => {
   it.each<[string, string]>([

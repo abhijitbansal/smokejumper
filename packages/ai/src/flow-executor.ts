@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import { guardOrigin, scrubDeep, watchStoppedNavigation, type FlowExecutor, type FlowResult, type Logger, type OriginGuard, type StepResult } from '@smokejumper/core';
+import { guardOrigin, loadDocument, scrubDeep, watchStoppedNavigation,type FlowExecutor, type FlowResult, type Logger, type OriginGuard, type StepResult } from '@smokejumper/core';
 import { resolveSpecUrl, type Flow, type Spec } from '@smokejumper/spec';
 import { ActionCache } from './cache';
 import { msg, OffOriginError, SafetyStopError, settle, type Halted } from './flow-actions';
@@ -171,7 +171,8 @@ async function runExpectation(
 async function gotoStart(page: Page, startUrl: string, guard: OriginGuard): Promise<void> {
   guard.takeBlocked();
   try {
-    await page.goto(startUrl, { waitUntil: 'load', timeout: 30_000 });
+    // a flow starts on a fresh document, on a hash route too: the page may still hold what the last attempt left
+    await loadDocument(page, startUrl, { waitUntil: 'load', timeout: 30_000 });
   } catch (e) {
     const blocked = guard.takeBlocked();
     throw blocked !== null ? new OffOriginError(blocked) : e;

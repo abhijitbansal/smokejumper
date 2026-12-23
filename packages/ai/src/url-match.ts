@@ -66,8 +66,11 @@ export function urlAssertionHolds(landed: string, baseURL: string, pattern: stri
   if (!insidePrefix) return false;
   const paths = samePagePaths(path);
   if (pattern === '/') return paths.includes('/');
-  const rest = url.search + (pattern.includes('#') ? url.hash : '');
-  return paths.some((candidate) => appears(candidate, rest, pattern, anchored));
+  const hashed = pattern.includes('#');
+  const rest = url.search + (hashed ? url.hash : '');
+  // "/docs" holds on the folder "/docs/"; with a "#part" after it the slash would stand between them
+  const folder = hashed && path.length > 1 && path.endsWith('/') ? [path.slice(0, -1)] : [];
+  return [...paths, ...folder].some((candidate) => appears(candidate, rest, pattern, anchored));
 }
 
 /**
