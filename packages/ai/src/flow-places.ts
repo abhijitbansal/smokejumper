@@ -28,6 +28,15 @@ const HANDLED = {
 };
 
 /**
+ * `data-*` attributes that say nothing about what a click does, so a header and a footer link may differ in them: test
+ * labels, and the markers a build tool writes for scoped styles. A closed list.
+ */
+const UNTELLING = {
+  prefixes: ['data-v-', 'data-astro-cid-', 'data-astro-source-', 'data-s-'],
+  names: ['data-testid', 'data-test', 'data-test-id', 'data-cy', 'data-qa'],
+};
+
+/**
  * Whether the words a step names something with sign out or delete: a word of the list of the signed-in guard begins one
  * of them, or two of them written together (`Sign out`, `log-out`).
  */
@@ -41,12 +50,12 @@ export function namesADeed(words: string): boolean {
  * Reads where the matches lead. A link is surely plain when nothing on it says that a script handles the click, and its
  * address is not this page again (apart from a fragment that names an element of it). Two such links are one place when
  * their address as the browser resolves it (query and fragment too), their target, their `download` and their `data-*`
- * attributes are the same. A listener added by script is not seen. `control` selects what a person can act on, as
+ * attributes are the same, those of `UNTELLING` aside. A listener added by script is not seen. `control` selects what a person can act on, as
  * `severalMatches` counts it; `listed` is `crawl.excludeQuery`.
  */
 export async function placesOf(matches: PwLocator, control: string, listed: readonly string[]): Promise<Places> {
   const found = await matches.evaluateAll(
-    (nodes, { selector, handled }) =>
+    (nodes, { selector, handled, untelling }) =>
       nodes.map((node) => {
         const at = node.closest(selector);
         // nothing of an element that is no link is read: a page can act on a read, and the reason reads its name after this
@@ -61,10 +70,11 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
         const named = fragment !== '' && [fragment, fragment.replace(/%20/g, ' ')].some((id) => document.getElementById(id) !== null);
         const plain = href !== '' && href !== '#' && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && (page(at.href) !== page(location.href) || named);
         const target = at.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
-        const data = JSON.stringify(attributes.filter(({ name }) => name.startsWith('data-')).map(({ name, value }) => `${name}=${value}`).sort());
+        const tells = (name: string): boolean => name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix));
+        const data = JSON.stringify(attributes.filter(({ name }) => tells(name)).map(({ name, value }) => `${name}=${value}`).sort());
         return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data };
       }),
-    { selector: control, handled: HANDLED },
+    { selector: control, handled: HANDLED, untelling: UNTELLING },
   );
   if (!found.some((match) => match.isLink)) return 'none';
   const places = found.flatMap((match) => match.place ?? []);
