@@ -26,6 +26,8 @@ interface PageSpec {
   viewport?: number;
   /** the query of the page's URL, the way a crawl sees it */
   search?: string;
+  /** the site refused the page: loaded, not checked, nothing measured */
+  refused?: boolean;
 }
 interface RunOver {
   name?: string | null;
@@ -39,7 +41,11 @@ const viewportOf = (spec: PageSpec): number => spec.viewport ?? 375;
 function reportWith(id: string, specs: readonly PageSpec[], over: RunOver = {}): Report {
   const base = richReport().run;
   const pages = specs.map((spec) =>
-    pageOf(spec.route, viewportOf(spec), { url: `${ORIGIN}${spec.route}${spec.search ?? ''}`, metrics: { lcpMs: spec.lcp, cls: 0, inpMs: null, ttfbMs: 30 } }),
+    pageOf(spec.route, viewportOf(spec), {
+      url: `${ORIGIN}${spec.route}${spec.search ?? ''}`,
+      metrics: { lcpMs: spec.lcp, cls: 0, inpMs: null, ttfbMs: 30 },
+      ...(spec.refused ? { status: 403, ok: false, incomplete: ['refused'] } : {}),
+    }),
   );
   return reportOf(id, pages, {
     run: { ...base, id, runName: over.name ?? null, command: over.command ?? 'run', baseURL: over.baseURL ?? base.baseURL },
@@ -116,6 +122,16 @@ describe('previousRunFacts: which run, and what changed', () => {
     const { place, report, pages } = await twoRuns([{ route: '/checkout', lcp: 1500 }], [{ route: '/checkout', lcp: 1700 }]);
     const facts = await previousRunFacts(place, report, pages);
     expect(facts).toMatchObject({ compared: 1, worseTotal: 0, worse: [] });
+  });
+
+  it.each<[string, boolean, boolean]>([
+    ['the site refused in this run', false, true],
+    ['the site refused in the earlier run and this one did not ask for', true, false],
+  ])('a page that %s is not said to be gone', async (_name, refusedThen, refusedNow) => {
+    const home = { route: '/', lcp: 900 };
+    const cart = (refused: boolean) => ({ route: '/cart', lcp: null, refused });
+    const { place, report, pages } = await twoRuns([home, cart(refusedThen)], refusedNow ? [home, cart(true)] : [home]);
+    expect(worseOf(await previousRunFacts(place, report, pages)).gonePages).toBe(0);
   });
 
   it('25 worse pages give 20 rows, the largest LCP increase first, and worseTotal 25', async () => {
