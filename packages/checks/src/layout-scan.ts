@@ -193,14 +193,16 @@ export function liesOver(box: Element, r: DOMRect, e: Element): boolean {
   const value = style.getPropertyValue('pointer-events');
   const priority = style.getPropertyPriority('pointer-events');
   style.setProperty('pointer-events', 'auto', 'important');
-  const still = covers();
-  // Chromium writes a CSSOM change to the attribute only when it is read: unread, a removed one comes back as `style=""`
-  if (!had) {
-    e.getAttribute('style');
-    e.removeAttribute('style');
-  } else if (value === '') style.removeProperty('pointer-events');
-  else style.setProperty('pointer-events', value, priority);
-  return still;
+  try {
+    return covers();
+  } finally {
+    // Chromium writes a CSSOM change to the attribute only when it is read: unread, a removed one comes back as `style=""`
+    if (!had) {
+      e.getAttribute('style');
+      e.removeAttribute('style');
+    } else if (value === '') style.removeProperty('pointer-events');
+    else style.setProperty('pointer-events', value, priority);
+  }
 }
 /**
  * Whether the reader can scroll `e` out from under the box and still see it: what a fixed bar lies over in the middle of a

@@ -237,7 +237,7 @@ class PerfSession implements CheckSession {
     // slow once, under the limit the second time: what held that load up is not failed either
     const inTime = this.second !== undefined && 'ms' in this.second && this.second.ms <= thresholds.slowFailMs;
     // the addresses come from the page: what is no address is left out
-    const slowOnce = inTime && this.load ? new Set(this.load.during.filter((address) => URL.canParse(address)).map(logged)) : undefined;
+    const slowOnce = inTime && this.load ? new Set(this.load.during.map((one) => one.name).filter((address) => URL.canParse(address)).map(logged)) : undefined;
     const again = this.second !== undefined && 'ms' in this.second ? this.second.requests : undefined;
     const issues = auditRequests(log, {
       ...this.requestOptions(),

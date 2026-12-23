@@ -30,6 +30,10 @@ describe('failed-requests check', () => {
         // for an inline image with alt text) and images that are sized or parked out of sight
         '/failed-requests/trigger-parked-images.html': (req, res) =>
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title><style>.none{width:0;height:0}</style></head><body><main><h1>Page</h1><img src="${other.url}/missing.png?bare"><img src="${other.url}/missing.png?shown" alt="A product" width="200" height="150"><img src="${other.url}/missing.png?words" alt="A product" style="width:0;height:0"><img src="${other.url}/missing.png?left" alt="" width="200" height="150" style="position:absolute;left:-9999px"><img src="${other.url}/missing.png?above" alt="" width="200" height="150" style="position:absolute;top:-9999px"><img src="${other.url}/missing.png?flat" style="width:0;height:0"><img src="${other.url}/missing.png?sheet" alt="" class="none"><img src="${other.url}/missing.png?block" alt="x" class="none" style="display:block"><img src="${other.url}/missing.png?capped" alt="x" style="max-width:0"></main></body></html>`)(req, res),
+        // failed images that look parked or flat and are not: one that fills its box, one above in a scrolled box, a slide gone
+        // by; and an element that takes the place of `document.images`
+        '/failed-requests/trigger-moved-images.html': (req, res) =>
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><form name="images"></form><div style="width:300px;height:200px"><img src="${other.url}/missing.png?filled" alt="" style="width:0;min-width:100%"></div><div style="width:300px;height:200px"><img src="${other.url}/missing.png?filled-bare" style="width:0;min-width:100%"></div><div style="width:300px;height:200px"><img src="${other.url}/missing.png?filled-block" alt="A product" style="display:block;width:0;min-width:100%"></div><div id="list" style="height:100px;overflow:auto"><img src="${other.url}/missing.png?scrolled" alt="" width="200" height="150" style="display:block"><div style="height:2000px"></div></div><div style="width:300px;overflow:hidden"><div style="display:flex;transform:translateX(-900px)"><img src="${other.url}/missing.png?gone" alt="" width="200" height="150"></div></div><script>document.getElementById('list').scrollTop = 1500</script></main></body></html>`)(req, res),
         '/failed-requests/trigger-cors.html': respond.html(
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>fetch('${other.url}/data').catch(function () {});</script></main></body></html>`,
         ),
@@ -101,6 +105,12 @@ describe('failed-requests check', () => {
     const r = await run('trigger-parked-images.html');
     expect(r.warnings).toEqual([]);
     expect(r.findings.map((f) => new URL(f.request!.url).search).sort()).toEqual(['?bare', '?shown', '?words']);
+  });
+
+  it('reports a failed image that fills its box or that scrolling can bring into view', async () => {
+    const r = await run('trigger-moved-images.html');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => new URL(f.request!.url).search).sort()).toEqual(['?filled', '?filled-bare', '?filled-block', '?gone', '?scrolled']);
   });
 
   it('reports a cross-origin image that the page shows a gap for, not one that is hidden, and does not gate', async () => {

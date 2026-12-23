@@ -20,6 +20,8 @@ describe('isOwnSite', () => {
     ['the name of the address', 'http://localhost:3000', ['http://127.0.0.1:3000']],
     ['the address of the name', 'http://127.0.0.1:4000', ['http://localhost:3000']],
     ['the IPv6 address of this machine', 'http://[::1]:4000', ['http://localhost:3000']],
+    // as many dev servers print their own address
+    ['the address that stands for every one of this machine', 'http://0.0.0.0:4000', ['http://localhost:3000']],
   ])('takes %s for the site', (_name, origin, own) => {
     expect(isOwnSite(origin, own)).toBe(true);
   });

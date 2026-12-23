@@ -8,7 +8,7 @@ import { isOwnSite } from './own-site';
 const MAX_MESSAGE_CHARS = 500;
 /** A document that does not say its address within this long is not waited for: what it wrote is kept. */
 const DOCUMENT_READ_MS = 2_000;
-/** How many messages of one page are asked about. A script can write without end; past this, a message is kept. */
+/** How many messages of one page are asked about. A script can write without end; past this, one is kept and does not gate. */
 const MAX_DOCUMENT_READS = 200;
 
 const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
@@ -36,6 +36,8 @@ type Proof =
   | { kind: 'script'; origin: string }
   /** A `console.error` located at an address of another origin: not the app's if a frame there holds that document. */
   | { kind: 'frame'; url: string; origin: string }
+  /** A `console.error` at an address of another site, past the messages that are asked: whose it is was not looked at. */
+  | { kind: 'unasked'; origin: string }
   /** The browser refused a frame of another origin: not the app's if every document of it answered 403 or 429. */
   | { kind: 'refused'; origin: string };
 
@@ -168,8 +170,10 @@ class ConsoleSession implements CheckSession {
    */
   private consoleError(message: ConsoleMessage, text: string, location: ReturnType<ConsoleMessage['location']>): void {
     const at = webAddress(location.url);
-    const asked = at && !this.isSameSite(at.origin) && this.documentReads++ < MAX_DOCUMENT_READS ? writtenIn(message) : undefined;
-    const proof = this.proofOf(text, location);
+    const elsewhere = at && !this.isSameSite(at.origin) ? at.origin : undefined;
+    const past = elsewhere !== undefined && ++this.documentReads > MAX_DOCUMENT_READS;
+    const asked = elsewhere !== undefined && !past ? writtenIn(message) : undefined;
+    const proof: Proof = past ? { kind: 'unasked', origin: elsewhere } : this.proofOf(text, location);
     const phase = this.ctx.phase();
     this.messages = this.messages.then(async () => {
       const document = webAddress(await asked);
@@ -224,7 +228,7 @@ class ConsoleSession implements CheckSession {
 
   private isAppsOwn(proof: Proof): boolean {
     if (proof.kind === 'own') return true;
-    if (proof.kind === 'script') return false;
+    if (proof.kind === 'script' || proof.kind === 'unasked') return false;
     if (proof.kind === 'frame') return this.tooManyFramed || !this.framed.has(proof.url) || !this.pages.has(proof.url);
     return this.refusalOf(proof.origin) === undefined;
   }
@@ -282,6 +286,7 @@ class ConsoleSession implements CheckSession {
   /** Why a text that is not the app's own does not gate, in words for the owner of the site. */
   private reasonOf(proof: Proof): string | undefined {
     if (proof.kind === 'frame') return `written by an embedded frame of ${proof.origin}, another site, not by this page`;
+    if (proof.kind === 'unasked') return `written at an address of ${proof.origin}, another site; only the first ${MAX_DOCUMENT_READS} such messages of a page are asked which frame wrote them`;
     if (proof.kind !== 'refused') return undefined;
     return `${proof.origin} answered ${this.refusalOf(proof.origin)} to this browser and may refuse automated browsers; open the page yourself to check`;
   }

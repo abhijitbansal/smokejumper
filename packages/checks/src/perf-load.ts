@@ -4,7 +4,7 @@
  */
 import type { Page } from 'playwright';
 import { hasListedQuery } from '@smokejumper/spec';
-import { hashQueryListed, isDestructivePath, isStaticFile, recordRequests, type RequestLogEntry } from '@smokejumper/core';
+import { hashQueryListed, isDestructivePath, isStaticFile, namesMoreThanTheWord, recordRequests, type RequestLogEntry } from '@smokejumper/core';
 import { evalInPage } from './in-page';
 import type { SecondLoad } from './perf-audits';
 
@@ -14,6 +14,8 @@ const SECOND_LOAD_MARGIN_MS = 5000;
 const SECOND_STEP_MS = 3000;
 /** How often the second load looks whether the slow requests have ended. */
 const SECOND_POLL_MS = 100;
+/** The share of the first load that a request the second load did not send may have run, and the two loads still compare. */
+const SMALL_SHARE = 0.1;
 
 /** What one load of a page was: its time, the document it ended on and that document's status. */
 export interface LoadRead {
@@ -21,16 +23,19 @@ export interface LoadRead {
   loadMs: number;
   document: string;
   status: number;
-  /** the addresses of what the page asked for before the load ended */
-  during: string[];
+  /** what the page asked for before the load ended: the address, and how many ms of the load it ran */
+  during: Array<{ name: string; ms: number }>;
 }
 
 /** Runs in the page. */
 function readNavigation(): LoadRead {
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
   const end = navigation?.loadEventEnd ?? 0;
-  const during = performance.getEntriesByType('resource').filter((entry) => entry.startTime < end);
-  return { loadMs: Math.round(end), document: navigation?.name ?? '', status: navigation?.responseStatus ?? 0, during: during.slice(0, 1000).map((entry) => entry.name) };
+  const during = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+    .filter((entry) => entry.startTime < end)
+    .slice(0, 1000)
+    .map((entry) => ({ name: entry.name, ms: Math.round(Math.max(0, Math.min(entry.responseEnd, end) - entry.startTime)) }));
+  return { loadMs: Math.round(end), document: navigation?.name ?? '', status: navigation?.responseStatus ?? 0, during };
 }
 
 export const readLoad = (page: Page): Promise<LoadRead> => evalInPage(page, readNavigation, null);
@@ -61,16 +66,19 @@ const placeOf = (address: string): string => (URL.canParse(address) ? new URL(ad
 export const actsByQuery = (address: string, excludeQuery: readonly string[]): boolean =>
   URL.canParse(address) && (hasListedQuery(new URL(address), excludeQuery) || hashQueryListed(new URL(address), excludeQuery));
 
+/** The files that a page does not load for what the address does: a server can answer an image address by acting. */
+const INERT_TYPES: ReadonlySet<string> = new Set(['script', 'stylesheet', 'font']);
+
 /**
  * Whether the second load may send a request: it sends only what reads, so no other method, nothing that acts by its query
- * and no sign-out or delete address. A static file is one by what it is, as in a signed-in pass: a lazy component is often
- * called `DeleteDialog.js`.
+ * and no sign-out or delete address. One script, style sheet or font at such an address is asked for again: a file whose
+ * name holds more than the word, in no folder that is one, as a lazy component called `DeleteDialog.js`.
  */
 export function maySend(method: string, address: string, resourceType: string, excludeQuery: readonly string[]): boolean {
   if (!['GET', 'HEAD'].includes(method) || actsByQuery(address, excludeQuery)) return false;
   if (!URL.canParse(address)) return true;
   const { pathname } = new URL(address);
-  return !isDestructivePath(pathname) || isStaticFile(resourceType, pathname);
+  return !isDestructivePath(pathname) || (INERT_TYPES.has(resourceType) && isStaticFile(resourceType, pathname) && namesMoreThanTheWord(pathname));
 }
 
 /** The entries of the second load that ask what `suspect` asked: the same address, or else the same path with another query. */
@@ -117,8 +125,10 @@ function timeAgain(suspect: Suspect, seen: readonly RequestLogEntry[], openFor: 
 /**
  * Loads `url` once more, in a page of its own in the same context: the same sign-in, guards and headers. The request log
  * and the listeners of the pass belong to its own page, so nothing of this load reaches them. It sends only what `maySend`
- * allows, connects no WebSocket and opens no window: what the page writes when it loads was written once already. An error
- * page or another document is no second measure of this one, however quick it is.
+ * allows, connects no WebSocket of the page or its frames and stubs `window.open`: what the page writes when it loads was
+ * written once already. A worker keeps a real WebSocket, and a new tab opened by a form or a link has no guard. An error
+ * page or another document is no second measure of this one, however quick it is, and neither is a load that did not send
+ * what the first one waited for.
  */
 export async function loadAgain(page: Page, url: string, first: LoadRead, slowFailMs: number, excludeQuery: readonly string[], suspects: readonly Suspect[] = []): Promise<SecondLoad> {
   const mostMs = slowFailMs + SECOND_LOAD_MARGIN_MS;
@@ -133,11 +143,14 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
       if (newest) startedAt.set(newest, Date.now());
     });
     const openFor = (one: RequestLogEntry): number => Date.now() - (startedAt.get(one) ?? Date.now());
+    const refused: string[] = [];
     // a route also turns the browser's cache off for this page: from a warm cache a heavy page would look quick
     await bounded(
       second.route('**/*', (route) => {
         const request = route.request();
-        return maySend(request.method(), request.url(), request.resourceType(), excludeQuery) ? route.fallback() : route.abort();
+        if (maySend(request.method(), request.url(), request.resourceType(), excludeQuery)) return route.fallback();
+        refused.push(placeOf(request.url()));
+        return route.abort();
       }),
     );
     // a socket is no request that a route sees: handled and never connected, so it sends nothing
@@ -149,6 +162,8 @@ export async function loadAgain(page: Page, url: string, first: LoadRead, slowFa
     if (placeOf(read.document) !== placeOf(first.document) || read.status !== first.status) return { failed: 'gave another page' };
     if (read.loadMs <= 0) return { failed: 'failed' };
     await waitForSuspects(suspects, recorder.entries, openFor, started, mostMs);
+    const held = first.during.filter((one) => one.ms > SMALL_SHARE * first.loadMs);
+    if (held.some((one) => refused.includes(placeOf(one.name)))) return { failed: 'could not be compared' };
     const requests = new Map<RequestLogEntry, number>();
     for (const suspect of suspects) {
       const ms = timeAgain(suspect, recorder.entries, openFor);

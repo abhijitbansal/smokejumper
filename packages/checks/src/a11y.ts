@@ -83,12 +83,13 @@ function nodeResult(v: AxeViolation, n: AxeNode, ignore: IgnoreRule[]): RuleResu
 
 /**
  * Whether an element is a focus guard: what a dialog or a menu puts at its ends to keep the focus inside. It is an empty
- * `div`, `span` or `button` (a guard may be a button of 1 px) with a `tabindex` of its own, no name and nothing to edit, at most
- * 1 px, hidden from screen readers, all on purpose.
+ * `div`, `span` or `button` (a guard may be a button of 1 px) that takes the focus, with no name and nothing to edit, at
+ * most 1 px and hidden from screen readers, all on purpose. A `div` or a `span` takes the focus only by a `tabindex`; a
+ * button does by itself, so none is asked of it.
  */
 export function isFocusGuard(el: Element | null): boolean {
   if (!el || el.getAttribute('aria-hidden') !== 'true' || (el as HTMLElement).tabIndex < 0) return false;
-  if (!['div', 'span', 'button'].includes(el.localName) || !el.hasAttribute('tabindex')) return false;
+  if (el.localName !== 'button' && !(['div', 'span'].includes(el.localName) && el.hasAttribute('tabindex'))) return false;
   if (['aria-label', 'aria-labelledby', 'title', 'contenteditable'].some((name) => el.hasAttribute(name))) return false;
   if (el.children.length > 0 || (el.textContent ?? '').trim() !== '') return false;
   const { width, height } = el.getBoundingClientRect();

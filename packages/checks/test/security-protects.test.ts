@@ -8,6 +8,7 @@ import { hasSomethingToProtect, isDomRead, readSecurityDom } from '../src/securi
 
 interface Fake {
   tag: string;
+  localName: string;
   type: string | undefined;
   attributes: Record<string, string>;
   inSearch: boolean;
@@ -27,7 +28,7 @@ const TYPES: Record<string, string> = { textarea: 'textarea', select: 'select-on
 
 function el(tag: string, attributes: Record<string, string> = {}, extra: Extra = {}): Fake {
   const type = tag === 'input' ? (attributes['type'] ?? 'text') : TYPES[tag];
-  return { tag, type, attributes, inSearch: extra.inSearch === true, form: null, fields: [], postButton: extra.postButton === true, shadowRoot: extra.shadow ?? null };
+  return { tag, localName: tag, type, attributes, inSearch: extra.inSearch === true, form: null, fields: [], postButton: extra.postButton === true, shadowRoot: extra.shadow ?? null };
 }
 
 /** A form and the fields it holds. */
@@ -53,6 +54,9 @@ const rootOf = (...elements: Fake[]) => {
 class FakeElement {
   getAttribute(this: Fake, name: string) {
     return this.attributes[name] ?? null;
+  }
+  hasAttribute(this: Fake, name: string) {
+    return name in this.attributes;
   }
   closest(this: Fake, selector: string) {
     if (selector === 'form') return this.form;
@@ -83,8 +87,12 @@ describe('hasSomethingToProtect', () => {
     ['a date and time field', el('input', { type: 'datetime-local' })],
     ['a month field', el('input', { type: 'month' })],
     ['an address field of a site', el('input', { type: 'url' })],
-    ['a list to pick from', el('select', { name: 'country' })],
-    ['a text that can be edited in place', el('div', { contenteditable: '' })],
+    ['a list to pick from in a form that posts', form({ method: 'post' }, el('select', { name: 'country' }))],
+    ['a text that can be edited in place, in a form that posts', form({ method: 'post' }, el('div', { contenteditable: '' }))],
+    ['a password field that says it can be edited in place', el('input', { type: 'password', contenteditable: '' })],
+    ['a text field beside a list',form({}, el('select', { name: 'country' }), el('input', { name: 'note' }))],
+    ['a field whose id speaks of research in camel case', el('input', { id: 'marketResearch' })],
+    ['a field whose name speaks of research with a capital', el('input', { name: 'Research' })],
     ['an email field whose id speaks of research', el('input', { type: 'email', id: 'research-contact-email' })],
     ['an email field inside a search', el('input', { type: 'email' }, { inSearch: true })],
     ['a telephone field named q', el('input', { type: 'tel', name: 'q' })],
@@ -115,6 +123,14 @@ describe('hasSomethingToProtect', () => {
     ['a field whose name joins search to another word', el('input', { name: 'site_search' })],
     ['a form that posts a search', el('form', { method: 'post', action: '/search' })],
     ['a form that posts and holds only searches', form({ method: 'post' }, el('input', { type: 'search' }), el('select', { name: 'in', 'aria-label': 'Search in' }))],
+    ['a list to pick from that no form holds, as a theme switcher is', el('select', { 'aria-label': 'Select theme' })],
+    ['a list in a form that asks with GET', form({ action: '/find' }, el('select', { name: 'lang' }))],
+    ['a text that can be edited in place with no form, as a code sample is', el('div', { contenteditable: '' })],
+    ['a field whose id joins search in camel case', el('input', { id: 'searchInput' })],
+    ['a field whose id ends in Search after a word', el('input', { id: 'storeSearch' })],
+    ['a search box by its role', el('input', { role: 'searchbox' })],
+    ['a field named searchterm', el('input', { name: 'searchterm' })],
+    ['a field with the id docsearch', el('input', { id: 'docsearch' })],
     ['a checkbox', el('input', { type: 'checkbox' })],
     ['a slider and a colour', el('input', { type: 'range' })],
     ['a hidden field and a submit button', el('input', { type: 'hidden' })],
@@ -123,19 +139,30 @@ describe('hasSomethingToProtect', () => {
   });
 });
 
-/** A document with one password field, and one whose elements cannot be asked for, as `hasSomethingToProtect` asks. */
+// an element can take the place of a method of its document by its name, so the read calls them from the prototype
+class FakeDocument {
+  querySelector(this: FakeDocument) {
+    return null;
+  }
+  querySelectorAll(this: { asked: (selector: string) => unknown[] }, selector: string) {
+    return this.asked(selector);
+  }
+}
+
+beforeAll(() => void vi.stubGlobal('Document', FakeDocument));
+
+/** A document with nothing in it, or one whose elements cannot be asked for, as `hasSomethingToProtect` asks. */
 function page(fails: boolean) {
   const element = { outerHTML: '<html></html>', querySelectorAll: () => [] };
-  return {
+  return Object.assign(new FakeDocument(), {
     baseURI: 'https://app.test/',
     documentElement: element,
     implementation: { createHTMLDocument: () => ({ importNode: () => element }) },
-    querySelector: () => null,
-    querySelectorAll: (selector: string) => {
-      if (fails && selector === '*') throw new TypeError('root.querySelectorAll is not a function');
+    asked: (selector: string) => {
+      if (fails && selector === '*') throw new TypeError('the elements cannot be asked for');
       return [];
     },
-  };
+  });
 }
 
 describe('readSecurityDom', () => {

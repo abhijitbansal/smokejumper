@@ -17,10 +17,12 @@ interface Button {
   above: boolean;
   /** its `style` attribute, if it has one */
   style?: string | null;
+  /** the hit test throws while the button is made to take clicks, as one a page has replaced can */
+  breaks?: boolean;
 }
 
 /** `liesOver` for a button and a painted box that takes the whole of its rect. */
-function cover({ round = false, clickless = false, above, style = null }: Button) {
+function cover({ round = false, clickless = false, above, style = null, breaks = false }: Button) {
   // the declarations of the attribute, as the CSSOM holds and writes them
   const declared = new Map<string, [string, string]>((style ?? '').split(';').flatMap((part) => {
     const [name, value] = part.split(':').map((side) => side.trim());
@@ -55,13 +57,18 @@ function cover({ round = false, clickless = false, above, style = null }: Button
   vi.stubGlobal('getComputedStyle', (e: unknown) => ({ ...PAINTED, pointerEvents: e === button && clickless && !forced() ? 'none' : 'auto' }));
   vi.stubGlobal('document', {
     elementFromPoint: (x: number, y: number) => {
+      if (breaks && forced()) throw new Error('no hit test');
       const corner = x !== 200 || y !== 120;
       const hittable = !clickless || forced();
       return above && hittable && !(round && corner) ? button : box;
     },
   });
-  const lies = liesOver(box as unknown as Element, RECT, button as unknown as Element);
-  return { lies, style: attribute() };
+  const ask = () => liesOver(box as unknown as Element, RECT, button as unknown as Element);
+  if (breaks) {
+    expect(ask).toThrow('no hit test');
+    return { lies: undefined, style: attribute() };
+  }
+  return { lies: ask(), style: attribute() };
 }
 
 afterEach(() => void vi.unstubAllGlobals());
@@ -86,5 +93,9 @@ describe('liesOver', () => {
   it.each([null, '', 'color: red;', 'pointer-events: none;', 'color: red; pointer-events: none !important;'])('leaves the style attribute of a clickless button as it was: %j', (style) => {
     expect(cover({ above: true, clickless: true, style }).style).toBe(style);
     expect(cover({ above: false, clickless: true, style }).style).toBe(style);
+  });
+
+  it.each([null, 'color: red;', 'pointer-events: none;'])('puts the style back when the hit test throws: %j', (style) => {
+    expect(cover({ above: true, clickless: true, style, breaks: true }).style).toBe(style);
   });
 });

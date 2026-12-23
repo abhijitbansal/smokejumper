@@ -20,11 +20,13 @@ interface Facts {
   held?: { name: string; value: string; httpOnly: boolean };
   /** The pass has a saved sign-in or `http` access. */
   signedIn?: boolean;
+  /** What the page's own document answered. */
+  status?: number;
   /** The read of the page, or of the browser's cookies, throws. */
   fails?: 'dom' | 'cookies';
 }
 
-async function factsOf({ protects = false, cookie, from = 'http://app.test/api/login', held, signedIn = false, fails }: Facts): Promise<string[]> {
+async function factsOf({ protects = false, cookie, from = 'http://app.test/api/login', held, signedIn = false, fails, status }: Facts): Promise<string[]> {
   const handlers: Record<string, (event: unknown) => void> = {};
   const page = {
     on: (event: string, handler: (event: unknown) => void) => void (handlers[event] = handler),
@@ -44,6 +46,14 @@ async function factsOf({ protects = false, cookie, from = 'http://app.test/api/l
   const ctx = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, suppressions: [], ...(signedIn ? {} : { anonymous: true }) };
   const check = security.create(ctx as unknown as CheckContext);
   await check.setup(page);
+  if (status !== undefined) {
+    handlers['response']?.({
+      url: () => 'http://app.test/login',
+      status: () => status,
+      request: () => ({ isNavigationRequest: () => true, frame: () => mainFrame }),
+      headersArray: async () => [],
+    });
+  }
   if (cookie !== undefined) {
     handlers['response']?.({
       url: () => from,
@@ -67,6 +77,9 @@ describe('what a page shows the run', () => {
     ['the session cookie of an API on another origin', { cookie: 'sid=1', from: 'http://api.test/login' }],
     ['a held cookie a script could have set, with no sign-in of the pass', { held: { name: 'sid', value: '0f'.repeat(20), httpOnly: false } }],
     ['a held preference cookie', { held: { name: 'theme', value: 'dark', httpOnly: true } }],
+    ['a document that is there', { status: 200 }],
+    ['a page that is not found, which is how some apps answer their own routes', { status: 404 }],
+    ['a page that is gone', { status: 410 }],
   ])('has nothing to protect, with %s', async (_name, page) => {
     expect(await factsOf(page)).toEqual(['nothing-to-protect']);
   });
@@ -86,6 +99,10 @@ describe('what a page shows the run', () => {
     ['the page could not be read', { fails: 'dom' }],
     ['what it takes from a visitor could not be read', { protects: null }],
     ['the cookies of the browser could not be read', { fails: 'cookies' }],
+    ['the document answered 400', { status: 400 }],
+    ['the document answered 401', { status: 401 }],
+    ['the document answered 500', { status: 500 }],
+    ['the document answered 503', { status: 503 }],
   ])('cannot tell when %s', async (_name, page) => {
     expect(await factsOf(page)).toEqual([]);
   });
@@ -105,7 +122,7 @@ describe('the run\'s rule for the header findings', () => {
     expect(applyRunRules([security], pages, [headerFinding], looked)).toEqual({
       findings: [],
       looked: { checks: ['security'], rulesOff: ['missing-headers'] },
-      warnings: ['security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie'],
+      warnings: ['security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames'],
     });
   });
 

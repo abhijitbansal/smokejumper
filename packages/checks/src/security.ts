@@ -40,7 +40,9 @@ import { shortenOpaque } from './url-credentials';
 
 /** A page of the run takes something from its visitor that is worth protecting: without one, no header is judged. */
 const CLEAR_OF_SECRETS = 'nothing-to-protect';
-const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie';
+const NOTHING_TO_PROTECT = 'security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames';
+/** A document answering 400 or more was not the page asked for. These two are how some apps answer their own routes. */
+const ANSWERS_ITS_ROUTE = new Set([404, 410]);
 
 export const HEADER_SETTLE_MS = 5000;
 /** Longest the page may take to answer the DOM read: it runs in the page's own world, which the page can stall. */
@@ -127,6 +129,8 @@ class SecuritySession implements CheckSession {
   private pageUrl = '';
   private dom: SecurityDomRead | null = null;
   private mayHoldCookie = false;
+  /** What the page's last document answered. */
+  private documentStatus = 0;
   private readonly requestUrls = new Set<string>();
   /** The request URLs that are not a navigation of the page itself: what `mixed-content` may name. */
   private readonly loadedUrls = new Set<string>();
@@ -174,6 +178,7 @@ class SecuritySession implements CheckSession {
       const request = response.request();
       const status = response.status();
       const isDocument = isPageOrigin && request.isNavigationRequest() && request.frame() === page.mainFrame() && (status < 300 || status > 399);
+      if (isDocument) this.documentStatus = status;
       this.readHeaders(response, { url, isPageOrigin, isDocument });
     } catch {
       this.failedReads += 1;
@@ -330,9 +335,11 @@ class SecuritySession implements CheckSession {
 
   /**
    * `nothing-to-protect` for a page that was read and showed nothing: a pass with no sign-in of its own, no field or form
-   * that takes something, and no sign-in cookie of its origin. What could not be read says nothing: see `runRules`.
+   * that takes something, and no sign-in cookie of its origin. What could not be read says nothing, and neither does an
+   * error page: see `runRules`.
    */
   runFacts(): string[] {
+    if (this.documentStatus >= 400 && !ANSWERS_ITS_ROUTE.has(this.documentStatus)) return [];
     const clear = this.ctx.anonymous === true && this.dom?.protects === false && !this.mayHoldCookie && !this.responses.some((response) => response.cookies.some(isSignInSet));
     return clear ? [CLEAR_OF_SECRETS] : [];
   }

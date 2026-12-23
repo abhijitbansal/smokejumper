@@ -152,6 +152,8 @@ describe('console check on what comes from frames (D454)', () => {
         '/frame.html': page(`<script>console.error('${ERROR}');</script>`),
         '/logs.js': respond.text(200, `console.error('${ERROR}');`, 'text/javascript'),
         '/frame-script.html': page('<script src="/logs.js"></script>'),
+        '/noisy.js': respond.text(200, `for (let i = 0; i < 250; i++) console.error('${ERROR}');`, 'text/javascript'),
+        '/frame-noisy.html': page('<script src="/noisy.js"></script>'),
         '/refused-403': refusing(403),
         '/refused-200': refusing(200),
       },
@@ -162,7 +164,8 @@ describe('console check on what comes from frames (D454)', () => {
         '/frames/trigger-other-port.html': page(iframe(`${other.url}/frame.html`)),
         '/frames/trigger-other-site.html': page(iframe(`${elsewhere}/frame.html`)),
         '/frames/trigger-other-site-script.html': page(iframe(`${elsewhere}/frame-script.html`)),
-        '/frames/trigger-cdn-script.html': page(`<script src="${other.url}/logs.js"></script>`),
+        '/frames/trigger-noisy-frame.html': page(iframe(`${elsewhere}/frame-noisy.html`)),
+        '/frames/trigger-cdn-script.html':page(`<script src="${other.url}/logs.js"></script>`),
         '/frames/trigger-vendor-script.html': page(`<script src="${elsewhere}/logs.js"></script>`),
         '/frames/trigger-own-frame.html': page(iframe('/frames/inner.html')),
         '/frames/inner.html': page(`<script>console.error('${ERROR}');</script>`),
@@ -204,6 +207,13 @@ describe('console check on what comes from frames (D454)', () => {
     const r = await run(name);
     expect(r.warnings).toEqual([]);
     expect(r.findings.map((f) => [f.message, f.gating])).toEqual([[`console.error: ${ERROR}`, true]]);
+  });
+
+  it('does not fail on a frame of another site that writes more errors than are asked about', async () => {
+    const r = await run('trigger-noisy-frame');
+    expect(r.warnings).toEqual([]);
+    // the first 200 were the frame's and are left out
+    expect(r.findings.map((f) => [f.gating, f.details?.['count']])).toEqual([[false, 50]]);
   });
 
   it('reports the refusal of a frame that answered 403 as advisory, saying why', async () => {

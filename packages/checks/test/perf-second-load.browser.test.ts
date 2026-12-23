@@ -69,6 +69,11 @@ function site(plan: Answer[], body = '<script>fetch("/api/thing")</script>'): Pr
       },
       '/moved.html': (_req, res) => void res.writeHead(302, { location: '/page.html' }).end(),
       '/api/thing': respond.json(200, { ok: true }),
+      // slow every time, and at an address the second load does not ask for
+      '/widget.js': async (_req, res) => {
+        await wait(SLOW_MS);
+        res.writeHead(200, { 'content-type': 'text/javascript' }).end('window.ready = true;');
+      },
       '/slow.js': async (_req, res) => {
         await wait(SLOW_MS);
         res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'max-age=600' }).end('window.ready = true;');
@@ -177,6 +182,12 @@ describe('perf: a slow page is measured twice', () => {
     expect(found.filter((f) => String(f[1]).startsWith('slow-'))).toEqual([]);
     // the page ran twice; each of the others went out once
     expect(['/page.html', '/count?action=delete', '/count?remove_item=1', '/logout?callback=done', '/socket'].map((path) => asked(server, path))).toEqual([2, 1, 1, 1, 1]);
+  });
+
+  it('still fails a page that a request holds up which the second load does not send', async () => {
+    const { found, load } = await run([0], { body: '<script src="/widget.js?action=remove"></script>' });
+    expect(found).toContainEqual(['perf', 'slow-load fail', true]);
+    expect(load!.message).toMatch(/^Page took 2\.\d s to load, and a second load could not be compared \(over 1 s\)$/);
   });
 
   it('loads a page once when its address acts by its query', async () => {

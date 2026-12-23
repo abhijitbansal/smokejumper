@@ -212,7 +212,7 @@ describe('the security check in a run', () => {
     expect(code).toBe(0);
     expect(report.findings).toEqual([]);
     expect(report.run.looked.rulesOff).toContain('missing-headers');
-    expect(report.warnings).toContain('security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie');
+    expect(report.warnings).toContain('security: no header was judged: no page of this run, as it loaded, had a password field, a form that sends more than a search, or a sign-in cookie, outside frames');
   });
 
   it('checks.security.enabled: false runs without the check', async () => {
