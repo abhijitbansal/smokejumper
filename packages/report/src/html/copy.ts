@@ -1,4 +1,4 @@
-import { appSourceLabel, LOST_SIGN_IN, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
+import { appSourceLabel, LOST_SIGN_IN, REFUSED, UNREAD_LINKS, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
 import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 import { cutText } from '../escape';
 import { COMPARE_COPY } from './copy-compare';
@@ -160,6 +160,8 @@ export const COPY = {
     incompleteLinks: 'The links of the start page could not be read, so no other page was looked for. Fix the cause and run again.',
     incompleteSignIn: 'Every link was sent to another site, so no linked page was checked. The sign-in may be lost: sign in again and run again.',
     incompleteNeedModel: (flows: number) =>`${plural(flows, 'flow')} ${flows === 1 ? 'needs' : 'need'} a model or a cached action, so the run is incomplete.`,
+    // no "run again": a refusal is not worked around
+    incompleteRefused: (checks: number) => `The site refused ${plural(checks, 'page check')}, which looks like protection against automated visits. What it refused was not checked.`,
     crashed: (message: string) => `The run stopped early after an error: ${message}.`,
     incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
     failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>
@@ -218,6 +220,8 @@ export const COPY = {
       'redirected-elsewhere': 'sent to another page',
     },
     kindWordUnknown: 'was not checked',
+    kindWordRefused: 'refused by the site',
+    refused: (checks: number) => `The site refused ${plural(checks, 'page check')}, which looks like protection against automated visits. No check ran on what it refused.`,
     /** `gates` is whether some finding over the fail limit fails the run: not on a dev server, not a baselined one, not on a draft spec. */
     speedFail: (n: number, worst: string, limit: string | undefined, gates: boolean) =>
       `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This ${gates ? 'fails' : 'does not fail'} the run.`,
@@ -369,7 +373,7 @@ export const COPY = {
     more: 'Details',
     /** The checks of a route that did not complete (D140), by id; `links` is no check, so it is said in words. */
     incomplete: (ids: readonly string[]) =>
-      `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id === LOST_SIGN_IN ? 'links led to another site, sign-in may be lost' : id)).join(', ')}`,
+      `incomplete: ${ids.map((id) => (id === UNREAD_LINKS ? 'start page links not read' : id === LOST_SIGN_IN ? 'links led to another site, sign-in may be lost' : id === REFUSED ? 'the site refused the page' : id)).join(', ')}`,
     tags: 'Tags',
     tagFilter: 'Show only routes with a tag',
     /** The number after a tag in the filter: the routes of the run that hold it. */
@@ -595,6 +599,7 @@ export const COPY = {
     why: {
       noPages: 'The run visited no page, so there was nothing to scan.',
       allSkipped: 'Every page was skipped, so there was nothing to scan.',
+      allRefused: 'The site refused the pages of this run, so there was nothing to scan.',
       noLog: 'No page of this run has a request log that could be read, so there was nothing to scan.',
       missing: 'This report holds no scan: an earlier version made it, or the scan could not finish. To make it, run smokejumper analyze --print on this run.',
     },

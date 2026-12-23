@@ -4,7 +4,7 @@
  * AI item (`data-ai-item`) with its own words for importance and confidence, never a level chip (Fable F27); a flagged item of
  * the scan is not an AI item.
  */
-import type { AnalysisItem, Report } from '@smokejumper/core';
+import { ranChecks, type AnalysisItem, type Report } from '@smokejumper/core';
 import { analysisState, type AnalysisState } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
@@ -85,6 +85,7 @@ function whyNotScanned({ report, extras }: PageCtx): string {
   const passes = report.pages.filter((page) => page.kind === 'page');
   if (passes.length === 0) return why.noPages;
   if (passes.every((page) => page.skipped !== undefined)) return why.allSkipped;
+  if (!passes.some(ranChecks)) return why.allRefused;
   const logged = passes.some((page) => page.skipped === undefined && page.requestLog !== undefined);
   return !logged || extras.network?.pages.length === 0 ? why.noLog : why.missing;
 }
