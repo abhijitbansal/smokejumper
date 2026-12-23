@@ -7,6 +7,9 @@ const clickAll = (name: string): Action[] => [
   { kind: 'click', target: { role: 'link', name } },
   { kind: 'click', target: { role: 'menuitem', name } },
   { kind: 'click', target: { role: 'tab', name } },
+  { kind: 'click', target: { role: 'switch', name } },
+  { kind: 'click', target: { role: 'checkbox', name } },
+  { kind: 'click', target: { role: 'radio', name } },
   { kind: 'click', target: { text: name } },
 ];
 const linkFirst = (name: string): Action[] => {
