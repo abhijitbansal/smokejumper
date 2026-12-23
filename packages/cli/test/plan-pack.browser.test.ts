@@ -161,7 +161,7 @@ describe('plan --pack', () => {
     for (const text of ['elsewhere.example', 'javascript:', 'mailto:', 'a'.repeat(301)]) expect(md, text).not.toContain(text);
   });
 
-  it('packs no page whose path holds a credential, and writes the credential nowhere', async () => {
+  it('packs no page whose path holds a credential, and prints the credential nowhere', async () => {
     const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
     const r = await runCli(['plan', '/cart;jsessionid=secretvalue', '--pack'], { cwd });

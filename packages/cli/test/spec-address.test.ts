@@ -64,6 +64,26 @@ describe('a plain parameter stays in url', () => {
   });
 });
 
+describe('the bounds of a plain value', () => {
+  it.each([
+    ['64 characters', `q=${'word+'.repeat(12)}four`, `q=${'word+'.repeat(12)}fours`],
+    ['a word of 24 letters', `ref=${'q'.repeat(24)}`, `ref=${'q'.repeat(25)}`],
+    ['a number of 14 digits', `n=${'1'.repeat(14)}`, `n=${'1'.repeat(15)}`],
+    ['14 digits cut by a hyphen', 'n=1234567-1234567', 'n=1234567-12345678'],
+    ['8 letters and digits mixed', 'v=abcd1234', 'v=abcd12345'],
+    ['two mixed words', 'v=a1+b2', 'v=a1+b2+c3'],
+    ['one change from lower to upper case', 'q=McDonald', 'q=getUserName'],
+  ])('keeps %s and leaves out more', async (_name, kept, dropped) => {
+    expect(await written('/item', `http://h/item?${kept}`)).toMatchObject({ url: `/item?${kept}`, leftOut: [] });
+    expect(await written('/item', `http://h/item?${dropped}`)).toMatchObject({ url: undefined, leftOut: ['unsure'] });
+  });
+
+  // a cost of failing closed: a name in camel case with two humps reads as a token
+  it('leaves out a parameter whose name changes case twice', async () => {
+    expect(await written('/item', 'http://h/item?sortByPrice=asc')).toMatchObject({ url: undefined, leftOut: ['unsure'] });
+  });
+});
+
 describe('a parameter that may hold a credential or personal data is left out', () => {
   it.each([
     // the reviewer's encoded and nested forms (F1)
@@ -92,7 +112,6 @@ describe('a parameter that may hold a credential or personal data is left out', 
     ['a token cut in short pieces', 'ref=xK9-pQ2-mN4', 'unsure'],
     ['letters that change case all the way', 'ref=aBcDeFgHiJ', 'unsure'],
     ['a run of letters longer than a word', `ref=${'q'.repeat(25)}`, 'unsure'],
-    ['a long value', `q=${'word+'.repeat(13)}`, 'unsure'],
     ['a card number', 'n=4111+1111+1111+1111', 'unsure'],
     ['a host name', 'ref=www.example.com', 'unsure'],
     ['a value encoded twice', 'q=a%2541b', 'unsure'],
