@@ -109,6 +109,21 @@ To share one, send `smokejumper-<run id>.html`; it holds the screenshots, logs a
 
 Each release, newest first. Every change in full: [CHANGELOG](https://github.com/abhijitbansal/smokejumper/blob/main/packages/cli/CHANGELOG.md).
 
+### 0.5.0
+
+- **Tested on ten public sites** by two independent reviewers: [sites and method](https://abhijitbansal.github.io/smokejumper/#tested).
+- **Better on the same five sites:** "Must fix" went from 21 problems (10 true) to 10 (9 true), and the whole list from 1,653 to 389.
+- **The score did not rise:** 0.4.0 got 55 of 100 on those five sites, 0.5.0 got 53 on five others. One of them refused the crawler; without it the score is 63.
+- **Fixed: fewer false alarms.** One wide element is one problem, not many. The accessibility scan causes no console errors, and a carousel with arrows is not "clipped text".
+- **Changed: slow pages.** A page over 10 s is loaded a second time, and fails the run only when it is slow both times.
+- **New: layout tips.** The report points out a box that covers text or a button, and content that runs into the next block. They never fail a run.
+- **New: a visual pass in the AI review.** Your agent looks at the pictures alone and says what a visitor loses.
+- **New: clearer cards.** "Fix these first" names the element and the amount, such as `7 px past the edge at 375 px`, and one problem on many pages is one card.
+- **Changed: safer crawls.** A crawl skips links that act, such as `add-to-cart` or `delete`, and obeys the `robots.txt` of a site that is not your base URL (`--ignore-robots` turns that off).
+- **Fixed: user journeys.** A click that opens a new tab is followed, `Click "Save"` presses the button and not a heading, and a skipped step says why.
+- **Changed:** accessibility problems that one change would fix are one row. What you ignored stays ignored; save an `everywhere` entry again before the next release.
+- **Changed:** full-page pictures scroll first, so lazy pictures are in them. This adds about 2.5 seconds to a long page.
+
 ### 0.4.0
 
 - **New: compare runs** with charts (`smokejumper compare`, `smokejumper history`), and one file to send with screenshots and logs (`report --zip` packs a run).

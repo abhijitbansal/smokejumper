@@ -1,5 +1,71 @@
 # smokejumper
 
+## 0.5.0
+
+### Minor Changes
+
+- 48af3fd: Fewer false alarms and clearer findings on real sites.
+  
+  New: a `layout` check points out a box that stays on the screen over text or a button, and content that runs into the block that follows it. It is a tip: it never fails a run.
+  
+  Fixed:
+  
+  - The accessibility scan no longer fetches your stylesheets a second time, so a strict content security policy no longer shows as a console error.
+  - One wide element that makes a page scroll sideways is reported once, by its cause, and not once for every element inside it or beside it. Nothing inside a fixed bar is blamed.
+  - A carousel with next and previous buttons, or one that snaps as you scroll, is no longer reported as clipped text.
+  - Low-contrast findings say the measured and the needed contrast.
+  - A sideways scroll also names a much wider cause, and says how many elements are alike.
+  - One Undo on the live page takes back an ignore entry of this and of the earlier version.
+  
+  Behaves differently:
+  
+  - A page over the load limit is loaded a second time, with GET and HEAD requests only and never at a sign-out or delete address. It fails the run only when it is over the limit both times; a slow request of that first load then warns.
+  - Accessibility problems that one change would fix (the same colour pair, or the same kind of element) are shown as one row. Entries you ignored before still apply; save an `everywhere` entry again within the next release.
+  - Some advisory accessibility findings are now of low severity, and `blob:` and `data:` addresses are no longer listed.
+- 46aa362: Crawls and flows on real sites:
+  
+  - A flow click that opens a new tab is followed: the next steps run in that tab, under the same guards. A step that opens a tab on another site fails, whichever of its tabs that is.
+  - A step is matched against the names of controls first, whole before partial, and only then against plain text, so `Click "Save"` presses the Save button, not a heading that says Save. A skipped step says why (how many controls answer to the name, or none).
+  - A crawl no longer visits links that act on a plain visit (`add-to-cart`, `delete`, `action=delete` and the like, also written `action[]=delete`); `crawl.excludeQuery` sets the list, as `name` or `name=value`.
+  - A crawl of a site that is not your base URL obeys its `robots.txt`; `--ignore-robots` or `crawl.robots` changes that. The terminal says how many pages it left out, and what to do when only the start page is left. A very large or crafted `robots.txt` cannot slow or fill the run. `/about` and `/about/` are checked once when they answer with the same page, and both when they differ.
+  - Query values such as `author=` and `keyword=` are no longer hidden in reports; secrets still are, and `pass=`, `pin=`, `sid=`, `csrf=`, `ticket=` and the like are now hidden too.
+  
+  Reports and drafts:
+  
+  - The summary counts user journeys by how they ended (`8 user journeys (6 passed, 2 failed)`).
+  - In `summary.md`, the Flows line counts a healed flow as passed, as the first line does: `6 passed (1 healed), 0 failed, 0 skipped`.
+  - A failed flow of a draft spec shows as skipped, with why, in the JUnit report, not as passed.
+  - After `review --ingest`, the judgment counts include your agent's verdicts.
+  - A second `plan --ingest` corrects a draft that nobody has changed, instead of skipping it.
+- 7b48973: - The review pack and the analysis pack are much shorter on a page with many findings: one line per check and rule with a count and two examples, and a call that is made on every route is listed once. A page text that was cut says so.
+  - The analysis pack says how long the server took to answer, now and in the compare run, beside each slow-page flag, and names the compare run's request logs.
+  - `review --ingest` and `analyze --ingest` say what they attached, and the hint about spec proposals appears only when the answer updates specs.
+  - Full-page screenshots show more: the page is scrolled first, so lazy pictures and content that appears on scroll are in them. At the narrowest and the widest width a long page also gets its first three slices, at a size that stays readable. A page that scrolls inside a box instead of as a whole gets its slices from that box. The scroll adds about 2.5 seconds to each page on a long page, and is left out near the end of the run's time limit.
+  - A page that moves to another address while it is pictured keeps no full-page picture and no page text, and a picture is at most 4,000 pixels wide.
+  - `review` also writes a visual pass, a second job that looks at the pictures only and asks ten questions about each page on a phone and on a wide screen, nine with one width (`--no-visual` leaves it out). Each of its findings says what a visitor loses. `review --ingest` can be given several answer files and merges them; it refuses the same finding twice. With one answer file, two findings with the same title are both kept and the later one is numbered.
+  - A new review pack removes the visual answer of the one before it, and the visual pass names its pictures from the run folder, so the file holds no folder name of your machine.
+  - When your agent judges a spec's invariants, it now sees the page at the narrowest width of the run as well as the widest, and a rule passes only when it holds in both.
+  - The skill no longer treats a site as a test site because its address ends in `.dev`, and it now asks before it reviews a `*.vercel.app`, `*.netlify.app`, `*.pages.dev` or `*.workers.dev` address. It runs the visual pass on its own, and runs more than one browser at a time only when you allow it.
+- ee14805: The report page tells you more without a second look.
+  
+  - A card in "Fix these first" names the element and the amount, such as `button.next, 7 px past the edge at 375 px` or `404 GET /about`, and an accessibility card names its rule in plain words.
+  - Findings that read the same are one card with every route on it, so the list no longer repeats itself. The number beside the heading, "Show N more" and the two tables by kind and by route now count problems, as the verdict and the tabs do; a card that stands for more than one says so and links to each. A request that failed for two HTTP methods stays two cards.
+  - "Also on N other pages" counts pages, not elements. More elements on the page you are reading are said apart.
+  - Layout tips have a title of their own, `Something covers this content` and `Content runs into the next block`, and say what is covered or how far it spills.
+  - A page slow on its first load only shows both times, and the Performance tab no longer says that nothing went over the fail limit.
+  - The contrast finding is titled `Text is hard to read against its background`. Characters that reorder a line are shown as codes.
+  - When an AI reviewed the pages, the Overview shows its three strongest suggestions under the fix list, marked as advisory. Each finding can say what the visitor loses. The low ones are folded under `Small things` at the end of the Review tab.
+  - On a phone the Review tab shows each suggestion and verdict as a block of its own, so nothing runs off the edge and titles are no longer cut.
+  - A run that passes only because its specs are drafts says what would fail an approved spec. Spec rules a model judged as failed are counted beside the verdict. Neither changes pass or fail.
+  
+  For readers of `report.json`: `summary.draftFailures` is new and optional.
+
+### Tested on public sites
+
+- The same five sites, 12 pages each: "Must fix" problems went from 21 in 0.4.0 (10 of them true) to 10 in 0.5.0 (9 true, 1 a repeat), and all listed problems from 1,653 to 389.
+- The score of two independent reviewers: 55 of 100 for 0.4.0 on those five sites, 53 of 100 for 0.5.0 on five other sites. One of the five refused the crawler, and without it the score is 63. The two figures come from different sites, and the counting rules move the second one between 48 and 56, so they show no change. Sites and method: https://abhijitbansal.github.io/smokejumper/#tested
+- What still costs the most: a site that refuses the crawler is listed page by page as broken, pages behind `/#/` are not visited, and `URL contains /page` does not accept `/page.html`.
+
 ## 0.4.0
 
 ### Minor Changes

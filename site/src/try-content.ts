@@ -9,7 +9,7 @@ import type { Head } from './content';
 export const REPO = 'https://github.com/abhijitbansal/smokejumper';
 
 /** The CLI version the skill's SKILL.md pins. check-commands fails when SKILL.md says another one. */
-export const PIN = '0.4.0';
+export const PIN = '0.5.0';
 
 /** The Playwright version the CLI depends on (docs/quickstart.md step 2). */
 export const PLAYWRIGHT = '1.64.1';

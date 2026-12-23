@@ -10,13 +10,13 @@ export type Head = { a: string; em?: string; b?: string };
 
 export const site = {
   name: 'smokejumper',
-  version: '0.4.0',
+  version: '0.5.0',
   repo: 'https://github.com/abhijitbansal/smokejumper',
   npm: 'https://www.npmjs.com/package/smokejumper',
   license: 'Apache-2.0',
-  /** On what came with this release. docs/releasing.md moves it at each release. */
+  /** On what came with 0.4.0 (compare and history). It stays "0.4.0" at a later release. */
   badge: 'New in 0.4.0',
-  /** On what came with the release before, and is still true of it. It stays "0.3.0" at a later release. */
+  /** On what came with 0.3.0. It stays "0.3.0" at a later release. */
   badgeBefore: 'New in 0.3.0',
 } as const;
 
@@ -46,7 +46,7 @@ export const configNav = { label: 'The config', href: `${howNav.href}#config` } 
 /* ---------------------------------------------------------------- hero and the drop */
 
 export const hero = {
-  kicker: 'smokejumper 0.4.0',
+  kicker: 'smokejumper 0.5.0',
   title: { a: 'The QA pass your coding agent ', em: 'skips', b: '.' } satisfies Head,
   sub: 'It opens every page of your web app in a real browser at phone, tablet and 16-inch laptop sizes, and fails the build on what is broken. Code decides pass or fail.',
   primary: { label: 'Install', href: '#install' },
@@ -588,7 +588,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-overview': {
     id: 'report-overview',
     ratio: 1.6,
-    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the line that names the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored) and the first fixes.',
+    alt: 'The Overview tab of the report in the Day theme: the scanned address, the FAIL verdict, the line that names the one file to send, the four-level legend (Must fix, Should fix, Worth a look, Ignored) and the first fixes, each with the element and the amount: a table 541 px past the edge at 375 px on /compare, and a product card with 53 px cut off on /products.',
     shows: 'The Overview tab of a failing run of the fixture shop: the verdict, the line that names the file to send, the four-level legend, the first fixes.',
     src: './captures/report-overview.png',
   },
@@ -602,14 +602,14 @@ export const captures: Record<CaptureId, Capture> = {
   'report-perf': {
     id: 'report-perf',
     ratio: 1.6,
-    alt: 'The Performance tab: "Since the previous run" says that of 160 checks in both runs 4 got slower or heavier than the limits. It lists /perf/heavy-page on the 16-inch Windows laptop, the phone, the tablet and the 16-inch MacBook Pro, each at 3.7 MB of transfer, up 2.6 MB, and says no page got faster. "Slow pages and requests" shows a page and its request that took about 12 s and fail the run, then pages and requests that took 7 s and only warn.',
+    alt: 'The Performance tab: "Since the previous run" says that of 156 checks in both runs none got slower or heavier than the limits. "Slow pages and requests" shows a page that took 12.0 s, then 12.0 s on a second load, and its request, which fail the run, then pages and requests that took 7 s and only warn. Below it the page measures with Google\u2019s limits.',
     shows: 'The Performance tab of a run that has a previous run: slow loads over 5 s and 10 s and the change since the previous run.',
     src: './captures/report-perf.png',
   },
   'report-a11y': {
     id: 'report-a11y',
     ratio: 1.6,
-    alt: 'The Findings tab filtered to Accessibility, under Should fix: a critical missing form label on /checkout, with the element (#email), the axe how-to-fix link, a fold for the picture at each of the four screen sizes, the HTML of the input and an Ignore button.',
+    alt: 'The Findings tab filtered to Accessibility, under Should fix: a form field with no label on /checkout, with the element (#email), the axe how-to-fix link, a fold for the picture at each of the four screen sizes, the HTML of the input and an Ignore button.',
     shows: 'The Findings tab filtered to Accessibility with one finding open: importance, element, HTML, the axe help link, the four picture folds and the Ignore button.',
     src: './captures/report-a11y.png',
   },
@@ -659,7 +659,7 @@ export const captures: Record<CaptureId, Capture> = {
   'report-setup': {
     id: 'report-setup',
     ratio: 1.6,
-    alt: 'The block "How this run was set up" on the Overview tab: the config file, the command, the four named screen sizes with their pixels, the one finding ignored, the one setting changed, the commit with one file not committed, the start time, the address and the run reference. Below it the list of all 54 settings is open, with the changed one first.',
+    alt: 'The block "How this run was set up" on the Overview tab: the config file, the command, the four named screen sizes with their pixels, two settings changed, the commit with no uncommitted changes, the start time, the address and the run reference. Below it the list of all 55 settings is open, with the changed one first.',
     shows:
       'The Overview block "How this run was set up", with the list of all settings open: the config file, the command, the four named screen sizes, the findings ignored, the settings changed, the commit and the uncommitted file, and the settings with the changed one first. Fixture shop only: no real path, no key.',
     src: './captures/report-setup.png',

@@ -12,7 +12,7 @@ body:
     attributes:
       label: Version
       description: What `npx smokejumper --version` prints, your Node.js version and your operating system.
-      placeholder: smokejumper 0.4.0, Node 24.7, macOS 15
+      placeholder: smokejumper 0.5.0, Node 24.7, macOS 15
     validations:
       required: true
   - type: textarea
