@@ -65,22 +65,25 @@ const STATUS: Readonly<Record<number, Words>> = {
 const TIMED_OUT: Words = ['Timed out', 'No answer came in time. The usual causes are a server that is too busy or an address that cannot be reached.'];
 const CUT_SHORT = 'Answer cut short';
 
+/** A reset, an empty answer and a broken HTTP/2 stream are also how some sites turn a browser away (D454). */
+const REFUSAL = 'Some sites also cut off automated browsers this way.';
+
 /** Chromium's error codes, by their exact name. */
 const ERRORS: ReadonlyMap<string, Words> = new Map<string, Words>([
   ['ERR_CONNECTION_REFUSED', ['Connection refused', 'Nothing accepted the connection at that address. The usual causes are that the server is not running or that the port is wrong.']],
-  ['ERR_CONNECTION_RESET', ['Connection reset', 'The connection was cut while it was in use. The usual causes are a server that stopped or restarted, or something in between that dropped it.']],
+  ['ERR_CONNECTION_RESET', ['Connection reset', `The connection was cut while it was in use. The usual causes are a server that stopped or restarted, or something in between that dropped it. ${REFUSAL}`]],
   ['ERR_CONNECTION_CLOSED', ['Connection closed', 'The other side closed the connection. The usual causes are a server that stopped or a proxy that dropped it.']],
   ['ERR_CONNECTION_TIMED_OUT', TIMED_OUT],
   ['ERR_TIMED_OUT', TIMED_OUT],
   ['ERR_NAME_NOT_RESOLVED', ['Server name not found', 'The browser could not find the name of the server (DNS). The usual causes are a mistyped host name or a name that does not exist.']],
   ['ERR_INTERNET_DISCONNECTED', ['No network connection', 'The computer that ran the check had no network connection.']],
   ['ERR_ADDRESS_UNREACHABLE', ['Address unreachable', 'The browser found no network path to the server. The usual causes are a wrong address or a firewall or network rule.']],
-  ['ERR_EMPTY_RESPONSE', ['Empty answer', 'The connection was closed without sending anything. The usual cause is a server that stopped while it handled the request.']],
+  ['ERR_EMPTY_RESPONSE', ['Empty answer', `The connection was closed without sending anything. The usual cause is a server that stopped while it handled the request. ${REFUSAL}`]],
   ['ERR_TOO_MANY_REDIRECTS', ['Too many redirects', 'The address kept sending the browser on to another address. The usual cause is a redirect loop.']],
   ['ERR_BLOCKED_BY_CLIENT', ['Blocked in the browser', 'The browser blocked it before it was sent. The usual cause is a blocking rule or extension in the browser or in the tool that ran the check.']],
   ['ERR_BLOCKED_BY_RESPONSE', ["Blocked by the answer's own rules", 'The headers of the answer told the browser not to use it on this page. The usual cause is a cross-origin rule of the other server.']],
   ['ERR_BLOCKED_BY_ORB', ['Blocked as the wrong kind of content', 'The browser blocked an answer from another site because its content did not fit what was asked for. The usual cause is an error page where an image or script was expected.']],
-  ['ERR_HTTP2_PROTOCOL_ERROR', ['Protocol error', 'The HTTP/2 connection broke a rule of the protocol. The usual cause is a fault in the server or in a proxy.']],
+  ['ERR_HTTP2_PROTOCOL_ERROR', ['Protocol error', `The HTTP/2 connection broke a rule of the protocol. The usual cause is a fault in the server or in a proxy. ${REFUSAL}`]],
   ['ERR_INCOMPLETE_CHUNKED_ENCODING', [CUT_SHORT, 'The answer ended before its last part arrived. The usual cause is a server that stopped while sending.']],
   ['ERR_CONTENT_LENGTH_MISMATCH', [CUT_SHORT, 'The size of the answer did not match the size the server announced. The usual cause is a server that stopped while sending.']],
   ['ERR_FAILED', ['The browser refused or lost the request', 'The browser gives only a general error here. This is usually a cross-origin (CORS) block: the other server did not allow this page to read the answer.']],
