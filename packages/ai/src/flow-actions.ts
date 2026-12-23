@@ -251,7 +251,7 @@ const ARIA_ROLES: ReadonlySet<string> = new Set(
 );
 
 /** What `work` gives, or null when it fails or takes longer than `ms`. */
-async function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
+export async function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(resolve, ms, null);
