@@ -87,7 +87,7 @@ export const CONFIG_REFERENCE: readonly ConfigRow[] = [
   row('crawl.maxPages', 'value', 'same', 'The most pages a crawl visits (1 to 1000).', { default: 50 }),
   row('crawl.sameOrigin', 'value', 'same', 'A crawl follows links on the origin of its start address only.', { default: true }),
   row('crawl.exclude', 'value', 'count', 'Path globs a crawl does not visit.', { default: [] }),
-  row('crawl.excludeQuery', 'value', 'count', 'Query parameter names: no link with one is visited or checked, in any command.', { default: [...DEFAULT_EXCLUDE_QUERY] }),
+  row('crawl.excludeQuery', 'value', 'count', 'Query parameters, as name or name=value: no link with one is visited or checked, in any command.', { default: [...DEFAULT_EXCLUDE_QUERY] }),
   row('crawl.robots', 'value', 'same', 'Whether a crawl obeys robots.txt: auto (only for a site that is not your baseURL), respect or ignore.', { default: 'auto' }),
   row('crawl.auth', 'names', 'none', 'The saved sign-in that every crawled page is requested with.', { noDefault: true, example: 'admin' }),
   row('baseline.file', 'path', 'none', 'The file that holds the findings you accepted.', { default: 'smokejumper/baseline.json' }),

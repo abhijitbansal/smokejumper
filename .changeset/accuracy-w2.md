@@ -6,7 +6,7 @@ Crawls and flows on real sites:
 
 - A flow click that opens a new tab is followed: the next steps run in that tab, under the same guards.
 - A step is matched against the names of controls first, whole before partial, and only then against plain text, so `Click "Save"` presses the Save button, not a heading that says Save. A skipped step says why (how many controls answer to the name, or none).
-- A crawl no longer visits links that act on a plain visit (`add-to-cart`, `delete`, `action` and the like); `crawl.excludeQuery` sets the names.
+- A crawl no longer visits links that act on a plain visit (`add-to-cart`, `delete`, `action=delete` and the like, also written `action[]=delete`); `crawl.excludeQuery` sets the list, as `name` or `name=value`.
 - A crawl of a site that is not your base URL obeys its `robots.txt`; `--ignore-robots` or `crawl.robots` changes that. A very large or crafted `robots.txt` cannot slow or fill the run. `/about` and `/about/` are checked once.
 - Query values such as `author=` and `keyword=` are no longer hidden in reports; secrets still are.
 

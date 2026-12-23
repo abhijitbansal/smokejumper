@@ -9,13 +9,17 @@ beforeAll(async () => {
   site = await startServer({
     routes: {
       '/': respond.html(
-        page('<a href="/product">product</a> <a href="/product?add-to-cart=5">add</a> <a href="/?Remove_Item=7">remove</a> <a href="/product?color=red">red</a> <a href="/old">old</a>'),
+        page(
+          '<a href="/product">product</a> <a href="/product?add-to-cart=5">add</a> <a href="/?Remove_Item=7">remove</a> <a href="/product?color=red">red</a> <a href="/old">old</a>' +
+            // `action` counts by its value only, also written as a list
+            ' <a href="/product?action=history">history</a> <a href="/product?action[]=delete">drop</a>',
+        ),
       ),
       '/product': respond.html(page('<p>product</p>')),
       // a link that looks harmless and leads to one that is not
       '/old': respond.redirect('/basket?action=empty'),
       '/basket': respond.html(page('<p>basket</p>')),
-      '/start': respond.redirect('/home?action=view'),
+      '/start': respond.redirect('/home?action=clear'),
       '/home': respond.html(page('<a href="/product">product</a>')),
     },
   });
@@ -26,7 +30,7 @@ beforeEach(() => {
 });
 
 const requested = (): string[] => site.requests.map((q) => q.url);
-const acting = (): string[] => requested().filter((url) => /add-to-cart|remove_item|action=/i.test(url));
+const acting = (): string[] => requested().filter((url) => /add-to-cart|remove_item|action(=empty|=clear|%5B|\[)/i.test(url));
 const project = (more: Record<string, unknown> = {}, specs: Record<string, string> = {}) =>
   tempProject({ 'smokejumper.config.yaml': configYaml({ baseURL: site.url, viewports: [1440], ...more }), ...specs });
 const rootSpec = { 'smokejumper/specs/home.md': '---\nroute: /\npurpose: p\nstatus: approved\n---\n' };
@@ -37,10 +41,10 @@ describe('crawl', () => {
     const result = await runCli(['crawl', site.url], { cwd });
     expect(result.code).toBe(0);
     expect(acting()).toEqual([]);
-    // positive control: the plain link and a harmless query are visited
-    expect(requested()).toEqual(expect.arrayContaining(['/product', '/product?color=red', '/old']));
-    expect((await latestRun(cwd)).report.run.excluded).toEqual({ patterns: [], paths: [], more: 0, byQuery: 3 });
-    expect(result.stderr).toContain('excluded: 3 links left out by their query (crawl.excludeQuery)\n');
+    // positive control: the plain link, a harmless query and a harmless action are visited
+    expect(requested()).toEqual(expect.arrayContaining(['/product', '/product?color=red', '/product?action=history', '/old']));
+    expect((await latestRun(cwd)).report.run.excluded).toEqual({ patterns: [], paths: [], more: 0, byQuery: 4 });
+    expect(result.stderr).toContain('excluded: 4 links left out by their query (crawl.excludeQuery)\n');
   });
 
   it('takes the list of the config in place of the default one', async () => {
@@ -52,13 +56,13 @@ describe('crawl', () => {
   });
 
   it.each([
-    ['the start URL has a listed parameter', '/home?action=view'],
+    ['the start URL has a listed parameter', '/home?action=clear'],
     ['the start URL redirects to one', '/start'],
   ])('still visits the page when %s', async (_what, path) => {
     const cwd = await project();
     const result = await runCli(['crawl', `${site.url}${path}`], { cwd });
     expect(result.code).toBe(0);
-    expect(requested()).toContain('/home?action=view');
+    expect(requested()).toContain('/home?action=clear');
     expect((await latestRun(cwd)).report.pages.length).toBeGreaterThan(0);
   });
 });
@@ -81,7 +85,7 @@ describe('run', () => {
     expect(result.code).toBe(0);
     expect(acting()).toEqual([]);
     expect(requested()).toContain('/product');
-    expect((await latestRun(cwd)).report.run.excluded).toEqual({ patterns: [], paths: [], more: 0, byQuery: 3 });
+    expect((await latestRun(cwd)).report.run.excluded).toEqual({ patterns: [], paths: [], more: 0, byQuery: 4 });
   });
 
   it('requests them with an empty list (control) and then has no left-out block', async () => {
