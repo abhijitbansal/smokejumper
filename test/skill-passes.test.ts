@@ -36,6 +36,20 @@ describe('the skill runs the visual pass as a job of its own', () => {
   });
 });
 
+// D444: a sub-agent gets the entries, not the text above them, so each step that briefs one has to carry the rule
+describe('the skill judges an invariant at both widths of an entry', () => {
+  it.each([
+    ['references/review.md', '6. **Read both reference files first**'],
+    ['references/qa-change.md', '3. **With the yes'],
+    ['references/qa-change.md', '- Judge in a sub-agent'],
+    ['references/answer.md', 'Judge each invariant'],
+  ])('%s, at %j', (file, start) => {
+    const line = lineOf(read(file), start);
+    expect(line).toContain('two screenshots');
+    expect(line).toContain('passes only when it holds in both');
+  });
+});
+
 describe('the skill says how many browser runs may go at once', () => {
   const files = readdirSync(skillDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md'));
 
