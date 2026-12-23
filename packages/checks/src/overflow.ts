@@ -180,7 +180,31 @@ function textIsClipped(el: Element, limit: number): boolean {
   return false;
 }
 
-/** The elements that hide part of their own text sideways, as text and not as an ellipsis, a line clamp, a scroll container or a screen-reader-only box. */
+/** What a control is called and how it is classed: an arrow is often an icon, with its meaning in a label or a class. */
+function wordsOf(control: Element): string {
+  const labelled = (control.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '');
+  const images = Array.from(control.querySelectorAll('img[alt]'), (img) => img.getAttribute('alt'));
+  return [control.getAttribute('aria-label'), control.getAttribute('title'), control.getAttribute('value'), control.getAttribute('class'), control.textContent, ...labelled, ...images].join(' ');
+}
+
+/**
+ * Whether the reader moves the content of `box`: it snaps as it scrolls, or a visible next or previous control sits in it or
+ * in one of its two nearest ancestors (not the body, where any such link of the page would count).
+ */
+function isPaged(box: Element): boolean {
+  if (styleOf(box).getPropertyValue('scroll-snap-type') !== 'none') return true;
+  let around: Element | null = box;
+  for (let level = 0; around && level <= 2 && around !== document.body; level++, around = around.parentElement) {
+    for (const control of Array.from(around.querySelectorAll('button, a[href], [role="button"], input[type="button"], input[type="image"]'))) {
+      const r = control.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0 || styleOf(control).visibility === 'hidden') continue;
+      if (/\b(next|prev|previous|forward|back)\b/i.test(wordsOf(control))) return true;
+    }
+  }
+  return false;
+}
+
+/** The elements that hide part of their own text sideways, as text and not as an ellipsis, a line clamp, a scroll container, a screen-reader-only box or a carousel. */
 function clipCandidates(els: Element[], arg: { ignore: string[] }, cssPath: (el: Element) => string): Candidate[] {
   const candidates: Candidate[] = [];
   for (const el of els) {
@@ -191,7 +215,7 @@ function clipCandidates(els: Element[], arg: { ignore: string[] }, cssPath: (el:
     if (s.getPropertyValue('-webkit-line-clamp') !== 'none' && s.getPropertyValue('-webkit-line-clamp') !== '') continue;
     if (isExcluded(el) || isSrOnly(el) || inScrollContainer(el)) continue;
     const box = el.getBoundingClientRect();
-    if (textIsClipped(el, box.right - (parseFloat(s.borderRightWidth) || 0))) {
+    if (textIsClipped(el, box.right - (parseFloat(s.borderRightWidth) || 0)) && !isPaged(el)) {
       candidates.push({
         kind: 'clip',
         selector: cssPath(el),
@@ -218,7 +242,7 @@ function scan(
 }
 
 /** What `scan` calls, in the page, by name. */
-const SCAN_HELPERS = [styleOf, isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, clipCandidates];
+const SCAN_HELPERS = [styleOf, isScrollX, isClipX, inScrollContainer, inClippingAncestor, isSrOnly, isExcluded, ignoreIndex, inFixedBox, isPickedAlready, kindOf, overflowingElements, widestElement, pageScrollCandidates, textIsClipped, wordsOf, isPaged, clipCandidates];
 
 /**
  * The page scrolled sideways in both scans and no element that is not ignored did it in both (they move, or are drawn

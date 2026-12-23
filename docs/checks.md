@@ -77,6 +77,7 @@ Detects horizontal layout breakage:
 Built-in false-positive rules:
 
 - Horizontal only: text clipped vertically (a "read more" box, a collapsed accordion) is never flagged.
+- A box whose content the reader moves does not clip it: it has a `scroll-snap-type`, or a visible control named or classed `next`, `prev`, `previous`, `forward` or `back` sits in the box or in one of its two nearest ancestors (below the `body`).
 - Skipped: anything inside a carousel (`[aria-roledescription*="carousel"]`), `pre` or `code`; screen-reader-only elements (boxes of 1 px or less, or absolutely positioned and clipped with `clip: rect(0 0 0 0)` or `clip-path: inset(50%)`); anything inside a horizontal scroll container (`overflow-x: auto` or `scroll`). Clipped text also skips form controls (`input`, `select`, `textarea`, `button`) and text truncated on purpose (`text-overflow: ellipsis`, `-webkit-line-clamp`). Page scroll also skips elements that are hidden, inside a box fixed to the screen (`position: fixed` with no transformed ancestor) or inside a clipping ancestor; a form control that itself reaches past the edge is named.
 - The re-check after 1 s drops anything that was not there both times. A page that scrolls sideways both times, but by no element that is in both (a ticker that is drawn anew, say), is reported as one finding on `html`; that one is suppressed only when `ignore` entries cover every element of both scans.
 
