@@ -129,7 +129,10 @@ describe('when two accessibility groups are one card', () => {
     ['utility classes of one word each','<input class="peer transition truncate" name="email">', '<input class="peer transition truncate" name="search">'],
     ['utility classes of two words', '<input class="appearance-none outline-none cursor-pointer" name="email">', '<input class="appearance-none outline-none cursor-pointer" name="search">'],
     ['the classes of a component library', '<input class="MuiInputBase-input MuiOutlinedInput-input css-1a2b3c" name="email">', '<input class="MuiInputBase-input MuiOutlinedInput-input css-1a2b3c" name="search">'],
-    ['a utility class, with no name', '<input class="form-control" id="email">', '<input class="form-control" id="search">'],
+    ['the class of the GOV.UK input', '<input class="govuk-input" name="email">', '<input class="govuk-input" name="search">'],
+    ['the classes of the Material and USWDS inputs', '<input class="mdc-text-field__input usa-input" name="email">', '<input class="mdc-text-field__input usa-input" name="search">'],
+    ['the classes of the Carbon, Salesforce and Prime inputs', '<input class="cds--text-input slds-input p-inputtext" name="email">', '<input class="cds--text-input slds-input p-inputtext" name="search">'],
+    ['a utility class, with no name','<input class="form-control" id="email">', '<input class="form-control" id="search">'],
     ['a utility class of two buttons', '<button class="btn btn-primary" id="save">', '<button class="btn btn-primary" id="close">'],
   ])('keeps two elements apart when all they share is %s', (_what, first, second) => {
     expect(pair(built(first), built(second))).toBe(2);

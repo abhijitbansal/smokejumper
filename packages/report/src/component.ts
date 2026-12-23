@@ -22,7 +22,7 @@ function openingTag(html: string): { tag: string; attributes: Map<string, string
 const UTILITY_SYNTAX = /[:[\]()/!@]|^-/;
 
 /** Class names that a library or a style tool writes on unrelated elements, by their first word. */
-const LIBRARIES: ReadonlySet<string> = new Set('ant chakra css mat mui'.split(' '));
+const LIBRARIES: ReadonlySet<string> = new Set('ant cds chakra css govuk mat mdc mui p slds usa'.split(' '));
 
 /** The words that utility and framework classes are made of; a class of these words only says how it looks, not what it is. */
 const COMMON_WORDS: ReadonlySet<string> = new Set(
