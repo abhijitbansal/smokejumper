@@ -16,7 +16,7 @@ const REFUSED_NOTE = ' (not gating: the other site may refuse automated browsers
 const ANONYMOUS_NOTE = ' (not gating: the run has no sign-in, and a server may rightly answer 401 to an anonymous visitor)';
 // a request with one of these changes nothing on the server, so it cannot have signed anyone in
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
-const CORS_URL =/Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
+const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
 
 interface Seen {
   target: string;
