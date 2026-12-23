@@ -33,8 +33,11 @@ export function PageNav({ current }: { current: 'try' | 'how' }) {
         pages={[{ ...howNav, current: current === 'how' }, configNav]}
       />
       <nav className="nav__end" aria-label={tryNav.pages}>
-        <a className="nav__github" href={site.repo} rel="noopener">
+        <a className="nav__ext" href={site.repo} rel="noopener">
           {nav.github}
+        </a>
+        <a className="nav__ext" href={site.npm} rel="noopener">
+          {nav.npm}
         </a>
         <a className="nav__try" href={tryNav.href} aria-current={here('try')}>
           {tryNav.label}

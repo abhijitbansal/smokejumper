@@ -375,11 +375,15 @@ code {
   align-items: center;
   gap: 1.1rem;
 }
-.nav__github {
+.nav__ext {
   display: none;
   font-size: 0.86rem;
   color: var(--text-2);
   text-decoration: none;
+}
+/* GitHub and npm are a pair, so they sit closer than the rest of the bar */
+.nav__ext + .nav__ext {
+  margin-left: -0.3rem;
 }
 /* The page link: a real page of its own, so it reads as a pill with a status dot, apart from the section links. */
 .nav__try {
@@ -446,21 +450,21 @@ code {
     transition: none;
   }
 }
-@media (min-width: 72rem) {
+@media (min-width: 76rem) {
   .nav__links {
     display: flex;
   }
 }
-@media (min-width: 36rem) {
-  .nav__github {
+@media (min-width: 40rem) {
+  .nav__ext {
     display: inline;
   }
 }
 
 /*
- * The section menu under 72 rem (T24): a <details> that opens a list under the bar. It needs no script to open, so
- * every section is reachable with scripts off. From 72 rem the bar's own list shows and the menu is hidden: below
- * that the seven links and the two page links do not fit on one line.
+ * The section menu under 76 rem (T24): a <details> that opens a list under the bar. It needs no script to open, so
+ * every section is reachable with scripts off. From 76 rem the bar's own list shows and the menu is hidden: below
+ * that the seven section links, GitHub, npm and the page links do not fit on one line.
  */
 .nav__menu {
   margin-right: auto;
@@ -527,7 +531,7 @@ code {
   background: var(--surface-2);
   color: var(--text);
 }
-@media (min-width: 72rem) {
+@media (min-width: 76rem) {
   .nav__menu {
     display: none;
   }
