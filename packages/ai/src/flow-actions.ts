@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Locator as PwLocator, Page } from 'playwright';
+import type { Locator as PwLocator, Page, Response as PwResponse } from 'playwright';
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
 import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
 import { namesADeed, PLACES_NOTE, placesOf, type Places } from './flow-places';
@@ -15,6 +15,9 @@ export interface Timeouts {
   idleMs: number;
   settleMs: number;
 }
+
+/** What a step sent, in the words of its error. A fill is not one: the same value typed again does no harm. */
+export type Sent = 'clicked' | 'selected' | 'gone to an address';
 
 /** What one action, one wait or one check needs of the flow it runs in. */
 export interface ActionScope {
@@ -43,8 +46,8 @@ export interface ActionScope {
   stepText?: string;
   /** Puts a line about the current step in the flow's warnings. */
   warnStep?: (message: string) => void;
-  /** Set once a click, a check or a key press of the current step was sent: the step then takes no other way. */
-  clicked?: boolean;
+  /** Set once the current step sent what must not be sent twice: the step then takes no other way. */
+  sent?: Sent;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -229,6 +232,30 @@ function barredRoute(url: URL, startUrl: string | undefined): string | undefined
   return `${url.pathname}${url.hash.split('?')[0]}`;
 }
 
+/** The network errors of a `goto` that never connected, so no request of it reached a server. */
+const NEVER_CONNECTED = /^page\.goto: net::ERR_(?:CONNECTION_REFUSED|NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|ADDRESS_UNREACHABLE|CONNECTION_TIMED_OUT)\b/;
+
+/**
+ * A `goto`, on record as sent unless it surely reached no server: a connection that was never made, with no answer before
+ * it (a redirect is an answer, and the address that gave it may have acted).
+ */
+async function load(scope: ActionScope, page: Page, url: string): Promise<void> {
+  let answered = false;
+  const hear = (response: PwResponse): void => {
+    answered ||= response.request().isNavigationRequest();
+  };
+  page.on('response', hear);
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+    scope.sent = 'gone to an address';
+  } catch (e) {
+    if (answered || !NEVER_CONNECTED.test(msg(e))) scope.sent = 'gone to an address';
+    throw e;
+  } finally {
+    page.off('response', hear);
+  }
+}
+
 /** `el` is the element the action names, when it names one; `guarded` is a pass that carries a sign-in or http access. */
 async function perform(scope: ActionScope, action: Action, el: PwLocator | undefined, guarded: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
@@ -250,7 +277,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         throw new SafetyStopError(maskPath(barred));
       }
       // a redirect hop is not routable, so where the goto ended is checked by runAction
-      await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
+      await load(scope, page, url.href);
       scope.acted?.('none');
       return undefined;
     }
@@ -261,7 +288,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       stopIfHalted();
       if (el === undefined) {
         // only a key press can name no element
-        scope.clicked = true;
+        scope.sent = 'clicked';
         await page.keyboard.press((action as Extract<Action, { kind: 'press' }>).key);
         scope.acted?.('can-open');
         return undefined;
@@ -273,18 +300,18 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       // asked again right before the input is sent: from there on the step has pressed something, whatever comes of it
       const sending = (): void => {
         stopIfHalted();
-        if (PRESSES.has(action.kind)) scope.clicked = true;
+        if (PRESSES.has(action.kind)) scope.sent = 'clicked';
       };
       if (label !== null) {
         if (!(await clickByLabel(page, el, label, actionMs, sending))) scope.warnStep?.('the click on the label of the box did not change it');
       } else if (action.kind === 'click') await triedFirst((o) => el.click(o), actionMs, sending);
-      else if (action.kind === 'check') await triedFirst((o) => el.check(o), actionMs, sending);
-      else if (action.kind === 'uncheck') await triedFirst((o) => el.uncheck(o), actionMs, sending);
+      else if (action.kind === 'check') await unchangedIsLeft(scope, triedFirst((o) => el.check(o), actionMs, sending));
+      else if (action.kind === 'uncheck') await unchangedIsLeft(scope, triedFirst((o) => el.uncheck(o), actionMs, sending));
       else if (action.kind === 'press') {
         sending();
         await el.press(action.key, { timeout: actionMs });
       } else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
-      else await el.selectOption(action.value, { timeout: actionMs });
+      else await choose(scope, el, action.value, stopIfHalted);
       scope.acted?.(tabEffect(action, opensTab));
       return fp;
     }
@@ -296,6 +323,46 @@ async function triedFirst(input: (o: { timeout: number; trial?: boolean }) => Pr
   await input({ timeout, trial: true });
   sending();
   await input({ timeout });
+}
+
+/** Playwright's words for a box that the one click left as it was: one that asks first, or is set a moment later. */
+const UNCHANGED_BOX = 'Clicking the checkbox did not change its state';
+
+/** A check or uncheck that clicked and saw no change warns, as a click does, and the expectation decides (D471). */
+async function unchangedIsLeft(scope: ActionScope, checked: Promise<void>): Promise<void> {
+  try {
+    await checked;
+  } catch (e) {
+    if (!msg(e).includes(UNCHANGED_BOX)) throw e;
+    scope.warnStep?.('the click on the box did not change it');
+  }
+}
+
+/**
+ * Chooses an option. No trial says beforehand whether one would be sent (the option can be gone, the element no list),
+ * so the list is listened to: still there and with nothing heard, nothing was sent. In doubt it was.
+ */
+async function choose(scope: ActionScope, el: PwLocator, value: string, stopIfHalted: () => void): Promise<void> {
+  const { actionMs } = scope.timeouts;
+  const listened = await el.evaluateHandle(
+    (node) => {
+      const list = node instanceof HTMLSelectElement ? node : ((node.closest('label') as HTMLLabelElement | null)?.control ?? node);
+      const state = { list, heard: false };
+      list.addEventListener('input', () => void (state.heard = true), { capture: true, once: true });
+      return state;
+    },
+    undefined,
+    { timeout: actionMs },
+  );
+  // listening takes a turn of the page: a stop that came meanwhile is heard before an option is chosen
+  stopIfHalted();
+  try {
+    await el.selectOption(value, { timeout: actionMs });
+  } catch (e) {
+    if ((await within(REASON_MS, listened.evaluate((state) => state.list.isConnected && !state.heard))) !== true) scope.sent = 'selected';
+    throw e;
+  }
+  scope.sent = 'selected';
 }
 
 /** What an action on an element can do about tabs: no browser lets a fill or a select open one. */

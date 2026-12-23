@@ -99,7 +99,7 @@ function flowOn(at: string, snapshot: string, reply: unknown) {
   const cached: unknown[] = [];
   const fake = fakeModel([{ when: 'URL:', reply }]);
   const context = {};
-  const page = { url: () => at, context: () => context, locator: () => ({ ariaSnapshot: async () => snapshot }), goto: async (url: string) => void sent.push(url) };
+  const page = { url: () => at, context: () => context, locator: () => ({ ariaSnapshot: async () => snapshot }), goto: async (url: string) => void sent.push(url), on: () => undefined, off: () => undefined };
   const ctx = {
     page,
     base: new URL(APP),
@@ -112,7 +112,7 @@ function flowOn(at: string, snapshot: string, reply: unknown) {
     cache: { get: () => undefined, set: (entry: unknown) => cached.push(entry) },
     counters: { calls: 0 },
   } as unknown as FlowRunCtx;
-  const trace: StepTrace = { offOrigin: false, safetyStopped: false, clicked: false, pending: undefined };
+  const trace: StepTrace = { offOrigin: false, safetyStopped: false, sent: false, pending: undefined };
   return { ctx, trace, sent, cached, fake };
 }
 
@@ -162,15 +162,14 @@ describe('a resolver answer that writes the mask', () => {
   });
 
   it('is turned down when only the error of the attempt before holds the word, for a step', async () => {
-    const stale = { kind: 'step', actions: [{ kind: 'goto', path: '/invite/REDACTED-gone' }] };
+    // the cached action finds nothing, so it has sent nothing, and its error names the masked address
+    const stale = { kind: 'step', actions: [{ kind: 'click', target: { css: 'a[href="/invite/REDACTED"]' } }] };
     const f = flowOn(at, '- heading "Welcome"', { actions: [{ kind: 'goto', path: '/invite/REDACTED' }] });
     f.ctx.cache.get = () => stale as ReturnType<FlowRunCtx['cache']['get']>;
-    // the cached action fails with an error that names the masked address
-    f.ctx.page.goto = async (url) => {
-      throw new Error(`page.goto: Timeout at ${url.replace(INVITE, 'REDACTED')}, /invite/REDACTED`);
-    };
+    const nothing = { filter: () => nothing, count: async () => 0, ariaSnapshot: async () => '- heading "Welcome"' };
+    f.ctx.page.locator = () => nothing as unknown as ReturnType<FlowRunCtx['page']['locator']>;
     const result = await resolveStep(f.ctx, f.trace, 0, 'Open the invitation again');
-    expect(asked(f.fake.requests[0]!)).toContain('Previous attempt failed: page.goto: Timeout');
+    expect(asked(f.fake.requests[0]!)).toContain('Previous attempt failed: no visible element matches {"css":"a[href=\\"/invite/REDACTED\\"]"}');
     expect(result).toMatchObject({ status: 'failed', error: expect.stringMatching(/^the model gave no usable actions .*REDACTED/) });
     expect(f.trace.pending).toBeUndefined();
   });

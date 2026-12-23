@@ -37,7 +37,7 @@ describe('a step is on record as having pressed something', () => {
   ])('after %s', async (_what, action) => {
     const scope = scopeOf(fakePage(() => undefined).page, () => null);
     await runActions(scope, [action]);
-    expect(scope.clicked).toBe(true);
+    expect(scope.sent).toBe('clicked');
   });
 
   it('not when the click fails before anything is sent', async () => {
@@ -49,7 +49,7 @@ describe('a step is on record as having pressed something', () => {
     );
     const scope = scopeOf(page, () => null);
     await expect(runActions(scope, CLICK)).rejects.toThrow('not visible');
-    expect(scope.clicked).toBeFalsy();
+    expect(scope.sent).toBeUndefined();
   });
 });
 
