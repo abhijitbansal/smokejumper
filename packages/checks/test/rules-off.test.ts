@@ -164,7 +164,7 @@ describe('every place a check reads devServer', () => {
       'gating: (gatesByRule || issue.gates === true) && !ctx.devServer,',
       "if (this.ctx.perf?.widest !== true || this.ctx.devServer) return;",
       // no second load of a slow page on a dev server, where its time gates nothing: no rule is left out
-      "if (this.load === null || this.load.loadMs <= slowFailMs || this.ctx.devServer) return;",
+      "if (this.load === null || this.ctx.devServer) return;",
       // the declaration itself
       'rulesOff: (run) => (run.devServer ? [...DEV_SERVER_SKIPPED] : []),',
     ],
