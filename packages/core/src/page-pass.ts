@@ -360,23 +360,48 @@ async function addPictures(st: PagePassState, findings: RunOutcome['findings']):
   });
 }
 
-/** Writes the request log and stops the trace, bounded by `traceMs`: a trace of a page that is stuck may never be written. Whether it was saved. */
-async function saveRecording(st: PagePassState, rels: { requestLog: string; trace: string }, hasReal: boolean, frozenLog: RequestLogEntry[] | undefined, findings: RunOutcome['findings']): Promise<boolean> {
-  const { input } = st;
-  await st.recorder.settle();
-  await writeFile(join(input.runDir, rels.requestLog), requestLogText(frozenLog ?? st.recorder.entries, input.scrub));
-  // bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it
-  let traceSaved = hasReal;
+/** The errors of a file that cannot be written: its name, its folder, the disk or the rights. */
+const UNWRITABLE = /\b(ENAMETOOLONG|ENOSPC|EDQUOT|EACCES|EPERM|EROFS|ENOENT|ENOTDIR|EISDIR|EMFILE|ENFILE)\b/;
+
+/** Writes the request log. A file that cannot be written is one page's loss, never the end of the run: a warning. */
+async function saveRequestLog(st: PagePassState, rel: string, entries: RequestLogEntry[], findings: RunOutcome['findings']): Promise<boolean> {
   try {
-    await bounded(st.context.tracing.stop(hasReal ? { path: join(input.runDir, rels.trace) } : undefined), st.traceMs);
+    await writeFile(join(st.input.runDir, rel), requestLogText(entries, st.input.scrub));
+    return true;
   } catch (e) {
-    if (!(e instanceof ReadTimeout)) throw e;
-    traceSaved = false;
-    // with no finding that names a trace, none was asked for: the page was not closed in time
-    st.warnings.push(`the trace could not be ${hasReal ? 'saved' : 'closed'}: no answer within ${st.traceMs / 1000} s`);
-    for (const finding of findings) delete finding.evidence.trace;
+    st.warnings.push(`the request log could not be saved (${(e as NodeJS.ErrnoException).code ?? 'write error'})`);
+    for (const finding of findings) delete finding.evidence.requestLog;
+    return false;
   }
-  return traceSaved;
+}
+
+/** Stops the trace, bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it. */
+async function saveTrace(st: PagePassState, rel: string, hasReal: boolean, findings: RunOutcome['findings']): Promise<boolean> {
+  try {
+    await bounded(st.context.tracing.stop(hasReal ? { path: join(st.input.runDir, rel) } : undefined), st.traceMs);
+    return hasReal;
+  } catch (e) {
+    const unwritable = e instanceof ReadTimeout ? undefined : UNWRITABLE.exec((e as Error).message)?.[1];
+    if (!(e instanceof ReadTimeout) && unwritable === undefined) throw e;
+    // with no finding that names a trace, none was asked for: the page was not closed in time
+    const why = unwritable === undefined ? `: no answer within ${st.traceMs / 1000} s` : ` (${unwritable})`;
+    st.warnings.push(`the trace could not be ${hasReal ? 'saved' : 'closed'}${why}`);
+    for (const finding of findings) delete finding.evidence.trace;
+    return false;
+  }
+}
+
+/** Writes the request log and the trace of a pass, and says which of them was saved. */
+export async function saveRecording(
+  st: PagePassState,
+  rels: { requestLog: string; trace: string },
+  hasReal: boolean,
+  frozenLog: RequestLogEntry[] | undefined,
+  findings: RunOutcome['findings'],
+): Promise<{ logSaved: boolean; traceSaved: boolean }> {
+  await st.recorder.settle();
+  const logSaved = await saveRequestLog(st, rels.requestLog, frozenLog ?? st.recorder.entries, findings);
+  return { logSaved, traceSaved: await saveTrace(st, rels.trace, hasReal, findings) };
 }
 
 /** The reads of the page after its checks: links, screenshots and text, in the order that keeps a stuck page from blocking the rest. */
@@ -420,7 +445,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   const hasReal = raw.some((r) => r.finding.suppressedBy === undefined && r.finding.checkId !== 'security');
   const unpictured = attachEvidence(st, raw, rels, hasReal);
   const appVersion = await readAppVersion(st);
-  const traceSaved = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
+  const { logSaved, traceSaved } = await saveRecording(st, rels, hasReal, read.frozenLog, unpictured);
   const findings = await addPictures(st, unpictured);
 
   const result: PageResult = {
@@ -431,8 +456,8 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     status: st.status,
     durationMs: Date.now() - st.started,
     metrics,
-    requestLog: rels.requestLog,
   };
+  if (logSaved) result.requestLog = rels.requestLog;
   if (read.screenshot) result.screenshot = read.screenshot;
   if (read.screenshotFull) result.screenshotFull = read.screenshotFull;
   if (read.screenshotParts.length > 0) result.screenshotParts = read.screenshotParts;
