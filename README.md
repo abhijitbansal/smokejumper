@@ -24,6 +24,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 | `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
 | `perf` | Nine audits and two time rules (heavy pages, large scripts, slow calls) and your own budgets | a page load or a request over 10 s; budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
+| `layout` | A fixed or sticky box over text or a button; content that runs into the next block | never (advisory) |
 
 Each check, its false-positive rules and its limits: [docs/checks.md](docs/checks.md). An optional model runs written flows and advisory judgments ([docs/ai.md](docs/ai.md)).
 ## Install

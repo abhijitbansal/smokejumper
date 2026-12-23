@@ -138,6 +138,7 @@
                   "vitals",
                   "perf",
                   "security",
+                  "layout",
                   "flow"
                 ]
               },

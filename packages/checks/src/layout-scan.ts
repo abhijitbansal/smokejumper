@@ -1,0 +1,284 @@
+/**
+ * What the `layout` check runs in the page. `evalInPage` sends these functions as source (D71): each refers to nothing but
+ * the page's globals and the others, so it takes what it reads as a parameter.
+ */
+
+export interface LayoutArg {
+  ignore: string[];
+  /** elements looked at */
+  cap: number;
+  /** findings of one rule */
+  max: number;
+  /** the least height and width of a fixed or sticky box */
+  minBox: number;
+  /** a fixed or sticky bar at the top edge, at least this share of the width and at most this share of the height, is the page's header */
+  topBar: { width: number; height: number };
+  /** how far past its block a text or control must reach */
+  spill: number;
+  /** covered texts named in one finding */
+  named: number;
+}
+
+export interface LayoutCandidate {
+  rule: 'covered' | 'spills';
+  selector: string;
+  ignoreIdx: number;
+  /** `covered`: the first texts and controls under the box */
+  covered?: string[];
+  /** `covered`: how many texts and controls are under the box */
+  count?: number;
+  /** `spills`: how far the content reaches past its block, in px */
+  past?: number;
+  /** `spills`: how many more blocks of the same tag and class list do the same */
+  sameKind?: number;
+}
+
+export interface LayoutScan {
+  candidates: LayoutCandidate[];
+  examined: number;
+  total: number;
+  /** a rule had more findings than `max` */
+  cut: boolean;
+  viewportWidth: number;
+}
+
+export function styleOf(e: Element): CSSStyleDeclaration {
+  return getComputedStyle(e);
+}
+export function isShown(e: Element): boolean {
+  const r = e.getBoundingClientRect();
+  // 1 px and less is a screen-reader-only box
+  return r.width > 1 && r.height > 1 && e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+}
+export function isControl(e: Element): boolean {
+  return e.matches('a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"]');
+}
+export function hasOwnText(e: Element): boolean {
+  return Array.from(e.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.nodeValue ?? '').trim() !== '');
+}
+/**
+ * The box of what is read or used: the whole of a control, else the lines of the element's own text. A font's box is taller
+ * than a tight line, so a line counts no higher than its line height.
+ */
+export function contentRect(e: Element): DOMRect {
+  if (isControl(e)) return e.getBoundingClientRect();
+  const rects = Array.from(e.childNodes).flatMap((n) => {
+    if (n.nodeType !== Node.TEXT_NODE || (n.nodeValue ?? '').trim() === '') return [];
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    return Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+  });
+  if (rects.length === 0) return new DOMRect();
+  // `normal` parses to NaN, and then nothing is taken off
+  const lineHeight = parseFloat(styleOf(e).lineHeight);
+  const overhang = (r: DOMRect) => (lineHeight < r.height ? (r.height - lineHeight) / 2 : 0);
+  const left = Math.min(...rects.map((r) => r.left));
+  const top = Math.min(...rects.map((r) => r.top + overhang(r)));
+  return new DOMRect(left, top, Math.max(...rects.map((r) => r.right)) - left, Math.max(...rects.map((r) => r.bottom - overhang(r))) - top);
+}
+export function nameOfElement(e: Element): string {
+  const text = (e.textContent ?? '').replace(/\s+/g, ' ').trim() || e.getAttribute('aria-label') || e.getAttribute('value') || `<${e.tagName.toLowerCase()}>`;
+  return text.length > 40 ? `${text.slice(0, 39)}…` : text;
+}
+export function ignoreIndex(e: Element, ignore: string[]): number {
+  return ignore.findIndex((sel) => {
+    try {
+      return e.closest(sel) !== null;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export function alphaOf(color: string): number {
+  const slash = /\/\s*([\d.]+)(%?)\s*\)$/.exec(color);
+  if (slash) return Number(slash[1]) / (slash[2] ? 100 : 1);
+  const rgba = /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color);
+  if (rgba) return Number(rgba[1]);
+  return color === 'transparent' ? 0 : 1;
+}
+/** Whether what is drawn at `hit`, inside `box`, hides what is behind it. */
+export function hides(hit: Element, box: Element): boolean {
+  for (let p: Element | null = hit; p; p = p.parentElement) {
+    const s = styleOf(p);
+    if (Number(s.opacity) < 0.9) return false;
+    if (/^(IMG|VIDEO|CANVAS|IFRAME|INPUT|SELECT|TEXTAREA)$/.test(p.tagName) || s.backgroundImage !== 'none' || alphaOf(s.backgroundColor) >= 0.9) return true;
+    if (p === box) return false;
+  }
+  return false;
+}
+/**
+ * Whether the box lies over `r`: at the centre and the four inner corners, at least three points show the box. A point outside
+ * the screen hits nothing, so an element less than half inside it never gets three.
+ */
+export function liesOver(box: Element, r: DOMRect): boolean {
+  const inset = 2;
+  const points: Array<[number, number]> = [
+    [r.left + r.width / 2, r.top + r.height / 2],
+    [r.left + inset, r.top + inset],
+    [r.right - inset, r.top + inset],
+    [r.left + inset, r.bottom - inset],
+    [r.right - inset, r.bottom - inset],
+  ];
+  return points.filter(([x, y]) => {
+    const hit = document.elementFromPoint(x, y);
+    return hit !== null && box.contains(hit) && hides(hit, box);
+  }).length >= 3;
+}
+/**
+ * Whether the reader can scroll `e` out from under the box and still see it: what a fixed bar lies over in the middle of a
+ * long page is one scroll away. Content of a fixed or sticky box does not move with the page.
+ */
+export function canScrollClear(e: Element, r: DOMRect, box: DOMRect): boolean {
+  let down = 0;
+  let up = 0;
+  for (let p: Element | null = e; p; p = p.parentElement) {
+    const s = styleOf(p);
+    if (s.position === 'fixed' || s.position === 'sticky') return false;
+    if (p !== document.body && p !== document.documentElement && p !== e && (s.overflowY === 'auto' || s.overflowY === 'scroll')) {
+      down += p.scrollHeight - p.clientHeight - p.scrollTop;
+      up += p.scrollTop;
+    }
+  }
+  const page = document.documentElement;
+  down += page.scrollHeight - page.clientHeight - window.scrollY;
+  up += window.scrollY;
+  const roomAbove = box.top >= r.height;
+  const roomBelow = page.clientHeight - box.bottom >= r.height;
+  return (roomAbove && r.bottom - box.top <= down) || (roomBelow && box.bottom - r.top <= up);
+}
+export function fillsViewport(r: DOMRect): boolean {
+  const page = document.documentElement;
+  return r.left <= 1 && r.top <= 1 && r.right >= page.clientWidth - 1 && r.bottom >= page.clientHeight - 1;
+}
+/** A modal is open: a dialog that says so, or a see-through layer over the whole screen that takes the clicks. */
+export function isModalOpen(els: Element[]): boolean {
+  return els.some((e) => {
+    if (e.matches('[aria-modal="true"], dialog:modal')) return isShown(e);
+    const s = styleOf(e);
+    if (s.position !== 'fixed' || s.pointerEvents === 'none' || !fillsViewport(e.getBoundingClientRect()) || !isShown(e)) return false;
+    const alpha = alphaOf(s.backgroundColor);
+    return alpha > 0 && alpha < 0.9;
+  });
+}
+/** The fixed and sticky boxes that could lie over the page's content: not the page's header, not one that is the whole screen. */
+export function overlayBoxes(els: Element[], arg: LayoutArg): Element[] {
+  const page = document.documentElement;
+  const boxes: Element[] = [];
+  for (const e of els) {
+    const position = styleOf(e).position;
+    if ((position !== 'fixed' && position !== 'sticky') || !isShown(e) || boxes.some((outer) => outer.contains(e))) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < arg.minBox || r.height < arg.minBox || fillsViewport(r)) continue;
+    if (r.top <= 1 && r.width >= arg.topBar.width * page.clientWidth && r.height <= arg.topBar.height * page.clientHeight) continue;
+    boxes.push(e);
+  }
+  return boxes;
+}
+export function coveredCandidates(els: Element[], arg: LayoutArg, cssPath: (el: Element) => string): LayoutCandidate[] {
+  if (isModalOpen(els)) return [];
+  const boxes = overlayBoxes(els, arg);
+  if (boxes.length === 0) return [];
+  const page = document.documentElement;
+  const content = els.filter((e) => e !== document.body && e !== page && (isControl(e) || hasOwnText(e)) && isShown(e));
+  const found: LayoutCandidate[] = [];
+  for (const box of boxes) {
+    const boxRect = box.getBoundingClientRect();
+    const under: Element[] = [];
+    for (const e of content) {
+      // what is inside a control already named is that control
+      if (box.contains(e) || e.contains(box) || under.some((named) => named.contains(e))) continue;
+      const r = contentRect(e);
+      if (r.width <= 1 || r.height <= 1) continue;
+      // hit tests are the slow part: only for what the box's own rect touches
+      if (r.right <= boxRect.left || r.left >= boxRect.right || r.bottom <= boxRect.top || r.top >= boxRect.bottom) continue;
+      if (!liesOver(box, r) || canScrollClear(e, r, boxRect)) continue;
+      under.push(e);
+    }
+    if (under.length === 0) continue;
+    found.push({ rule: 'covered', selector: cssPath(box), ignoreIdx: ignoreIndex(box, arg.ignore), covered: under.slice(0, arg.named).map(nameOfElement), count: under.length });
+  }
+  return found;
+}
+
+/** A block the flow of the page places: not taken out of it, not shifted or turned. */
+export function isPlacedByFlow(e: Element): boolean {
+  const s = styleOf(e);
+  if (s.position === 'absolute' || s.position === 'fixed') return false;
+  if (s.transform !== 'none' || s.getPropertyValue('translate') !== 'none' || s.getPropertyValue('rotate') !== 'none' || s.getPropertyValue('scale') !== 'none') return false;
+  return s.position !== 'relative' || [s.top, s.left, s.right, s.bottom].every((v) => v === 'auto' || v === '0px');
+}
+export function isBlock(e: Element): boolean {
+  return ['block', 'flex', 'grid', 'flow-root', 'list-item', 'inline-block', 'inline-flex', 'inline-grid'].includes(styleOf(e).display);
+}
+/** A negative margin pulls a box out of its block on purpose. */
+export function isPulledOut(e: Element): boolean {
+  const s = styleOf(e);
+  return [s.marginTop, s.marginRight, s.marginBottom, s.marginLeft].some((v) => parseFloat(v) < 0);
+}
+/** How far the part of `r` that is past `own` reaches into `next`: 0 when it does not. */
+export function spillInto(r: DOMRect, own: DOMRect, next: DOMRect, least: number): number {
+  const overlaps = (top: number, bottom: number, left: number, right: number) => bottom - top > 1 && right - left > 1;
+  const top = Math.max(r.top, next.top);
+  const bottom = Math.min(r.bottom, next.bottom);
+  const left = Math.max(r.left, next.left);
+  const right = Math.min(r.right, next.right);
+  const below = r.bottom - own.bottom;
+  if (below > least && overlaps(Math.max(top, own.bottom), bottom, left, right)) return below;
+  const after = r.right - own.right;
+  if (after > least && overlaps(top, bottom, Math.max(left, own.right), right)) return after;
+  const before = own.left - r.left;
+  return before > least && overlaps(top, bottom, left, Math.min(right, own.left)) ? before : 0;
+}
+/** The innermost block around `e` whose next sibling `e` reaches into, or null. */
+export function spilledBlock(e: Element, least: number): { block: Element; past: number } | null {
+  const r = contentRect(e);
+  if (r.width <= 1 || r.height <= 1) return null;
+  for (let block: Element | null = e; block && block !== document.body; block = block.parentElement) {
+    // what a block clips is never drawn past it; a control's own box is what is drawn
+    const s = styleOf(block);
+    if ((s.overflowX !== 'visible' || s.overflowY !== 'visible') && !(block === e && isControl(e))) return null;
+    const next = block.nextElementSibling;
+    if (next && isBlock(block) && isBlock(next) && isShown(next) && isPlacedByFlow(next) && isPlacedByFlow(block)) {
+      const past = spillInto(r, block.getBoundingClientRect(), next.getBoundingClientRect(), least);
+      if (past > 0) return { block, past };
+    }
+    if (!isPlacedByFlow(block) || isPulledOut(block)) return null;
+  }
+  return null;
+}
+export function spillCandidates(els: Element[], arg: LayoutArg, cssPath: (el: Element) => string): LayoutCandidate[] {
+  const kinds = new Map<string, LayoutCandidate>();
+  const seen = new Set<Element>();
+  for (const e of els) {
+    if (!(isControl(e) || hasOwnText(e)) || !isShown(e)) continue;
+    const spill = spilledBlock(e, arg.spill);
+    if (!spill || seen.has(spill.block)) continue;
+    seen.add(spill.block);
+    const ignoreIdx = ignoreIndex(spill.block, arg.ignore);
+    const kind = JSON.stringify([spill.block.tagName, Array.from(spill.block.classList).sort(), ignoreIdx]);
+    const known = kinds.get(kind);
+    if (known) known.sameKind = (known.sameKind ?? 0) + 1;
+    else kinds.set(kind, { rule: 'spills', selector: cssPath(spill.block), ignoreIdx, past: Math.round(spill.past) });
+  }
+  return Array.from(kinds.values());
+}
+
+export function scanLayout(arg: LayoutArg, cssPath: (el: Element) => string): LayoutScan {
+  const all = Array.from(document.querySelectorAll('body *'));
+  const els = all.slice(0, arg.cap);
+  const rules = [coveredCandidates(els, arg, cssPath), spillCandidates(els, arg, cssPath)];
+  return {
+    candidates: rules.flatMap((found) => found.slice(0, arg.max)),
+    examined: els.length,
+    total: all.length,
+    cut: rules.some((found) => found.length > arg.max),
+    viewportWidth: document.documentElement.clientWidth,
+  };
+}
+
+/** What `scanLayout` calls, in the page, by name. */
+export const LAYOUT_HELPERS = [
+  styleOf, isShown, isControl, hasOwnText, contentRect, nameOfElement, ignoreIndex, alphaOf, hides, liesOver, canScrollClear, fillsViewport, isModalOpen,
+  overlayBoxes, coveredCandidates, isPlacedByFlow, isBlock, isPulledOut, spillInto, spilledBlock, spillCandidates,
+];

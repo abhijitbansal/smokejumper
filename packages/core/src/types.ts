@@ -16,7 +16,8 @@ export type CheckId =
   | 'broken-links'
   | 'vitals'
   | 'perf'
-  | 'security';
+  | 'security'
+  | 'layout';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 

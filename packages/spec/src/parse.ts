@@ -156,6 +156,7 @@ function checkUnknownKeys(
 function suppressionProblem(id: keyof ChecksConfig, pattern: string): string | null {
   switch (id) {
     case 'overflow':
+    case 'layout':
       return isBlanketSelector(pattern) ? `"${pattern}": ${BLANKET_REASON}` : null;
     case 'a11y': {
       const [rule = '', ...rest] = pattern.trim().split(/\s+/);

@@ -1,0 +1,103 @@
+/**
+ * The `layout` check: a box that stays on the screen over text or a control (`covered`), and content that reaches out of its
+ * block into the next one (`spills`). Both are advisory: a finding never fails a run, and a page it cannot read is a warning.
+ */
+import type { Page } from 'playwright';
+import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
+import { evalInPage } from './in-page';
+import { LAYOUT_HELPERS, scanLayout, type LayoutCandidate, type LayoutScan } from './layout-scan';
+
+const ELEMENT_CAP = 5000;
+const MAX_PER_RULE = 10;
+const RECHECK_MS = 1000;
+const MIN_BOX_PX = 40;
+const TOP_BAR = { width: 0.9, height: 0.2 };
+const SPILL_PX = 8;
+const NAMED = 3;
+
+function message(c: LayoutCandidate, width: number): string {
+  if (c.rule === 'covered') {
+    const texts = (c.covered ?? []).map((t) => `"${t}"`).join(', ');
+    const more = (c.count ?? 0) - (c.covered?.length ?? 0);
+    return `${c.selector} covers ${texts}${more > 0 ? ` and ${more} more` : ''} at ${width}px`;
+  }
+  const like = c.sameKind === undefined ? '' : ` (and ${c.sameKind} more like it)`;
+  return `Content of ${c.selector} reaches ${c.past}px past it into the block that follows, at ${width}px${like}`;
+}
+
+class LayoutSession implements CheckSession {
+  private result: LayoutScan | null = null;
+  private failure: string | null = null;
+  constructor(private readonly ctx: CheckContext) {}
+
+  async setup(): Promise<void> {}
+
+  private measure(page: Page): Promise<LayoutScan> {
+    return evalInPage(
+      page,
+      scanLayout,
+      { ignore: this.ctx.suppressions.map((s) => s.pattern), cap: ELEMENT_CAP, max: MAX_PER_RULE, minBox: MIN_BOX_PX, topBar: TOP_BAR, spill: SPILL_PX, named: NAMED },
+      LAYOUT_HELPERS,
+    );
+  }
+
+  /** Measured twice, 1 s apart: what is there only once is moving. */
+  async collect(page: Page): Promise<void> {
+    try {
+      const first = await this.measure(page);
+      if (first.candidates.length === 0) {
+        this.result = first;
+        return;
+      }
+      await page.waitForTimeout(RECHECK_MS);
+      const second = await this.measure(page);
+      const stable = new Set(first.candidates.map((c) => `${c.rule}:${c.selector}`));
+      this.result = { ...second, candidates: second.candidates.filter((c) => stable.has(`${c.rule}:${c.selector}`)) };
+    } catch (error) {
+      this.failure = `layout could not read the page: ${(error as Error).message.split('\n')[0]}`;
+    }
+  }
+
+  warnings(): string[] {
+    if (this.failure !== null) return [this.failure];
+    const r = this.result;
+    return r && r.examined < r.total ? [`layout examined ${r.examined} of ${r.total} elements`] : [];
+  }
+
+  /** `layout` when it looked at part of the page only, or had more findings of a rule than it lists. */
+  capped(): string[] {
+    const r = this.result;
+    return this.failure !== null || (r && (r.cut || r.examined < r.total)) ? ['layout'] : [];
+  }
+
+  async evaluate(): Promise<RawFinding[]> {
+    const r = this.result;
+    if (!r) return [];
+    return r.candidates.map((c): RawFinding => {
+      const details: Record<string, unknown> = { ruleId: c.rule, viewportWidth: r.viewportWidth };
+      if (c.covered !== undefined) details.covered = c.covered;
+      if (c.count !== undefined) details.count = c.count;
+      if (c.past !== undefined) details.past = c.past;
+      if (c.sameKind !== undefined) details.sameKind = c.sameKind;
+      const finding: RawFinding = {
+        checkId: 'layout',
+        severity: 'medium',
+        gating: false,
+        message: message(c, r.viewportWidth),
+        target: `${c.rule}:${c.selector}`,
+        selector: c.selector,
+        details,
+      };
+      const ignored = c.ignoreIdx >= 0 ? this.ctx.suppressions[c.ignoreIdx] : undefined;
+      if (ignored) finding.suppressedBy = ignored;
+      return finding;
+    });
+  }
+}
+
+export const layout: CheckPlugin = {
+  id: 'layout',
+  listener: false,
+  needsPage: false,
+  create: (ctx) => new LayoutSession(ctx),
+};

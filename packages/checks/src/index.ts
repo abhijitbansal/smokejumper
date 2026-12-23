@@ -4,12 +4,13 @@ import { brokenLinks } from './broken-links';
 import { consoleCheck } from './console';
 import { duplicateRequests } from './duplicate-requests';
 import { failedRequests } from './failed-requests';
+import { layout } from './layout';
 import { overflow } from './overflow';
 import { perf } from './perf';
 import { security } from './security';
 import { vitals } from './vitals';
 
-export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security };
+export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security, layout };
 export { findDuplicateRequests, type DuplicateGroup, type DuplicateLogEntry } from './duplicate-requests';
 export const defaultChecks: CheckPlugin[] = [
   overflow,
@@ -21,4 +22,5 @@ export const defaultChecks: CheckPlugin[] = [
   vitals,
   perf,
   security,
+  layout,
 ];

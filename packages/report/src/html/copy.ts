@@ -786,6 +786,10 @@ const SOURCES: Record<Finding['source'], RuleCopy> = {
     todo: 'Open the Performance tab for the value and its limit, then fix the largest cause on that route.',
   },
   security: { title: 'Security tip', todo: 'Read the finding, then fix it on the server or in the page. A leaked secret also needs a new key.' },
+  layout: {
+    title: 'Something covers or runs into something else',
+    todo: 'Open the page at that width and look. If a box hides a button or a text, or one block runs into the next, change its size or place. A tip does not fail the run.',
+  },
   flow: {
     title: 'A user journey broke',
     todo: 'Repeat the journey by hand at the step that failed, then fix the page or update the step in the spec.',
