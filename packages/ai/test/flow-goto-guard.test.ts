@@ -1,0 +1,68 @@
+/**
+ * A `goto` step of a signed-in flow to a sign-out or delete address is refused before the load (D304, D452). The browser guard
+ * reads the path of a request, and the part of an address after `#` reaches no server, so the step asks first.
+ */
+import type { BrowserContext } from 'playwright';
+import { describe, expect, it } from 'vitest';
+import { createSkippedPaths, guardDestructiveRequests, SAFETY_STOP_MARK, type OriginGuard } from '@smokejumper/core';
+import { runActions, type ActionScope } from '../src/flow-actions';
+
+const APP = 'http://app.test';
+
+/** One `goto` step in a page of a context that has the signed-in guard, or has none; `loaded` is what the page was sent to. */
+async function goTo(path: string, { guarded = true, ...scope }: { guarded?: boolean; excludeQuery?: string[]; startUrl?: string } = {}) {
+  const loaded: string[] = [];
+  const context = { route: async () => undefined };
+  const page = { context: () => context, goto: async (url: string) => void loaded.push(url) };
+  if (guarded) await guardDestructiveRequests(context as unknown as BrowserContext, APP, createSkippedPaths());
+  const stopped = await runActions(
+    {
+      page,
+      base: new URL(APP),
+      guard: { takeBlocked: () => null, foreignOrigin: () => null } as unknown as OriginGuard,
+      halted: () => null,
+      timeouts: { resolveMs: 0, actionMs: 0, idleMs: 0, settleMs: 0 },
+      ...scope,
+    } as unknown as ActionScope,
+    [{ kind: 'goto', path }],
+  ).then(
+    () => null,
+    (e: Error) => e,
+  );
+  return { stopped: stopped && { name: stopped.name, message: stopped.message }, loaded };
+}
+
+const stopOf = (path: string) => ({ name: 'SafetyStopError', message: expect.stringContaining(`${SAFETY_STOP_MARK} ${path}: `) });
+
+describe('a goto step of a flow that carries a sign-in', () => {
+  it.each([
+    ['/logout', '/logout'],
+    ['/#/logout', '/#/logout'],
+    ['/#!/account/delete', '/#!/account/delete'],
+    ['/app#/account%2Flogout', '/app#/account%2Flogout'],
+    ['/app#/x/%2E%2E/signout?from=menu', '/app#/x/%2E%2E/signout'],
+  ])('is refused to %s before anything is loaded', async (path, named) => {
+    expect(await goTo(path)).toEqual({ stopped: stopOf(named), loaded: [] });
+  });
+
+  it.each(['/#/cart?action=delete', '/app#!/cart?id=1&action=Delete'])('is refused to %s, whose query inside the hash is listed', async (path) => {
+    expect(await goTo(path, { excludeQuery: ['action=delete'] })).toMatchObject({ stopped: { name: 'SafetyStopError' }, loaded: [] });
+  });
+
+  it('reads the default list of queries when the run names none', async () => {
+    expect(await goTo('/#/menu?action=logout')).toMatchObject({ stopped: { name: 'SafetyStopError' }, loaded: [] });
+  });
+
+  it.each(['/account', '/#/account', '/#/cart?action=add', '/#/search?q=logout', '/docs#logout-help'])('loads %s', async (path) => {
+    expect(await goTo(path, { excludeQuery: ['action=delete'] })).toEqual({ stopped: null, loaded: [`${APP}${path}`] });
+  });
+
+  it('loads the page the flow started at, whatever it is called, as the guard does', async () => {
+    expect(await goTo('/delete-account', { startUrl: `${APP}/delete-account` })).toEqual({ stopped: null, loaded: [`${APP}/delete-account`] });
+    expect(await goTo('/delete-account#/logout', { startUrl: `${APP}/delete-account` })).toMatchObject({ stopped: { name: 'SafetyStopError' }, loaded: [] });
+  });
+
+  it('loads any address of the app when the run carries no sign-in', async () => {
+    expect(await goTo('/#/logout', { guarded: false })).toEqual({ stopped: null, loaded: [`${APP}/#/logout`] });
+  });
+});

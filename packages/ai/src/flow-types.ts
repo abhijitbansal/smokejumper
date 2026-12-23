@@ -16,6 +16,8 @@ export interface FlowEnv {
   timeouts: Timeouts;
   warn: (w: string) => void;
   log: Logger;
+  /** `crawl.excludeQuery`, for a `goto` step (D438) */
+  excludeQuery?: readonly string[] | undefined;
   /** the spec's action cache, loaded once per spec */
   cacheFor: (spec: Spec) => Promise<ActionCache>;
 }
