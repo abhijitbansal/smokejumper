@@ -65,11 +65,11 @@ describe('one label fault on 23 fields of one component', () => {
     for (const word of WORDS) expect(cardOf(r)).toContain(`<code>#${word}</code>`);
   });
 
-  it('lists every place in the row of the PR comment', () => {
+  it('lists ten places in the row of the PR comment and counts the rest', () => {
     const rows = renderMarkdown(r).split('\n').filter((line) => line.startsWith('| Must fix '));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toContain('23 elements');
-    for (const word of WORDS) expect(rows[0]).toContain(`#${word}`);
+    const cell = /<details><summary>23 elements<\/summary>(.*?)<\/details>/.exec(rows[0]!)?.[1];
+    expect(cell?.split('<br>')).toEqual([...r.findings.slice(0, 10).map((f) => f.selector), '…and 13 more elements in the full report']);
   });
 
   it('names a finding of each field for Ignore everywhere', () => {

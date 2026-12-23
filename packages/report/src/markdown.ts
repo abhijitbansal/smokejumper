@@ -243,8 +243,8 @@ function rowTarget(group: FindingGroup): string | RawCell {
   return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
 }
 
-/** The most elements one row of the comment lists; the full report lists all. */
-const PLACES_PER_ROW = 50;
+/** The most elements one row of the comment lists, so that long rows do not push later ones out of it; the full report lists all. */
+const PLACES_PER_ROW = 10;
 
 function placesCell(group: FindingGroup): RawCell {
   const places = [...new Set(group.members.map(target))];
