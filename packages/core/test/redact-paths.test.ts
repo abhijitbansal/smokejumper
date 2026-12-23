@@ -110,6 +110,24 @@ describe('one pass masks all that a second would', () => {
 
     expect(differs.slice(0, 5)).toEqual([]);
   });
+
+  it('holds for the shapes of frameworks and services, in paths of up to three segments', () => {
+    const shapes = [
+      ...segments, 'key', 'aB3xY9QkaB3xY9Qk.aB3xY9Qk', `MQ-c3x1ab-${HEX}`, 'password:Xk9mQ2vL7pRt', 'ci:pw@10.0.0.1',
+      `bot123456789:${'AAExample'.repeat(4)}`, 'main.css.gz',
+    ];
+    let paths = [''];
+    const differs: string[] = [];
+    for (let length = 1; length <= 3; length += 1) {
+      paths = paths.flatMap((path) => shapes.map((segment) => `${path}/${segment}`));
+      for (const path of paths) {
+        const once = redactText(path);
+        if (redactText(once) !== once) differs.push(path);
+      }
+    }
+
+    expect(differs.slice(0, 5)).toEqual([]);
+  });
 });
 
 describe('a query value that holds a credential, plain or encoded, is masked whole', () => {
@@ -209,6 +227,116 @@ describe('an ordinary path stays as it is written', () => {
   });
 });
 
+// base64 of no real key: one unbroken run of mixed classes
+const RUN = 'aB3xY9Qk'.repeat(5);
+/** Built from parts, so that no scanner reads a bot or a webhook token in this file. */
+const BOT = ['AAExample', 'ExampleExample', 'ExampleExample'].join('');
+
+describe('an ordinary address of a shop, a blog, a wiki, a doc or a package stays', () => {
+  it.each([
+    // a slug of words with a part that mixes letters and digits, after a word such as `shared` or `reset`
+    '/shared/iphone15-pro-max-silicone-case',
+    '/shared/galaxy-s24-ultra-leather-wallet',
+    '/shared/with-me/iphone15-pro-max-silicone-case',
+    '/shared/2024-annual-report-Q3-final-v2b',
+    '/shared/Documents/Q3-2024-board-meeting-notes',
+    '/share/how-to-share-your-screen-on-teams',
+    '/share/dQw4w9WgXcQ',
+    '/help/reset/how-to-reset-2fa-on-your-phone',
+    '/help/reset/smart-tv/how-to-reset-2023-models-4k',
+    '/help/reset/smart-watch/how-to-reset-series9-watch',
+    '/recover/files-from-windows11-laptop',
+    '/recover/windows-11/restore-files-from-win11-backup',
+    '/recovery/post-surgery-week1-exercises-guide',
+    '/docs/verify/step-2b-check-your-domain-name',
+    '/docs/tokens/oauth2-access-token-lifetimes',
+    '/docs/tokens/color-primary-500-hover-state',
+    '/docs/tokens/spacing-2xl-and-3xl-examples',
+    '/docs/tokens/openid.connect.discovery-metadata',
+    '/docs/reset/api~v2.reference~overview',
+    '/token/erc20-usd-coin-on-ethereum',
+    // the address of a contract: public, and always 0x and 40 hex
+    '/token/0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    '/blog/share-your-story/covid19-stories-from-the-team',
+    '/magic-the-gathering/black-lotus-1993-alpha-psa10',
+    '/magic/mtg-modern-horizons3-booster-box',
+    '/confirmation/order-2025-000123456-thanks',
+    '/invite/summer-party-2025-07-14-berlin',
+    '/verify/www.my-shop-domain123.com',
+    '/shared/assets/main-chunk-B3xK9aQz.js:12:5',
+    // packages, their versions, refs and digests
+    '/npm/react@18.2.0/umd/react.js',
+    '/npm/vue@next/dist/vue.js',
+    '/npm/lodash@release.next/x.js',
+    '/gh/user/repo@main.branch/x',
+    '/r/library/nginx:1.25@sha256:abcdef',
+    // a social name, and files named with an `@`
+    '/@jane@mastodon.social',
+    '/img/photo@home.heic',
+    '/img/clip@hd.mp3',
+    '/font/inter@latest.ttf',
+    '/wasm/core@next.wasm',
+    // a colon that names a page, a key of music, a pin of a map or a verb of an API
+    '/wiki/Key:Value_store',
+    '/wiki/Token:Definition',
+    '/wiki/Session:2024-01',
+    '/wiki/Code:Python3',
+    '/genre/key:c-major',
+    '/maps/pin:12.5,13.2',
+    '/v1/tokens:v2revoke',
+    '/v1/sessions:create-now',
+    '/x?q=token:erc20',
+    '/x?next=/reset/how-to-reset-2fa-on-your-phone',
+    // a file of any short ending, after a word such as `shared`, with or without its line and column
+    '/src/shared/ProductCardSkeleton.astro:14:3',
+    '/docs/tokens/SemanticColorTokensV2.mdx',
+    '/shared/useLocalStorageState.mts',
+    '/assets/shared/main-B3xK9aQzB3xK.css.gz',
+    `/share/${HEX}.zip`,
+  ])('%s', (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+});
+
+describe('a token in the shape a framework or a service gives it is masked', () => {
+  it.each([
+    // django-allauth: the signed key of a confirmation, and the reset key behind `key`
+    [`/accounts/confirm-email/MjQ:1rXyZa:${RUN.slice(0, 27)}/`, '/accounts/confirm-email/REDACTED/'],
+    [`/accounts/confirm-email/MjQ%3A1rXyZa%3A${RUN.slice(0, 27)}/`, '/accounts/confirm-email/REDACTED/'],
+    [`/accounts/password/reset/key/MQ-c3x1ab-${HEX}/`, '/accounts/password/reset/key/REDACTED/'],
+    [`/accounts/password/reset/key/1-c3x1ab-${HEX}/`, '/accounts/password/reset/key/REDACTED/'],
+    // `.`, `~` and an encoded `=` inside the token
+    [`/reset/${RUN}.${RUN}`, '/reset/REDACTED'],
+    [`/reset/${RUN}~x`, '/reset/REDACTED'],
+    [`/reset/${RUN}%3D%3D`, '/reset/REDACTED'],
+    [`/reset/${RUN}==`, '/reset/REDACTED=='],
+    [`failed to open /reset/${RUN}.${RUN}.`, 'failed to open /reset/REDACTED.'],
+    // short parts and no word among them
+    ['/verify/aB3x-Y9kQ-p7Lm-2nZt-5rWq', '/verify/REDACTED'],
+    // random base64url that holds a word by chance: a short part of mixed case is no word beside it
+    ['/reset/gNbEXU-tXgGhmkW1P-TUCQ', '/reset/REDACTED'],
+    ['/invite/f8TlvYGd-Lxb-qYMK-c2pGueDseHJr8-', '/invite/REDACTED'],
+    ['/reset/GDps-N9-PRS-LqpKq-3hhg', '/reset/REDACTED'],
+    ['/invite/Ed-WNBEUiy-son-WD_cPg0qyuOBx4rX5', '/invite/REDACTED'],
+    ['/accounts/confirm-email/MjQ:Osgv96:DvdskzL3ASNmBjxRwZjxBh1-kg4_ixIBK-VdhdB-uqc/', '/accounts/confirm-email/REDACTED/'],
+    // user info before an IP address
+    ['/proxy/ci:hunter2pw@10.0.0.1/x', '/proxy/REDACTED/x'],
+    ['/proxy/ci%3Ahunter2pw%4010.0.0.1', '/proxy/REDACTED'],
+    ['/proxy/ci:hunter2pw@[::1]/x', '/proxy/REDACTED/x'],
+    // webhooks
+    [`/api/webhooks/123456789012345678/${RUN}${RUN.slice(0, 28)}`, '/api/webhooks/123456789012345678/REDACTED'],
+    [`/api/v10/webhooks/123456789012345678/${RUN}`, '/api/v10/webhooks/123456789012345678/REDACTED'],
+    [`/bot123456789:${BOT}/sendMessage`, '/REDACTED/sendMessage'],
+    [`/webhookb2/${UUID}@${UUID}/IncomingWebhook/${HEX}/${UUID}`, `/webhookb2/${UUID}@${UUID}/IncomingWebhook/REDACTED/${UUID}`],
+    [`/triggers/T00000000/1234567890123/${HEX}`, '/triggers/T00000000/1234567890123/REDACTED'],
+    // a value after a colon that reads as a token
+    ['/a/password:Xk9mQ2vL7pRt', '/a/password:REDACTED'],
+  ])('%s', (text, masked) => {
+    expect(redactText(text)).toBe(masked);
+    expect(redactText(masked)).toBe(masked);
+  });
+});
+
 describe('redactForIdentity', () => {
   // what tells one finding from another must not change with a wider mask
   it.each([
@@ -229,6 +357,17 @@ describe('redactForIdentity', () => {
 });
 
 describe('the path rules on long hostile text', () => {
+  it.each([
+    ['dots', `/reset/${'aB3.'.repeat(50_000)}`],
+    ['line and column', `/reset/a.js${':1'.repeat(100_000)}x`],
+    ['a value behind a colon', `/a/token:${'aB3.'.repeat(50_000)}`],
+  ])('finishes one long segment of %s in linear time', (_name, text) => {
+    const started = performance.now();
+    redactText(text);
+
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
   it.each([
     ['/reset/', `${'a'.repeat(30)}1`],
     ['/', 'a@a.'],
