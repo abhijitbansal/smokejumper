@@ -1,0 +1,227 @@
+/**
+ * What an embedded frame of another site writes to the console, and the browser's message that a frame of another site was
+ * refused with a 403 or 429, are advisory and say why (D454). Everything else gates, whatever came first.
+ */
+import type { Page } from 'playwright';
+import { describe, expect, it } from 'vitest';
+import { MAX_FOLDED_TEXTS, type CheckContext, type RawFinding } from '@smokejumper/core';
+import { consoleCheck } from '../src/console';
+
+const APP = 'http://app.test';
+const EMBED = 'https://embed.example';
+const FRAME = `${EMBED}/widget`;
+const ERROR = 'requestStorageAccess: Permission denied.';
+const REFUSAL = `Refused to display '${EMBED}/' in a frame because it set 'X-Frame-Options' to 'sameorigin'.`;
+const FRAMED = `(not gating: written by an embedded frame of ${EMBED}, another site, not by this page)`;
+
+interface Act {
+  /** A frame that is not the main one commits `url`. */
+  frame(url: string): void;
+  /** The main frame commits `url`. */
+  mainFrame(url: string): void;
+  log(text: string, location?: string): void;
+  throws(message: string, stack: string): void;
+  answer(url: string, status: number, type?: string): void;
+}
+
+async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {}): Promise<RawFinding[]> {
+  const listeners = new Map<string, (event: unknown) => void>();
+  const main = { url: () => `${APP}/` };
+  const page = {
+    on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener),
+    mainFrame: () => main,
+  } as unknown as Page;
+  const check = consoleCheck.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
+  await check.setup(page);
+  act({
+    frame: (url) => listeners.get('framenavigated')?.({ url: () => url }),
+    mainFrame: (url) => {
+      main.url = () => url;
+      listeners.get('framenavigated')?.(main);
+    },
+    log: (text, location = '') => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location }) }),
+    throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
+    answer: (url, status, type = 'document') => listeners.get('response')?.({ url: () => url, status: () => status, request: () => ({ resourceType: () => type }) }),
+  });
+  return check.evaluate();
+}
+
+/** `gating` of every text of every finding: the first one and those folded into it. */
+const gating = (findings: RawFinding[]) => findings.map((f) => [f.gating, ...(f.alsoSeen ?? []).map((a) => a.gating)]);
+
+describe('a console.error written by an embedded frame', () => {
+  it('is advisory and says why, when the frame is of another origin', async () => {
+    const [finding] = await evaluate((p) => {
+      p.frame(FRAME);
+      p.log(ERROR, FRAME);
+    });
+    expect(finding).toMatchObject({ severity: 'medium', gating: false, message: `console.error: ${ERROR} ${FRAMED}` });
+  });
+
+  it('is judged when the run evaluates, so a frame that is known only later still counts', async () => {
+    const findings = await evaluate((p) => {
+      p.log(ERROR, FRAME);
+      p.frame(FRAME);
+    });
+    expect(gating(findings)).toEqual([[false]]);
+  });
+
+  it('is found when the location has a fragment that the frame\'s address does not', async () => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME);
+      p.log(ERROR, `${FRAME}#section`);
+    });
+    expect(gating(findings)).toEqual([[false]]);
+  });
+
+  it.each([
+    ['is written by a script of another origin on the main page, such as the app\'s bundle on a CDN', FRAME, 'https://cdn.app.example/bundle.js', {}],
+    ['is written by a script inside a frame, not by the frame\'s document', FRAME, `${EMBED}/inner.js`, {}],
+    ['comes from a frame of the page\'s own origin', `${APP}/inner`, `${APP}/inner`, {}],
+    ['comes from a frame of an origin of apiOrigins', FRAME, FRAME, { apiOrigins: [EMBED] }],
+    ['comes from a srcdoc frame', 'about:srcdoc', 'about:srcdoc', {}],
+    ['names no location', FRAME, '', {}],
+  ])('still gates, with the message of before, when it %s', async (_name, frame, location, ctx: Partial<CheckContext>) => {
+    const [finding] = await evaluate((p) => {
+      p.frame(frame);
+      p.log(ERROR, location);
+    }, ctx);
+    expect(finding).toMatchObject({ gating: true, message: `console.error: ${ERROR}` });
+  });
+
+  it('still gates when it is on another origin that only the main frame went to', async () => {
+    const findings = await evaluate((p) => {
+      p.mainFrame(FRAME);
+      p.log(ERROR, FRAME);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it.each([
+    ['the frame first', [FRAME, `${APP}/page`]],
+    ['the page first', [`${APP}/page`, FRAME]],
+  ])('keeps gating when the page writes the same text too, with %s', async (_name, locations) => {
+    const [finding] = await evaluate((p) => {
+      p.frame(FRAME);
+      for (const location of locations) p.log(ERROR, location);
+    });
+    expect(finding).toMatchObject({ gating: true, message: `console.error: ${ERROR}`, details: { count: 2 } });
+  });
+
+  it.each([
+    ['the frame\'s text first', ['Failed for item 1', 'Failed for item 2']],
+    ['the page\'s text first', ['Failed for item 2', 'Failed for item 1']],
+  ])('gates a finding that folds a frame\'s text and the page\'s, with %s', async (_name, texts) => {
+    const [finding] = await evaluate((p) => {
+      p.frame(FRAME);
+      for (const text of texts) p.log(text, text === 'Failed for item 1' ? FRAME : `${APP}/page`);
+    });
+    const all = [finding!, ...(finding!.alsoSeen ?? [])].map((f) => [f.message, f.gating]).sort();
+    expect(all).toEqual([
+      [`console.error: Failed for item 1 ${FRAMED}`, false],
+      ['console.error: Failed for item 2', true],
+    ]);
+  });
+
+  // digits are folded out of a target, so these texts are one finding, and only so many of them are kept
+  const many = Array.from({ length: MAX_FOLDED_TEXTS }, (_, i) => `Failed for item ${i}`);
+  const own = `Failed for item ${MAX_FOLDED_TEXTS}`;
+  const gatesAtAll = (findings: RawFinding[]) => gating(findings).map((texts) => texts.includes(true));
+
+  it.each([
+    ['the page\'s one last', [...many, own]],
+    ['the page\'s one first', [own, ...many]],
+  ])('gates when more of a frame\'s texts than are kept come with one of the page\'s, %s', async (_name, texts) => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME);
+      for (const text of texts) p.log(text, text === own ? `${APP}/page` : FRAME);
+    });
+    expect(gatesAtAll(findings)).toEqual([true]);
+    expect(findings[0]?.alsoSeen).toHaveLength(MAX_FOLDED_TEXTS - 1);
+    expect(findings[0]?.details).toMatchObject({ moreTexts: true });
+  });
+
+  it('gates when the one text past the list is on another origin that turns out to be no frame', async () => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME);
+      for (const text of many) p.log(text, FRAME);
+      p.log(own, 'https://cdn.app.example/bundle.js');
+    });
+    expect(gatesAtAll(findings)).toEqual([true]);
+  });
+
+  it('stays advisory when more of a frame\'s texts than are kept are all the frame\'s', async () => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME);
+      for (const text of [...many, own]) p.log(text, FRAME);
+    });
+    expect(gatesAtAll(findings)).toEqual([false]);
+  });
+});
+
+describe('the browser\'s message that a frame was refused', () => {
+  const BLANK = 'chrome-error://chromewebdata/';
+
+  it.each([403, 429])('is advisory and says why, when a document of that origin answered %i after it', async (status) => {
+    const [finding] = await evaluate((p) => {
+      p.log(REFUSAL, BLANK);
+      p.answer(`${EMBED}/widget?id=1`, status);
+    });
+    expect(finding).toMatchObject({ gating: false });
+    expect(finding?.message).toBe(
+      `console.error: ${REFUSAL} (not gating: ${EMBED} answered ${status} to this browser and may refuse automated browsers; open the page yourself to check)`,
+    );
+  });
+
+  it.each<[string, (p: Act) => void]>([
+    ['no document answered', () => {}],
+    ['the document answered 200', (p) => p.answer(FRAME, 200)],
+    ['the document answered 404', (p) => p.answer(FRAME, 404)],
+    ['only a script of that origin answered 403', (p) => p.answer(`${EMBED}/a.js`, 403, 'script')],
+    ['a document of another origin answered 403', (p) => p.answer('https://other.example/', 403)],
+  ])('still gates, with the message of before, when %s', async (_name, answer) => {
+    const [finding] = await evaluate((p) => {
+      answer(p);
+      p.log(REFUSAL, BLANK);
+    });
+    expect(finding).toMatchObject({ gating: true, message: `console.error: ${REFUSAL}` });
+  });
+
+  it.each([
+    ['the page\'s own origin', `${APP}/`, {}],
+    ['an origin of apiOrigins', `${EMBED}/`, { apiOrigins: [EMBED] }],
+  ])('still gates for %s, even with a 403', async (_name, framed, ctx: Partial<CheckContext>) => {
+    const findings = await evaluate((p) => {
+      p.answer(framed, 403);
+      p.log(`Refused to display '${framed}' in a frame because it set 'X-Frame-Options' to 'deny'.`, BLANK);
+    }, ctx);
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it('is told apart by its origin from another refusal that has no proof', async () => {
+    const findings = await evaluate((p) => {
+      p.answer(FRAME, 403);
+      p.log(REFUSAL, BLANK);
+      p.log("Refused to display 'https://other.example/' in a frame because it set 'X-Frame-Options' to 'sameorigin'.", BLANK);
+    });
+    expect(findings.map((f) => [f.message.includes('embed.example'), f.gating])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+  });
+});
+
+describe('an uncaught exception', () => {
+  const stack = (origin: string) => `Error\n    at f (${origin}/a.js:1:2)`;
+  const many = Array.from({ length: MAX_FOLDED_TEXTS }, (_, i) => `boom ${i}`);
+
+  it('still gates when the app\'s own comes after more of another origin\'s than are kept', async () => {
+    const [finding] = await evaluate((p) => {
+      for (const text of many) p.throws(text, stack(EMBED));
+      p.throws(`boom ${MAX_FOLDED_TEXTS}`, stack(APP));
+    });
+    const all = [finding!, ...(finding!.alsoSeen ?? [])];
+    expect(all).toHaveLength(MAX_FOLDED_TEXTS);
+    expect(all.filter((f) => f.gating).map((f) => [f.severity, f.message])).toEqual([['high', `Uncaught exception: boom ${MAX_FOLDED_TEXTS}`]]);
+  });
+});
