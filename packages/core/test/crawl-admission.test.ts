@@ -291,7 +291,6 @@ describe('a crawl that the site refuses', () => {
   });
 
   it('does not count another spelling or language of a loaded page as a page it left unchecked', async () => {
-    answers['/'] = { links: ['/a', '/b', '/c', '/d'] };
     answers['/'] = { links: ['/a', '/b', '/c', '/d', '/e#/f'] };
     answers['/a'] = { links: ['/a.html', '/a?hl=de', '/z', '/z.html', '/e#/f/'] };
     for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 403 };
@@ -327,32 +326,43 @@ describe('a crawl that the site refuses', () => {
     expect(outcome.warnings).toEqual(['the site refused 1 of 1 page checks (403), which looks like protection against automated visits; those pages were not checked']);
   });
 
-  const brokenLink = (status: number): PagePassResult['findings'] => [
+  const brokenLink = (path: string): PagePassResult['findings'] => [
     {
       checkId: 'broken-links',
-      target: 'link:/gone',
+      target: `link:${path}`,
       severity: 'medium',
       gating: true,
-      message: `Link to /gone returns ${status}`,
-      details: { url: 'http://127.0.0.1/gone', status },
+      message: `Link to ${path} returns 403`,
+      details: { url: `${server.url}${path}`, status: 403 },
       route: '/',
-      url: 'http://127.0.0.1/',
+      url: `${server.url}/`,
       viewport: 1440,
       evidence: {},
     },
   ];
+  const gates = async () => (await crawl()).findings.map((finding) => finding.gating);
 
-  it('does not gate a link that answered 403 in a run that was refused, whichever page was loaded first', async () => {
-    answers['/'] = { links: ['/a'], findings: brokenLink(403) };
+  it('does not gate a link that answered 403 when its own page was refused, whichever page was loaded first', async () => {
+    answers['/'] = { links: ['/a'], findings: brokenLink('/a') };
     answers['/a'] = { refused: 403 };
-    const outcome = await crawl();
-    expect(outcome.findings.map((finding) => finding.gating)).toEqual([false]);
+    expect(await gates()).toEqual([false]);
+  });
+
+  it('gates a link that answered 403 when another page was refused and the crawl did not stop', async () => {
+    answers['/'] = { links: ['/a'], findings: brokenLink('/gone') };
+    answers['/a'] = { refused: 403 };
+    expect(await gates()).toEqual([true]);
+  });
+
+  it('gates no link that answered 403 once three page loads were refused', async () => {
+    answers['/'] = { links: ['/a', '/b', '/c'], findings: brokenLink('/gone') };
+    for (const path of ['/a', '/b', '/c']) answers[path] = { refused: 403 };
+    expect(await gates()).toEqual([false]);
   });
 
   it('gates the same link in a run that was not refused', async () => {
-    answers['/'] = { findings: brokenLink(403) };
-    const outcome = await crawl();
-    expect(outcome.findings.map((finding) => finding.gating)).toEqual([true]);
+    answers['/'] = { findings: brokenLink('/gone') };
+    expect(await gates()).toEqual([true]);
   });
 });
 

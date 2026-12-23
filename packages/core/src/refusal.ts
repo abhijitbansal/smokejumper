@@ -1,7 +1,7 @@
 // A site that refuses the crawler (D451). A crawl admits a page only when the link probe answered under 400, so a 403 or 429
 // document that the browser then gets, with no sign-in and no `http` access, is the site's answer to an automated visit and
 // not the page. Nothing is retried, and nothing is sent under another identity.
-import { placeOf } from './hash-page';
+import { documentUrl, placeOf } from './hash-page';
 import { hasHttpAccess } from './http-access';
 import { languageOf } from './page-variants';
 import type { PagePassInput } from './page-pass';
@@ -62,13 +62,17 @@ export function refusalSentence({ checks, refused, statuses, notLoaded }: Refusa
 type Raw = RunOutcome['findings'][number];
 
 /**
- * In a run that was refused, a link that answered 403 or 429 to the probe says more about the site's protection than about
- * the link: it no longer gates, and says why. Asked once, of every finding of the run, so no order of passes changes it.
+ * A link that answered 403 or 429 to the probe says more about the site's protection than about the link when the site
+ * stopped the run, or refused that link's own page: it no longer gates, and says why. One refused page says nothing of
+ * the others. Asked once, of every finding of the run, so no order of passes changes it.
  */
-export function lowerRefusedLinks(findings: readonly Raw[]): Raw[] {
+export function lowerRefusedLinks(findings: readonly Raw[], refusals: Refusals, refusedPages: readonly string[]): Raw[] {
+  const refused = new Set(refusedPages.map(documentUrl));
+  const stopped = stoppedByRefusals(refusals);
   return findings.map((finding) => {
-    const status = finding.details?.['status'];
+    const { status, url } = finding.details ?? {};
     if (finding.checkId !== 'broken-links' || !finding.gating || typeof status !== 'number' || !REFUSAL_STATUSES.has(status)) return finding;
+    if (!stopped && !(typeof url === 'string' && refused.has(documentUrl(url)))) return finding;
     return { ...finding, gating: false, message: `${finding.message}. Not gating: the site refused this automated crawl, so the link may open for a visitor` };
   });
 }

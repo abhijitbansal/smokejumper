@@ -10,6 +10,7 @@ import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
 import { languageOf, languageSentence } from './page-variants';
 import { lowerRefusedLinks, noteNotLoaded, refusalSentence, stoppedByRefusals } from './refusal';
+import { wasRefused } from './run-counts';
 import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
@@ -515,7 +516,7 @@ function sayRefusals(s: RunSession): void {
   if (s.refusals.refused === 0) return;
   // a page that was checked at one screen size is no page that was not checked
   for (const page of s.pages) s.refusals.notLoaded.delete(placeOf(page.url));
-  s.findings = lowerRefusedLinks(s.findings);
+  s.findings = lowerRefusedLinks(s.findings, s.refusals, s.pages.filter(wasRefused).map((page) => page.url));
   const line = refusalSentence(s.refusals);
   s.warnings.push(line);
   s.deps.log.warn(line);
