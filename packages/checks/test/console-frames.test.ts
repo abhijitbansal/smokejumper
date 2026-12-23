@@ -15,8 +15,8 @@ const REFUSAL = `Refused to display '${EMBED}/' in a frame because it set 'X-Fra
 const FRAMED = `(not gating: written by an embedded frame of ${EMBED}, another site, not by this page)`;
 
 interface Act {
-  /** A frame that is not the main one commits `url`. */
-  frame(url: string): void;
+  /** A frame that is not the main one commits `url`, a document that answered with `contentType`; null when none was seen. */
+  frame(url: string, contentType?: string | null): void;
   /** The main frame commits `url`. */
   mainFrame(url: string): void;
   log(text: string, location?: string): void;
@@ -33,15 +33,20 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
   } as unknown as Page;
   const check = consoleCheck.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
   await check.setup(page);
+  const respond = (url: string, status: number, type: string, contentType: string) =>
+    listeners.get('response')?.({ url: () => url, status: () => status, headers: () => ({ 'content-type': contentType }), request: () => ({ resourceType: () => type }) });
   act({
-    frame: (url) => listeners.get('framenavigated')?.({ url: () => url }),
+    frame: (url, contentType = 'text/html; charset=utf-8') => {
+      if (contentType !== null) respond(url.split('#')[0]!, 200, 'document', contentType);
+      listeners.get('framenavigated')?.({ url: () => url });
+    },
     mainFrame: (url) => {
       main.url = () => url;
       listeners.get('framenavigated')?.(main);
     },
     log: (text, location = '') => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location }) }),
     throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
-    answer: (url, status, type = 'document') => listeners.get('response')?.({ url: () => url, status: () => status, request: () => ({ resourceType: () => type }) }),
+    answer: (url, status, type = 'document') => respond(url, status, type, 'text/html'),
   });
   return check.evaluate();
 }
@@ -87,6 +92,28 @@ describe('a console.error written by an embedded frame', () => {
       p.log(ERROR, location);
     }, ctx);
     expect(finding).toMatchObject({ gating: true, message: `console.error: ${ERROR}` });
+  });
+
+  // a frame can open the address of a script: what that script logs on the page is still the page's
+  it.each<[string, string | null]>([
+    ['a script', 'text/javascript'],
+    ['JSON', 'application/json'],
+    ['a document that no answer was seen for', null],
+  ])('still gates when the frame at that address holds %s', async (_name, contentType) => {
+    const script = `${EMBED}/app.js`;
+    const findings = await evaluate((p) => {
+      p.frame(script, contentType);
+      p.log(ERROR, script);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it.each(['text/html', 'TEXT/HTML; charset=UTF-8', 'application/xhtml+xml'])('is advisory when the frame answered as %s', async (contentType) => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME, contentType);
+      p.log(ERROR, FRAME);
+    });
+    expect(gating(findings)).toEqual([[false]]);
   });
 
   it('still gates when it is on another origin that only the main frame went to', async () => {

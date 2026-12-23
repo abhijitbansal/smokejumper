@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Page, Response } from 'playwright';
 import { matchesTextPattern, type Suppression } from '@smokejumper/spec';
 import { MAX_FOLDED_TEXTS, normalizeMessage, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
 import { asOneFinding } from './folded';
@@ -10,6 +10,7 @@ const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
 // Chromium's words when an answer forbids the frame. Other wording gates: a fault is not lowered on a guess (D454)
 const REFUSED_FRAME = /^Refused to display '([^']+)' in a frame because it set 'X-Frame-Options' to /;
+const PAGE_CONTENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml)\s*(?:;|$)/i;
 /** A document that answered one of these refused this browser. */
 const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
 /** The most places of one text that are told apart; a text logged from more of them counts as the app's own. */
@@ -108,6 +109,8 @@ class ConsoleSession implements CheckSession {
   private readonly seen = new Map<string, Seen>();
   /** The documents that frames of the page held, as `webAddress` writes them. */
   private readonly framed = new Set<string>();
+  /** The documents that answered as a page. A frame can also open a script's address, and that script's logs stay the page's. */
+  private readonly pages = new Set<string>();
   /** The lowest 403 or 429 that each document answered, by its `webAddress`. */
   private readonly refusals = new Map<string, number>();
   // there were more addresses than are kept: which of them came first must not decide, so none of them lowers a finding
@@ -163,7 +166,7 @@ class ConsoleSession implements CheckSession {
   private isAppsOwn(proof: Proof): boolean {
     if (proof.kind === 'own') return true;
     if (proof.kind === 'script') return false;
-    if (proof.kind === 'frame') return this.tooManyFramed || !this.framed.has(proof.url);
+    if (proof.kind === 'frame') return this.tooManyFramed || !this.framed.has(proof.url) || !this.pages.has(proof.url);
     return this.refusalOf(proof) === undefined;
   }
 
@@ -177,6 +180,26 @@ class ConsoleSession implements CheckSession {
     if (exact !== undefined || url !== `${origin}/`) return exact;
     const ofOrigin = [...this.refusals].filter(([address]) => address.startsWith(url)).map(([, status]) => status);
     return ofOrigin.length === 0 ? undefined : Math.min(...ofOrigin);
+  }
+
+  /** Keeps the address of a frame or of a page; past the limit, no frame lowers a finding. */
+  private keepAddress(set: Set<string>, url: string): void {
+    if (set.has(url)) return;
+    if (set.size < MAX_FRAME_ADDRESSES) set.add(url);
+    else this.tooManyFramed = true;
+  }
+
+  /** A document that answered: as a page, and whether it refused this browser. */
+  private noteDocument(res: Response): void {
+    if (res.request().resourceType() !== 'document') return;
+    const at = webAddress(res.url());
+    if (!at) return;
+    if (PAGE_CONTENT_TYPE.test(res.headers()['content-type'] ?? '')) this.keepAddress(this.pages, at.url);
+    const status = res.status();
+    if (!REFUSED_STATUSES.has(status)) return;
+    const known = this.refusals.get(at.url);
+    if (known !== undefined || this.refusals.size < MAX_FRAME_ADDRESSES) this.refusals.set(at.url, Math.min(status, known ?? status));
+    else this.tooManyRefusals = true;
   }
 
   private gates(text: Text): boolean {
@@ -221,19 +244,9 @@ class ConsoleSession implements CheckSession {
   async setup(page: Page): Promise<void> {
     page.on('framenavigated', (frame) => {
       const at = frame === page.mainFrame() ? undefined : webAddress(frame.url());
-      if (!at || this.framed.has(at.url)) return;
-      if (this.framed.size < MAX_FRAME_ADDRESSES) this.framed.add(at.url);
-      else this.tooManyFramed = true;
+      if (at) this.keepAddress(this.framed, at.url);
     });
-    page.on('response', (res) => {
-      const status = res.status();
-      if (!REFUSED_STATUSES.has(status) || res.request().resourceType() !== 'document') return;
-      const at = webAddress(res.url());
-      if (!at) return;
-      const known = this.refusals.get(at.url);
-      if (known !== undefined || this.refusals.size < MAX_FRAME_ADDRESSES) this.refusals.set(at.url, Math.min(status, known ?? status));
-      else this.tooManyRefusals = true;
-    });
+    page.on('response', (res) => this.noteDocument(res));
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
       const text = msg.text();
