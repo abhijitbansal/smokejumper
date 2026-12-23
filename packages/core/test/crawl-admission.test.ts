@@ -78,7 +78,7 @@ async function fakePass(input: PagePassInput): Promise<PagePassResult> {
       ...(answer.incomplete?.length ? { incomplete: answer.incomplete } : {}),
     },
     findings: answer.findings ?? [],
-    links: (answer.links ?? []).map(absolute),
+    links: (answer.links ?? []).map((link) => (link.startsWith('http') ? link : absolute(link))),
     ...(refused ? { linksUnread: true as const } : {}),
     ...(answer.longLinks ? { longLinks: true as const } : {}),
     ...(answer.runFacts ? { runFacts: answer.runFacts } : {}),
@@ -112,6 +112,9 @@ beforeEach(async () => {
       '/y.html': html('Another page'),
       '/about': html('About'),
       '/account': (_req, res) => accountAnswer(res),
+      '/login': (_req, res) => accountAnswer(res),
+      '/login/': (_req, res) => accountAnswer(res),
+      '/robots.txt': (_req, res) => void res.writeHead(200, { 'content-type': 'text/plain' }).end('User-agent: *\nDisallow: /login\n'),
     },
   });
 });
@@ -550,15 +553,22 @@ describe('a rule that every page of a crawl has to clear', () => {
   /** Another origin of this machine; the probe stops before it, so nothing listens there. */
   const ELSEWHERE = 'http://127.0.0.1:1';
 
-  /** A crawl of `/`, which links to `/about` and to `/account`; every page that is loaded is clear. */
-  async function crawled(account: (res: ServerResponse) => void, limits: { maxPages?: number } = {}) {
-    accountAnswer = account;
-    answers['/'] = { links: ['/about', '/account'], findings: [finding], runFacts: ['clear'] };
-    answers['/about'] = { runFacts: ['clear'] };
-    answers['/account'] = { runFacts: ['clear'] };
-    const outcome = await crawl({}, limits, undefined, [rule]);
+  interface Crawled {
+    maxPages?: number;
+    excludes?: string[];
+    plan?: Partial<RunPlan>;
+  }
+
+  /** A crawl of `/`, which links to `/about` and to each of `links`; every page that is loaded is clear. */
+  async function crawledTo(links: string[], answer: (res: ServerResponse) => void, { plan = {}, ...limits }: Crawled = {}) {
+    accountAnswer = answer;
+    answers['/'] = { links: ['/about', ...links], findings: [finding], runFacts: ['clear'] };
+    for (const path of ['/about', ...links]) answers[path] = { runFacts: ['clear'] };
+    const outcome = await crawl(plan, limits, undefined, [rule]);
     return [outcome.findings.filter((f) => f.target === 'missing-headers').length, outcome.looked?.rulesOff];
   }
+
+  const crawled = (account: (res: ServerResponse) => void, limits: Crawled = {}) => crawledTo(['/account'], account, limits);
 
   it.each<[string, (res: ServerResponse) => void]>([
     ['refuses with 401', answersWith(401)],
@@ -569,8 +579,50 @@ describe('a rule that every page of a crawl has to clear', () => {
     ['leaves for a login path of another origin', sendsTo(`${ELSEWHERE}/login`)],
     ['leaves with an OAuth request', sendsTo(`${ELSEWHERE}/start?client_id=abc&state=1`)],
     ['leaves with a SAML request', sendsTo(`${ELSEWHERE}/idp?SAMLRequest=abc`)],
+    // the address of a sign-in as the site's own origin would read it
+    ['leaves for a single sign-on of another origin', sendsTo(`${ELSEWHERE}/sso/start`)],
+    ['leaves for an OAuth path of another origin', sendsTo(`${ELSEWHERE}/oauth2/start`)],
+    ['leaves for a registration of another origin', sendsTo(`${ELSEWHERE}/register`)],
+    ['leaves for a sign-in of another origin further down', sendsTo(`${ELSEWHERE}/signin/v2/identifier`)],
+    ['leaves for a sign-in behind a hash of another origin', sendsTo(`${ELSEWHERE}/#/login`)],
   ])('keeps its findings when a link %s: what is behind it is not known', async (_name, account) => {
     expect(await crawled(account)).toEqual([1, []]);
+  });
+
+  // the run knows the address of a sign-in and has not read what stands there
+  it.each<[string, (res: ServerResponse) => void, Crawled]>([
+    ['is past the page limit', answersWith(200), { maxPages: 2 }],
+    ['is excluded', answersWith(200), { excludes: ['/login'] }],
+    ['leads to a file', answersWith(200, 'application/pdf'), {}],
+    ['answers 400', answersWith(400), {}],
+    ['answers 429', answersWith(429), {}],
+    ['cannot be reached', (res) => void res.destroy(), {}],
+    ['leaves for another origin, whatever the path there', sendsTo(`${ELSEWHERE}/u/identifier`), {}],
+    ['is redirected to an excluded path', sendsTo('/d'), { excludes: ['/d'] }],
+  ])('keeps its findings when a link to /login %s', async (_name, answer, limits) => {
+    expect(await crawledTo(['/login'], answer, limits)).toEqual([1, []]);
+  });
+
+  it('keeps its findings when a link to a sign-in is left out for a query that acts', async () => {
+    expect(await crawledTo(['/login?action=delete'], answersWith(200), { plan: { excludeQuery: ['action=delete'] } })).toEqual([1, []]);
+  });
+
+  it('keeps its findings when robots.txt leaves out a link to a sign-in', async () => {
+    const obeying = { startURL: `${server.url}/`, maxPages: 30, excludes: [], viewports: [1440], obeyRobots: true };
+    expect(await crawledTo(['/login'], answersWith(200), { plan: { crawl: obeying } })).toEqual([1, []]);
+    expect(loaded.sort()).toEqual(['/', '/about']);
+  });
+
+  it.each<[string, string[], (res: ServerResponse) => void, Crawled]>([
+    ['a link to /login is not there', ['/login'], answersWith(404), {}],
+    ['a link to /login is gone', ['/login'], answersWith(410), {}],
+    ['a link to /login is read', ['/login'], answersWith(200), {}],
+    // one page spelled twice is read once, at the limit too
+    ['the second spelling of a sign-in that was read meets the page limit', ['/login', '/login/'], answersWith(200), { maxPages: 3 }],
+    // a link to another site is no link of the crawl
+    ['a page links to the sign-in of another site', ['http://127.0.0.1:1/login'], answersWith(200), {}],
+  ])('leaves them out when %s', async (_name, links, answer, limits) => {
+    expect(await crawledTo(links, answer, limits)).toEqual([0, ['missing-headers']]);
   });
 
   it.each<[string, (res: ServerResponse) => void]>([
