@@ -6,7 +6,8 @@ import { failedRequests } from '../src/failed-requests';
 describe('failed-requests CORS message with no URL to read', () => {
   it('masks a secret before the text is cut into the target', async () => {
     const listeners = new Map<string, (event: unknown) => void>();
-    const page = { on: (event: string, listener: (event: unknown) => void) => listeners.set(event, listener) } as unknown as Page;
+    const on = (event: string, listener: (event: unknown) => void) => listeners.set(event, listener);
+    const page = { on, context: () => ({ on }) } as unknown as Page;
     const check = failedRequests.create({ origin: 'https://app.test', suppressions: [], phase: () => 'load' } as unknown as CheckContext);
     await check.setup(page);
     // built from parts, so the file holds no secret-shaped literal; the cut at 120 characters falls inside it
