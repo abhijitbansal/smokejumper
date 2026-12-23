@@ -11,7 +11,7 @@ describe('failed-requests check', () => {
   let env: Env;
   let other: TestServer;
   beforeAll(async () => {
-    other = await startServer({ routes: { '/data': respond.json(200, { ok: true }), '/missing.js': respond.status(404), '/missing.css': respond.status(404), '/missing.png': respond.status(404), '/beacon': respond.status(500) } });
+    other = await startServer({ routes: { '/data': respond.json(200, { ok: true }), '/missing.js': respond.status(404), '/missing.css': respond.status(404), '/missing.png': respond.status(404), '/pixel.gif': respond.status(403), '/beacon': respond.status(500) } });
     env = await createEnv({
       routes: {
         '/api/boom': respond.json(500, { error: 'boom' }),
@@ -24,6 +24,8 @@ describe('failed-requests check', () => {
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title><script src="${other.url}/missing.js"></script><link rel="stylesheet" href="${other.url}/missing.css"></head><body><main><h1>Page</h1></main></body></html>`)(req, res),
         '/failed-requests/clean-cross-origin-fetch-image.html': (req, res) =>
           respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="x" width="1" height="1"><script>fetch('${other.url}/beacon', { mode: 'no-cors' }).catch(function () {});</script></main></body></html>`)(req, res),
+        '/failed-requests/trigger-cross-origin-image.html': (req, res) =>
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="A product" width="200" height="150"><img src="${other.url}/pixel.gif" alt="" style="display: none"></main></body></html>`)(req, res),
         '/failed-requests/trigger-cors.html': respond.html(
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>fetch('${other.url}/data').catch(function () {});</script></main></body></html>`,
         ),
@@ -91,7 +93,16 @@ describe('failed-requests check', () => {
     expect(r.findings.map((f) => f.request?.url).sort()).toEqual([`${other.url}/missing.css`, `${other.url}/missing.js`]);
   });
 
-  it('ignores a cross-origin fetch and image that fail (analytics and beacons), while a same-origin 404 still shows (positive control)', async () => {
+  it('reports a cross-origin image that the page shows a gap for, not one that is hidden, and does not gate', async () => {
+    const r = await run('trigger-cross-origin-image.html');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ severity: 'medium', gating: false, request: { url: `${other.url}/missing.png`, resourceType: 'image' } });
+    // the browser may stop such an answer before the page sees its status
+    expect(r.findings[0]!.target).toMatch(new RegExp(`^GET ${new URL(other.url).host.replace(/[.]/g, '\\.')}/missing\\.png (404|net::ERR_BLOCKED_BY_ORB)$`));
+  });
+
+  it('ignores a cross-origin fetch and a tracking pixel that fail (analytics and beacons), while a same-origin 404 still shows (positive control)', async () => {
     const r = await run('clean-cross-origin-fetch-image.html');
     expect(r.warnings).toEqual([]);
     expect(summarize(r)).toEqual([]);

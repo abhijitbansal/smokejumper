@@ -103,7 +103,8 @@ export const PLAN_RULES: readonly Rule<'plan'>[] = [
   {
     id: 'plan-run',
     when: writesSpecs,
-    reason: () => 'check them against the app',
+    // a run before the proposals are accepted would check the pages without the flows that were just written
+    reason: (o) => (o.proposals > 0 ? 'accept the proposals first, then check the specs against the app' : 'check them against the app'),
     command: () => words('run'),
   },
   {

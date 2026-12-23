@@ -17,6 +17,7 @@ import { routeCovered } from './plan-pages';
 import { maskedText, scrubbedDraft } from './plan-scrub';
 import { checkDraftParses, draftLabel, specsYamlProblem, todayUtc, writeDrafts, type DraftWho, type WrittenDraft } from './plan-write';
 import { flowsTarget, proposeFlows } from './plan-ingest-flows';
+import { flowWarnings } from './plan-warnings';
 import { NOT_AS_WRITTEN, readWritten, recordWritten, redraftOf, rewriteDraft, type Redraft, type WrittenRecord } from './plan-redraft';
 import { ingestRefresh } from './plan-refresh-ingest';
 import { shellQuote } from './review-pack';
@@ -318,6 +319,11 @@ async function writeIngested(
   if (written.length > 0) {
     const problem = await recordWritten(record.planDir, project.root, record.earlier, written);
     if (problem !== null) io.err(`warning: ${plainLine(problem)}; a later ingest of this run will not replace these drafts\n`);
+  }
+  // what the page text of the pack already shows about the flows: said, and never a refusal
+  for (const t of done) {
+    const packRoute = pack.routes.find((r) => project.scrub(r.route) === t.route);
+    if (packRoute !== undefined) for (const line of await flowWarnings(record.planDir, packRoute, t.flows, pack.baseURL)) io.err(line);
   }
   const stamp = stampOf(mark);
   return target?.ok === true ? await proposeFlows({ specsDir: project.specsDir, root: project.root, todo: done, written, stamp, target, left: 'only in the answer file', io }) : 0;

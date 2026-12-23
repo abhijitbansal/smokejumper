@@ -1,3 +1,4 @@
+import { comparableEndpoint, isOtherSite } from './endpoint-join';
 import { ANALYZE, type CompareFlag, type CompareResult, type NumberDelta, type PageDelta, type PageStats } from './types';
 
 type Compared = Pick<CompareResult, 'pages' | 'onlyInCurrent' | 'onlyInCompare'>;
@@ -32,18 +33,34 @@ function statusChanged(current: PageStats, previous: PageStats): boolean {
   return WATCHED_STATUS.some((klass) => current.statusMix[klass] !== previous.statusMix[klass]);
 }
 
+/** The endpoints of a page under the text they are compared by; of two that are the same, the first stands for both. */
+function byComparable(page: PageStats): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const { endpoint } of page.endpoints) {
+    const key = comparableEndpoint(endpoint);
+    if (!out.has(key)) out.set(key, endpoint);
+  }
+  return out;
+}
+
+/** The endpoints of `page` that `other` has no match for, those of the site itself apart from those of other sites. */
+function missingFrom(page: Map<string, string>, other: Map<string, string>, url: string): { own: string[]; otherSite: string[] } {
+  const missing = sorted([...page].filter(([key]) => !other.has(key)).map(([, endpoint]) => endpoint));
+  return { own: missing.filter((e) => !isOtherSite(e, url)), otherSite: missing.filter((e) => isOtherSite(e, url)) };
+}
+
 function deltaOf(current: PageStats, previous: PageStats): PageDelta {
-  const before = new Set(previous.endpoints.map((e) => e.endpoint));
-  const now = new Set(current.endpoints.map((e) => e.endpoint));
-  const endpointsNew = sorted([...now].filter((endpoint) => !before.has(endpoint)));
-  const endpointsGone = sorted([...before].filter((endpoint) => !now.has(endpoint)));
+  const before = byComparable(previous);
+  const now = byComparable(current);
+  const added = missingFrom(now, before, current.url);
+  const removed = missingFrom(before, now, current.url);
   const transferBytes = numberDelta(current.transferBytes, previous.transferBytes);
   const lcpMs = numberDelta(current.vitals.lcpMs, previous.vitals.lcpMs);
   const flags: CompareFlag[] = [];
   if (transferGrew(transferBytes)) flags.push('regression-transfer');
   if (lcpGrew(lcpMs)) flags.push('regression-lcp');
-  if (endpointsNew.length > 0) flags.push('endpoint-new');
-  if (endpointsGone.length > 0) flags.push('endpoint-gone');
+  if (added.own.length + added.otherSite.length > 0) flags.push('endpoint-new');
+  if (removed.own.length + removed.otherSite.length > 0) flags.push('endpoint-gone');
   if (statusChanged(current, previous)) flags.push('status-mix');
   return {
     page: current.key,
@@ -53,8 +70,10 @@ function deltaOf(current: PageStats, previous: PageStats): PageDelta {
     requests: { current: current.requests, previous: previous.requests, delta: current.requests - previous.requests },
     transferBytes,
     lcpMs,
-    endpointsNew,
-    endpointsGone,
+    endpointsNew: added.own,
+    endpointsGone: removed.own,
+    otherSiteNew: added.otherSite,
+    otherSiteGone: removed.otherSite,
     statusMix: { current: current.statusMix, previous: previous.statusMix },
     flags,
   };

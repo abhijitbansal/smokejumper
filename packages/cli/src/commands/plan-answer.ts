@@ -25,6 +25,8 @@ export interface PlanPack {
   specsDir: string;
   /** the base URL the pages were read at (`--base-url` included) */
   baseURL: string;
+  /** the widths of the config, at whose widest a run plays flows; additive */
+  widths?: number[];
   routes: PlanPackRoute[];
   /** absolute: where the agent writes its answer */
   answerPath: string;
@@ -45,6 +47,12 @@ export interface PlanPackRoute {
   screenshot?: string;
   /** the page text (redacted accessibility snapshot), relative to `runDir` */
   snapshot: string;
+  /** the page text file was cut at its size limit; additive, like the two lists below */
+  textCut?: true;
+  /** those of `links` that open a new tab */
+  newTabLinks?: string[];
+  /** those of `links` that are shown on the wide page and not at the narrowest width */
+  narrowHiddenLinks?: string[];
 }
 
 const MAX_ROUTE_CHARACTERS = 500;

@@ -153,6 +153,8 @@ export interface PlanFacts {
   mode: 'draft' | 'pack' | 'refresh' | 'ingest';
   /** spec files written by a draft or an ingest; a pack and a refresh pack write none */
   drafted: number;
+  /** drafts whose flows are waiting in `spec-proposals.json` for the user's yes */
+  proposals: number;
 }
 
 export interface SpecFacts {
@@ -245,7 +247,7 @@ export const EMPTY_FACTS: { [K in CommandName]: FactsByCommand[K] } = {
   analyze: { mode: 'pack', runRef: null },
   compare: { runRef: null, withRef: null, persisted: false },
   history: { runs: null, route: false },
-  plan: { mode: 'draft', drafted: 0 },
+  plan: { mode: 'draft', drafted: 0, proposals: 0 },
   spec: { sub: 'proposals', proposals: null, accepted: false },
   comment: { action: null },
   skills: { sub: 'install', changed: 0, missing: 0, outdated: 0, edited: 0, outdatedHome: 0, installed: 0, installedHome: 0, agentOnly: null },

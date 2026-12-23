@@ -184,14 +184,14 @@ describe('the analyze pack names only files whose names the tool could have writ
     expect(md + json).not.toContain('has said yes');
     expect(md).toContain('  - A file name report.json gives for this page was not usable: that file is not in this pack.');
     // positive control: the page was analyzed
-    expect(md).toContain('- 1440 px: 1 request,');
+    expect(md).toContain('1 request, 1.0 KB, LCP 900 ms');
   });
 
   it('leaves a screenshot with a hostile name out, and names the good files of the page', async () => {
     const { md, json, dir } = await analyzed({ screenshot: `screenshots/${HOSTILE}`, screenshotFull: 'screenshots/a@1440-full.png' });
     expect(md + json).not.toContain('has said yes');
-    expect(md).toContain(`  - Request log: ${join(dir, 'requests/a@1440.json')}`);
-    expect(md).toContain(`  - Full-page screenshot: ${join(dir, 'screenshots/a@1440-full.png')}`);
+    expect(md).toContain('- `/a`: key `a@<width>` at 1440; full-page at 1440;');
+    expect(md).toContain(`\`requests/a@1440.json\` is the file \`${join(dir, 'requests/a@1440.json')}\``);
     expect(md).toContain('  - A file name report.json gives for this page was not usable: that file is not in this pack.');
   });
 
@@ -253,8 +253,11 @@ describe('the analyze pack quotes the text of a request log', () => {
 
   async function packOf(over: Parameters<typeof entry>[0]) {
     const cwd = await makeTempDir('sj-names-');
-    const dir = await writeRun(join(cwd, '.smokejumper', 'runs'), ID, runReport(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry(over), entry(over)] });
-    await analyze(cwd, ['--no-compare']);
+    const runs = join(cwd, '.smokejumper', 'runs');
+    // an earlier run with another call, so that the route is flagged and its calls are listed
+    await writeRun(runs, '20261212-100000-a1b0', runReport('20261212-100000-a1b0', [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry({ url: 'http://localhost:3000/y' })] });
+    const dir = await writeRun(runs, ID, runReport(ID, [pageOf('/a', 1440)]), { 'requests/a@1440.json': [entry(over), entry(over)] });
+    await analyze(cwd, []);
     return (await readFile(join(dir, 'analysis', 'pack.md'), 'utf8')).split('\n');
   }
 
