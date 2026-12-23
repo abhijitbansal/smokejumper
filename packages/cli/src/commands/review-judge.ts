@@ -61,10 +61,14 @@ function whyNoInputs(report: Report, specs: Spec[] | null): string {
   if (report.run.mode === 'crawl') return 'because the run was a crawl';
   if (report.judgments.length > 0) return 'because a model judged them in the run';
   if (report.warnings.some((w) => w.startsWith('judge input not saved'))) return 'because a page with invariants was not captured (see the warnings of the run)';
+  const { config } = report.run;
+  const switchedOff = config !== undefined && (config.flags.some((f) => f.name === '--no-judge') || config.settings.some((s) => s.key === 'model.judge' && s.value === 'off'));
   if (specs === null) return 'and without the specs of the project the cause is not known';
   const read = new Set(report.pages.flatMap((p) => (p.specId === undefined ? [] : [p.specId])));
   if (!specs.some((spec) => read.has(spec.id) && spec.frontmatter.invariants.length > 0)) return 'because no spec that the run read has invariants';
-  return report.run.judge === 'off' ? 'because judging was switched off for the run' : 'because no page with invariants was captured';
+  if (switchedOff) return 'because judging was switched off for the run';
+  // `run.judge` is `off` for a run with no model too, so it alone says nothing of a switch
+  return config === undefined && report.run.judge === 'off' ? 'and the report does not say whether judging was off or no page was captured' : 'because no page with invariants was captured';
 }
 
 const NO_CONFIG = 'no invariants to judge: the config could not be loaded, so the spec texts are not available (run review from the project folder, or pass --config)';

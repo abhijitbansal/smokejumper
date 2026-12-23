@@ -104,7 +104,11 @@ describe('buildJudgeSection', () => {
   // a run that no model judged and that saved no input: the note names what the record shows
   it.each<[string, Partial<Report['run']>, Spec[] | null, string]>([
     ['no spec the run read has invariants', {}, [specOf('cart', { invariants: [] })], 'because no spec that the run read has invariants'],
-    ['judging was switched off', { judge: 'off' }, [specOf('cart')], 'because judging was switched off for the run'],
+    ['--no-judge was typed', { judge: 'off', config: { file: null, settings: [], flags: [{ name: '--no-judge', value: '' }], env: [] } }, [specOf('cart')], 'because judging was switched off for the run'],
+    ['model.judge is off', { judge: 'off', config: { file: null, settings: [{ key: 'model.judge', value: 'off', state: 'changed' }], flags: [], env: [] } }, [specOf('cart')], 'because judging was switched off for the run'],
+    // `judge: off` also says that there was no model, and such a run captures the inputs all the same
+    ['there was no model and no page was captured', { judge: 'off', config: { file: null, settings: [], flags: [], env: [] } }, [specOf('cart')], 'because no page with invariants was captured'],
+    ['the report records no setup', { judge: 'off', config: undefined }, [specOf('cart')], 'and the report does not say whether judging was off or no page was captured'],
     ['the specs could not be loaded', {}, null, 'and without the specs of the project the cause is not known'],
   ])('says the one cause when %s', (_what, run, specs, cause) => {
     const base = reportWith();

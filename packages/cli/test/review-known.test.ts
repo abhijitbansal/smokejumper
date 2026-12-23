@@ -60,6 +60,17 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     ]);
   });
 
+  it('leaves a pack that the ingest still reads', async () => {
+    const p = await project(specRun(), NOW);
+    await reviewed(p.cwd, p.runsDir, runOf(EARLIER, 'crawl', ['/pricing']), [typo]);
+    expect(await review(p.cwd, [p.dir])).toMatchObject({ code: 0 });
+    const answer = join(p.dir, 'review', 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: {}, findings: [] }));
+    expect(await review(p.cwd, [p.dir, '--ingest', answer])).toMatchObject({ code: 0 });
+    const stored = JSON.parse(await readFile(join(p.dir, 'report.json'), 'utf8')) as Report;
+    expect(stored.review?.coverage?.offered.map((o) => o.route)).toEqual(['/pricing']);
+  });
+
   it('takes the newest earlier review of a page, also when it reported nothing there', async () => {
     const newer = '20261203-080000-bbbb';
     const { md } = await packedAfter(specRun(), [
