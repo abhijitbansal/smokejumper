@@ -179,6 +179,18 @@ const FIRST_VISIT =
   'They show the spec\'s page as a visitor first gets it: as the run loaded it, before any flow. Answer `unsure` for an invariant about what a flow leaves behind.';
 const AFTER_FLOWS =
   'They show the spec\'s page loaded again after its flows (a spec with no flows: as the run loaded it), which is not the state in the route screenshots of a full review pack, taken before any flow. Where the entry lists flows that did not complete, they show the page without what those flows would have done.';
+/** For a pack that holds both: each entry says its own. */
+const BOTH_STATES =
+  'Each entry says under `Shows` which state of its page the screenshots and the page text are of. For a first visit, answer `unsure` for an invariant about what a flow leaves behind. A page loaded again after its flows is not the state in the route screenshots of a full review pack, and where its entry lists flows that did not complete, it is without what those flows would have done.';
+
+function statesShown(entries: JudgeEntry[]): string {
+  const first = entries.filter((e) => e.firstVisit).length;
+  if (first === entries.length) return FIRST_VISIT;
+  return first === 0 ? AFTER_FLOWS : BOTH_STATES;
+}
+
+const shows = (entry: JudgeEntry): string =>
+  entry.firstVisit ? '- Shows: a first visit, as the run loaded the page, before any flow' : '- Shows: the page loaded again after its flows (a spec with no flows: as the run loaded it)';
 
 /** What the slices of a narrow page leave out, in one line. */
 function notShown(slices: { shown?: number; of?: number }): string {
@@ -223,6 +235,7 @@ function entryBlock(entry: JudgeEntry, cut: ReadonlySet<string>): string[] {
     `- Route: ${siteValue(entry.route)}`,
     `- URL: ${siteValue(entry.url)}`,
     `- Purpose: ${siteValue(entry.purpose)}`,
+    shows(entry),
     ...screenshotLines(entry),
     `- Page text: ${entry.snapshot}${cut.has(entry.snapshot) ? ` ${CUT_NOTE}` : ''}`,
     `- Spec notes: ${entry.notes === '' ? 'none.' : siteValue(entry.notes)}`,
@@ -250,7 +263,7 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
   const out: string[] = ['## Invariants to judge', ''];
   if (section.invariants.length > 0) {
     out.push(
-      `Judge each numbered invariant below against the screenshot and the page text listed for its spec. ${section.invariants.every((e) => e.firstVisit) ? FIRST_VISIT : AFTER_FLOWS} The CLI could not judge these invariants with a model. Your verdicts are advisory: they never fail a run.`,
+      `Judge each numbered invariant below against the screenshot and the page text listed for its spec. ${statesShown(section.invariants)} The CLI could not judge these invariants with a model. Your verdicts are advisory: they never fail a run.`,
       '',
       'For every invariant write one verdict: `pass`, `fail` or `unsure`, with a `reason` (1 to 500 characters) that quotes the page text exactly or names what the screenshot shows. `evidence` (optional, 1 to 500) is the page text or the detail of the screenshot the verdict rests on. If the evidence cannot settle an invariant, answer `unsure` with the reason: do not leave one out, and do not guess. Every invariant listed here needs exactly one verdict, and no other `specId` or `index` is accepted.',
       '',
