@@ -187,11 +187,19 @@ export function liesOver(box: Element, r: DOMRect, e: Element): boolean {
   };
   if (!covers()) return false;
   if (styleOf(e).pointerEvents !== 'none') return true;
-  const style = e.getAttribute('style');
-  (e as HTMLElement).style.setProperty('pointer-events', 'auto', 'important');
+  // put back through the CSSOM: a CSP with no `'unsafe-inline'` refuses a write of the attribute, and says so in the console
+  const { style } = e as HTMLElement;
+  const had = e.hasAttribute('style');
+  const value = style.getPropertyValue('pointer-events');
+  const priority = style.getPropertyPriority('pointer-events');
+  style.setProperty('pointer-events', 'auto', 'important');
   const still = covers();
-  if (style === null) e.removeAttribute('style');
-  else e.setAttribute('style', style);
+  // Chromium writes a CSSOM change to the attribute only when it is read: unread, a removed one comes back as `style=""`
+  if (!had) {
+    e.getAttribute('style');
+    e.removeAttribute('style');
+  } else if (value === '') style.removeProperty('pointer-events');
+  else style.setProperty('pointer-events', value, priority);
   return still;
 }
 /**

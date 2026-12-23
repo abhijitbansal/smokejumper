@@ -3,8 +3,42 @@
  * that must stay quiet. A quiet page has a control beside it that does fire, so the silence means something.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { layout } from '../src/index';
+import type { CheckPlugin } from '@smokejumper/core';
+import { respond } from '../../../test/helpers/static-server';
+import { consoleCheck, layout } from '../src/index';
 import { createEnv, type Env } from './helpers';
+
+/** A page whose CSP refuses a `style` attribute, with buttons that take no clicks under a fixed bar. */
+const STRICT = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="style-src 'self'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/strict.css"></head><body><main><h1>Page</h1><button id="by-script">Set by a script</button><button id="by-sheet">Set by a sheet</button></main><div class="bar">Offer</div><script>document.getElementById('by-script').style.pointerEvents = 'none';</script></body></html>`;
+const STRICT_CSS = 'body{margin:0}.bar{position:fixed;left:0;right:0;bottom:0;height:160px;background:#222;color:#fff;z-index:2}button{position:fixed;left:20px;right:20px;height:40px;border:0;background:#fc0;color:#000}#by-script{bottom:20px}#by-sheet{bottom:80px;pointer-events:none}';
+
+describe('layout check on a page whose CSP refuses style attributes', () => {
+  let env: Env;
+  beforeAll(async () => {
+    env = await createEnv({ routes: { '/strict.html': respond.html(STRICT), '/strict.css': respond.text(200, STRICT_CSS, 'text/css') } });
+  });
+  afterAll(() => env.close());
+
+  it('puts each button back as it was and writes no error of its own in the console', async () => {
+    let styles: Array<string | null> = [];
+    // reads the page after `layout` did
+    const after = {
+      id: 'probe',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(page: { evaluate<T>(run: () => T): Promise<T> }) {
+          styles = await page.evaluate(() => Array.from(document.querySelectorAll('button'), (button) => button.getAttribute('style')));
+        },
+        evaluate: async () => [],
+      }),
+    } as unknown as CheckPlugin;
+    const r = await env.run({ path: '/strict.html', width: 375, checks: [layout, consoleCheck, after] });
+    // the bar is over both buttons, so both were read with their clicks on
+    expect(r.findings.map((f) => [f.checkId, f.details?.['ruleId'], f.details?.['count']])).toEqual([['layout', 'covered', 2]]);
+    expect(styles).toEqual(['pointer-events: none;', null]);
+  });
+});
 
 describe('layout check', () => {
   let env: Env;

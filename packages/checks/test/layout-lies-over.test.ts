@@ -21,39 +21,47 @@ interface Button {
 
 /** `liesOver` for a button and a painted box that takes the whole of its rect. */
 function cover({ round = false, clickless = false, above, style = null }: Button) {
-  let attribute = style;
-  let forced = false;
+  // the declarations of the attribute, as the CSSOM holds and writes them
+  const declared = new Map<string, [string, string]>((style ?? '').split(';').flatMap((part) => {
+    const [name, value] = part.split(':').map((side) => side.trim());
+    return name && value ? [[name, [value.replace(' !important', ''), value.endsWith('!important') ? 'important' : '']]] : [];
+  }));
+  let present = style !== null;
+  const attribute = (): string | null => (present ? [...declared].map(([name, [value, priority]]) => `${name}: ${value}${priority ? ' !important' : ''};`).join(' ') : null);
+  const forced = () => declared.get('pointer-events')?.join(' ') === 'auto important';
   const box = { tagName: 'DIV', parentElement: null, contains: (other: unknown) => other === box };
   const button = {
     tagName: 'BUTTON',
     parentElement: null,
     contains: (other: unknown) => other === button,
-    getAttribute: () => attribute,
-    setAttribute: (_name: string, value: string) => {
-      attribute = value;
-      forced = false;
-    },
+    getAttribute: () => attribute(),
+    hasAttribute: () => present,
+    // a CSP without `'unsafe-inline'` refuses a write of the attribute, and says so in the console
+    setAttribute: () => undefined,
     removeAttribute: () => {
-      attribute = null;
-      forced = false;
+      present = false;
+      declared.clear();
     },
     style: {
+      getPropertyValue: (name: string) => declared.get(name)?.[0] ?? '',
+      getPropertyPriority: (name: string) => declared.get(name)?.[1] ?? '',
       setProperty: (name: string, value: string, priority: string) => {
-        forced = name === 'pointer-events' && value === 'auto' && priority === 'important';
-        attribute = `${attribute ?? ''}pointer-events: auto !important;`;
+        present = true;
+        declared.set(name, [value, priority]);
       },
+      removeProperty: (name: string) => void declared.delete(name),
     },
   };
-  vi.stubGlobal('getComputedStyle', (e: unknown) => ({ ...PAINTED, pointerEvents: e === button && clickless && !forced ? 'none' : 'auto' }));
+  vi.stubGlobal('getComputedStyle', (e: unknown) => ({ ...PAINTED, pointerEvents: e === button && clickless && !forced() ? 'none' : 'auto' }));
   vi.stubGlobal('document', {
     elementFromPoint: (x: number, y: number) => {
       const corner = x !== 200 || y !== 120;
-      const hittable = !clickless || forced;
+      const hittable = !clickless || forced();
       return above && hittable && !(round && corner) ? button : box;
     },
   });
   const lies = liesOver(box as unknown as Element, RECT, button as unknown as Element);
-  return { lies, style: attribute };
+  return { lies, style: attribute() };
 }
 
 afterEach(() => void vi.unstubAllGlobals());
@@ -75,7 +83,7 @@ describe('liesOver', () => {
     expect(cover(button).lies).toBe(true);
   });
 
-  it.each([null, 'color: red;'])('leaves the style attribute of a clickless button as it was: %s', (style) => {
+  it.each([null, '', 'color: red;', 'pointer-events: none;', 'color: red; pointer-events: none !important;'])('leaves the style attribute of a clickless button as it was: %j', (style) => {
     expect(cover({ above: true, clickless: true, style }).style).toBe(style);
     expect(cover({ above: false, clickless: true, style }).style).toBe(style);
   });
