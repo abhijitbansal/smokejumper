@@ -197,6 +197,19 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/describedby-differs': respond.html(page('<a href="/reference" aria-describedby="ann">Open</a><a href="/reference" aria-describedby="bob">Open</a>')),
         '/labelledby-differs': respond.html(page('<a href="/reference" aria-labelledby="one">Open</a><a href="/reference" aria-labelledby="two">Open</a><p id="one" hidden>Open</p><p id="two" hidden>Open</p>')),
         '/alt-differs': respond.html(page('<a href="/reference" aria-label="Open"><img alt="Ann" src="data:,"></a><a href="/reference" aria-label="Open"><img alt="Bob" src="data:,"></a>')),
+        // a logo link and a text link to one page under one name, and a logo with an empty alt beside its words
+        '/logo-named': respond.html(page('<a href="/reference"><img alt="Open" src="data:,"></a><a href="/reference">Open</a>')),
+        '/logo-silent': respond.html(page('<a href="/reference"><img alt="" src="data:,"> Open</a><a href="/reference">Open</a>')),
+        // a box that stays as it was, or changes, and a button that orders
+        ...Object.fromEntries(
+          [
+            ['/order-refuses', 'event.preventDefault()'],
+            ['/order-takes', ''],
+          ].flatMap(([url, onclick]) => [
+            [url, respond.html(page(`<label><input type="checkbox" onclick="${onclick}">Terms</label><button onclick="fetch('/ordered')">Order</button>`))],
+            [`${url}-label`, respond.html(page(`${HIDDEN}${box(`onclick="${onclick}"`)}<label class="drawn" for="c">Terms</label><button onclick="fetch('/ordered')">Order</button>`))],
+          ]),
+        ),
         ...Object.fromEntries(PLACEHOLDERS.map((href, i) => [`/placeholder-${i}`, respond.html(page(twins(`href="${href}"`)))])),
         '/deed-erase': respond.html(page('<a href="/reference">Löschen</a><a href="/reference">Löschen</a>')),
         // the name of the step signs out or deletes: the links are never one choice, however plain
@@ -664,6 +677,50 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const { result } = await runLinks(`/label-part-${i}`, 'Click "I agree to our very long terms of service ok"', 'shows "Changed"');
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
     expect(asks('/part-clicked', before)).toBe(0);
+  });
+
+  const TICK_AND_ORDER = (kind: 'check' | 'click') => () =>
+    client(
+      fakeModel([
+        {
+          when: 'Accept the terms and order',
+          reply: {
+            actions: [
+              { kind, target: { role: 'checkbox', name: 'Terms' } },
+              { kind: 'click', target: { role: 'button', name: 'Order' } },
+            ],
+          },
+        },
+      ]),
+    );
+
+  it.each<[string, 'check' | 'click', string]>([
+    ['a check', 'check', '/order-refuses'],
+    ['a click on its label', 'click', '/order-refuses-label'],
+  ])('orders nothing when %s leaves the box as it was', async (_what, kind, url) => {
+    const before = links.requests.length;
+    const { result } = await runLinks(url, 'Accept the terms and order', undefined, { model: TICK_AND_ORDER(kind)() });
+    expect(asks('/ordered', before)).toBe(0);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', error: 'the box did not change; the step had clicked, so nothing else was tried' }] });
+  });
+
+  it.each<[string, 'check' | 'click', string]>([
+    ['a check', 'check', '/order-takes'],
+    ['a click on its label', 'click', '/order-takes-label'],
+  ])('orders once after %s that changes the box', async (_what, kind, url) => {
+    const before = links.requests.length;
+    // the request of the order is waited for by the expectation
+    const { result } = await runLinks(url, 'Accept the terms and order', 'url includes /order', { model: TICK_AND_ORDER(kind)() });
+    expect(result).toMatchObject({ steps: [{ status: 'passed', resolvedBy: 'model' }] });
+    await expect.poll(() => asks('/ordered', before)).toBe(1);
+  });
+
+  it.each([
+    ['one is a picture with its name as alt', '/logo-named'],
+    ['one holds a picture with an empty alt', '/logo-silent'],
+  ])('takes the first of two links to one address when %s', async (_what, url) => {
+    const { result } = await runLinks(url, 'Click "Open"', 'url includes /reference');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
   });
 
   it.each([

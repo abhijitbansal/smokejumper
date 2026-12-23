@@ -170,8 +170,11 @@ async function boxPassedBy(scope: ActionScope, clicked: PwLocator): Promise<stri
   return null;
 }
 
-/** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
-async function runAction(scope: ActionScope, action: Action): Promise<string | undefined> {
+/**
+ * One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the
+ * step. `followed` says that the list has another action after this one.
+ */
+async function runAction(scope: ActionScope, action: Action, followed: boolean): Promise<string | undefined> {
   const { guard } = scope;
   let { page } = scope;
   let fp: string | undefined;
@@ -196,7 +199,7 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
     // a wait does nothing to the page, so it gives no tab a later time to open in
     const ended = action.kind === 'wait' ? undefined : scope.acting?.();
     try {
-      fp = await unlessStopped(perform(scope, action, el, watch !== undefined));
+      fp = await unlessStopped(perform(scope, action, el, watch !== undefined, followed));
     } finally {
       ended?.();
     }
@@ -257,7 +260,7 @@ async function load(scope: ActionScope, page: Page, url: string): Promise<void> 
 }
 
 /** `el` is the element the action names, when it names one; `guarded` is a pass that carries a sign-in or http access. */
-async function perform(scope: ActionScope, action: Action, el: PwLocator | undefined, guarded: boolean): Promise<string | undefined> {
+async function perform(scope: ActionScope, action: Action, el: PwLocator | undefined, guarded: boolean, followed: boolean): Promise<string | undefined> {
   const { page, base, halted } = scope;
   const { actionMs } = scope.timeouts;
   // A stop that is on record when the action is about to act is read here, after the element was found (that can take
@@ -302,17 +305,20 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         stopIfHalted();
         if (PRESSES.has(action.kind)) scope.sent = 'clicked';
       };
+      /** What to warn of a box that the click left as it was. */
+      let unchanged: string | undefined;
       if (label !== null) {
-        if (!(await clickByLabel(page, el, label, actionMs, sending))) scope.warnStep?.('the click on the label of the box did not change it');
+        if (!(await clickByLabel(page, el, label, actionMs, sending))) unchanged = 'the click on the label of the box did not change it';
       } else if (action.kind === 'click') await triedFirst((o) => el.click(o), actionMs, sending);
-      else if (action.kind === 'check') await unchangedIsLeft(scope, triedFirst((o) => el.check(o), actionMs, sending));
-      else if (action.kind === 'uncheck') await unchangedIsLeft(scope, triedFirst((o) => el.uncheck(o), actionMs, sending));
+      else if (action.kind === 'check') unchanged = await unchangedBox(triedFirst((o) => el.check(o), actionMs, sending));
+      else if (action.kind === 'uncheck') unchanged = await unchangedBox(triedFirst((o) => el.uncheck(o), actionMs, sending));
       else if (action.kind === 'press') {
         sending();
         await el.press(action.key, { timeout: actionMs });
       } else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
       else await choose(scope, el, action.value, stopIfHalted);
       scope.acted?.(tabEffect(action, opensTab));
+      if (unchanged !== undefined) leftUnchanged(scope, unchanged, followed);
       return fp;
     }
   }
@@ -328,14 +334,24 @@ async function triedFirst(input: (o: { timeout: number; trial?: boolean }) => Pr
 /** Playwright's words for a box that the one click left as it was: one that asks first, or is set a moment later. */
 const UNCHANGED_BOX = 'Clicking the checkbox did not change its state';
 
-/** A check or uncheck that clicked and saw no change warns, as a click does, and the expectation decides (D471). */
-async function unchangedIsLeft(scope: ActionScope, checked: Promise<void>): Promise<void> {
+/** The warning of a check or uncheck that clicked and saw no change, or undefined when the box changed. */
+async function unchangedBox(checked: Promise<void>): Promise<string | undefined> {
   try {
     await checked;
+    return undefined;
   } catch (e) {
     if (!msg(e).includes(UNCHANGED_BOX)) throw e;
-    scope.warnStep?.('the click on the box did not change it');
+    return 'the click on the box did not change it';
   }
+}
+
+/**
+ * A box that a click left as it was warns, as a click does, and the expectation decides (D471). With more to do in the
+ * list the step ends instead: what follows is not sent with the box as it was.
+ */
+function leftUnchanged(scope: ActionScope, warning: string, followed: boolean): void {
+  if (followed) throw new Error('the box did not change');
+  scope.warnStep?.(warning);
 }
 
 /**
@@ -380,7 +396,7 @@ export async function runActions(scope: ActionScope, actions: Action[]): Promise
     // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
     const stop = scope.halted();
     if (stop !== null) throw stop;
-    const fp = await runAction(scope, a);
+    const fp = await runAction(scope, a, index < actions.length - 1);
     first ??= fp;
   }
   return first;
