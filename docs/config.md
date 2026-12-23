@@ -205,7 +205,7 @@ No error prints a line of the file or a message of the YAML parser, and none pri
 | `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
 | `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
 | `perf.slowWarnMs` | number above 0, ms | `5000` | `perf` check: a page load (`loadEventEnd`) or a finished request over this warns (`slow-load`, `slow-request`); must be less than `slowFailMs` |
-| `perf.slowFailMs` | number above 0, ms | `10000` | `perf` check: a page load, or a finished request to the page's origin or an `apiOrigins` origin, over this fails the run (never with `--dev-server`); a request to another site, or one with no response at all, still only warns; must be greater than `slowWarnMs` |
+| `perf.slowFailMs` | number above 0, ms | `10000` | `perf` check: a page load, or a finished request to the page's origin or an `apiOrigins` origin, over this fails the run (never with `--dev-server`); a page load over it is measured a second time and fails only when both are over ([checks.md](checks.md#slow-loads-and-slow-requests)); a request to another site, or one with no response at all, still only warns; must be greater than `slowWarnMs` |
 | `perf.longRequests` | list of path globs, each starting with `/`, at most 50 | `[]` | `perf` check: requests that are meant to be long, such as long polling; see below |
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
@@ -306,7 +306,7 @@ ignore:
 | Field | Matches |
 | --- | --- |
 | `check` | required: the source of the finding, one of `overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`, `vitals`, `perf`, `security`, `layout`, `flow` |
-| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security` |
+| `rule` | the rule id of the finding (`details.ruleId`): an axe rule of `a11y`, a rule of `perf` or `security`, `covered` or `spills` of `layout` |
 | `route` | a path glob that starts with `/`, against the route of the page and the path it loaded |
 | `match` | part of the selector, the message or `METHOD url` of the request, as the report shows them (credentials read `REDACTED`), or `/a regular expression/` |
 | `reason` | required: why, in one line of up to 200 characters |
@@ -604,6 +604,8 @@ crawl:
   sameOrigin: true
   exclude:
     - '/admin/**'
+  excludeQuery: [add-to-cart, addtocart, add_to_cart, remove_item, delete, action=delete, action=remove, action=add, action=empty, action=clear, action=logout, action=signout, action=cancel, action=unsubscribe, action=buy]
+  robots: auto
 baseline:
   file: smokejumper/baseline.json
 impact:

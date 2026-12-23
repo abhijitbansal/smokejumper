@@ -34,7 +34,7 @@ The CLI is the only built package (`packages/cli`); the Claude Code skill and th
 flowchart BT
   spec["@smokejumper/spec: specs, config, patterns"]
   core["core: runner, findings, report schema"]
-  checks["checks: the nine code checks"]
+  checks["checks: the ten code checks"]
   ai["ai: model client, flows, judge, planner"]
   report["report: json, html, junit, markdown, GitHub comment"]
   impact["impact: diff to specs"]
@@ -62,7 +62,7 @@ flowchart TD
   C2 --> D
   B -- no --> D["targets: spec x viewports"]
   D --> E["executeRun (core/run.ts)"]
-  E --> F["runPagePass per target x viewport: nine checks"]
+  E --> F["runPagePass per target x viewport: ten checks"]
   E --> G["runFlowPass at the widest viewport: flow executor + judge"]
   F --> H["raw findings"]
   G --> H
@@ -90,13 +90,13 @@ sequenceDiagram
   R->>B: wait for network idle, at most 10 s
   R->>B: settle 500 ms
   R->>R: landing checked again: a script may have sent the page on
-  R->>C: collect(page): in-page scans, overflow measures twice and keeps what is stable
+  R->>C: collect(page): in-page scans, overflow and layout measure twice and keep what is stable
   R->>C: evaluate(): raw findings
   R->>B: screenshot, then after the trace a marked picture of each finding
   R->>B: stop tracing, keep the trace only when a finding is not suppressed
 ```
 
-[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, a Playwright trace that is written only when there is a finding that is not suppressed, and then a picture for each finding that names an element, with a box round it (at most 20, layout findings first).
+[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) and the layout check ([layout.ts](../packages/checks/src/layout.ts)) measure twice and keep only what is there both times, which drops transient layout. Evidence is a full screenshot, a Playwright trace that is written only when there is a finding that is not suppressed, and then a picture for each finding that names an element, with a box round it (at most 20, layout findings first).
 
 ## 5. One flow step
 
@@ -118,7 +118,7 @@ flowchart TD
   XC -- fails --> XF["flow failed; model may only propose (expect.proposed); cache untouched"]
 ```
 
-[packages/ai/src/flow-executor.ts](../packages/ai/src/flow-executor.ts) implements the ladder. Rules come from [rules.ts](../packages/ai/src/rules.ts), the cache from [cache.ts](../packages/ai/src/cache.ts) (stable JSON, `healedFrom`), and a model call goes through `createModelClient` ([model-client.ts](../packages/ai/src/model-client.ts)), which reserves cost with `Budget` ([budget.ts](../packages/ai/src/budget.ts), D93) before the call and settles after it. A skipped step makes the rest of the flow skipped with the same status. An assertion never heals (D34): a failing cached one fails the flow and the model's replacement is only proposed. After a failed step the whole flow retries once from a fresh page load.
+[packages/ai/src/flow-executor.ts](../packages/ai/src/flow-executor.ts) implements the ladder. Rules come from [rules.ts](../packages/ai/src/rules.ts), the cache from [cache.ts](../packages/ai/src/cache.ts) (stable JSON, `healedFrom`), and a model call goes through `createModelClient` ([model-client.ts](../packages/ai/src/model-client.ts)), which reserves cost with `Budget` ([budget.ts](../packages/ai/src/budget.ts), D93) before the call and settles after it. A skipped step makes the rest of the flow skipped with the same status. An assertion never heals (D34): a failing cached one fails the flow and the model's replacement is only proposed. After a failed step the whole flow retries once from a fresh page load. A step that opens a tab on the app's origin goes on in that tab ([flow-tabs.ts](../packages/ai/src/flow-tabs.ts)), and a tab on another origin fails the step.
 
 ## 6. Impact decision
 
@@ -186,7 +186,7 @@ flowchart TD
   L --> AC["spec accept: one proposal, after your yes"]
 ```
 
-The review never changes the verdict: the code checks already set the exit code, and the review is stored apart (`review` in `report.json`), advisory, and changes neither the counts nor the exit code. `review` ([packages/cli/src/commands/review.ts](../packages/cli/src/commands/review.ts), pack in [review-pack.ts](../packages/cli/src/commands/review-pack.ts)) lists the routes with problems first and names every route it left out. The model is the coding agent's own; the CLI calls none. `review --ingest` checks the answer against its schema, redacts it and writes it into the report. An answer may carry spec updates: [review-refresh.ts](../packages/cli/src/commands/review-refresh.ts) sorts each into an in-place rewrite of a tool-written field of a draft, or a proposal, and [spec-refresh-write.ts](../packages/cli/src/commands/spec-refresh-write.ts) holds the write (through the file `loadSpecs` returned, a temporary file, and a check that the file still holds what was read). `plan --refresh` runs the same pass for the specs no review covered, and `spec proposals` and `spec accept` ([spec.ts](../packages/cli/src/commands/spec.ts)) read and apply `spec-proposals.json`. See [review.md](review.md) and [specs.md](specs.md#refreshing-specs).
+The review never changes the verdict: the code checks already set the exit code, and the review is stored apart (`review` in `report.json`), advisory, and changes neither the counts nor the exit code. `review` ([packages/cli/src/commands/review.ts](../packages/cli/src/commands/review.ts), pack in [review-pack.ts](../packages/cli/src/commands/review-pack.ts)) lists the routes with problems first and names every route it left out. It also writes `review/visual.md`, a second job that reads the pictures only; `review --ingest` takes both answers. The model is the coding agent's own; the CLI calls none. `review --ingest` checks the answer against its schema, redacts it and writes it into the report. An answer may carry spec updates: [review-refresh.ts](../packages/cli/src/commands/review-refresh.ts) sorts each into an in-place rewrite of a tool-written field of a draft, or a proposal, and [spec-refresh-write.ts](../packages/cli/src/commands/spec-refresh-write.ts) holds the write (through the file `loadSpecs` returned, a temporary file, and a check that the file still holds what was read). `plan --refresh` runs the same pass for the specs no review covered, and `spec proposals` and `spec accept` ([spec.ts](../packages/cli/src/commands/spec.ts)) read and apply `spec-proposals.json`. See [review.md](review.md) and [specs.md](specs.md#refreshing-specs).
 
 ## 9. The run log and the provenance of a run
 
@@ -259,10 +259,10 @@ sequenceDiagram
 [packages/core/src/run-crawl.ts](../packages/core/src/run-crawl.ts) is a breadth-first walk from the start URL:
 
 - **Only links lead anywhere.** The links are the `a[href]` elements of the loaded page, read by the pass at the widest screen size ([page-pass-reads.ts](../packages/core/src/page-pass-reads.ts)). Nothing is clicked or submitted. The routes of your specs are not added: a page that no other page links to is visited by `run`, not by a crawl. A crawled page that a spec covers is judged with that spec's suppressions and sign-in.
-- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, the `exclude` of the config and `--exclude` (specs left out before the run, redirects into them stopped by a probe), and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)).
+- **What is never visited:** another origin, the built-in logout and sign-out paths, `crawl.exclude`, the `exclude` of the config and `--exclude` (specs left out before the run, redirects into them stopped by a probe), and, when the request would carry a sign-in or HTTP access, logout and delete paths ([cli.md](cli.md#signed-in-safety)). A link whose query makes a visit do something (`crawl.excludeQuery`) is not visited either, nor, for a site that is not your `baseURL` by default, a link that its `robots.txt` leaves out (`crawl.robots`).
 - **The probe** ([link-status.ts](../packages/core/src/link-status.ts)) follows at most 5 redirects by hand and never requests another origin. A link that answers 400 or more, or that is not HTML, is not visited.
 - **Redirects.** The start URL may move to another scheme or `www.` name of the same site, at most 3 times; a move to another site is an error. A link that redirects to another origin is not visited, unless a spec covers it: then the page is kept and the redirect is a finding.
-- **The same page** is the same URL without its `#` part. A query or a trailing slash makes another page.
+- **The same page** is the same URL without its `#` part. A query makes another page. `/x` and `/x/` are one page when both answer with the same title and nearly the same length.
 - **The limit** is `crawl.maxPages` or `--max-pages` (50 by default). The warning says how many more pages were found.
 
 ## 12. What is written on disk
