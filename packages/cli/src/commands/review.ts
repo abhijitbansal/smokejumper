@@ -28,7 +28,7 @@ import { specUpdatesJsonSchema } from './spec-refresh-answer';
 import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
 import { mergeAnswers } from './review-merge';
 import { splitShared } from './review-findings';
-import { isVisualAnswerName, isVisualFile, jobRecord, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
+import { isVisualAnswerName, isVisualFile, jobRecord, pagePictures, renderJobMarkdown, visualAnswerFile, visualJobFile, visualJobs } from './review-visual';
 
 export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
@@ -602,7 +602,9 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
   const cut = await cutSnapshots(plan.linked.report, pack.runDir);
-  const jobs = plan.visual ? await visualJobs(plan.linked.report, pack) : [];
+  // pack.md names the slices too, with --no-visual as well; a judge-only pack has no route
+  const pictures = await pagePictures(plan.linked.report, pack);
+  const jobs = plan.visual ? visualJobs(pictures, pack.widths) : [];
   const whole = jobs.length > 0 ? { ...pack, visualJobs: jobs.map(jobRecord) } : pack;
   const { shared } = splitShared(pack.routes.map((r) => r.codeFindings));
   const jobFiles = jobs.map((job) => [visualJobFile(job.job), renderJobMarkdown(job, shared)] as const);
@@ -612,7 +614,7 @@ async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string 
     pack.runDir,
     'review',
     [
-      ['pack.md', renderPackMarkdown(whole, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut)],
+      ['pack.md', renderPackMarkdown(whole, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut, pictures)],
       ['pack.json', `${JSON.stringify(whole, null, 2)}\n`],
       ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
       ...jobFiles,

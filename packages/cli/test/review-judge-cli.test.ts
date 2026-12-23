@@ -182,7 +182,7 @@ describe('review with invariants to judge (D236)', () => {
         'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'visualJobs', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
-        'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
+        'no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run',
       );
     });
 
@@ -245,7 +245,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(r.code).toBe(2);
       expect(r.stdout).toBe('');
       expect(r.stderr).toBe(
-        'error: nothing to judge: no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)\n',
+        'error: nothing to judge: no invariants to judge: report.json lists no judgeInputs, because a model judged them in the run\n',
       );
       expect(await readdir(dir)).not.toContain('review');
     });

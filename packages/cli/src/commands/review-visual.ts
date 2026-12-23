@@ -80,18 +80,27 @@ async function picturesAt(report: Report, pack: ReviewPack, route: ReviewPack['r
   return [{ width, screen, parts, isBoxed: page?.innerScroller === true && parts.length > 0, below }];
 }
 
-/**
- * The jobs of the visual pass: each route of the pack at its URL, at the narrowest and the widest width of the pack, in the
- * order of the pack, `ROUTES_PER_JOB` to a job. Empty when the pack has no picture.
- */
-export async function visualJobs(report: Report, pack: ReviewPack): Promise<VisualJob[]> {
-  const widths = [...new Set([pack.widths[0], pack.widths.at(-1)].filter((w): w is number => w !== undefined))];
+/** The pictures of each route of the pack at its URL, at every width of the pack; a route without one is left out. */
+export async function pagePictures(report: Report, pack: ReviewPack): Promise<VisualPage[]> {
   const pages: VisualPage[] = [];
   for (const route of pack.routes) {
     const at: VisualWidth[] = [];
-    for (const width of widths) at.push(...(await picturesAt(report, pack, route, width)));
+    for (const width of pack.widths) at.push(...(await picturesAt(report, pack, route, width)));
     if (at.length > 0) pages.push({ route: route.route, widths: at, codeFindings: route.codeFindings });
   }
+  return pages;
+}
+
+/**
+ * The jobs of the visual pass: the pages at the narrowest and the widest width of the pack, in the order of the pack,
+ * `ROUTES_PER_JOB` to a job. Empty when the pack has no picture.
+ */
+export function visualJobs(pictures: readonly VisualPage[], widths: readonly number[]): VisualJob[] {
+  const ends = new Set([widths[0], widths.at(-1)]);
+  const pages = pictures.flatMap((page) => {
+    const at = page.widths.filter((w) => ends.has(w.width));
+    return at.length > 0 ? [{ ...page, widths: at }] : [];
+  });
   const of = Math.ceil(pages.length / ROUTES_PER_JOB);
   return Array.from({ length: of }, (_, i) => ({ job: i + 1, of, pages: pages.slice(i * ROUTES_PER_JOB, (i + 1) * ROUTES_PER_JOB) }));
 }

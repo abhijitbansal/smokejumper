@@ -53,9 +53,20 @@ const MAX_INVARIANTS_PER_PACK = 200;
 /** The longest spec body the pack holds, in characters; a longer one is cut and ends with an ellipsis. */
 const MAX_NOTES_CHARACTERS = 2000;
 
-// A list of the causes a report with no judgeInputs can have (D236), none of them claimed: the report does not say which
-const NO_JUDGE_INPUTS =
-  'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)';
+/**
+ * Why a report has no judge input (D236), the one cause its own record shows. `specs` is the project's specs as they are now,
+ * `null` when they could not be read: what they hold is said only of the specs that read a page of the run.
+ */
+function whyNoInputs(report: Report, specs: Spec[] | null): string {
+  if (report.run.mode === 'crawl') return 'because the run was a crawl';
+  if (report.judgments.length > 0) return 'because a model judged them in the run';
+  if (report.warnings.some((w) => w.startsWith('judge input not saved'))) return 'because a page with invariants was not captured (see the warnings of the run)';
+  if (specs === null) return 'and without the specs of the project the cause is not known';
+  const read = new Set(report.pages.flatMap((p) => (p.specId === undefined ? [] : [p.specId])));
+  if (!specs.some((spec) => read.has(spec.id) && spec.frontmatter.invariants.length > 0)) return 'because no spec that the run read has invariants';
+  return report.run.judge === 'off' ? 'because judging was switched off for the run' : 'because no page with invariants was captured';
+}
+
 const NO_CONFIG = 'no invariants to judge: the config could not be loaded, so the spec texts are not available (run review from the project folder, or pass --config)';
 const OVER_CAP = `more than ${MAX_INVARIANTS_PER_PACK} invariants in one pack`;
 
@@ -120,7 +131,7 @@ const describeProblem = (what: 'screenshot' | 'snapshot', problem: PathProblem):
  */
 export function buildJudgeSection(report: Report, runDir: string, specs: Spec[] | null): JudgeSection {
   const inputs = report.judgeInputs ?? [];
-  if (inputs.length === 0) return { invariants: [], notJudgeable: [], note: NO_JUDGE_INPUTS };
+  if (inputs.length === 0) return { invariants: [], notJudgeable: [], note: `no invariants to judge: report.json lists no judgeInputs, ${whyNoInputs(report, specs)}` };
   if (specs === null) return { invariants: [], notJudgeable: [], note: NO_CONFIG };
 
   const byId = new Map(specs.map((s) => [s.id, s]));
