@@ -12,6 +12,7 @@ import { requestOutcome } from '@smokejumper/report';
 import { siteValue } from '../commands/review-paths';
 import { plainLine } from '../text';
 import type { AnalysisPack, AnalysisPackRoute, PackFlag } from './pack';
+import { measuredFlag, rangeWords } from './pack-values';
 import type { AnalysisStats, CallRef, CompareHow, PageStats } from './types';
 
 /** The most characters of `pack.md`: about 19,000 of the 25,000 tokens that one read of an agent holds. */
@@ -253,34 +254,65 @@ function ttfbWords(flag: PackFlag): string {
   return `; document time to first byte: ${said(ttfb.now)} now, ${before}`;
 }
 
-/** The flags of one kind about one thing on one route, which differ in the width only. */
-function flagGroups(flags: readonly PackFlag[]): PackFlag[][] {
+/** The path of the page a flag is on; its key when the statistics have no such page, so that it is joined with no other. */
+const pagePath = (stats: AnalysisStats, flag: PackFlag): string => stats.pages.find((p) => p.key === flag.page)?.path ?? flag.page;
+
+/** The flags of one kind about one thing on one page, which differ in the width only. */
+function flagGroups(flags: readonly PackFlag[], stats: AnalysisStats): PackFlag[][] {
   const groups = new Map<string, PackFlag[]>();
   for (const f of flags) {
     // what other sites were asked for is one line, new and gone together
-    const key = f.thirdParty === true ? 'other sites' : [f.kind, f.route, f.endpoint ?? ''].join('\n');
+    const key = f.thirdParty === true ? 'other sites' : [f.kind, f.route, pagePath(stats, f), f.endpoint ?? ''].join('\n');
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
   return [...groups.values()];
 }
 
-function flagLine(group: readonly PackFlag[], detail: Detail): string {
-  const shown = group.reduce((widest, f) => (f.viewport > widest.viewport ? f : widest));
+const widestFlag = (flags: readonly PackFlag[]): PackFlag => flags.reduce((widest, f) => (f.viewport > widest.viewport ? f : widest));
+
+/**
+ * What the flags of one line say, and the flag that says it. One sentence for all is written once. Else the worst number is
+ * given with its width and the range; a kind with no one number keeps every sentence, each with its widths.
+ */
+function saidBy(group: readonly PackFlag[], stats: AnalysisStats, detail: Detail): { shown: PackFlag; words: string } {
+  const say = (f: PackFlag): string => siteValue(clip(f.message, detail.messageChars));
+  const widest = widestFlag(group);
+  const messages = [...new Set(group.map((f) => f.message))];
+  if (messages.length === 1) return { shown: widest, words: say(widest) };
+  const numbers = group.map((f) => measuredFlag(f, stats));
+  if (numbers.every((n) => n !== null)) {
+    const worst = Math.max(...numbers.map((n) => n.badness));
+    const shown = widestFlag(group.filter((_, i) => numbers[i]?.badness === worst));
+    if (new Set(numbers.map((n) => n.value)).size === 1) return { shown, words: say(shown) };
+    return { shown, words: `${say(shown)} (at ${shown.viewport} px, the worst; ${rangeWords(numbers)})` };
+  }
+  const words = messages.map((message) => {
+    const own = group.filter((f) => f.message === message);
+    return `at ${own.map((f) => f.viewport).sort((a, b) => a - b).join(', ')} px ${say(own[0] as PackFlag)}`;
+  });
+  return { shown: widest, words: words.join('; ') };
+}
+
+function flagLine(group: readonly PackFlag[], stats: AnalysisStats, detail: Detail): string {
   const ids = group.map((f) => plainLine(f.id)).join(', ');
-  const widths = [...new Set(group.map((f) => f.viewport))].sort((a, b) => a - b).join(', ');
-  if (shown.thirdParty === true) {
+  const [first] = group as [PackFlag];
+  if (first.thirdParty === true) {
     const kinds = group.map((f) => plainLine(f.kind)).join(', ');
     return `- ${ids} [${kinds}] ${group.map((f) => siteValue(clip(f.message, detail.messageChars))).join('; ')}`;
   }
-  return `- ${ids} [${plainLine(shown.kind)}] ${siteValue(shown.route)} at ${widths} px: ${siteValue(clip(shown.message, detail.messageChars))}${ttfbWords(shown)}`;
+  const { shown, words } = saidBy(group, stats, detail);
+  const widths = [...new Set(group.map((f) => f.viewport))].sort((a, b) => a - b).join(', ');
+  const path = stats.pages.find((p) => p.key === shown.page)?.path;
+  const page = path === undefined || path === shown.route ? '' : ` (page ${siteValue(clip(path, detail.pathChars))})`;
+  return `- ${ids} [${plainLine(shown.kind)}] ${siteValue(shown.route)}${page} at ${widths} px: ${words}${ttfbWords(shown)}`;
 }
 
 /** The flagged items, at most `max` lines of them; the ids past that are named as a range. */
-function flagLines(pack: AnalysisPack, detail: Detail, max: number): string[] {
+function flagLines(pack: AnalysisPack, stats: AnalysisStats, detail: Detail, max: number): string[] {
   const out = [`## Flagged items (${pack.flags.length})`, ''];
   if (pack.flags.length === 0) return [...out, 'None.', ''];
-  const groups = flagGroups(pack.flags);
-  out.push(...groups.slice(0, max).map((group) => flagLine(group, detail)));
+  const groups = flagGroups(pack.flags, stats);
+  out.push(...groups.slice(0, max).map((group) => flagLine(group, stats, detail)));
   const rest = groups.slice(max).flat();
   if (rest.length > 0) {
     const numbers = rest.map((f) => Number(f.id.slice(1))).sort((a, b) => a - b);
@@ -437,7 +469,7 @@ function build(pack: AnalysisPack, stats: AnalysisStats, cut: Cut): string {
   const flagged = routes.filter((r) => r.flags.length > 0);
   const quiet = routes.filter((r) => r.flags.length === 0);
   const shared = sharedRepeats(flagged, stats);
-  const out = [...introLines(pack), ...comparedLines(pack, stats), ...fileLines(pack), ...flagLines(pack, detail, cut.flagLines), ...sharedLines(shared, detail)];
+  const out = [...introLines(pack), ...comparedLines(pack, stats), ...fileLines(pack), ...flagLines(pack, stats, detail, cut.flagLines), ...sharedLines(shared, detail)];
   out.push(`## Routes (${pack.routes.length}; ${pack.omittedRoutes} left out)`, '');
   if (pack.omittedRoutes > 0) {
     out.push(`${pack.omittedRoutes} more ${plural(pack.omittedRoutes, 'route was', 'routes were')} left out to keep the pack small, those without a flag first; \`${plainLine(pack.statsPath)}\` has every route.`, '');
@@ -463,7 +495,7 @@ function mostThatFit(max: number, textOf: (n: number) => string): number {
 
 /** `pack.md`, at most `MAX_PACK_CHARACTERS`: with all its detail when that fits, else with less, then with fewer lines. */
 export function renderAnalysisPackMarkdown(pack: AnalysisPack, stats: AnalysisStats): string {
-  const all = { flagLines: flagGroups(pack.flags).length, routes: pack.routes.length };
+  const all = { flagLines: flagGroups(pack.flags, stats).length, routes: pack.routes.length };
   for (const detail of DETAILS) {
     const text = build(pack, stats, { detail, ...all });
     if (text.length <= MAX_PACK_CHARACTERS) return text;

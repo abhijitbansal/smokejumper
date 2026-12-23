@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown } from '../src/analyze/pack';
-import { ANALYZE, type AnalysisStats, type CallRef, type CompareResult, type Flag, type PageStats } from '../src/analyze/types';
+import { ANALYZE, type AnalysisStats, type CallRef, type CompareResult, type Flag, type Outlier, type PageStats } from '../src/analyze/types';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const RUN_DIR = '/tmp/it\'s a run';
@@ -254,10 +254,46 @@ describe('renderAnalysisPackMarkdown', () => {
     expect(md).toContain('### `/a`');
   });
 
-  it('writes one line for the flags of one kind on one route, with the message of the widest', () => {
-    const flags = [flag('F1', '/a', { viewport: 375, message: 'at 375' }), flag('F2', '/a', { viewport: 1440, message: 'at 1440' })];
-    const lines = markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)).split('\n');
-    expect(lines.filter((line) => /^- F\d/.test(line))).toEqual(['- F1, F2 [outlier-transfer] `/a` at 375, 1440 px: `at 1440`']);
+  const flagLinesOf = (md: string): string[] => md.split('\n').filter((line) => /^- F\d/.test(line));
+  const lcpOutlier = (pageKey: string, viewport: number, value: number, median = 1000): Outlier => ({ metric: 'lcp', page: pageKey, route: '/p/[id]', viewport, value, median, mad: 1, samples: 6, direction: value > median ? 'high' : 'low' });
+  const lcpFlag = (id: string, pageKey: string, viewport: number, ms: number): Flag => flag(id, '/p/[id]', { kind: 'outlier-lcp', viewport, page: pageKey, message: `LCP is ${ms} ms` });
+  const onPath = (path: string, viewport: number): PageStats => page({ route: '/p/[id]', path: `/p/${path}`, viewport, key: `${path}@${viewport}` });
+
+  it('writes one line for the flags of one kind on one page, with the worst value, its width and the range', () => {
+    const stats = statsOf([onPath('a', 375), onPath('a', 1440)], [lcpFlag('F1', 'a@375', 375, 7000), lcpFlag('F2', 'a@1440', 1440, 3000)], { outliers: [lcpOutlier('a@375', 375, 7000), lcpOutlier('a@1440', 1440, 3000)] });
+    expect(flagLinesOf(markdown(stats))).toEqual(['- F1, F2 [outlier-lcp] `/p/[id]` (page `/p/a`) at 375, 1440 px: `LCP is 7000 ms` (at 375 px, the worst; 3000 to 7000 ms); document time to first byte: not measured now, no compare run']);
+  });
+
+  it('keeps flags of two pages of one route apart, so no value is lost', () => {
+    const stats = statsOf([onPath('a', 1440), onPath('b', 1440)], [lcpFlag('F1', 'a@1440', 1440, 3000), lcpFlag('F2', 'b@1440', 1440, 9000)]);
+    const lines = flagLinesOf(markdown(stats));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('- F1 [outlier-lcp] `/p/[id]` (page `/p/a`) at 1440 px: `LCP is 3000 ms`');
+    expect(lines[1]).toContain('- F2 [outlier-lcp] `/p/[id]` (page `/p/b`) at 1440 px: `LCP is 9000 ms`');
+  });
+
+  it('takes as the worst of low outliers the one farthest under the median', () => {
+    const stats = statsOf([onPath('a', 375), onPath('a', 1440)], [lcpFlag('F1', 'a@375', 375, 100), lcpFlag('F2', 'a@1440', 1440, 600)], { outliers: [lcpOutlier('a@375', 375, 100), lcpOutlier('a@1440', 1440, 600)] });
+    expect(flagLinesOf(markdown(stats))[0]).toContain('`LCP is 100 ms` (at 375 px, the worst; 100 to 600 ms)');
+  });
+
+  it('gives the worst of a page-load pattern by its own number', () => {
+    const pattern = (times: number) => ({ kind: 'repeated-data' as const, endpoint: 'GET /x', times, others: 0 });
+    const pages = [page({ route: '/a', viewport: 375, patterns: [pattern(5)] }), page({ route: '/a', viewport: 1440, patterns: [pattern(2)] })];
+    const flags = [375, 1440].map((viewport, i) => flag(`F${i + 1}`, '/a', { kind: 'repeated-data', endpoint: 'GET /x', viewport, page: `a@${viewport}`, message: `asked ${viewport === 375 ? 5 : 2} times` }));
+    expect(flagLinesOf(markdown(statsOf(pages, flags)))).toEqual(['- F1, F2 [repeated-data] `/a` at 375, 1440 px: `asked 5 times` (at 375 px, the worst; 2 to 5 times)']);
+  });
+
+  it('writes every message when a kind has no one number to compare', () => {
+    const flags = [flag('F1', '/a', { kind: 'status-mix', viewport: 375, page: 'a@375', message: '4xx 0 to 2' }), flag('F2', '/a', { kind: 'status-mix', viewport: 1440, page: 'a@1440', message: '5xx 0 to 1' })];
+    const lines = flagLinesOf(markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)));
+    expect(lines).toEqual(['- F1, F2 [status-mix] `/a` at 375, 1440 px: at 375 px `4xx 0 to 2`; at 1440 px `5xx 0 to 1`']);
+  });
+
+  it('writes a message that two widths share once', () => {
+    const flags = [375, 1440].map((viewport, i) => flag(`F${i + 1}`, '/a', { kind: 'endpoint-new', endpoint: 'GET /x', viewport, page: `a@${viewport}`, message: 'x is new' }));
+    const lines = flagLinesOf(markdown(statsOf([page({ route: '/a', viewport: 375 }), page({ route: '/a', viewport: 1440 })], flags)));
+    expect(lines).toEqual(['- F1, F2 [endpoint-new] `/a` at 375, 1440 px: `x is new`']);
   });
 
   it('keeps flags of two endpoints apart', () => {
