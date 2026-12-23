@@ -2,15 +2,20 @@
  * A `goto` step of a signed-in flow to a sign-out or delete address is refused before the load (D304, D452). The browser guard
  * reads the path of a request, and the part of an address after `#` reaches no server, so the step asks first.
  */
-import type { BrowserContext } from 'playwright';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { BrowserContext, Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { createSkippedPaths, guardDestructiveRequests, SAFETY_STOP_MARK, type OriginGuard } from '@smokejumper/core';
+import { createSkippedPaths, guardDestructiveRequests, SAFETY_STOP_MARK, silentLogger, type OriginGuard } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
+import { createFlowExecutor } from '../src/index';
 import { runActions, type ActionScope } from '../src/flow-actions';
 
 const APP = 'http://app.test';
 
 /** One `goto` step in a page of a context that has the signed-in guard, or has none; `loaded` is what the page was sent to. */
-async function goTo(path: string, { guarded = true, ...scope }: { guarded?: boolean; startUrl?: string } = {}) {
+async function goTo(path: string, { guarded = true, ...scope }: { guarded?: boolean; startUrl?: string; noteSkipped?: (route: string) => void } = {}) {
   const loaded: string[] = [];
   const context = { route: async () => undefined };
   const page = { context: () => context, goto: async (url: string) => void loaded.push(url) };
@@ -88,5 +93,49 @@ describe('a goto step of a flow that carries a sign-in', () => {
 
   it('loads any address of the app when the run carries no sign-in', async () => {
     expect(await goTo('/#/logout', { guarded: false })).toEqual({ stopped: null, loaded: [`${APP}/#/logout`] });
+  });
+
+  it.each<[string, { guarded?: boolean; startUrl?: string }, string[]]>([
+    ['/logout', {}, ['/logout']],
+    ['/#!/account/delete?from=menu', {}, ['/#!/account/delete']],
+    ['/deleted-items#logout', { startUrl: `${APP}/deleted-items` }, ['/deleted-items#logout']],
+    ['/deleted-items#recent', { startUrl: `${APP}/deleted-items` }, []],
+    ['/account', {}, []],
+    ['/logout', { guarded: false }, []],
+  ])('hands the pass the address it refused: goto %s with %o', async (path, scope, named) => {
+    const noted: string[] = [];
+    await goTo(path, { ...scope, noteSkipped: (route) => noted.push(route) });
+    expect(noted).toEqual(named);
+  });
+});
+
+/** A flow of one step run by the executor on a page of a guarded context that has no browser behind it. */
+async function runStep(step: string, noteSkipped: (route: string) => void) {
+  let at = 'about:blank';
+  const context = { route: async () => undefined, on: () => undefined, off: () => undefined, pages: () => [page] };
+  const page = {
+    context: () => context,
+    url: () => at,
+    goto: async (url: string) => {
+      at = url;
+      return null;
+    },
+    isClosed: () => false,
+    viewportSize: () => ({ width: 1280, height: 720 }),
+    waitForTimeout: async () => undefined,
+    waitForLoadState: async () => undefined,
+  };
+  await guardDestructiveRequests(context as unknown as BrowserContext, APP, createSkippedPaths());
+  const executor = createFlowExecutor({ cacheDir: mkdtempSync(join(tmpdir(), 'sj-goto-')), client: null, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { resolveMs: 0, actionMs: 0, idleMs: 0, settleMs: 0 } });
+  const flow = { id: 'leave', steps: [step] };
+  const input = { spec: { id: 'account', frontmatter: { route: '/account', flows: [flow] } } as unknown as Spec, flow, baseURL: APP, setPhase: () => undefined, runDir: tmpdir(), noteSkipped };
+  return executor.run(page as unknown as Page, input);
+}
+
+describe('the flow executor', () => {
+  it('records the address of a refused goto step with the pass that runs the flow', async () => {
+    const noted: string[] = [];
+    const result = await runStep('Go to /#/logout', (route) => noted.push(route));
+    expect([result.status, noted]).toEqual(['failed', ['/#/logout']]);
   });
 });

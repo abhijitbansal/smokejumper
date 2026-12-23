@@ -25,6 +25,11 @@ export interface ActionScope {
   followTab?: () => Promise<void>;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
+  /**
+   * Records the route of a `goto` refused for a signed-in flow among the paths the pass skipped: such a step sends no
+   * request, so the request guard records nothing. It is given the route as written; the one who records it masks it.
+   */
+  noteSkipped?: ((route: string) => void) | undefined;
 }
 
 const POLL_MS = 100;
@@ -152,7 +157,10 @@ async function perform(scope: ActionScope, action: Action, guarded: boolean): Pr
       if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
       stopIfHalted();
       const barred = guarded ? barredRoute(url, scope.startUrl) : undefined;
-      if (barred !== undefined) throw new SafetyStopError(maskPath(barred));
+      if (barred !== undefined) {
+        scope.noteSkipped?.(barred);
+        throw new SafetyStopError(maskPath(barred));
+      }
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
       return undefined;
