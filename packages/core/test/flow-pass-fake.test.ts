@@ -86,6 +86,31 @@ describe('the start page of the flows of a run with credentials', () => {
   });
 });
 
+/** Fails the second time `address` is loaded, as when the server gives the reload after the flows no answer. */
+const failsOnReload = (address: string) => {
+  let seen = 0;
+  return (url: string): void => {
+    if (url === address && ++seen === 2) throw new Error('Timeout 30000ms exceeded');
+  };
+};
+const judge: Judge = { judge: async () => [] };
+
+describe('the evidence of a flow pass whose reload after the flows failed', () => {
+  const run = async (route: string): Promise<Awaited<ReturnType<typeof runFlowPass>>> =>
+    runFlowPass(await input({ spec: spec(route, ['the total is right']), browser: fakeBrowser(tab, { load: failsOnReload(`${site.url}${route}`) }), flows: flows('failed'), judge }));
+
+  it('has no picture of the empty page that the tab of a hash page is left on', async () => {
+    const result = await run('/#/cart');
+    expect([tab.at, tab.pictures, result.page.screenshot]).toEqual(['about:blank', 0, undefined]);
+    expect(result.findings.map((finding) => Object.keys(finding.evidence).sort())).toEqual([['requestLog', 'trace']]);
+  });
+
+  it('keeps the picture of an ordinary page, which still shows where the flows left it', async () => {
+    const result = await run('/cart');
+    expect([tab.pictures, result.page.screenshot]).toEqual([1, 'screenshots/cart@1440.png']);
+  });
+});
+
 describe('a flow pass that cannot write its files', () => {
   it('says so, names neither file, and keeps its findings', async () => {
     const runDir = await freshRunDir();
