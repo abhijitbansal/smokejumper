@@ -27,7 +27,7 @@ describe('a baseURL that redirects to a hash whose query acts', () => {
 
     const outcome = await verifyBeforeSave({ launch, baseURL: `${site.url}/act`, state: { cookies: [], origins: [] }, loginPaths, excludeQuery });
 
-    expect(outcome).toEqual({ kind: 'unconfirmed', why: 'unsafe-redirect' });
+    expect(outcome).toEqual({ kind: 'unconfirmed', why: 'acting-redirect' });
     expect([goto.mock.calls, asked()]).toEqual([[], ['/act']]);
   });
 

@@ -176,15 +176,22 @@ describe('the lines', () => {
     ['unreadable', 'saved, but the sign-in at https://a.test was NOT confirmed: it could not be read back after the check'],
     [
       'unsafe-redirect',
-      'saved, but the sign-in at https://a.test was NOT confirmed: baseURL redirects to a logout or delete path, or to an address that crawl.excludeQuery names, which a check with a saved sign-in never requests',
+      'saved, but the sign-in at https://a.test was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests',
+    ],
+    [
+      'acting-redirect',
+      'saved, but the sign-in at https://a.test was NOT confirmed: baseURL redirects to an address that crawl.excludeQuery names, which a check with a saved sign-in never requests',
     ],
   ] as const)('warningSentence(%s)', (why, sentence) => {
     expect(warningSentence({ kind: 'unconfirmed', why }, 'https://a.test')).toBe(sentence);
   });
 
-  it('keptSentence of an unsafe redirect names the file kept and the cure', () => {
-    expect(keptSentence({ kind: 'unconfirmed', why: 'unsafe-redirect' }, 'https://a.test', 'user.json')).toBe(
-      'could not confirm the sign-in for https://a.test (baseURL redirects to a logout or delete path, or to an address that crawl.excludeQuery names, which is never requested), so user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file',
+  it.each([
+    ['unsafe-redirect', 'a logout or delete path'],
+    ['acting-redirect', 'an address that crawl.excludeQuery names'],
+  ] as const)('keptSentence of %s names the file kept and the cure', (why, to) => {
+    expect(keptSentence({ kind: 'unconfirmed', why }, 'https://a.test', 'user.json')).toBe(
+      `could not confirm the sign-in for https://a.test (baseURL redirects to ${to}, which is never requested), so user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file`,
     );
   });
 
