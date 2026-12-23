@@ -395,20 +395,42 @@ describe('the addresses of frames and the origins of documents that are kept', (
 describe('the documents asked where a message was written', () => {
   const ASKED = 200;
 
-  it('asks for the first 200 messages and keeps each one after those, unasked', async () => {
+  const script = `${EMBED}/widget.js`;
+  /** What is found after `act`, when every document asked says it is a frame of the other site: the reads and the findings. */
+  async function asking(act: (p: Act) => void): Promise<[number, RawFinding[]]> {
     let reads = 0;
-    // every document asked says it is a frame of the other site, so only an unasked message is left to report
-    const findings = await evaluate(
-      (p) => {
-        for (let i = 0; i < ASKED + 3; i++) p.log(ERROR, `${EMBED}/widget.js`, 1, 1);
-      },
-      {},
-      async () => {
-        reads++;
-        return FRAME;
-      },
-    );
-    expect([reads, findings.map((f) => [f.gating, f.details?.['count']])]).toEqual([ASKED, [[true, 3]]]);
+    const findings = await evaluate(act, {}, async () => {
+      reads++;
+      return FRAME;
+    });
+    return [reads, findings];
+  }
+  const times = (p: Act, count: number, location = script) => {
+    for (let i = 0; i < count; i++) p.log(ERROR, location, 1, 1);
+  };
+
+  it('asks for the first 200 messages and records each one after those as not gating, saying why', async () => {
+    const [reads, findings] = await asking((p) => times(p, ASKED + 3));
+    expect([reads, findings.map((f) => [f.gating, f.details?.['count'], f.message])]).toEqual([
+      ASKED,
+      [[false, 3, `console.error: ${ERROR} (not gating: written at an address of ${EMBED}, another site; only the first 200 such messages of a page are asked which frame wrote them)`]],
+    ]);
+  });
+
+  it('gates the same text that the page writes as well', async () => {
+    const [, findings] = await asking((p) => {
+      times(p, ASKED + 3);
+      p.log(ERROR, `${APP}/app.js`, 1, 1);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it('counts no message at an address of the page\'s own', async () => {
+    const [reads, findings] = await asking((p) => {
+      times(p, ASKED + 3, `${APP}/app.js`);
+      times(p, 1);
+    });
+    expect([reads, findings.map((f) => [f.gating, f.details?.['count']])]).toEqual([1, [[true, ASKED + 3]]]);
   });
 });
 
