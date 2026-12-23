@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRefusal, lowerRefusedLinks, newRefusals, noteCheck, refusalSentence, stoppedByRefusals } from '../src/refusal';
+import { isRefusal, lowerRefusedLinks, newRefusals, noteCheck, noteNotLoaded, refusalSentence, stoppedByRefusals } from '../src/refusal';
 import { isCheckId, REFUSED } from '../src/pass-warnings';
 import { countRun } from '../src/run-counts';
 import { buildReport, ReportSchema, type IgnoreEntry } from '../src/index';
@@ -52,6 +52,12 @@ describe('the refusals of a run', () => {
 
   it('names each status it saw', () => {
     expect(refusalSentence(noted(429, 403))).toContain('(403, 429)');
+  });
+
+  it('holds at most 1,000 of the links it did not follow, however many a site lists', () => {
+    const refusals = noted(403, 403, 403);
+    for (let i = 0; i < 1200; i++) noteNotLoaded(refusals, `http://127.0.0.1:3000/p${i}?hl=de`);
+    expect([refusals.notLoaded.size, refusals.notLoadedGroups.size]).toEqual([1000, 1000]);
   });
 
   it('counts the links that were not followed for that reason', () => {

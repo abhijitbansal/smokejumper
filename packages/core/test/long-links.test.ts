@@ -41,6 +41,7 @@ describe('counting the links of a crawl that stopped', () => {
     expect(count([`${origin}/a?hl=de`, `${origin}/a?hl=fr`, `${origin}/b?hl=fr`])).toBe(2);
   });
 
+  // the count stops at 1,000 (refusal.test.ts); what is timed is that each link costs no pass over the ones before it
   it('takes a short time for thousands of links with a language parameter', () => {
     const links = Array.from({ length: 4000 }, (_, i) => `${origin}/page-${i}?hl=de`);
     expect(milliseconds(() => count(links))).toBeLessThan(3000);

@@ -34,8 +34,12 @@ export interface Refusals {
 
 export const newRefusals = (): Refusals => ({ checks: 0, refused: 0, statuses: new Set(), notLoaded: new Set(), notLoadedGroups: new Set() });
 
+/** A site that stopped the run can still list links without end; past this many the count stays where it is, a floor. */
+const MAX_NOT_LOADED = 1000;
+
 /** Counts one page or link that the stopped run did not load. */
 export function noteNotLoaded(refusals: Refusals, address: string): void {
+  if (refusals.notLoaded.size >= MAX_NOT_LOADED) return;
   refusals.notLoaded.add(placeOf(address));
   const group = languageOf(address)?.group;
   if (group !== undefined) refusals.notLoadedGroups.add(group);
