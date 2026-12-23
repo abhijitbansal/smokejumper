@@ -29,6 +29,10 @@ const TOKEN_WORDS: ReadonlySet<string> = new Set([
 // an id that may stand between such a word and the token: a number, or up to 8 characters that are no plain word, as in
 // `/reset/MQ/<token>/` of Django and `/email/verify/1/<hash>` of Laravel
 const SHORT_ID = /^(?:\d+|(?![a-z]+$).{1,8})$/;
+// a longer id between them is one only when it is a number in base64, as Django writes the key of a user (`MTIzNDU2Nw`)
+const BASE64_ID = /^[A-Za-z0-9_-]{9,27}$/;
+const isShortId = (segment: string): boolean =>
+  SHORT_ID.test(segment) || (BASE64_ID.test(segment) && /^\d+$/.test(Buffer.from(segment, 'base64url').toString('latin1')));
 const WORD_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/;
 // 20 or more characters of hex or base64url, and what may follow them in a sentence or a path parameter; a file name
 // (`<hex>.png`) is none
@@ -75,7 +79,7 @@ const saysToken = (segment: string): boolean => segment.split(WORD_BREAK).some((
  * the text would else mask more than the first.
  */
 export const followsTokenWord = (before: string, beforeThat: string, beforeHidden = false): boolean =>
-  saysToken(before) || ((beforeHidden || SHORT_ID.test(before)) && saysToken(beforeThat));
+  saysToken(before) || ((beforeHidden || isShortId(before)) && saysToken(beforeThat));
 
 /** Whether `spans` hide all of a range, those that overlap or touch taken as one (`applySpans`). Ranges are asked in order. */
 function hiddenBy(spans: readonly Span[]): (start: number, end: number) => boolean {

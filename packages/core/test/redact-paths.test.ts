@@ -64,6 +64,8 @@ describe('a credential or an email address in a path is masked', () => {
     [`failed to open /reset/${UUID}.`, 'failed to open /reset/REDACTED.'],
     // one short id between the word and the token: the id stays
     [`/reset/MQ/${DJANGO}/`, '/reset/MQ/REDACTED/'],
+    [`/reset/MTIzNDU2Nw/${DJANGO}/`, '/reset/MTIzNDU2Nw/REDACTED/'], // the user 1234567
+    [`/reset/MTIzNDU2Nzg5MDEy/${DJANGO}/`, '/reset/MTIzNDU2Nzg5MDEy/REDACTED/'], // the user 123456789012
     [`/email/verify/1/${LARAVEL}`, '/email/verify/1/REDACTED'],
     [`/invite/1234567890/${UUID}`, '/invite/1234567890/REDACTED'],
     [`/reset/v2/${HEX}`, '/reset/v2/REDACTED'],
@@ -198,8 +200,10 @@ describe('an ordinary path stays as it is written', () => {
     [`/reset/1/2/${UUID}`],
     [`/orders/1/${UUID}`],
     ['/verify/1/how-to-verify-your-address'],
-    // a known limit: a short id is up to 8 characters or a number, and the id of a 7-digit key is 10 in Django's base64
-    [`/reset/MTIzNDU2Nw/${DJANGO}`],
+    // longer than a short id, and no number in base64 as Django writes one
+    [`/share/MyProject/${UUID}`],
+    [`/verify/HowItWorks/${UUID}`],
+    [`/share/MTIzNDU2Nx-draft/${UUID}`],
   ])('%s', (text) => {
     expect(redactText(text)).toBe(text);
   });
