@@ -70,6 +70,8 @@ export interface CheckContext {
   readonly apiOrigins?: readonly string[];
   /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
   readonly duplicateCrossOrigin?: boolean;
+  /** The pass has no sign-in and no `http` access, so a 401 may be the right answer to it (D455). Absent: it may have one. */
+  readonly anonymous?: boolean;
   /** This attempt's request log; valid from `collect()` on, once the recorder has settled and joined Resource Timing. */
   readonly requests?: () => readonly RequestLogEntry[];
   /** Thresholds and the viewport role of this pass, for the `perf` check. */

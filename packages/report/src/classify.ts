@@ -43,9 +43,17 @@ export function categoryOf(f: Pick<Finding, 'source'>): Category {
 
 const SECRET_RULES: ReadonlySet<unknown> = new Set(['secret-in-page', 'secret-in-url']);
 
-/** A key or token a visitor could read: the security rules `secret-in-page` and `secret-in-url`, unless suppressed. */
+/**
+ * A Google API key in a page: a browser key is meant to be there, restricted to the site, so it is something to check and
+ * no leak (D456).
+ */
+export function isBrowserKey(f: Finding): boolean {
+  return f.source === 'security' && f.details?.ruleId === 'secret-in-page' && f.details.kind === 'google-api-key';
+}
+
+/** A key or token a visitor could read: the security rules `secret-in-page` and `secret-in-url`, unless suppressed or a browser key. */
 export function isSecretLeak(f: Finding): boolean {
-  return f.source === 'security' && f.status !== 'suppressed' && SECRET_RULES.has(f.details?.ruleId);
+  return f.source === 'security' && f.status !== 'suppressed' && SECRET_RULES.has(f.details?.ruleId) && !isBrowserKey(f);
 }
 
 /** The kinds of a `page` finding (D306); the page says each in its own words. */

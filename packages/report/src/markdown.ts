@@ -192,6 +192,18 @@ interface RawCell {
 }
 const isRawCell = (value: unknown): value is RawCell => typeof value === 'object' && value !== null && 'raw' in value;
 
+/** How a check starts the reason why a finding does not gate, at the end of its message. */
+const NOT_GATING = ' (not gating: ';
+/** The most characters of such a reason; a longer tail is the page's own text, and is cut as any other. */
+const MAX_REASON_CHARS = 250;
+
+/** A finding's message in its cell: the reason that ends it is kept whole when the text before it is cut (D454). */
+function messageCell(message: string): RawCell {
+  const at = message.lastIndexOf(NOT_GATING);
+  if (at < 0 || !message.endsWith(')') || message.length - at > MAX_REASON_CHARS) return { raw: cell(message) };
+  return { raw: `${cell(message.slice(0, at))}${escapeMarkdown(message.slice(at))}` };
+}
+
 function table(header: readonly string[], rows: ReadonlyArray<readonly unknown[]>, maxRows: number): string[] {
   return [
     `| ${header.join(' | ')} |`,
@@ -431,7 +443,7 @@ function addFindingBlocks(sections: Sections, report: Report): void {
     blocks.push(
       table(
         ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
-        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), g.first.message, rowTarget(g)]),
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), sizes(g.viewports), messageCell(g.first.message), rowTarget(g)]),
         maxRows,
       ),
     );

@@ -63,6 +63,9 @@ describe('secret-in-url', () => {
     ['a Sentry public key',`https://o1.ingest.example.test/api/1/envelope/?sentry_key=${value}&sentry_version=7`],
     ['a PKCE challenge and a nonce', `https://idp.example.test/authorize?code_challenge=${value}&nonce=${value}&state=${value}`],
     ['an ID token hint sent back to the app', `https://app.example.test/logout?id_token_hint=${value}`],
+    // an analytics or chat service names its own visit this way: `session` alone says nothing of who is signed in (D456)
+    ['a parameter named session alone', `https://stats.example.test/collect?session=${value}`],
+    ['the same with another case and a separator before it', `https://stats.example.test/collect?_Session=${value}`],
     ['a Mapbox public token sent to Mapbox', `https://api.mapbox.com/v4/x.json?access_token=pk.eyJ${value}.${value}`],
     ['a Mapbox public token sent to a tile host', `https://a.tiles.mapbox.com/v4/x.png?access_token=pk.eyJ${value}.${value}`],
     ['a PostHog project key', `https://eu.i.posthog.test/decide?api_key=phc_${value}`],
@@ -79,7 +82,11 @@ describe('secret-in-url', () => {
     expect(auditRequestUrls([url], scope)).toEqual([]);
   });
 
-  it.each(['token', 'access_token', 'accessToken', 'client_secret', 'apikey', 'apiKey', 'x-api-key', 'sessionid', 'user[password]', 'sig', 'key'])(
+  it('reports a secret of a known shape under a parameter named session', () => {
+    expect(targets(auditRequestUrls([`https://third.example.test/p?session=${jwt}`], scope))).toEqual(['third.example.test session']);
+  });
+
+  it.each(['token', 'access_token', 'accessToken', 'client_secret', 'apikey', 'apiKey', 'x-api-key', 'sessionid', 'session_id', 'sessionToken', 'user[password]', 'sig', 'key'])(
     'reports a long value under %s',
     (name) => {
       expect(targets(auditRequestUrls([`https://third.example.test/p?${name}=${value}`], scope))).toEqual([`third.example.test ${name}`]);

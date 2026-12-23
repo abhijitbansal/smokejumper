@@ -8,6 +8,30 @@ const MAX_MESSAGE_CHARS = 500;
 
 const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
+// Chromium's words when an answer forbids the frame. Other wording gates: a fault is not lowered on a guess (D454)
+const REFUSED_FRAME = /^Refused to display '([^']+)' in a frame because it set 'X-Frame-Options' to /;
+/** A document that answered one of these refused this browser. */
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([403, 429]);
+/** The most places of one text that are told apart; a text logged from more of them counts as the app's own. */
+const MAX_PROOFS_PER_TEXT = 10;
+
+/**
+ * Whose fault one occurrence may be. It is judged when the check evaluates, because the frame or the refusing answer may be
+ * seen only after the message.
+ */
+type Proof =
+  | { kind: 'own' }
+  /** An exception whose top stack frame is a script of another origin. */
+  | { kind: 'script'; origin: string }
+  /** A `console.error` located at an address of another origin: not the app's if a frame there holds that document. */
+  | { kind: 'frame'; url: string; origin: string }
+  /** The browser refused a frame of another origin: not the app's if a document of it answered 403 or 429. */
+  | { kind: 'refused'; origin: string };
+
+const OWN: Proof = { kind: 'own' };
+
+const keyOf = (proof: Proof): string => (proof.kind === 'own' ? 'own' : `${proof.kind} ${proof.kind === 'frame' ? proof.url : proof.origin}`);
+
 /** One distinct text, as it was first logged. */
 interface Text {
   raw: string;
@@ -15,8 +39,8 @@ interface Text {
   suppressedBy: Suppression | undefined;
   phase: string;
   location?: string;
-  /** Set while every occurrence had a top stack frame on another origin: the origin of that script. */
-  scriptOrigin?: string;
+  /** Every distinct proof of its occurrences, by `keyOf`: one that is the app's own makes the text the app's. */
+  proofs: Map<string, Proof>;
 }
 
 /** The texts of one target that a spec suppresses, or those that none does. */
@@ -25,8 +49,15 @@ interface Seen {
   target: string;
   /** By the text as the report shows it, so that texts a reader cannot tell apart are one; at most `MAX_FOLDED_TEXTS`. */
   texts: Map<string, Text>;
+  /**
+   * For each proof that came with a text past that list, the first such text, so that whether the finding gates does not
+   * depend on which text came first. At most `MAX_FOLDED_TEXTS` of them.
+   */
+  dropped: Map<string, [shown: string, text: Text]>;
+  /** A proof was left out of `dropped` as well: what it would have said is unknown, so the finding gates. */
+  unjudged: boolean;
   count: number;
-  /** More distinct texts than that were logged. */
+  /** More distinct texts than the list holds were logged. */
   more: boolean;
 }
 
@@ -51,6 +82,18 @@ function topFrameOrigin(stack: string | undefined): string | undefined {
   return undefined;
 }
 
+/** An http(s) address without its fragment, with its origin; undefined for any other (`about:srcdoc`, `chrome-error:`). */
+function webAddress(url: string | undefined): { url: string; origin: string } | undefined {
+  try {
+    const parsed = new URL(url ?? '');
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    parsed.hash = '';
+    return { url: parsed.href, origin: parsed.origin };
+  } catch {
+    return undefined;
+  }
+}
+
 export function isIgnoredConsoleError(text: string, locationUrl: string | undefined): boolean {
   if (text.startsWith('Failed to load resource')) return true;
   if (/blocked by CORS policy/.test(text)) return true;
@@ -61,6 +104,10 @@ export function isIgnoredConsoleError(text: string, locationUrl: string | undefi
 
 class ConsoleSession implements CheckSession {
   private readonly seen = new Map<string, Seen>();
+  /** The documents that frames of the page held, as `webAddress` writes them. */
+  private readonly framed = new Set<string>();
+  /** The lowest 403 or 429 that a document of each origin answered. */
+  private readonly refusals = new Map<string, number>();
   constructor(private readonly ctx: CheckContext) {}
 
   /** The page's origin, or one the app named in `apiOrigins` (its own API or asset/CDN host, D157). */
@@ -70,46 +117,106 @@ class ConsoleSession implements CheckSession {
 
   // digits are folded out of a target, so one target can stand for several texts. Each is kept: a rule of the config must
   // cover all of them, and those a spec suppresses are kept apart from those it does not, which decide
-  private record(kind: Seen['kind'], text: string, location?: string, scriptOrigin?: string): void {
+  private record(kind: Seen['kind'], text: string, proof: Proof, location?: string): void {
     const target = `${kind}:${normalizeMessage(text)}`;
     const shown = redactAndCut(text, MAX_MESSAGE_CHARS);
     const known = [this.seen.get(`open ${target}`), this.seen.get(`suppressed ${target}`)].map((s) => s?.texts.get(shown)).find((t) => t?.raw === text);
     const suppressedBy = known ? known.suppressedBy : this.ctx.suppressions.find((s) => matchesTextPattern(s.pattern, text));
     const key = `${suppressedBy ? 'suppressed' : 'open'} ${target}`;
-    const seen: Seen = this.seen.get(key) ?? { kind, target, texts: new Map(), count: 0, more: false };
+    const seen: Seen = this.seen.get(key) ?? { kind, target, texts: new Map(), dropped: new Map(), unjudged: false, count: 0, more: false };
     this.seen.set(key, seen);
     seen.count++;
     const same = seen.texts.get(shown);
     if (same) {
-      // one occurrence from the app's own script makes the finding the app's again
-      if (scriptOrigin === undefined) delete same.scriptOrigin;
+      // one occurrence from the app itself makes the finding the app's again
+      if (same.proofs.size < MAX_PROOFS_PER_TEXT || same.proofs.has(keyOf(proof))) same.proofs.set(keyOf(proof), proof);
+      else same.proofs.set(keyOf(OWN), OWN);
       return;
     }
-    if (seen.texts.size >= MAX_FOLDED_TEXTS && !this.makeRoom(seen, scriptOrigin)) return;
-    const entry: Text = { raw: text, suppressedBy, phase: this.ctx.phase() };
+    const entry: Text = { raw: text, suppressedBy, phase: this.ctx.phase(), proofs: new Map([[keyOf(proof), proof]]) };
     if (location !== undefined) entry.location = location;
-    if (scriptOrigin !== undefined) entry.scriptOrigin = scriptOrigin;
-    seen.texts.set(shown, entry);
+    if (seen.texts.size < MAX_FOLDED_TEXTS) seen.texts.set(shown, entry);
+    else this.drop(seen, shown, entry, proof);
   }
 
-  /**
-   * A full list takes one more text only when it is the app's own and all that are kept are another origin's: whether the
-   * finding gates must not depend on which came first. Says whether there is room now.
-   */
-  private makeRoom(seen: Seen, scriptOrigin: string | undefined): boolean {
+  private drop(seen: Seen, shown: string, entry: Text, proof: Proof): void {
     seen.more = true;
-    if (scriptOrigin !== undefined || [...seen.texts.values()].some((t) => t.scriptOrigin === undefined)) return false;
-    seen.texts.delete(seen.texts.keys().next().value as string);
-    return true;
+    const key = keyOf(proof);
+    if (seen.dropped.has(key)) return;
+    if (seen.dropped.size < MAX_FOLDED_TEXTS) seen.dropped.set(key, [shown, entry]);
+    else seen.unjudged = true;
+  }
+
+  /** What a `console.error` says about whose it is: by the frame it was refused, else by where it was written. */
+  private proofOf(text: string, location: string | undefined): Proof {
+    const refused = webAddress(REFUSED_FRAME.exec(text)?.[1]);
+    if (refused && !this.isFirstParty(refused.origin)) return { kind: 'refused', origin: refused.origin };
+    const at = webAddress(location);
+    return at && !this.isFirstParty(at.origin) ? { kind: 'frame', ...at } : OWN;
+  }
+
+  private isAppsOwn(proof: Proof): boolean {
+    if (proof.kind === 'own') return true;
+    if (proof.kind === 'script') return false;
+    return proof.kind === 'frame' ? !this.framed.has(proof.url) : !this.refusals.has(proof.origin);
+  }
+
+  private gates(text: Text): boolean {
+    return [...text.proofs.values()].some((proof) => this.isAppsOwn(proof));
+  }
+
+  /** The texts a finding shows: when none of them is the app's own, one that was left out and is takes the first place. */
+  private textsOf(seen: Seen): Array<[string, Text]> {
+    const kept = [...seen.texts];
+    if (kept.some(([, text]) => this.gates(text))) return kept;
+    const [first, ...others] = kept as [[string, Text], ...Array<[string, Text]>];
+    const left = [...seen.dropped.values()].find(([, text]) => this.gates(text));
+    if (left) return [left, ...others];
+    return seen.unjudged ? [[first[0], { ...first[1], proofs: new Map([[keyOf(OWN), OWN]]) }], ...others] : kept;
+  }
+
+  /** Why a text that is not the app's own does not gate, in words for the owner of the site. */
+  private reasonOf(proof: Proof): string | undefined {
+    if (proof.kind === 'frame') return `written by an embedded frame of ${proof.origin}, another site, not by this page`;
+    if (proof.kind !== 'refused') return undefined;
+    return `${proof.origin} answered ${this.refusals.get(proof.origin)} to this browser and may refuse automated browsers; open the page yourself to check`;
+  }
+
+  /** What one text is as a finding: `count` is that of all the texts it is folded with. */
+  private findingOf({ kind, target, count }: Seen, shown: string, text: Text): RawFinding {
+    const { suppressedBy, phase, location, proofs } = text;
+    const own = this.gates(text);
+    const script = [...proofs.values()].find((proof) => proof.kind === 'script');
+    const why = own || suppressedBy ? undefined : [...proofs.values()].map((proof) => this.reasonOf(proof)).find(Boolean);
+    const finding: RawFinding = {
+      checkId: 'console',
+      severity: kind === 'exception' && own ? 'high' : 'medium',
+      gating: suppressedBy === undefined && own,
+      message: `${kind === 'exception' ? 'Uncaught exception' : 'console.error'}: ${shown}${why ? ` (not gating: ${why})` : ''}`,
+      target,
+      details: { count, phase, ...(location ? { location } : {}), ...(!own && script ? { scriptOrigin: script.origin } : {}) },
+    };
+    if (suppressedBy) finding.suppressedBy = suppressedBy;
+    return finding;
   }
 
   async setup(page: Page): Promise<void> {
+    page.on('framenavigated', (frame) => {
+      const at = frame === page.mainFrame() ? undefined : webAddress(frame.url());
+      if (at) this.framed.add(at.url);
+    });
+    page.on('response', (res) => {
+      const status = res.status();
+      if (!REFUSED_STATUSES.has(status) || res.request().resourceType() !== 'document') return;
+      const at = webAddress(res.url());
+      if (at) this.refusals.set(at.origin, Math.min(status, this.refusals.get(at.origin) ?? status));
+    });
     page.on('console', (msg) => {
       if (msg.type() !== 'error') return;
       const text = msg.text();
       const url = msg.location().url;
       if (isIgnoredConsoleError(text, url)) return;
-      this.record('console.error', text, url || undefined);
+      this.record('console.error', text, this.proofOf(text, url), url || undefined);
     });
     page.on('pageerror', (error) => {
       const text = error.message;
@@ -118,30 +225,15 @@ class ConsoleSession implements CheckSession {
       if (/ResizeObserver loop/.test(text)) return;
       // a throw whose top frame is another origin's script is that script's bug, not the app's: reported, never gating
       const origin = topFrameOrigin(error.stack);
-      this.record('exception', text, undefined, origin !== undefined && !this.isFirstParty(origin) ? origin : undefined);
+      this.record('exception', text, origin !== undefined && !this.isFirstParty(origin) ? { kind: 'script', origin } : OWN);
     });
   }
 
   async collect(): Promise<void> {}
 
   async evaluate(): Promise<RawFinding[]> {
-    return [...this.seen.values()].map((seen) => asOneFinding([...seen.texts].map(([shown, text]) => findingOf(seen, shown, text)), seen.more));
+    return [...this.seen.values()].map((seen) => asOneFinding(this.textsOf(seen).map(([shown, text]) => this.findingOf(seen, shown, text)), seen.more));
   }
-}
-
-/** What one text is as a finding: `count` is that of all the texts it is folded with. */
-function findingOf({ kind, target, count }: Seen, shown: string, { suppressedBy, phase, location, scriptOrigin }: Text): RawFinding {
-  const thirdParty = scriptOrigin !== undefined;
-  const finding: RawFinding = {
-    checkId: 'console',
-    severity: kind === 'exception' && !thirdParty ? 'high' : 'medium',
-    gating: suppressedBy === undefined && !thirdParty,
-    message: kind === 'exception' ? `Uncaught exception: ${shown}` : `console.error: ${shown}`,
-    target,
-    details: { count, phase, ...(location ? { location } : {}), ...(scriptOrigin ? { scriptOrigin } : {}) },
-  };
-  if (suppressedBy) finding.suppressedBy = suppressedBy;
-  return finding;
 }
 
 export const consoleCheck: CheckPlugin = {

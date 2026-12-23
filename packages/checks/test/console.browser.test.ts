@@ -132,3 +132,83 @@ describe('console check', () => {
     }
   });
 });
+
+describe('console check on what comes from frames (D454)', () => {
+  const ERROR = 'requestStorageAccess: Permission denied.';
+  const page = (body: string) =>
+    respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`);
+  const iframe = (src: string) => `<iframe title="embedded" src="${src}"></iframe>`;
+  const refusing = (status: number) => (_req: unknown, res: import('node:http').ServerResponse) => {
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'SAMEORIGIN' });
+    res.end('<!doctype html><title>no</title><h1>No</h1>');
+  };
+  let env: Env;
+  let other: TestServer;
+  /** The other server by another name: another site too, so its frame runs in a process of its own. */
+  let elsewhere: string;
+  beforeAll(async () => {
+    other = await startServer({
+      routes: {
+        '/frame.html': page(`<script>console.error('${ERROR}');</script>`),
+        '/logs.js': respond.text(200, `console.error('${ERROR}');`, 'text/javascript'),
+        '/refused-403': refusing(403),
+        '/refused-200': refusing(200),
+      },
+    });
+    elsewhere = `http://localhost:${other.port}`;
+    env = await createEnv({
+      routes: {
+        '/frames/trigger-other-port.html': page(iframe(`${other.url}/frame.html`)),
+        '/frames/trigger-other-site.html': page(iframe(`${elsewhere}/frame.html`)),
+        '/frames/trigger-cdn-script.html': page(`<script src="${other.url}/logs.js"></script>`),
+        '/frames/trigger-own-frame.html': page(iframe('/frames/inner.html')),
+        '/frames/inner.html': page(`<script>console.error('${ERROR}');</script>`),
+        '/frames/trigger-refused-403.html': page(iframe(`${other.url}/refused-403`)),
+        '/frames/trigger-refused-200.html': page(iframe(`${other.url}/refused-200`)),
+      },
+    });
+  });
+  afterAll(async () => {
+    await env.close();
+    await other.close();
+  });
+
+  const run = (name: string) => env.run({ path: `/frames/${name}.html`, checks: [consoleCheck] });
+
+  it.each([
+    ['another origin of the same site', 'trigger-other-port', () => other.url],
+    ['another site', 'trigger-other-site', () => elsewhere],
+  ])('reports an error that a frame of %s writes as advisory, saying why', async (_name, name, origin) => {
+    const r = await run(name);
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.message, f.gating])).toEqual([
+      [`console.error: ${ERROR} (not gating: written by an embedded frame of ${origin()}, another site, not by this page)`, false],
+    ]);
+  });
+
+  it.each([
+    ['a script of another origin on the main page', 'trigger-cdn-script'],
+    ['a frame of the page\'s own origin', 'trigger-own-frame'],
+  ])('gates the same error when %s writes it', async (_name, name) => {
+    const r = await run(name);
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.message, f.gating])).toEqual([[`console.error: ${ERROR}`, true]]);
+  });
+
+  it('reports the refusal of a frame that answered 403 as advisory, saying why', async () => {
+    const r = await run('trigger-refused-403');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ gating: false });
+    expect(r.findings[0]!.message).toContain(`(not gating: ${other.url} answered 403 to this browser`);
+  });
+
+  it('gates the refusal of a frame that answered 200: the page embeds what forbids it', async () => {
+    const r = await run('trigger-refused-200');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ gating: true });
+    expect(r.findings[0]!.message).toContain("Refused to display");
+    expect(r.findings[0]!.message).not.toContain('not gating');
+  });
+});

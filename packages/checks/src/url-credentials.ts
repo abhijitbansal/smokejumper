@@ -4,10 +4,10 @@
  * finding does.
  */
 
-/** A whole name, written with no separators, that means a credential. */
+/** A whole name, written with no separators, that means a credential. `session` alone is not one: other services name a visit so (D456). */
 const CREDENTIAL_NAMES = new Set(
   ['key', 'apikey', 'xapikey', 'appkey', 'authkey', 'accesskey', 'secretkey', 'privatekey', 'subscriptionkey', 'auth', 'authorization', 'authcode', 'authorizationcode', 'accesscode', 'codeverifier']
-    .concat(['sig', 'hmac', 'otp', 'session', 'sessionid', 'sessid', 'jsessionid', 'phpsessid'])
+    .concat(['sig', 'hmac', 'otp', 'sessionid', 'sessid', 'jsessionid', 'phpsessid'])
     .concat(['accesstoken', 'authtoken', 'idtoken', 'refreshtoken', 'sessiontoken', 'apitoken', 'clientsecret', 'apisecret']),
 );
 /** A word that means a credential wherever it stands in a name (`client_secret`, `userPassword`). */

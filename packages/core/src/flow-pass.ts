@@ -16,7 +16,7 @@ import {
   duplicateCrossOriginFor,
   suppressionsFor,
 } from './page-pass';
-import { bounded } from './page-pass-state';
+import { bounded, isAnonymous } from './page-pass-state';
 import { recordRequests, requestLogText, type RequestRecorder } from './request-log';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
@@ -225,6 +225,7 @@ async function startAttempt(env: FlowPassEnv): Promise<{ page: Page; recorder: R
         isSkippedPath: env.isSkippedPath,
         ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
         ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
+        ...(isAnonymous({ ...input, signedInBySpec: input.spec.frontmatter.auth !== undefined }) ? { anonymous: true } : {}),
       }),
     }));
   // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
