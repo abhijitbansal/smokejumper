@@ -140,7 +140,7 @@ export const LIVE_PART = `
     var chosen = [];
     fRows.forEach(function (row) {
       row.pages.forEach(function (id) { chosen.push({ id: id, everywhere: false }); });
-      if (row.every !== null) chosen.push({ id: row.every, everywhere: true });
+      if (row.every !== null) row.every.forEach(function (id) { chosen.push({ id: id, everywhere: true }); });
     });
     return chosen;
   }
@@ -154,7 +154,7 @@ export const LIVE_PART = `
     var ids = sent.map(function (c) { return c.id; });
     fRows.forEach(function (row) {
       row.pages = row.pages.filter(function (id) { return ids.indexOf(id) < 0; });
-      if (ids.indexOf(row.every) >= 0) row.every = null;
+      if (row.every !== null && ids.indexOf(row.every[0]) >= 0) row.every = null;
     });
   }
 

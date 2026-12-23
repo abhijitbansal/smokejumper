@@ -262,9 +262,22 @@ function httpHref(runUrl: string): string {
 }
 
 /** The element or request of a row; a row that joins several elements says how many more beside the first (D457). */
-function rowTarget(group: FindingGroup): string {
+function rowTarget(group: FindingGroup): string | RawCell {
+  // a row that joins several problems of one component names each element of them (D472)
+  if (new Set(group.members.map((m) => m.groupKey)).size > 1) return placesCell(group);
   const more = moreAlike(group.members);
   return more === 0 ? target(group.first) : `${target(group.first)} ${COPY.findings.moreAlike(more)}`;
+}
+
+/** The most elements one row of the comment lists; the full report lists all. */
+const PLACES_PER_ROW = 50;
+
+function placesCell(group: FindingGroup): RawCell {
+  const places = [...new Set(group.members.map(target))];
+  const shown = places.slice(0, PLACES_PER_ROW).map(cell);
+  const hidden = places.length - shown.length;
+  if (hidden > 0) shown.push(`…and ${plural(hidden, 'more element')} in the full report`);
+  return { raw: `<details><summary>${plural(places.length, 'element')}</summary>${shown.join('<br>')}</details>` };
 }
 
 function target(f: Finding): string {

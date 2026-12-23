@@ -186,7 +186,8 @@ describe('the Findings tab: the findings by level', () => {
   });
 
   it('the accessibility view is linked from the top of the tab, once, and only when there is an accessibility finding', () => {
-    const html = findingsOf(report([a11yFinding({}, { id: 'a1' }), a11yFinding({}, { id: 'a2', groupKey: 'h'.repeat(64) })]));
+    // two pictures of two components: two groups that are built alike would be one card (D472)
+    const html = findingsOf(report([a11yFinding({}, { id: 'a1' }), a11yFinding({ html: '<img class="logo" src="b.png">' }, { id: 'a2', groupKey: 'h'.repeat(64) })]));
     expect(html.match(/href="#findings\?cat=a11y"/g)).toHaveLength(1);
     expect(html.indexOf('href="#findings?cat=a11y"')).toBeLessThan(html.indexOf('data-level-group'));
     expect(textOf(html)).toContain(`${COPY.a11y.title} (2)`);
