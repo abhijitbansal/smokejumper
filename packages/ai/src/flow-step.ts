@@ -1,6 +1,6 @@
 import { captureAriaSnapshot, type StepResult } from '@smokejumper/core';
 import { cacheKey } from './cache';
-import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError } from './flow-actions';
+import { firstResolvable, msg, OffOriginError, runActions, SafetyStopError, whyUnresolved } from './flow-actions';
 import { NewTabError } from './flow-tabs';
 import { RESOLVER_MAX_TOKENS, type FlowRunCtx, type StepTrace } from './flow-types';
 import { buildResolverPrompt } from './prompts/resolver';
@@ -109,6 +109,13 @@ async function tryRules(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   }
 }
 
+/** A step that needs a model and has none: what the rules could not do with it (D437). */
+async function skippedWithReason(ctx: FlowRunCtx, o: Outcomes, text: string): Promise<StepResult> {
+  const alternatives = parseStepRule(text);
+  const reason = alternatives ? await whyUnresolved(ctx, alternatives) : 'this sentence is not one of the step forms';
+  return { ...o.done('skipped-no-model'), ...(reason !== undefined ? { reason } : {}) };
+}
+
 /** The model's actions for a step nothing else could resolve. */
 async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: string): Promise<StepResult> {
   const { client, model } = ctx.env;
@@ -119,7 +126,7 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
   if (!client) {
     if (st.healedFrom) return o.done('failed', undefined, `the cached actions no longer work (${st.lastError}) and no model is configured to heal the step`);
     // a rule action that ran and threw is a real failure; only a step nothing could resolve needs a model
-    return st.lastError ? o.done('failed', 'rules', st.lastError) : o.done('skipped-no-model');
+    return st.lastError ? o.done('failed', 'rules', st.lastError) : skippedWithReason(ctx, o, text);
   }
   // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
   const strayed = ctx.guard.foreignOrigin(ctx.page);

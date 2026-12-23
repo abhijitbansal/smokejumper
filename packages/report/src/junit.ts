@@ -150,8 +150,9 @@ function addFlowCases(book: CaseBook, report: Report): void {
     const tc = book.testcase(f.route, `flow:${f.flowId}`, { group: 1, width: -1, rank: 0 });
     tc.timeMs = (tc.timeMs ?? 0) + f.durationMs;
     const skip = SKIP_FLOW[f.status];
+    const why = f.steps.find((s) => s.reason !== undefined);
     if (skip === undefined) tc.ran = true;
-    else tc.skip ??= skip;
+    else tc.skip ??= why === undefined ? skip : `${skip}: step ${why.index + 1} "${why.text}": ${why.reason}`;
     // An `error` flow has no flow finding (D143), so nothing else would stop it reading as passed (D177).
     if (f.status === 'error') tc.notRun ??= `flow ${f.flowId} did not run${f.error === undefined || f.error === '' ? '' : `: ${f.error}`}`;
   }

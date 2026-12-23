@@ -199,6 +199,26 @@ describe('renderJunit', () => {
     expect(checkout.attrs).toMatchObject({ tests: '5', failures: '0', errors: '0', skipped: '2' });
   });
 
+  it('names the skipped step and says why in the skipped message', () => {
+    const root = parse(
+      renderJunit(
+        report([], {
+          pages: [],
+          flows: [
+            flow({
+              flowId: 'f',
+              status: 'skipped-no-model',
+              steps: [{ index: 0, text: 'Click zebra', status: 'skipped-no-model', reason: 'no visible element is named "zebra"' }],
+            }),
+          ],
+        }),
+      ),
+    );
+    expect(suite(root, '/checkout').children[0]?.children.map((x) => x.attrs.message)).toEqual([
+      'skipped-no-model: a step needs a model and none is configured: step 1 "Click zebra": no visible element is named "zebra"',
+    ]);
+  });
+
   // Final review A7: a flow that never ran because its page did not load, or landed on the login page or another
   // origin (status `error`, attempts 0), has no flow finding (D143), so it used to read as a passed testcase.
   it('writes a flow with status error as an <error type="incomplete"> with its message, counted in errors, never a pass', () => {

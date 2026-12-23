@@ -41,6 +41,29 @@ describe('summary: the whole text of a run with no git data', () => {
   });
 });
 
+describe('summary: why a step was skipped (D437)', () => {
+  const flowOf = (flowId: string, viewport: number, reason: string): Report['flows'][number] => ({
+    specId: 's', route: '/cart', flowId, viewport, status: 'skipped-no-model', attempts: 1, modelCalls: 0, durationMs: 1,
+    steps: [{ index: 0, text: 'Click "api"', status: 'skipped-no-model', reason }],
+  });
+
+  it('says it once per step, whatever the number of screen sizes, on one plain line', () => {
+    const report = richReport();
+    report.flows = [flowOf('f', 375, 'no visible element is named "api\n::error::x"'), flowOf('f', 1440, 'no visible element is named "api\n::error::x"')];
+    const out = lines(summary(report, '/r/report.html', {})).filter((l) => l.includes('skipped step'));
+    expect(out).toEqual(['  skipped step: /cart f, step 1 "Click "api"": no visible element is named "api ::error::x"']);
+  });
+
+  it('names at most three and counts the rest, and says nothing with --quiet', () => {
+    const report = richReport();
+    report.flows = ['a', 'b', 'c', 'd', 'e'].map((id) => flowOf(id, 1440, 'r'));
+    const out = lines(summary(report, '/r/report.html', {})).filter((l) => l.includes('skipped step'));
+    expect(out).toHaveLength(4);
+    expect(out[3]).toBe('  ... and 2 more skipped steps');
+    expect(summary(report, '/r/report.html', { quiet: true })).not.toContain('skipped step');
+  });
+});
+
 describe('summary: the count of findings', () => {
   it.each<[number, string]>([[0, '0 findings ('], [1, '; 1 finding ('], [2, '2 findings (']])('says %i in words that fit the number', (findings, words) => {
     const report = richReport();

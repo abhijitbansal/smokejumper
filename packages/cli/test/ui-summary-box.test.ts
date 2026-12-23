@@ -291,6 +291,22 @@ describe('renderSummaryBox', () => {
     });
   });
 
+  describe('a skipped step (D437)', () => {
+    it('is named in the box with why it was not run', () => {
+      const report: Report = {
+        ...failing(),
+        flows: [
+          {
+            specId: 's', route: '/cart', flowId: 'f', viewport: 1440, status: 'skipped-no-model', attempts: 1, modelCalls: 0, durationMs: 1,
+            steps: [{ index: 0, text: 'Click go', status: 'skipped-no-model', reason: 'gone' }],
+          },
+        ],
+      };
+
+      expect(rows(renderSummaryBox({ report, reportPath: '/r/report.html' }, STYLE_60))).toContain('skipped step: /cart f, step 1 "Click go": gone');
+    });
+  });
+
   describe('compare and next', () => {
     const COMPARE = { reason: 'see what changed', command: 'npx smokejumper compare' };
     const PLAN = { reason: 'draft specs', command: 'npx smokejumper plan --all' };

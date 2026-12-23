@@ -206,6 +206,8 @@ export interface Finding {
 }
 
 export interface StepResult {
+  /** Why a step was not run (D437): what the rules could not do with its sentence. */
+  reason?: string;
   index: number;
   text: string;
   status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';

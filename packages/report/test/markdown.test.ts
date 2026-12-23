@@ -484,6 +484,24 @@ describe('renderMarkdown', () => {
     );
   });
 
+  it('names the skipped step and says why, on one table line whatever the page text holds', () => {
+    const md = renderMarkdown(
+      report([], {
+        flows: [
+          flow({
+            flowId: 'b',
+            status: 'skipped-no-model',
+            steps: [
+              { index: 0, text: 'Click Help', status: 'passed' },
+              { index: 1, text: 'Click "api"', status: 'skipped-no-model', reason: '"api" matches 2 visible elements (link "api", link "a|b")' },
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(md).toContain('\n| /checkout | b | skipped-no-model | step 2 "Click "api"" needs a model: "api" matches 2 visible elements (link "api", link "a\\|b") |\n');
+  });
+
   it('links the CI run when runUrl is given, and not otherwise', () => {
     expect(renderMarkdown(report(), { runUrl: 'https://ghe.example.com/o/r/actions/runs/7' })).toContain(
       '\nFull report, screenshots and traces: [workflow run](<https://ghe.example.com/o/r/actions/runs/7>)\n',

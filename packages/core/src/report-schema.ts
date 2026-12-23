@@ -154,6 +154,7 @@ const stepResult = z.object({
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model']),
   resolvedBy: z.enum(['cache', 'rules', 'model']).optional(),
   error: z.string().optional(),
+  reason: z.string().optional(),
 });
 const flowResult = z.object({
   specId: reportName,

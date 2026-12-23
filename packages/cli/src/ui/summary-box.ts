@@ -1,5 +1,5 @@
 import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { anomalyLine } from '../commands/summary';
+import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
 import { screensLine, wasSignedIn } from '../screens-note';
@@ -168,6 +168,7 @@ function compareRows(text: string, inner: number): string[] {
 function addNotes(input: SummaryInput, add: Add, inner: number): void {
   const { report } = input;
   for (const parts of provenanceParts(report)) add(...parts);
+  for (const line of skippedStepLines(report)) add([line]);
 
   const warnings = report.warnings.length;
   if (warnings > 0) {
