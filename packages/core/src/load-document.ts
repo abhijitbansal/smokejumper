@@ -1,5 +1,4 @@
 import type { Page, Response } from 'playwright';
-import { isHashPage } from './hash-page';
 
 /**
  * `page.goto` that always loads the document. A `goto` to an address with a `#` that the page already holds, or that
@@ -8,6 +7,7 @@ import { isHashPage } from './hash-page';
  * route handler on the old state. Every other address is asked once, as before.
  */
 export async function loadDocument(page: Page, url: string, options: { waitUntil: 'load'; timeout: number }): Promise<Response | null> {
-  if (isHashPage(new URL(url))) await page.goto('about:blank', options);
+  // `#/` with nothing behind it too: it names the document, and yet a `goto` to it from another hash loads nothing
+  if (/^#!?\//.test(new URL(url).hash)) await page.goto('about:blank', options);
   return page.goto(url, options);
 }

@@ -1,9 +1,11 @@
 // What a crawl admits, loads and says, with the real link probes against a loopback server. Only the page pass is a fake: it
 // answers as a pass would (status, links, a refused mark) without a browser. The pass itself is covered in the browser tests.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { executeRun, silentLogger, type RunPlan } from '../src/index';
+import { executeRun, silentLogger, type RunDeps, type RunPlan } from '../src/index';
 import { runPagePass, type PagePassInput, type PagePassResult } from '../src/page-pass';
 import { mkSpecIn, freshRunDir } from './run-harness';
 
@@ -11,6 +13,9 @@ vi.mock('../src/page-pass', async (importOriginal) => ({ ...(await importOrigina
 
 /** What the fake page pass answers for one address, by its path, query and hash. */
 interface Answer {
+  longLinks?: true;
+  /** links the pass probes itself, once every refused page of the test has been answered: a pass that is still open then */
+  probes?: string[];
   links?: string[];
   refused?: number;
   findings?: PagePassResult['findings'];
@@ -26,12 +31,32 @@ let answers: Record<string, Answer>;
 const addressOf = (url: string): string => url.slice(server.url.length);
 const absolute = (path: string): string => `${server.url}${path}`;
 
-function fakePass(input: PagePassInput): Promise<PagePassResult> {
+/** Resolves once `count` refused pages have been answered and the run has counted them. */
+let refusalsAnswered: (count: number) => Promise<void>;
+let answered: () => void;
+
+function refusalGate(): void {
+  let returned = 0;
+  const waiting: Array<{ count: number; open: () => void }> = [];
+  refusalsAnswered = (count) => new Promise((open) => void waiting.push({ count, open }));
+  answered = () => {
+    returned++;
+    // a macrotask later, so that the run has noted the pass that returned
+    for (const gate of waiting) if (gate.count === returned) setImmediate(gate.open);
+  };
+}
+
+async function fakePass(input: PagePassInput): Promise<PagePassResult> {
   const address = addressOf(input.url);
   loaded.push(address);
   const answer = answers[address] ?? {};
   const refused = answer.refused !== undefined;
-  return Promise.resolve({
+  if (answer.probes) {
+    await refusalsAnswered(Object.values(answers).filter((other) => other.refused !== undefined).length);
+    for (const path of answer.probes) await input.links.check(absolute(path));
+  }
+  if (refused) queueMicrotask(answered);
+  return {
     page: {
       route: input.route,
       url: input.url,
@@ -45,14 +70,16 @@ function fakePass(input: PagePassInput): Promise<PagePassResult> {
     findings: answer.findings ?? [],
     links: (answer.links ?? []).map(absolute),
     ...(refused ? { linksUnread: true as const } : {}),
+    ...(answer.longLinks ? { longLinks: true as const } : {}),
     warnings: [],
-  });
+  };
 }
 
 beforeEach(async () => {
   root = await freshRunDir();
   loaded = [];
   answers = {};
+  refusalGate();
   vi.mocked(runPagePass).mockImplementation(fakePass);
   server = await startServer({
     routes: {
@@ -78,7 +105,7 @@ afterEach(async () => {
   await server.close();
 });
 
-const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; excludes?: string[] } = {}) =>
+const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; excludes?: string[] } = {}, auth?: RunDeps['auth']) =>
   executeRun(
     {
       mode: 'crawl',
@@ -93,7 +120,7 @@ const crawl = (over: Partial<RunPlan> = {}, limits: { maxPages?: number; exclude
       crawl: { startURL: `${server.url}/`, maxPages: limits.maxPages ?? 30, excludes: limits.excludes ?? [], viewports: [1440] },
       ...over,
     },
-    { checks: [], log: silentLogger, browser: {} as Browser },
+    { checks: [], log: silentLogger, browser: {} as Browser, ...(auth ? { auth } : {}) },
   );
 
 const routes = (outcome: Awaited<ReturnType<typeof crawl>>): string[] => outcome.pages.map((page) => page.route).sort();
@@ -105,6 +132,12 @@ describe('a crawl of pages behind a hash', () => {
     const outcome = await crawl();
     expect([loaded.sort(), routes(outcome), asked()]).toEqual([['/', '/#!/c', '/#/a', '/#/b?x=1'], ['/', '/#!/c', '/#/a', '/#/b'], ['/']]);
     expect(outcome.warnings).toEqual([]);
+  });
+
+  it('visits one page for a route behind a hash with and without a trailing slash', async () => {
+    answers['/'] = { links: ['/#/a', '/#/a/', '/#!/c/', '/#!/c'] };
+    await crawl();
+    expect(loaded.sort()).toEqual(['/', '/#!/c', '/#/a']);
   });
 
   it('does not give them to the spec of the document', async () => {
@@ -156,6 +189,100 @@ describe('a crawl of pages behind a hash', () => {
   });
 });
 
+describe('a crawl of a link that is redirected into a page behind a hash', () => {
+  const doors = async (): Promise<void> => {
+    await server.close();
+    server = await startServer({
+      routes: {
+        '/': html('Home'),
+        '/a': html('A'),
+        '/out': respond.redirect('/#/logout'),
+        '/out-bang': respond.redirect('/#!/logout'),
+        '/act': respond.redirect('/#/cart?action=delete'),
+        '/admin-door': respond.redirect('/#/admin/users'),
+      },
+    });
+    answers['/'] = { links: ['/out', '/out-bang', '/act', '/admin-door', '/a'] };
+  };
+
+  it('opens none of them with credentials, and names each by its route behind the hash', async () => {
+    await doors();
+    const outcome = await crawl({ http: { headers: { 'x-bypass': '1' } }, excludeQuery: ['action=delete'] }, { excludes: ['/admin/**'] });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+    expect([outcome.skippedPaths, outcome.excludedPaths, outcome.queryLinks]).toEqual([['/#!/logout', '/#/logout'], ['/#/admin/users'], 1]);
+  });
+
+  it('applies the exclude globs and the query rule to them without credentials too', async () => {
+    await doors();
+    answers['/'] = { links: ['/act', '/admin-door', '/a'] };
+    const outcome = await crawl({ excludeQuery: ['action=delete'] }, { excludes: ['/admin/**'] });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+    expect([outcome.excludedPaths, outcome.queryLinks]).toEqual([['/#/admin/users'], 1]);
+  });
+
+  it('keeps no page of a spec that signs in as requested when it is sent to a logout page or an acting query', async () => {
+    await doors();
+    answers['/'] = { links: ['/out', '/act', '/a'] };
+    const state = join(root, 'state.json');
+    await writeFile(state, JSON.stringify({ cookies: [], origins: [] }));
+    const specs = [
+      mkSpecIn(root, 'out', 'route: /out\nauth: user\npurpose: p\nstatus: approved'),
+      mkSpecIn(root, 'act', 'route: /act\nauth: user\npurpose: p\nstatus: approved'),
+    ];
+    await crawl({ specs, excludeQuery: ['action=delete'] }, {}, { storageStatePath: async () => state });
+    expect(loaded.sort()).toEqual(['/', '/a']);
+  });
+
+  it('gives the page pass the parameters that act, for the pages it asks by hand', async () => {
+    await crawl({ excludeQuery: ['action=delete'] });
+    expect(vi.mocked(runPagePass).mock.lastCall?.[0].excludeQuery).toEqual(['action=delete']);
+  });
+});
+
+describe('a warning of a crawl that names a route behind a hash', () => {
+  const token = '9f8e7d6c5b4a39281706';
+
+  it('masks it in the sign-in warning', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(`/login#/reset/${token}`), '/login': html('Sign in') } });
+    answers['/'] = { links: ['/go'] };
+    const outcome = await crawl();
+    expect(outcome.warnings).toEqual(['/go was redirected to the login page (/login#/reset/REDACTED); the crawl checked the login page, not the page behind it']);
+  });
+
+  it('masks it, and names no hash of the other origin, in the warning of a link that leaves the origin', async () => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/go': respond.redirect(`http://id.localhost:1/authorize/${token}#/step/${token}`) } });
+    answers['/'] = { links: [`/go#/invite/${token}`] };
+    const outcome = await crawl();
+    expect(outcome.warnings).toEqual([`cross-origin redirect from ${server.url}/go#/invite/REDACTED to http://id.localhost:1/authorize/REDACTED; not visited`]);
+  });
+});
+
+describe('the warning of a signed-in crawl whose links are all sent to another origin', () => {
+  it('names no hash of that origin', async () => {
+    await server.close();
+    const away = respond.redirect('http://id.localhost:1/authorize#/step/two');
+    server = await startServer({ routes: { '/': html('Home'), '/one': away, '/two': away } });
+    answers['/'] = { links: ['/one', '/two'] };
+    const state = join(root, 'state.json');
+    await writeFile(state, JSON.stringify({ cookies: [], origins: [] }));
+    const outcome = await crawl({ crawl: { startURL: `${server.url}/`, maxPages: 30, excludes: [], viewports: [1440], auth: 'user' } }, {}, { storageStatePath: async () => state });
+    expect(outcome.warnings.at(-1)).toBe(
+      'signed-in crawl: all 2 links it followed were sent to another origin, such as http://id.localhost:1/authorize, so no linked page was checked and the crawl is incomplete; the sign-in may be lost',
+    );
+  });
+});
+
+describe('a crawl of pages with links too long to follow', () => {
+  it('says so once for the run', async () => {
+    answers['/'] = { links: ['/a'], longLinks: true };
+    answers['/a'] = { longLinks: true };
+    const outcome = await crawl();
+    expect(outcome.warnings).toEqual(['links of more than 8,000 characters were not followed']);
+  });
+});
+
 describe('a crawl that the site refuses', () => {
   const refusedAll = (): void => {
     answers['/'] = { links: ['/a', '/b', '/c', '/d', '/e'] };
@@ -167,7 +294,7 @@ describe('a crawl that the site refuses', () => {
     const outcome = await crawl();
     expect(loaded).toEqual(['/', '/a', '/b', '/c']);
     expect(outcome.warnings).toEqual([
-      'the site refused 3 of 4 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more pages were not checked',
+      'the site refused 3 of 4 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more links were not checked',
     ]);
     expect(outcome.pages.map((page) => [page.route, page.incomplete ?? []])).toEqual([
       ['/', []],
@@ -183,16 +310,36 @@ describe('a crawl that the site refuses', () => {
     for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 429 };
     const outcome = await crawl();
     expect(asked()).not.toContain('/z');
-    expect(outcome.warnings[0]).toContain('at least 1 more page was not checked');
+    expect(outcome.warnings[0]).toContain('at least 1 more link was not checked');
+  });
+
+  it.each([
+    [['/a', '/b', '/c'], false],
+    [['/a', '/b'], true],
+  ])('a pass still open when %j were refused probes on: %s', async (refused, probed) => {
+    answers['/'] = { links: [...refused, '/p'] };
+    for (const path of refused) answers[path] = { refused: 403 };
+    answers['/p'] = { probes: ['/z'] };
+    await crawl({ concurrency: 4 });
+    expect(asked().includes('/z')).toBe(probed);
+  });
+
+  it('does not count a link it had asked before it stopped', async () => {
+    answers['/'] = { links: ['/a', '/b', '/c', '/d', '/dead'] };
+    answers['/a'] = { links: ['/dead', '/z'] };
+    for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 403 };
+    const outcome = await crawl();
+    expect(outcome.warnings[0]).toContain('at least 1 more link was not checked');
   });
 
   it('does not count another spelling or language of a loaded page as a page it left unchecked', async () => {
-    answers['/'] = { links: ['/a', '/b', '/c', '/d'] };
-    answers['/a'] = { links: ['/a.html', '/a?hl=de', '/z', '/z.html'] };
+    answers['/'] = { links: ['/a', '/b', '/c', '/d', '/e#/f'] };
+    answers['/a'] = { links: ['/a.html', '/a?hl=de', '/z', '/z.html', '/e#/f/'] };
     for (const path of ['/b', '/c', '/d']) answers[path] = { refused: 403 };
     const outcome = await crawl();
     expect(loaded).toEqual(['/', '/a', '/b', '/c', '/d']);
-    expect(outcome.warnings[0]).toContain('at least 1 more page was not checked');
+    // `/e#/f`, admitted and not loaded, and `/z`
+    expect(outcome.warnings[0]).toContain('at least 2 more links were not checked');
   });
 
   it('counts each size of a page at two widths, and goes on to no further size once three loads were refused', async () => {
@@ -201,7 +348,7 @@ describe('a crawl that the site refuses', () => {
     const outcome = await crawl({ crawl: { startURL: `${server.url}/`, maxPages: 30, excludes: [], viewports: [375, 1440] } });
     expect(loaded).toEqual(['/', '/', '/a', '/a', '/b']);
     expect(outcome.warnings).toEqual([
-      'the site refused 3 of 5 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 1 more page was not checked',
+      'the site refused 3 of 5 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 1 more link was not checked',
     ]);
   });
 
@@ -221,32 +368,43 @@ describe('a crawl that the site refuses', () => {
     expect(outcome.warnings).toEqual(['the site refused 1 of 1 page checks (403), which looks like protection against automated visits; those pages were not checked']);
   });
 
-  const brokenLink = (status: number): PagePassResult['findings'] => [
+  const brokenLink = (path: string): PagePassResult['findings'] => [
     {
       checkId: 'broken-links',
-      target: 'link:/gone',
+      target: `link:${path}`,
       severity: 'medium',
       gating: true,
-      message: `Link to /gone returns ${status}`,
-      details: { url: 'http://127.0.0.1/gone', status },
+      message: `Link to ${path} returns 403`,
+      details: { url: `${server.url}${path}`, status: 403 },
       route: '/',
-      url: 'http://127.0.0.1/',
+      url: `${server.url}/`,
       viewport: 1440,
       evidence: {},
     },
   ];
+  const gates = async () => (await crawl()).findings.map((finding) => finding.gating);
 
-  it('does not gate a link that answered 403 in a run that was refused, whichever page was loaded first', async () => {
-    answers['/'] = { links: ['/a'], findings: brokenLink(403) };
+  it('does not gate a link that answered 403 when its own page was refused, whichever page was loaded first', async () => {
+    answers['/'] = { links: ['/a'], findings: brokenLink('/a') };
     answers['/a'] = { refused: 403 };
-    const outcome = await crawl();
-    expect(outcome.findings.map((finding) => finding.gating)).toEqual([false]);
+    expect(await gates()).toEqual([false]);
+  });
+
+  it('gates a link that answered 403 when another page was refused and the crawl did not stop', async () => {
+    answers['/'] = { links: ['/a'], findings: brokenLink('/gone') };
+    answers['/a'] = { refused: 403 };
+    expect(await gates()).toEqual([true]);
+  });
+
+  it('gates no link that answered 403 once three page loads were refused', async () => {
+    answers['/'] = { links: ['/a', '/b', '/c'], findings: brokenLink('/gone') };
+    for (const path of ['/a', '/b', '/c']) answers[path] = { refused: 403 };
+    expect(await gates()).toEqual([false]);
   });
 
   it('gates the same link in a run that was not refused', async () => {
-    answers['/'] = { findings: brokenLink(403) };
-    const outcome = await crawl();
-    expect(outcome.findings.map((finding) => finding.gating)).toEqual([true]);
+    answers['/'] = { findings: brokenLink('/gone') };
+    expect(await gates()).toEqual([true]);
   });
 });
 
@@ -281,6 +439,14 @@ describe('a crawl of addresses that are one page', () => {
     expect(loaded.sort()).toEqual(['/', '/p?hl=de', '/q']);
     expect(asked()).not.toContain('/p?hl=fr');
     expect(outcome.warnings).toEqual(['2 links that differ only in their language parameter (hl, lang, locale or language) were not visited']);
+  });
+
+  it('does not visit the address without the parameter when it is found after a variant of it was taken', async () => {
+    answers['/'] = { links: ['/p?hl=de', '/q'] };
+    answers['/q'] = { links: ['/p'] };
+    const outcome = await crawl();
+    expect(loaded.sort()).toEqual(['/', '/p?hl=de', '/q']);
+    expect(outcome.warnings).toEqual(['1 link that differs only in its language parameter (hl, lang, locale or language) was not visited']);
   });
 
   it('takes the next language variant when the first one is a broken link', async () => {

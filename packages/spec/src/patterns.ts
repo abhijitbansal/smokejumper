@@ -174,6 +174,16 @@ export function securityPatternProblem(pattern: string): string | null {
 }
 
 /**
+ * `text` without the slashes at its end; empty when it is nothing but slashes. A loop, not `/\/+$/`: that pattern starts
+ * again at every slash, and a page chooses how many slashes its link holds.
+ */
+export function withoutTrailingSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '/') end--;
+  return text.slice(0, end);
+}
+
+/**
  * Whether a `crawl.exclude` (or built-in exclude) glob names the page at `pathname`, written with or without its
  * trailing slashes: `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). The home page `/` keeps
  * its slash. Letter case is ignored, because a server may answer `/Logout` as it answers `/logout`.
@@ -196,7 +206,7 @@ export function decodeUnreserved(pathname: string): string {
 }
 
 function matchesTrimmed(globs: readonly string[], pathname: string): boolean {
-  const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
+  const trimmed = pathname.length > 1 ? (withoutTrailingSlashes(pathname) || '/') : pathname;
   const nocase = { nocase: true };
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
 }

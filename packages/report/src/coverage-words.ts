@@ -45,6 +45,7 @@ const ROUTE_CAUSE: Record<string, (n: number) => string> = {
   'spec-gone': (n) => `${was(n)} left out because ${n === 1 ? 'its spec was' : 'their specs were'} deleted`,
   'not-chosen': (n) => `${was(n)} left out because ${n === 1 ? 'its spec was' : 'their specs were'} not chosen`,
   stopped: (n) => `${was(n)} left out because the run stopped early`,
+  refused: (n) => `${was(n)} left out because the site refused ${n === 1 ? 'it' : 'them'}`,
   'unread-links': (n) => `${was(n)} left out because the links of the start page could not be read`,
   'page-limit': (n) => `${was(n)} left out by the page limit of the crawl`,
   unknown: (n) => `${n === 1 ? 'is' : 'are'} no longer found by the crawl`,

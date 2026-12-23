@@ -1,11 +1,12 @@
 import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { warnOnce } from './crawl-refusals';
 import { maskPath } from './destructive-paths';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
-import { noteCheck, stoppedByRefusals } from './refusal';
+import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -43,6 +44,11 @@ function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefine
   const budgetLine = budgetKey === undefined ? undefined : spec.lines[`budgets.${budgetKey}`];
   return budgetLine ?? spec.lines.route;
 }
+
+/** `links` for one pass: once the site has stopped the run (D451), a pass that is still open asks for no further link. */
+const untilStopped = (s: RunSession, links: LinkStatusCache): LinkStatusCache => ({
+  check: (url) => (stoppedByRefusals(s.refusals) ? Promise.resolve({ status: null, method: 'HEAD', skipped: true }) : links.check(url)),
+});
 
 /** The options of the page pass of a job, for the given sign-in state. */
 function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAgain: string | undefined, state: string | undefined): PagePassInput {
@@ -85,6 +91,7 @@ function pagePassInput(s: RunSession, job: Job, links: LinkStatusCache, signInAg
     // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
     ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
     excludes: plan.excludes,
+    ...(plan.excludeQuery ? { excludeQuery: plan.excludeQuery } : {}),
     ...(plan.leftOut?.length ? { leftOut: plan.leftOut } : {}),
     runDir: plan.runDir,
     key: job.key,
@@ -162,7 +169,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   const { plan, deps } = s;
   // after three refusals no further page is loaded (D451)
   if (stoppedByRefusals(s.refusals)) {
-    s.refusals.notLoaded.add(job.url);
+    noteNotLoaded(s.refusals, job.url);
     s.scheduled--;
     return { links: [], guarded: false };
   }
@@ -176,7 +183,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   startPass(s, id);
   const startedAt = Date.now();
   const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
-  const { links } = await authFor(s, authName);
+  const links = untilStopped(s, (await authFor(s, authName)).links);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
   const result = await passWithRefresh(s, authName, job.route, storageState, (state) => runPagePass(pagePassInput(s, job, links, signInAgain, state)));
@@ -185,6 +192,8 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
   // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
   if (job.discover) for (const p of result.excludedPaths ?? []) s.excludedByAdmission.add(p);
+  // once for the run, and no link is named: a link of a page is page text, and these are long
+  if (job.discover && result.longLinks === true) warnOnce(s, 'links of more than 8,000 characters were not followed');
   return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(s, job.url) };
 }
 

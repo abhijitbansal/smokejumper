@@ -44,7 +44,7 @@ export function finding(over: FindingOver = {}): FindingRec {
 }
 
 export function page(route: string, viewport: number, over: Partial<PageRec> = {}): PageRec {
-  return { route, path: route, viewport, kind: 'page', skipped: false, ok: true, unfinished: [], capped: [], lcpMs: 1000, cls: 0, inpMs: 50, requestLog: null, ...over };
+  return { route, path: route, viewport, kind: 'page', skipped: false, refused: false, ok: true, unfinished: [], capped: [], lcpMs: 1000, cls: 0, inpMs: 50, requestLog: null, ...over };
 }
 
 /** The steps of the flows of the fixture: a flow that ran to its end got through all of them. */

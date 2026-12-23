@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Request } from 'playwright';
+import { addressPaths, routeOfUrl } from './hash-page';
 import { redactText } from './redact';
 import type { LinkStatusCache } from './types';
 
@@ -124,8 +125,9 @@ export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPath
   return {
     check: async (url) => {
       const status = await links.check(url);
-      if (status.skipped && status.finalUrl !== undefined && isDestructivePath(new URL(status.finalUrl).pathname)) {
-        skipped.add(new URL(status.finalUrl).pathname);
+      if (status.skipped && status.finalUrl !== undefined) {
+        const stopped = new URL(status.finalUrl);
+        if (addressPaths(stopped).some(isDestructivePath)) skipped.add(routeOfUrl(stopped));
       }
       return status;
     },

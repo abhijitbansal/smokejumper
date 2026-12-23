@@ -8,6 +8,7 @@ import {
   resolveSpecUrl,
   type ResolvedConfig,
   type Spec,
+  withoutTrailingSlashes,
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import { errorText, warnLine } from '../error-text';
@@ -92,7 +93,7 @@ function skippedPage(url: string, r: { status: number | null; error?: string | u
 /** The route of a drafted page: the path it was served at, with its trailing slash (D229). */
 export const routeOf = (page: Crawled): string => new URL(page.url).pathname;
 
-const trimSlash = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
+const trimSlash = (pathname: string): string => (pathname.length > 1 ? withoutTrailingSlashes(pathname) : pathname);
 
 /** What a crawl keeps while it walks: where it may go, what it has seen and what it did not request or could not read. */
 interface CrawlState {

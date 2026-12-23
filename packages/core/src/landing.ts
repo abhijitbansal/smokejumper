@@ -1,5 +1,6 @@
-import { matchesPathGlobs } from '@smokejumper/spec';
-import { hashPathOf, routeOfUrl } from './hash-page';
+import { matchesPathGlobs, withoutTrailingSlashes } from '@smokejumper/spec';
+import { maskPath } from './destructive-paths';
+import { hashPathOf, isHashPage, routeOfUrl } from './hash-page';
 import type { RawFinding } from './types';
 
 export type LandingProblem = 'redirected-offsite' | 'redirected-to-login' | 'redirected-elsewhere';
@@ -17,8 +18,7 @@ export interface LandingOptions {
 }
 
 function trimTrailingSlashes(pathname: string): string {
-  const trimmed = pathname.replace(/\/+$/, '');
-  return trimmed === '' ? '/' : trimmed;
+  return withoutTrailingSlashes(pathname) || '/';
 }
 
 /** The path inside the hash of a hash page, its trailing slash dropped. */
@@ -53,6 +53,22 @@ export function classifyLanding(requested: string, landed: string, options: Land
 /** Whether a path is a sign-in page by `loginPaths`, in any letter case: `/Login` and `/LOGIN/` are sign-in pages too (D175). */
 export function isLoginPath(pathname: string, loginPaths: readonly string[]): boolean {
   return matchesPathGlobs(loginPaths, trimTrailingSlashes(pathname), { nocase: true });
+}
+
+/** The route of a page of the app as a message names it, masked: a token can sit in a path, and behind a hash. */
+const shownRoute = (url: URL): string => maskPath(routeOfUrl(url));
+
+/**
+ * What a pass says when a page that it checks ended on another route than the one asked for, or undefined. A canonical
+ * redirect (`/dashboard` to `/dashboard/overview`) is normal, but the checks ran on another page, and a reader of the
+ * report should be able to see that (D175).
+ */
+export function landedNote(requested: string, landed: string): string | undefined {
+  const wanted = new URL(requested);
+  const to = new URL(landed);
+  // a hash page is compared with the hash it ends on, a document by its path alone: it may write any hash to itself
+  const place = (url: URL): string => trimTrailingSlashes(isHashPage(wanted) ? routeOfUrl(url) : url.pathname);
+  return place(wanted) === place(to) ? undefined : `landed on ${maskPath(place(to))} instead of ${maskPath(place(wanted))}; checked where it landed`;
 }
 
 function withoutWww(hostname: string): string {
@@ -106,14 +122,16 @@ function sameSiteHint(requested: string, landed: string, options: LandingFinding
 /** The raw `page` finding for a landing problem; the message names where the page landed. */
 export function landingFinding(problem: LandingProblem, requested: string, landed: string, options: LandingFindingOptions = {}): RawFinding {
   const where = new URL(landed);
-  // origin and path only: a landing URL at an identity provider carries state, nonce, client_id and user info (D178)
-  const plain = (u: URL): string => `${u.origin}${routeOfUrl(u)}`;
+  const asked = new URL(requested);
+  // origin and masked path only: a landing URL at an identity provider carries state, nonce, client_id and user info, and
+  // the hash of another origin is no page of the app (D178)
+  const offsite = `${where.origin}${maskPath(where.pathname)}`;
   const message =
     problem === 'redirected-offsite'
-      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}${sameSiteHint(requested, landed, options)}`
+      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${asked.origin}${shownRoute(asked)} landed on ${offsite}${sameSiteHint(requested, landed, options)}`
       : problem === 'redirected-elsewhere'
-        ? `Page was redirected to another path (${routeOfUrl(where)}) instead of ${routeOfUrl(new URL(requested))} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
-        : `Page was redirected to the login page (${routeOfUrl(where)}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)${signInHint(options)}`;
+        ? `Page was redirected to another path (${shownRoute(where)}) instead of ${shownRoute(asked)} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
+        : `Page was redirected to the login page (${shownRoute(where)}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)${signInHint(options)}`;
   // the origin only, like the message: a landing URL at an identity provider carries state and a nonce (D178)
   return { checkId: 'page', target: problem, severity: 'high', gating: true, message, details: { kind: problem, landed: where.origin } };
 }

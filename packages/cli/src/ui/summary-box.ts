@@ -1,4 +1,4 @@
-import { appSourceLabel, countPhrase, countRun, fixCounts, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, fixCounts, ranChecks, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { anomalyLine, skippedStepLines } from '../commands/summary';
 import { incompleteLines } from '../incomplete';
 import { hintText, type Hint } from '../next-steps/types';
@@ -62,7 +62,7 @@ function provenanceParts(report: Report): Part[][] {
 }
 
 const mustFix = (f: Finding): boolean => f.gating && f.status !== 'suppressed';
-const pageRan = (p: PageResult): boolean => p.kind === 'page' && p.skipped === undefined;
+const pageRan = (p: PageResult): boolean => p.kind === 'page' && ranChecks(p);
 
 /** One line of the box: every part is plain text cut together to `columns`, then toned, then padded with spaces to `columns`. */
 function boxLine(parts: Part[], columns: number, style: Style): string {

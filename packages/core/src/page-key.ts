@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { specFileName } from '@smokejumper/spec';
+import { maskPath } from './destructive-paths';
 import { isHashPage } from './hash-page';
 
 export function routeSlug(route: string): string {
@@ -8,19 +9,32 @@ export function routeSlug(route: string): string {
 
 const shortHash = (text: string): string => createHash('sha1').update(text).digest('hex').slice(0, 6);
 
+/** A longer slug is cut: with what a run adds to it, a file name must stay within the 255 bytes a file system takes. */
+const MAX_SLUG = 100;
+const CUT_SLUG = 80;
+
+/**
+ * The slug of a route as its files are named: from `shown`, the route as the report may show it, so that no file name holds
+ * a token the report masks. A slug that is cut gets a hash of the whole route, which keeps two such routes apart.
+ */
+function fileSlug(route: string, shown: string): string {
+  const slug = routeSlug(shown);
+  return slug.length <= MAX_SLUG ? slug : `${slug.slice(0, CUT_SLUG)}-${shortHash(route)}`;
+}
+
 export function pageKey(route: string, url: string, width: number): string {
-  let slug = route;
+  let shown = maskPath(route);
   let suffix = '';
   try {
     const parsed = new URL(url);
     if (parsed.search) suffix = `-q${shortHash(parsed.search)}`;
     // a hash page has files of its own for each address (D452); the slug reads the path inside the hash, not the root
     if (isHashPage(parsed)) {
-      slug = route.replace(/#!?/, '');
+      shown = shown.replace(/#!?/, '');
       suffix = `${suffix}-h${shortHash(parsed.hash)}`;
     }
   } catch {
     suffix = '';
   }
-  return `${routeSlug(slug)}${suffix}@${width}`;
+  return `${fileSlug(route, shown)}${suffix}@${width}`;
 }

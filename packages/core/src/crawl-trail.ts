@@ -1,5 +1,6 @@
 // Where the links of a signed-in crawl led. A lost sign-in that sends to the login page or answers 401 or 403 gates its
 // page; one that sends to another address is only seen across the links, so it is judged when the crawl has ended.
+import { withoutTrailingSlashes } from '@smokejumper/spec';
 import { maskPath } from './destructive-paths';
 import { routeOfUrl } from './hash-page';
 import { LOST_SIGN_IN, UNREAD_LINKS } from './pass-warnings';
@@ -23,7 +24,7 @@ export interface LinkTrail {
 }
 
 /** The route of an address without its trailing slash: a hash page is an address of its own (D452). */
-const pathKey = (url: URL): string => routeOfUrl(url).replace(/(?<=.)\/+$/, '');
+const pathKey = (url: URL): string => withoutTrailingSlashes(routeOfUrl(url)) || '/';
 
 export const newLinkTrail = (): LinkTrail => ({ named: new Set(), asked: new Map() });
 
@@ -43,7 +44,8 @@ export function noteSent(trail: LinkTrail, link: string, to: string, origin: str
   const url = new URL(to);
   const path = pathKey(url);
   const address = maskPath(routeOfUrl(url));
-  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${address}` });
+  // the hash of another origin is no page of the app, and is not named
+  if (url.origin !== origin) trail.asked.set(link, { key: `${url.origin}${path}`, address: `${url.origin}${maskPath(url.pathname)}` });
   else if (path !== pathKey(new URL(link))) trail.asked.set(link, { key: path, address, path });
 }
 

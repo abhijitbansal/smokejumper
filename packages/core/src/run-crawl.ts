@@ -1,14 +1,16 @@
 import { hasListedQuery, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
-import { admitPage, isFurtherPage, isLanguageVariant, newPageBudget, type PageBudget } from './crawl-budget';
+import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
+import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError } from './errors';
-import { addressPaths, documentUrl, hashPathOf, hashQueryUrl, keepHashPage, pageUrl, routeOfUrl, specClaimsRoute } from './hash-page';
+import { addressPaths, documentUrl, hashPathOf, hashQueryListed, keepHashPage, pageUrl, placeOf, routeOfUrl, specClaimsRoute } from './hash-page';
 import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
 import { languageOf, languageSentence } from './page-variants';
-import { lowerRefusedLinks, refusalSentence, stoppedByRefusals } from './refusal';
+import { lowerRefusedLinks, noteNotLoaded, refusalSentence, stoppedByRefusals } from './refusal';
+import { wasRefused } from './run-counts';
 import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
@@ -55,37 +57,6 @@ interface MoveState {
 /** The spec of a route: one that names it, else the first whose pattern covers it (`specClaimsRoute`). */
 function specForRoute(specs: Spec[], route: string): Spec | undefined {
   return specs.find((s) => s.frontmatter.route === route) ?? specs.find((s) => specClaimsRoute(s.frontmatter.route, route));
-}
-
-/** The route of an address as a message names it, masked. */
-const maskedRoute = (address: string): string => maskPath(routeOfUrl(new URL(address)));
-
-/** One line per link, however many pages of the round carry it. */
-function warnOnce(s: RunSession, note: string): void {
-  if (!s.warnings.includes(note)) s.warnings.push(note);
-}
-
-/**
- * A probe that carries the session stopped before `stopped`, a hop on the safety list or an excluded path, and
- * requested nothing there. A start URL has nothing to crawl (an `InfraError`); a link is not visited and is named:
- * the safety list for a logout or delete path (it wins when both match), `excludedPaths` and one warning otherwise.
- */
-function refuseStoppedHop(s: RunSession, stopped: URL, url: string, isStart: boolean): null {
-  const masked = maskPath(stopped.pathname);
-  if (isDestructivePath(stopped.pathname)) {
-    if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which a signed-in run never requests (logout and delete paths are skipped)`);
-    s.skippedByAdmission.add(masked);
-    return null;
-  }
-  if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (${excludeListsOf(s)}), so no page would be visited`);
-  // a hop that only its query names is counted already (D438), and its path is left out for nothing else
-  if (!isExcludedPath(s, stopped.pathname) && !isLeftOut(s, stopped.pathname)) return null;
-  // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
-  warnOnce(s, `link ${new URL(url).origin}${maskedRoute(url)} redirects to the excluded path ${masked}; not visited`);
-  s.excludedByAdmission.add(masked);
-  // the link itself is left out too, when `exclude` names where it leads: a baseline or a comparison must not read its entries as gone or fixed
-  if (isLeftOut(s, stopped.pathname)) recordLeftOutByRedirect(s, maskedRoute(url));
-  return null;
 }
 
 /**
@@ -145,14 +116,6 @@ function refusedByPath(c: Crawler, a: Admission, guarded: boolean): boolean {
     throw new InfraError(`cannot crawl ${a.url}: the start path ${masked} is a logout or delete path, which a signed-in run never requests`);
   }
   return false;
-}
-
-/** Whether the query inside a hash acts (`#/cart?action=delete`), as a query of the address would (D438). */
-function hashQueryActs(s: RunSession, url: URL): boolean {
-  const inside = hashQueryUrl(url);
-  if (inside === undefined || !hasListedQuery(inside, s.plan.excludeQuery ?? [])) return false;
-  s.queryLinks.add(url.href);
-  return true;
 }
 
 /** The origin of a start URL's probe is the crawl origin: trust it and probe again with access, or stop. True to probe again. */
@@ -301,8 +264,8 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
     (problem === 'redirected-to-login' && (a.spec !== undefined || a.isStart || sentToSignIn(c, requested, final)));
   if (problem === 'redirected-offsite') noteSent(c.trail, a.url, final, c.origin);
   if (problem === 'redirected-offsite' && !keepRequested) {
-    // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
-    c.s.warnings.push(`cross-origin redirect from ${a.url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
+    // the landing URL as origin and masked path only: an identity provider's carries state, nonce and client_id (D178)
+    c.s.warnings.push(`cross-origin redirect from ${new URL(a.url).origin}${maskedRoute(a.url)} to ${new URL(final).origin}${maskPath(new URL(final).pathname)}; not visited`);
     return null;
   }
   // a sign-in page that is crawled is crawled once, not once for each hash that was carried to it
@@ -317,7 +280,9 @@ function classifyAdmission(c: Crawler, a: Admission, m: MoveState): Landing | nu
  */
 function lostSignIn(c: Crawler, a: Admission, m: MoveState): Landing | null {
   const stopped = new URL(m.res.finalUrl ?? a.url);
-  if (isDestructivePath(stopped.pathname) || (a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return null;
+  // a stop before a logout path, or before a hash whose query acts, is never a lost sign-in: the page stays unloaded
+  if (addressPaths(stopped).some(isDestructivePath) || hashQueryListed(stopped, c.s.plan.excludeQuery ?? [])) return null;
+  if ((a.spec?.frontmatter.auth ?? c.crawl.auth) === undefined) return null;
   const landing = classifyAdmission(c, a, m);
   return landing?.keepRequested === true && landing.problem !== 'redirected-offsite' ? landing : null;
 }
@@ -421,11 +386,12 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (s.hasAccess && s.trustedOrigins.has(c.origin));
   if (refusedByPath(c, a, guarded)) return null;
   const parsed = new URL(url);
-  if (!isStart && (leftOutByQuery(s, parsed) || hashQueryActs(s, parsed) || leftOutByRobots(s, parsed))) return null;
+  if (!isStart && (leftOutByQuery(s, parsed) || leftOutByRobots(s, parsed))) return null;
   // another language of a page that is crawled is not asked for
   if (!isStart && isLanguageVariant(c.budget, url)) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== pageUrl(crawl.startURL)) noteAsked(c.trail, url);
+  c.budget.asked.add(placeOf(url));
   const landing = landingOfProbe(c, a, await probeAdmission(c, a));
   if (landing === null) return null;
   if (refusedLanding(c, a, landing.admitted)) return null;
@@ -434,10 +400,11 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   if (landing.problem === null) noteSent(c.trail, url, landing.admitted, c.origin);
   if (landing.problem === 'redirected-to-login' && !landing.keepRequested) {
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
-    warnOnce(s, `${routeOfUrl(new URL(url))} was redirected to the login page (${routeOfUrl(new URL(landing.admitted))}); the crawl checked the login page, not the page behind it`);
+    warnOnce(s, `${maskedRoute(url)} was redirected to the login page (${maskedRoute(landing.admitted)}); the crawl checked the login page, not the page behind it`);
   }
-  // a redirect can lead to another language of a page that is crawled; a page kept as requested is a problem to report
-  if (!isStart && !landing.keepRequested && isLanguageVariant(c.budget, landing.admitted)) return null;
+  // a redirect can lead to another language of a page that is crawled, and the address without the language parameter can
+  // be found after a variant of it was taken; a page kept as requested is a problem to report
+  if (!isStart && !landing.keepRequested && (isLanguageVariant(c.budget, landing.admitted) || isPlainOfTaken(c.budget, landing.admitted))) return null;
   return admitPage(c.budget, cache, landing.admitted, landing.keepRequested);
 }
 
@@ -472,8 +439,8 @@ function countUnasked(c: Crawler, link: string): void {
   const url = onCrawlOrigin(c, link);
   if (url === null) return;
   const parsed = new URL(url);
-  if (leftOutByQuery(c.s, parsed) || hashQueryActs(c.s, parsed) || leftOutByRobots(c.s, parsed)) return;
-  if (isFurtherPage(c.budget, c.s.refusals.notLoaded, url)) c.s.refusals.notLoaded.add(url);
+  if (leftOutByQuery(c.s, parsed) || leftOutByRobots(c.s, parsed)) return;
+  if (isFurtherPage(c.budget, c.s.refusals, url)) noteNotLoaded(c.s.refusals, url);
 }
 
 /** One round: visit the frontier, then admit the links it found, in sorted order. The next frontier. */
@@ -550,8 +517,8 @@ function sayWhatRobotsLeftOut(c: Crawler): void {
 function sayRefusals(s: RunSession): void {
   if (s.refusals.refused === 0) return;
   // a page that was checked at one screen size is no page that was not checked
-  for (const page of s.pages) s.refusals.notLoaded.delete(page.url);
-  s.findings = lowerRefusedLinks(s.findings);
+  for (const page of s.pages) s.refusals.notLoaded.delete(placeOf(page.url));
+  s.findings = lowerRefusedLinks(s.findings, s.refusals, s.pages.filter(wasRefused).map((page) => page.url));
   const line = refusalSentence(s.refusals);
   s.warnings.push(line);
   s.deps.log.warn(line);

@@ -46,7 +46,7 @@ export async function redirectIntoLeftOut(
   const carries = storageState !== undefined || http?.credentials !== undefined || Object.keys(http?.headers ?? {}).length > 0;
   const own = new URL(url);
   const ofSite = (hop: URL): boolean => isOfSite(own, hop);
-  const leftOut = (hop: URL): boolean => hop.href !== own.href && ofSite(hop) && matchesExcludeGlobs(globs, hop.pathname);
+  const leftOut = (hop: URL): boolean => hop.href !== own.href && ofSite(hop) && addressPaths(hop).some((path) => matchesExcludeGlobs(globs, path));
   // another scheme or `www.` of the site is asked without the sign-in: where it sends such a visitor says nothing of the page
   let askedSignedOut = false;
   const stopped = await firstStoppedHop(url, {
@@ -56,12 +56,12 @@ export async function redirectIntoLeftOut(
     ...(limitMs !== undefined ? { limitMs } : {}),
     stops: (hop) => {
       // the rule protects the session, which only the site's own hops carry
-      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && isDestructivePath(hop.pathname));
+      const stop = leftOut(hop) || (carries && hop.href !== own.href && ofSite(hop) && addressPaths(hop).some(isDestructivePath));
       if (!stop && carries && hop.origin !== own.origin && ofSite(hop)) askedSignedOut = true;
       return stop;
     },
   });
-  return stopped !== undefined && !askedSignedOut && leftOut(stopped) ? stopped.pathname : undefined;
+  return stopped !== undefined && !askedSignedOut && leftOut(stopped) ? routeOfUrl(stopped) : undefined;
 }
 
 type Told = { patterns: readonly string[]; paths: readonly string[]; patternCount?: number };

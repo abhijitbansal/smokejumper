@@ -1,21 +1,26 @@
 // Which admitted address a crawl spends a page of its limit on: each page once (D439), however it is spelled, and one
 // language of it (D453).
-import { documentUrl } from './hash-page';
+import { documentUrl, placeOf } from './hash-page';
 import { languageOf, spellingsOf } from './page-variants';
+import type { Refusals } from './refusal';
 import { pageAnswer, samePage, type PageAnswer } from './run-probes';
 import type { ProbeCache } from './run-session';
 
 /** What a crawl knows of the pages it has admitted. */
 export interface PageBudget {
   maxPages: number;
-  /** the addresses that are crawled */
+  /** the addresses that are crawled, as `placeOf` compares them */
   visited: Set<string>;
+  /** the links that were probed, admitted or not, as `placeOf` compares them */
+  asked: Set<string>;
   /** the visited pages that were kept as requested although they were sent elsewhere */
   kept: Set<string>;
   /** what the documents of two spellings answered, asked once each */
   answers: Map<string, Promise<PageAnswer | null>>;
   /** for each set of language variants, the one that was taken */
   languages: Map<string, string>;
+  /** the addresses without the parameter of the variants that were taken, as `placeOf` compares them */
+  plains: Set<string>;
   /** the language variants that were not visited, each once */
   variants: Set<string>;
   /** the addresses that were refused only because the limit was reached (`RunSession.refusedByLimit`) */
@@ -25,12 +30,16 @@ export interface PageBudget {
 export const newPageBudget = (maxPages: number, overLimit: Set<string>): PageBudget => ({
   maxPages,
   visited: new Set(),
+  asked: new Set(),
   kept: new Set(),
   answers: new Map(),
   languages: new Map(),
+  plains: new Set(),
   variants: new Set(),
   overLimit,
 });
+
+const isVisited = (budget: PageBudget, address: string): boolean => budget.visited.has(placeOf(address));
 
 /** What the document of `address` answers, asked once in a crawl. */
 function answerOf(budget: PageBudget, cache: ProbeCache, address: string): Promise<PageAnswer | null> {
@@ -57,27 +66,39 @@ export function isLanguageVariant(budget: PageBudget, address: string): boolean 
   const language = languageOf(address);
   if (language === undefined) return false;
   const taken = budget.languages.get(language.group);
-  if (!budget.visited.has(language.plain) && (taken === undefined || taken === address)) return false;
-  if (!budget.visited.has(address)) budget.variants.add(address);
+  if (!isVisited(budget, language.plain) && (taken === undefined || placeOf(taken) === placeOf(address))) return false;
+  if (!isVisited(budget, address)) budget.variants.add(address);
   return true;
 }
 
 /**
- * Whether `address` is a page of its own beside the ones that are crawled and the ones in `counted`: no other spelling and no
- * other language of one of them. Asks nothing, so a count made with it may be low and is never high.
+ * Whether `address` is the address without the parameter of a language variant that was taken before it was found; it is
+ * then counted as left out. Asked of a landing only: an address that redirects to the taken variant is that variant.
  */
-export function isFurtherPage(budget: PageBudget, counted: ReadonlySet<string>, address: string): boolean {
-  const same = [address, ...spellingsOf(address)];
-  if (same.some((other) => budget.visited.has(other) || counted.has(other))) return false;
-  const group = languageOf(address)?.group;
-  if (group === undefined) return true;
-  if (budget.languages.has(group) || budget.visited.has(languageOf(address)!.plain)) return false;
-  return ![...counted].some((other) => languageOf(other)?.group === group);
+export function isPlainOfTaken(budget: PageBudget, address: string): boolean {
+  if (isVisited(budget, address) || !budget.plains.has(placeOf(address))) return false;
+  budget.variants.add(address);
+  return true;
+}
+
+/**
+ * Whether `address` is a link of its own to count: not asked before, and no other spelling or language of a crawled page
+ * or of one counted in `refusals`. It asks nothing, so it cannot say that the link leads to a page.
+ */
+export function isFurtherPage(budget: PageBudget, refusals: Pick<Refusals, 'notLoaded' | 'notLoadedGroups'>, address: string): boolean {
+  const same = [address, ...spellingsOf(address)].map(placeOf);
+  if (budget.asked.has(placeOf(address)) || budget.plains.has(placeOf(address))) return false;
+  if (same.some((other) => budget.visited.has(other) || refusals.notLoaded.has(other))) return false;
+  const language = languageOf(address);
+  if (language === undefined) return true;
+  return !budget.languages.has(language.group) && !refusals.notLoadedGroups.has(language.group) && !isVisited(budget, language.plain);
 }
 
 function takeLanguage(budget: PageBudget, address: string): void {
   const language = languageOf(address);
-  if (language !== undefined && !budget.languages.has(language.group)) budget.languages.set(language.group, address);
+  if (language === undefined) return;
+  if (!budget.languages.has(language.group)) budget.languages.set(language.group, address);
+  budget.plains.add(placeOf(language.plain));
 }
 
 /**
@@ -86,10 +107,10 @@ function takeLanguage(budget: PageBudget, address: string): void {
  * for where it was sent, which answers differently.
  */
 export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted: string, kept: boolean): Promise<string | null> {
-  if (budget.visited.has(admitted)) return null;
+  if (isVisited(budget, admitted)) return null;
   const spellings = kept ? [] : spellingsOf(admitted).filter((other) => !budget.kept.has(other));
   for (const other of spellings) {
-    if (budget.visited.has(other) && (await isOnePage(budget, cache, other, admitted))) return null;
+    if (isVisited(budget, other) && (await isOnePage(budget, cache, other, admitted))) return null;
   }
   if (budget.visited.size >= budget.maxPages) {
     // one page counts once, however many of its addresses are linked: the count stays a floor
@@ -97,7 +118,7 @@ export async function admitPage(budget: PageBudget, cache: ProbeCache, admitted:
     takeLanguage(budget, admitted);
     return null;
   }
-  budget.visited.add(admitted);
+  budget.visited.add(placeOf(admitted));
   takeLanguage(budget, admitted);
   if (kept) budget.kept.add(admitted);
   return admitted;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRefusal, lowerRefusedLinks, newRefusals, noteCheck, refusalSentence, stoppedByRefusals } from '../src/refusal';
+import { isRefusal, lowerRefusedLinks, newRefusals, noteCheck, noteNotLoaded, refusalSentence, stoppedByRefusals } from '../src/refusal';
 import { isCheckId, REFUSED } from '../src/pass-warnings';
 import { countRun } from '../src/run-counts';
 import { buildReport, ReportSchema, type IgnoreEntry } from '../src/index';
@@ -54,11 +54,17 @@ describe('the refusals of a run', () => {
     expect(refusalSentence(noted(429, 403))).toContain('(403, 429)');
   });
 
-  it('counts the pages that were not loaded for that reason', () => {
+  it('holds at most 1,000 of the links it did not follow, however many a site lists', () => {
+    const refusals = noted(403, 403, 403);
+    for (let i = 0; i < 1200; i++) noteNotLoaded(refusals, `http://127.0.0.1:3000/p${i}?hl=de`);
+    expect([refusals.notLoaded.size, refusals.notLoadedGroups.size]).toEqual([1000, 1000]);
+  });
+
+  it('counts the links that were not followed for that reason', () => {
     const refusals = noted(403, 403, 403);
     refusals.notLoaded.add('http://127.0.0.1:3000/a').add('http://127.0.0.1:3000/b');
     expect(refusalSentence(refusals)).toBe(
-      'the site refused 3 of 3 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more pages were not checked',
+      'the site refused 3 of 3 page checks (403), which looks like protection against automated visits; those pages were not checked; after 3 refusals the crawl loaded no further page and probed no further link, so at least 2 more links were not checked',
     );
   });
 });
@@ -79,9 +85,23 @@ const link = (status: number | null, over: Partial<Raw> = {}): Raw => ({
   ...over,
 });
 
+const lower = (findings: Raw[]) => lowerRefusedLinks(findings, noted(403, 403, 403), []);
+
 describe('lowerRefusedLinks', () => {
+  it.each([
+    ['its own page', 'http://127.0.0.1:3000/a'],
+    ['a page behind a hash of the document it asks', 'http://127.0.0.1:3000/a#/b'],
+  ])('lowers a link after one refusal when the refused page is %s', (_name, page) => {
+    expect(lowerRefusedLinks([link(403)], noted(403), [page])[0]?.gating).toBe(false);
+  });
+
+  it('leaves a link that gates after two refusals of other pages', () => {
+    const finding = link(403);
+    expect(lowerRefusedLinks([finding], noted(403, 403), ['http://127.0.0.1:3000/b', 'http://127.0.0.1:3000/c'])).toEqual([finding]);
+  });
+
   it.each([[403], [429]])('no longer gates a link that answered %i, and says why', (status) => {
-    const [lowered] = lowerRefusedLinks([link(status)]);
+    const [lowered] = lower([link(status)]);
     expect(lowered).toMatchObject({
       gating: false,
       message: `Link to /a returns ${status}. Not gating: the site refused this automated crawl, so the link may open for a visitor`,
@@ -97,12 +117,12 @@ describe('lowerRefusedLinks', () => {
     ['a 403 of another check', link(403, { checkId: 'failed-requests', target: 'request:GET /api' })],
     ['a finding an ignore already holds', link(403, { gating: false, suppressedBy: { pattern: '/a', reason: 'known', by: 'spec' } as never })],
   ])('leaves %s as it was', (_name, finding) => {
-    expect(lowerRefusedLinks([finding])).toEqual([finding]);
+    expect(lower([finding])).toEqual([finding]);
   });
 
   it('does not change the finding it was given', () => {
     const finding = link(403);
-    lowerRefusedLinks([finding]);
+    lower([finding]);
     expect(finding.gating).toBe(true);
   });
 });
@@ -114,18 +134,18 @@ describe('the report of a refused run', () => {
   const original = reportOf([found]).findings[0]!;
 
   it('keeps the fingerprint of a lowered link finding', () => {
-    expect(reportOf(lowerRefusedLinks([found]) as Raw[]).findings[0]?.fingerprint).toBe(original.fingerprint);
+    expect(reportOf(lower([found])).findings[0]?.fingerprint).toBe(original.fingerprint);
   });
 
   it('still knows the lowered finding by a baseline entry and an ignore entry of the original', () => {
     const baseline = { version: 1 as const, createdAt: '2026-12-01T00:00:00.000Z', entries: [{ fingerprint: original.fingerprint, source: original.source, route: original.route, message: original.message }] };
     const entry: IgnoreEntry = { id: original.id, scope: 'page', key: original.fingerprint, check: original.source, route: original.route, message: original.message, reason: 'known', addedAt: '2026-12-21T09:00:00.000Z' };
-    const lowered = lowerRefusedLinks([found]) as Raw[];
+    const lowered = lower([found]);
     expect([reportOf(lowered, { baseline }).findings[0]?.status, reportOf(lowered, { ignore: { rules: [], entries: [entry] } }).findings[0]?.status]).toEqual(['baseline', 'suppressed']);
   });
 
   it('parses and is incomplete, also when the only finding is a lowered link', () => {
-    const report = reportOf(lowerRefusedLinks([found]) as Raw[], {}, [REFUSED]);
+    const report = reportOf(lower([found]), {}, [REFUSED]);
     expect([ReportSchema.safeParse(report).success, report.summary.exitCode, report.pages[0]?.incomplete]).toEqual([true, 3, [REFUSED]]);
   });
 });

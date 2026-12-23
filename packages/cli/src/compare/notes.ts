@@ -105,7 +105,7 @@ function routesCut(then: RunRec, now: RunRec): number {
  * it). A sign-in or HTTP access that differs is a note, not a count.
  */
 export function notCheckedOf(then: RunRec, now: RunRec, comparison: Pick<Comparison, 'notChecked'>): ComparedRun['notChecked'] {
-  const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped;
+  const loaded = (p: RunRec['pages'][number]): boolean => p.kind === 'page' && !p.skipped && !p.refused;
   const had = now.pages.filter(loaded);
   const nowPasses = new Set(had.map(passId));
   const nowPages = new Set(had.map(pageOnly));

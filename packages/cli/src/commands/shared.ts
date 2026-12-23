@@ -32,6 +32,7 @@ import {
   silentLogger,
   pageLimitSentence,
   leftOutPaths,
+  wasRefused,
   type AuthStates,
   type Baseline,
   type FlowExecutor,
@@ -79,6 +80,7 @@ import {
   runLighthouse,
   SKIP_HTTP,
   SKIP_NO_PORT,
+  SKIP_REFUSED,
   type LighthouseRun,
 } from '../lighthouse';
 import { incompleteReasons } from '../incomplete';
@@ -330,8 +332,9 @@ function draftSpecsWarning(specs: readonly Spec[]): string | null {
 /**
  * Lighthouse on the pages of a finished run: each result goes on its page entry and every skip is a warning, never a
  * different exit code. It never throws, so a Lighthouse problem cannot cost the report of a run that has finished.
+ * A run in which the site refused a page gets none: the site is not asked for its pages again (D451).
  */
-async function addLighthouse(input: {
+export async function addLighthouse(input: {
   args: ExecuteArgs;
   run: LighthouseRun;
   blockedByHttp: boolean;
@@ -346,6 +349,7 @@ async function addLighthouse(input: {
   const targets = lighthouseTargets(outcome.pages, formFactor);
   // nothing loaded (a crashed run never gets here): nothing to measure and nothing to say
   if (targets.length === 0) return outcome;
+  if (outcome.pages.some(wasRefused)) return { ...outcome, warnings: [...outcome.warnings, SKIP_REFUSED] };
   if (input.blockedByHttp) return { ...outcome, warnings: [...outcome.warnings, SKIP_HTTP] };
   if (input.cdpPort === null) return { ...outcome, warnings: [...outcome.warnings, SKIP_NO_PORT] };
   try {

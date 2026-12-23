@@ -1,6 +1,7 @@
 import { request as pwRequest } from 'playwright';
 import type { HttpOptions } from '@smokejumper/spec';
 import { isDestructivePath, maskPath } from './destructive-paths';
+import { addressPaths, hashQueryListed, routeOfUrl } from './hash-page';
 import { apiContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
 import type { StorageState } from './auth-state';
@@ -18,18 +19,23 @@ export type PreLoadRefusal =
   /** more than 5 same-origin redirects, a timeout or a network error: the end of the chain was not seen */
   | { kind: 'unseen' };
 
+/** Whether a logout or delete path is one of the paths of an address, the ones behind a hash included (D304, D452). */
+const isDestructiveAddress = (url: URL): boolean => addressPaths(url).some(isDestructivePath);
+
 /**
- * The hops a pass that carries credentials never asks: a logout or delete path (D304), except the page the pass itself was
- * given when a spec's author chose it (`ownUrl`, as the browser guard lets that navigation through).
+ * The hops a pass that carries credentials never asks: a logout or delete path (D304) and a hash whose query holds a
+ * parameter of `excludeQuery`, except the page the pass itself was given when a spec's author chose it (`ownUrl`, as the
+ * browser guard lets that navigation through).
  */
-export function skipDestructiveHop(ownUrl?: string): (hop: URL) => boolean {
+export function skipDestructiveHop(ownUrl?: string, excludeQuery: readonly string[] = []): (hop: URL) => boolean {
   const own = ownUrl === undefined ? undefined : new URL(ownUrl).href;
-  return (hop) => isDestructivePath(hop.pathname) && hop.href !== own;
+  return (hop) => hop.href !== own && (isDestructiveAddress(hop) || hashQueryListed(hop, excludeQuery));
 }
 
+const NEVER_REQUESTED = 'which a run that carries a saved sign-in, http.headers or http.credentials never requests';
+
 /** What a page that was not loaded says, when the probe stopped before a logout or delete path (`at` is that hop's URL); masked. */
-export const refusedAtDestructive = (at: string): string =>
-  `it redirects to a logout or delete path (${maskPath(new URL(at).pathname)}), which a run that carries a saved sign-in, http.headers or http.credentials never requests`;
+export const refusedAtDestructive = (at: string): string => `it redirects to a logout or delete path (${maskPath(routeOfUrl(new URL(at)))}), ${NEVER_REQUESTED}`;
 
 /** What a page that was not loaded says, when the probe could not see the end of its chain. */
 export const REFUSED_CHAIN_UNSEEN =
@@ -71,15 +77,20 @@ export type GuardedLoadRefusal =
  */
 export async function refuseGuardedLoad(
   url: string,
-  options: { http?: HttpOptions; storageState?: string; ownUrl?: string },
+  options: { http?: HttpOptions; storageState?: string; ownUrl?: string; excludeQuery?: readonly string[] },
 ): Promise<GuardedLoadRefusal | undefined> {
   const refusal = await refuseBeforeLoad(url, {
     ...(options.http ? { http: options.http } : {}),
     ...(options.storageState !== undefined ? { storageState: options.storageState } : {}),
-    skip: skipDestructiveHop(options.ownUrl),
+    skip: skipDestructiveHop(options.ownUrl, options.excludeQuery),
   });
   if (refusal === undefined) return undefined;
   if (refusal.kind === 'left-origin') return { kind: 'redirected-offsite', landed: refusal.landed };
-  if (refusal.kind === 'stopped') return { kind: 'unreachable', message: refusedAtDestructive(refusal.at), stoppedPath: new URL(refusal.at).pathname };
-  return { kind: 'unreachable', message: REFUSED_CHAIN_UNSEEN };
+  return refusal.kind === 'stopped' ? stoppedRefusal(new URL(refusal.at)) : { kind: 'unreachable', message: REFUSED_CHAIN_UNSEEN };
+}
+
+/** A hop that only its query stopped is no logout or delete path: it goes on no path list (D438), and no value of it is named. */
+function stoppedRefusal(at: URL): GuardedLoadRefusal {
+  if (isDestructiveAddress(at)) return { kind: 'unreachable', message: refusedAtDestructive(at.href), stoppedPath: routeOfUrl(at) };
+  return { kind: 'unreachable', message: `it redirects to an address that acts by its query (${maskPath(routeOfUrl(at))}, crawl.excludeQuery), ${NEVER_REQUESTED}` };
 }

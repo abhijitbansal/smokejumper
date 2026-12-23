@@ -41,6 +41,21 @@ describe('languageOf', () => {
     },
   );
 
+  // each of these is also a programming language or a file type, so a picker of code samples uses it
+  const alsoCode = ['as', 'cr', 'cs', 'el', 'gd', 'hy', 'io', 'kv', 'mk', 'ml', 'nb', 'pl', 'ps', 'sc', 'so', 'ss', 'st', 'sv', 'tl', 'ts'];
+
+  it.each(alsoCode)('does not read lang=%s or language=%s as a language', (code) => {
+    expect([languageOf(url(`/p?lang=${code}`)), languageOf(url(`/p?language=${code.toUpperCase()}`))]).toEqual([undefined, undefined]);
+  });
+
+  it.each(alsoCode)('reads hl=%s and locale=%s as a language', (code) => {
+    expect([languageOf(url(`/p?hl=${code}`))?.plain, languageOf(url(`/p?locale=${code}`))?.plain]).toEqual([url('/p'), url('/p')]);
+  });
+
+  it.each([['lang=cs-CZ'], ['language=sv_SE'], ['lang=pl-Latn'], ['lang=de'], ['lang=es']])('reads %s as a language', (query) => {
+    expect(languageOf(url(`/p?${query}`))?.plain).toBe(url('/p'));
+  });
+
   it('leaves every other parameter as it was written', () => {
     expect(languageOf(url('/p?a=%20x&lang=de&b=1+2'))?.plain).toBe(url('/p?a=%20x&b=1+2'));
   });

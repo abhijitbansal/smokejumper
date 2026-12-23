@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { APIRequestContext, Browser } from 'playwright';
 import { hasListedQuery, matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import { isDestructivePath } from './destructive-paths';
+import { addressPaths, hashQueryListed } from './hash-page';
 import { pageKey } from './page-key';
 import { DEFAULT_EXCLUDES } from './page-pass';
 import type { PassWarning } from './pass-warnings';
@@ -46,7 +47,7 @@ export interface RunSession {
   movedToLeftOut: number;
   // Set when such a page pass was the one that reads the start page's links: no size of that page read any.
   droppedStartLinks?: { route: string; url: string; width: number };
-  // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
+  // URLs (the hash of a hash page kept, D452) that passed every admission test and were refused only because `crawl.maxPages` was reached.
   // A set, so a URL linked from many pages and rounds counts once (D309).
   refusedByLimit: Set<string>;
   /** What the site refused in a crawl with no sign-in and no `http` access (D451). */
@@ -137,9 +138,13 @@ export function recordLeftOutByRedirect(s: RunSession, requested: string): void 
   s.leftOutByRedirect.add(requested);
 }
 
-/** Whether `url` carries a parameter `crawl.excludeQuery` names; the link is then counted as left out (D438). */
+/**
+ * Whether `url`, or the query inside its hash, carries a parameter `crawl.excludeQuery` names; the link is then counted as
+ * left out (D438).
+ */
 export function leftOutByQuery(s: RunSession, url: URL): boolean {
-  if (s.admittingStart || !hasListedQuery(url, s.plan.excludeQuery ?? [])) return false;
+  const listed = s.plan.excludeQuery ?? [];
+  if (s.admittingStart || !(hasListedQuery(url, listed) || hashQueryListed(url, listed))) return false;
   s.queryLinks.add(url.href);
   return true;
 }
@@ -153,7 +158,8 @@ export function leftOutByRobots(s: RunSession, url: URL): boolean {
 
 // A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
 export function skipHop(s: RunSession, url: URL): boolean {
-  return isDestructivePath(url.pathname) || isLeftOut(s, url.pathname) || (s.plan.mode === 'crawl' && isExcludedPath(s, url.pathname)) || leftOutByQuery(s, url) || leftOutByRobots(s, url);
+  const named = addressPaths(url).some((path) => isDestructivePath(path) || isLeftOut(s, path) || (s.plan.mode === 'crawl' && isExcludedPath(s, path)));
+  return named || leftOutByQuery(s, url) || leftOutByRobots(s, url);
 }
 
 // What the messages of a crawl call the lists that left a page out.
