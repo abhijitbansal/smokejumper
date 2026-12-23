@@ -50,7 +50,9 @@ describe('a crawl of a site that is not the baseURL', () => {
     expect(run.privatePaths).toEqual([]);
     expect(run.paths).toEqual(expect.arrayContaining(['/robots.txt', '/open', '/hop']));
     expect(site.requests.filter((q) => q.url === '/robots.txt')).toHaveLength(1);
-    expect(await warningsOf(run.cwd)).toEqual([`robots.txt of ${site.url} left out 2 links; --ignore-robots (or crawl.robots: ignore) checks them`]);
+    const line = `robots.txt of ${site.url} left out 2 links; --ignore-robots (or crawl.robots: ignore) checks them`;
+    expect(await warningsOf(run.cwd)).toEqual([line]);
+    expect(run.stderr).toContain(line);
   });
 
   it.each([
@@ -68,8 +70,9 @@ describe('a crawl of a site that is not the baseURL', () => {
     const run = await crawl(site);
     expect(run.code).toBe(0);
     expect((await latestRun(run.cwd)).report.pages.map((p: { url: string }) => p.url)).toEqual([`${site.url}/`]);
-    expect(await warningsOf(run.cwd)).toEqual([`robots.txt of ${site.url} left out 3 links and only the start page was checked; --ignore-robots (or crawl.robots: ignore) checks them`]);
-    expect(run.stderr).toContain('--ignore-robots');
+    const line = `robots.txt of ${site.url} left out 3 links and only the start page was checked; --ignore-robots (or crawl.robots: ignore) checks them, and --project takes this address as the config's own app`;
+    expect(await warningsOf(run.cwd)).toEqual([line]);
+    expect(run.stderr).toContain(line);
   });
 
   it.each([
@@ -77,11 +80,12 @@ describe('a crawl of a site that is not the baseURL', () => {
     ['is an HTML page', respond.html(RULES)],
     ['is sent with another status', respond.text(503, RULES)],
     ['redirects to a logout path', respond.redirect('/logout')],
+    ['redirects to a page with a query that acts', respond.redirect('/cart?add-to-cart=7')],
   ])('has no rules when robots.txt %s', async (_what, robots) => {
     const site = await siteWith(robots);
     const run = await crawl(site);
     expect(run.privatePaths).toEqual(['/private/a', '/private/b']);
-    expect(run.paths).not.toContain('/logout');
+    expect(run.paths.filter((path) => path.startsWith('/logout') || path.startsWith('/cart'))).toEqual([]);
     expect(await warningsOf(run.cwd)).toEqual([]);
   });
 

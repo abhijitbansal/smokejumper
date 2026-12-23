@@ -62,7 +62,7 @@ const FAILING_CHANGED_COMMENT = [
   '',
   '### Flows',
   '',
-  '1 passed, 0 healed, 1 failed, 0 skipped.',
+  '1 passed, 1 failed, 0 skipped.',
   '',
   '| Route | Flow | Status | Detail |',
   '| --- | --- | --- | --- |',
@@ -275,8 +275,16 @@ describe('renderMarkdown', () => {
     const base = report([]);
     const one = { specId: 'cart', route: '/cart', flowId: 'buy', viewport: 1440, status: 'passed' as const, attempts: 2, flaky: true, steps: [], modelCalls: 0, durationMs: 1 };
     const flows = (flaky: number) => ({ ...base, flows: [one], summary: { ...base.summary, flows: { passed: 1, healed: 0, failed: 0, skipped: 0, flaky } } });
-    expect(renderMarkdown(flows(1))).toContain('\n1 passed, 0 healed, 0 failed, 0 skipped, 1 flaky (passed only on a retry).\n');
-    expect(renderMarkdown(flows(0))).toContain('\n1 passed, 0 healed, 0 failed, 0 skipped.\n');
+    expect(renderMarkdown(flows(1))).toContain('\n1 passed, 0 failed, 0 skipped, 1 flaky (passed only on a retry).\n');
+    expect(renderMarkdown(flows(0))).toContain('\n1 passed, 0 failed, 0 skipped.\n');
+  });
+
+  it('counts a healed flow as passed in the lead line and in the Flows section alike', () => {
+    const base = report([]);
+    const ran = (flowId: string, status: 'passed' | 'healed') => ({ specId: 'cart', route: '/cart', flowId, viewport: 1440, status, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 });
+    const md = renderMarkdown({ ...base, flows: [ran('buy', 'passed'), ran('pay', 'healed')], summary: { ...base.summary, flows: { passed: 1, healed: 1, failed: 0, skipped: 0 } } });
+    expect(md).toContain('plus 2 user journeys (2 passed)');
+    expect(md).toContain('\n2 passed (1 healed), 0 failed, 0 skipped.\n');
   });
 
   // Task 15 (F39): the names of the report page, not a bare yes or no, so a reader of the comment and of report.html sees one set of words

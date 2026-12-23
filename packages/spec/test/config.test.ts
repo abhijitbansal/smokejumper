@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { availableParallelism } from 'node:os';
-import { APP_VERSION_RULE, applyEnvHeaders, ConfigError, defaultConcurrency, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, LeftoverConfigError, perfPatternProblem, resolveConfig } from '../src/index';
+import { APP_VERSION_RULE, applyEnvHeaders, ConfigError, DEFAULT_EXCLUDE_QUERY, defaultConcurrency, DEV_SERVER_SKIPPED, hasListedQuery, loadConfig,parseHeaderLines, LeftoverConfigError, perfPatternProblem, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
@@ -109,7 +109,7 @@ describe('resolveConfig', () => {
     expect(c.viewports).toEqual(['phone', 'tablet', 'windows-16', 'macbook-16']);
     expect(c.screens.map((s) => `${s.width}x${s.height}`)).toEqual(['375x812', '768x1024', '1536x960', '1728x1117']);
     expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
-    expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [], excludeQuery: ['add-to-cart', 'addtocart', 'add_to_cart', 'remove_item', 'action', 'delete'], robots: 'auto' });
+    expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [], excludeQuery: ['add-to-cart', 'addtocart', 'add_to_cart', 'remove_item', 'delete', ...['delete', 'remove', 'add', 'empty', 'clear', 'logout', 'signout', 'cancel', 'unsubscribe', 'buy'].map((value) => `action=${value}`)], robots: 'auto' });
     expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
     expect(c.framework).toBe('generic');
     expect(c.specsDir).toBe('smokejumper/specs');
@@ -258,6 +258,34 @@ describe('perf.slowWarnMs, perf.slowFailMs and perf.longRequests (slow-load and 
   it('the slow audits are not skipped on a dev server', () => {
     expect(DEV_SERVER_SKIPPED).not.toContain('slow-load');
     expect(DEV_SERVER_SKIPPED).not.toContain('slow-request');
+  });
+});
+
+describe('crawl.excludeQuery: which addresses act on a plain visit (D438)', () => {
+  const listed = (query: string, names: readonly string[] = DEFAULT_EXCLUDE_QUERY): boolean => hasListedQuery(new URL(`http://x/p?${query}`), names);
+
+  it.each(['delete', 'remove', 'add', 'empty', 'clear', 'logout', 'signout', 'cancel', 'unsubscribe', 'buy'])('leaves out action=%s by default', (value) => {
+    expect(listed(`action=${value}`)).toBe(true);
+  });
+
+  it.each([
+    ['action=view', false],
+    ['action=history', false],
+    ['action=delete-all', false],
+    ['action', false],
+    ['ACTION=Delete', true],
+    ['a=view&action=view&action=remove', true],
+    ['action[]=delete', true],
+    ['delete[0]=7', true],
+    ['add-to-cart=5', true],
+    ['filter[action]=delete', false],
+    ['do=delete', false],
+  ])('reads ?%s as %s', (query, expected) => {
+    expect(listed(query)).toBe(expected);
+  });
+
+  it('takes a name of the list for any value, and name=value for that value only', () => {
+    expect([listed('tab=a', ['tab']), listed('tab=danger', ['tab=danger']), listed('tab=a', ['tab=danger']), listed('tab[x]=danger', ['tab[]=danger'])]).toEqual([true, true, false, true]);
   });
 });
 

@@ -186,34 +186,45 @@ function wholeName(t: Locator): Locator | null {
 
 const visibleCount = (page: Page, t: Locator): Promise<number> => locate(page, t).filter({ visible: true }).count();
 
-/** The first alternative that one element answers by its whole name; `ambiguous` when some name is whole on several. */
-async function byWholeName(page: Page, alternatives: Action[]): Promise<{ found: Action | null; ambiguous: boolean }> {
-  let ambiguous = false;
+const targetOf = (alt: Action): Locator | undefined => ('target' in alt ? alt.target : undefined);
+
+/** Whether an alternative is a plain text of the page, not a control with a name. */
+function isText(alt: Action): boolean {
+  const target = targetOf(alt);
+  return target !== undefined && 'text' in target;
+}
+
+/** The first alternative that one element answers, by its whole name or by a part of it; `several` when one answered on more. */
+async function answering(page: Page, alternatives: Action[], whole: boolean): Promise<{ found: Action | null; several: boolean }> {
+  let several = false;
   for (const alt of alternatives) {
-    const target = 'target' in alt && alt.target !== undefined ? wholeName(alt.target) : null;
+    const named = targetOf(alt);
+    if (named === undefined) return { found: alt, several };
+    const target = whole ? wholeName(named) : named;
     if (target === null) continue;
     const count = await visibleCount(page, target);
-    // a text match is any element that says the word: it does not settle two controls of one name
-    if (count === 1 && !(ambiguous && 'text' in target)) return { found: { ...alt, target } as Action, ambiguous };
-    if (count > 1) ambiguous = true;
+    if (count === 1) return { found: (whole ? { ...alt, target } : alt) as Action, several };
+    if (count > 1) several = true;
   }
-  return { found: null, ambiguous };
+  return { found: null, several };
 }
 
 /**
- * The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. A
- * whole-name match is tried over every alternative before a part-of-the-name match, and two of the same whole name are
- * never settled by a part of another (D437).
+ * The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. The
+ * controls are asked first, by their whole names and then by parts of them, and only then the plain texts of the page (a
+ * heading that says the word is not the button). Several elements that answer are never settled by a looser match (D437).
  */
 export async function firstResolvable(scope: ActionScope, alternatives: Action[]): Promise<Action | null> {
+  const controls = alternatives.filter((alt) => !isText(alt));
+  const texts = alternatives.filter(isText);
   return pollUntil(scope.timeouts.resolveMs, async () => {
     const preferred = alternatives[0];
-    if (preferred !== undefined && (!('target' in preferred) || preferred.target === undefined)) return preferred;
-    const whole = await byWholeName(scope.page, alternatives);
-    if (whole.found !== null || whole.ambiguous) return whole.found;
-    for (const alt of alternatives) {
-      if (!('target' in alt) || alt.target === undefined) return alt;
-      if ((await visibleCount(scope.page, alt.target)) === 1) return alt;
+    if (preferred !== undefined && targetOf(preferred) === undefined) return preferred;
+    for (const group of [controls, texts]) {
+      for (const whole of [true, false]) {
+        const { found, several } = await answering(scope.page, group, whole);
+        if (found !== null || several) return found;
+      }
     }
     return null;
   });
@@ -222,28 +233,74 @@ export async function firstResolvable(scope: ActionScope, alternatives: Action[]
 /** The most matching elements a reason names, and the most characters of one name. */
 const NAMED_MATCHES = 3;
 const MAX_NAME_CHARS = 40;
+/** The most characters of a name that leave the page: far more than is shown, so that the mask reads a whole secret before the cut. */
+const MAX_PAGE_CHARS = 10_000;
+/** milliseconds to count, or to read, what a reason names: a reason is never worth a step */
+const REASON_MS = 1000;
+
+/** The kinds a reason may name: `role` is what the page wrote, and only one of these words of it is repeated. */
+const ARIA_ROLES: ReadonlySet<string> = new Set(
+  (
+    'alert alertdialog application article banner blockquote button caption cell checkbox code columnheader combobox complementary ' +
+    'contentinfo definition deletion dialog directory document emphasis feed figure form generic grid gridcell group heading img ' +
+    'insertion link list listbox listitem log main marquee math menu menubar menuitem menuitemcheckbox menuitemradio meter ' +
+    'navigation none note option paragraph presentation progressbar radio radiogroup region row rowgroup rowheader scrollbar search ' +
+    'searchbox separator slider spinbutton status strong subscript superscript switch tab table tablist tabpanel term textbox time ' +
+    'timer toolbar tooltip tree treegrid treeitem'
+  ).split(' '),
+);
+
+/** What `work` gives, or null when it fails or takes longer than `ms`. */
+export async function within<T>(ms: number, work: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, ms, null);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * How an element reads in a reason: its kind and its name on one line, masked and cut. The name is page text, so what is
  * inside a form control or an editable element (what somebody typed) is never part of it.
  */
 async function describe(el: PwLocator): Promise<string> {
-  const [kind, name] = await el.evaluate((node): [string, string] => {
-    const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null };
-    const controls = 'input, select, textarea, [contenteditable]';
-    const written = (root: Node | undefined): string | undefined => {
-      if (root === undefined) return undefined;
-      const copy = root.cloneNode(true) as HTMLElement;
-      for (const control of copy.querySelectorAll(controls)) control.remove();
-      return copy.textContent ?? '';
-    };
-    const tag = e.tagName.toLowerCase();
-    const field = e.matches(controls) || e.isContentEditable;
-    const byTag = tag === 'a' ? 'link' : tag === 'button' ? 'button' : field ? 'field' : 'element';
-    const own = field ? (written(e.labels?.[0]) ?? e.getAttribute('placeholder')) : written(e);
-    return [e.getAttribute('role') ?? byTag, e.getAttribute('aria-label') ?? own ?? ''];
-  });
-  return `${kind} "${redactAndCut(name.replace(/\s+/g, ' ').trim(), MAX_NAME_CHARS)}"`;
+  const [role, tag, field, name] = await el.evaluate(
+    (node, max): [string, string, boolean, string] => {
+      const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement> | null };
+      const controls = 'input, select, textarea, [contenteditable]';
+      // text node by text node, and no further than the bound: a very large element is not copied whole
+      const written = (root: Node | undefined): string | undefined => {
+        if (root === undefined) return undefined;
+        const skip = (n: Node): number => (n instanceof Element && n.matches(controls) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, { acceptNode: skip });
+        let text = '';
+        for (let n = walker.nextNode(); n !== null && text.length < max; n = walker.nextNode()) {
+          if (n.nodeType === Node.TEXT_NODE) text += (n.nodeValue ?? '').slice(0, max).replace(/\s+/g, ' ');
+        }
+        return text;
+      };
+      const isField = e.matches(controls) || e.isContentEditable;
+      const own = isField ? (written(e.labels?.[0]) ?? e.getAttribute('placeholder')) : written(e);
+      return [e.getAttribute('role') ?? '', e.tagName.toLowerCase(), isField, (e.getAttribute('aria-label') ?? own ?? '').slice(0, max)];
+    },
+    MAX_PAGE_CHARS,
+    { timeout: REASON_MS },
+  );
+  const byTag = tag === 'a' ? 'link' : tag === 'button' ? 'button' : field ? 'field' : 'element';
+  return `${ARIA_ROLES.has(role) ? role : byTag} "${redactAndCut(name.replace(/\s+/g, ' ').trim(), MAX_NAME_CHARS)}"`;
+}
+
+/** The first `count` of `matches`, one after the other. */
+async function describeFirst(matches: PwLocator, count: number): Promise<string[]> {
+  const named: string[] = [];
+  for (let i = 0; i < count; i++) named.push(await describe(matches.nth(i)));
+  return named;
 }
 
 /** The name the alternatives look for: the one of their first target. */
@@ -269,11 +326,14 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     const [head, ...rest] = group.map((t) => locate(scope.page, t));
     if (head === undefined) continue;
     const all = rest.reduce((joined, next) => joined.or(next), head).filter({ visible: true });
-    const count = await all.count();
-    if (count < 2) continue;
-    const named: string[] = [];
-    for (let i = 0; i < Math.min(count, NAMED_MATCHES); i++) named.push(await describe(all.nth(i)));
-    return `"${name}" matches ${count} visible elements (${named.join(', ')}${count > NAMED_MATCHES ? ', …' : ''})`;
+    const count = await within(REASON_MS, all.count());
+    if (count === null) return undefined;
+    if (count === 0) continue;
+    // one now, none or several while the step looked: saying that there is none would be untrue
+    if (count === 1) return `"${name}" did not name one visible element while the step looked for it, and names one now`;
+    const named = await within(REASON_MS, describeFirst(all, Math.min(count, NAMED_MATCHES)));
+    const list = named === null ? '' : ` (${named.join(', ')}${count > NAMED_MATCHES ? ', …' : ''})`;
+    return `"${name}" matches ${count} visible elements${list}`;
   }
   return `no visible element is named "${name}"`;
 }

@@ -54,6 +54,10 @@ async function openSecuredCache(s: RunSession, plain: APIRequestContext, storage
   };
   return {
     api: plain,
+    apiFor: async (url) => {
+      const { origin } = new URL(url);
+      return s.trustedOrigins.has(origin) ? (await securedFor(origin)).context : plain;
+    },
     links,
     dispose: async () => {
       await plain.dispose();
@@ -85,9 +89,47 @@ async function openProbeCache(s: RunSession, name: string | undefined, skipDestr
   const leftOutOnly = { skip: (url: URL) => isLeftOut(s, url.pathname) || leftOutByQuery(s, url) || leftOutByRobots(s, url) };
   const guardOptions = name !== undefined || skipDestructiveHops ? { skip: (url: URL) => skipHop(s, url) } : leftOutOnly;
   // With no header and no credential there is nothing to keep from another origin: one context serves them all.
-  if (!s.hasAccess) return { api: plain, links: createLinkStatusCache(plain, guardOptions) };
+  if (!s.hasAccess) return { api: plain, apiFor: async () => plain, links: createLinkStatusCache(plain, guardOptions) };
   return openSecuredCache(s, plain, storageState, guardOptions);
 }
+
+/** What a page answers to a GET, as far as two spellings of one address are compared (D439). */
+export interface PageAnswer {
+  title: string;
+  length: number;
+}
+
+const ANSWER_TIMEOUT_MS = 10_000;
+/** How much of the longer of two lengths may differ and still be one page: a token or a time that changes with each load. */
+const SAME_LENGTH = 0.02;
+
+/** The text of the first `<title>`, found by index so that no page makes the search go over itself again. */
+function titleOf(html: string): string {
+  const open = html.search(/<title[\s>]/i);
+  const from = open < 0 ? -1 : html.indexOf('>', open);
+  if (from < 0) return '';
+  const to = html.indexOf('<', from + 1);
+  return html.slice(from + 1, to < 0 ? undefined : to).trim();
+}
+
+/** What `url` answers, asked as the link probe asks it, or null when that is no page to compare: no redirect is followed. */
+export async function pageAnswer(cache: ProbeCache, url: string): Promise<PageAnswer | null> {
+  try {
+    const res = await (await cache.apiFor(url)).get(url, { maxRedirects: 0, timeout: ANSWER_TIMEOUT_MS, failOnStatusCode: false });
+    try {
+      if (!res.ok()) return null;
+      const body = await res.body();
+      return { title: titleOf(body.toString('utf8')), length: body.length };
+    } finally {
+      await res.dispose();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two answers are one page: the same title and nearly the same length. */
+export const samePage = (a: PageAnswer, b: PageAnswer): boolean => a.title === b.title && Math.abs(a.length - b.length) <= SAME_LENGTH * Math.max(a.length, b.length);
 
 /**
  * The probe cache of an auth state (`name`) or of none. `skipDestructive` makes a cache that has no sign-in of its own

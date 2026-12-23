@@ -36,6 +36,9 @@ const READABLE_WORDS: ReadonlySet<string> = new Set([
   'postcode', 'zipcode',
   'monkey',
 ]);
+// Short credential words that count only as a whole word of a name, so `user_pass` and `authorPin` are masked and `compass`
+// and `spin` are not
+const SENSITIVE_WORDS: ReadonlySet<string> = new Set(['pass', 'pin', 'pw', 'pat', 'sid', 'csrf', 'hmac', 'ticket']);
 // A word of a name: it ends at `-`, `_`, `.`, a bracket, a digit or a change of case
 const NAME_WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g;
 
@@ -79,7 +82,9 @@ function decoded(name: string): string {
 
 /** Whether a query parameter name is a credential name (the list `redactText` uses), decoded first. */
 export function isSensitiveQueryName(name: string): boolean {
-  const rest = decoded(name).replace(NAME_WORD, (word) => (READABLE_WORDS.has(word.toLowerCase()) ? ' ' : word));
+  const written = decoded(name);
+  if (written.match(NAME_WORD)?.some((word) => SENSITIVE_WORDS.has(word.toLowerCase()))) return true;
+  const rest = written.replace(NAME_WORD, (word) => (READABLE_WORDS.has(word.toLowerCase()) ? ' ' : word));
   return SENSITIVE_QUERY_NAME.test(rest);
 }
 

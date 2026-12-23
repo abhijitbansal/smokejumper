@@ -11,6 +11,8 @@ import type { FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, Run
 /** The probe cache of an auth state: its request context, its link checks, and how to close what it opened. */
 export interface ProbeCache {
   api: APIRequestContext;
+  /** the request context that asks `url` with what `links` asks it with */
+  apiFor: (url: string) => Promise<APIRequestContext>;
   links: LinkStatusCache;
   dispose?: () => Promise<void>;
 }

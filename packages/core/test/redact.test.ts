@@ -345,6 +345,27 @@ describe('isSensitiveQueryName', () => {
     expect(isSensitiveQueryName(name)).toBe(true);
   });
 
+  // short words that count only as a whole word of a name: they end at a joint, a digit or a change of case
+  it.each([
+    'pass', 'pin', 'pw', 'pat', 'sid', 'csrf', 'hmac', 'ticket', 'PASS', 'Sid',
+    'user_pass', 'userPass', 'author_pass', 'authorPin', 'assigneeSid', 'monkey_pass', 'connect.sid', 'x-csrf', 'pw2', 'user[pin]', '%70ass',
+  ])('is true for %s, a short credential word', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(true);
+  });
+
+  it.each(['compass', 'spin', 'pinned', 'passenger', 'path', 'patch', 'side', 'inside', 'president', 'pwa', 'shipping', 'tickets', 'pins'])(
+    'is false for %s, where a short credential word is only part of a word',
+    (name) => {
+      expect(isSensitiveQueryName(name)).toBe(false);
+    },
+  );
+
+  it('masks the values of short credential words in a URL, and leaves those of ordinary names', () => {
+    expect(redactText('http://h/a?user_pass=hunter2&authorPin=482913&sid=9f8e7d&compass=north&spin=2')).toBe(
+      'http://h/a?user_pass=REDACTED&authorPin=REDACTED&sid=REDACTED&compass=north&spin=2',
+    );
+  });
+
   it.each([
     'author', 'authors', 'authorId', 'author_id', 'AUTHOR',
     'keyword', 'keywords', 'Keyword', 'search-keyword',
