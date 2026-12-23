@@ -65,7 +65,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/button-and-switch': respond.html(page('<button role="switch" aria-checked="false">Sound</button><button onclick="this.after(\'Played\')">Sound</button>')),
         // a switch or checkbox whose name only holds the word, beside a text that says exactly the word
         '/part-switch': respond.html(page(`<div onclick="${says('Archived')}">Archive</div><button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
-        '/part-checkboxes': respond.html(page(`<div onclick="${says('Opened')}">Terms</div><label><input type="checkbox">I agree to the Terms</label><label><input type="checkbox">I accept the Terms</label>`)),
+        '/part-switch-alone': respond.html(page(`<button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
+        '/part-checkboxes':respond.html(page(`<div onclick="${says('Opened')}">Terms</div><label><input type="checkbox">I agree to the Terms</label><label><input type="checkbox">I accept the Terms</label>`)),
         '/part-switch-two-texts': respond.html(page(`<div>Archive</div><div>Archive</div><button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
         '/part-only': respond.html(page(`<label><input type="checkbox" onchange="${says('Agreed')}">I agree to the Terms</label>`)),
         '/part-only-two': respond.html(page('<label><input type="checkbox">I agree to the Terms</label><label><input type="checkbox">I accept the Terms</label>')),
@@ -221,6 +222,19 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   it('presses no switch whose name only holds the name when two texts say exactly it', async () => {
     const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"');
     expect(result.steps).toEqual([{ index: 0, text: 'Click "Archive"', status: 'skipped-no-model', reason: '"Archive" matches 3 visible elements, 1 of them a control (switch "Archive and delete all")' }]);
+  });
+
+  it('presses no cached switch, taken by a part of its name, once a text says exactly the name', async () => {
+    const before = await runLinks('/part-switch-alone', 'Click "Archive"', 'shows "Deleted all"');
+    expect(before.result).toMatchObject({ status: 'passed', steps: [{ resolvedBy: 'rules' }] }); // positive control: it is cached
+    const { result } = await runLinks('/part-switch', 'Click "Archive"', 'shows "Archived"', { cacheDir: before.dir });
+    expect(result).toMatchObject({ status: 'healed', steps: [{ status: 'healed', resolvedBy: 'rules' }] });
+  });
+
+  it('presses no switch that the model names by a part, when the page says exactly the name of the step', async () => {
+    const fake = fakeModel([{ when: 'Archive', reply: { actions: [{ kind: 'click', target: { role: 'switch', name: 'Archive' } }] } }]);
+    const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"', undefined, { model: client(fake) });
+    expect(result.steps).toMatchObject([{ status: 'failed', error: '{"role":"switch","name":"Archive"} names it only in part, and the page says "Archive" itself' }]);
   });
 
   it('presses the one checkbox whose name holds the name when no text says exactly it', async () => {

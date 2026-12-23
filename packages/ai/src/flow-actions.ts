@@ -34,6 +34,8 @@ export interface ActionScope {
   acted?: (effect: TabEffect) => void;
   /** `crawl.excludeQuery`; the default list when it is not given. */
   actingQuery?: readonly string[];
+  /** What the current step's rule looks for: a text of the page that says one of them outweighs a partly named switch. */
+  namedTexts?: Locator[];
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -109,7 +111,10 @@ async function resolveOne(scope: ActionScope, t: Locator, ms: number, isClick: b
     if (seen === 1) return visible();
     return isClick && seen > 1 && (await placesAmong(scope, visible())) === 'one' ? visible().first() : null;
   });
-  if (found) return found;
+  if (found) {
+    if (isClick && (await outweighedByText(scope, t))) throw new Error(`${JSON.stringify(t)} names it only in part, and the page says "${'name' in t ? t.name : ''}" itself`);
+    return found;
+  }
   if (seen === 0) throw new Error(`no visible element matches ${JSON.stringify(t)}`);
   const places = isClick ? await placesAmong(scope, visible()) : null;
   throw new Error(`${JSON.stringify(t)} matches ${seen} visible elements, expected exactly one${PLACES_NOTE[places ?? 'none']}`);
@@ -129,12 +134,13 @@ async function readTarget(el: PwLocator): Promise<{ fp: string; opensTab: boolea
 }
 
 /**
- * The label to click for an enabled checkbox or radio button that cannot be hit where it is (one pixel small, transparent
- * under its label, or moved off the screen), or null when the element takes the click itself.
+ * The label to click for a checkbox or radio button that cannot be hit where it is (one pixel small, transparent under
+ * its label, or moved off the screen), or null when the element takes the click itself. The label of a disabled one is
+ * refused by the click, as the element is.
  */
 async function labelToClick(el: PwLocator, ms: number): Promise<ElementHandle | null> {
   const toggleLabel = (node: Node): HTMLLabelElement | null => {
-    if (!(node instanceof HTMLInputElement) || (node.type !== 'checkbox' && node.type !== 'radio') || node.matches(':disabled')) return null;
+    if (!(node instanceof HTMLInputElement) || (node.type !== 'checkbox' && node.type !== 'radio')) return null;
     node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
     const box = node.getBoundingClientRect();
     const root = node.getRootNode() as Document | ShadowRoot;
@@ -321,6 +327,16 @@ async function saysExactly(page: Page, targets: Locator[]): Promise<boolean> {
     if (whole !== null && (await visibleCount(page, whole)) > 0) return true;
   }
   return false;
+}
+
+/**
+ * A switch, checkbox or radio button that `t` names only in part, on a page that says the step's name exactly. A rule
+ * never picks one; this holds a cached or model action to the same.
+ */
+async function outweighedByText(scope: ActionScope, t: Locator): Promise<boolean> {
+  const whole = wholeName(t);
+  if (!isToggle(t) || whole === null || scope.namedTexts === undefined) return false;
+  return (await visibleCount(scope.page, whole)) === 0 && (await saysExactly(scope.page, scope.namedTexts));
 }
 
 /**
