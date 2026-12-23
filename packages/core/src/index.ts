@@ -52,7 +52,7 @@ export {
   type GuardedLoadRefusal,
   type PreLoadRefusal,
 } from './pre-load-probe';
-export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
+export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, SNAPSHOT_MAX_CHARS, type PagePassInput, type PagePassResult } from './page-pass';
 export {
   isLongRequest,
   isStream,
@@ -73,7 +73,7 @@ export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE
 export { captureAriaSnapshot } from './aria';
 export { bounded, READ_TIMEOUT_MS, ReadTimeout } from './page-pass-state';
 export { savedPageText, showHiddenCharacters } from './page-text';
-export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
+export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT, judgeNarrowPath } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
 export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
 export type { BaselineEntry } from './baseline';

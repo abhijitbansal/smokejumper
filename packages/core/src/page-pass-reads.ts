@@ -7,6 +7,7 @@ import { cleanAppVersion } from './app-version';
 import { isDestructivePath, maskPath } from './destructive-paths';
 import type { PagePassResult } from './page-pass';
 import { bounded, ReadTimeout, stall, type PagePassState } from './page-pass-state';
+import { scrollThrough, takeSlices } from './page-slices';
 import type { RequestLogEntry } from './request-log';
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
@@ -111,18 +112,29 @@ export async function takePageScreenshot(st: PagePassState): Promise<string | un
   }
 }
 
+/** What the full-page capture of one pass gives: the whole page, its slices and the request log as it stood before. */
+export interface FullPageCapture {
+  screenshotFull: string | undefined;
+  screenshotParts: string[];
+  frozenLog: RequestLogEntry[] | undefined;
+}
+
 /**
- * The whole page, taken only on the page the spec asked for, like the text snapshot below. A full-page capture
- * resizes the viewport, which starts lazy loads: the request log is frozen first, so what the capture caused is
- * in no request log entry (a deep copy, because a late response would still write into the live entries).
+ * The whole page and its slices, taken only on the page the spec asked for, like the text snapshot below. The page is
+ * scrolled first so lazy content is there, and a full-page capture resizes the viewport, which starts lazy loads too:
+ * the request log is frozen before both, so what they caused is in no request log entry (a deep copy, because a late
+ * response would still write into the live entries). A scroll that left the site gives no picture of the other one.
  */
-export async function takeFullPageScreenshot(st: PagePassState): Promise<{ screenshotFull: string | undefined; frozenLog: RequestLogEntry[] | undefined }> {
+export async function takeFullPageScreenshot(st: PagePassState): Promise<FullPageCapture> {
   const { input } = st;
-  if (!(input.fullPage === true && st.navigated && st.landing === null && !st.stalled)) return { screenshotFull: undefined, frozenLog: undefined };
+  if (!(input.fullPage === true && st.navigated && st.landing === null && !st.stalled)) return { screenshotFull: undefined, screenshotParts: [], frozenLog: undefined };
   const fullRel = `screenshots/${input.key}-full.png`;
   let screenshotFull: string | undefined;
+  let screenshotParts: string[] = [];
   await st.recorder.settle();
   const frozenLog = structuredClone(st.recorder.entries);
+  await scrollThrough(st);
+  if (st.stalled || new URL(st.page.url()).origin !== st.origin) return { screenshotFull, screenshotParts, frozenLog };
   try {
     const doc = await bounded(
       st.page.evaluate(() => ({
@@ -131,19 +143,21 @@ export async function takeFullPageScreenshot(st: PagePassState): Promise<{ scree
       })),
       st.readMs,
     );
+    const shown = { width: doc.width, height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) };
     await st.page.screenshot({
       path: join(input.runDir, fullRel),
       fullPage: true,
       scale: 'css',
-      clip: { x: 0, y: 0, width: doc.width, height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) },
+      clip: { x: 0, y: 0, ...shown },
       timeout: FULL_PAGE_TIMEOUT_MS,
     });
     screenshotFull = fullRel;
+    screenshotParts = await takeSlices(st, shown);
   } catch (e) {
     if (e instanceof ReadTimeout) await stall(st, 'the size of the page');
     else if (!st.stalled) st.warnings.push(`full-page screenshot failed: ${(e as Error).message.split('\n')[0]}`);
   }
-  return { screenshotFull, frozenLog };
+  return { screenshotFull, screenshotParts, frozenLog };
 }
 
 /**

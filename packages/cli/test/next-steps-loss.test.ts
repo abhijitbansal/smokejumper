@@ -34,6 +34,7 @@ const KIND: Readonly<Record<string, Kind>> = {
   '--max-pages': 'cost',
   '--variants': 'cost',
   '--judge-only': 'cost',
+  '--no-visual': 'cost',
   // scope
   '--base-url': 'scope',
   '--spec': 'scope',

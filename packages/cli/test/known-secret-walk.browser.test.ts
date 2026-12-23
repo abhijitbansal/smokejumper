@@ -200,6 +200,8 @@ describe('a known secret in the route a crawl found', () => {
       'pages[].route',
       'pages[].screenshot',
       'pages[].screenshotFull',
+      // the slices of the full page are named from the route too (D442)
+      'pages[].screenshotParts[]',
       'pages[].snapshot',
       'pages[].trace',
     ]);

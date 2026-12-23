@@ -73,7 +73,7 @@ async function compareByFlag(run: Extract<RunLookup, { ok: true }>, ref: string,
   if ('error' in read) return { ok: false, code: usageError(io, `--compare: ${read.error}`) };
   const report = redactDeep(read.report);
   const pages = await comparedPagesOf(found.dir, report, warn);
-  return { ok: true, input: { run: comparedRunOf(report, found.ref), how: 'flag', pages }, note: '', label: found.ref ?? found.dir };
+  return { ok: true, input: { run: comparedRunOf(report, found.ref), how: 'flag', dir: found.dir, pages }, note: '', label: found.ref ?? found.dir };
 }
 
 async function compareByDefault(run: Extract<RunLookup, { ok: true }>, report: Report, warn: (text: string) => void): Promise<Compared> {
@@ -232,6 +232,8 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
+  const attached = analysis.anomalies.length;
+  if (options.quiet !== true) io.err(`attached ${attached} ${attached === 1 ? 'anomaly' : 'anomalies'}\n`);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }
@@ -259,6 +261,7 @@ async function writeAnalysis(
   report: Report,
   raw: Record<string, unknown>,
   stats: AnalysisStats,
+  compared: ScanCompare | null,
   options: AnalyzeOptions,
   io: Io,
 ): Promise<number> {
@@ -266,7 +269,7 @@ async function writeAnalysis(
   const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, (text) => io.err(`warning: ${plainLine(text)}\n`));
   const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
   if (!print) {
-    const pack = buildAnalysisPack(stats, run.dir, purposes);
+    const pack = buildAnalysisPack(stats, run.dir, purposes, compared ?? undefined);
     files.push(
       ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
       ['pack.json', json(pack)],
@@ -343,7 +346,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       compare: compared.input,
       ...(compared.input === null ? { compareNote: compared.note } : {}),
     });
-    const failed = await writeAnalysis(run, report, read.raw, stats, options, io);
+    const failed = await writeAnalysis(run, report, read.raw, stats, compared.input, options, io);
     if (failed !== 0) return failed;
     const print = options.print === true;
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));

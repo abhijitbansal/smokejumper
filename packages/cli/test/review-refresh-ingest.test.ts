@@ -11,6 +11,7 @@ import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 import { RUN_ID, STARTED_DAY, REVIEWER, YAML_REL, SPECS_YAML, pg, fixture, review, answerOf, ingest, read, readJson, packJson, proposalsOf, showWith, withPack, sameText, type Fixture, type FixtureOptions } from './review-refresh-shared';
 import { configYaml } from './helpers';
+import { withoutAttachedLine } from './attached-line';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -149,7 +150,7 @@ describe('review --ingest of a run that signs in proposes, never writes in place
   async function inEnv(cwd: string, args: string[], env: Record<string, string>) {
     const f = fakeIo(cwd, env);
     const code = await runCli(['review', ...args], f.io);
-    return { code, stderr: f.stderr() };
+    return { code, stderr: withoutAttachedLine(f.stderr()) };
   }
   async function ingestIn(fx: Fixture, env: Record<string, string>) {
     const file = join(fx.dir, 'review', 'answer.json');

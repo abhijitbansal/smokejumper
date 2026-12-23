@@ -5,6 +5,7 @@ import type { AnalysisStats } from '../src/analyze/types';
 import { runCli } from '../src/program';
 import { reportOf, writeRun } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { withoutAttachedLine } from './attached-line';
 
 export const OLDER_REF = 'pr-42/20261213-100000-a1b1';
 
@@ -21,7 +22,7 @@ export const FILES = ['anomalies.schema.json', 'pack.json', 'pack.md', 'stats.js
 export async function analyze(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['analyze', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()) };
 }
 
 export async function statsOf(runDir: string): Promise<AnalysisStats> {

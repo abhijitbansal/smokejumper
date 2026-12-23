@@ -118,7 +118,7 @@ describe('the outcome of each command: a failing command line', () => {
   it('review: a run that does not exist leaves the run reference empty', async () => {
     const { outcome } = await outcomeOf(['review', 'no-such-run'], await project());
 
-    expect(outcome).toEqual({ command: 'review', code: 2, hasConfig: true, mode: 'pack', runRef: null });
+    expect(outcome).toEqual({ command: 'review', code: 2, hasConfig: true, mode: 'pack', runRef: null, specUpdates: 0 });
   });
 
   it('analyze: a run that does not exist leaves the run reference empty', async () => {

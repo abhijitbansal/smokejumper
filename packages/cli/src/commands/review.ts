@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
+import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, type Report, type ReviewAnswer, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadSpecs, type Spec } from '@smokejumper/spec';
 import { errorText } from '../error-text';
@@ -9,6 +9,7 @@ import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
+import { cutSnapshots } from './review-cut';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
@@ -23,13 +24,18 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
-import { specUpdatesJsonSchema, validateSpecUpdates } from './spec-refresh-answer';
+import { specUpdatesJsonSchema } from './spec-refresh-answer';
 import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
+import { mergeAnswers } from './review-merge';
+import { renderVisualMarkdown, VISUAL_ANSWER, VISUAL_PAGES, visualPages } from './review-visual';
 
 export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
   widths?: string;
-  ingest?: string;
+  /** the answer files of `--ingest` (repeatable, D443) */
+  ingest?: string[];
+  /** commander's key for `--no-visual`: `true` unless the flag was given */
+  visual?: boolean;
   judgeOnly?: boolean;
   variants?: string;
   notRun?: string;
@@ -127,29 +133,14 @@ async function readPackFor(dir: string, answer: unknown, io: Io): Promise<Loaded
   return { value: packed };
 }
 
-type CheckedAnswer = ReturnType<typeof validateReviewAnswer>;
-type CheckedUpdates = ReturnType<typeof validateSpecUpdates>;
-
-/** What is wrong with the answer: the errors of the schema, those a judge-only pack adds, and those of `specUpdates`, in that order. */
-function answerProblems(checked: CheckedAnswer, updates: CheckedUpdates, packed: PackedJudge | undefined): string[] {
-  const problems: string[] = checked.ok ? [] : [...checked.errors];
-  if (checked.ok && packed?.judgeOnly === true && checked.answer.findings.length > 0) {
-    problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
-  }
-  if (checked.ok && packed?.judgeOnly === true && checked.answer.appVersion !== undefined) {
-    problems.push('appVersion: not accepted with a judge-only pack');
-  }
-  if (!updates.ok) problems.push(...updates.errors);
-  return problems;
-}
-
 /** The `review` key of `report.json` for an accepted answer. */
-function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefined, answer: Extract<CheckedAnswer, { ok: true }>['answer']): Record<string, unknown> {
+function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefined, answer: ReviewAnswer): Record<string, unknown> {
   // a judge-only answer holds no findings and looked at no page: it keeps the findings, the coverage and the kind that an
   // earlier review stored, as they were read, and with none it is a judge-only review with no coverage (D314)
-  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown } | undefined;
+  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown } | undefined;
   const judgeOnly = packed?.judgeOnly === true;
   const findings = judgeOnly ? (Array.isArray(earlier?.findings) ? earlier.findings : []) : answer.findings;
+  const answers = judgeOnly ? earlier?.answers : answer.answers;
   const kind = judgeOnly ? (earlier === undefined ? 'judge-only' : earlier.kind) : 'pages';
   const coverage = judgeOnly ? earlier?.coverage : packed === undefined ? undefined : storedCoverage(packed, answer.reviewed);
   return {
@@ -159,6 +150,7 @@ function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefi
     findings,
     ...(coverage === undefined ? {} : { coverage }),
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(answer.judgments ?? [], packed) } : {}),
+    ...(answers === undefined ? {} : { answers }),
   };
 }
 
@@ -180,36 +172,41 @@ function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefi
  * tool-written fields are rewritten in place, every other change is a proposal in `spec-proposals.json` (`refreshSpecs`). A spec
  * that cannot be refreshed is a line on stderr and never changes the exit code.
  */
-async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
-  const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
-  const read = await readAnswerFile(answerFile, io);
-  if (typeof read === 'number') return read;
-  const answer = read.value;
-  // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
-  // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
-  const loadedPack = await readPackFor(dir, answer, io);
+async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, files: readonly string[], io: Io, options: ReviewOptions): Promise<number> {
+  const answerFiles = files.map((file) => resolve(io.cwd, options.cwd ?? '.', file));
+  const answers: unknown[] = [];
+  for (const file of answerFiles) {
+    const read = await readAnswerFile(file, io);
+    if (typeof read === 'number') return read;
+    answers.push(read.value);
+  }
+  const loadedPack = await readPackFor(dir, answers.find(hasJudgments), io);
   if (typeof loadedPack === 'number') return loadedPack;
   const packed = loadedPack.value;
-  const invariants = (packed?.entries ?? []).map((e) => ({ specId: e.specId, count: e.invariants.length }));
-  // `specUpdates` is not part of the review: it is taken out and checked against the specs the pack offered (read back from pack.json)
-  const { rest, specUpdates } = splitSpecUpdates(withReadAppVersion(redactDeep(answer), answer));
-  const checked = validateReviewAnswer(rest, {
-    routes: runRoutes(report),
-    widths: runWidths(report),
-    invariants,
-    ...(packed === undefined ? {} : { pack: packed.offered }),
-  });
   const refresh = await readPackedRefresh(dir);
-  const updates = validateSpecUpdates(specUpdates, refresh.refreshable);
-  const problems = answerProblems(checked, updates, packed);
-  if (!checked.ok || !updates.ok || problems.length > 0) {
-    const shown = problems.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
-    const more = problems.length - MAX_ERRORS_SHOWN;
-    return usageError(io, `${plainLine(answerFile)} is not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
+  // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
+  // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
+  // `specUpdates` is not part of the review: it is taken out and checked against the specs the pack offered (read back from pack.json)
+  const parts = answers.map((answer, i) => ({ file: answerFiles[i] as string, ...splitSpecUpdates(withReadAppVersion(redactDeep(answer), answer)) }));
+  const merged = mergeAnswers(parts, {
+    context: {
+      routes: runRoutes(report),
+      widths: runWidths(report),
+      invariants: (packed?.entries ?? []).map((e) => ({ specId: e.specId, count: e.invariants.length })),
+      ...(packed === undefined ? {} : { pack: packed.offered }),
+    },
+    refreshable: refresh.refreshable,
+    judgeOnly: packed?.judgeOnly === true,
+  });
+  if (!merged.ok) {
+    const shown = merged.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
+    const more = merged.errors.length - MAX_ERRORS_SHOWN;
+    const named = answerFiles.map(plainLine).join(' and ');
+    return usageError(io, `${named} ${answerFiles.length === 1 ? 'is' : 'are'} not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
   const judgeOnly = packed?.judgeOnly === true;
-  const review = storedReview(raw, packed, checked.answer);
-  const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, checked.answer.appVersion, io)), review };
+  const review = storedReview(raw, packed, merged.answer);
+  const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, merged.answer.appVersion, io)), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
   // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment
@@ -218,11 +215,24 @@ async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: R
     run: async (): Promise<SpecRefreshRun> => {
       const access = runSignedIn(report);
       const readSpecIds = [...pageSpecIds(report), ...refresh.refreshable.map((o) => o.specId)];
-      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options, access, readSpecIds });
+      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: merged.updates, reviewer: merged.answer.reviewer, io, options, access, readSpecIds });
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
-  return writeReport(dir, place, next, io, options, refreshing);
+  const code = await writeReport(dir, place, next, io, options, refreshing);
+  if (code !== 0) return code;
+  setOutcome(io, 'review', { specUpdates: merged.updates.length });
+  if (options.quiet !== true) io.err(`${attachedLine(judgeOnly, merged.answer.findings.length, packed, review)}\n`);
+  return 0;
+}
+
+const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** What an ingest attached: `attached 21 findings, 14 verdicts`. A judge-only answer attached verdicts alone. */
+function attachedLine(judgeOnly: boolean, findings: number, packed: PackedJudge | undefined, review: Record<string, unknown>): string {
+  const parts = judgeOnly ? [] : [counted(findings, 'finding')];
+  if (packed !== undefined && packed.entries.length > 0) parts.push(counted((review.judgments as unknown[]).length, 'verdict'));
+  return `attached ${parts.join(', ')}`;
 }
 
 /**
@@ -431,9 +441,11 @@ function ingestProblems(options: ReviewOptions): string[] {
  */
 function readFlags(options: ReviewOptions): { problems: string[]; flags: PackFlags } {
   const flags: PackFlags = { maxPages: DEFAULT_MAX_PAGES, widthParts: undefined, variants: 1 };
-  if (options.notRun !== undefined) return { problems: notRunProblems(options), flags };
-  if (options.judgeOnly === true) return { problems: judgeOnlyProblems(options), flags };
-  if (options.ingest !== undefined) return { problems: ingestProblems(options), flags };
+  // --no-visual shapes a pack of routes: with a command that writes none it is named with that command's flag
+  const noVisual = (flag: string): string[] => (options.visual === false ? [`--no-visual cannot be used with ${flag}`] : []);
+  if (options.notRun !== undefined) return { problems: [...notRunProblems(options), ...noVisual('--not-run')], flags };
+  if (options.judgeOnly === true) return { problems: [...judgeOnlyProblems(options), ...noVisual('--judge-only')], flags };
+  if (options.ingest !== undefined) return { problems: [...ingestProblems(options), ...noVisual('--ingest')], flags };
   const problems: string[] = [];
   if (options.variants !== undefined) {
     if (!/^\d+$/.test(options.variants) || Number(options.variants) < 1 || Number(options.variants) > MAX_VARIANTS) {
@@ -462,6 +474,8 @@ interface PackPlan {
   judgeOnly: boolean;
   refreshing: boolean;
   tags: string[];
+  /** a pack with routes writes the visual pass too, unless `--no-visual` (D443) */
+  visual: boolean;
   judge: PackSpecs;
   /** the specs that carry a tag of `--tag`, when it was given */
   tagged: Spec[] | undefined;
@@ -492,7 +506,7 @@ async function planPack(io: Io, options: ReviewOptions, report: Report, dir: str
   const taggedIds = new Set((tagged ?? []).map((s) => s.id));
   // the invariants to judge are those of the tagged specs; the cap of 200 then counts only them
   const scoped: Report = tagged === undefined || linked.report.judgeInputs === undefined ? linked.report : { ...linked.report, judgeInputs: linked.report.judgeInputs.filter((i) => taggedIds.has(i.specId)) };
-  return { value: { linked, judgeOnly, refreshing, tags, judge, tagged, scoped } };
+  return { value: { linked, judgeOnly, refreshing, tags, visual: !judgeOnly && options.visual !== false, judge, tagged, scoped } };
 }
 
 /** The pack of the plan, for the run in `dir`, at the widths of `--widths` when it was given. */
@@ -536,21 +550,25 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
   return null;
 }
 
-/** Writes `review/pack.md`, `pack.json` and `findings.schema.json` and prints the path of `pack.md`. */
+/** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, `visual.md`, and prints the path of `pack.md`. */
 async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io): Promise<number> {
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
+  const cut = await cutSnapshots(plan.linked.report, pack.runDir);
+  const pages = plan.visual ? visualPages(plan.linked.report, pack) : [];
+  const visual = pages.length > 0;
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)
   // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
   const written = await writeRunFiles(
     pack.runDir,
     'review',
     [
-      ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly))],
+      ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut, visual)],
       ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
       ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
+      ...(visual ? [[VISUAL_PAGES, renderVisualMarkdown(pack, pages)] as const] : []),
     ],
-    ['answer.json'],
+    visual ? ['answer.json', VISUAL_ANSWER] : ['answer.json'],
   );
   if (!written.ok) return usageError(io, written.message);
   for (const path of written.removed) io.err(removedAnswerWarning(path));
@@ -631,7 +649,8 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--widths <w,w>', 'screen sizes to review, comma-separated: widths or names of the run\'s screens (default: the smallest and the largest of the run)')
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
-    .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
+    .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack; repeat it to merge several files", collectTag)
+    .option('--no-visual', 'write no visual pass (review/visual.md), the second job that reads the pictures only')
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')
     .option('--tag <tag>', 'pack only the routes and invariants of the specs that carry this tag, and offer only those specs to refresh (repeat it for more: any of them)', collectTag)

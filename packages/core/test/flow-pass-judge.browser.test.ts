@@ -7,7 +7,7 @@ import { parseSpec, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { executeRun, silentLogger, type FlowExecutor, type Judge } from '../src/index';
+import { executeRun, silentLogger, type CheckPlugin, type FlowExecutor, type Judge } from '../src/index';
 import { createRun, failedStatusListener, FLOWS, flowResult, spec, startServerErrorAfterFlow, startShopServer } from './flow-pass-harness';
 
 describe('flow pass', () => {
@@ -377,6 +377,125 @@ describe('flow pass', () => {
     });
   });
 
+  // D444: an invariant that holds on a laptop may break on a phone, so the input has a picture of each
+  describe('the judge input also holds the narrowest width (D444)', () => {
+    // The wide heading is hidden under 500 px. A load at such a width, in a browser context that has loaded the page
+    // wide before (only the flow pass, when it loads again for the narrow picture), runs `then`.
+    const page = (then: string): string =>
+      '<!doctype html><html lang="en"><title>s</title><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<style>.phone{display:none}@media (max-width:500px){.wide{display:none}.phone{display:block}}</style>' +
+      '<body><main><h1 class="wide">Wide heading</h1><h1 class="phone">Phone heading</h1></main>' +
+      `<script>if(innerWidth>=500)document.cookie='wide=1; path=/';else if(document.cookie.includes('wide=1'))${then}</script></body></html>`;
+    // /boom answers 500
+    const shop = () => startServer({ routes: { '/shop': respond.html(page("fetch('/boom')")), '/boom': respond.status(500) } });
+    const passing: FlowExecutor = { async run(_page, input) { return flowResult(input.flow.id, 'passed'); } };
+    const runAt = async (
+      site: TestServer,
+      viewports: number[],
+      deps: { judge?: Judge; captureJudgeInputs?: boolean; checks?: CheckPlugin[] },
+    ) => {
+      const s = spec('  - id: next\n    steps: [Click Next]\n', 'invariants:\n  - Totals add up\n');
+      const runDir = await makeTempDir('sj-fp-');
+      const { checks = [], ...rest } = deps;
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports, flowViewport: null }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+        },
+        { checks, log: silentLogger, browser, flows: passing, ...rest },
+      );
+      return { outcome, runDir };
+    };
+    const pngWidth = async (file: string): Promise<number> => (await readFile(file)).readUInt32BE(16);
+
+    it('saves a picture at the narrowest width beside the wide one, after the findings are final', async () => {
+      const site = await shop();
+      try {
+        const failed: string[] = [];
+        const checks = [failedStatusListener(failed)];
+        const off = await runAt(site, [375, 1440], { checks });
+        failed.length = 0;
+        const { outcome, runDir } = await runAt(site, [375, 1440], { checks, captureJudgeInputs: true });
+        expect(outcome.judgeInputs).toEqual([
+          {
+            specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
+            screenshot: 'screenshots/shop-judge.png', snapshot: 'snapshots/shop-judge.yml', reason: 'no model',
+            narrow: { viewport: 375, screenshot: 'screenshots/shop-judge-narrow.png' },
+          },
+        ]);
+        expect(await pngWidth(join(runDir, 'screenshots/shop-judge.png'))).toBe(1440);
+        expect(await pngWidth(join(runDir, 'screenshots/shop-judge-narrow.png'))).toBe(375);
+        // the page text is the wide one
+        const snapshot = await readFile(join(runDir, 'snapshots/shop-judge.yml'), 'utf8');
+        expect(snapshot).toContain('Wide heading');
+        expect(snapshot).not.toContain('Phone heading');
+        // the narrow load made a request that fails; the checks had already given their findings
+        expect(failed).toContain('500 /boom');
+        expect(outcome.findings).toEqual(off.outcome.findings);
+        expect(await pngWidth(join(runDir, 'screenshots/shop@1440-flows.png'))).toBe(1440);
+        expect(outcome.warnings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('takes it after the pass also when a judge ran and made no verdict', async () => {
+      const site = await shop();
+      try {
+        const judge: Judge = {
+          async judge(_page, input) {
+            return [{ specId: input.spec.id, route: '/shop', invariant: 'Totals add up', verdict: 'skipped-budget', reason: 'ok', evidence: {} }];
+          },
+        };
+        const failed: string[] = [];
+        const checks = [failedStatusListener(failed)];
+        const off = await runAt(site, [375, 1440], { checks, judge });
+        // the listener keeps one list over all passes
+        failed.length = 0;
+        const { outcome, runDir } = await runAt(site, [375, 1440], { checks, judge, captureJudgeInputs: true });
+        expect(outcome.judgeInputs.map((j) => [j.reason, j.viewport, j.narrow?.viewport])).toEqual([['budget', 1440, 375]]);
+        expect(await pngWidth(join(runDir, 'screenshots/shop-judge-narrow.png'))).toBe(375);
+        expect(outcome.findings).toEqual(off.outcome.findings);
+        expect(await pngWidth(join(runDir, 'screenshots/shop@1440-flows.png'))).toBe(1440);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('has one picture for a run at one width', async () => {
+      const site = await shop();
+      try {
+        const { outcome, runDir } = await runAt(site, [1440], { captureJudgeInputs: true });
+        expect(outcome.judgeInputs).toHaveLength(1);
+        expect(outcome.judgeInputs[0]).not.toHaveProperty('narrow');
+        expect(existsSync(join(runDir, 'screenshots/shop-judge-narrow.png'))).toBe(false);
+        expect(outcome.warnings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('keeps the wide picture and says so when the narrow load is sent to the login page', async () => {
+      const site = await startServer({
+        routes: {
+          '/shop': respond.html(page("location.replace('/login')")),
+          '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
+        },
+      });
+      try {
+        const { outcome, runDir } = await runAt(site, [375, 1440], { captureJudgeInputs: true });
+        expect(outcome.judgeInputs).toHaveLength(1);
+        expect(outcome.judgeInputs[0]).not.toHaveProperty('narrow');
+        expect(existsSync(join(runDir, 'screenshots/shop-judge-narrow.png'))).toBe(false);
+        expect(outcome.warnings).toEqual([
+          '/shop@1440 (flows): narrow judge picture not saved for shop: after the flows the page was sent to /login (redirected-to-login)',
+        ]);
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
   describe('a spec with invariants and no flows (D236)', () => {
     const FLOWLESS = (invariants = 'invariants:\n  - Totals add up\n'): Spec =>
       parseSpec(`---\nroute: /shop\npurpose: p\n${invariants}status: approved\n---\n`, '/r/specs/shop.md', '/r').spec;
@@ -393,7 +512,7 @@ describe('flow pass', () => {
     };
     const okPage = '<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop heading</h1></main></body></html>';
 
-    it('points its judge input at the page pass screenshot and snapshot of the widest viewport', async () => {
+    it('points its judge input at the page pass screenshot and snapshot of the widest viewport, and the narrowest screenshot (D444)', async () => {
       const site = await startServer({ routes: { '/shop': respond.html(okPage) } });
       try {
         const { outcome, runDir } = await runFlowless(site, { captureJudgeInputs: true });
@@ -401,6 +520,7 @@ describe('flow pass', () => {
           {
             specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
             screenshot: 'screenshots/shop@1440.png', snapshot: 'snapshots/shop@1440.yml', reason: 'no model',
+            narrow: { viewport: 375, screenshot: 'screenshots/shop@375.png' },
           },
         ]);
         expect(existsSync(join(runDir, 'screenshots/shop@1440.png'))).toBe(true);

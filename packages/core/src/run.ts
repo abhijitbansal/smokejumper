@@ -33,13 +33,20 @@ function specJobs(s: RunSession, plan: RunPlan): PageJob[] {
   );
 }
 
+/** The narrowest width of a target when it is narrower than `width`, for the judge's second picture (D444). */
+function narrowerThan(viewports: number[], width: number): number | undefined {
+  const narrowest = Math.min(...viewports);
+  return narrowest < width ? narrowest : undefined;
+}
+
 /** The flow jobs of a run of specs: each target that has flows, at its flow viewport. */
-function specFlowJobs(s: RunSession, plan: RunPlan): Array<{ target: Target; spec: Spec; width: number; key: string }> {
+function specFlowJobs(s: RunSession, plan: RunPlan): Array<{ target: Target; spec: Spec; width: number; key: string; narrowWidth: number | undefined }> {
   return plan.targets
     .filter((t) => t.spec.frontmatter.flows.length > 0)
     .map((t) => {
       const width = t.flowViewport ?? Math.max(...t.viewports);
-      return { target: t, spec: t.spec, width, key: `${keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows` };
+      const key = `${keyFor(s, t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows`;
+      return { target: t, spec: t.spec, width, key, narrowWidth: narrowerThan(t.viewports, width) };
     });
 }
 
@@ -114,8 +121,9 @@ async function runSpecJob(s: RunSession, redirects: Redirects, job: PageJob): Pr
 
 /**
  * A spec with invariants and no flows has no flow pass, so nothing reloads and judges it. With no model, its
- * judge input is what its widest page pass saw: the same page, no extra browser work (D236). That pass saved a
- * snapshot only when the page landed on the app origin and not on the login page (D232, D141).
+ * judge input is what its widest page pass saw, with the screenshot of the narrowest (D444): the same page, no extra
+ * browser work (D236). A pass saved a snapshot only when the page landed on the app origin and not on the login page
+ * (D232, D141).
  */
 function captureSpecJudgeInputs(s: RunSession): void {
   const { plan } = s;
@@ -123,9 +131,16 @@ function captureSpecJudgeInputs(s: RunSession): void {
     if (t.spec.frontmatter.invariants.length === 0 || t.spec.frontmatter.flows.length > 0 || t.viewports.length === 0) continue;
     const width = Math.max(...t.viewports);
     const url = resolveSpecUrl(plan.baseURL, t.url);
-    const seen = s.pages.find((p) => p.kind === 'page' && p.specId === t.spec.id && p.viewport === width && p.url === url);
+    const seenAt = (at: number) => s.pages.find((p) => p.kind === 'page' && p.specId === t.spec.id && p.viewport === at && p.url === url);
+    const seen = seenAt(width);
     if (!seen?.screenshot || !seen.snapshot) continue;
-    s.judgeInputs.push({ specId: t.spec.id, route: t.spec.frontmatter.route, url, viewport: width, screenshot: seen.screenshot, snapshot: seen.snapshot, reason: 'no model' });
+    const narrowWidth = narrowerThan(t.viewports, width);
+    // the same rule as for the wide one: a saved snapshot says the page landed where it should
+    const narrow = narrowWidth === undefined ? undefined : seenAt(narrowWidth);
+    s.judgeInputs.push({
+      specId: t.spec.id, route: t.spec.frontmatter.route, url, viewport: width, screenshot: seen.screenshot, snapshot: seen.snapshot, reason: 'no model',
+      ...(narrowWidth !== undefined && narrow?.screenshot && narrow.snapshot ? { narrow: { viewport: narrowWidth, screenshot: narrow.screenshot } } : {}),
+    });
   }
 }
 
@@ -139,7 +154,7 @@ async function runSpecs(s: RunSession): Promise<void> {
     ...jobs.map((job) => () => runSpecJob(s, redirects, job)),
     ...flowJobs.map((f) => async () => {
       if (await redirects.leaves(f.target)) s.scheduled--;
-      else await runFlowJob(s, f.spec, f.width, f.key);
+      else await runFlowJob(s, f.spec, f.width, f.key, f.narrowWidth);
     }),
   ];
   s.scheduled = work.length;

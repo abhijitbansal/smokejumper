@@ -2,10 +2,13 @@ import { join, resolve } from 'node:path';
 import { fingerprint, type Report } from '@smokejumper/core';
 import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
+import { CUT_NOTE } from './review-cut';
+import { codeFindingLines, renderCodeFinding, type CodeFindingLine } from './review-findings';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { checkNamedPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, UNUSABLE_NAME, type PathProblem } from './review-paths';
 import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
 import { renderRefreshMarkdown } from './review-pack-refresh';
+import { VISUAL_ANSWER, VISUAL_PAGES } from './review-visual';
 
 export interface ReviewRoute {
   route: string;
@@ -14,7 +17,8 @@ export interface ReviewRoute {
   screenshots: Record<string, string>;
   /** the page text, relative to the run directory; absent when no width of the route saved one */
   snapshot?: string;
-  codeFindings: Array<{ severity: string; source: string; message: string }>;
+  /** what the code checks reported on the route, one line per check and rule (D441) */
+  codeFindings: CodeFindingLine[];
   /** the other URLs of the route that `--variants` offers, after `url`; absent when the route has one */
   variants?: ReviewVariant[];
   /** report.json gives a screenshot or page text of the route a file name the tool does not write: it is not in the pack */
@@ -125,16 +129,8 @@ const byNumber = (a: number, b: number): number => a - b;
 const LANDED_ELSEWHERE = 'landed on the login page or another origin';
 /** The targets of the `page` finding that a page pass records for a page that landed elsewhere (D141, `LandingProblem`). */
 const LANDING_TARGETS = ['redirected-offsite', 'redirected-to-login', 'redirected-elsewhere'];
-/** The longest code-check message the pack holds, in characters; a longer one is cut and ends with an ellipsis (D233). */
-const MAX_MESSAGE_CHARACTERS = 300;
 /** A page of the report as the pack uses it: paths already checked, with what was wrong with its screenshot path, if anything. */
 type CheckedPage = Page & { screenshotProblem?: PathProblem; snapshotProblem?: PathProblem; landed?: true };
-
-/** A message of a code check, cut at `MAX_MESSAGE_CHARACTERS` characters (whole characters: an emoji is never split) with `…`. */
-function capMessage(message: string): string {
-  const characters = [...message];
-  return characters.length <= MAX_MESSAGE_CHARACTERS ? message : `${characters.slice(0, MAX_MESSAGE_CHARACTERS).join('')}…`;
-}
 
 /**
  * The routes and widths at which a page landed on the login page or another origin, as `<route>\0<width>`. The page pass
@@ -317,7 +313,7 @@ function reviewableRoute(report: Report, route: string, shots: CheckedPage[], ro
   return {
     route,
     ...(first as ReviewVariant),
-    codeFindings: report.findings.filter((f) => f.route === route).map((f) => ({ severity: f.severity, source: f.source, message: capMessage(f.message) })),
+    codeFindings: codeFindingLines(report.findings.filter((f) => f.route === route)),
     ...(others.length > 0 ? { variants: others } : {}),
     ...(unusable ? { unusableName: true as const } : {}),
   };
@@ -471,36 +467,49 @@ function leftOutParagraph(pack: ReviewPack): string[] {
   return paragraphs;
 }
 
-function routeSection(pack: ReviewPack, route: ReviewRoute): string {
+function routeSection(pack: ReviewPack, route: ReviewRoute, cut: ReadonlySet<string>): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
+  const textFile = (rel: string): string => (cut.has(rel) ? `${abs(rel)} ${CUT_NOTE}` : abs(rel));
   const lines = [`## ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, '- Screenshots (first viewport only):'];
   for (const [width, file] of Object.entries(route.screenshots)) lines.push(`  - ${width} px: ${abs(file)}`);
   // with a name left out, "none was saved" could be untrue
   const noText = route.unusableName ? 'none is listed for this route' : 'none was saved for this route';
-  lines.push(route.snapshot === undefined ? `- Page text: ${noText}; review the screenshots only.` : `- Page text: ${abs(route.snapshot)}`);
+  lines.push(route.snapshot === undefined ? `- Page text: ${noText}; review the screenshots only.` : `- Page text: ${textFile(route.snapshot)}`);
   if (route.unusableName) lines.push('- A file name report.json gives for this route was not usable: that file is not in this pack.');
   for (const variant of route.variants ?? []) {
     lines.push(`- Another URL of this route: ${siteValue(variant.url)}`, '  - Screenshots (first viewport only):');
     for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);
-    lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${abs(variant.snapshot)}`);
+    lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${textFile(variant.snapshot)}`);
   }
   if (route.codeFindings.length === 0) {
     lines.push('- Already reported by the code checks: none.');
   } else {
     lines.push('- Already reported by the code checks (do not repeat):');
-    for (const f of route.codeFindings) lines.push(`  - [${plainLine(f.severity)}] ${plainLine(f.source)}: ${siteValue(f.message)}`);
+    lines.push(...route.codeFindings.map(renderCodeFinding));
   }
   return lines.join('\n');
 }
 
-function attachLines(pack: ReviewPack): string[] {
+/** The second job of a pack with a visual pass (D443): what it is, where it is, and that it is kept apart. */
+function visualLines(pack: ReviewPack): string[] {
   return [
+    '## A second, separate job: the visual pass',
+    '',
+    `\`${join(pack.runDir, 'review', VISUAL_PAGES)}\` asks ten questions of the pictures alone. Do it as its own job, by another agent or in a fresh context, so that the page text does not steer it. It says where its answer goes.`,
+    '',
+  ];
+}
+
+function attachLines(pack: ReviewPack, visual = false): string[] {
+  const second = visual ? ` --ingest ${shellQuote(join(pack.runDir, 'review', VISUAL_ANSWER))}` : '';
+  return [
+    ...(visual ? visualLines(pack) : []),
     '## Attach the answer',
     '',
-    'When the answer file is written, run:',
+    visual ? 'When both answer files are written, run the line below. Without the second job, leave its `--ingest` out:' : 'When the answer file is written, run:',
     '',
     '```sh',
-    pack.ingestCommand,
+    `${pack.ingestCommand}${second}`,
     '```',
     '',
     'Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
@@ -509,7 +518,7 @@ function attachLines(pack: ReviewPack): string[] {
 }
 
 /** `pack.md` of `review --judge-only`: the answer file, then the invariants; no routes, no checklist. */
-function renderJudgeOnlyMarkdown(pack: ReviewPack, note: string | undefined): string {
+function renderJudgeOnlyMarkdown(pack: ReviewPack, note: string | undefined, cut: ReadonlySet<string>): string {
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const out = [
     `# Judge pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`,
@@ -519,10 +528,13 @@ function renderJudgeOnlyMarkdown(pack: ReviewPack, note: string | undefined): st
     `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid), \`findings\` (write \`[]\`) and \`judgments\`. Unknown keys are rejected. \`reviewer.model\` is up to 200 characters and \`reviewer.harness\` up to 100.`,
     '',
     ...attachLines(pack),
-    ...renderJudgeMarkdown(judgeSection(pack, note), { judgeOnly: true }),
+    ...renderJudgeMarkdown(judgeSection(pack, note), { judgeOnly: true, cut: absoluteOf(pack, cut) }),
   ];
   return `${out.join('\n').trimEnd()}\n`;
 }
+
+/** The cut page texts as a judge entry names its files: absolute. */
+const absoluteOf = (pack: ReviewPack, cut: ReadonlySet<string>): Set<string> => new Set([...cut].map((file) => join(pack.runDir, file)));
 
 const judgeSection = (pack: ReviewPack, note: string | undefined): JudgeSection => ({
   invariants: pack.invariants,
@@ -580,12 +592,12 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
 }
 
 /** The routes of the pack, what was left out, the specs on offer and the invariants to judge. */
-function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>): string[] {
+function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks: ReadonlyMap<string, SpecMarks>, cut: ReadonlySet<string>, visual: boolean): string[] {
   /** the URLs the pack offers over all its routes: a route's own and its variants */
   const urls = pack.routes.reduce((sum, r) => sum + 1 + (r.variants?.length ?? 0), 0);
   const out: string[] = [];
   out.push(
-    ...attachLines(pack),
+    ...attachLines(pack, visual),
     `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
@@ -601,9 +613,9 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
     for (const n of pack.notReviewable) out.push(`- ${siteValue(n.route)}: ${plainLine(n.reason)}`);
     out.push('');
   }
-  for (const route of pack.routes) out.push(routeSection(pack, route), '');
+  for (const route of pack.routes) out.push(routeSection(pack, route, cut), '');
   out.push(...renderRefreshMarkdown(pack.refreshable, marks, pack.access === true));
-  out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote)));
+  out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote), { cut: absoluteOf(pack, cut) }));
   return out;
 }
 
@@ -611,9 +623,9 @@ function routesLines(pack: ReviewPack, invariantsNote: string | undefined, marks
  * `pack.md`: everything an agent needs to do the review, with no other file of this tool in hand. `invariantsNote` is why
  * the pack has no invariants section, when that is not a spec's reason (`buildJudgeSection(...).note`); it is not in `pack.json`.
  * `asksVersion` (`asksAppVersion(report, judgeOnly)`, D348) adds the line that asks for the version a page shows; it is not in
- * `pack.json` either.
+ * `pack.json` either. `cut` (`cutSnapshots`) holds the page texts the run cut, which are said beside their paths (D441).
  */
-export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map(), asksVersion = false): string {
-  if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote);
-  return `${[...introLines(pack), ...answerLines(pack, asksVersion), ...routesLines(pack, invariantsNote, marks)].join('\n').trimEnd()}\n`;
+export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map(), asksVersion = false, cut: ReadonlySet<string> = new Set(), visual = false): string {
+  if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote, cut);
+  return `${[...introLines(pack), ...answerLines(pack, asksVersion), ...routesLines(pack, invariantsNote, marks, cut, visual)].join('\n').trimEnd()}\n`;
 }

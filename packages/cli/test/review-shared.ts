@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { routeSlug, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { withoutAttachedLine } from './attached-line';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
@@ -56,5 +57,5 @@ export async function project(rep: Report = TWO_ROUTES(), dirName = RUN_ID) {
 export async function review(cwd: string, args: string[]) {
   const f = fakeIo(cwd);
   const code = await runCli(['review', ...args], f.io);
-  return { code, stdout: f.stdout(), stderr: f.stderr() };
+  return { code, stdout: f.stdout(), stderr: withoutAttachedLine(f.stderr()) };
 }

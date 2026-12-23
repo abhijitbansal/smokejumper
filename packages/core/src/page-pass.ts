@@ -410,6 +410,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
   };
   if (read.screenshot) result.screenshot = read.screenshot;
   if (read.screenshotFull) result.screenshotFull = read.screenshotFull;
+  if (read.screenshotParts.length > 0) result.screenshotParts = read.screenshotParts;
   if (read.snapshot) result.snapshot = read.snapshot;
   if (traceSaved) result.trace = rels.trace;
   if (st.incomplete.size > 0) result.incomplete = [...st.incomplete];

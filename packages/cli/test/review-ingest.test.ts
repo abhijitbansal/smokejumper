@@ -284,7 +284,7 @@ describe('review --ingest', () => {
     // the process is in another folder: only --cwd leads to the project
     const f = fakeIo(await makeTempDir('sj-elsewhere-'));
     const code = await runCli(['review', RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`, '--cwd', cwd], f.io);
-    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: '' });
+    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: 'attached 1 finding\n' });
     expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
   });
 

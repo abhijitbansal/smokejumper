@@ -83,7 +83,7 @@ describe('review --ingest when the page cannot be rendered after the spec refres
 
     const again = fakeIo(cwd);
     expect(await runCli(['review', dir, '--ingest', answer], again.io)).toBe(0);
-    expect(again.stderr()).toBe('spec home: already up to date\n');
+    expect(again.stderr()).toBe('spec home: already up to date\nattached 0 findings\n');
     expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).toHaveProperty('review');
   });
 

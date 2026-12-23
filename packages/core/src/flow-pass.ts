@@ -5,7 +5,7 @@ import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksCo
 import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, namedPaths, recordSkippedProbes, SAFETY_STOP_MARK, stoppedRequestWarning } from './destructive-paths';
 import { addFindingPictures } from './finding-pictures';
 import { httpContextOptions, sendAccessTo } from './http-access';
-import { agentJudgeReason, saveJudgeInput } from './judge-input';
+import { agentJudgeReason, saveJudgeInput, saveJudgeNarrow } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { movedToExcluded } from './left-out';
 import { refuseGuardedLoad } from './pre-load-probe';
@@ -68,6 +68,8 @@ export interface FlowPassInput {
   judge?: Judge;
   /** Save the judge's input when no model verdict is made (`judgeInputs`, D236). */
   captureJudgeInputs?: boolean;
+  /** The narrowest width of the run when it is below `width`: the judge's input then has a picture at it too (D444). */
+  narrowWidth?: number;
   /** `readMs` bounds each picture of a finding, as it bounds every read of a page pass. */
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
@@ -496,6 +498,31 @@ async function captureInput(st: FlowPassState): Promise<void> {
   else if (st.flows.length === 0 || (await reloadSpecPage(st, 'judge input not saved'))) await saveInput(st, 'no model');
 }
 
+/**
+ * The second picture of the judge's input, at the narrowest width (D444). Last in the pass: the page is resized and
+ * loaded again, so nothing it asks for then reaches a finding, and no other picture is taken at that width.
+ */
+async function captureNarrow(st: FlowPassState): Promise<void> {
+  const { input, spec, page } = st;
+  const entry = st.judgeInputs[0];
+  const width = input.narrowWidth;
+  if (entry === undefined || width === undefined) return;
+  const skipped = 'narrow judge picture not saved';
+  if (st.pictureStalled) {
+    st.warnings.push(`${skipped} for ${spec.id}: a picture of a finding ran out of time`);
+    return;
+  }
+  try {
+    await page.setViewportSize({ width, height: viewportFor(width, input.screens).height });
+    if (!(await reloadSpecPage(st, skipped))) return;
+    // as for the wide picture: nothing is saved of a page on another origin
+    if (new URL(page.url()).origin !== new URL(input.baseURL).origin) return;
+    entry.narrow = { viewport: width, screenshot: await saveJudgeNarrow(page, spec.id, input.runDir) };
+  } catch (e) {
+    st.warnings.push(`${skipped} for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+  }
+}
+
 /** The page's screenshot, relative to the run folder; none when the page did not load or the shot failed. */
 async function takeScreenshot(st: FlowPassState): Promise<string | undefined> {
   if (!st.navigated) return undefined;
@@ -545,6 +572,7 @@ async function runFlowPhases(st: FlowPassState): Promise<FlowPassResult> {
 
   const findings = await addPictures(st, attachEvidence(raw, { screenshot, requestLog: requestLogRel, trace: traceRel }, hasReal));
   await captureInput(st);
+  await captureNarrow(st);
 
   const result: PageResult = {
     route,
