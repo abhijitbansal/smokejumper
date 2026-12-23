@@ -211,6 +211,7 @@ After the merge of W1 to W4 the whole validation runs again, and the showcase si
 - [ ] Every number comes from the rescore and is written in only after it. No placeholder number is committed. If the score is lower than hoped, the section states the score it got.
 - [ ] The limits stand beside the numbers: ten sites, public pages only, and reviewers that were Claude models.
 - [ ] Company sites are named as tested, with no list of their faults and no logo, and with a line that they are not partners and did not take part. Problems are shown by kind. Named examples come only from the demo apps made for testing.
+- [ ] The 0.5.0 block of `README.md` ("What changed") and the changelog entry give the score before and after: 0.4.0 scored 55 of 100 on five public sites, 0.5.0 its rescore. They say which sites each score comes from, because the main 0.5.0 score is from five other sites, and link to the section of the site for the method.
 - [ ] The README and the site say the same numbers. `npm run check:commands`, `npm run build` and `npm run check:build` pass in `site/`, and the page is looked at in 390 and 1280 px, light and dark.
 - The page goes live when the owner merges, because `pages` deploys from `main`.
 
