@@ -174,6 +174,7 @@ const STRINGS: Record<string, string> = {
 
   'performance.notMeasured': 'not measured',
   'performance.verdictBad': 'A page or request went over the fail limit, so the run fails.',
+  'performance.verdictOnce': 'No page was over the fail limit twice. Tips never fail the run.',
   'performance.vitalsTitle': 'How fast pages feel',
   'performance.vitalsIntro': 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
   'performance.inpNote':
@@ -635,6 +636,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ],
   ['performance.verdictOk', () => COPY.performance.verdictOk('4 s'), 'No page or request went over the fail limit of 4 s. Tips never fail the run.'],
   ['performance.verdictOk', () => COPY.performance.verdictOk(undefined), 'No page or request went over the fail limit. Tips never fail the run.'],
+  ['performance.slowTwice', () => COPY.performance.slowTwice('10.7 s, then 2.0 s', undefined), 'Page took 10.7 s, then 2.0 s on a second load'],
+  ['performance.slowTwice', () => COPY.performance.slowTwice('2.0 s on a second load', '10 s'), 'Page took 2.0 s on a second load (over 10 s)'],
   [
     'performance.slowIntro',
     () => COPY.performance.slowIntro('5 s', '10 s'),

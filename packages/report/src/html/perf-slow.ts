@@ -23,6 +23,25 @@ function speedFindings(report: Report): Finding[] {
 /** Whole seconds when it is whole, else one decimal: `12.4 s`, `10 s`, `0.8 s`. */
 export const secs = (ms: number): string => `${Number((ms / MS_PER_SECOND).toFixed(1))} s`;
 
+/** A time of a page loaded twice, to one decimal as the check writes it: the two are read against each other. */
+const tenths = (ms: number): string => `${(ms / MS_PER_SECOND).toFixed(1)} s`;
+
+/**
+ * The times of a load finding: `10.7 s`, or `10.7 s, then 2.0 s` for a page over the fail limit, which is loaded twice and keeps the
+ * second time in `secondMs`. Where `actual` is that same time, the first one is only in the check's message. Empty for no time.
+ */
+export function loadTimes(finding: Finding): string {
+  const [actual, second] = [finding.details?.actual, finding.details?.secondMs];
+  if (!isNumber(actual)) return '';
+  if (!isNumber(second)) return secs(actual);
+  if (actual !== second) return `${tenths(actual)}, then ${tenths(second)}`;
+  const said = /(\d+(?:\.\d+)? m?s), then (\d+(?:\.\d+)? m?s)/.exec(finding.message);
+  return said === null ? `${tenths(second)} on a second load` : `${said[1]}, then ${said[2]}`;
+}
+
+/** A load finding that says it was measured again. */
+const wasLoadedTwice = (row: SlowRow): boolean => row.rule === 'slow-load' && isNumber(row.finding.details?.secondMs);
+
 interface SlowRow {
   finding: Finding;
   rule: 'slow-load' | 'slow-request';
@@ -74,7 +93,7 @@ export function slowLimits(ctx: PageCtx): SlowLimits {
 function longSentence(rows: readonly SlowRow[], exceeded: number, limits: SlowLimits, measured: boolean): string {
   if (rows.some((r) => r.finding.gating)) return COPY.performance.verdictBad;
   // "nothing went over" is a claim about a measure: with no page load time recorded (a 0.2 report) it is not made
-  if (measured && exceeded === 0 && !rows.some((r) => r.band === 'fail')) return COPY.performance.verdictOk(limits.fail);
+  if (measured && exceeded === 0 && !rows.some((r) => r.band === 'fail')) return rows.some(wasLoadedTwice) ? COPY.performance.verdictOnce : COPY.performance.verdictOk(limits.fail);
   return '';
 }
 
@@ -140,7 +159,11 @@ function rowText(row: SlowRow): string {
   const actual = finding.details?.actual;
   const threshold = finding.details?.threshold;
   if (!isNumber(actual) || !isNumber(threshold)) return finding.message;
-  if (rule === 'slow-load') return COPY.performance.slowLoad(secs(actual), secs(threshold));
+  if (rule === 'slow-load') {
+    if (!wasLoadedTwice(row)) return COPY.performance.slowLoad(secs(actual), secs(threshold));
+    // under the fail limit on the second load it is a warning, and no limit is said: the two times are the point
+    return COPY.performance.slowTwice(loadTimes(finding), row.band === 'fail' ? secs(threshold) : undefined);
+  }
   const where = whatWasAsked(finding);
   return finding.details?.pending === true ? COPY.performance.slowPending(where, secs(threshold)) : COPY.performance.slowRequest(where, secs(actual), secs(threshold));
 }

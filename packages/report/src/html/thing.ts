@@ -5,7 +5,7 @@
 import type { Finding } from '@smokejumper/core';
 import { cutText } from '../escape';
 import { fmtUnit } from './parts';
-import { secs, whatWasAsked } from './perf-slow';
+import { loadTimes, secs, whatWasAsked } from './perf-slow';
 
 /** The most characters of the whole line. */
 const THING_MAX = 80;
@@ -85,19 +85,6 @@ function duplicateThing(f: Finding): Parts {
   const count = numberOf(f.details?.count);
   const after = count === null || count < 2 ? undefined : `, sent ${count} times`;
   return { before: `${textOf(f.request?.method)} `.trimStart(), element: path, ...(after === undefined ? {} : { after }) };
-}
-
-/**
- * A page over the fail limit is loaded twice and `secondMs` holds the second time. Where `actual` is that same time, the first
- * one is only in the check's message.
- */
-function loadTimes(f: Finding): string {
-  const [actual, second] = [numberOf(f.details?.actual), numberOf(f.details?.secondMs)];
-  if (actual === null) return '';
-  if (second === null) return secs(actual);
-  if (actual !== second) return `${secs(actual)}, then ${secs(second)}`;
-  const said = /(\d+(?:\.\d+)? m?s), then (\d+(?:\.\d+)? m?s)/.exec(f.message);
-  return said === null ? `${secs(second)} on a second load` : `${said[1]}, then ${said[2]}`;
 }
 
 function perfThing(f: Finding): Parts {

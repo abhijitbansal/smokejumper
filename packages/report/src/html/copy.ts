@@ -387,6 +387,8 @@ export const COPY = {
     /** `fail` is the fail limit the run was judged by (`10 s`); with none stored the sentence names no number. */
     verdictOk: (fail: string | undefined) => `No page or request went over the fail limit${fail === undefined ? '' : ` of ${fail}`}. Tips never fail the run.`,
     verdictBad: 'A page or request went over the fail limit, so the run fails.',
+    /** In place of `verdictOk` when a page was over the fail limit on its first load and not on its second. */
+    verdictOnce: 'No page was over the fail limit twice. Tips never fail the run.',
     vitalsTitle: 'How fast pages feel',
     vitalsIntro: 'Each value is the worst over all screen sizes. Open the route on Routes to see every size.',
     limitLine: (good: string, poor: string) => `Good: ${good} or less. Poor: over ${poor}.`,
@@ -424,6 +426,9 @@ export const COPY = {
     slowNotMeasured: 'Not measured: this run did not record a page load time, so nothing can be said about slow pages.',
     slowNone: (warn: string | undefined) => (warn === undefined ? 'No page or request went over the warn limit.' : `No page or request took over ${warn}.`),
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
+    /** `times` is `10.7 s, then 2.0 s`; `limit` is said when both loads were over it. */
+    slowTwice: (times: string, limit: string | undefined) =>
+      `Page took ${times}${times.endsWith('load') ? '' : ' on a second load'}${limit === undefined ? '' : ` (over ${limit})`}`,
     /** `where` is what the request asked for, such as `GET /api/feed`. */
     slowRequest: (where: string, took: string, limit: string) => `${where} took ${took} (over ${limit})`,
     /** `limit` is the fail limit the check wrote on the finding (`details.threshold`). */
