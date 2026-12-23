@@ -138,9 +138,9 @@ async function askModel(ctx: FlowRunCtx, st: StepState, o: Outcomes, text: strin
     url: ctx.page.url(),
     // whole: the prompt masks it and then cuts it
     ariaSnapshot: await captureAriaSnapshot(ctx.page, Number.POSITIVE_INFINITY),
-    ...(st.lastError ? { previousError: st.lastError } : {}),
   };
-  const prompt = buildResolverPrompt(shown);
+  // the error is sent but is not part of `shown`, which the answer is compared with: the tool writes the mask into it
+  const prompt = buildResolverPrompt({ ...shown, ...(st.lastError ? { previousError: st.lastError } : {}) });
   const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: refusingMask(ResolverStepOutputSchema, shown), maxTokens: RESOLVER_MAX_TOKENS });
   if (!res.ok) {
     if (res.reason === 'budget') return o.done('skipped-budget');

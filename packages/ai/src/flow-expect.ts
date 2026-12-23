@@ -39,9 +39,9 @@ async function ask(ctx: FlowRunCtx, text: string, previousError?: string): Promi
     url: ctx.page.url(),
     // whole: the prompt masks it and then cuts it
     ariaSnapshot: await captureAriaSnapshot(ctx.page, Number.POSITIVE_INFINITY),
-    ...(previousError ? { previousError } : {}),
   };
-  const prompt = buildResolverPrompt(shown);
+  // the error is sent but is not part of `shown`, which the answer is compared with: the tool writes the mask into it
+  const prompt = buildResolverPrompt({ ...shown, ...(previousError ? { previousError } : {}) });
   const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: refusingMask(ResolverExpectOutputSchema, shown), maxTokens: RESOLVER_MAX_TOKENS });
   if (!res.ok) return res.reason === 'budget' ? { skipped: 'skipped-budget' } : { error: `${res.reason}${res.error ? `: ${res.error}` : ''}` };
   ctx.counters.calls += 1;
