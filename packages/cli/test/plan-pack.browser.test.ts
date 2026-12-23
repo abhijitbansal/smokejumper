@@ -161,29 +161,16 @@ describe('plan --pack', () => {
     for (const text of ['elsewhere.example', 'javascript:', 'mailto:', 'a'.repeat(301)]) expect(md, text).not.toContain(text);
   });
 
-  it('never writes a credential path parameter of a route into the pack, and a draft that names the redacted route is written', async () => {
+  it('packs no page whose path holds a credential, and prints the credential nowhere', async () => {
     const cwd = await tempProject({ 'smokejumper.config.yaml': config() });
 
     const r = await runCli(['plan', '/cart;jsessionid=secretvalue', '--pack'], { cwd });
 
     expect(r.code).toBe(0);
-    const runDir = await runDirOf(cwd);
-    const dir = join(runDir, 'plan');
-    for (const name of await readdir(dir)) {
-      if (name.endsWith('.png')) continue;
-      expect(await readFile(join(dir, name), 'utf8'), name).not.toContain('secretvalue');
-    }
-    const pack = await readJson(join(dir, 'pack.json'));
-    expect(pack.routes[0].route).toBe('/cart;jsessionid=REDACTED');
-    expect(await readFile(join(dir, 'pack.md'), 'utf8')).toContain('## `/cart;jsessionid=REDACTED`');
-    await writeFile(pack.answerPath, JSON.stringify({ drafter: {}, drafts: [{ route: '/cart;jsessionid=REDACTED', purpose: 'Review the cart.' }] }));
-
-    const ingest = await runCli(['plan', '--ingest', pack.answerPath], { cwd });
-
-    expect(ingest.code).toBe(0);
-    expect(ingest.stdout).toBe(`drafted cart-jsessionid-redacted in ${join('smokejumper', 'specs', 'specs.yaml')} (/cart;jsessionid=REDACTED)\n`);
-    const spec = (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.find((s) => s.id === 'cart-jsessionid-redacted');
-    expect([spec?.frontmatter.route, spec?.frontmatter.status]).toEqual(['/cart;jsessionid=REDACTED', 'draft']);
+    expect(r.stderr).toContain('warning: skipped /cart;jsessionid=REDACTED: its path holds a credential, and a spec holds no credential and no mask\n');
+    expect(r.stderr).toContain('plan --pack: no route to pack\n');
+    expect(`${r.stdout}${r.stderr}`).not.toContain('secretvalue');
+    expect(r.stdout).toBe('');
   });
 
   it('prints the path of pack.md, and the pack names the exact ingest command', async () => {

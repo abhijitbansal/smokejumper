@@ -16,6 +16,7 @@ import { shellQuote } from './review-pack';
 import { siteValue } from './review-paths';
 import { runUser } from './run-name';
 import { launchBrowser } from './shared';
+import { credentialPathLine, holdsCredentialPath, shownAddress } from './spec-address';
 
 /** The links of a route and the length of each, as many as the planner prompt of the model path holds (`prompts/planner.ts`). */
 const MAX_LINKS = 100;
@@ -130,10 +131,12 @@ export function onePagePerRoute(planned: readonly PlannedPage[]): { kept: Planne
   return { kept: [...byRoute.values()], leftOut };
 }
 
-/** The warning of an address that was left out, the known secrets and every credential masked. */
-export function leftOutPageLine({ route, address, kept }: LeftOutPage, scrub: Scrub): string {
-  const shown = (text: string): string => plainLine(redactText(scrub(text)));
-  return `warning: skipped ${shown(address)}: one spec for each route, and ${shown(route)} is planned from ${shown(kept)}\n`;
+/** The warning of an address that was left out: both addresses with their plain parameters only, as a spec would hold them. */
+export function leftOutPageLine(page: LeftOutPage, scrub: Scrub, excludeQuery: readonly string[]): string {
+  const shown = (address: string): string => plainLine(shownAddress(scrub(address), excludeQuery));
+  const [address, kept, route] = [shown(page.address), shown(page.kept), plainLine(redactText(scrub(page.route)))];
+  const rest = `one spec for each route, and ${route} is planned from ${kept}`;
+  return address === kept ? `warning: skipped another address of ${route}: ${rest}; the two differ only in a part that is not shown\n` : `warning: skipped ${address}: ${rest}\n`;
 }
 
 const EXAMPLE_ANSWER = `{
@@ -334,12 +337,20 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
   // the pack holds a route once, as an answer names it once
   const { kept: crawled, leftOut } = onePagePerRoute(planned);
   const covered = (p: PlannedPage): boolean => specs.some((s) => s.frontmatter.route === p.route) || routeCovered(specs, baseURL, p.page.pathname);
-  const fresh = crawled.filter((p) => !covered(p));
+  const uncovered = crawled.filter((p) => !covered(p));
   const scrub = savedTextScrubberOf(config, io.env);
-  for (const page of leftOut) if (fresh.some((p) => p.route === page.route)) io.err(leftOutPageLine(page, scrub));
-  const skipped = coveredBefore + crawled.length - fresh.length;
+  // a page whose path holds a credential gets no spec, so no agent is asked to draft one
+  const fresh = uncovered.filter((p) => {
+    const [route, path] = [scrub(p.route), scrub(p.page.pathname)];
+    if (!holdsCredentialPath(route, path)) return true;
+    io.err(credentialPathLine(path));
+    return false;
+  });
+  const lines = leftOut.filter((page) => fresh.some((p) => p.route === page.route)).map((page) => leftOutPageLine(page, scrub, config.crawl.excludeQuery));
+  for (const line of new Set(lines)) io.err(line);
+  const skipped = coveredBefore + crawled.length - uncovered.length;
   if (fresh.length === 0) {
-    io.err(`plan --pack: no route to pack, ${skipped} ${plural(skipped, 'page already has', 'pages already have')} a spec\n`);
+    io.err(`plan --pack: no route to pack${skipped > 0 ? `, ${skipped} ${plural(skipped, 'page already has', 'pages already have')} a spec` : ''}\n`);
     return 0;
   }
 
