@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
-import { validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext } from '@smokejumper/core';
+import { validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
+import { unknownGone } from './review-known';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
 import { validateSpecUpdates, type OfferedSpec } from './spec-refresh-answer';
@@ -22,6 +23,8 @@ export interface MergeContext {
   judgeOnly: boolean;
   /** what the code checks of the run reported: a finding that says it again is dropped */
   codeFindings: Report['findings'];
+  /** what the pack listed as known: the only findings an answer may call gone */
+  known: readonly StoredReviewKnown[];
 }
 
 /** What a judge-only pack adds to the errors of an answer: it has no page to review. */
@@ -45,7 +48,7 @@ function checkPart(part: AnswerPart, ctx: MergeContext, partial: boolean, visual
   const checked = validateReviewAnswer(part.rest, { ...ctx.context, ...(partial ? { partial: true } : {}), ...(visual ? { visual: true } : {}) });
   const updates = validateSpecUpdates(part.specUpdates, ctx.refreshable);
   const problems = [
-    ...(checked.ok ? (ctx.judgeOnly ? judgeOnlyProblems(checked.answer) : []) : checked.errors),
+    ...(checked.ok ? [...(ctx.judgeOnly ? judgeOnlyProblems(checked.answer) : []), ...unknownGone(checked.answer.gone, ctx.known)] : checked.errors),
     ...(updates.ok ? [] : updates.errors),
   ];
   return checked.ok && updates.ok && problems.length === 0 ? { ok: true, answer: checked.answer, updates: updates.updates } : { ok: false, errors: problems };
@@ -107,6 +110,7 @@ function joined(answers: readonly ReviewAnswer[], findings: readonly Finding[]):
     judgments: list((a) => a.judgments),
     reviewed: reviewed === undefined ? undefined : [...new Map(reviewed.map((r) => [JSON.stringify(r), r])).values()],
     answers: list((a) => a.answers),
+    gone: list((a) => a.gone),
     appVersion,
   };
   return {

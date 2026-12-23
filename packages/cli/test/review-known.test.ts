@@ -50,14 +50,21 @@ const typo = { route: '/pricing', title: 'Pricing is misspelled' };
 describe('the pack of a spec run lists what an earlier review of the same pages reported', () => {
   it('in pack.md, in the picture job and in pack.json', async () => {
     const { md, job, known } = await packedAfter(specRun(['/pricing', '/about']), [[runOf(EARLIER, 'crawl', ['/pricing']), [typo]]]);
-    const lines = `- Already reported by the review of an earlier run, \`${EARLIER}\` (do not report these again; they are in that run's report):\n  - wording: \`Pricing is misspelled\``;
+    const lines = `- Already reported by the review of an earlier run, \`${EARLIER}\` (do not report these again; the report of this run lists them as not checked again):\n  - wording: \`Pricing is misspelled\``;
     expect(md).toContain(lines);
     expect(job).toContain(lines);
     expect(md.split('Pricing is misspelled')).toHaveLength(2);
+    expect(md).toContain('- `gone` (optional): `{ route, title }` of a known one that is no longer there');
+    expect(job).not.toContain('`gone`');
     expect(known).toEqual([
       ['/about', undefined],
-      ['/pricing', { run: EARLIER, findings: [{ category: 'wording', title: 'Pricing is misspelled' }] }],
+      ['/pricing', { findings: [{ category: 'wording', severity: 'low', title: 'Pricing is misspelled', run: EARLIER }] }],
     ]);
+  });
+
+  it('says nothing of `gone` when nothing is known', async () => {
+    const { md } = await packedAfter(specRun(), []);
+    expect(md).not.toContain('`gone`');
   });
 
   it('leaves a pack that the ingest still reads', async () => {

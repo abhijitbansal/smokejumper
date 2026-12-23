@@ -29,6 +29,7 @@ export {
   reviewFindingSchema,
   reviewJudgmentSchema,
   storedReviewJudgmentSchema,
+  storedReviewKnownSchema,
   validateReviewAnswer,
   type ReviewAnswer,
   type ReviewAnswerContext,
@@ -38,6 +39,7 @@ export {
   type ReviewJudgment,
   type StoredReviewCoverage,
   type StoredReviewJudgment,
+  type StoredReviewKnown,
 } from './review-schema';
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';

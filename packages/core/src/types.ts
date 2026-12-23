@@ -5,7 +5,7 @@ import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
-import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewPageAnswer, StoredReviewVisualAnswer } from './review-schema';
+import type { ReviewFinding, StoredReviewCoverage, StoredReviewJudgment, StoredReviewKnown, StoredReviewPageAnswer, StoredReviewVisualAnswer } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -786,6 +786,8 @@ export interface Report {
     answers?: StoredReviewVisualAnswer[];
     /** the same for an answer that names no width: a pack asks each question once per page; absent when no answer file said */
     pageAnswers?: StoredReviewPageAnswer[];
+    /** What an earlier run's review reported on the pages of this one and was not checked again; in no total. */
+    known?: StoredReviewKnown[];
   };
   /**
    * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could

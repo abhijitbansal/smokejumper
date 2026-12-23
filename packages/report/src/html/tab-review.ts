@@ -22,7 +22,7 @@ function sentenceOf(state: ReviewState, report: Report): string {
     case 'ran':
       return COPY.review.ran(report.review?.findings.length ?? 0);
     case 'ran-empty':
-      return COPY.review.ranEmpty;
+      return (report.review?.known?.length ?? 0) > 0 ? COPY.review.ranNothingNew : COPY.review.ranEmpty;
     case 'judge-only':
       return COPY.review.judgeOnly(reason);
     case 'not-run':
@@ -139,7 +139,8 @@ function itemsPanel(review: Review): string {
   const intro = `<p class="muted">Advisory only; never gating.</p><p class="muted">${who}, attached ${e(review.ingestedAt)}.</p>`;
   if (review.findings.length === 0) {
     // a judge-only attach (D236) holds no findings because the routes were not reviewed, not because the reviewer found nothing
-    const none = (review.judgments ?? []).length > 0 ? 'No page findings are attached; the verdicts on the invariants follow.' : 'The reviewer found nothing to report.';
+    const nothing = (review.known ?? []).length > 0 ? 'The reviewer found nothing new to report.' : 'The reviewer found nothing to report.';
+    const none = (review.judgments ?? []).length > 0 ? 'No page findings are attached; the verdicts on the invariants follow.' : nothing;
     return panel('AI review (advisory)', `${intro}<p>${none}</p>${judgments}`, { hint: COPY.hint.reviewItems });
   }
   const strong = review.findings.filter((f) => !isSmall(f));
@@ -147,6 +148,28 @@ function itemsPanel(review: Review): string {
     ? `<p>${e(COPY.review.onlySmall)}</p>`
     : findingsTable(strong, `${countWords(strong.length)} from a review of the pages (the code checks' findings are above)`, 'AI review table', AI_ROW);
   return panel('AI review (advisory)', `${intro}${table}${judgments}`, { hint: COPY.hint.reviewItems });
+}
+
+/**
+ * Items under one closed line, with a second, open copy for print as `smallThings` has. No row is marked as an item of the
+ * AI: what an earlier review reported counts in nothing of this run.
+ */
+function foldedList(part: string, heading: string, items: readonly string[]): string {
+  if (items.length === 0) return '';
+  const list = `<ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul>`;
+  return `<details class="small-things" data-part="${part}"><summary>${e(heading)}</summary>${list}</details>
+<div class="small-print" data-part="${part}-print"><h3>${e(heading)}</h3>${list}</div>`;
+}
+
+/** What an earlier run's review reported on these pages: what this review did not check again, and what it says is gone. */
+function knownSection(review: Review): string {
+  const items = (gone: boolean): string[] =>
+    (review.known ?? [])
+      .filter((k) => (k.gone ?? false) === gone)
+      .map((k) => `<code>${e(k.route)}</code> ${e(k.category)} · ${e(k.severity)} <span class="review-text">${e(k.title)}</span> <span class="muted">${e(COPY.review.knownRun(k.run))}</span>`);
+  const unchecked = items(false);
+  const gone = items(true);
+  return foldedList('known', COPY.review.known(unchecked.length), unchecked) + foldedList('known-gone', COPY.review.gone(gone.length), gone);
 }
 
 /** The CLI judge's verdicts, one row each. */
@@ -176,7 +199,7 @@ export function renderReview(ctx: PageCtx): string {
   const parts: string[] = [statePanel(report)];
   if (report.review && (state === 'ran' || state === 'ran-empty')) parts.push(coveragePanel(report.review));
   if (report.judgments.length > 0) parts.push(judgmentsSection(report.judgments));
-  if (report.review) parts.push(itemsPanel(report.review));
+  if (report.review) parts.push(itemsPanel(report.review), knownSection(report.review));
   if (report.drafts && report.drafts.length > 0) parts.push(draftsSection(report.drafts));
   if (report.review) parts.push(smallThings(report.review));
   return parts.filter((part) => part !== '').join('\n');

@@ -25,7 +25,15 @@ const NAMED_RULES = { most: 5, chars: 120 };
  * statements judged as failed names them at the end of the line (D473).
  */
 export function renderReviewLine(report: Report): string | null {
-  const line = reviewStateLine(report);
+  const state = reviewStateLine(report);
+  // the summary holds one line about the review, so what an earlier one reported is counted on it, apart from the suggestions
+  const known = report.review?.known ?? [];
+  const gone = known.filter((k) => k.gone === true).length;
+  const apart = [
+    ...(known.length > gone ? [`${known.length - gone} reported by an earlier review, not checked again`] : []),
+    ...(gone > 0 ? [`${gone} no longer there, says the reviewer`] : []),
+  ];
+  const line = state === null ? state : [state, ...apart].join('; ');
   // the review's own verdicts: those of the run's judge have their table in the summary
   const failed = failedRules(report.review?.judgments ?? []);
   return line === null || failed.length === 0 ? line : `${line}; judged as failed: ${namedRules(failed, NAMED_RULES, escapeMarkdown)}`;

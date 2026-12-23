@@ -645,6 +645,8 @@ function introLines(pack: ReviewPack, sliced: boolean): string[] {
   return out;
 }
 
+const GONE_ASK = '- `gone` (optional): `{ route, title }` of a known one that is no longer there, with both written as the pack lists them, without the code quotes. Only for one whose page you looked at; leave the others out.';
+
 /** The "Answer" and "Rules" sections: what to write, where, and what makes a finding. */
 function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
@@ -663,6 +665,7 @@ function answerLines(pack: ReviewPack, asksVersion: boolean): string[] {
     '- `category` is one of ' + CHECKLIST.map(([name]) => name).join(', ') + ', other. `severity` and `confidence` are high, medium or low.',
     '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     ...(asksVersion ? [APP_VERSION_ASK] : []),
+    ...(pack.routes.some((r) => r.known !== undefined) ? [GONE_ASK] : []),
     '',
     '## Rules',
     '',
