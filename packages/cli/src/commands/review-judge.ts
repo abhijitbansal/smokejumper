@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { redactText, type Report } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
+import { CUT_NOTE } from './review-cut';
 import { checkNamedPath, OUTSIDE_PATH, siteValue, type PathProblem } from './review-paths';
 import { readRunFile } from './run-files';
 
@@ -145,7 +146,7 @@ const EXAMPLE_JUDGMENTS = `{
   ]
 }`;
 
-function entryBlock(entry: JudgeEntry): string[] {
+function entryBlock(entry: JudgeEntry, cut: ReadonlySet<string>): string[] {
   const lines = [
     `### ${siteValue(entry.specId)}`,
     '',
@@ -153,7 +154,7 @@ function entryBlock(entry: JudgeEntry): string[] {
     `- URL: ${siteValue(entry.url)}`,
     `- Purpose: ${siteValue(entry.purpose)}`,
     `- Screenshot: ${entry.screenshot}`,
-    `- Page text: ${entry.snapshot}`,
+    `- Page text: ${entry.snapshot}${cut.has(entry.snapshot) ? ` ${CUT_NOTE}` : ''}`,
     `- Spec notes: ${entry.notes === '' ? 'none.' : siteValue(entry.notes)}`,
   ];
   if (entry.flowsNotRun !== undefined) {
@@ -174,7 +175,7 @@ function entryBlock(entry: JudgeEntry): string[] {
  * (from 0). Every spec text, and every route and URL, is data in inline code on one line (D233 (4)). `judgeOnly` adds that
  * the answer has no findings.
  */
-export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: boolean } = {}): string[] {
+export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: boolean; cut?: ReadonlySet<string> } = {}): string[] {
   if (section.invariants.length === 0 && section.notJudgeable.length === 0) return section.note === undefined ? [] : [section.note, ''];
   const out: string[] = ['## Invariants to judge', ''];
   if (section.invariants.length > 0) {
@@ -192,7 +193,7 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
       '```',
       '',
     );
-    for (const entry of section.invariants) out.push(...entryBlock(entry), '');
+    for (const entry of section.invariants) out.push(...entryBlock(entry, opts.cut ?? new Set()), '');
   }
   if (section.notJudgeable.length > 0) {
     out.push('Not judgeable:', '');

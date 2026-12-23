@@ -29,6 +29,8 @@ const NO_SCAN_NOTE = 'the earlier runs could not be read';
 export interface ScanCompare {
   run: CompareResult['run'];
   how: CompareHow;
+  /** the folder of the compare run, for the paths of its request logs in an analysis pack */
+  dir: string;
   pages: PageStats[];
 }
 
@@ -63,7 +65,7 @@ export async function defaultCompare(
   }
   const report = redactDeep(read.report);
   const pages = await comparedPagesOf(picked.dir, report, warn, only);
-  return { input: { run: comparedRunOf(report, ref), how: scan.how, pages, report }, note: '' };
+  return { input: { run: comparedRunOf(report, ref), how: scan.how, dir: picked.dir, pages, report }, note: '' };
 }
 
 /** `analysisStats` of `report.json`, from the statistics. Redacted like `stats.json`. */

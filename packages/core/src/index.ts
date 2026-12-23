@@ -52,7 +52,7 @@ export {
   type GuardedLoadRefusal,
   type PreLoadRefusal,
 } from './pre-load-probe';
-export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
+export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, SNAPSHOT_MAX_CHARS, type PagePassInput, type PagePassResult } from './page-pass';
 export {
   isLongRequest,
   isStream,

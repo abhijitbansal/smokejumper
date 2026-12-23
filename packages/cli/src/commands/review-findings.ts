@@ -1,0 +1,75 @@
+import type { Report } from '@smokejumper/core';
+import { plainLine } from '../text';
+import { siteValue } from './review-paths';
+
+/**
+ * One line of what the code checks already reported on a route: a check and its rule (D441). A line that stands for one
+ * finding is that finding; a line that stands for more has the count, the rule and a second message.
+ */
+export interface CodeFindingLine {
+  severity: string;
+  source: string;
+  message: string;
+  /** set with `count`, when the check names a rule */
+  rule?: string;
+  /** how many findings the line stands for, when more than one */
+  count?: number;
+  /** a second message of the group, when one differs from `message` */
+  also?: string;
+}
+
+type Finding = Report['findings'][number];
+
+/** The longest code-check message the pack holds, in characters; a longer one is cut and ends with an ellipsis (D233). */
+const MAX_MESSAGE_CHARACTERS = 300;
+/** The details keys that name the rule of a finding, in the order they are tried. */
+const RULE_KEYS = ['ruleId', 'rule', 'kind'] as const;
+const RANK: Record<string, number> = { high: 0, medium: 1, low: 2, info: 3 };
+
+/** A message of a code check, cut at `MAX_MESSAGE_CHARACTERS` characters (whole characters: an emoji is never split) with `…`. */
+function capMessage(message: string): string {
+  const characters = [...message];
+  return characters.length <= MAX_MESSAGE_CHARACTERS ? message : `${characters.slice(0, MAX_MESSAGE_CHARACTERS).join('')}…`;
+}
+
+/** The rule a finding names, or `''`. The check decides which key holds it; the pack only groups by it. */
+function ruleOf(finding: Finding): string {
+  for (const key of RULE_KEYS) {
+    const value = finding.details?.[key];
+    if (typeof value === 'string' && value !== '') return value;
+  }
+  return '';
+}
+
+function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
+  const messages = [...new Set(group.map((f) => capMessage(f.message)))];
+  const worst = group.reduce((a, b) => ((RANK[b.severity] ?? RANK.info!) < (RANK[a.severity] ?? RANK.info!) ? b : a));
+  const line: CodeFindingLine = { severity: worst.severity, source: worst.source, message: messages[0] as string };
+  if (group.length === 1) return line;
+  if (rule !== '') line.rule = capMessage(rule);
+  line.count = group.length;
+  if (messages[1] !== undefined) line.also = messages[1];
+  return line;
+}
+
+/** The findings of one route as one line per check and rule, in the order the first of each group is reported. */
+export function codeFindingLines(findings: readonly Finding[]): CodeFindingLine[] {
+  const groups = new Map<string, { rule: string; group: Finding[] }>();
+  for (const finding of findings) {
+    const rule = ruleOf(finding);
+    const key = `${finding.source}\u0000${rule}`;
+    const known = groups.get(key);
+    if (known === undefined) groups.set(key, { rule, group: [finding] });
+    else known.group.push(finding);
+  }
+  return [...groups.values()].map(({ rule, group }) => lineOf(rule, group));
+}
+
+/** The line of `pack.md`. Every value is text of the report: the messages and the rule are data in code quotes. */
+export function renderCodeFinding(line: CodeFindingLine): string {
+  const rule = line.rule === undefined ? '' : ` ${siteValue(line.rule)}`;
+  const head = `  - [${plainLine(line.severity)}] ${plainLine(line.source)}${rule}:`;
+  if (line.count === undefined) return `${head} ${siteValue(line.message)}`;
+  const also = line.also === undefined ? '' : ` and ${siteValue(line.also)}`;
+  return `${head} ${line.count} findings, for example ${siteValue(line.message)}${also}`;
+}

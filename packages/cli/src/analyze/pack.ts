@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { ANOMALY_KINDS } from '@smokejumper/core';
 import { requestOutcome } from '@smokejumper/report';
+import { pageId } from './compare';
 import { shellQuote } from '../commands/review-pack';
 import { siteValue } from '../commands/review-paths';
 import { readRunFile } from '../commands/run-files';
@@ -31,8 +32,19 @@ export interface AnalysisPackRoute {
     screenshot?: string;
     screenshotFull?: string;
     unusableName?: true;
+    /** absolute: the request log of the same page in the compare run, to read beside this one; never a cite */
+    compareRequestLog?: string;
   }>;
 }
+
+/** The compare run's folder and pages (`ScanCompare`), for what the pack says of the same page then (D441). */
+export interface ComparedRun {
+  dir: string;
+  pages: readonly PageStats[];
+}
+
+/** A flag of the pack; beside an LCP flag, the document's time to first byte. `before` is absent with no compare run. */
+export type PackFlag = Flag & { documentTtfbMs?: { now: number | null; before?: number | null } };
 
 export interface AnalysisPack {
   schemaVersion: 1;
@@ -43,7 +55,7 @@ export interface AnalysisPack {
   compare: string | null;
   /** absolute */
   statsPath: string;
-  flags: Flag[];
+  flags: PackFlag[];
   routes: AnalysisPackRoute[];
   omittedRoutes: number;
   /** what an answer's `route` and `viewport` may name */
@@ -65,7 +77,30 @@ function capPurpose(purpose: string): string {
   return characters.length <= MAX_PURPOSE_CHARACTERS ? purpose : `${characters.slice(0, MAX_PURPOSE_CHARACTERS).join('')}…`;
 }
 
-function packRoute(route: string, pages: readonly PageStats[], flags: readonly Flag[], purposes: ReadonlyMap<string, string>): AnalysisPackRoute {
+/** The pages of the compare run by identity (route, path and width), the first of each. */
+function earlierPages(compared: ComparedRun | undefined): Map<string, PageStats> {
+  const earlier = new Map<string, PageStats>();
+  for (const page of compared?.pages ?? []) if (!earlier.has(pageId(page))) earlier.set(pageId(page), page);
+  return earlier;
+}
+
+const LCP_FLAGS: readonly Flag['kind'][] = ['outlier-lcp', 'regression-lcp'];
+
+function packFlag(flag: Flag, stats: AnalysisStats, earlier: ReadonlyMap<string, PageStats>): PackFlag {
+  if (!LCP_FLAGS.includes(flag.kind)) return flag;
+  const page = stats.pages.find((p) => p.key === flag.page);
+  const now = page?.vitals.ttfbMs ?? null;
+  if (stats.compare === null) return { ...flag, documentTtfbMs: { now } };
+  const before = page === undefined ? null : (earlier.get(pageId(page))?.vitals.ttfbMs ?? null);
+  return { ...flag, documentTtfbMs: { now, before } };
+}
+
+function packRoute(route: string, pages: readonly PageStats[], flags: readonly Flag[], purposes: ReadonlyMap<string, string>, compared: ComparedRun | undefined): AnalysisPackRoute {
+  const earlier = earlierPages(compared);
+  const compareLog = (page: PageStats): { compareRequestLog?: string } => {
+    const log = earlier.get(pageId(page))?.requestLog;
+    return compared === undefined || log === undefined || log === '' ? {} : { compareRequestLog: join(compared.dir, log) };
+  };
   const byWidth = [...pages].sort((a, b) => byNumber(a.viewport, b.viewport));
   const widest = byWidth[byWidth.length - 1] as PageStats;
   const purpose = purposes.get(route);
@@ -84,6 +119,7 @@ function packRoute(route: string, pages: readonly PageStats[], flags: readonly F
       ...(p.screenshot === undefined ? {} : { screenshot: p.screenshot }),
       ...(p.screenshotFull === undefined ? {} : { screenshotFull: p.screenshotFull }),
       ...(p.unusableName === undefined ? {} : { unusableName: p.unusableName }),
+      ...compareLog(p),
     })),
   };
 }
@@ -97,9 +133,10 @@ function citableOf(stats: AnalysisStats): string[] {
 /**
  * The statistics of a run as the pack for an agent's model holds them: one entry per route (flagged routes first, the first
  * `MAX_PACK_ROUTES` kept), and what an answer may name and cite. It holds no more than `stats.json` does and leaves the full
- * lists to it. Pure: the purposes of the routes come from the caller, which read them from the specs.
+ * lists to it. Pure: the purposes of the routes come from the caller, which read them from the specs, and `compared` is the
+ * compare run as the caller read it.
  */
-export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>): AnalysisPack {
+export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes: ReadonlyMap<string, string>, compared?: ComparedRun): AnalysisPack {
   const byRoute = new Map<string, PageStats[]>();
   for (const page of stats.pages) byRoute.set(page.route, [...(byRoute.get(page.route) ?? []), page]);
   const flagCount = (route: string): number => stats.flags.filter((f) => f.route === route).length;
@@ -111,8 +148,8 @@ export function buildAnalysisPack(stats: AnalysisStats, runDir: string, purposes
     run: stats.run,
     compare: stats.compare === null ? null : (stats.compare.run.ref ?? stats.compare.run.id),
     statsPath: join(runDir, 'analysis', 'stats.json'),
-    flags: stats.flags,
-    routes: ordered.slice(0, MAX_PACK_ROUTES).map((route) => packRoute(route, byRoute.get(route) as PageStats[], stats.flags, purposes)),
+    flags: stats.flags.map((flag) => packFlag(flag, stats, earlierPages(compared))),
+    routes: ordered.slice(0, MAX_PACK_ROUTES).map((route) => packRoute(route, byRoute.get(route) as PageStats[], stats.flags, purposes, compared)),
     omittedRoutes: Math.max(0, ordered.length - MAX_PACK_ROUTES),
     runRoutes: [...byRoute.keys()].sort(byText),
     runWidths: [...new Set(stats.pages.map((p) => p.viewport))].sort(byNumber),
@@ -235,10 +272,19 @@ function comparedLines(pack: AnalysisPack, stats: AnalysisStats): string[] {
   return out;
 }
 
+/** What follows an LCP flag: the document's time to first byte, so a slow server is told from a slow page. */
+function ttfbWords(flag: PackFlag): string {
+  const ttfb = flag.documentTtfbMs;
+  if (ttfb === undefined) return '';
+  const said = (ms: number | null): string => (ms === null ? 'not measured' : `${ms} ms`);
+  const before = ttfb.before === undefined ? 'no compare run' : `${said(ttfb.before)} in the compare run`;
+  return `; document time to first byte: ${said(ttfb.now)} now, ${before}`;
+}
+
 function flagLines(pack: AnalysisPack): string[] {
   const out = [`## Flagged items (${pack.flags.length})`, ''];
   if (pack.flags.length === 0) return [...out, 'None.', ''];
-  for (const f of pack.flags) out.push(`- ${plainLine(f.id)} [${plainLine(f.kind)}] ${siteValue(f.route)} at ${f.viewport} px: ${siteValue(f.message)}`);
+  for (const f of pack.flags) out.push(`- ${plainLine(f.id)} [${plainLine(f.kind)}] ${siteValue(f.route)} at ${f.viewport} px: ${siteValue(f.message)}${ttfbWords(f)}`);
   return [...out, ''];
 }
 
@@ -266,13 +312,49 @@ function pageLines(pack: AnalysisPack, p: AnalysisPackRoute['pages'][number]): s
     ...file('Request log', p.requestLog),
     ...file('Screenshot', p.screenshot),
     ...file('Full-page screenshot', p.screenshotFull),
+    ...(p.compareRequestLog === undefined ? [] : [`  - Request log of the compare run (do not cite it): ${plainLine(p.compareRequestLog)}`]),
     ...(p.unusableName ? ['  - A file name report.json gives for this page was not usable: that file is not in this pack.'] : []),
   ];
 }
 
-function routeLines(pack: AnalysisPack, route: AnalysisPackRoute, stats: AnalysisStats): string[] {
+/** The blocks of calls that can be the same on every route: a call of the layout, such as the session, is in each. */
+const CALL_BLOCKS = [
+  {
+    title: 'Duplicate calls',
+    items: (p: PageStats): string[] => p.duplicates.map((d) => `  - ${method(d.method)} ${siteValue(d.path)}: ${d.count} times`),
+  },
+  {
+    title: 'Near-duplicate calls',
+    items: (p: PageStats): string[] => p.nearDuplicates.map((d) => `  - ${method(d.method)} ${siteValue(d.path)}: ${d.count} times with ${d.queries} different queries`),
+  },
+] as const;
+
+/** The statistics of a route's widest page, whose calls the pack lists. */
+const widestOf = (route: AnalysisPackRoute, stats: AnalysisStats): PageStats | undefined => stats.pages.find((p) => p.key === route.pages[route.pages.length - 1]?.key);
+
+/** The blocks that are not empty and equal on every route of the pack (two or more), by title. */
+function sharedBlocks(pack: AnalysisPack, stats: AnalysisStats): Map<string, string[]> {
+  const shared = new Map<string, string[]>();
+  if (pack.routes.length < 2) return shared;
+  for (const block of CALL_BLOCKS) {
+    const lists = pack.routes.map((route) => {
+      const detail = widestOf(route, stats);
+      return detail === undefined ? [] : block.items(detail);
+    });
+    const [first] = lists as [string[]];
+    if (first.length > 0 && lists.every((list) => list.join('\n') === first.join('\n'))) shared.set(block.title, first);
+  }
+  return shared;
+}
+
+function sharedLines(shared: ReadonlyMap<string, string[]>): string[] {
+  if (shared.size === 0) return [];
+  return ['## Calls made on every route', '', ...[...shared].flatMap(([title, items]) => listLines(title, items)), ''];
+}
+
+function routeLines(pack: AnalysisPack, route: AnalysisPackRoute, stats: AnalysisStats, shared: ReadonlyMap<string, string[]>): string[] {
   const widest = route.pages[route.pages.length - 1];
-  const detail = stats.pages.find((p) => p.key === widest?.key);
+  const detail = widestOf(route, stats);
   const at = `${widest?.viewport ?? 0} px`;
   const out = [`### ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, `- Purpose: ${route.purpose === undefined ? 'not given' : siteValue(route.purpose)}`];
   for (const p of route.pages) out.push(...pageLines(pack, p));
@@ -280,8 +362,7 @@ function routeLines(pack: AnalysisPack, route: AnalysisPackRoute, stats: Analysi
     out.push(
       ...listLines(`Slowest calls at ${at}`, detail.slowest.slice(0, CALLS_SHOWN).map(callLine)),
       ...listLines(`Largest calls at ${at}`, detail.largest.slice(0, CALLS_SHOWN).map(callLine)),
-      ...listLines(`Duplicate calls at ${at}`, detail.duplicates.map((d) => `  - ${method(d.method)} ${siteValue(d.path)}: ${d.count} times`)),
-      ...listLines(`Near-duplicate calls at ${at}`, detail.nearDuplicates.map((d) => `  - ${method(d.method)} ${siteValue(d.path)}: ${d.count} times with ${d.queries} different queries`)),
+      ...CALL_BLOCKS.flatMap((block) => (shared.has(block.title) ? [`- ${block.title} at ${at}: as on every route (above)`] : listLines(`${block.title} at ${at}`, block.items(detail)))),
     );
   }
   out.push(`- Flags: ${route.flags.length === 0 ? 'none' : route.flags.map(plainLine).join(', ')}`, '');
@@ -293,12 +374,13 @@ function routeLines(pack: AnalysisPack, route: AnalysisPackRoute, stats: Analysi
  * site, a spec or the model is inline code on one line (`siteValue`), every path of a file goes through `plainLine`.
  */
 export function renderAnalysisPackMarkdown(pack: AnalysisPack, stats: AnalysisStats): string {
-  const out = [...introLines(pack), ...comparedLines(pack, stats), ...flagLines(pack)];
+  const shared = sharedBlocks(pack, stats);
+  const out = [...introLines(pack), ...comparedLines(pack, stats), ...flagLines(pack), ...sharedLines(shared)];
   out.push(`## Routes (${pack.routes.length}; ${pack.omittedRoutes} left out)`, '');
   if (pack.omittedRoutes > 0) {
     out.push(`${pack.omittedRoutes} more ${plural(pack.omittedRoutes, 'route was', 'routes were')} left out to keep the pack small, those without a flag first; \`${plainLine(pack.statsPath)}\` has every route.`, '');
   }
-  for (const route of pack.routes) out.push(...routeLines(pack, route, stats));
+  for (const route of pack.routes) out.push(...routeLines(pack, route, stats, shared));
   return `${out.join('\n').trimEnd()}\n`;
 }
 

@@ -1,0 +1,6 @@
+---
+'smokejumper': minor
+---
+
+- The review pack and the analysis pack are much shorter on a page with many findings: one line per check and rule with a count and two examples, and a call that is made on every route is listed once. A page text that was cut says so.
+- The analysis pack says how long the server took to answer, now and in the compare run, beside each slow-page flag, and names the compare run's request logs.

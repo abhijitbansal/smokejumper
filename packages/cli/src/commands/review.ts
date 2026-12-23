@@ -9,6 +9,7 @@ import { givenFlags, type GivenFlag } from '../given-flags';
 import type { Io } from '../io';
 import { setOutcome } from '../outcome';
 import { loadProjectConfig, noConfigMessage } from '../project-config';
+import { cutSnapshots } from './review-cut';
 import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parseViewports, SCREEN_PARTS, screensOfParts, type ScreenPart } from '../screen-flag';
@@ -540,13 +541,14 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
 async function writePack(pack: ReturnType<typeof buildReviewPack>, note: string | undefined, plan: PackPlan, io: Io): Promise<number> {
   // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
   const marks = pack.refreshable.length > 0 && plan.judge.specs !== null ? await readSpecMarks(plan.judge.specs) : undefined;
+  const cut = await cutSnapshots(plan.linked.report, pack.runDir);
   // a run folder is input: the files go through temporary files and renames, never through a link (D270)
   // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
   const written = await writeRunFiles(
     pack.runDir,
     'review',
     [
-      ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly))],
+      ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(plan.linked.report, plan.judgeOnly), cut)],
       ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
       ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
     ],

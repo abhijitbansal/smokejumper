@@ -27,6 +27,13 @@ describe('analyze writes the statistics and the pack', () => {
     expect(stats.flags.map((x) => [x.id, x.kind, x.endpoint])).toEqual([['F1', 'endpoint-new', 'GET /api/extra']]);
   });
 
+  it('names the request logs of the compare run in pack.md', async () => {
+    const { cwd, older, newer } = await twoRuns();
+    await analyze(cwd, []);
+    const lines = (await readFile(join(newer, 'analysis', 'pack.md'), 'utf8')).split('\n');
+    expect(lines).toContain(`  - Request log of the compare run (do not cite it): ${join(older, 'requests/a@1440.json')}`);
+  });
+
   it('a second run writes the same bytes', async () => {
     const { cwd, newer } = await twoRuns();
     await analyze(cwd, []);

@@ -360,6 +360,83 @@ describe('renderAnalysisPackMarkdown', () => {
   });
 });
 
+describe('a call block that is equal on every route (D441)', () => {
+  const duplicates = [{ method: 'GET', path: '/api/me', count: 2 }];
+  const nearDuplicates = [{ method: 'GET', path: '/api/item', count: 9, queries: 9 }];
+
+  it('is listed once, and each route says so', () => {
+    const lines = markdown(statsOf([page({ route: '/a', duplicates, nearDuplicates }), page({ route: '/b', duplicates, nearDuplicates })])).split('\n');
+    expect(lines.filter((l) => l === '  - GET `/api/me`: 2 times')).toHaveLength(1);
+    expect(lines.filter((l) => l === '  - GET `/api/item`: 9 times with 9 different queries')).toHaveLength(1);
+    const at = lines.indexOf('## Calls made on every route');
+    expect(lines.slice(at, at + 7)).toEqual(['## Calls made on every route', '', '- Duplicate calls:', '  - GET `/api/me`: 2 times', '- Near-duplicate calls:', '  - GET `/api/item`: 9 times with 9 different queries', '']);
+    expect(lines.filter((l) => l === '- Duplicate calls at 1440 px: as on every route (above)')).toHaveLength(2);
+    expect(lines.filter((l) => l === '- Near-duplicate calls at 1440 px: as on every route (above)')).toHaveLength(2);
+  });
+
+  it.each([
+    ['differs on one route', [page({ route: '/a', duplicates }), page({ route: '/b', duplicates: [{ method: 'GET', path: '/api/me', count: 3 }] })]],
+    ['is on one route only', [page({ route: '/a', duplicates }), page({ route: '/b' })]],
+    ['belongs to the only route', [page({ route: '/a', duplicates })]],
+  ])('stays with its route when it %s', (_name, pages) => {
+    const md = markdown(statsOf(pages));
+    expect(md).not.toContain('Calls made on every route');
+    expect(md).toContain('- Duplicate calls at 1440 px:\n  - GET `/api/me`: 2 times');
+  });
+
+  it('is not moved when it is empty on every route', () => {
+    const md = markdown(statsOf([page({ route: '/a' }), page({ route: '/b' })]));
+    expect(md).not.toContain('Calls made on every route');
+    expect(md).toContain('- Duplicate calls at 1440 px: none');
+  });
+});
+
+describe('the compare run in the pack (D441)', () => {
+  const vitals = (ttfbMs: number | null) => ({ lcpMs: 900, cls: null, inpMs: null, ttfbMs });
+  const lcpFlag = (kind: Flag['kind']) => flag('F1', '/a', { kind, message: 'slow' });
+  const compare: CompareResult = { run: { id: 'older-id', ref: 'baseline', command: 'qa', baseURL: 'http://localhost:3000', startedAt: 'x' }, how: 'flag', pages: [], onlyInCurrent: [], onlyInCompare: [] };
+  const OLD_DIR = '/tmp/older run';
+  const rendered = (stats: AnalysisStats, previous?: PageStats[]): string =>
+    renderAnalysisPackMarkdown(buildAnalysisPack(stats, RUN_DIR, noPurposes, previous === undefined ? undefined : { dir: OLD_DIR, pages: previous }), stats);
+  const flagLine = (md: string): string | undefined => md.split('\n').find((l) => l.startsWith('- F1 '));
+
+  it.each(['outlier-lcp', 'regression-lcp'] as const)('gives the time to first byte of the document, now and before, beside an %s flag', (kind) => {
+    const md = rendered(statsOf([page({ vitals: vitals(120) })], [lcpFlag(kind)], { compare }), [page({ vitals: vitals(90) })]);
+    expect(flagLine(md)).toBe(`- F1 [${kind}] \`/a\` at 1440 px: \`slow\`; document time to first byte: 120 ms now, 90 ms in the compare run`);
+  });
+
+  it.each([
+    ['there is no compare run', 120, undefined, '120 ms now, no compare run'],
+    ['the compare run has no such page', 120, [page({ route: '/other', vitals: vitals(90) })], '120 ms now, not measured in the compare run'],
+    ['neither run measured it', null, [page({ vitals: vitals(null) })], 'not measured now, not measured in the compare run'],
+    ['it was measured as 0', 0, [page({ vitals: vitals(0) })], '0 ms now, 0 ms in the compare run'],
+  ])('says so when %s', (_name, now, previous, words) => {
+    const stats = statsOf([page({ vitals: vitals(now) })], [lcpFlag('outlier-lcp')], previous === undefined ? {} : { compare });
+    expect(flagLine(rendered(stats, previous))).toBe(`- F1 [outlier-lcp] \`/a\` at 1440 px: \`slow\`; document time to first byte: ${words}`);
+  });
+
+  it('gives no time to first byte beside another flag', () => {
+    const md = rendered(statsOf([page({ vitals: vitals(120) })], [lcpFlag('outlier-transfer')], { compare }), [page({ vitals: vitals(90) })]);
+    expect(flagLine(md)).toBe('- F1 [outlier-transfer] `/a` at 1440 px: `slow`');
+  });
+
+  it('names the request log of the same page in the compare run, which an answer may not cite', () => {
+    const stats = statsOf([page()], [], { compare });
+    const pack = buildAnalysisPack(stats, RUN_DIR, noPurposes, { dir: OLD_DIR, pages: [page({ requestLog: 'requests/a-old@1440.json' })] });
+    const file = join(OLD_DIR, 'requests/a-old@1440.json');
+    expect(pack.routes[0]?.pages[0]?.compareRequestLog).toBe(file);
+    expect(pack.citable).not.toContain(file);
+    expect(renderAnalysisPackMarkdown(pack, stats).split('\n')).toContain(`  - Request log of the compare run (do not cite it): ${file}`);
+  });
+
+  it.each([
+    ['has no such page', [page({ route: '/other' })]],
+    ['has a log with a name the tool does not write', [page({ requestLog: '' })]],
+  ])('names no log when the compare run %s', (_name, previous) => {
+    expect(rendered(statsOf([page()], [], { compare }), previous)).not.toContain('Request log of the compare run');
+  });
+});
+
 describe('readAnalysisPack', () => {
   async function dirWith(file: string | undefined): Promise<string> {
     const dir = await makeTempDir('sj-analyze-pack-');
