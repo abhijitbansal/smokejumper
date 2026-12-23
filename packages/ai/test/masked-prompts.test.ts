@@ -1,6 +1,8 @@
 /**
- * No planner or resolver prompt holds a token that the report masks, and no answer that writes the mask is used: it would
- * go into a draft spec or into the committed action cache, where it can only fail.
+ * In a planner or resolver prompt the address, the route and the links are masked by shape, as a file name is (D459). The
+ * title, the page snapshot and an error text have named secrets redacted only, so a token of no named kind can stand there.
+ * No answer that writes the mask is used: it would go into a draft spec or into the committed action cache, where it can
+ * only fail.
  */
 import { describe, expect, it } from 'vitest';
 import type { CompletionRequest } from '../src/index';
