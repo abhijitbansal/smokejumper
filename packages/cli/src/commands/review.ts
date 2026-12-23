@@ -137,10 +137,11 @@ async function readPackFor(dir: string, answer: unknown, io: Io): Promise<Loaded
 function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefined, answer: ReviewAnswer): Record<string, unknown> {
   // a judge-only answer holds no findings and looked at no page: it keeps the findings, the coverage and the kind that an
   // earlier review stored, as they were read, and with none it is a judge-only review with no coverage (D314)
-  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown } | undefined;
+  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown; answers?: unknown; pageAnswers?: unknown } | undefined;
   const judgeOnly = packed?.judgeOnly === true;
   const findings = judgeOnly ? (Array.isArray(earlier?.findings) ? earlier.findings : []) : answer.findings;
-  const answers = judgeOnly ? earlier?.answers : answer.answers;
+  // an answer of a width and one of a page are stored apart: a reader of `answers` needs a `viewport` in every entry
+  const { answers, pageAnswers } = judgeOnly ? { answers: earlier?.answers, pageAnswers: earlier?.pageAnswers } : splitAnswers(answer.answers);
   const kind = judgeOnly ? (earlier === undefined ? 'judge-only' : earlier.kind) : 'pages';
   const coverage = judgeOnly ? earlier?.coverage : packed === undefined ? undefined : storedCoverage(packed, answer.reviewed);
   return {
@@ -151,6 +152,18 @@ function storedReview(raw: Record<string, unknown>, packed: PackedJudge | undefi
     ...(coverage === undefined ? {} : { coverage }),
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(answer.judgments ?? [], packed) } : {}),
     ...(answers === undefined ? {} : { answers }),
+    ...(pageAnswers === undefined ? {} : { pageAnswers }),
+  };
+}
+
+/** The answered questions of the answer by kind; a kind the answer has none of is left out, an empty list is kept as `answers`. */
+function splitAnswers(all: ReviewAnswer['answers']): { answers?: unknown; pageAnswers?: unknown } {
+  if (all === undefined) return {};
+  const ofWidth = all.filter((a) => a.viewport !== undefined);
+  const ofPage = all.filter((a) => a.viewport === undefined);
+  return {
+    ...(ofWidth.length > 0 || ofPage.length === 0 ? { answers: ofWidth } : {}),
+    ...(ofPage.length > 0 ? { pageAnswers: ofPage } : {}),
   };
 }
 

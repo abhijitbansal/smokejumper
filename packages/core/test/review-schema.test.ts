@@ -175,6 +175,7 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['an answer entry with a viewport of 0', withAnswers({ viewport: 0 }), false],
   ['an answer entry with an empty route', withAnswers({ route: '' }), false],
   ['answers given as an object', { ...valid, answers: answered }, false],
+  ['an answer for a page, with no viewport (once per page)', { ...valid, answers: [{ route: '/pricing', question: 1, found: true }] }, true],
 ];
 
 describe('reviewAnswerSchema', () => {
@@ -348,6 +349,17 @@ describe('validateReviewAnswer', () => {
         'answers[3]: a second answer for /pricing at 375 px, question 1',
       ],
     });
+  });
+
+  it('takes one answer per page and question when no viewport is named, and refuses a second', () => {
+    const page = { route: '/pricing', question: 1, found: false };
+    const answer = { reviewer: {}, findings: [], answers: [page, { ...page, route: '/about' }, { ...page, question: 2 }, { ...page, found: true }] };
+    expect(validateReviewAnswer(answer, ctx)).toEqual({ ok: false, errors: ['answers[3]: a second answer for /pricing, question 1'] });
+  });
+
+  it('keeps the page answers of a stored review', () => {
+    const stored = { reviewer: {}, ingestedAt: '2026-12-23T00:00:00.000Z', findings: [], pageAnswers: [{ route: '/pricing', question: 3, found: true }] };
+    expect(ReportSchema.shape.review.parse(stored)?.pageAnswers).toEqual(stored.pageAnswers);
   });
 
   it('with partial, asks no verdict of one file of several, and still checks the ones it has', () => {

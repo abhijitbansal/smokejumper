@@ -81,20 +81,27 @@ export const storedReviewJudgmentSchema = z.object({
 });
 
 /**
- * Which question of the visual pass was answered for which page and width, and whether it found something (D443): closed.
- * A reading aid: `found: false` has been written where a problem was visible, so it is no proof that anything was looked at.
+ * Which question of the visual pass was answered for which page, and whether it found something (D443): closed. A pack asks
+ * once per page, so it has no `viewport`; an answer to a pack of 0.5.0 has one. A reading aid: `found: false` has been written
+ * where a problem was visible, so it is no proof that anything was looked at.
  */
 export const reviewVisualAnswerSchema = z
   .object({
     route: z.string().min(1).max(500),
-    viewport: z.number().int().min(1),
+    viewport: z.number().int().min(1).optional(),
     question: z.number().int().min(1).max(MAX_VISUAL_QUESTION),
     found: z.boolean(),
   })
   .strict();
 
-/** An answered question as `report.json` stores it under `review.answers`: lenient like the stored findings. */
+/** An answered question of one width, as `report.json` stores it under `review.answers`: lenient like the stored findings. */
 export const storedReviewVisualAnswerSchema = z.object({ route: z.string(), viewport: z.number(), question: z.number(), found: z.boolean() });
+
+/**
+ * An answered question of a page, as `report.json` stores it under `review.pageAnswers`. A key of its own, so a reader that
+ * needs a `viewport` in every entry of `answers` still reads the report.
+ */
+export const storedReviewPageAnswerSchema = z.object({ route: z.string(), question: z.number(), found: z.boolean() });
 
 /** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
 export const MAX_COVERAGE_LEFT_OUT = 200;
@@ -144,6 +151,7 @@ export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
 export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
 export type StoredReviewVisualAnswer = z.infer<typeof storedReviewVisualAnswerSchema>;
+export type StoredReviewPageAnswer = z.infer<typeof storedReviewPageAnswerSchema>;
 export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
@@ -306,7 +314,7 @@ function checkLosses(findings: unknown[], found: Found[]): void {
   });
 }
 
-/** Each answered question names a route and a width of the run, and no page and question is answered twice. */
+/** Each answered question names a route of the run and, when it names one, a width of it; none is answered twice. */
 function checkAnswers(answers: unknown[], ctx: ReviewAnswerContext, found: Found[]): void {
   const given = new Set<string>();
   answers.forEach((item, index) => {
@@ -315,9 +323,9 @@ function checkAnswers(answers: unknown[], ctx: ReviewAnswerContext, found: Found
     const a = item as z.infer<typeof reviewVisualAnswerSchema>;
     const at = (text: string) => found.push({ group: 'answers', index, text: `answers[${index}]${text}` });
     if (!ctx.routes.includes(a.route)) return void at(`.route: ${JSON.stringify(a.route)} is not a route of this run`);
-    if (!ctx.widths.includes(a.viewport)) return void at(`.viewport: ${a.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})`);
+    if (a.viewport !== undefined && !ctx.widths.includes(a.viewport)) return void at(`.viewport: ${a.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})`);
     const slot = `${a.route}\u0000${a.viewport}\u0000${a.question}`;
-    if (given.has(slot)) at(`: a second answer for ${a.route} at ${a.viewport} px, question ${a.question}`);
+    if (given.has(slot)) at(`: a second answer for ${a.route}${a.viewport === undefined ? '' : ` at ${a.viewport} px`}, question ${a.question}`);
     given.add(slot);
   });
 }

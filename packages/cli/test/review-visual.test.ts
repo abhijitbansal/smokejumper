@@ -248,6 +248,17 @@ describe('review --ingest with several answer files', () => {
     expect(kept?.answers).toEqual(answers);
   });
 
+  // a key of its own, so a reader that needs a viewport in every entry of `answers` still reads the report
+  it('stores an answer of a page under pageAnswers, and one of a width under answers', async () => {
+    const { cwd, dir } = await packed();
+    const paged = { route: '/about', question: 1, found: false };
+    const file = await answerFile(dir, 'visual-answer-1.json', { reviewer: {}, findings: [finding()], answers: [...answers, paged] });
+    expect(await review(cwd, [dir, '--ingest', file])).toMatchObject({ code: 0, stderr: '' });
+    const kept = await stored(dir);
+    expect(kept?.answers).toEqual(answers);
+    expect(kept?.pageAnswers).toEqual([paged]);
+  });
+
   it('refuses two findings with the same route, title and category, names both, and writes nothing', async () => {
     const { cwd, dir } = await packed();
     const before = await readFile(join(dir, 'report.json'), 'utf8');
