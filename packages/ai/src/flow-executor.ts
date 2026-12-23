@@ -40,6 +40,7 @@ interface FlowAttempt {
   tabs: FlowTabs;
   startUrl: string;
   noteSkipped: ((route: string) => void) | undefined;
+  actingQuery: string[] | undefined;
 }
 
 /** How the steps of a flow ended: a failed flow to return at once, or whether a step or the model skipped the rest. */
@@ -63,6 +64,7 @@ async function runFlow(env: FlowEnv, a: FlowAttempt): Promise<FlowRun> {
   const ctx: FlowRunCtx = { page: a.page, base: a.base, guard: a.guard, halted: lateStop, timeouts: env.timeouts, env, spec: a.spec, flow: a.flow, cache, counters: a.counters };
   ctx.startUrl = a.startUrl;
   ctx.noteSkipped = a.noteSkipped;
+  if (a.actingQuery !== undefined) ctx.actingQuery = a.actingQuery;
   ctx.followTab = () => followTab(ctx, a.tabs);
   ctx.lateTab = async () => {
     if (a.tabs.late()) await followTab(ctx, a.tabs);
@@ -213,7 +215,7 @@ async function runAttempts(env: FlowEnv, page: Page, input: RunInput, base: URL,
       try {
         setPhase(`flow:${flow.id}:0`);
         await gotoStart(page, startUrl, guard);
-        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, tabs, startUrl, noteSkipped, stoppedPath: () => flowWatch?.path ?? null });
+        outcome = await runFlow(env, { page, spec, flow, base, guard, setPhase, counters, tabs, startUrl, noteSkipped, actingQuery: input.excludeQuery, stoppedPath: () => flowWatch?.path ?? null });
       } catch (e) {
         if ((e as Error).name === 'CacheError') throw e;
         outcome = { status: 'error', steps: [], error: msg(e) };

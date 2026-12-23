@@ -385,6 +385,7 @@ async function runFlows(st: FlowPassState): Promise<void> {
         },
         runDir: input.runDir,
         noteSkipped: (route) => st.skippedPaths.add(route),
+        ...(input.excludeQuery ? { excludeQuery: input.excludeQuery } : {}),
       }),
     );
   }

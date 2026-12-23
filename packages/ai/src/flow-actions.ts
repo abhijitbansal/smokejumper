@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
 import { destructiveRoute, maskPath, redactAndCut, SAFETY_STOP_MARK, watchStoppedNavigation, type OriginGuard } from '@smokejumper/core';
-import { resolveSpecUrl } from '@smokejumper/spec';
+import { DEFAULT_EXCLUDE_QUERY, resolveSpecUrl } from '@smokejumper/spec';
+import { PLACES_NOTE, placesOf, type Places } from './flow-places';
 import type { TabEffect } from './flow-tabs';
 import { urlAssertionHolds, urlMismatch } from './url-match';
 import type { Action, Assertion, Locator } from './schemas';
@@ -31,6 +32,8 @@ export interface ActionScope {
   lateTab?: () => Promise<void>;
   /** Told of each action that was made, for the tabs it can open. */
   acted?: (effect: TabEffect) => void;
+  /** `crawl.excludeQuery`; the default list when it is not given. */
+  actingQuery?: readonly string[];
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -82,19 +85,34 @@ async function pollUntil<T>(ms: number, probe: () => Promise<T | null>): Promise
   }
 }
 
-/** The one visible element a locator names, or an error saying how many it matched. */
-async function resolveOne(scope: ActionScope, t: Locator, ms: number): Promise<PwLocator> {
+/** A match that is a link, or inside one. */
+const IN_A_LINK = ':is(a[href], a[href] *, area[href], [role="link"], [role="link"] *)';
+
+/** What the links among several matches say, or null when the page does not say in time. */
+async function placesAmong(scope: ActionScope, matches: PwLocator): Promise<Places | null> {
+  // counted first, apart from the page's own scripts: only links are read, in the page
+  const links = await within(REASON_MS, matches.and(scope.page.locator(IN_A_LINK)).count());
+  if (links === null || links === 0) return links === null ? null : 'none';
+  return within(REASON_MS, placesOf(matches, CONTROLS, scope.actingQuery ?? DEFAULT_EXCLUDE_QUERY));
+}
+
+/**
+ * The one visible element a locator names, or an error saying how many it matched. A click also takes the first of several
+ * links that all lead to one address: they are one choice.
+ */
+async function resolveOne(scope: ActionScope, t: Locator, ms: number, isClick: boolean): Promise<PwLocator> {
+  const visible = (): PwLocator => locate(scope.page, t).filter({ visible: true });
   let seen = 0;
   const found = await pollUntil(ms, async () => {
     await scope.lateTab?.();
-    const visible = locate(scope.page, t).filter({ visible: true });
-    seen = await visible.count();
-    return seen === 1 ? visible : null;
+    seen = await visible().count();
+    if (seen === 1) return visible();
+    return isClick && seen > 1 && (await placesAmong(scope, visible())) === 'one' ? visible().first() : null;
   });
-  if (!found) {
-    throw new Error(seen === 0 ? `no visible element matches ${JSON.stringify(t)}` : `${JSON.stringify(t)} matches ${seen} visible elements, expected exactly one`);
-  }
-  return found;
+  if (found) return found;
+  if (seen === 0) throw new Error(`no visible element matches ${JSON.stringify(t)}`);
+  const places = isClick ? await placesAmong(scope, visible()) : null;
+  throw new Error(`${JSON.stringify(t)} matches ${seen} visible elements, expected exactly one${PLACES_NOTE[places ?? 'none']}`);
 }
 
 /** The element's fingerprint, and whether it is in a link that opens a web address in a new tab. */
@@ -124,7 +142,7 @@ async function runAction(scope: ActionScope, action: Action): Promise<string | u
   };
   try {
     const target = 'target' in action ? action.target : undefined;
-    const el = target === undefined ? undefined : await unlessStopped(resolveOne(scope, target, scope.timeouts.resolveMs));
+    const el = target === undefined ? undefined : await unlessStopped(resolveOne(scope, target, scope.timeouts.resolveMs, action.kind === 'click'));
     // a tab that opened late, while the element was looked for, is the page the action is made and watched on
     if (scope.page !== page) {
       watch?.close();
@@ -248,17 +266,24 @@ function isText(alt: Action): boolean {
   return target !== undefined && 'text' in target;
 }
 
-/** The first alternative that one element answers, by its whole name or by a part of it; `several` when one answered on more. */
-async function answering(page: Page, alternatives: Action[], whole: boolean): Promise<{ found: Action | null; several: boolean }> {
+/**
+ * The first alternative that one element answers, by its whole name or by a part of it, or a click that several links to one
+ * address answer; `several` when one answered on more. Links never settle what an earlier kind of control left open.
+ */
+async function answering(scope: ActionScope, alternatives: Action[], whole: boolean): Promise<{ found: Action | null; several: boolean }> {
   let several = false;
   for (const alt of alternatives) {
     const named = targetOf(alt);
     if (named === undefined) return { found: alt, several };
     const target = whole ? wholeName(named) : named;
     if (target === null) continue;
-    const count = await visibleCount(page, target);
-    if (count === 1) return { found: (whole ? { ...alt, target } : alt) as Action, several };
-    if (count > 1) several = true;
+    const found = (whole ? { ...alt, target } : alt) as Action;
+    const count = await visibleCount(scope.page, target);
+    if (count === 1) return { found, several };
+    if (count === 0) continue;
+    const oneChoice = !several && alt.kind === 'click' && (await placesAmong(scope, locate(scope.page, target).filter({ visible: true }))) === 'one';
+    if (oneChoice) return { found, several };
+    several = true;
   }
   return { found: null, several };
 }
@@ -277,7 +302,7 @@ export async function firstResolvable(scope: ActionScope, alternatives: Action[]
     if (preferred !== undefined && targetOf(preferred) === undefined) return preferred;
     for (const group of [controls, texts]) {
       for (const whole of [true, false]) {
-        const { found, several } = await answering(scope.page, group, whole);
+        const { found, several } = await answering(scope, group, whole);
         if (found !== null || several) return found;
       }
     }
@@ -384,13 +409,14 @@ const CONTROLS = [
 /**
  * The reason for several matches. When not all of them are controls, the reason says how many are and `named` holds those
  * only (all matches when none is one). `controls` is null when that could not be read, `named` when the names could not.
+ * When links are among the matches, the reason ends with why they are not one choice.
  */
-export function severalMatches(name: string, count: number, controls: number | null, named: string[] | null): string {
+export function severalMatches(name: string, count: number, controls: number | null, named: string[] | null, places: Places = 'none'): string {
   const some = controls !== null && controls > 0 && controls < count;
   const which = controls === 0 ? ', none of them a control' : some ? `, ${controls} of them ${controls === 1 ? 'a control' : 'controls'}` : '';
   const listed = some ? (controls as number) : count;
   const list = named === null ? '' : ` (${named.join(', ')}${listed > NAMED_MATCHES ? ', …' : ''})`;
-  return `"${name}" matches ${count} visible elements${which}${list}`;
+  return `"${name}" matches ${count} visible elements${which}${list}${PLACES_NOTE[places]}`;
 }
 
 /** Why no rule alternative could be taken: how many visible elements answer to the name, and which. */
@@ -412,10 +438,12 @@ export async function whyUnresolved(scope: ActionScope, alternatives: Action[]):
     // one now, none or several while the step looked: saying that there is none would be untrue
     if (count === 1) return `"${name}" did not name one visible element while the step looked for it, and names one now`;
     const controlsAt = await controlsAmong(all);
+    // before the names: reading one can leave the page too busy to answer
+    const places = await placesAmong(scope, all);
     // the controls are the ones to name; with none, or with no answer, the first matches
     const picked = controlsAt?.length ? controlsAt : [...Array(count).keys()];
     const named = await within(REASON_MS, describeAt(all, picked.slice(0, NAMED_MATCHES)));
-    return severalMatches(name, count, controlsAt?.length ?? null, named);
+    return severalMatches(name, count, controlsAt?.length ?? null, named, places ?? 'none');
   }
   return `no visible element is named "${name}"`;
 }

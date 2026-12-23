@@ -7,8 +7,10 @@ import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser'
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { whyUnresolved, type ActionScope } from '../src/flow-actions';
+import type { ModelClient } from '../src/index';
 import { parseStepRule } from '../src/rules';
-import { executor } from './flow-executor-harness';
+import { client, executor } from './flow-executor-harness';
+import { fakeModel } from './helpers/fake-model';
 
 const page = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body><main>${body}</main></body></html>`;
 // made up, in the shape of a personal access token; joined here so that no scanner reads it as one
@@ -58,6 +60,22 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/button-and-switch': respond.html(page('<button role="switch" aria-checked="false">Sound</button><button onclick="this.after(\'Played\')">Sound</button>')),
         // two options of a list box hold the word, and one text does: no control of the click rules answers
         '/options': respond.html(page('<div role="listbox"><div role="option">Blue</div></div><p>Blue</p><p>Blue</p>')),
+        // several links of one name: one address, written two ways, is one choice
+        '/same': respond.html(page('<header><a href="/reference">Docs</a></header><footer><a href="reference" target="_self">Docs</a></footer>')),
+        '/same-menu': respond.html(page('<nav><a role="menuitem" href="/reference#top">Docs</a><a role="menuitem" href="/reference#top">Docs</a></nav>')),
+        // everything below is not one choice
+        '/query': respond.html(page('<a href="/reference?page=1">Docs</a><a href="/reference?page=2">Docs</a>')),
+        '/fragment': respond.html(page('<a href="/reference#one">Docs</a><a href="/reference#two">Docs</a>')),
+        '/new-tab-too': respond.html(page('<a href="/reference">Docs</a><a href="/reference" target="_blank">Docs</a>')),
+        '/buttons-too': respond.html(page('<button>Docs</button><button>Docs</button><a href="/reference">Docs</a><a href="/reference">Docs</a>')),
+        '/no-address': respond.html(page('<a href="#">Docs</a><a href="#">Docs</a>')),
+        '/script-address': respond.html(page('<a href="javascript:void(0)">Docs</a><a href="javascript:void(0)">Docs</a>')),
+        '/handler': respond.html(page('<a href="/reference">Docs</a><a href="/reference" onclick="return false">Docs</a>')),
+        '/method': respond.html(page('<a href="/reference">Docs</a><a href="/reference" data-method="delete">Docs</a>')),
+        '/button-role': respond.html(page('<a href="/reference" role="button">Docs</a><a href="/reference" role="button">Docs</a>')),
+        '/sign-out': respond.html(page('<a href="/logout">Docs</a><a href="/logout">Docs</a>')),
+        '/acting-query': respond.html(page('<a href="/reference?action=delete">Docs</a><a href="/reference?action=delete">Docs</a>')),
+        '/own-query': respond.html(page('<a href="/reference?buy=1">Docs</a><a href="/reference?buy=1">Docs</a>')),
         '/reference': target('Reference'),
         '/building': target('Building'),
         '/keys': target('Keys'),
@@ -69,17 +87,31 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     await links.close();
   });
 
-  async function runLinks(url: string, step: string, expectation?: string) {
+  interface Extra {
+    model?: ModelClient;
+    excludeQuery?: string[];
+    /** the action cache of an earlier run */
+    cacheDir?: string;
+  }
+
+  async function runLinks(url: string, step: string, expectation?: string, extra: Extra = {}) {
     const spec = parseSpec(
       `---\nroute: /shop\nurl: ${url}\npurpose: p\nflows:\n  - id: f\n    steps: ['${step}']\n${expectation ? `    expect: '${expectation}'\n` : ''}status: approved\n---\n`,
       '/r/specs/shop.md',
       '/r',
     ).spec;
-    const dir = await makeTempDir('sj-exact-');
+    const dir = extra.cacheDir ?? (await makeTempDir('sj-exact-'));
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await blockNonLoopback(context);
     const first = await context.newPage();
-    const result = await executor(dir, null).run(first, { spec, flow: spec.frontmatter.flows[0]!, baseURL: links.url, setPhase: () => undefined, runDir: '/unused' });
+    const result = await executor(dir, extra.model ?? null).run(first, {
+      spec,
+      flow: spec.frontmatter.flows[0]!,
+      baseURL: links.url,
+      setPhase: () => undefined,
+      runDir: '/unused',
+      ...(extra.excludeQuery ? { excludeQuery: extra.excludeQuery } : {}),
+    });
     await context.close();
     return { result, dir };
   }
@@ -114,6 +146,50 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
   });
 
+  it.each([
+    ['one address written two ways', '/same', 'goes to /reference'],
+    ['one address with its fragment, as menu items', '/same-menu', 'goes to /reference#top'],
+  ])('clicks the first of several links that lead to %s, and does so again from the cache', async (_what, url, expectation) => {
+    const { result, dir } = await runLinks(url, 'Click "Docs"', expectation);
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const again = await runLinks(url, 'Click "Docs"', expectation, { cacheDir: dir });
+    expect(again.result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  const DIFFERENT = '; they lead to different places';
+  const NOT_PLAIN = '; they are not all plain links, so one is not taken for the others';
+  const ACTING = '; their address signs out, deletes or is named by crawl.excludeQuery, so none is taken on its own';
+
+  it.each<[string, string, string]>([
+    ['their queries differ', '/query', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${DIFFERENT}`],
+    ['their fragments differ', '/fragment', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${DIFFERENT}`],
+    ['one of them opens a new tab', '/new-tab-too', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${DIFFERENT}`],
+    ['buttons are among them', '/buttons-too', `"Docs" matches 4 visible elements (button "Docs", button "Docs", link "Docs", …)${NOT_PLAIN}`],
+    ['they have no address', '/no-address', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${NOT_PLAIN}`],
+    ['their address is a script', '/script-address', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${NOT_PLAIN}`],
+    ['one has a script handler', '/handler', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${NOT_PLAIN}`],
+    ['one sends another request by script', '/method', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${NOT_PLAIN}`],
+    ['they are links that say they are buttons', '/button-role', `"Docs" matches 2 visible elements (button "Docs", button "Docs")${NOT_PLAIN}`],
+    ['they sign out', '/sign-out', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}`],
+    ['their query is one that acts', '/acting-query', `"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}`],
+  ])('takes none of several links, and says why, when %s', async (_what, url, reason) => {
+    const { result } = await runLinks(url, 'Click "Docs"');
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Docs"', status: 'skipped-no-model', reason }]);
+  });
+
+  it('reads the list of crawl.excludeQuery that the run gives', async () => {
+    const listed = await runLinks('/own-query', 'Click "Docs"', undefined, { excludeQuery: ['buy'] });
+    expect(listed.result.steps[0]?.reason).toBe(`"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}`);
+    const unlisted = await runLinks('/own-query', 'Click "Docs"', 'goes to /reference', { excludeQuery: [] });
+    expect(unlisted.result).toMatchObject({ status: 'passed' });
+  });
+
+  it('says that a model action found links to different places', async () => {
+    const fake = fakeModel([{ when: 'Follow the docs', reply: { actions: [{ kind: 'click', target: { role: 'link', name: 'Docs' } }] } }]);
+    const { result } = await runLinks('/query', 'Follow the docs', undefined, { model: client(fake) });
+    expect(result.steps[0]?.error).toBe('{"role":"link","name":"Docs"} matches 2 visible elements, expected exactly one; they lead to different places');
+  });
+
   it('says how many of several matches are controls, and names those', async () => {
     const { result } = await runLinks('/options', 'Click "Blue"');
     expect(result.steps[0]?.reason).toBe('"Blue" matches 3 visible elements, 1 of them a control (option "Blue")');
@@ -125,8 +201,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   });
 
   it.each([
-    ['two whole names are the same', '/two', 'Click "api"', '"api" matches 2 visible elements (link "api", link "api")'],
-    ['two names only hold the word', '/partial', 'Click "api"', '"api" matches 2 visible elements (link "Building APIs…", link "API keys")'],
+    ['two whole names are the same', '/two', 'Click "api"', '"api" matches 2 visible elements (link "api", link "api"); they lead to different places'],
+    ['two names only hold the word', '/partial', 'Click "api"', '"api" matches 2 visible elements (link "Building APIs…", link "API keys"); they lead to different places'],
     ['two buttons hold the word that a heading says exactly', '/save-two', 'Click "Save"', '"Save" matches 2 visible elements (button "Save changes", button "Save draft")'],
     ['no element has the name', '/partial', 'Click "zebra"', 'no visible element is named "zebra"'],
     ['the sentence is no step form', '/partial', 'Frobnicate the widget', 'this sentence is not one of the step forms'],
