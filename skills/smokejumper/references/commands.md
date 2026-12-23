@@ -162,7 +162,7 @@ Options:
 
 ## crawl
 
-For a site or page with no spec. Add `--dev-server` for a development server; use the origin of the config's `baseURL`, or the crawl runs anonymously. `--auth <name>` signs in: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)). A crawl of another site obeys its robots.txt and says what it left out; `--ignore-robots` crawls those pages too: only on the user's yes.
+For a page with no spec. `--dev-server`: dev server. Another origin than `baseURL`: anonymous, by its robots.txt; `--ignore-robots` only on the user's yes. `--auth <name>`: ask first (Signed-in crawl, in [SKILL.md](../SKILL.md)).
 
 ```text
 Usage: smokejumper crawl [options] <url>

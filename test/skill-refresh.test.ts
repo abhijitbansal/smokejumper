@@ -295,9 +295,9 @@ describe('the skill asks before the first run whether to draft specs for routes 
     expect(before).toMatch(/exits 2[^\n]*do not ask/);
   });
 
-  it('a no or no answer runs only what has a spec, a person must answer, and a yes never changes a spec that exists', () => {
+  it('a no or no answer runs only what has a spec, a person must answer, and a yes never changes a spec that existed before (D440)', () => {
     expect(before).toMatch(/no person to ask[^\n]*no drafting|no drafting[^\n]*no person to ask/i);
-    expect(before).toMatch(/never changes a spec that exists/);
+    expect(before).toMatch(/never changes a spec that existed before it: [^\n]*only rewrite a draft the first one wrote and nobody changed/);
   });
 
   it('the consent heading and the sentence that drafting keeps its own question are unchanged, and the heading stands once', () => {
