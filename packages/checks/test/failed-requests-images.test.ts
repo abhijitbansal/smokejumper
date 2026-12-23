@@ -183,6 +183,12 @@ describe('a failed image of another origin whose path holds a token', () => {
     expect(JSON.stringify(report)).not.toContain(secret);
   });
 
+  it.each(['/assets/logo.svg', '/images/summer-sale-banner-2024.png'])('leaves %s, a file name of words, as it is', async (path) => {
+    const found = await findings([{ url: `${CDN}${path}`, status: 403 }], [{ src: `${CDN}${path}` }]);
+
+    expect(found[0]?.request?.url).toBe(`${CDN}${path}`);
+  });
+
   it('keeps the target it had, so the baseline still matches it', async () => {
     const found = await findings([{ url: src, status: 403 }], [{ src }]);
 

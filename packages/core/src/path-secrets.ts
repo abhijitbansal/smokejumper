@@ -38,6 +38,10 @@ const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24})
 const FILE_ENDING = /^(?:avif|bmp|css|gif|html?|ico|jpe?g|js|jsx|json|map|mjs|cjs|mp4|pdf|png|scss|svg|svelte|ts|tsx|txt|vue|webm|webp|woff2?|xml)$/i;
 const PIXEL_DENSITY = /^\d+(?:\.\d+)?x\./i;
 const VERSION = /^\d+\.\d+\./;
+// `snapshots/shop@1440.yml`, `traces/shop@375-flows.zip`: the files of a page pass, named after the route and the width
+const PAGE_FILE = /^\d{2,5}(?:-[a-z0-9]+)*\.(?:ya?ml|zip)$/i;
+// `tokens:revoke`, `sessions:createNow`: the verb an API names after a colon, in letters only
+const VERB = /^[a-z]+(?:[A-Z][a-z]+)*$/;
 
 /** A part of a segment that reads as a word or a short number: letters of one case or capitalised, digits, `v2`, `3x`. */
 const WORD_PART = /^(?:\p{Ll}{1,24}|\p{Lu}{1,24}|\p{Lu}\p{Ll}{0,23}|\d{1,4}|[vV]\d{1,3}|\d{1,3}[xX])?$/u;
@@ -62,7 +66,7 @@ function pairValue(segment: string, rules: PairRules): [number, number] | null {
   const [whole, name = '', sep = '', value = ''] = PATH_PAIR.exec(segment) ?? [];
   if (whole === undefined || !rules.isCredentialName(name)) return null;
   // `file.ext:12` names a place in a file, not a pair
-  if (sep === ':' && (name.includes('.') || LINE_AND_COLUMN.test(value))) return null;
+  if (sep === ':' && (name.includes('.') || LINE_AND_COLUMN.test(value) || VERB.test(value))) return null;
   return [name.length + 1, whole.length];
 }
 
@@ -80,7 +84,7 @@ function readings(segment: string, rules: PairRules): string[] {
 const holdsPair = (text: string, rules: PairRules): boolean => rules.holdsCredential(text) || text.split('/').some((part) => pairValue(part, rules) !== null);
 
 const holdsEmail = (text: string): boolean =>
-  text.includes('@') && Array.from(text.matchAll(EMAIL)).some(([, domain = '', ending = '']) => !FILE_ENDING.test(ending) && !PIXEL_DENSITY.test(domain) && !VERSION.test(domain));
+  text.includes('@') && Array.from(text.matchAll(EMAIL)).some(([, domain = '', ending = '']) => !FILE_ENDING.test(ending) && !PIXEL_DENSITY.test(domain) && !VERSION.test(domain) && !PAGE_FILE.test(domain));
 
 /** The spans of one path segment that starts at `at` and follows the segment `before`. */
 function segmentSpans(segment: string, at: number, before: string, rules: PairRules): Span[] {
