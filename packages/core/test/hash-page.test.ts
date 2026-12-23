@@ -55,6 +55,24 @@ describe('addressPaths', () => {
   it('adds the path of the hash and the whole route for a hash page, so that each list is asked about all of them', () => {
     expect(addressPaths(at('/app#!/admin/users?page=2'))).toEqual(['/app', '/admin/users', '/app#!/admin/users']);
   });
+
+  it.each([
+    ['/#/account%2Flogout', '/account/logout'],
+    ['/#/%2Flogout', '//logout'],
+    ['/#/a/../logout', '/logout'],
+    ['/#/x/%2e%2e/admin/users', '/admin/users'],
+    ['/#/x%2F..%2Fadmin', '/admin'],
+  ])('reads the path behind the hash of %s as a client router may, also as %s', (path, read) => {
+    expect(addressPaths(at(path))).toContain(read);
+  });
+
+  it('keeps a pathname as it is written, encoded slash and all', () => {
+    expect(addressPaths(at('/account%2Flogout'))).toEqual(['/account%2Flogout']);
+  });
+
+  it('keeps a part of the path behind a hash that cannot be decoded', () => {
+    expect(addressPaths(at('/#/a%zz%2Flogout'))).toContain('/a%zz%2Flogout');
+  });
 });
 
 describe('hashQueryUrl', () => {

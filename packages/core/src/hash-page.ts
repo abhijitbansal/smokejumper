@@ -43,13 +43,32 @@ export function routeOfUrl(url: URL): string {
   return isHashPage(url) ? `${url.pathname}${url.hash.split('?')[0]}` : url.pathname;
 }
 
+const decodedSegment = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
+
+/**
+ * The ways a client router may read the path behind a hash. No URL parser and no server has touched it: a router may
+ * decode `%2F` first and so see more segments, and may resolve `..`.
+ */
+function routerReadings(origin: string, inside: string): string[] {
+  const decoded = inside.split('/').map(decodedSegment).join('/');
+  const resolved = (path: string): string => new URL(`${origin}${path}`).pathname;
+  return [inside, decoded, resolved(inside), resolved(decoded)];
+}
+
 /**
  * Each path of an address that a list of paths is asked about (the safety list, the exclude globs, the login paths): the
- * pathname, and for a hash page the path inside the hash and the whole route.
+ * pathname, and for a hash page the path inside the hash, as written and as a client router may read it, and the whole route.
+ * A pathname is taken as it is: a server rarely reads `%2F` as a slash.
  */
 export function addressPaths(url: URL): string[] {
   const inside = hashPathOf(url);
-  return inside === undefined ? [url.pathname] : [url.pathname, inside, routeOfUrl(url)];
+  return inside === undefined ? [url.pathname] : [...new Set([url.pathname, ...routerReadings(url.origin, inside), routeOfUrl(url)])];
 }
 
 /** The path and query inside a hash, as an address of their own, for the rules that read a query; undefined with none. */
