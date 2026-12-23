@@ -64,7 +64,7 @@
   - A site that refuses the crawler: a page of a crawl that answers 403 or 429 is kept as "refused", no check runs on it, and the crawl stops after three such page loads. The run then exits 3 when nothing else fails it. A crawl that signs in or sends `http` access still reports a 403 as a fault.
   - A crawl visits the pages of apps that route with `#/` or `#!/`, under the same exclude and sign-out rules. A page that moves to `#/login` fails the run as any move to a login page. `plan` drafts no spec for such a page yet and says how many it left out.
   - A crawl spends its page limit once per page: `/x`, `/x/`, `/x.html` and `/x/index.html` with the same answer are one page, and of links that differ only in a language parameter it visits one.
-  - What another site refuses to an automated browser no longer fails a run: a script or stylesheet that ends in 403, 429 or a cut connection, and an embedded frame. A host in `apiOrigins` still does. The finding says why.
+  - What another site refuses to an automated browser no longer fails a run: a script or stylesheet that ends in 403, 429 or a cut connection, a frame that the other site refuses with 403 or 429, and an error that the page of an embedded frame itself writes. A host in `apiOrigins` still does. The finding says why.
   - A 401 to a GET request while a page loads no longer fails a run that has no sign-in and no `http` access.
   - A parameter named `session` is no longer reported as a secret, and a Google browser key asks you to check its restriction.
   - One box style that makes pages scroll sideways is one row with its count, whatever its colour classes. The hops of a redirect are one request, not a request sent twice.
