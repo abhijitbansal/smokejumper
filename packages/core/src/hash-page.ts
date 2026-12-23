@@ -1,0 +1,71 @@
+// A single-page app with a hash router keeps its pages after the `#`: `/#/product/1`, `/#!/about`. Such a hash is part of the
+// identity of the page (D452). Every other hash is a place on one page and is dropped, as before. The server never sees a
+// hash, so an HTTP probe asks the address without it, and no request guard sees a move from one hash page to another.
+import { routeMatches } from '@smokejumper/spec';
+
+const PAGE_HASH = /^#!?\//;
+
+/** Whether the hash of an address names a page of its own. */
+export const isHashPage = (url: URL): boolean => PAGE_HASH.test(url.hash);
+
+/** Whether a spec route names a hash page: such a route is claimed by its own words only, never by a pattern. */
+export const isHashRoute = (route: string): boolean => /#!?\//.test(route);
+
+/**
+ * Whether the spec of `specRoute` covers the page at `route`. A hash page is covered only by a spec that names its route,
+ * and such a spec covers no document: a route pattern reads a path, and the path of a hash page is its document's.
+ */
+export function specClaimsRoute(specRoute: string, route: string): boolean {
+  return specRoute === route || (!isHashRoute(specRoute) && !isHashRoute(route) && routeMatches(specRoute, route));
+}
+
+/** The address as a crawl keeps it: with the hash of a hash page, without any other. A trailing slash is kept. */
+export function pageUrl(raw: string, base?: string): string {
+  const url = new URL(raw, base);
+  if (!isHashPage(url)) url.hash = '';
+  return url.href;
+}
+
+/** The address of the document of a page, which is what a server is asked for. */
+export function documentUrl(address: string): string {
+  const url = new URL(address);
+  url.hash = '';
+  return url.href;
+}
+
+/** The path inside the hash of a hash page (`/product/1`), without its query; undefined for any other address. */
+export function hashPathOf(url: URL): string | undefined {
+  return isHashPage(url) ? (url.hash.replace(/^#!?/, '').split('?')[0] as string) : undefined;
+}
+
+/** The route of an address: its path, and for a hash page the hash without its query (`/#/product/1`). */
+export function routeOfUrl(url: URL): string {
+  return isHashPage(url) ? `${url.pathname}${url.hash.split('?')[0]}` : url.pathname;
+}
+
+/**
+ * Each path of an address that a list of paths is asked about (the safety list, the exclude globs, the login paths): the
+ * pathname, and for a hash page the path inside the hash and the whole route.
+ */
+export function addressPaths(url: URL): string[] {
+  const inside = hashPathOf(url);
+  return inside === undefined ? [url.pathname] : [url.pathname, inside, routeOfUrl(url)];
+}
+
+/** The path and query inside a hash, as an address of their own, for the rules that read a query; undefined with none. */
+export function hashQueryUrl(url: URL): URL | undefined {
+  if (!isHashPage(url)) return undefined;
+  const inside = url.hash.replace(/^#!?/, '');
+  return inside.includes('?') ? new URL(`${url.origin}${inside}`) : undefined;
+}
+
+/**
+ * Where a document was sent, with the hash page of the address that was asked: a browser keeps the fragment across a
+ * redirect unless the redirect names one of its own.
+ */
+export function keepHashPage(final: string, asked: string): string {
+  const to = new URL(pageUrl(final));
+  const from = new URL(asked);
+  if (!isHashPage(to) && isHashPage(from)) to.hash = from.hash;
+  return to.href;
+}

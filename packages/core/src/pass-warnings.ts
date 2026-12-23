@@ -21,8 +21,16 @@ export const UNREAD_LINKS = 'links';
  */
 export const LOST_SIGN_IN = 'sign-in';
 
-/** Whether an entry of `pages[].incomplete` is the id of a check, and not one of the two marks of a crawl. */
-export const isCheckId = (id: string): boolean => id !== UNREAD_LINKS && id !== LOST_SIGN_IN;
+/**
+ * What `pages[].incomplete` lists on a page of a crawl that the site refused (403 or 429, D451): no check ran on it. It too
+ * stays on the page of a draft spec.
+ */
+export const REFUSED = 'refused';
+
+const CRAWL_MARKS: ReadonlySet<string> = new Set([UNREAD_LINKS, LOST_SIGN_IN, REFUSED]);
+
+/** Whether an entry of `pages[].incomplete` is the id of a check, and not one of the marks of a crawl. */
+export const isCheckId = (id: string): boolean => !CRAWL_MARKS.has(id);
 
 /**
  * The run's pass warnings as report lines, in an order that does not depend on which pass finished first (D203).
