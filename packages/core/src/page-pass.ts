@@ -135,6 +135,8 @@ export interface PagePassResult {
   movedTo?: string;
   /** Set when `links` are not the page's links: it did not load, landed elsewhere, stalled, or the read failed. */
   linksUnread?: true;
+  /** Set when a link of the page was too long to be kept in `links`. */
+  longLinks?: true;
   /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
   appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   warnings: string[];
@@ -465,6 +467,7 @@ async function runPhases(st: PagePassState): Promise<PagePassResult> {
     findings,
     links: read.pageLinks,
     ...(read.unread ? { linksUnread: true as const } : {}),
+    ...(read.longLinks ? { longLinks: true as const } : {}),
     ...(read.excludedLinks.size > 0 ? { excludedPaths: [...read.excludedLinks].sort() } : {}),
     ...(appVersion ? { appVersion } : {}),
     warnings: st.warnings,

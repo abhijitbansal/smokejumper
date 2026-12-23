@@ -2,6 +2,7 @@
 // language of it (D453).
 import { documentUrl, placeOf } from './hash-page';
 import { languageOf, spellingsOf } from './page-variants';
+import type { Refusals } from './refusal';
 import { pageAnswer, samePage, type PageAnswer } from './run-probes';
 import type { ProbeCache } from './run-session';
 
@@ -65,16 +66,15 @@ export function isLanguageVariant(budget: PageBudget, address: string): boolean 
 }
 
 /**
- * Whether `address` is a page of its own beside the ones that are crawled and the ones in `counted`: no other spelling and no
- * other language of one of them. Asks nothing, so a count made with it may be low and is never high.
+ * Whether `address` is a page of its own beside the ones that are crawled and the ones counted in `refusals`: no other
+ * spelling and no other language of one of them. Asks nothing, so a count made with it may be low and is never high.
  */
-export function isFurtherPage(budget: PageBudget, counted: ReadonlySet<string>, address: string): boolean {
+export function isFurtherPage(budget: PageBudget, refusals: Pick<Refusals, 'notLoaded' | 'notLoadedGroups'>, address: string): boolean {
   const same = [address, ...spellingsOf(address)].map(placeOf);
-  if (same.some((other) => budget.visited.has(other) || counted.has(other))) return false;
-  const group = languageOf(address)?.group;
-  if (group === undefined) return true;
-  if (budget.languages.has(group) || isVisited(budget, languageOf(address)!.plain)) return false;
-  return ![...counted].some((other) => languageOf(other)?.group === group);
+  if (same.some((other) => budget.visited.has(other) || refusals.notLoaded.has(other))) return false;
+  const language = languageOf(address);
+  if (language === undefined) return true;
+  return !budget.languages.has(language.group) && !refusals.notLoadedGroups.has(language.group) && !isVisited(budget, language.plain);
 }
 
 function takeLanguage(budget: PageBudget, address: string): void {

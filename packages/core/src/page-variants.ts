@@ -1,4 +1,5 @@
 // Addresses that are likely one page, so that the page budget of a crawl goes to different pages (D439, D453).
+import { withoutTrailingSlashes } from '@smokejumper/spec';
 
 const HTML_END = '.html';
 const INDEX_END = '/index.html';
@@ -6,7 +7,7 @@ const INDEX_END = '/index.html';
 /** The path without the ending that a static server makes optional: `/x/`, `/x.html` and `/x/index.html` give `/x`. */
 function stemOf(pathname: string): string {
   const end = pathname.endsWith(INDEX_END) ? INDEX_END : pathname.endsWith(HTML_END) ? HTML_END : '';
-  return pathname.slice(0, pathname.length - end.length).replace(/\/+$/, '');
+  return withoutTrailingSlashes(pathname.slice(0, pathname.length - end.length));
 }
 
 /**

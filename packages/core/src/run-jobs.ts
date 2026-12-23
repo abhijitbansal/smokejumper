@@ -1,12 +1,12 @@
 import { resolveSpecUrl, CHECK_KEYS, DEFAULT_PERF, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { warnOnce } from './crawl-refusals';
 import { maskPath } from './destructive-paths';
-import { placeOf } from './hash-page';
 import { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';
 import { runPagePass, type PagePassInput, type PagePassResult } from './page-pass';
 import { redactText } from './redact';
 import { authFor, byHandState, passWithRefresh } from './run-probes';
 import { REFUSED, UNREAD_LINKS, type PassWarning } from './pass-warnings';
-import { noteCheck, stoppedByRefusals } from './refusal';
+import { noteCheck, noteNotLoaded, stoppedByRefusals } from './refusal';
 import { passLabel, reportProgress, startPass, type PassId } from './run-progress';
 import { httpFor, recordLeftOutByRedirect, sendsAccessTo, type RunSession } from './run-session';
 import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome } from './types';
@@ -163,7 +163,7 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   const { plan, deps } = s;
   // after three refusals no further page is loaded (D451)
   if (stoppedByRefusals(s.refusals)) {
-    s.refusals.notLoaded.add(placeOf(job.url));
+    noteNotLoaded(s.refusals, job.url);
     s.scheduled--;
     return { links: [], guarded: false };
   }
@@ -186,6 +186,8 @@ export async function runJob(s: RunSession, job: Job): Promise<{ links: string[]
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
   // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
   if (job.discover) for (const p of result.excludedPaths ?? []) s.excludedByAdmission.add(p);
+  // once for the run, and no link is named: a link of a page is page text, and these are long
+  if (job.discover && result.longLinks === true) warnOnce(s, 'links of more than 8,000 characters were not followed');
   return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(s, job.url) };
 }
 

@@ -13,6 +13,7 @@ vi.mock('../src/page-pass', async (importOriginal) => ({ ...(await importOrigina
 
 /** What the fake page pass answers for one address, by its path, query and hash. */
 interface Answer {
+  longLinks?: true;
   links?: string[];
   refused?: number;
   findings?: PagePassResult['findings'];
@@ -47,6 +48,7 @@ function fakePass(input: PagePassInput): Promise<PagePassResult> {
     findings: answer.findings ?? [],
     links: (answer.links ?? []).map(absolute),
     ...(refused ? { linksUnread: true as const } : {}),
+    ...(answer.longLinks ? { longLinks: true as const } : {}),
     warnings: [],
   });
 }
@@ -246,6 +248,15 @@ describe('the warning of a signed-in crawl whose links are all sent to another o
     expect(outcome.warnings.at(-1)).toBe(
       'signed-in crawl: all 2 links it followed were sent to another origin, such as http://id.localhost:1/authorize, so no linked page was checked and the crawl is incomplete; the sign-in may be lost',
     );
+  });
+});
+
+describe('a crawl of pages with links too long to follow', () => {
+  it('says so once for the run', async () => {
+    answers['/'] = { links: ['/a'], longLinks: true };
+    answers['/a'] = { longLinks: true };
+    const outcome = await crawl();
+    expect(outcome.warnings).toEqual(['links of more than 8,000 characters were not followed']);
   });
 });
 

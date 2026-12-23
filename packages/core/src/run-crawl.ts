@@ -9,7 +9,7 @@ import { classifyLanding, isLoginPath, isSameSiteMove } from './landing';
 import { redirectIntoLeftOut } from './left-out';
 import { pageLimitSentence } from './page-limit';
 import { languageOf, languageSentence } from './page-variants';
-import { lowerRefusedLinks, refusalSentence, stoppedByRefusals } from './refusal';
+import { lowerRefusedLinks, noteNotLoaded, refusalSentence, stoppedByRefusals } from './refusal';
 import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
@@ -437,7 +437,7 @@ function countUnasked(c: Crawler, link: string): void {
   if (url === null) return;
   const parsed = new URL(url);
   if (leftOutByQuery(c.s, parsed) || leftOutByRobots(c.s, parsed)) return;
-  if (isFurtherPage(c.budget, c.s.refusals.notLoaded, url)) c.s.refusals.notLoaded.add(placeOf(url));
+  if (isFurtherPage(c.budget, c.s.refusals, url)) noteNotLoaded(c.s.refusals, url);
 }
 
 /** One round: visit the frontier, then admit the links it found, in sorted order. The next frontier. */

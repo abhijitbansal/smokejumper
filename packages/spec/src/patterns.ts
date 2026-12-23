@@ -206,7 +206,7 @@ export function decodeUnreserved(pathname: string): string {
 }
 
 function matchesTrimmed(globs: readonly string[], pathname: string): boolean {
-  const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
+  const trimmed = pathname.length > 1 ? (withoutTrailingSlashes(pathname) || '/') : pathname;
   const nocase = { nocase: true };
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
 }

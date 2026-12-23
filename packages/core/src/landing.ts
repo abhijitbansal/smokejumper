@@ -1,4 +1,4 @@
-import { matchesPathGlobs } from '@smokejumper/spec';
+import { matchesPathGlobs, withoutTrailingSlashes } from '@smokejumper/spec';
 import { maskPath } from './destructive-paths';
 import { hashPathOf, isHashPage, routeOfUrl } from './hash-page';
 import type { RawFinding } from './types';
@@ -18,8 +18,7 @@ export interface LandingOptions {
 }
 
 function trimTrailingSlashes(pathname: string): string {
-  const trimmed = pathname.replace(/\/+$/, '');
-  return trimmed === '' ? '/' : trimmed;
+  return withoutTrailingSlashes(pathname) || '/';
 }
 
 /** The path inside the hash of a hash page, its trailing slash dropped. */

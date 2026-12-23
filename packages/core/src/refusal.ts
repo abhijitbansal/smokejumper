@@ -1,7 +1,9 @@
 // A site that refuses the crawler (D451). A crawl admits a page only when the link probe answered under 400, so a 403 or 429
 // document that the browser then gets, with no sign-in and no `http` access, is the site's answer to an automated visit and
 // not the page. Nothing is retried, and nothing is sent under another identity.
+import { placeOf } from './hash-page';
 import { hasHttpAccess } from './http-access';
+import { languageOf } from './page-variants';
 import type { PagePassInput } from './page-pass';
 import type { RunOutcome } from './types';
 
@@ -24,11 +26,20 @@ export interface Refusals {
   checks: number;
   refused: number;
   statuses: Set<number>;
-  /** the pages that were found and not loaded because the run had stopped; never written, only counted */
+  /** the pages that were found and not loaded because the run had stopped, as `placeOf` compares them; only counted */
   notLoaded: Set<string>;
+  /** the sets of language variants those pages belong to, so that counting one more costs no pass over all of them */
+  notLoadedGroups: Set<string>;
 }
 
-export const newRefusals = (): Refusals => ({ checks: 0, refused: 0, statuses: new Set(), notLoaded: new Set() });
+export const newRefusals = (): Refusals => ({ checks: 0, refused: 0, statuses: new Set(), notLoaded: new Set(), notLoadedGroups: new Set() });
+
+/** Counts one page or link that the stopped run did not load. */
+export function noteNotLoaded(refusals: Refusals, address: string): void {
+  refusals.notLoaded.add(placeOf(address));
+  const group = languageOf(address)?.group;
+  if (group !== undefined) refusals.notLoadedGroups.add(group);
+}
 
 /** Counts one page pass: `refusedWith` is the status of a refused document, undefined for any other. */
 export function noteCheck(refusals: Refusals, refusedWith: number | null | undefined): void {

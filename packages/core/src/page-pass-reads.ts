@@ -49,14 +49,18 @@ function firstAppVersion(fromPage: unknown, header: unknown): PagePassResult['ap
   return undefined;
 }
 
+/** A longer link is not followed: nothing else limits what a page writes behind a `#`, and each link is read many times. */
+const MAX_LINK_CHARS = 8000;
+
 /**
  * The same-origin links the page lists, without fragments except one that names a page (`#/…`, D452); a logout or delete
- * link and an excluded one are named, not kept.
+ * link and an excluded one are named, not kept. `longLinks` says that one was too long to keep.
  */
-function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<string>): string[] {
+function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<string>): { links: string[]; longLinks?: true } {
   const { input, excludes, guard } = st;
   const pageOrigin = new URL(st.page.url()).origin;
   const seen = new Set<string>();
+  let long = false;
   for (const href of hrefs) {
     let u: URL;
     try {
@@ -67,6 +71,10 @@ function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<stri
     if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
     if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
     if (!isHashPage(u)) u.hash = '';
+    if (u.href.length > MAX_LINK_CHARS) {
+      long = true;
+      continue;
+    }
     const paths = addressPaths(u);
     // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
     // on the safety list, also when a built-in exclude matches it too (D304): that list is checked first
@@ -80,15 +88,16 @@ function pageLinksOf(st: PagePassState, hrefs: string[], excludedLinks: Set<stri
     }
     seen.add(u.href);
   }
-  return [...seen];
+  return { links: [...seen], ...(long ? { longLinks: true as const } : {}) };
 }
 
 /**
  * The page's links, and the paths of the links an exclude glob dropped. Nothing from a page that did not load, landed
  * elsewhere or stalled, or whose read failed: `unread` says so.
  */
-export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[]; excludedLinks: Set<string>; unread: boolean }> {
+export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[]; excludedLinks: Set<string>; unread: boolean; longLinks?: true }> {
   let pageLinks: string[] = [];
+  let longLinks: true | undefined;
   const excludedLinks = new Set<string>();
   let unread = true;
   if (st.navigated && st.landing === null && !st.stalled) {
@@ -97,14 +106,14 @@ export async function readLinks(st: PagePassState): Promise<{ pageLinks: string[
         st.page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)),
         st.readMs,
       );
-      pageLinks = pageLinksOf(st, hrefs, excludedLinks);
+      ({ links: pageLinks, longLinks } = pageLinksOf(st, hrefs, excludedLinks));
       unread = false;
     } catch (e) {
       if (e instanceof ReadTimeout) await stall(st, 'the links');
       else if (!st.stalled) st.warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
     }
   }
-  return { pageLinks, excludedLinks, unread };
+  return { pageLinks, excludedLinks, unread, ...(longLinks ? { longLinks } : {}) };
 }
 
 /** The screenshot of the page, relative to the run folder. */
