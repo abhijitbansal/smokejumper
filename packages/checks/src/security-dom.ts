@@ -14,6 +14,8 @@ export interface SecurityDomRead {
   subresources: string[];
   /** The `http:` URLs a form of the page posts to, each once, at most 500. */
   formActions: string[];
+  /** The page takes something that is worth protecting (`hasSomethingToProtect`). */
+  protects: boolean;
 }
 
 /** The most URLs of one list that the read returns. */
@@ -33,7 +35,7 @@ export function isDomRead(value: unknown, maxChars: number): value is SecurityDo
   const read = value as Record<keyof SecurityDomRead, unknown>;
   return (
     [read.html, read.ignoredText].every((text) => typeof text === 'string' && text.length <= maxChars) &&
-    [read.truncated, read.metaCsp, read.metaUpgrades, read.metaReferrer].every((flag) => typeof flag === 'boolean') &&
+    [read.truncated, read.metaCsp, read.metaUpgrades, read.metaReferrer, read.protects].every((flag) => typeof flag === 'boolean') &&
     isTextList(read.subresources) &&
     isTextList(read.formActions)
   );
@@ -83,7 +85,38 @@ function httpUrls(values: string[], maxUrls: number, maxUrlChars: number): strin
   return Array.from(urls);
 }
 
-/** What the page holds that the `security` check reads: its HTML, its policy and referrer meta tags, and the http URLs it loads and posts to. */
+/** A search, by what it says of itself or by what holds it: it asks the visitor nothing that is worth protecting. */
+function isSearch(el: Element): boolean {
+  if (el.closest('search, [role="search" i]') !== null) return true;
+  const said = ['type', 'role', 'name', 'id', 'placeholder', 'aria-label', 'action'].map((name) => el.getAttribute(name) ?? '').join(' ');
+  return /search/i.test(said) || /^(?:q|s|query)$/i.test(el.getAttribute('name') ?? '');
+}
+
+/** A password field, or a field that takes a text or a file and is no search. */
+function takesInput(el: Element): boolean {
+  const { type } = el as HTMLInputElement;
+  if (type === 'password') return true;
+  const form = el.closest('form');
+  return ['text', 'email', 'tel', 'textarea', 'file'].includes(type) && !isSearch(el) && !(form !== null && isSearch(form));
+}
+
+/** A form that posts and is no search: it changes something on the server. */
+function postsMore(form: Element): boolean {
+  const posts = form.getAttribute('method')?.toLowerCase() === 'post' || form.querySelector('[formmethod="post" i]') !== null;
+  return posts && !isSearch(form) && form.querySelector('input[type="search" i]') === null;
+}
+
+/**
+ * Whether the page takes something from its visitor that is worth protecting. Fields count with no form too, as a script
+ * builds one, and so do those of an open shadow root.
+ */
+export function hasSomethingToProtect(root: Document | ShadowRoot): boolean {
+  if (Array.from(root.querySelectorAll('form')).some((form) => postsMore(form))) return true;
+  if (Array.from(root.querySelectorAll('input, textarea')).some((field) => takesInput(field))) return true;
+  return Array.from(root.querySelectorAll('*')).some((el) => !!el.shadowRoot && hasSomethingToProtect(el.shadowRoot));
+}
+
+/** What the page holds that the `security` check reads: its HTML,its policy and referrer meta tags, and the http URLs it loads and posts to. */
 export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrlChars: number }): SecurityDomRead {
   const { html, ignoredText } = htmlLessIgnored();
   const policies = attributeValues('head meta[http-equiv="content-security-policy" i][content]', 'content');
@@ -105,8 +138,9 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
       ...srcsetHttpUrls(),
     ]),
     formActions: urls([...attributeValues('form[action]', 'action'), ...attributeValues('button[formaction], input[formaction]', 'formaction')]),
+    protects: hasSomethingToProtect(document),
   };
 }
 
 /** What `readSecurityDom` calls, in the page, by name. */
-export const SECURITY_DOM_HELPERS = [attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls];
+export const SECURITY_DOM_HELPERS = [attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, isSearch, takesInput, postsMore, hasSomethingToProtect];

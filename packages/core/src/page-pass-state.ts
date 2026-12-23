@@ -110,6 +110,8 @@ export interface PagePassEnv {
   unread: Set<string>;
   /** Rule ids and check ids whose findings on this page are not all there (`CheckSession.capped`; a check that answered after a stall). */
   capped: Set<string>;
+  /** What the checks say this page shows about the run (`CheckSession.runFacts`). */
+  runFacts: Set<string>;
 }
 
 /** The page pass as it goes: the environment, the attempt's page, and what the phases found. */
@@ -169,6 +171,7 @@ export async function openPagePass(input: PagePassInput): Promise<PagePassEnv> {
     incomplete: new Set<string>(),
     unread: new Set<string>(),
     capped: new Set<string>(),
+    runFacts: new Set<string>(),
   };
   await Promise.all(['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })));
   const context = await input.browser.newContext({

@@ -309,7 +309,7 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 | `secret-in-page` | high, medium for a Google API key | The HTML of the loaded page, inline scripts included, or a console message holds a PEM private key with its body, an AWS access key id, a GitHub token, a Stripe live secret key, a Slack token or a Google API key. | A JWT; a publishable or test-mode key; a key id that also stands in a `code` or `pre` marked `data-smokejumper-ignore`; a private key header with no key after it. |
 | `mixed-content` | high | An `https` page loads an `http:` URL (`src`, `srcset`, `poster`, `data`, a stylesheet, or a request it made), or has a form that posts to one (`action` or `formaction`). | An `http` page; a page whose CSP holds `upgrade-insecure-requests`, under which the browser asks over `https`; a loopback host (`localhost`, `*.localhost`, `127.x`, `[::1]`); a navigation of the page itself. |
 | `cookie-flags` | medium | A response of the page's origin sets a sign-in cookie with no `Secure` on `https`; or a cookie named like a session (`session`, `sid`, `token`, `auth`, `oauth`, `jwt`, `sso`) with no `HttpOnly` or no `SameSite` (`Lax`, `Strict` or `None`). A sign-in cookie is one with such a name, one named `login`, `logged_in`, `signed_in`, `remember_me`, `identity`, `credentials` or `.ASPXAUTH`, or one whose value looks like a token: a JWT, a value Express signed, 32 or more hex characters, or 32 or more base64 characters with both cases and a digit. The value is read for its shape only and is not kept. | Every other cookie (a theme, a language, an analytics or consent cookie), whatever it lacks; `HttpOnly` and `SameSite` of names that are no session; CSRF cookies (`csrf`, `xsrf`); a cookie being deleted; a cookie a load balancer or CDN sets (`AWSALB*`, `AWSELB*`, `ARRAffinity*`, `ApplicationGatewayAffinity*`, `GCLB`, `__cf_bm`, `_cfuvid`, `cf_clearance`); a cookie of another origin. |
-| `missing-headers` | low | The document response lacks one of the five below. | See below. |
+| `missing-headers` | low | The document response lacks one of the five below. | A run no page of which has something to protect; see below. |
 | `open-cors` | medium | A response of the page's origin or an `apiOrigins` one sends `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. | `*` with no credentials; an echoed request origin. |
 | `server-disclosure` | info | A response of the page's origin sends `X-Powered-By`, or a `Server` or `X-AspNet-Version` header with a version number. | `Server` with no version number. |
 
@@ -322,6 +322,17 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 | `x-content-type-options` | Not `nosniff`. | |
 | `strict-transport-security` | No `Strict-Transport-Security`. | On `http`, or with `--dev-server`. |
 | `referrer-policy` | No `Referrer-Policy` header and no `referrer` `meta`. | |
+
+The header findings are judged once the run is over, not page by page. They are reported, for every page, only when some page of the run has something worth protecting:
+
+- a password field;
+- a text, email, telephone, file or multi-line field that is no search, in a form or not;
+- a form that posts and is no search;
+- a sign-in cookie (as `cookie-flags` defines it) that a response of the page's origin sets, or an `HttpOnly` one the browser already holds for the page, as in a signed-in run.
+
+A search is a field or a form inside `<search>` or `role="search"`, one whose type, role, name, id, placeholder, `aria-label` or `action` says "search", a field named `q`, `s` or `query`, a field of such a form, or a form with a `type="search"` field. The fields of an open shadow root count too.
+
+When no page of the run has any of these, no header finding is reported: `run.looked.rulesOff` holds `missing-headers`, so `compare` says nothing was compared rather than that a header was fixed, and the run warns `security: no header was judged: no page of this run had a password field, a form that sends more than a search, or a sign-in cookie`. A run of part of a site (a named spec, `--changed`, a low page limit) is judged by the pages it read. The progress line of a page still counts its header findings.
 
 The header rules check that a header is there, not how strong it is: `Strict-Transport-Security: max-age=0`, `Referrer-Policy: unsafe-url`, `X-Frame-Options: ALLOWALL` and `frame-ancestors *` count as set. A browser refuses `*` together with credentials, so `open-cors` points at a setting that does not do what it says rather than at an open door.
 

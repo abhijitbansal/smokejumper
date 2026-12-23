@@ -191,6 +191,11 @@ function isSignInCookie({ name, tokenLike }: CookieFacts): boolean {
 /** Set by a load balancer or a CDN in front of the app, which cannot change their flags. */
 const INFRASTRUCTURE_COOKIE = /^(?:AWSALB(?:TG)?(?:CORS)?|AWSALBAPP-\d+|AWSELB(?:CORS)?|ARRAffinity(?:SameSite)?|ApplicationGatewayAffinity(?:CORS)?|GCLB|__cf_bm|_cfuvid|cf_clearance)$/;
 
+/** Whether the cookie a response sets says that someone is, or can be, signed in here. */
+export function isSignInSet(cookie: CookieFacts): boolean {
+  return !cookie.deletes && !INFRASTRUCTURE_COOKIE.test(cookie.name) && isSignInCookie(cookie);
+}
+
 const COOKIE_FLAGS = ['Secure', 'HttpOnly', 'SameSite'] as const;
 type CookieFlag = (typeof COOKIE_FLAGS)[number];
 

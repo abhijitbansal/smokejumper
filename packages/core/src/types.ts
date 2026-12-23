@@ -113,6 +113,17 @@ export interface CheckSession {
    * data (the page HTML past 2 MB, response headers it could not read). Read after `evaluate`; it becomes `pages[].capped`.
    */
   capped?(): string[];
+  /** What this page shows about the run as a whole, read after `evaluate`: see `CheckPlugin.runRules`. */
+  runFacts?(): string[];
+}
+/**
+ * A rule that means something only when some page of the run showed `needs` (`CheckSession.runFacts`). When none did, its
+ * findings are left out, `run.looked.rulesOff` names it, so that a comparison never calls one fixed, and the run warns `why`.
+ */
+export interface RunRule {
+  readonly rule: string;
+  readonly needs: string;
+  readonly why: string;
 }
 /** What a check is told about the run when it is asked which of its rules the run leaves out (`CheckPlugin.rulesOff`). */
 export interface RunScope {
@@ -130,6 +141,8 @@ export interface CheckPlugin {
    * The check answers from the lists and conditions it applies itself, never from a copy. Absent: it leaves none out.
    */
   rulesOff?(run: RunScope): string[];
+  /** The rules of this check that are judged once the last page is done (`RunRule`). */
+  readonly runRules?: readonly RunRule[];
   /**
    * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
    * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and

@@ -177,6 +177,7 @@ function recordPage(s: RunSession, job: Job, result: PagePassResult): void {
   const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
   s.pages.push(withStartLinks(s, job, result, page));
   if (job.readAppVersion === true && result.appVersion) s.appVersion = result.appVersion;
+  for (const fact of result.runFacts ?? []) s.runFacts.add(fact);
   for (const message of result.warnings) s.passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
   for (const f of result.findings) {
     const evidence: Evidence = { ...f.evidence };
