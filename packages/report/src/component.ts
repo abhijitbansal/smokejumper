@@ -38,6 +38,10 @@ const COMMON_WORDS: ReadonlySet<string> = new Set(
     + 'grey indent indigo inherit italic leading light lime lowercase medium muted neutral normal nums orange pink purple red '
     + 'rose semibold sky slate stone tabular teal text thin tracking transparent truncate underline uppercase violet weight '
     + 'white whitespace words yellow zinc '
+    // rarer utility words
+    + 'all allowed auto baseline body bold bolder color dashed disc dotted double extrabold extralight focusable inner keep '
+    + 'lighter loose mono multiselect multiply pill placeholder plaintext pre relaxed sans serif snug solid thumbnail tight '
+    + 'tighter wavy wide wider '
     // decoration, motion and state
     + 'active accent animate animation appearance backdrop big blend blur border brightness caret change checked collapse '
     + 'cursor danger default delay disabled divide drop duration ease events fade fill focus from gradient group hover info '
