@@ -8,9 +8,9 @@ import { pageLimitSentence } from './page-limit';
 import { readRobots, ROBOTS_MAX_BYTES } from './robots';
 import { markDroppedStartLinks, runJob, type Job } from './run-jobs';
 import { pool, PoolFailure } from './run-pool';
-import { authFor } from './run-probes';
+import { authFor, pageAnswer, samePage, type PageAnswer } from './run-probes';
 import { emit } from './run-progress';
-import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type RunSession } from './run-session';
+import { excludeListsOf, httpFor, isExcludedPath, isLeftOut, keyFor, leftOutByQuery, leftOutByRobots, recordLeftOutByRedirect, type ProbeCache, type RunSession } from './run-session';
 import type { LinkStatus, LinkStatusCache, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -25,6 +25,8 @@ interface Crawler {
   visited: Set<string>;
   /** The visited pages that were kept as requested although they were sent elsewhere. */
   kept: Set<string>;
+  /** What the pages of two spellings answered, asked once each. */
+  answers: Map<string, Promise<PageAnswer | null>>;
   /** Where the links led; judged at the end of a signed-in crawl. */
   trail: LinkTrail;
 }
@@ -399,14 +401,31 @@ function slashTwin(url: string): string {
   return u.href;
 }
 
+/** What `url` answers, asked once in a crawl. */
+function answerOf(c: Crawler, cache: ProbeCache, url: string): Promise<PageAnswer | null> {
+  let answer = c.answers.get(url);
+  if (answer === undefined) {
+    answer = pageAnswer(cache, url);
+    c.answers.set(url, answer);
+  }
+  return answer;
+}
+
+/** Whether the two spellings of an address answer with one page. An answer that cannot be read is not the same. */
+async function isOnePage(c: Crawler, cache: ProbeCache, first: string, second: string): Promise<boolean> {
+  const [a, b] = await Promise.all([answerOf(c, cache, first), answerOf(c, cache, second)]);
+  return a !== null && b !== null && samePage(a, b);
+}
+
 /**
  * The page URL to visit, or null when it was visited already or the page limit is reached. `/x` and `/x/` are one page
- * when both answered with one (D439); `kept` marks a page kept for where it was sent, which answers differently.
+ * when both answer with the same title and nearly the same length (D439); `kept` marks a page kept for where it was sent,
+ * which answers differently.
  */
-function admitVisit(c: Crawler, admitted: string, kept: boolean): string | null {
+async function admitVisit(c: Crawler, cache: ProbeCache, admitted: string, kept: boolean): Promise<string | null> {
   const twin = slashTwin(admitted);
   const onePage = !kept && !c.kept.has(twin);
-  if (c.visited.has(admitted) || (onePage && c.visited.has(twin))) return null;
+  if (c.visited.has(admitted) || (onePage && twin !== admitted && c.visited.has(twin) && (await isOnePage(c, cache, twin, admitted)))) return null;
   if (c.visited.size >= c.crawl.maxPages) {
     if (!(onePage && c.s.refusedByLimit.has(twin))) c.s.refusedByLimit.add(admitted);
     return null;
@@ -424,8 +443,8 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   noteNamed(c.trail, url);
   const pathname = new URL(url).pathname;
   const spec = specForPath(s.plan.specs, pathname);
-  const { links } = await authFor(s, spec?.frontmatter.auth ?? crawl.auth, foundOnGuardedPage);
-  const a: Admission = { url, isStart, foundOnGuardedPage, spec, links };
+  const cache = await authFor(s, spec?.frontmatter.auth ?? crawl.auth, foundOnGuardedPage);
+  const a: Admission = { url, isStart, foundOnGuardedPage, spec, links: cache.links };
   // A link is probed and visited with the sign-in of its own spec or the crawl's, or the http access of the crawl's
   // origin: when it carries credentials a logout or delete path is not requested, as in the page pass that found
   // the link. A link found on a page that carried credentials is held to the same rule: its own probe may send
@@ -445,7 +464,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
     // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
     warnOnce(s, `${new URL(url).pathname} was redirected to the login page (${new URL(landing.admitted).pathname}); the crawl checked the login page, not the page behind it`);
   }
-  return admitVisit(c, landing.admitted, landing.keepRequested);
+  return admitVisit(c, cache, landing.admitted, landing.keepRequested);
 }
 
 /** The jobs of one round: each admitted page at each crawl viewport. */
@@ -535,7 +554,7 @@ export async function runCrawl(s: RunSession): Promise<void> {
   const crawl = s.plan.crawl;
   if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
   const startURL = normalizeUrl(crawl.startURL);
-  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), kept: new Set(), trail: newLinkTrail() };
+  const c: Crawler = { s, crawl, origin: new URL(startURL).origin, visited: new Set(), kept: new Set(), answers: new Map(), trail: newLinkTrail() };
   s.trustedOrigins.add(c.origin);
   const widest = Math.max(...crawl.viewports);
 
