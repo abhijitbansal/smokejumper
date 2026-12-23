@@ -4,7 +4,8 @@
  */
 import type { Page } from 'playwright';
 import { describe, expect, it, vi } from 'vitest';
-import type { CheckContext, RawFinding } from '@smokejumper/core';
+import { buildReport, type CheckContext, type RawFinding } from '@smokejumper/core';
+import { meta, outcome } from '../../core/test/report-builder-helpers';
 import { failedRequests } from '../src/failed-requests';
 
 const APP = 'http://app.test';
@@ -165,5 +166,26 @@ describe('a page that cannot be asked for its images', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a failed image of another origin whose path holds a token', () => {
+  // the shape of a private file on a CDN: nothing in the path says that the run of hex is a secret
+  const secret = '9f8c2d1a7b6e5f4c3d2a1b0c9e8f7a6d';
+  const src = `${CDN}/private/${secret}/avatar.png`;
+
+  it('is reported with that part masked, in the message and the address of the request', async () => {
+    const found = await findings([{ url: src, status: 403 }], [{ src }]);
+    const report = buildReport(outcome(found.map((f) => ({ ...f, checkId: 'failed-requests', route: '/a', url: 'http://app.test/a', viewport: 375, specId: 'a', evidence: {} }))), meta, { baseline: null, specs: [] });
+
+    expect(report.findings[0]?.message).toBe(`Cross-origin image ${CDN}/private/REDACTED/avatar.png failed: 403 ${NOTE}`);
+    expect(report.findings[0]?.request?.url).toBe(`${CDN}/private/REDACTED/avatar.png`);
+    expect(JSON.stringify(report)).not.toContain(secret);
+  });
+
+  it('keeps the target it had, so the baseline still matches it', async () => {
+    const found = await findings([{ url: src, status: 403 }], [{ src }]);
+
+    expect(found.map((f) => f.target)).toEqual([`GET img.example.test/private/${secret}/avatar.png 403`]);
   });
 });
