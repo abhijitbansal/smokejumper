@@ -29,25 +29,54 @@ const TOKEN_WORDS: ReadonlySet<string> = new Set([
 // an id that may stand between such a word and the token: a number, or up to 8 characters that are no plain word, as in
 // `/reset/MQ/<token>/` of Django and `/email/verify/1/<hash>` of Laravel
 const SHORT_ID = /^(?:\d+|(?![a-z]+$).{1,8})$/;
+// django-allauth: `/password/reset/key/<id>-<token>/`
+const WORDS_BETWEEN: ReadonlySet<string> = new Set(['key']);
 // a longer id between them is one only when it is a number in base64, as Django writes the key of a user (`MTIzNDU2Nw`)
 const BASE64_ID = /^[A-Za-z0-9_-]{9,27}$/;
 const isShortId = (segment: string): boolean =>
   SHORT_ID.test(segment) || (BASE64_ID.test(segment) && /^\d+$/.test(Buffer.from(segment, 'base64url').toString('latin1')));
 const WORD_BREAK = /[^A-Za-z]+|(?<=[a-z])(?=[A-Z])/;
-// 20 or more characters of hex or base64url, and what may follow them in a sentence or a path parameter; a file name
-// (`<hex>.png`) is none
-const LONG_RUN = /^([A-Za-z0-9_-]{20,})(?:[;&].*|[.,:!=)\]}|]*)$/;
+// what may be one token after such a word: hex and base64url, with `.` `~` `:` or an encoded `=` or `:` inside it, and
+// what may follow it in a sentence or a path parameter. Each repeat starts at a separator, so it backtracks once
+const RUN = /^([A-Za-z0-9_~-]*(?:(?:%3[ADad]|[.:](?=[A-Za-z0-9_~%-]))[A-Za-z0-9_~-]*)*)(?:[;&].*|[.,:!=)\]}|]*)$/;
+const TOKEN_CHARS = 20;
+// the parts of such a run
+const PART_BREAK = /(?:%3[ADad]|[-_.~:])+/;
+// letters only, three or more: beside one, a short word with a number is a word too (`iphone15`, `2fa`, `erc20`). Its
+// letters are of one case or capitalised, with at most three more behind a number (`v2b`): a part that changes case,
+// as random base64url does, is none
+const PLAIN_WORD = /^(?:\p{Ll}{3,24}|\p{Lu}{3,24}|\p{Lu}\p{Ll}{2,23})$/u;
+const NUMBERED_WORD = /^\d{0,4}(?:\p{Ll}+|\p{Lu}\p{Ll}*|\p{Lu}+)?\d{0,4}(?:\p{Ll}{1,3}|\p{Lu}{1,3})?$/u;
+const SHORT_PART_CHARS = 8;
+// the address of a contract on a chain: public
+const CONTRACT_ADDRESS = /^0x[0-9a-f]{40}$/i;
 const HEX = /^[0-9a-f]+$/i;
-// the address of an incoming webhook, whose last part is the secret
-const WEBHOOK = /\/services\/T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/([A-Za-z0-9]{16,})/g;
-// `user:password@host`, as a URL writes user info, the host with or without a dot; `npm:react@latest` names a package.
+// the addresses of webhooks and bots, whose last part is the secret: Slack (incoming and workflow), Teams, Discord, Telegram
+const WEBHOOKS: readonly RegExp[] = [
+  /\/services\/T[A-Z0-9]{6,}\/B[A-Z0-9]{6,}\/([A-Za-z0-9]{16,})/g,
+  /\/triggers\/T[A-Z0-9]{6,}\/\d{6,}\/([A-Za-z0-9]{16,})/g,
+  /\/IncomingWebhook\/([0-9a-f]{32})/gi,
+  /\/webhooks\/\d{15,}\/([A-Za-z0-9_-]{30,})/g,
+  // the whole segment: the security check shows it so
+  /\/(bot\d{5,}:[A-Za-z0-9_-]{30,})/g,
+];
+// `user:password@host`, as a URL writes user info, the host a name, with or without a dot, or an IP address;
+// `npm:react@latest` names a package and `nginx:1.25@sha256:...` an image by its digest.
 // No length bound: another rule's mask can shorten a part, and the first pass must see what a second would. It is
 // anchored, so it reads a segment once
-const USER_INFO = /^([^\s:@]*):\S+@[A-Za-z]/;
+const USER_INFO = /^([^\s:@]*):\S+@(?!sha\d{1,3}:)(?:[A-Za-z]|\[|\d{1,3}(?:\.\d{1,3}){3})/;
 const PACKAGE_REGISTRIES: ReadonlySet<string> = new Set(['npm', 'jsr']);
-const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24}))/g;
-// `vue@3.4.21/dist/vue.js`, `logo@2x.png`, `icon@dark.svg`: a version or a file, not an address
-const FILE_ENDING = /^(?:avif|bmp|css|gif|html?|ico|jpe?g|js|jsx|json|map|mjs|cjs|mp4|pdf|png|scss|svg|svelte|ts|tsx|txt|vue|webm|webp|woff2?|xml)$/i;
+// the ending keeps the digits behind it, so that `clip@hd.mp3` is read as ending in `mp3`
+const EMAIL = /[A-Za-z0-9._%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.)+([A-Za-z]{2,24}\d*))/g;
+// `vue@3.4.21/dist/vue.js`, `logo@2x.png`, `icon@dark.svg`: a version or a file, not an address. An ending that is also
+// a top-level domain (`md`, `zip`, `mov`) is not listed
+const FILE_ENDINGS =
+  'apk|avif|bmp|cjs|css|csv|dmg|docx|eot|flac|gif|hei[cf]|html?|ico|ipa|jpe?g|js|jsx|json|m4[av]|map|mjs|mp[34]|ogg|otf|pdf|png|pptx|scss|svelte|svg|tiff?|ts|tsx|ttf|txt|vue|wasm|wav|webm|webmanifest|webp|woff2?|xlsx|xml|ya?ml';
+const FILE_ENDING = new RegExp(`^(?:${FILE_ENDINGS})$`, 'i');
+// a file at the end of a run, perhaps with its line and column
+const FILE_NAME = new RegExp(`\\.(?:${FILE_ENDINGS})(?::\\d+)*$`, 'i');
+// the tag or branch of a package: `lodash@release.next`, `repo@main.branch`
+const REF_ENDING = /^(?:alpha|beta|branch|canary|latest|next|nightly|stable)$/i;
 const PIXEL_DENSITY = /^\d+(?:\.\d+)?x\./i;
 const VERSION = /^\d+\.\d+\./;
 // `snapshots/shop@1440.yml`, `traces/shop@375-flows.zip`: the files of a page pass, named after the route and the width
@@ -59,17 +88,32 @@ const VERB = /^[a-z]+(?:[A-Z][a-z]+)*$/;
 const WORD_PART = /^(?:\p{Ll}{1,24}|\p{Lu}{1,24}|\p{Lu}\p{Ll}{0,23}|\d{1,4}|[vV]\d{1,3}|\d{1,3}[xX])?$/u;
 /** A run of hex letters that no word is as long as. */
 const HEX_LETTERS = /^(?:[a-f]{16,}|[A-F]{16,})$/;
+const isWordPart = (part: string): boolean => WORD_PART.test(part) && !HEX_LETTERS.test(part);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /** Whether a decoded segment is words and short numbers between `-` `_` `.` `~`. A UUID never is. */
 export function readsAsWords(text: string): boolean {
-  return !UUID.test(text) && text.split(/[-_.~]/).every((part) => WORD_PART.test(part) && !HEX_LETTERS.test(part));
+  return !UUID.test(text) && text.split(/[-_.~]/).every(isWordPart);
 }
 
 const mixesClasses = (text: string): boolean => [/[a-z]/, /[A-Z]/, /\d/].filter((kind) => kind.test(text)).length >= 2;
 
-/** Whether `run` reads as a token: a UUID, a long hex, or base64url of mixed classes; a slug of words does not. */
-const isOpaque = (run: string): boolean => (HEX.test(run) || mixesClasses(run)) && !readsAsWords(run);
+/**
+ * Whether `run` reads as a token: it holds a UUID, or it is hex or of mixed classes and most of its characters stand in
+ * parts that are no words. One unbroken run is one part; a slug such as `iphone15-pro-max-case` is words.
+ */
+function isOpaque(run: string): boolean {
+  if (UUID.test(run)) return true;
+  const parts = run.split(PART_BREAK).filter(Boolean);
+  const all = parts.join('');
+  if (CONTRACT_ADDRESS.test(run) || !(HEX.test(all) || mixesClasses(all))) return false;
+  const amongWords = parts.some((part) => PLAIN_WORD.test(part));
+  const odd = parts.filter((part) => !isWordPart(part) && !(amongWords && part.length <= SHORT_PART_CHARS && NUMBERED_WORD.test(part)));
+  return odd.join('').length * 2 > all.length;
+}
+
+/** Whether a value behind `name:` reads as a token: `Key:Value_store` of a wiki and `key:c-major` do not. */
+const isTokenValue = (value: string): boolean => value.length > SHORT_PART_CHARS && isOpaque(value);
 
 const saysToken = (segment: string): boolean => segment.split(WORD_BREAK).some((word) => TOKEN_WORDS.has(word.toLowerCase()));
 
@@ -79,7 +123,7 @@ const saysToken = (segment: string): boolean => segment.split(WORD_BREAK).some((
  * the text would else mask more than the first.
  */
 export const followsTokenWord = (before: string, beforeThat: string, beforeHidden = false): boolean =>
-  saysToken(before) || ((beforeHidden || isShortId(before)) && saysToken(beforeThat));
+  saysToken(before) || ((beforeHidden || WORDS_BETWEEN.has(before) || isShortId(before)) && saysToken(beforeThat));
 
 /** Whether `spans` hide all of a range, those that overlap or touch taken as one (`applySpans`). Ranges are asked in order. */
 function hiddenBy(spans: readonly Span[]): (start: number, end: number) => boolean {
@@ -101,8 +145,8 @@ function hiddenBy(spans: readonly Span[]): (start: number, end: number) => boole
 function pairValue(segment: string, rules: PairRules): [number, number] | null {
   const [whole, name = '', sep = '', value = ''] = PATH_PAIR.exec(segment) ?? [];
   if (whole === undefined || !rules.isCredentialName(name)) return null;
-  // `file.ext:12` names a place in a file, not a pair
-  if (sep === ':' && (name.includes('.') || LINE_AND_COLUMN.test(value) || VERB.test(value))) return null;
+  // `file.ext:12` names a place in a file, not a pair; behind a `:` only what reads as a token is one
+  if (sep === ':' && (name.includes('.') || LINE_AND_COLUMN.test(value) || VERB.test(value) || !isTokenValue(value))) return null;
   return [name.length + 1, whole.length];
 }
 
@@ -123,8 +167,14 @@ const holdsPair = (text: string, rules: PairRules): boolean => rules.holdsCreden
 const holdsEncodedPair = (written: string, rules: PairRules): boolean =>
   written.split(/[;&]/).some((part) => !holdsPair(part, rules) && readings(part, rules).slice(1).some((text) => holdsPair(text, rules)));
 
-const holdsEmail = (text: string): boolean =>
-  text.includes('@') && Array.from(text.matchAll(EMAIL)).some(([, domain = '', ending = '']) => !FILE_ENDING.test(ending) && !PIXEL_DENSITY.test(domain) && !VERSION.test(domain) && !PAGE_FILE.test(domain));
+/** Whether a match of `EMAIL` is an address: not a file or a package, and not a social name (`@jane@mastodon.social`). */
+function isAddress(match: RegExpExecArray): boolean {
+  const [, domain = '', ending = ''] = match;
+  if (match.input[match.index - 1] === '@' || FILE_ENDING.test(ending) || REF_ENDING.test(ending)) return false;
+  return !PIXEL_DENSITY.test(domain) && !VERSION.test(domain) && !PAGE_FILE.test(domain);
+}
+
+const holdsEmail = (text: string): boolean => text.includes('@') && Array.from(text.matchAll(EMAIL)).some(isAddress);
 
 const holdsUserInfo = (text: string): boolean =>
   text.split('/').some((part) => {
@@ -144,8 +194,8 @@ function segmentSpans(segment: string, at: number, afterWord: boolean, rules: Pa
   const spans: Span[] = [];
   const value = pairValue(segment, rules);
   if (value !== null) spans.push(hiddenSpan(at + value[0], at + value[1]));
-  const run = afterWord ? LONG_RUN.exec(segment)?.[1] : undefined;
-  if (run !== undefined && isOpaque(run)) spans.push(hiddenSpan(at, at + run.length));
+  const run = afterWord ? RUN.exec(segment)?.[1] : undefined;
+  if (run !== undefined && run.length >= TOKEN_CHARS && !FILE_NAME.test(run) && isOpaque(run)) spans.push(hiddenSpan(at, at + run.length));
   return spans;
 }
 
@@ -172,10 +222,12 @@ export function pathSpans(text: string, rules: PairRules, found: readonly Span[]
     const end = at + segment.length;
     previous = { end, segment, before, hidden: isHidden(at, end) || own.some((span) => span.start <= at && span.end >= end) };
   }
-  for (const match of text.matchAll(WEBHOOK)) {
-    const secret = match[1] as string;
-    const end = match.index + match[0].length;
-    spans.push(hiddenSpan(end - secret.length, end));
+  for (const webhook of WEBHOOKS) {
+    for (const match of text.matchAll(webhook)) {
+      const secret = match[1] as string;
+      const end = match.index + match[0].length;
+      spans.push(hiddenSpan(end - secret.length, end));
+    }
   }
   return spans;
 }
