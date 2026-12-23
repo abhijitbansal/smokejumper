@@ -3,10 +3,11 @@
  * names no element or several, and an `expect` that holds before the flow starts. Warnings only: an answer that is accepted
  * stays accepted, and the run decides. Steps and sentences are parsed by the rules the run uses (`@smokejumper/ai`), and
  * matched in the run's order: controls before texts, a whole name before a part of one, and several never settled, but
- * that plain links to one address count as one (`flow-places.ts` in `@smokejumper/ai`). Page text shows no script handler
- * and no target of a link, so of links with one address a warning says only that a run may stop there.
+ * that plain links to one address count as one (`flow-places.ts` in `@smokejumper/ai`), unless the step deletes or signs
+ * out or they lead to the page itself. Page text shows no script handler and no target of a link, so of other links with
+ * one address a warning says only that a run may stop there.
  */
-import { parseExpectRule, parseStepRule, urlAssertionHolds, type RuleCandidate } from '@smokejumper/ai';
+import { namesADeed, parseExpectRule, parseStepRule, urlAssertionHolds, type RuleCandidate } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
 import type { Flow } from '@smokejumper/spec';
 import { plainLine } from '../text';
@@ -87,7 +88,9 @@ const controlRoles = (alternatives: readonly RuleCandidate[]): string[] =>
 type MayTake = 'one-address' | 'unshown';
 type Answer = { found: true } | { found: false; several: number; mayTake?: MayTake };
 
-function mayTakeOf(role: string, found: readonly Node[], pageURL: string): MayTake | undefined {
+/** `deed`: the step signs out or deletes, and a run then takes none of several, whatever they are. */
+function mayTakeOf(role: string, found: readonly Node[], pageURL: string, deed: boolean): MayTake | undefined {
+  if (deed) return undefined;
   if (role === 'menuitem') return 'unshown';
   return role === 'link' && leadToOneAddress(found, pageURL) ? 'one-address' : undefined;
 }
@@ -95,12 +98,18 @@ function mayTakeOf(role: string, found: readonly Node[], pageURL: string): MayTa
 /** The roles that a run asks by a part of a name only when no text says the name exactly (D471). */
 const TOGGLE_ROLES: ReadonlySet<string> = new Set(['switch', 'checkbox', 'radio']);
 
-/** The address a link leads to; `null` for one that no click follows to a page: none, `#`, or not http(s). */
+const withoutFragment = (address: string): string => address.split('#')[0] as string;
+
+/**
+ * The address a link leads to; `null` for one that is surely not plain: none, `#`, not http(s), or this page again. With a
+ * fragment the page itself can be a plain link, when the fragment names an element of it, which page text does not show.
+ */
 function addressOf(node: Node, pageURL: string): string | null {
   if (node.url === undefined || node.url === '' || node.url === '#') return null;
   try {
     const at = new URL(node.url, pageURL);
-    return /^https?:$/.test(at.protocol) ? at.href : null;
+    const again = at.hash === '' && withoutFragment(at.href) === withoutFragment(new URL(pageURL).href);
+    return /^https?:$/.test(at.protocol) && !again ? at.href : null;
   } catch {
     return null;
   }
@@ -115,14 +124,14 @@ function leadToOneAddress(links: readonly Node[], pageURL: string): boolean {
  * One pass of the run over the roles: the first role that one element answers for is taken, also after a role that several
  * answered for. Links are one choice only when no earlier role was left open.
  */
-function answering(nodes: readonly Node[], roles: readonly string[], matches: (node: Node) => boolean, pageURL: string): Answer {
+function answering(nodes: readonly Node[], roles: readonly string[], matches: (node: Node) => boolean, page: { url: string; deed: boolean }): Answer {
   let several = 0;
   let choice: Answer | undefined;
   for (const role of roles) {
     const found = nodes.filter((n) => n.role === role && matches(n));
     if (found.length === 1) return { found: true };
     if (found.length === 0) continue;
-    const mayTake = several === 0 ? mayTakeOf(role, found, pageURL) : undefined;
+    const mayTake = several === 0 ? mayTakeOf(role, found, page.url, page.deed) : undefined;
     if (mayTake === undefined) several = Math.max(several, found.length);
     else choice ??= { found: false, several: found.length, mayTake };
   }
@@ -130,14 +139,17 @@ function answering(nodes: readonly Node[], roles: readonly string[], matches: (n
 }
 
 /** Whether one control answers, by its whole name and then by a part of it; else how many shared a name. */
-function controlsNamed(nodes: readonly Node[], roles: readonly string[], name: string, pageURL: string): Answer {
-  const said = nodes.some((n) => n.name === name || n.text === name);
+function controlsNamed(nodes: readonly Node[], roles: readonly string[], name: string, page: { url: string; deed: boolean }): Answer {
+  // whether a text says the name, and a box has it whole, a run asks without case
+  const says = (written: string | undefined): boolean => written?.toLowerCase() === name.toLowerCase();
+  const said = nodes.some((n) => says(n.name) || says(n.text));
+  const partOnly = (role: string): boolean => TOGGLE_ROLES.has(role) && !nodes.some((n) => n.role === role && says(n.name));
   const passes = [
     { roles, matches: (n: Node) => n.name === name },
-    { roles: said ? roles.filter((role) => !TOGGLE_ROLES.has(role)) : roles, matches: (n: Node) => holds(n.name ?? '', name) },
+    { roles: said ? roles.filter((role) => !partOnly(role)) : roles, matches: (n: Node) => holds(n.name ?? '', name) },
   ];
   for (const pass of passes) {
-    const answer = answering(nodes, pass.roles, pass.matches, pageURL);
+    const answer = answering(nodes, pass.roles, pass.matches, page);
     if (answer.found || answer.several > 1) return answer;
   }
   return { found: false, several: 0 };
@@ -176,7 +188,7 @@ function severalWords(name: string, { several, mayTake }: { several: number; may
 function clickWarning(flow: Flow, nodes: readonly Node[], cut: boolean, pageURL: string): string | null {
   const click = firstClick(flow.steps);
   if (click === null) return null;
-  const answer = controlsNamed(nodes, click.roles, click.name, pageURL);
+  const answer = controlsNamed(nodes, click.roles, click.name, { url: pageURL, deed: namesADeed(click.step) });
   if (answer.found) return null;
   const said = `"${click.step}": `;
   if (answer.several > 1) return `${said}${severalWords(click.name, answer)}`;

@@ -117,6 +117,7 @@ describe('plan --ingest about a Click of a flow', () => {
 
 /** A page text with one link or control per line, each link with the address it is given. */
 const links = (...addresses: string[]): string => addresses.map((address) => `- link "Read more":\n  - /url: "${address}"`).join('\n');
+const namedLinks = (name: string, address: string): string => links(address, address).replaceAll('Read more', name);
 const MAY_STOP = 'all links to one address: the page text does not show that they are plain links, so a run may stop here';
 const clicked = async (step: string, snapshot: string): Promise<string[]> => (await ingest([flow([step])], {}, snapshot)).warnings;
 const readMore = (rest: string): string => `${WHERE} "Click Read more": ${rest}`;
@@ -163,6 +164,29 @@ describe('plan --ingest about a Click that several elements answer', () => {
 
   it('warns of switches that have the name in part when no text says it exactly', async () => {
     expect(await clicked('Click Archive', `${toggles}- text: The Archive holds old mail\n`)).toEqual([`${WHERE} "Click Archive": 2 controls of the page are named "Archive", so a run takes neither`]);
+  });
+
+  it('compares the name a text says without case, as a run does', async () => {
+    expect(await clicked('Click archive', `${toggles}- heading "Archive" [level=2]\n`)).toEqual([]);
+  });
+
+  it('still asks a kind of box by a part of its name when one of that kind is named whole in another case', async () => {
+    const snapshot = '- switch "Archive"\n- switch "Archive old mail"\n- text: Archive\n';
+    expect(await clicked('Click archive', snapshot)).toEqual([`${WHERE} "Click archive": 2 controls of the page are named "archive", so a run takes neither`]);
+  });
+
+  it.each([
+    ['links under a name that deletes', 'Delete', namedLinks('Delete', '/a')],
+    ['links under a name that signs out', 'Sign out', namedLinks('Sign out', '/a')],
+    ['menu items under a name that signs out', 'Log out', '- menuitem "Log out"\n- menuitem "Log out"\n'],
+    ['links to the page itself', 'Plans', namedLinks('Plans', '/pricing')],
+    ['links to the page itself with an empty fragment', 'Plans', namedLinks('Plans', 'http://localhost:3100/pricing#')],
+  ])('says a run takes none of %s', async (_name, name, snapshot) => {
+    expect(await clicked(`Click ${name}`, snapshot)).toEqual([`${WHERE} "Click ${name}": 2 controls of the page are named "${name}", so a run takes neither`]);
+  });
+
+  it('says only that a run may stop at links to a fragment of the page, which can name an element of it', async () => {
+    expect(await clicked('Click Read more', links('#plans', '#plans'))).toEqual([readMore(`2 controls of the page are named "Read more", ${MAY_STOP}`)]);
   });
 
   it('still asks a button by a part of its name when a text says the name exactly', async () => {

@@ -327,6 +327,8 @@ describe('renderAnalysisPackMarkdown', () => {
     expect([...listed, ...left].sort()).toEqual(numbers.flatMap((i) => [`F${i}`, `F${300 + i}`]).sort());
   });
 
+  const FEWER_CALLS = 'A route with flags gives only its slowest call, its largest call and at most 3 repeated calls of each kind, to keep the pack small: read the rest in the request logs.';
+  const NO_CALLS = 'The calls of each route are left out to keep the pack small: read them in the request logs.';
   const longRoute = (i: number, characters: number): string => `/r${String(i).padStart(2, '0')}/`.padEnd(characters, 'x');
   // a file name of a run is short whatever its route is
   const onRoute = (route: string, name: string): PageStats => page({ route, key: `${name}@1440`, requestLog: `requests/${name}@1440.json` });
@@ -357,9 +359,28 @@ describe('renderAnalysisPackMarkdown', () => {
     const stats = statsOf(routeNames(25).map((route) => page({ route })), [flag('F1', '/r00')]);
     const md = renderAnalysisPackMarkdown(buildAnalysisPack(stats, `/tmp/${'d'.repeat(5500)}`, noPurposes), stats);
     expect(md.length).toBeLessThanOrEqual(40_000);
-    expect(md).toContain("--ingest '/tmp/ddd");
-    expect(md).toMatch(/\nThe pack is cut here to stay under 40,000 characters: `[^`]*analysis\/stats\.json` has every route and flag\.\n$/);
+    expect(md).toMatch(/\nThe pack is cut here to stay under 40,000 characters: `[^`]*analysis\/stats\.json` has every route and flag\.\n/);
     expect(md.match(/^```/gm)?.length ?? 0).toSatisfy((fences: number) => fences % 2 === 0);
+  });
+
+  it.each([
+    ['the cut falls after it', 5500],
+    ['the cut falls before it', 7000],
+  ])('has the command that attaches the answer once and whole when %s', (_name, characters) => {
+    const stats = statsOf(routeNames(25).map((route) => page({ route })), [flag('F1', '/r00')]);
+    const pack = buildAnalysisPack(stats, `/tmp/${'d'.repeat(characters)}`, noPurposes);
+    const md = renderAnalysisPackMarkdown(pack, stats);
+    expect(md.length).toBeLessThanOrEqual(40_000);
+    expect(md.split(`\n\`\`\`sh\n${pack.ingestCommand}\n\`\`\`\n`)).toHaveLength(2);
+  });
+
+  it('says what is lost also when nothing is flagged', () => {
+    const names = routeNames(25);
+    const stats = statsOf(names.map((route) => page({ route })));
+    const journeys = names.flatMap((route) => Array.from({ length: 60 }, (_, i) => ({ route, viewport: 1440, requestLog: `requests/${route.slice(1)}-journey-number-${i}@1440-flows.json` })));
+    const md = renderAnalysisPackMarkdown(buildAnalysisPack(stats, RUN_DIR, noPurposes, undefined, journeys), stats);
+    expect(md.split('\n')).toEqual(expect.arrayContaining([NO_CALLS, 'Long paths and messages are cut shorter still.']));
+    expect(md.length).toBeLessThanOrEqual(40_000);
   });
 
   it('cuts a long note of the compare run, so it takes no room from the routes', () => {
@@ -369,8 +390,6 @@ describe('renderAnalysisPackMarkdown', () => {
   });
 
   const manyFlags = (count: number): Flag[] => Array.from({ length: count }, (_, i) => flag(`F${i + 1}`, '/a', { kind: 'endpoint-new', endpoint: `GET /api/${i}`, message: `call ${i} ${'x'.repeat(230)}` }));
-  const FEWER_CALLS = 'Each route gives only its slowest call, its largest call and at most 3 repeated calls of each kind, to keep the pack small: read the rest in the request logs.';
-  const NO_CALLS = 'The calls of each route are left out to keep the pack small: read them in the request logs.';
 
   it.each([
     ['nothing is lost', 10, []],

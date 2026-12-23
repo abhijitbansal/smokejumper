@@ -37,6 +37,7 @@ export {
 export { ActionCache, CacheError, cacheKey, stableStringify } from './cache';
 export { parseExpectRule, parseStepRule, type RuleCandidate } from './rules';
 export { saysOffOrigin, urlAssertionHolds } from './url-match';
+export { namesADeed } from './flow-places';
 export {
   DEFAULT_SNAPSHOT_CHARS,
   PROMPT_VERSION,
