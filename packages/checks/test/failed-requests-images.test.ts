@@ -30,7 +30,15 @@ interface Image {
   body?: Style;
   /** the image's own style */
   style?: Style;
+  /** what its `style` attribute gives as a size; empty where it gives none */
+  inline?: Partial<Record<'width' | 'height', string>>;
 }
+
+/** The tags of a pixel. */
+const ASKS_0 = { width: '0', height: '0' };
+const ASKS_1 = { width: '1', height: '1' };
+/** What a broken image with alt words is drawn as: the box of its words, whatever size its tag or its style asks for. */
+const WORDS: [number, number] = [24, 18];
 
 type Style = Partial<Record<'overflowX' | 'overflowY' | 'transform' | 'translate', string>>;
 
@@ -54,13 +62,13 @@ const SCROLLED = 1000;
 /** A made-up document that holds the images, each inside its holders, its `body` and its root. */
 function documentOf(images: Image[]) {
   const documentElement: FakeElement = { style: { overflowX: 'hidden' }, parentElement: null };
-  const elements = images.map(({ src, naturalWidth = 0, complete = true, hidden = false, box = [200, 150], at = [0, 0], css = {}, attributes = {}, within = [], body = {}, style = {} }) => {
+  const elements = images.map(({ src, naturalWidth = 0, complete = true, hidden = false, box = [200, 150], at = [0, 0], css = {}, attributes = {}, within = [], body = {}, style = {}, inline = {} }) => {
     const top: FakeElement = { style: body, parentElement: documentElement };
     const holder = within.reduceRight<FakeElement>((parentElement, held) => ({ style: held, parentElement }), top);
     return {
       body: top,
       // as Chromium styles every image
-      style: { overflowX: 'clip', overflowY: 'clip', ...style },
+      style: { overflowX: 'clip', overflowY: 'clip', width: '', height: '', ...inline, ...style },
       parentElement: holder,
       src,
       currentSrc: src,
@@ -164,14 +172,16 @@ describe('an image of another origin that the page shows a gap for', () => {
     ['lies left in a box that hides what overflows, as a slide gone by', { at: [-9999, 0], within: [{}, { overflowX: 'hidden', overflowY: 'hidden' }] }],
     ['lies left in a box that a transform moved', { at: [-9999, 0], within: [{ transform: 'matrix(1, 0, 0, 1, -9999, 0)' }] }],
     ['was moved left by its own transform', { at: [-9999, 0], style: { translate: '-9999px' } }],
-    // what the tag asks for is not what CSS draws (`width: 100%; height: auto`)
-    ['is drawn large although its tag asks for 0 by 0', { box: [300, 200], attributes: { width: '0', height: '0' } }],
-    ['is drawn large although its tag asks for 1 by 1', { box: [300, 200], attributes: { width: '1', height: '1' } }],
-    ['is drawn 2 wide where its tag asks for a width of 1', { box: [2, 150], attributes: { width: '1' } }],
-    ['is drawn 2 high where its tag asks for a height of 0', { box: [200, 2], attributes: { height: '0' } }],
-    // an attribute counts for its own side only
-    ['is drawn wide where its tag asks for a width of 1, with no height', { box: [300, 0], attributes: { width: '1' } }],
-    ['is drawn high where its tag asks for a height of 1, with no width', { box: [0, 200], attributes: { height: '1' } }],
+    // a tag that asks for a pixel says nothing about a picture that the page sizes itself
+    ['asks for 0 by 0 but is sized inline, drawn as its words', { box: WORDS, attributes: ASKS_0, inline: { width: '100%', height: 'auto' } }],
+    ['asks for 0 by 0 but is sized inline, drawn 0 by 0 as with empty alt words', { box: [0, 0], attributes: ASKS_0, inline: { width: '100%', height: 'auto' } }],
+    ['asks for 0 by 0 but is sized inline, drawn 16 by 16 as with no alt', { box: [16, 16], attributes: ASKS_0, inline: { width: '100%', height: 'auto' } }],
+    ['asks for 0 by 0 but has a srcset', { box: WORDS, attributes: { ...ASKS_0, srcset: 'a.png 1x' } }],
+    ['asks for 0 by 0 but has sizes', { box: WORDS, attributes: { ...ASKS_0, sizes: '100vw' } }],
+    ['asks for 1 by 1 but is given 300 by 200 inline', { box: [300, 200], attributes: ASKS_1, inline: { width: '300px', height: '200px' }, css: { width: '300px', height: '200px' } }],
+    ['asks for 1 by 1 but is given only a height inline', { box: WORDS, attributes: ASKS_1, inline: { height: '200px' } }],
+    ['asks for a width of 1 but is computed 2 px wide, as by a style sheet', { box: [2, 150], attributes: { width: '1' }, css: { width: '2px' } }],
+    ['asks for a height of 0 but is computed 200 px high, as by a style sheet', { box: [300, 200], attributes: { height: '0' }, css: { height: '200px' } }],
   ])('is reported when it %s', async (_name, image) => {
     expect(await findings([{ url: `${CDN}/a.png`, status: 404 }], [{ src: `${CDN}/a.png`, ...image }])).toHaveLength(1);
   });
@@ -184,11 +194,14 @@ describe('an image of another origin that leaves no gap', () => {
     ['is on no img element, as a beacon or a CSS picture', []],
     ['is a pixel by its attributes', [{ src: `${CDN}/p.gif`, box: [0, 0], attributes: { width: '1', height: '1' } }]],
     ['is a pixel by its box', [{ src: `${CDN}/p.gif`, box: [1, 1] }]],
-    ['asks for a width of 1 and is drawn 1 wide', [{ src: `${CDN}/p.gif`, box: [1, 150], attributes: { width: '1' } }]],
-    ['asks for a height of 1 and is drawn 1 high', [{ src: `${CDN}/p.gif`, box: [200, 1], attributes: { height: '1' } }]],
-    ['asks for a width of 0 and is drawn with no width', [{ src: `${CDN}/p.gif`, box: [0, 150], attributes: { width: '0' } }]],
-    ['asks for a height of 0 and is drawn with no height', [{ src: `${CDN}/p.gif`, box: [200, 0], attributes: { height: '0' } }]],
-    ['asks for a width of 1 and is drawn under 1 wide', [{ src: `${CDN}/p.gif`, box: [0.5, 150], attributes: { width: '1' } }]],
+    // with alt words neither the box nor the computed size tells a pixel from a picture: what the tag asks is what is left
+    ['asks for 1 by 1 and is drawn as its words', [{ src: `${CDN}/p.gif`, box: WORDS, attributes: ASKS_1 }]],
+    ['asks for 0 by 0 and is drawn as its words', [{ src: `${CDN}/p.gif`, box: WORDS, attributes: ASKS_0 }]],
+    ['asks for a width of 1 only', [{ src: `${CDN}/p.gif`, box: [300, 200], attributes: { width: '1' } }]],
+    ['asks for 1 by 1, with inline sizes of auto and 1 px', [{ src: `${CDN}/p.gif`, box: WORDS, attributes: ASKS_1, inline: { width: 'auto', height: '1px' } }]],
+    ['asks for 0 by 0, with inline sizes of 0', [{ src: `${CDN}/p.gif`, box: WORDS, attributes: ASKS_0, inline: { width: '0px', height: '0px' } }]],
+    ['asks for 1 by 1 and is computed 1 by 1', [{ src: `${CDN}/p.gif`, box: WORDS, attributes: ASKS_1, css: { width: '1px', height: '1px' } }]],
+    ['is drawn 1 px wide, although the page sizes it', [{ src: `${CDN}/p.gif`, box: [1, 150], attributes: { width: '1', srcset: 'p.gif 1x' }, inline: { height: '150px' } }]],
     ['is hidden', [{ src: `${CDN}/p.gif`, hidden: true }]],
     ['lies wholly left of the document', [{ src: `${CDN}/p.gif`, at: [-9999, 0] }]],
     ['lies wholly above the document', [{ src: `${CDN}/p.gif`, at: [0, -9999] }]],
