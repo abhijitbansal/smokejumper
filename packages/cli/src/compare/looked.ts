@@ -1,6 +1,6 @@
 import { budgetsAsked, BUDGET_KEYS, failedPartGone, reachDiffers, signInAdded } from './asked-rule';
 import { entriesDiffer, listOf } from './coverage-settings';
-import type { FindingRec, FlowRec, PageRec, RunRec } from './record';
+import { withoutQueries, type FindingRec, type FlowRec, type PageRec, type RunRec } from './record';
 import { nowNamed } from './renames';
 import { storedGlobsMatcher } from './stored-globs';
 
@@ -39,8 +39,6 @@ interface RunIndex {
   leftOutByGlob: (pathname: string) => boolean | undefined;
 }
 
-const withoutSearch = (path: string): string => path.split('?')[0] as string;
-
 const indexes = new WeakMap<RunRec, RunIndex>();
 
 function addTo<T>(map: Map<string, T[]>, k: string, value: T): void {
@@ -58,7 +56,7 @@ function addFlowPass(index: RunIndex, page: PageRec): void {
 function buildIndex(run: RunRec): RunIndex {
   const index: RunIndex = {
     passes: new Map(), routes: new Set(), flows: new Map(), flowUnfinished: new Map(), pageFindings: new Set(), capped: new Map(),
-    visited: new Set(run.pages.filter((page) => !page.skipped).map((page) => withoutSearch(page.path))),
+    visited: new Set(run.pages.filter((page) => !page.skipped).map((page) => withoutQueries(page.path))),
     leftOutByGlob: storedGlobsMatcher(run.excluded?.globs ?? []),
   };
   for (const page of run.pages) {
@@ -234,10 +232,10 @@ function pathLeftOut(run: RunRec, f: FindingRec, path: string, isLink: boolean):
   const { excluded } = run;
   if (excluded === null) return false;
   const index = indexOf(run);
-  const pathname = withoutSearch(path);
+  const pathname = withoutQueries(path);
   if (index.visited.has(pathname)) return false;
   if (excluded.paths.has(pathname)) return true;
-  const named = index.leftOutByGlob(withoutSearch(f.fullPaths.get(path) ?? path));
+  const named = index.leftOutByGlob(withoutQueries(f.fullPaths.get(path) ?? path));
   return named === true || named === undefined || (isLink ? !excluded.globsRead : excluded.partial);
 }
 
