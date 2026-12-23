@@ -33,6 +33,6 @@ Use these values in the `category` field of a finding. Use `other` only when non
 - Evidence is required: the exact words from the page text file, or the screenshot file you looked at and what it shows. No evidence, no finding.
 - One finding per problem. A problem seen at two widths is one finding; name both widths in the detail and leave `viewport` out, or give the one where it is worst.
 - A repeated shell (the same header or footer on every route) is one finding on one route, not one per route.
-- Do not report taste, brand choices or things you cannot tell are wrong without the site's rules, or what is inside a third party's content (an advert, an embedded player).
+- Do not report taste, brand choices or things you cannot tell are wrong without the site's rules, or what is inside a third party's content (an advert, an embedded player). A third party's box that covers the site's own content is a fault of the page.
 - Small faults of one kind are one finding that lists every place. Join them; do not leave one out.
 - A claim that a link leads wrong or that something is missing names its evidence: the address in the page text, or the screenshot where the thing should be.
