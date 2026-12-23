@@ -83,6 +83,15 @@
   - When a review judges one of your spec's statements as failed, the summary and the first screen of the report name it.
   - Without an API key, your coding agent judges the page as a new visitor sees it, and on a phone it sees further than the first screen. A statement about what is left after a journey is answered `unsure`: write it as the `expect` of a flow.
 
+- Fewer findings that are true but that nobody acts on:
+
+  - A slow page or request is reported only when it is slow a second time too. A page that looked slow once gets one more load.
+  - A picture is called too large only when a right-sized one would save at least 100 KB.
+  - A missing `Secure` flag is reported only for cookies that look like a sign-in.
+  - Missing security headers are reported only for a site that has something to protect, such as a sign-in or a form that takes input. When they are left out, the run says so.
+  - The invisible focus guards of menus and dialogs are no longer accessibility findings, and a background behind a round button is no longer said to cover it.
+  - Errors logged inside another company's embedded frame are no longer reported, nor is unused code in other companies' scripts. If your own files come from a CDN on another domain, add it to `apiOrigins` to keep their unused code reported.
+
 ### Tested on public sites
 
 - The same five sites, 12 pages each: "Must fix" problems went from 21 in 0.4.0 (10 of them true) to 10 in 0.5.0 (9 true, 1 a repeat), and all listed problems from 1,653 to 389.
