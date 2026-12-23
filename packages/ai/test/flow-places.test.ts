@@ -1,7 +1,90 @@
-// The words that keep several links of one name from being one choice: a step named so never takes one of them.
+// The words that keep several links of one name from being one choice: a step named so never takes one of them. And what
+// keeps two links of one name from being one place.
 import { DESTRUCTIVE_WORDS } from '@smokejumper/core';
-import { describe, expect, it } from 'vitest';
-import { namesADeed } from '../src/flow-places';
+import type { Locator as PwLocator } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { namesADeed, placesOf } from '../src/flow-places';
+
+const PAGE = 'http://app.test/items/list';
+type Attributes = Record<string, string>;
+
+/** What the page holds of a link, as far as `placesOf` reads it; `inside` is one element in the link. */
+class FakeLink {
+  constructor(
+    private readonly written: Attributes,
+    private readonly inside: Attributes | undefined,
+    private readonly base: string,
+  ) {}
+  closest(): this {
+    return this;
+  }
+  getAttribute(name: string): string | null {
+    return this.written[name] ?? null;
+  }
+  hasAttribute(name: string): boolean {
+    return name in this.written;
+  }
+  get href(): string {
+    return new URL(this.written.href ?? '', this.base).href;
+  }
+  get protocol(): string {
+    return new URL(this.href).protocol;
+  }
+  get attributes() {
+    return Object.entries(this.written).map(([name, value]) => ({ name, value }));
+  }
+  querySelectorAll() {
+    return this.inside === undefined ? [] : [{ attributes: Object.entries(this.inside).map(([name, value]) => ({ name, value })) }];
+  }
+}
+
+/** What two links of one name on the page at `PAGE` are; `base` is where the page resolves addresses from. */
+function placesOfTwo(first: Attributes, second: Attributes, { inside, base = PAGE }: { inside?: [Attributes, Attributes]; base?: string } = {}) {
+  const nodes = [new FakeLink(first, inside?.[0], base), new FakeLink(second, inside?.[1], base)];
+  const matches = { evaluateAll: async (read: (n: unknown[], arg: unknown) => unknown, arg: unknown) => read(nodes, arg) };
+  return placesOf(matches as unknown as PwLocator, 'a', []);
+}
+
+describe('two links of one name', () => {
+  beforeAll(() => {
+    vi.stubGlobal('HTMLAnchorElement', FakeLink);
+    vi.stubGlobal('HTMLAreaElement', class {});
+    vi.stubGlobal('location', { href: PAGE });
+    vi.stubGlobal('document', { querySelector: () => null });
+  });
+  afterAll(() => vi.unstubAllGlobals());
+
+  const link = { href: '/reference' };
+
+  it.each(['aria-describedby', 'aria-labelledby'])('are not one choice when they differ in %s', async (name) => {
+    expect(await placesOfTwo({ ...link, [name]: 'row-1' }, { ...link, [name]: 'row-2' })).toBe('unclear');
+  });
+
+  it('are not one choice when the pictures inside them differ in alt', async () => {
+    expect(await placesOfTwo(link, link, { inside: [{ alt: 'Ann' }, { alt: 'Bob' }] })).toBe('unclear');
+  });
+
+  it.each(['_', 'data-on-click', 'data-on-click__debounce.500ms', 'data-on:click', 'data-on:click__once', 'data-turbo-stream', 'data-modal-toggle', 'data-ajax', 'popovertarget'])(
+    'are not one choice when both are handled by %s',
+    async (name) => {
+      expect(await placesOfTwo({ ...link, [name]: 'x' }, { ...link, [name]: 'x' })).toBe('unclear');
+    },
+  );
+
+  // each leads to another path than the page's, so only its ending keeps it from being plain
+  it.each(['/#', './#', '/#!', '/#0', '?', '/reference#', '/reference?', '/reference?#'])('are not one choice when their address is written "%s"', async (href) => {
+    expect(await placesOfTwo({ href }, { href }, { base: 'http://app.test/' })).toBe('unclear');
+  });
+
+  it.each(['/reference', '/reference#top', '/reference#0a', '/reference#!help', '/#/', '/reference?page=0', '/reference?q=why?x'])('are one choice when their address is written "%s"', async (href) => {
+    expect(await placesOfTwo({ href }, { href })).toBe('one');
+  });
+
+  it('are one choice when their descriptions and pictures are the same', async () => {
+    const same = { ...link, 'aria-describedby': 'row-1', 'aria-labelledby': 'name-1' };
+    expect(await placesOfTwo(same, same, { inside: [{ alt: 'Docs' }, { alt: 'Docs' }] })).toBe('one');
+  });
+});
 
 describe('a step that names a deed', () => {
   it.each([

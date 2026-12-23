@@ -23,12 +23,17 @@ export const PLACES_NOTE: Readonly<Record<Places, string>> = {
 
 /** Attributes by which a script or a library handles a click: by their beginning, and by their whole name. */
 const HANDLED = {
-  prefixes: ['on', '@', 'v-on:', 'x-on:', 'hx-', 'data-hx-', 'wire:', 'phx-', 'up-'],
-  names: ['ng-click', 'data-ng-click', 'jsaction', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-dismiss', 'data-bs-dismiss', 'data-turbo-method', 'data-turbo-confirm'],
+  // the two click attributes of Datastar take modifiers in their name (`data-on:click__once`)
+  prefixes: ['on', '@', 'v-on:', 'x-on:', 'hx-', 'data-hx-', 'wire:', 'phx-', 'up-', 'data-on-click', 'data-on:click'],
+  names: [
+    ...['ng-click', 'data-ng-click', 'jsaction', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-dismiss', 'data-bs-dismiss', 'data-turbo-method', 'data-turbo-confirm'],
+    // hyperscript, Turbo streams, Flowbite, jQuery Mobile and the browser's own popover
+    ...['_', 'data-turbo-stream', 'data-modal-toggle', 'data-ajax', 'popovertarget'],
+  ],
 };
 
-/** Besides `data-*`, what a person or a script can tell two links to one address apart by. */
-const TOLD_APART = ['id', 'title', 'aria-label'];
+/** Besides `data-*`, what a person or a script can tell two links to one address apart by; `alt` is a picture's inside. */
+const TOLD_APART = ['id', 'title', 'aria-label', 'aria-describedby', 'aria-labelledby', 'alt'];
 
 /**
  * `data-*` attributes that say nothing about what a click does, so a header and a footer link may differ in them: test
@@ -59,10 +64,11 @@ export function namesADeed(words: string): boolean {
 
 /**
  * Reads where the matches lead. A link is surely plain when nothing on it says that a script handles the click, its
- * address as written is no fragment, and it does not lead to the path the flow is on. Two such links are one place when
- * their address as the browser resolves it (query and fragment too), their target, their `download`, their `id`, `title`,
- * `aria-label` and `data-*` attributes are the same, the `data-*` of `UNTELLING` aside. A listener added by script is not seen. `control` selects what a person can act on, as
- * `severalMatches` counts it; `listed` is `crawl.excludeQuery`.
+ * address as written is no fragment, its address does not end as a placeholder does (a bare `#`, `#!`, `#0` or `?`), and
+ * it does not lead to the path the flow is on. Two such links are one place when their address as the browser resolves
+ * it (query and fragment too), their target, their `download`, the attributes of `TOLD_APART` and their `data-*`
+ * attributes are the same, the `data-*` of `UNTELLING` aside. A listener added by script is not seen. `control` selects
+ * what a person can act on, as `severalMatches` counts it; `listed` is `crawl.excludeQuery`.
  */
 export async function placesOf(matches: PwLocator, control: string, listed: readonly string[]): Promise<Places> {
   const found = await matches.evaluateAll(
@@ -80,8 +86,9 @@ export async function placesOf(matches: PwLocator, control: string, listed: read
           const url = new URL(address);
           return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
         };
-        // a fragment as written is a placeholder whatever a `base` makes of it
-        const plain = href !== '' && !href.startsWith('#') && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && path(at.href) !== path(location.href);
+        // a fragment as written is a placeholder whatever a `base` makes of it, and so is `/#` or `./?`, written after a path
+        const placeholder = href.startsWith('#') || /(#[!0]?|\?)$/.test(at.href);
+        const plain = href !== '' && !placeholder && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && path(at.href) !== path(location.href);
         const target = at.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
         const tells = (name: string): boolean => apart.includes(name) || (name.startsWith('data-') && !untelling.names.includes(name) && !untelling.prefixes.some((prefix) => name.startsWith(prefix)));
         const data = JSON.stringify(attributes.filter(({ name }) => tells(name)).map(({ name, value }) => `${name}=${value}`).sort());

@@ -43,7 +43,9 @@ const ACTING_PARTS: Array<[string, string]> = [
   ['span role="menuitemcheckbox"', 'span'],
 ];
 /** Attributes that say a script or a library handles the click. */
-const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click', 'up-method', 'up-follow', 'data-dismiss', 'data-bs-dismiss'];
+const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click', 'up-method', 'up-follow', 'data-dismiss', 'data-bs-dismiss', '_', 'data-on-click', 'data-on:click__once', 'data-turbo-stream', 'data-modal-toggle', 'data-ajax', 'popovertarget'];
+/** Addresses that end as a placeholder does, each to another path than the page that holds them. */
+const PLACEHOLDERS = ['/#', '/#!', '/#0', '/reference?'];
 /** Two buttons of one word; reading an attribute of the first runs `script` first. */
 const hooked = (script: string): string =>
   page(`<button id="first">Copy link</button><button id="second">Copy key</button><script>
@@ -185,6 +187,10 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/title-differs': respond.html(page('<a href="/reference" title="Open Ann">Open</a><a href="/reference" title="Open Bob">Open</a>')),
         '/aria-differs': respond.html(page('<a href="/reference" aria-label="Open Ann">Open</a><a href="/reference" aria-label="Open Bob">Open</a>')),
         '/id-inside-differs': respond.html(page('<a href="/reference"><span id="three">Open</span></a><a href="/reference"><span id="four">Open</span></a>')),
+        '/describedby-differs': respond.html(page('<a href="/reference" aria-describedby="ann">Open</a><a href="/reference" aria-describedby="bob">Open</a>')),
+        '/labelledby-differs': respond.html(page('<a href="/reference" aria-labelledby="one">Open</a><a href="/reference" aria-labelledby="two">Open</a><p id="one" hidden>Open</p><p id="two" hidden>Open</p>')),
+        '/alt-differs': respond.html(page('<a href="/reference" aria-label="Open"><img alt="Ann" src="data:,"></a><a href="/reference" aria-label="Open"><img alt="Bob" src="data:,"></a>')),
+        ...Object.fromEntries(PLACEHOLDERS.map((href, i) => [`/placeholder-${i}`, respond.html(page(twins(`href="${href}"`)))])),
         '/deed-erase': respond.html(page('<a href="/reference">Löschen</a><a href="/reference">Löschen</a>')),
         // the name of the step signs out or deletes: the links are never one choice, however plain
         '/deed-delete': respond.html(page('<a href="/reference">Delete</a><a href="/reference">Delete</a>')),
@@ -350,6 +356,10 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
 
   it.each([
     ['are told apart by their aria-label', '/aria-differs', 'Open'],
+    ['are told apart by their description', '/describedby-differs', 'Open'],
+    ['are told apart by what labels them', '/labelledby-differs', 'Open'],
+    ['are told apart by the alt of a picture inside', '/alt-differs', 'Open'],
+    ...PLACEHOLDERS.map((href, i): [string, string, string] => [`are written "${href}"`, `/placeholder-${i}`, 'Open']),
   ])('takes none of two links that %s', async (_what, url, name) => {
     const { result } = await runLinks(url, `Click "${name}"`);
     expect(result.steps).toMatchObject([{ status: 'skipped-no-model', reason: expect.stringContaining(NOT_PLAIN) }]);
