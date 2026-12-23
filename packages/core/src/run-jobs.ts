@@ -224,7 +224,7 @@ function recordFlows(s: RunSession, spec: Spec, width: number, result: FlowPassR
   }
 }
 
-export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: string): Promise<void> {
+export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: string, narrowWidth?: number): Promise<void> {
   const { plan, deps } = s;
   const route = spec.frontmatter.route;
   const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
@@ -241,7 +241,9 @@ export async function runFlowJob(s: RunSession, spec: Spec, width: number, key: 
   const { links } = await authFor(s, authName);
   const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
   const signInAgain = byHandState(s, authName);
-  const result = await passWithRefresh(s, authName, route, storageState, (state) => runFlowPass(flowPassInput(s, spec, width, key, url, links, signInAgain, state)));
+  const result = await passWithRefresh(s, authName, route, storageState, (state) =>
+    runFlowPass({ ...flowPassInput(s, spec, width, key, url, links, signInAgain, state), ...(narrowWidth !== undefined ? { narrowWidth } : {}) }),
+  );
   recordFlows(s, spec, width, result);
   reportProgress(s, id, { findings: result.findings, warnings: result.warnings, startedAt });
 }

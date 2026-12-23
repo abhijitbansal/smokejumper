@@ -7,3 +7,4 @@
 - `review --ingest` and `analyze --ingest` say what they attached, and the hint about spec proposals appears only when the answer updates specs.
 - Full-page screenshots are complete: the page is scrolled first, so lazy pictures and content that appears on scroll are in them. A long page also gets its first three slices, at a size that stays readable.
 - `review` also writes a visual pass, a second job that looks at the pictures only and asks ten questions about each page on a phone and on a wide screen (`--no-visual` leaves it out). `review --ingest` can be given several answer files and merges them; it refuses the same finding twice.
+- When your agent judges a spec's invariants, it now sees the page at the narrowest width of the run as well as the widest, and a rule passes only when it holds in both.

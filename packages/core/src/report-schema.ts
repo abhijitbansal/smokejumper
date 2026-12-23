@@ -193,6 +193,7 @@ const judgeInput = z.object({
   screenshot: reportName,
   snapshot: reportName,
   reason: z.enum(['no model', 'budget', 'call failed', 'no verdict']),
+  narrow: z.object({ viewport: z.number(), screenshot: reportName }).optional(),
 });
 const impact = z.object({
   affected: z.array(reportName),

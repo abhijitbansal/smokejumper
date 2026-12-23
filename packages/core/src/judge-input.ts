@@ -36,3 +36,15 @@ export async function saveJudgeInput(page: Page, specId: string, runDir: string,
   await writeFile(join(runDir, snapshot), text);
   return { screenshot, snapshot };
 }
+
+/** The flow pass's picture of the judged page at the narrowest width of the run (D444), relative to the run directory. */
+export const judgeNarrowPath = (specId: string): string => `screenshots/${specId}-judge-narrow.png`;
+
+/** Saves the first screen of `page`, already at its narrow width, at `judgeNarrowPath` and returns that path. */
+export async function saveJudgeNarrow(page: Page, specId: string, runDir: string): Promise<string> {
+  const screenshot = judgeNarrowPath(specId);
+  const png = await page.screenshot({ type: 'png', timeout: 10_000 });
+  await mkdir(join(runDir, 'screenshots'), { recursive: true });
+  await writeFile(join(runDir, screenshot), png);
+  return screenshot;
+}

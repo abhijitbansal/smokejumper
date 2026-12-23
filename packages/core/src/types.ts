@@ -270,6 +270,11 @@ export interface JudgeInput {
   snapshot: string;
   /** why no model verdict was made: no model, the budget ran out, the call failed, or it gave no verdict for an invariant */
   reason: 'no model' | 'budget' | 'call failed' | 'no verdict';
+  /**
+   * The same page at the narrowest width of the run (D444): `screenshots/<spec id>-judge-narrow.png`, or the page pass
+   * screenshot for a spec with no flows. Absent for a run at one width and when that picture could not be taken.
+   */
+  narrow?: { viewport: number; screenshot: string };
 }
 export interface Judge {
   /** baseURL: the app origin; a page on another origin is never sent to the model */
