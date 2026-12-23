@@ -1,6 +1,14 @@
 # The answer file
 
-Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, with `reviewed` for what you looked at, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict), and with `specUpdates` when the pack has a "Specs you may refresh" section. Unknown keys are rejected.
+Write one JSON file: `<run directory>/review/answer.json` (the [visual pass](#the-visual-answer) writes a second one). `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, with `reviewed` for what you looked at, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict), and with `specUpdates` when the pack has a "Specs you may refresh" section. Unknown keys are rejected.
+
+## Contents
+
+- [Fields](#fields)
+- [The visual answer](#the-visual-answer)
+- [Writing it](#writing-it)
+
+An answer:
 
 ```json
 {
@@ -53,6 +61,35 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
 | `detail` | yes | 1 to 1000 characters |
 | `evidence` | yes | 1 to 500 characters: the exact quoted text, or the screenshot path and what it shows |
 | `suggestion` | no | up to 500 characters |
+| `loss` | in a visual answer | 1 to 500 characters, one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. Every finding of `visual-answer.json` needs it; in `answer.json` it is optional |
+
+Two findings with the same `route`, `title` and `category` are one too many: name the element in the `title` to tell them apart. Attaching two answer files refuses such a pair; one file alone keeps both and numbers the later title.
+
+## The visual answer
+
+`review/visual.md` asks a second job, which looks at pictures only, to write `<run directory>/review/visual-answer.json`. Its shape is this file's: `reviewer`, `findings` with `category` `visual` or `layout` and a `loss` each, and `answers`. It has no `judgments` and no `specUpdates`.
+
+```json
+{
+  "reviewer": { "model": "claude-haiku-5-5" },
+  "answers": [{ "route": "/pricing", "viewport": 375, "question": 1, "found": true }],
+  "findings": [
+    {
+      "route": "/pricing",
+      "viewport": 375,
+      "category": "visual",
+      "severity": "high",
+      "confidence": "high",
+      "title": "The cookie notice covers the Pro price",
+      "detail": "The notice at the foot lies over \"$12 / month\" of the Pro card.",
+      "loss": "A visitor cannot read the price of the plan.",
+      "evidence": "screenshots/pricing@375.png"
+    }
+  ]
+}
+```
+
+`answers` holds one entry for each question of each page and width: `route`, `viewport`, `question` (1 to 10) and `found`, no page and question twice. It helps the pass look once per question; it is not proof that anything was looked at, so never report it as coverage.
 
 ### Each verdict in `judgments`
 

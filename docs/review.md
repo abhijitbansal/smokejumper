@@ -150,7 +150,7 @@ Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot
 
 ## The answer format
 
-One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above), `answers` (the answered questions of the [visual pass](#the-visual-pass): `route`, `viewport`, `question` 1 to 10, `found`; no page and question twice) and `appVersion` (see below). Unknown keys are rejected. Each finding:
+One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above), `answers` (the answered questions of the [visual pass](#the-visual-pass), a reading aid only: `route`, `viewport`, `question` 1 to 10, `found`; no page and question twice) and `appVersion` (see below). Unknown keys are rejected. Each finding:
 
 | Field | Value |
 | --- | --- |
@@ -162,6 +162,7 @@ One JSON file with `reviewer` (required: an object whose `model`, up to 200 char
 | `detail` | 1 to 1000 characters |
 | `evidence` | 1 to 500 characters: the exact quoted text, or the screenshot and what it shows. No evidence, no finding |
 | `suggestion` | optional, up to 500 characters |
+| `loss` | 1 to 500 characters: what a visitor cannot do, misreads, misses or mistrusts because of it. Required for every finding of the [visual pass](#the-visual-pass), optional otherwise |
 
 ```json
 {
@@ -188,13 +189,17 @@ The screenshots of `pack.md` show the first viewport only (the top of the page, 
 
 ## The visual pass
 
-A pack with routes also writes `review/visual.md` (D443): a second, separate job that looks at pictures only, the way a careful manual tester does. For each route it lists, at the narrowest and the widest width of the pack, the first screen and the first three slices of the page from the top (see [config.md](config.md#capture)), and asks ten questions of every page and width: what is covered, what touches an edge, alignment, size and space, pictures, state, readability, repeats and gaps, words, and phone against laptop. Run it on its own, by another agent or in a fresh context, so the page text does not steer it. Its answer goes to `review/visual-answer.json`, in the shape of the answer below with `category` `visual` or `layout`, and one entry of `answers` for each question of each page and width:
+A pack with routes also writes `review/visual.md` (D443): a second, separate job that looks at pictures only, the way a careful manual tester does. For each route it lists, at the narrowest and the widest width of the pack, the first screen and the first three slices of the page from the top (see [config.md](config.md#capture)), and asks ten questions of every page and width: what is covered, what touches an edge, alignment, size and space, pictures, state, readability, repeats and gaps, words, and phone against laptop. With one width it asks nine and speaks of one. The paths in `visual.md` are relative to the run folder, so the file names no folder of your machine. Run it on its own, by another agent or in a fresh context, so the page text does not steer it. Its answer goes to `review/visual-answer.json`, in the shape of the answer below with `category` `visual` or `layout`, a `loss` for every finding, and `answers`, one entry for each question of each page and width:
 
 ```json
 "answers": [{ "route": "/pricing", "viewport": 375, "question": 1, "found": true }]
 ```
 
-Attach both files at once, `review --ingest <run>/review/answer.json --ingest <run>/review/visual-answer.json`; `pack.md` prints the line. The two answers are merged: the reviewer is the one of the first file, and two findings with the same route, title and category are refused, so report a problem both passes saw once. `--no-visual` writes no `visual.md`.
+`loss` is one short clause: what a visitor cannot do, misreads, misses or mistrusts because of the finding. The attach refuses a finding of a visual answer without it. `answers` is a reading aid only, and never proof of what was looked at: "none" has been answered where a problem was visible.
+
+Attach both files at once, `review --ingest <run>/review/answer.json --ingest <run>/review/visual-answer.json`; `pack.md` prints the line. The two answers are merged: the reviewer is the one of the first file, and two findings with the same route, title and category are refused, so report a problem both passes saw once. Two that are not one problem are told apart by naming the element in the title. A single answer file is not refused for this: the later title gets a number, such as `(2)`. `--no-visual` writes no `visual.md`. A new pack removes the `visual-answer.json` of the one before it, and `--no-visual` also the old `visual.md`.
+
+The shareable copy of the report (`smokejumper-<run id>.html`) leaves out the slices and the narrow judge picture: it shows the screen and the whole page. `report --zip` takes every file of `screenshots/`, those included.
 
 ## Cost notes
 

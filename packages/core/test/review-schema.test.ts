@@ -238,6 +238,12 @@ describe('the review stored in a report', () => {
     expect(ReportSchema.shape.review.parse({ ...stored, findings: [finding] })?.findings[0]).not.toHaveProperty('url');
   });
 
+  // the report page reads the stored review through this schema, which drops what it does not know
+  it('keeps the loss of a stored finding', () => {
+    const loss = 'A visitor cannot read the price.';
+    expect(ReportSchema.shape.review.parse({ ...stored, findings: [{ ...finding, loss }] })?.findings[0]).toMatchObject({ loss });
+  });
+
   it('stays strict for an answer that is being ingested', () => {
     expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: stored.findings }).success).toBe(false);
   });
