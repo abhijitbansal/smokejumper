@@ -147,14 +147,14 @@ class PerfSession implements CheckSession {
   }
 
   /**
-   * A second load of a page over the fail limit; never on a dev server, not once the run is out of time, and not of an
-   * address that may change something (a sign-out, a one-time link).
+   * A second load of a page over the fail limit; never on a dev server, not once the run is out of time or the site has
+   * stopped it (D451), and not of an address that may change something (a sign-out, a one-time link).
    */
   private async measureAgain(page: Page): Promise<void> {
     const { slowFailMs } = this.ctx.perf?.thresholds ?? DEFAULT_PERF;
     const deadline = this.ctx.perf?.deadline;
     if (this.load === null || this.load.loadMs <= slowFailMs || this.ctx.devServer) return;
-    if (deadline !== undefined && Date.now() >= deadline) return;
+    if ((deadline !== undefined && Date.now() >= deadline) || this.ctx.perf?.stopped?.() === true) return;
     // the asked address and the one it landed on, each with the path behind a hash (D452)
     if ([this.ctx.url, this.load.document].some((address) => URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)))) return;
     this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs);

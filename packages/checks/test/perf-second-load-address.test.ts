@@ -4,13 +4,14 @@
  */
 import type { Page } from 'playwright';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_PERF } from '@smokejumper/spec';
 import type { CheckContext } from '@smokejumper/core';
 import { perf } from '../src/perf';
 
 const APP = 'http://app.test';
 
 /** How many further pages the check opens to measure a page at `url` that took 20 s and ended on `document`. */
-async function secondLoads(url: string, document = url): Promise<number> {
+async function secondLoads(url: string, document = url, stopped?: () => boolean): Promise<number> {
   let opened = 0;
   const page = {
     evaluate: async (expression: string) =>
@@ -24,7 +25,8 @@ async function secondLoads(url: string, document = url): Promise<number> {
       },
     }),
   } as unknown as Page;
-  const ctx = { url, origin: APP, suppressions: [], devServer: false, phase: () => 'load' } as unknown as CheckContext;
+  const hook = stopped === undefined ? {} : { perf: { thresholds: DEFAULT_PERF, widest: false, stopped } };
+  const ctx = { url, origin: APP, suppressions: [], devServer: false, phase: () => 'load', ...hook } as unknown as CheckContext;
   await perf.create(ctx).collect(page);
   return opened;
 }
@@ -40,5 +42,12 @@ describe('the second load of a slow page', () => {
 
   it('is not made when the page moved on to such an address', async () => {
     expect(await secondLoads(`${APP}/#/report`, `${APP}/#/logout`)).toBe(0);
+  });
+
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])('of a run that says it has stopped: %s, is made %i times', async (stopped, loads) => {
+    expect(await secondLoads(`${APP}/report`, `${APP}/report`, () => stopped)).toBe(loads);
   });
 });
