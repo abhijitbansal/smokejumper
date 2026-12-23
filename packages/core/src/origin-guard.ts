@@ -13,10 +13,10 @@ export interface OriginGuard {
    */
   takeBlocked(page?: Page): string | null;
   /**
-   * The foreign origin that the first navigation of a new tab was aborted for since the last call, or null; it clears
-   * that mark only. Such a request has no page yet, so no page's own mark holds it.
+   * The foreign origins that first navigations of new tabs were aborted for since the last call, each once, the first
+   * stopped first; it clears those marks only. Such a request has no page yet, so no page's own mark holds it.
    */
-  takeBlockedNewTab(): string | null;
+  takeBlockedNewTabs(): string[];
   /**
    * The foreign origin the page was just sent to (an aborted navigation of this page) or is on, or null while it is on
    * the app origin or on a page that has no origin (`about:blank`, `data:`). Clears the page's blocked mark.
@@ -48,6 +48,8 @@ export async function guardOrigin(context: BrowserContext, origin: string): Prom
 
   // by the page that made the request (null: a popup's first request, which has no page yet), latest last
   const blocked = new Map<Page | null, string>();
+  /** Every new tab's origin, not only the latest: a later tab's must not hide the one of a click. */
+  const newTabs = new Set<string>();
   const guard: OriginGuard = {
     origin,
     takeBlocked: (page) => {
@@ -59,10 +61,12 @@ export async function guardOrigin(context: BrowserContext, origin: string): Prom
       let latest: string | null = null;
       for (const seen of blocked.values()) latest = seen;
       blocked.clear();
+      newTabs.clear();
       return latest;
     },
-    takeBlockedNewTab: () => {
-      const seen = blocked.get(null) ?? null;
+    takeBlockedNewTabs: () => {
+      const seen = [...newTabs];
+      newTabs.clear();
       blocked.delete(null);
       return seen;
     },
@@ -85,6 +89,7 @@ export async function guardOrigin(context: BrowserContext, origin: string): Prom
     const page = frame?.page() ?? null;
     blocked.delete(page);
     blocked.set(page, target.origin);
+    if (page === null) newTabs.add(target.origin);
     return route.abort('blockedbyclient');
   });
   return guard;

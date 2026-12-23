@@ -20,6 +20,12 @@ const HIDDEN = '<style>.sr { position: absolute; width: 1px; height: 1px; margin
 const overlaid = (type: string, name: string): string => `${HIDDEN}<input class="clear" id="c" type="${type}" onchange="${says('Changed')}"><label class="drawn" for="c" style="margin-left: -10px">${name}</label>`;
 // made up, in the shape of a personal access token; joined here so that no scanner reads it as one
 const TOKEN = ['ghp', 'a1B2c3D4e5F6g7H8i9J0a1B2c3D4e5F6g7H8'].join('_');
+/** A checkbox of one pixel, which only its label can reach; it says when it changes. */
+const box = (attributes = ''): string => `<input class="sr" id="c" type="checkbox" ${attributes} onchange="${says('Changed')}">`;
+/** Two links written alike. */
+const twins = (attributes: string): string => `<a ${attributes}>Open</a><a ${attributes}>Open</a>`;
+/** Attributes that say a script or a library handles the click. */
+const HANDLED = ['onkeydown', '@click', 'v-on:click', 'x-on:click', 'ng-click', 'hx-delete', 'data-hx-post', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'wire:click', 'phx-click'];
 /** Two buttons of one word; reading an attribute of the first runs `script` first. */
 const hooked = (script: string): string =>
   page(`<button id="first">Copy link</button><button id="second">Copy key</button><script>
@@ -79,6 +85,19 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/off-screen': respond.html(page(`<input style="position: absolute; left: -9999px" id="c" type="checkbox" onchange="${says('Changed')}"><label for="c">Gift wrap</label>`)),
         // a disabled box is not pressed through its label
         '/sr-disabled': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="checkbox" disabled><label class="drawn" for="c">Gift wrap</label>`)),
+        // labels that hold a link: the box cannot be hit, so a point of its label that belongs to no link is clicked
+        '/label-link-middle': respond.html(page(`${HIDDEN}${box()}<label for="c" style="display: inline-block">I agree to <a href="/terms">our very long terms of service</a> ok</label>`)),
+        '/label-link-first': respond.html(page(`${HIDDEN}${box()}<label for="c"><a href="/terms">Terms of service</a> apply</label>`)),
+        '/label-link-padded': respond.html(page(`${HIDDEN}${box('aria-label="Accept"')}<label class="drawn" for="c"><a href="/terms">Terms</a></label>`)),
+        '/label-all-link': respond.html(page(`${HIDDEN}${box('aria-label="Add gift wrap"')}<label for="c"><a href="/terms">Gift wrap</a></label>`)),
+        // the label is under a cover that goes away
+        '/label-covered': respond.html(page(`${HIDDEN}${box()}<label for="c" style="display: inline-block">I agree to <a href="/terms">our very long terms of service</a> ok</label><div id="o" style="position: fixed; inset: 0"></div><script>setTimeout(() => document.querySelector('#o').remove(), 700)</script>`)),
+        // what the click does to the box is read afterwards
+        '/label-refuses': respond.html(page(`${HIDDEN}${box('onclick="event.preventDefault()"')}<label class="drawn" for="c">Gift wrap</label>`)),
+        '/label-late': respond.html(page(`${HIDDEN}${box('onclick="event.preventDefault(); setTimeout(() => { this.checked = true; }, 200)"')}<label class="drawn" for="c">Gift wrap</label>`)),
+        '/label-radio-chosen': respond.html(page(`${HIDDEN}<input class="sr" id="c" type="radio" checked><label class="drawn" for="c">Express</label>`)),
+        '/terms': target('Terms of service'),
+        '/label-word': respond.html(page(`<label><input type="checkbox" onchange="${says('Agreed')}">I agree to the <b>Terms</b></label>`)),
         // two options of a list box hold the word, and one text does: no control of the click rules answers
         '/options': respond.html(page('<div role="listbox"><div role="option">Blue</div></div><p>Blue</p><p>Blue</p>')),
         // several links of one name: one address, written two ways, is one choice
@@ -97,6 +116,29 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/sign-out': respond.html(page('<a href="/logout">Docs</a><a href="/logout">Docs</a>')),
         '/acting-query': respond.html(page('<a href="/reference?action=delete">Docs</a><a href="/reference?action=delete">Docs</a>')),
         '/own-query': respond.html(page('<a href="/reference?buy=1">Docs</a><a href="/reference?buy=1">Docs</a>')),
+        // links of one address that are not surely plain: each page shows one reason, under a name that acts on nothing
+        '/self-bang': respond.html(page(twins('href="#!"'))),
+        '/self-zero': respond.html(page(twins('href="#0"'))),
+        '/self-path': respond.html(page(twins('href="/self-path"'))),
+        '/self-route': respond.html(page(twins('href="#/docs"'))),
+        ...Object.fromEntries(HANDLED.map((attribute, i) => [`/handled-${i}`, respond.html(page(twins(`href="/reference" ${attribute}="x"`)))])),
+        '/data-differs': respond.html(page('<a href="/reference" data-row="1">Open</a><a href="/reference" data-row="2">Open</a>')),
+        '/data-inside-differs': respond.html(page('<a href="/reference"><span data-row="1">Open</span></a><a href="/reference"><span data-row="2">Open</span></a>')),
+        // these stay one choice: a section of this page that exists, and equal data
+        '/section': respond.html(page(`${twins('href="#part"')}<h2 id="part">Part</h2>`)),
+        '/data-same': respond.html(page(twins('href="/reference" data-track="nav"'))),
+        // the name of the step signs out or deletes: the links are never one choice, however plain
+        '/deed-delete': respond.html(page('<a href="/reference">Delete</a><a href="/reference">Delete</a>')),
+        '/deed-sign-out': respond.html(page('<a href="/reference">Sign out</a><a href="/reference">Sign out</a>')),
+        '/deed-leave': respond.html(page('<a href="/reference">Unsubscribe me</a><a href="/reference">Unsubscribe me</a>')),
+        // a row of a list each, with a handler added by script: what the second row does is not what the first does
+        '/rows': respond.html(page(`<ul><li>One <a href="#!">Delete</a></li><li>Two <a href="#!">Delete</a></li></ul><script>for (const a of document.querySelectorAll('a')) a.addEventListener('click', () => fetch('/removed'));</script>`)),
+        '/lone-open': respond.html(page('<a href="#!">Open</a>')),
+        // the text is written in another case than the step, with space around it
+        '/part-case': respond.html(page(`<div onclick="${says('Archived')}">  Archive  </div><button role="switch" aria-checked="false" onclick="${says('Deleted all')}">Archive and delete all</button>`)),
+        // a switch named whole, in another case than the step: its own text must not count against it
+        '/case-switch': respond.html(page(`<p>Dark mode</p><button role="switch" aria-checked="false" onclick="${says('Turned on')}">Dark mode</button>`)),
+        '/part-box': respond.html(page('<div>Archive</div><div>Archive</div><label><input type="checkbox" aria-checked="false">Archive and delete all</label>')),
         '/reference': target('Reference'),
         '/building': target('Building'),
         '/keys': target('Keys'),
@@ -125,7 +167,8 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await blockNonLoopback(context);
     const first = await context.newPage();
-    const result = await executor(dir, extra.model ?? null).run(first, {
+    const run = executor(dir, extra.model ?? null);
+    const result = await run.run(first, {
       spec,
       flow: spec.frontmatter.flows[0]!,
       baseURL: links.url,
@@ -134,7 +177,7 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
       ...(extra.excludeQuery ? { excludeQuery: extra.excludeQuery } : {}),
     });
     await context.close();
-    return { result, dir };
+    return { result, dir, warnings: run.warnings() };
   }
 
   it('clicks the one element whose whole name is the quoted word, and caches it as a whole-name match', async () => {
@@ -198,6 +241,52 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(result.steps).toEqual([{ index: 0, text: 'Click "Docs"', status: 'skipped-no-model', reason }]);
   });
 
+  const twoLinks = (name: string): string => `"${name}" matches 2 visible elements (link "${name}", link "${name}")`;
+
+  it.each([
+    ['is this page with a fragment that names nothing (#!)', '/self-bang'],
+    ['is this page with a fragment that names nothing (#0)', '/self-zero'],
+    ['is this page', '/self-path'],
+    ['is a hash route of this page', '/self-route'],
+    ['two differ in their data', '/data-differs'],
+    ['two differ in the data of what is inside them', '/data-inside-differs'],
+    ...HANDLED.map((attribute, i): [string, string] => [`has ${attribute}`, `/handled-${i}`]),
+  ])('takes none of two links of one address that %s', async (_what, url) => {
+    const { result } = await runLinks(url, 'Click "Open"');
+    expect(result.steps).toEqual([{ index: 0, text: 'Click "Open"', status: 'skipped-no-model', reason: `${twoLinks('Open')}${NOT_PLAIN}` }]);
+  });
+
+  it.each([
+    ['lead to a section of this page that exists', '/section'],
+    ['hold the same data', '/data-same'],
+  ])('still clicks the first of two links that %s', async (_what, url) => {
+    const { result } = await runLinks(url, 'Click "Open"');
+    expect(result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]);
+  });
+
+  it.each([
+    ['Delete', '/deed-delete'],
+    ['Sign out', '/deed-sign-out'],
+    ['Unsubscribe me', '/deed-leave'],
+  ])('takes none of two plain links when the step is named "%s"', async (name, url) => {
+    const { result } = await runLinks(url, `Click "${name}"`);
+    expect(result.steps).toEqual([{ index: 0, text: `Click "${name}"`, status: 'skipped-no-model', reason: `${twoLinks(name)}; the step signs out or deletes, so none of the links is taken on its own` }]);
+  });
+
+  it('presses no Delete of a list whose rows are handled by script, and sends nothing', async () => {
+    const { result } = await runLinks('/rows', 'Click "Delete"');
+    expect(result.steps).toMatchObject([{ status: 'skipped-no-model' }]);
+    expect(links.requests.map((r) => r.url)).toContain('/rows'); // positive control: the page was loaded
+    expect(links.requests.map((r) => r.url)).not.toContain('/removed');
+  });
+
+  it('takes none of two such links from the cache either', async () => {
+    const one = await runLinks('/lone-open', 'Click "Open"');
+    expect(one.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]); // positive control: it is cached
+    const { result } = await runLinks('/self-bang', 'Click "Open"', undefined, { cacheDir: one.dir });
+    expect(result.steps).toMatchObject([{ status: 'failed', error: expect.stringContaining('the cached actions no longer work') }]);
+  });
+
   it('reads the list of crawl.excludeQuery that the run gives', async () => {
     const listed = await runLinks('/own-query', 'Click "Docs"', undefined, { excludeQuery: ['buy'] });
     expect(listed.result.steps[0]?.reason).toBe(`"Docs" matches 2 visible elements (link "Docs", link "Docs")${ACTING}`);
@@ -219,6 +308,27 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
   });
 
+  it.each([
+    ['the checkbox', '/part-checkboxes', 'Terms', 'the checkbox "I agree to the Terms"'],
+    ['the switch', '/part-switch', 'Archive', 'the switch "Archive and delete all"'],
+  ])('warns that it clicked a text and not %s that holds the word, from the cache too', async (_what, url, name, box) => {
+    const warning = `shop flow f step 0 ("Click "${name}""): clicked a text, not ${box} that holds the same words; to tick it, name it whole in the step`;
+    const first = await runLinks(url, `Click "${name}"`);
+    expect(first.warnings).toEqual([warning]);
+    const again = await runLinks(url, `Click "${name}"`, undefined, { cacheDir: first.dir });
+    expect(again.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'cache' }]); // positive control
+    expect(again.warnings).toEqual([warning]);
+  });
+
+  it.each([
+    ['the text is part of the label of the box, which it ticks', '/label-word', 'Terms', 'Agreed'],
+    ['no box holds the word', '/text-only', 'Help', 'Opened'],
+  ])('warns of nothing when %s', async (_what, url, name, after) => {
+    const { result, warnings } = await runLinks(url, `Click "${name}"`, `shows "${after}"`);
+    expect(result).toMatchObject({ status: 'passed' });
+    expect(warnings).toEqual([]);
+  });
+
   it('presses no switch whose name only holds the name when two texts say exactly it', async () => {
     const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"');
     expect(result.steps).toEqual([{ index: 0, text: 'Click "Archive"', status: 'skipped-no-model', reason: '"Archive" matches 3 visible elements, 1 of them a control (switch "Archive and delete all")' }]);
@@ -235,6 +345,34 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const fake = fakeModel([{ when: 'Archive', reply: { actions: [{ kind: 'click', target: { role: 'switch', name: 'Archive' } }] } }]);
     const { result } = await runLinks('/part-switch-two-texts', 'Click "Archive"', undefined, { model: client(fake) });
     expect(result.steps).toMatchObject([{ status: 'failed', error: '{"role":"switch","name":"Archive"} names it only in part, and the page says "Archive" itself' }]);
+  });
+
+  it('clicks the text that says the name in another case, not a switch that holds it in part, and again from the cache', async () => {
+    const { result, dir } = await runLinks('/part-case', 'Click "archive"', 'shows "Archived"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const again = await runLinks('/part-case', 'Click "archive"', 'shows "Archived"', { cacheDir: dir });
+    expect(again.result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  it('presses a switch named whole in another case than the step, and again from the cache', async () => {
+    const { result, dir } = await runLinks('/case-switch', 'Click "dark mode"', 'shows "Turned on"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const again = await runLinks('/case-switch', 'Click "dark mode"', 'shows "Turned on"', { cacheDir: dir });
+    expect(again.result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'cache' }] });
+  });
+
+  const PART = { role: 'checkbox', name: 'Archive' };
+
+  it.each<[string, Record<string, unknown>]>([
+    ['check', { kind: 'check', target: PART }],
+    ['uncheck', { kind: 'uncheck', target: PART }],
+    ['press', { kind: 'press', key: 'Space', target: PART }],
+    ['check by its label', { kind: 'check', target: { label: 'Archive' } }],
+    ['check in another case', { kind: 'check', target: { role: 'checkbox', name: 'archive' } }],
+  ])('lets the model %s no box that it names in part, when the page says exactly the name of the step', async (_what, action) => {
+    const fake = fakeModel([{ when: 'Archive', reply: { actions: [action] } }]);
+    const { result } = await runLinks('/part-box', 'Click "Archive"', undefined, { model: client(fake) });
+    expect(result.steps).toMatchObject([{ status: 'failed', error: expect.stringMatching(/names it only in part, and the page says "[Aa]rchive" itself$/) }]);
   });
 
   it('presses the one checkbox whose name holds the name when no text says exactly it', async () => {
@@ -264,6 +402,40 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
   it('fails the step on a disabled box that is hidden, and presses no label for it', async () => {
     const { result } = await runLinks('/sr-disabled', 'Click "Gift wrap"');
     expect(result.steps).toMatchObject([{ status: 'failed', resolvedBy: 'rules' }]);
+  });
+
+  it.each([
+    ['in its middle', '/label-link-middle', 'I agree to our very long terms of service ok'],
+    ['at its start', '/label-link-first', 'Terms of service apply'],
+    ['as all of its text, inside its padding', '/label-link-padded', 'Accept'],
+    ['in its middle, under a cover that goes away', '/label-covered', 'I agree to our very long terms of service ok'],
+  ])('ticks the box, and follows no link, when the label holds a link %s', async (_what, url, name) => {
+    const before = links.requests.length;
+    const { result } = await runLinks(url, `Click "${name}"`, 'shows "Changed"');
+    expect(result).toMatchObject({ status: 'passed', steps: [{ status: 'passed', resolvedBy: 'rules' }] });
+    const asked = links.requests.slice(before).map((r) => r.url);
+    expect(asked).toContain(url); // positive control: the page was loaded
+    expect(asked).not.toContain('/terms');
+  });
+
+  it('fails the step, and follows no link, when the label is nothing but a link', async () => {
+    const before = links.requests.length;
+    const { result } = await runLinks('/label-all-link', 'Click "Add gift wrap"');
+    expect(result.steps).toMatchObject([{ status: 'failed', error: expect.stringContaining('no point of its label is free of a link or another control') }]);
+    expect(links.requests.slice(before).map((r) => r.url)).not.toContain('/terms');
+  });
+
+  it('fails the step when the click on the label leaves the box as it was', async () => {
+    const { result } = await runLinks('/label-refuses', 'Click "Gift wrap"');
+    expect(result.steps).toMatchObject([{ status: 'failed', error: 'the click on the label of the box did not change it' }]);
+  });
+
+  it.each([
+    ['ticks the box a moment after the click', '/label-late', 'Gift wrap'],
+    ['holds a radio button that is chosen already', '/label-radio-chosen', 'Express'],
+  ])('passes a click on a label when the page %s', async (_what, url, name) => {
+    const { result } = await runLinks(url, `Click "${name}"`);
+    expect(result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'rules' }]);
   });
 
   it('says how many of several matches are controls, and names those', async () => {

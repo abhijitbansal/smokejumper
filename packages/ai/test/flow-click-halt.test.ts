@@ -1,0 +1,46 @@
+// The stop on record for a flow is asked again right before an element is touched (B3, D354): reading the element takes a
+// turn of the page, and a navigation the guard stops in that turn must end the flow with no click.
+import type { OriginGuard } from '@smokejumper/core';
+import { describe, expect, it } from 'vitest';
+import type { Page } from 'playwright';
+import { runActions, SafetyStopError, type ActionScope } from '../src/flow-actions';
+
+/** A page with one element; `onRead` runs while the element is read, as a navigation of the page could. */
+function fakePage(onRead: () => void): { page: Page; clicks: string[] } {
+  const clicks: string[] = [];
+  const element = {
+    filter: () => element,
+    count: async () => 1,
+    evaluate: async () => {
+      onRead();
+      return ['button||Save||', false];
+    },
+    evaluateHandle: async () => ({ asElement: () => null }),
+    click: async () => void clicks.push('click'),
+  };
+  return { page: { context: () => ({}), locator: () => element } as unknown as Page, clicks };
+}
+
+function scopeOf(page: Page, halted: () => SafetyStopError | null): ActionScope {
+  const guard = { takeBlocked: () => null, foreignOrigin: () => null } as unknown as OriginGuard;
+  return { page, base: new URL('http://127.0.0.1/'), guard, halted, timeouts: { resolveMs: 1000, actionMs: 1000, idleMs: 0, settleMs: 0 } };
+}
+
+const CLICK = [{ kind: 'click' as const, target: { css: '#save' } }];
+
+describe('a stop that comes while the element is read', () => {
+  it('ends the flow before the element is clicked', async () => {
+    let stop: SafetyStopError | null = null;
+    const { page, clicks } = fakePage(() => {
+      stop = new SafetyStopError('/logout');
+    });
+    await expect(runActions(scopeOf(page, () => stop), CLICK)).rejects.toBeInstanceOf(SafetyStopError);
+    expect(clicks).toEqual([]);
+  });
+
+  it('clicks while nothing is on record', async () => {
+    const { page, clicks } = fakePage(() => undefined);
+    await runActions(scopeOf(page, () => null), CLICK);
+    expect(clicks).toEqual(['click']);
+  });
+});

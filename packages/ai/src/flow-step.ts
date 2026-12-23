@@ -173,6 +173,8 @@ export async function resolveStep(ctx: FlowRunCtx, trace: StepTrace, index: numb
   const stoppedAtStart = o.stopBefore();
   if (stoppedAtStart !== null) return stoppedAtStart;
   // for the cached and the model's actions too, not only for the rule's own
+  ctx.stepText = text;
+  ctx.warnStep = (message) => ctx.env.warn(`${ctx.spec.id} flow ${ctx.flow.id} step ${index} ("${text}"): ${message}`);
   ctx.namedTexts = (parseStepRule(text) ?? []).flatMap((alt) => ('target' in alt && alt.target !== undefined ? [alt.target] : []));
 
   const viaCache = await tryCached(ctx, st, o, cached, index, text);

@@ -1,14 +1,15 @@
-// What the links among several matches of one name say: links that all lead to one address are one choice (D437).
-import { destructiveRoute, hashQueryListed } from '@smokejumper/core';
+// What the links among several matches of one name say: links that all lead to one address are one choice (D437) when
+// they are surely plain. In doubt the step stays open.
+import { DESTRUCTIVE_WORDS, destructiveRoute, hashQueryListed } from '@smokejumper/core';
 import { hasListedQuery } from '@smokejumper/spec';
 import type { Locator as PwLocator } from 'playwright';
 
 /**
  * `one`: every match is a plain link to one and the same address. `different`: plain links, not all to one. `acting`: one
- * address, and a visit of it does something. `unclear`: a link is among the matches and not all of them are plain links.
- * `none`: no match is a link.
+ * address, and a visit of it does something. `deed`: one address, under a name that signs out or deletes. `unclear`: a
+ * link is among the matches and they are not all surely plain. `none`: no match is a link.
  */
-export type Places = 'one' | 'different' | 'acting' | 'unclear' | 'none';
+export type Places = 'one' | 'different' | 'acting' | 'deed' | 'unclear' | 'none';
 
 /** What a reason ends with for each. */
 export const PLACES_NOTE: Readonly<Record<Places, string>> = {
@@ -17,41 +18,60 @@ export const PLACES_NOTE: Readonly<Record<Places, string>> = {
   different: '; they lead to different places',
   unclear: '; they are not all plain links, so one is not taken for the others',
   acting: '; their address signs out, deletes or is named by crawl.excludeQuery, so none is taken on its own',
+  deed: '; the step signs out or deletes, so none of the links is taken on its own',
 };
 
-/** The attributes by which a click on a link can be seen to do more than follow it. A listener added by script is not seen. */
-const SCRIPTED = ['onclick', 'ondblclick', 'onauxclick', 'onmousedown', 'onmouseup', 'onpointerdown', 'onpointerup', 'ontouchstart', 'ontouchend', 'data-method', 'data-turbo-method'];
+/** Attributes by which a script or a library handles a click: by their beginning, and by their whole name. */
+const HANDLED = {
+  prefixes: ['on', '@', 'v-on:', 'x-on:', 'hx-', 'data-hx-', 'wire:', 'phx-'],
+  names: ['ng-click', 'data-ng-click', 'jsaction', 'data-confirm', 'data-remote', 'data-method', 'data-action', 'data-toggle', 'data-bs-toggle', 'data-turbo-method', 'data-turbo-confirm'],
+};
 
 /**
- * Reads where the matches lead. Two links are one place when their address as the browser resolves it (query and fragment
- * too), their target and their `download` are the same. `control` selects what a person can act on, as `severalMatches`
- * counts it; `listed` is `crawl.excludeQuery`.
+ * Whether the words a step names something with sign out or delete: a word of the list of the signed-in guard begins one
+ * of them, or two of them written together (`Sign out`, `log-out`).
+ */
+export function namesADeed(words: string): boolean {
+  const parts = words.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  const read = [...parts, ...parts.slice(1).map((part, i) => `${parts[i]}${part}`)];
+  return read.some((word) => DESTRUCTIVE_WORDS.some((destructive) => word.startsWith(destructive)));
+}
+
+/**
+ * Reads where the matches lead. A link is surely plain when nothing on it says that a script handles the click, and its
+ * address is not this page again (apart from a fragment that names an element of it). Two such links are one place when
+ * their address as the browser resolves it (query and fragment too), their target, their `download` and their `data-*`
+ * attributes are the same. A listener added by script is not seen. `control` selects what a person can act on, as
+ * `severalMatches` counts it; `listed` is `crawl.excludeQuery`.
  */
 export async function placesOf(matches: PwLocator, control: string, listed: readonly string[]): Promise<Places> {
   const found = await matches.evaluateAll(
-    (nodes, { selector, scripted }) =>
+    (nodes, { selector, handled }) =>
       nodes.map((node) => {
         const at = node.closest(selector);
         // nothing of an element that is no link is read: a page can act on a read, and the reason reads its name after this
-        if (!(at instanceof HTMLAnchorElement || at instanceof HTMLAreaElement)) return { isLink: at?.matches('[role="link"]') === true, place: null };
+        if (!(at instanceof HTMLAnchorElement || at instanceof HTMLAreaElement)) return { isLink: at?.matches('[role="link"]') === true, place: null, data: '' };
         const href = at.getAttribute('href')?.trim() ?? '';
         const role = at.getAttribute('role');
-        const plain =
-          href !== '' &&
-          href !== '#' &&
-          /^https?:$/.test(at.protocol) &&
-          (role === null || role === 'link' || role === 'menuitem') &&
-          ![at, ...at.querySelectorAll('*')].some((e) => scripted.some((name) => e.hasAttribute(name)));
+        const attributes = [at, ...at.querySelectorAll('*')].flatMap((e) => [...e.attributes]);
+        const scripted = attributes.some(({ name }) => handled.names.includes(name) || handled.prefixes.some((prefix) => name.startsWith(prefix)));
+        /** The address without its fragment. */
+        const page = (address: string): string => address.split('#')[0] as string;
+        const fragment = new URL(at.href, location.href).hash.slice(1);
+        const named = fragment !== '' && [fragment, fragment.replace(/%20/g, ' ')].some((id) => document.getElementById(id) !== null);
+        const plain = href !== '' && href !== '#' && /^https?:$/.test(at.protocol) && (role === null || role === 'link' || role === 'menuitem') && !scripted && (page(at.href) !== page(location.href) || named);
         const target = at.getAttribute('target') ?? document.querySelector('base[target]')?.getAttribute('target') ?? '';
-        return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null };
+        const data = JSON.stringify(attributes.filter(({ name }) => name.startsWith('data-')).map(({ name, value }) => `${name}=${value}`).sort());
+        return { isLink: true, place: plain ? { url: at.href, target: target === '_self' ? '' : target, download: at.getAttribute('download') } : null, data };
       }),
-    { selector: control, scripted: SCRIPTED },
+    { selector: control, handled: HANDLED },
   );
   if (!found.some((match) => match.isLink)) return 'none';
   const places = found.flatMap((match) => match.place ?? []);
   const [first] = places;
   if (first === undefined || places.length < found.length) return 'unclear';
   if (new Set(places.map((place) => JSON.stringify(place))).size > 1) return 'different';
+  if (new Set(found.map((match) => match.data)).size > 1) return 'unclear';
   const url = new URL(first.url);
   return destructiveRoute(url) !== undefined || hasListedQuery(url, listed) || hashQueryListed(url, listed) ? 'acting' : 'one';
 }

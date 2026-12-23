@@ -13,6 +13,10 @@ const TAB_START_MS = 2000;
  * is the page's own: it is never gone on in, and one on another origin fails no step. The guards hold for it as for any.
  */
 export const TAB_CLAIM_MS = 5000;
+/** How long after its request a tab's page can come and still be that request's: the time a `goto` is given. */
+const PAGE_AFTER_REQUEST_MS = 30_000;
+/** How long after a tab's page its request can still be heard, should the page come first. */
+const REQUEST_AFTER_PAGE_MS = 1000;
 /** How long one page is given to close. */
 const CLOSE_MS = 2000;
 const WEB_ADDRESS = /^https?:/;
@@ -83,8 +87,10 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   let since = { opened: 0, requested: 0 };
   /** How many requests were on record when what was seen was last forgotten. */
   let forgotten = 0;
-  /** Requests that counted and have shown no page yet: the page is theirs, however late it comes. */
-  let coming = 0;
+  /** When each request that counted and has shown no page yet was heard: a page that comes soon is its own. */
+  let coming: number[] = [];
+  /** When each page that counted before any request of its was heard came. */
+  let unasked: number[] = [];
   let later = false;
   let running = false;
   /** When the last action ended, and null before the first. */
@@ -94,14 +100,18 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
   let expected = false;
   const tooLate = (): boolean => !running && actedAt !== null && now() - actedAt > TAB_CLAIM_MS;
   const onPage = (page: Page): void => {
-    if (coming > 0) coming -= 1;
+    coming = coming.filter((at) => now() - at <= PAGE_AFTER_REQUEST_MS);
+    if (coming.length > 0) coming.shift();
     else if (tooLate()) return void (later = true);
+    else unasked.push(now());
     opened.push(page);
   };
   const onRequest = (request: Request): void => {
     if (!isNewTabRequest(request)) return;
-    if (tooLate()) return void (later = true);
-    coming += 1;
+    unasked = unasked.filter((at) => now() - at <= REQUEST_AFTER_PAGE_MS);
+    if (unasked.length > 0) unasked.shift();
+    else if (tooLate()) return void (later = true);
+    else coming.push(now());
     requests.push(new URL(request.url()).origin);
   };
   context.on('page', onPage);
@@ -143,7 +153,7 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
       since = { opened: opened.length, requested: requests.length };
       forgotten = requests.length;
       // a tab that the page opened on its own, before this action, is not this action's
-      guard.takeBlockedNewTab();
+      guard.takeBlockedNewTabs();
     },
     acting() {
       running = true;
@@ -162,9 +172,10 @@ export function watchTabs(first: Page, guard: OriginGuard, loadMs: number, now: 
     async follow(current) {
       const tabs = await newTabs();
       await Promise.all(tabs.map(arrived));
-      const blocked = guard.takeBlockedNewTab();
-      // the guard's mark does not say which tab it stopped: one that asked for an origin no counted tab asked for is a later one
-      if (blocked !== null && requests.slice(forgotten).includes(blocked)) throw new NewTabError(blocked);
+      // the guard's marks do not say which tabs it stopped: an origin no counted tab asked for is a later one's
+      const asked = requests.slice(forgotten);
+      const blocked = guard.takeBlockedNewTabs().find((origin) => asked.includes(origin));
+      if (blocked !== undefined) throw new NewTabError(blocked);
       // every tab, one that opened during the wait too: a redirect hop is not routed (D151), so a tab can have landed off
       // the app, and the stopped navigation of a blank tab is kept under its page
       for (const tab of opened.slice(since.opened)) {
