@@ -218,6 +218,13 @@ function refusesSignIn(c: Crawler, a: Admission, res: LinkStatus): boolean {
   return sentToSignIn(c, a.url, keepHashPage(res.finalUrl ?? a.url, a.url));
 }
 
+/** What a start URL that has no page answered. For a 429, what it means and what to do; its content type says nothing. */
+function startAnswer(res: LinkStatus, html: boolean): string {
+  if (res.status === null) return res.error ?? 'network error';
+  if (res.status === 429) return 'status 429; the site limits requests: wait, then run it again with "concurrency: 1" in smokejumper.config.yaml';
+  return `status ${res.status}${html ? '' : ' (not HTML)'}`;
+}
+
 /**
  * True when the probe has no page to admit: a start URL then has nothing to crawl (an `InfraError`), a link is not visited.
  * A probe that stopped at an off-origin redirect has no body to judge; the landing checks decide.
@@ -226,11 +233,7 @@ function probeUnusable(c: Crawler, a: Admission, res: LinkStatus): boolean {
   if (refusesSignIn(c, a, res)) return false;
   const html = (res.contentType ?? '').toLowerCase().includes('html');
   if (!(res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true))) return false;
-  if (a.isStart) {
-    throw new InfraError(
-      `cannot crawl ${a.url}: ${res.status === null ? (res.error ?? 'network error') : `status ${res.status}`}${html || res.status === null ? '' : ' (not HTML)'}`,
-    );
-  }
+  if (a.isStart) throw new InfraError(`cannot crawl ${a.url}: ${startAnswer(res, html)}`);
   return true;
 }
 
