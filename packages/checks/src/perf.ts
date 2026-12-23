@@ -175,7 +175,8 @@ class PerfSession implements CheckSession {
     const acts = (address: string): boolean =>
       actsByQuery(address, excludeQuery) || (URL.canParse(address) && addressPaths(new URL(address)).some((path) => isDestructivePath(path)));
     if ([this.ctx.url, this.load.document].some(acts)) return;
-    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, excludeQuery, suspects);
+    const context = { origins: [options.origin, ...options.apiOrigins], log: this.ctx.requests?.() ?? [] };
+    this.second = await loadAgain(page, this.ctx.url, this.load, slowFailMs, excludeQuery, suspects, context);
   }
 
   /** The LCP and CLS of the page; an `lcpMs` budget with no LCP measured is a warning, not a finding. */
