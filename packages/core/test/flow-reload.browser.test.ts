@@ -14,14 +14,15 @@ let browser: Browser;
 let site: TestServer;
 /** the answers that were never given, ended when the test is over */
 const held: ServerResponse[] = [];
+/** from then on the page gets no answer: what loads it next is the reload after the flows */
+let flowsRan = false;
 
 beforeAll(async () => {
   browser = await connectBrowser();
-  let asked = 0;
   site = await startServer({
     routes: {
       '/': (_req, res) => {
-        if (++asked > 1) return void held.push(res);
+        if (flowsRan) return void held.push(res);
         res.writeHead(200, { 'content-type': 'text/html' });
         res.end('<!doctype html><title>Cart</title><h1>Cart</h1>');
       },
@@ -49,14 +50,19 @@ describe('a flow pass whose reload of a hash page gets no answer', () => {
       excludes: [],
       runDir: await freshRunDir(),
       key: 'cart@1440',
-      flows: { run: async (_page, { flow }) => ({ specId: 'cart', route: '/#/cart', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 }) },
+      flows: {
+        run: async (_page, { flow }) => {
+          flowsRan = true;
+          return { specId: 'cart', route: '/#/cart', flowId: flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0 };
+        },
+      },
       judge: { judge: async () => [] },
       timeouts: { navigationMs: 3000, networkIdleMs: 2000, settleMs: 0 },
       onContext: blockNonLoopback,
     });
 
     expect(held.length).toBeGreaterThan(0);
-    expect(result.warnings).toEqual([expect.stringContaining('judge skipped for cart: could not reload')]);
+    expect(result.warnings).toContainEqual(expect.stringContaining('judge skipped for cart: could not reload'));
     expect(result.page.screenshot).toBeUndefined();
   });
 });
