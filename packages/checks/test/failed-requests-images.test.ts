@@ -24,6 +24,19 @@ interface Image {
   /** the computed values that are not `auto` */
   css?: Record<string, string>;
   attributes?: Record<string, string>;
+  /** the style of each element that holds it, the nearest first, below `body` */
+  within?: Style[];
+  /** the style of `body` */
+  body?: Style;
+  /** the image's own style */
+  style?: Style;
+}
+
+type Style = Partial<Record<'overflowX' | 'overflowY' | 'transform' | 'translate', string>>;
+
+interface FakeElement {
+  style: Style;
+  parentElement: FakeElement | null;
 }
 
 interface Answer {
@@ -38,16 +51,43 @@ interface Answer {
 /** How far the made-up page is scrolled down. */
 const SCROLLED = 1000;
 
-const element = ({ src, naturalWidth = 0, complete = true, hidden = false, box = [200, 150], at = [0, 0], css = {}, attributes = {} }: Image) => ({
-  src,
-  currentSrc: src,
-  naturalWidth,
-  complete,
-  checkVisibility: () => !hidden,
-  computedStyleMap: () => ({ get: (property: string) => css[property] ?? 'auto' }),
-  getBoundingClientRect: () => ({ width: box[0], height: box[1], left: at[0], top: at[1], right: at[0] + box[0], bottom: at[1] + box[1] }),
-  getAttribute: (name: string) => attributes[name] ?? null,
-});
+/** A made-up document that holds the images, each inside its holders, its `body` and its root. */
+function documentOf(images: Image[]) {
+  const documentElement: FakeElement = { style: { overflowX: 'hidden' }, parentElement: null };
+  const elements = images.map(({ src, naturalWidth = 0, complete = true, hidden = false, box = [200, 150], at = [0, 0], css = {}, attributes = {}, within = [], body = {}, style = {} }) => {
+    const top: FakeElement = { style: body, parentElement: documentElement };
+    const holder = within.reduceRight<FakeElement>((parentElement, held) => ({ style: held, parentElement }), top);
+    return {
+      body: top,
+      // as Chromium styles every image
+      style: { overflowX: 'clip', overflowY: 'clip', ...style },
+      parentElement: holder,
+      src,
+      currentSrc: src,
+      naturalWidth,
+      complete,
+      checkVisibility: () => !hidden,
+      computedStyleMap: () => ({ get: (property: string) => css[property] ?? 'auto' }),
+      getBoundingClientRect: () => ({ width: box[0], height: box[1], left: at[0], top: at[1], right: at[0] + box[0], bottom: at[1] + box[1] }),
+      getAttribute: (name: string) => attributes[name] ?? null,
+    };
+  });
+  return { documentElement, body: elements[0]?.body, images: elements };
+}
+
+const styleOf = ({ style }: FakeElement) => ({ overflowX: 'visible', overflowY: 'visible', transform: 'none', translate: 'none', ...style });
+
+// the read calls the method of the prototype: an element named `images` or `querySelectorAll` takes the document's place
+class FakeDocument {
+  querySelectorAll(this: { images: unknown[] }) {
+    return this.images;
+  }
+}
+
+function readPage(expression: string, images: Image[]): unknown {
+  const document = Object.assign(new FakeDocument(), documentOf(images));
+  return new Function('document', 'window', 'getComputedStyle', 'Document', `return (${expression});`)(document, { scrollX: 0, scrollY: SCROLLED }, styleOf, FakeDocument) as unknown;
+}
 
 function emitter() {
   const listeners = new Map<string, (event: unknown) => void>();
@@ -59,7 +99,7 @@ async function findings(answers: Answer[], images: Image[], ctx: Partial<CheckCo
   const page = {
     ...emitter(),
     context: () => context,
-    evaluate: async (expression: string) => new Function('document', 'window', `return (${expression});`)({ images: images.map(element) }, { scrollX: 0, scrollY: SCROLLED }) as unknown,
+    evaluate: async (expression: string) => readPage(expression, images),
   };
   const check = failedRequests.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
   await check.setup(page as unknown as Page);
@@ -115,6 +155,12 @@ describe('an image of another origin that the page shows a gap for', () => {
     ['reaches into the document from its left edge', { at: [-50, 0] }],
     ['is above the screen and below the top of a scrolled page', { at: [0, -500] }],
     ['is right of the screen, as the next slide of a carousel is', { at: [5000, 0] }],
+    ['is drawn although CSS gives it a width of 0, as `min-width: 100%` fills a box', { box: [300, 200], css: { width: '0px' } }],
+    ['is drawn although CSS gives it a height of 0', { box: [300, 200], css: { height: '0px' } }],
+    ['lies above the screen in a box that scrolls', { at: [0, -9999], within: [{ overflowY: 'auto' }] }],
+    ['lies left in a box that hides what overflows, as a slide gone by', { at: [-9999, 0], within: [{}, { overflowX: 'hidden', overflowY: 'hidden' }] }],
+    ['lies left in a box that a transform moved', { at: [-9999, 0], within: [{ transform: 'matrix(1, 0, 0, 1, -9999, 0)' }] }],
+    ['was moved left by its own transform', { at: [-9999, 0], style: { translate: '-9999px' } }],
   ])('is reported when it %s', async (_name, image) => {
     expect(await findings([{ url: `${CDN}/a.png`, status: 404 }], [{ src: `${CDN}/a.png`, ...image }])).toHaveLength(1);
   });
@@ -130,9 +176,11 @@ describe('an image of another origin that leaves no gap', () => {
     ['is hidden', [{ src: `${CDN}/p.gif`, hidden: true }]],
     ['lies wholly left of the document', [{ src: `${CDN}/p.gif`, at: [-9999, 0] }]],
     ['lies wholly above the document', [{ src: `${CDN}/p.gif`, at: [0, -9999] }]],
-    ['has a width of 0 from CSS', [{ src: `${CDN}/p.gif`, css: { width: '0px' } }]],
-    ['has a height of 0 from CSS', [{ src: `${CDN}/p.gif`, css: { height: '0px' } }]],
-    ['is capped at a width of 0', [{ src: `${CDN}/p.gif`, css: { 'max-width': '0px' } }]],
+    ['lies left of the document with the box that holds it', [{ src: `${CDN}/p.gif`, at: [-9999, 0], within: [{}] }]],
+    ['lies left of a document whose body hides what overflows', [{ src: `${CDN}/p.gif`, at: [-9999, 0], body: { overflowX: 'hidden', overflowY: 'hidden' } }]],
+    ['has a width of 0 from CSS', [{ src: `${CDN}/p.gif`, box: [0, 150], css: { width: '0px' } }]],
+    ['has a height of 0 from CSS', [{ src: `${CDN}/p.gif`, box: [200, 0], css: { height: '0px' } }]],
+    ['is capped at a width of 0', [{ src: `${CDN}/p.gif`, box: [0, 150], css: { 'max-width': '0px' } }]],
     ['loaded after all, on a second try', [{ src: `${CDN}/p.gif`, naturalWidth: 300 }]],
     ['is still loading', [{ src: `${CDN}/p.gif`, complete: false }]],
   ])('is not reported when it %s', async (_name, images) => {

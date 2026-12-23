@@ -6,7 +6,7 @@ import {
   type Suppression,
 } from '@smokejumper/spec';
 import { maskImagePath, MAX_FOLDED_TEXTS, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
-import { brokenImages } from './broken-images';
+import { brokenImages, canComeIntoView } from './broken-images';
 import { asOneFinding } from './folded';
 import { evalInPage } from './in-page';
 
@@ -289,7 +289,7 @@ class FailedRequestsSession implements CheckSession {
       timer = setTimeout(() => reject(new Error(`no answer from the page within ${IMAGE_READ_MS / 1000} s`)), IMAGE_READ_MS);
     });
     try {
-      for (const url of await Promise.race([evalInPage(page, brokenImages, null), tooLate])) {
+      for (const url of await Promise.race([evalInPage(page, brokenImages, null, [canComeIntoView]), tooLate])) {
         const seen = this.images.get(url);
         if (seen) this.add(seen);
       }
