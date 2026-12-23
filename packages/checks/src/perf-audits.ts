@@ -302,7 +302,7 @@ export function slowSuspects(log: readonly RequestLogEntry[], opts: AuditOptions
 }
 
 /** A second load of a page with something slow: its time and those of the slow requests, or why it gave none. */
-export type SecondLoad = { ms: number; requests?: ReadonlyMap<RequestLogEntry, number> } | { failed: 'failed' | 'gave another page' };
+export type SecondLoad = { ms: number; requests?: ReadonlyMap<RequestLogEntry, number> } | { failed: 'failed' | 'gave another page' | 'could not be compared' };
 
 /** A page whose first load was over the fail limit: a second one under it makes this a warning, anything else a failure. */
 function overTheLimit(loadMs: number, { slowWarnMs, slowFailMs }: PerfThresholds, second: SecondLoad | undefined): PerfIssue {

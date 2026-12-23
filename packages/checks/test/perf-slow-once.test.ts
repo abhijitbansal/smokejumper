@@ -31,6 +31,8 @@ interface Run {
   loadMs?: number;
   secondLoadMs?: number | 'fails';
   second?: Planned[];
+  /** what the first load waited for, and for how long */
+  during?: Array<{ name: string; ms: number }>;
 }
 
 interface Result {
@@ -41,9 +43,9 @@ interface Result {
   aborted: string[];
 }
 
-const read = (loadMs: number) => ({ loadMs, document: PAGE, status: 200, during: [] });
+const read = (loadMs: number, during: Array<{ name: string; ms: number }> = []) => ({ loadMs, document: PAGE, status: 200, during });
 
-async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [] }: Run): Promise<Result> {
+async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [], during = [] }: Run): Promise<Result> {
   let loads = 0;
   const aborted: string[] = [];
   const secondPage = () => {
@@ -84,7 +86,7 @@ async function run({ log = [], loadMs = 800, secondLoadMs = 800, second = [] }: 
     };
   };
   const page = {
-    evaluate: async (expression: string) => (expression.includes('function readNavigation') ? read(loadMs) : { images: [], viewportHeight: 800, devicePixelRatio: 1 }),
+    evaluate: async (expression: string) => (expression.includes('function readNavigation') ? read(loadMs, during) :{ images: [], viewportHeight: 800, devicePixelRatio: 1 }),
     context: () => ({
       newPage: async () => {
         loads += 1;
@@ -202,6 +204,36 @@ describe('perf: a slow request is reported only when a second load is slow too',
       second: [answers('/api/x', 100), answers('/api/item?action=delete&id=1', 100), script('/logout?callback=done'), script('/assets/DeleteDialog.js')],
     });
     expect(result.aborted).toEqual([`${APP}/api/item?action=delete&id=1`, `${APP}/logout?callback=done`]);
+  });
+});
+
+// a load that did not send what held up the first one is no measure of it
+describe('perf: a second load that refused a request the first load waited for', () => {
+  const script = (path: string) => answers(path, 100, { type: 'script' });
+  const waited = (path: string, ms: number) => ({ name: `${APP}${path}`, ms });
+  const loadRows = (result: Result) => rows(result).filter(([target]) => String(target).startsWith('slow-load'));
+
+  it.each<[string, Planned, Array<{ name: string; ms: number }>]>([
+    ['a script that acts by its query', script('/w.js?action=remove'), [waited('/w.js?action=remove', 11_000)]],
+    ['one with another query this time', script('/w.js?action=remove&t=2'), [waited('/w.js?action=remove&t=1', 11_000)]],
+    ['a request that writes', answers('/api/save', 100, { method: 'POST' }), [waited('/api/save', 1300)]],
+  ])('says nothing when that was %s: the page is judged by the first load', async (_name, refused, during) => {
+    const result = await run({ loadMs: 12_000, secondLoadMs: 800, second: [refused], during });
+    expect([loadRows(result), result.loads]).toEqual([[['slow-load fail', true]], 1]);
+    expect(result.findings.at(-1)!.message).toBe('Page took 12.0 s to load, and a second load could not be compared (over 10 s)');
+  });
+
+  it.each<[string, Array<{ name: string; ms: number }>]>([
+    ['took a tenth of the load at most', [waited('/w.js?action=remove', 1200)]],
+    ['was no part of the load', []],
+  ])('is still a measure when what it refused %s', async (_name, during) => {
+    const result = await run({ loadMs: 12_000, secondLoadMs: 800, second: [script('/w.js?action=remove')], during });
+    expect([loadRows(result), result.loads]).toEqual([[], 1]);
+  });
+
+  it('judges a slow request by the first load as well', async () => {
+    const result = await run({ log: [logged('/api/x', { ms: 7000 })], loadMs: 12_000, second: [answers('/api/x', 100), script('/w.js?action=remove')], during: [waited('/w.js?action=remove', 11_000)] });
+    expect(rows(result)).toContainEqual(['slow-request warn GET /api/x', false]);
   });
 });
 
