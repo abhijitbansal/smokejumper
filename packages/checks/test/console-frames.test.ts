@@ -19,8 +19,8 @@ interface Act {
   frame(url: string, contentType?: string | null): void;
   /** The main frame commits `url`. */
   mainFrame(url: string): void;
-  /** `column` is where in the file at `location` the call stands; 0 for a message that no script wrote. */
-  log(text: string, location?: string, column?: number): void;
+  /** `column` and `line` are where in the file at `location` the call stands; both 0 for a message that no script wrote. */
+  log(text: string, location?: string, column?: number, line?: number): void;
   throws(message: string, stack: string): void;
   answer(url: string, status: number, type?: string): void;
 }
@@ -45,7 +45,7 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
       main.url = () => url;
       listeners.get('framenavigated')?.(main);
     },
-    log: (text, location = '', column = 0) => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: 0, columnNumber: column }) }),
+    log: (text, location = '', column = 0, line = 0) => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: line, columnNumber: column }) }),
     throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
     answer: (url, status, type = 'document') => respond(url, status, type, 'text/html'),
   });
@@ -309,6 +309,21 @@ describe('the browser\'s message that a frame was refused', () => {
       p.answer(`${EMBED}/`, 403);
       p.log(text, location, column);
     }, ctx);
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  // a script stands at a line or a column whatever its address is: an eval source map of a dev server, a file of another origin, none
+  it.each<[string, string, number, number]>([
+    ['an eval source map of a dev server', 'webpack-internal:///./src/a.js', 5, 3],
+    ['a script with no address', '', 5, 3],
+    ['a script of another origin', 'https://cdn.app.example/a.js', 5, 3],
+    ['a script of another origin, on its first line', 'https://cdn.app.example/a.js', 17, 0],
+    ['a script of the page, at the start of a line', `${APP}/app.js`, 0, 3],
+  ])('still gates, even with a 403, when the sentence was written by %s', async (_name, location, column, line) => {
+    const findings = await evaluate((p) => {
+      p.answer(`${EMBED}/`, 403);
+      p.log(REFUSAL, location, column, line);
+    });
     expect(gating(findings)).toEqual([[true]]);
   });
 
