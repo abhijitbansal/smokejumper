@@ -1,4 +1,5 @@
 import {
+  addressPaths,
   bounded,
   captureAriaSnapshot,
   createSkippedPaths,
@@ -13,6 +14,7 @@ import {
   redactText,
   redirectIntoLeftOut,
   refuseBeforeLoad,
+  routeOfUrl,
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
@@ -65,12 +67,13 @@ const REDIRECT_CHAIN_UNSEEN = `${REDIRECT_CHAIN_NOT_FOLLOWED}, and a run that se
  */
 async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[]): Promise<string | undefined> {
   // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
-  const skip = (hop: URL): boolean => isDestructivePath(hop.pathname) || matchesExcludeGlobs(excludes, hop.pathname);
+  // a hop into a hash page is judged by the path behind its hash too: the server never sees it, a client router acts on it
+  const skip = (hop: URL): boolean => addressPaths(hop).some((path) => isDestructivePath(path) || matchesExcludeGlobs(excludes, path));
   const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip });
   if (refusal === undefined) return undefined;
   if (refusal.kind === 'stopped') {
-    const stopped = new URL(refusal.at).pathname;
-    return isDestructivePath(stopped) ? redirectsIntoDestructive(stopped) : redirectsIntoExcluded(stopped);
+    const stopped = new URL(refusal.at);
+    return addressPaths(stopped).some(isDestructivePath) ? redirectsIntoDestructive(routeOfUrl(stopped)) : redirectsIntoExcluded(routeOfUrl(stopped));
   }
   // the origin only: an identity provider's address carries state, nonce and client_id (D178)
   if (refusal.kind === 'left-origin') return `${OFF_ORIGIN_ERROR} (${new URL(refusal.landed).origin})`;
@@ -213,7 +216,7 @@ export async function visit(
         if (foreign !== null) return elsewhere(foreign);
         const final = new URL(page.url());
         // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
-        if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
+        if (carriesAccess && addressPaths(final).some(isDestructivePath)) return { status: null, error: redirectsIntoDestructive(routeOfUrl(final)) };
         const hidden = excluded();
         if (hidden !== undefined) return hidden;
         const crawled = await readCrawled(page, final, links, withScreenshot, read);

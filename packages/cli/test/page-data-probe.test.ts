@@ -10,7 +10,15 @@ const NO_BROWSER = 'stopped before the page was opened';
 const browser = { newContext: () => Promise.reject(new Error(NO_BROWSER)) } as unknown as Browser;
 
 beforeAll(async () => {
-  site = await startServer({ routes: { '/old': respond.redirect('/admin/landing'), '/plain': respond.html('<p>x</p>') } });
+  site = await startServer({
+    routes: {
+      '/old': respond.redirect('/admin/landing'),
+      '/plain': respond.html('<p>x</p>'),
+      '/': respond.html('<p>app</p>'),
+      '/out': respond.redirect('/#/logout'),
+      '/door': respond.redirect('/#!/admin/users'),
+    },
+  });
 });
 afterAll(() => site.close());
 beforeEach(() => {
@@ -27,5 +35,17 @@ describe('visit with a page that exclude names', () => {
   it('asks nothing when the time of the run is used up, and goes on to the page', async () => {
     await expect(visit(browser, `${site.url}/old`, false, undefined, [], ['/admin/**'], Date.now() - 1)).rejects.toThrow(NO_BROWSER);
     expect(site.requests).toEqual([]);
+  });
+});
+
+// the server never sees the hash: only the probe that walks the redirects can stop before a browser runs the app's router
+describe('visit with http access, for a redirect into a hash page', () => {
+  it.each([
+    ['/out', 'it redirects to a logout or delete path (/#/logout)'],
+    ['/door', 'redirected to the excluded path /#!/admin/users'],
+  ])('does not load %s', async (door, error) => {
+    const page = await visit(browser, `${site.url}${door}`, false, { headers: { 'x-bypass': '1' } }, ['/admin/**']);
+    expect(page).toMatchObject({ status: null, error: expect.stringContaining(error) });
+    expect(site.requests.map((q) => q.url)).toEqual([door]);
   });
 });
