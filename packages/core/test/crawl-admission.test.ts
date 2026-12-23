@@ -522,6 +522,13 @@ describe('a crawl of addresses that are one page', () => {
     expect(outcome.warnings).toEqual([]);
   });
 
+  // a crawl can move to another scheme or `www.`, while the base address stays where it was
+  it('visits the address of a spec with a language on the origin the crawl moved to', async () => {
+    answers['/'] = { links: ['/p?hl=de', '/p?hl=fr'] };
+    await crawl({ ...claiming('route: /p\nurl: /p?hl=fr'), baseURL: 'http://127.0.0.1:1' });
+    expect(loaded.sort()).toEqual(['/', '/p?hl=de', '/p?hl=fr']);
+  });
+
   it('still takes one language of a page a spec claims, when the address is not the one of the spec', async () => {
     answers['/'] = { links: ['/p?hl=de', '/p?hl=fr'] };
     const outcome = await crawl(claiming('route: /p'));

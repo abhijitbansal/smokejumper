@@ -376,9 +376,14 @@ async function refusedThroughAnotherOrigin(c: Crawler, a: Admission, admitted: s
  * Another language of the page is no stand-in for it, so it is never left out as one.
  */
 function isSpecAddress(c: Crawler, address: string): boolean {
-  const { specs, baseURL } = c.s.plan;
+  const { specs } = c.s.plan;
   if (languageOf(address) === undefined) return specForRoute(specs, routeOfUrl(new URL(address))) !== undefined;
-  return specs.some(({ frontmatter }) => frontmatter.url !== undefined && placeOf(resolveSpecUrl(baseURL, frontmatter.url)) === placeOf(address));
+  // without the origin, as a route is: the crawl can have moved from the one of the base address
+  const onSite = (at: string): string => {
+    const { pathname, search, hash } = new URL(placeOf(at));
+    return `${pathname}${search}${hash}`;
+  };
+  return specs.some(({ frontmatter }) => frontmatter.url !== undefined && onSite(resolveSpecUrl(c.origin, frontmatter.url)) === onSite(address));
 }
 
 /** Whether a link is crawled: probed, followed to where it lands, checked against the safety and exclude lists, and not yet visited. Its page URL, or null. */
