@@ -23,6 +23,13 @@ export const IGNORE_PURE_PART = String.raw`  function igCleanReason(typed) {
   // What "Everywhere" ignores: the finding on screen, or one finding of each problem that the card joins (D472).
   function igEveryOf(listed, id) { return listed ? listed.split(' ') : [id]; }
 
+  // What "On this page only" ignores: every member of the card on the route of the one on screen, each once.
+  function igPageOf(members, shown) {
+    var ids = [];
+    members.forEach(function (m) { if (m.route === shown.route && !m.off && ids.indexOf(m.id) < 0) ids.push(m.id); });
+    return ids;
+  }
+
   // The command of the CLI: the ids of single pages, then the ids to ignore everywhere (the option takes all that follow it),
   // then the run and the reason. An id or a run id of another shape than the tool's is left out.
   function igCommandOf(pages, every, run, reason) {
@@ -77,13 +84,12 @@ export const IGNORE_PART = `${IGNORE_PURE_PART}
   }
 
   function igChoose(row, what) {
-    var id = row.shown.id;
     if (what === 'page') {
       row.every = null;
-      row.pages.push(id);
+      row.pages = row.pages.concat(igPageOf(row.members, row.shown).filter(function (id) { return row.pages.indexOf(id) < 0; }));
     } else if (what === 'all') {
       row.pages = [];
-      row.every = igEveryOf(row.el.querySelector('[data-ignore]').getAttribute('data-every'), id);
+      row.every = igEveryOf(row.el.querySelector('[data-ignore]').getAttribute('data-every'), row.shown.id);
     } else {
       row.pages = [];
       row.every = null;
