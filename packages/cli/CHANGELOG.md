@@ -92,6 +92,24 @@
   - The invisible focus guards of menus and dialogs are no longer accessibility findings, and a background behind a round button is no longer said to cover it.
   - Errors logged inside another company's embedded frame are no longer reported, nor is unused code in other companies' scripts. If your own files come from a CDN on another domain, add it to `apiOrigins` to keep their unused code reported.
 
+- Journeys do more of what a visitor would do:
+
+  - A tab that a click opens late, up to 5 seconds after it, is followed.
+  - When several links of one name lead to the same address, the first is clicked. They used to stop the step.
+  - `Click "Archive"` no longer turns on a switch or ticks a box named "Archive and delete all" when "Archive" itself is on the page.
+  - A checkbox or radio button that a design hides behind its own drawing can be clicked by its name.
+
+- The files your coding agent reads are smaller and easier to answer:
+
+  - The visual pass is one picture job for every two pages, each with its own answer file: `review/visual-<n>.md` in place of `review/visual.md`. Each of the ten questions is answered once per page.
+  - `review --ingest` drops a finding that another answer file or a code check already has, and says which. Two answers with one title on one page used to be refused.
+  - The review pack always keeps the start page, lists the pictures further down a page, and says why there is nothing to judge.
+  - The analysis pack is small enough to read in one go, and one-off addresses are no longer reported as new and gone on every run.
+  - `analyze` also flags redirects before a page loads, data asked for twice, answers that arrive slowly, hashed files without a cache header, images that fail and a slow server. A page that was slow because of the server has one flag instead of several.
+  - The plan pack says how an answer will be read, and `plan --ingest` warns about a click or an expectation that will not work.
+
+- A picture from another site that does not load and leaves a gap is now reported. If its host is listed in `apiOrigins`, it fails the run.
+
 ### Tested on public sites
 
 - The same five sites, 12 pages each: "Must fix" problems went from 21 in 0.4.0 (10 of them true) to 10 in 0.5.0 (9 true, 1 a repeat), and all listed problems from 1,653 to 389.
