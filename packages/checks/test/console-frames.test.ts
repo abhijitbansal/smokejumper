@@ -15,11 +15,12 @@ const REFUSAL = `Refused to display '${EMBED}/' in a frame because it set 'X-Fra
 const FRAMED = `(not gating: written by an embedded frame of ${EMBED}, another site, not by this page)`;
 
 interface Act {
-  /** A frame that is not the main one commits `url`. */
-  frame(url: string): void;
+  /** A frame that is not the main one commits `url`, a document that answered with `contentType`; null when none was seen. */
+  frame(url: string, contentType?: string | null): void;
   /** The main frame commits `url`. */
   mainFrame(url: string): void;
-  log(text: string, location?: string): void;
+  /** `column` is where in the file at `location` the call stands; 0 for a message that no script wrote. */
+  log(text: string, location?: string, column?: number): void;
   throws(message: string, stack: string): void;
   answer(url: string, status: number, type?: string): void;
 }
@@ -33,15 +34,20 @@ async function evaluate(act: (page: Act) => void, ctx: Partial<CheckContext> = {
   } as unknown as Page;
   const check = consoleCheck.create({ origin: APP, suppressions: [], phase: () => 'load', ...ctx } as unknown as CheckContext);
   await check.setup(page);
+  const respond = (url: string, status: number, type: string, contentType: string) =>
+    listeners.get('response')?.({ url: () => url, status: () => status, headers: () => ({ 'content-type': contentType }), request: () => ({ resourceType: () => type }) });
   act({
-    frame: (url) => listeners.get('framenavigated')?.({ url: () => url }),
+    frame: (url, contentType = 'text/html; charset=utf-8') => {
+      if (contentType !== null) respond(url.split('#')[0]!, 200, 'document', contentType);
+      listeners.get('framenavigated')?.({ url: () => url });
+    },
     mainFrame: (url) => {
       main.url = () => url;
       listeners.get('framenavigated')?.(main);
     },
-    log: (text, location = '') => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location }) }),
+    log: (text, location = '', column = 0) => listeners.get('console')?.({ type: () => 'error', text: () => text, location: () => ({ url: location, lineNumber: 0, columnNumber: column }) }),
     throws: (message, stack) => listeners.get('pageerror')?.({ message, stack }),
-    answer: (url, status, type = 'document') => listeners.get('response')?.({ url: () => url, status: () => status, request: () => ({ resourceType: () => type }) }),
+    answer: (url, status, type = 'document') => respond(url, status, type, 'text/html'),
   });
   return check.evaluate();
 }
@@ -87,6 +93,28 @@ describe('a console.error written by an embedded frame', () => {
       p.log(ERROR, location);
     }, ctx);
     expect(finding).toMatchObject({ gating: true, message: `console.error: ${ERROR}` });
+  });
+
+  // a frame can open the address of a script: what that script logs on the page is still the page's
+  it.each<[string, string | null]>([
+    ['a script', 'text/javascript'],
+    ['JSON', 'application/json'],
+    ['a document that no answer was seen for', null],
+  ])('still gates when the frame at that address holds %s', async (_name, contentType) => {
+    const script = `${EMBED}/app.js`;
+    const findings = await evaluate((p) => {
+      p.frame(script, contentType);
+      p.log(ERROR, script);
+    });
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it.each(['text/html', 'TEXT/HTML; charset=UTF-8', 'application/xhtml+xml'])('is advisory when the frame answered as %s', async (contentType) => {
+    const findings = await evaluate((p) => {
+      p.frame(FRAME, contentType);
+      p.log(ERROR, FRAME);
+    });
+    expect(gating(findings)).toEqual([[false]]);
   });
 
   it('still gates when it is on another origin that only the main frame went to', async () => {
@@ -256,6 +284,33 @@ describe('the browser\'s message that a frame was refused', () => {
       [false, true],
       [true, false],
     ]);
+  });
+
+  // an app may log a text that it caught: those words are then the app's, whatever they say
+  it.each<[string, string, string, number, Partial<CheckContext>]>([
+    ['words follow the sentence', `${REFUSAL} checkout failed`, BLANK, 0, {}],
+    ['the sentence does not end', REFUSAL.slice(0, -1), BLANK, 0, {}],
+    ['another line follows', `${REFUSAL}\ncheckout failed`, BLANK, 0, {}],
+    ['a script of the page wrote it', REFUSAL, `${APP}/app.js`, 17, {}],
+    ['a script of an origin of apiOrigins wrote it', REFUSAL, 'https://cdn.app.example/app.js', 17, { apiOrigins: ['https://cdn.app.example'] }],
+  ])('still gates, even with a 403, when %s', async (_name, text, location, column, ctx) => {
+    const findings = await evaluate((p) => {
+      p.answer(`${EMBED}/`, 403);
+      p.log(text, location, column);
+    }, ctx);
+    expect(gating(findings)).toEqual([[true]]);
+  });
+
+  it.each([
+    ['no address', ''],
+    ['the address of the page, with no line or column', `${APP}/`],
+    ['the address of the error page of the frame', BLANK],
+  ])('is advisory when the browser\'s message comes with %s', async (_name, location) => {
+    const findings = await evaluate((p) => {
+      p.answer(`${EMBED}/`, 403);
+      p.log(REFUSAL, location);
+    });
+    expect(gating(findings)).toEqual([[false]]);
   });
 
   it('is told apart by its origin from another refusal that has no proof', async () => {

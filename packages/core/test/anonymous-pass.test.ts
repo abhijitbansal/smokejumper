@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { startAttempt, type PagePassEnv } from '../src/page-pass-state';
 import type { CheckContext, CheckPlugin } from '../src/types';
 
-type Input = Pick<PagePassEnv['input'], 'storageState' | 'http' | 'signedInBySpec'>;
+type Input = Partial<Pick<PagePassEnv['input'], 'storageState' | 'http' | 'signedInBySpec' | 'url' | 'baseURL'>>;
 
 /** What a check of one attempt of a page pass with `input` is told. */
 async function contextOf(input: Input): Promise<CheckContext> {
@@ -31,6 +31,7 @@ describe('the check context of a page pass', () => {
     ['it has no sign-in and no http access', {}],
     ['its http options only ignore certificate errors', { http: { ignoreHTTPSErrors: true } }],
     ['its http options hold an empty list of headers', { http: { headers: {} } }],
+    ['an @ stands in the path or the query only, not before the host', { url: 'http://app.test/@ann?to=a@b.test', baseURL: 'http://app.test/' }],
   ])('is anonymous when %s', async (_name, input) => {
     expect((await contextOf(input)).anonymous).toBe(true);
   });
@@ -41,6 +42,11 @@ describe('the check context of a page pass', () => {
     ['it sends a header of http access', { http: { headers: { 'x-bypass': 't' } } }],
     ['it has a password of http access', { http: { credentials: { username: 'u', password: 'p' } } }],
     ['it has a saved sign-in under a spec that does not sign in', { storageState: '/state.json', signedInBySpec: false }],
+    ['its address holds a user and a password', { url: 'http://ann:pw@app.test/' }],
+    ['its address holds a user alone', { url: 'http://ann@app.test/' }],
+    ['its address holds a password alone', { url: 'http://:pw@app.test/' }],
+    // a link that a crawl read off a page does not carry them
+    ['the base address holds a password, though the page\'s own does not', { url: 'http://app.test/next', baseURL: 'http://ann:pw@app.test/' }],
   ])('is not anonymous when %s', async (_name, input) => {
     expect((await contextOf(input)).anonymous).toBeUndefined();
   });
