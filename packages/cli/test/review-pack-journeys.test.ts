@@ -55,6 +55,8 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
     ['an expectation found the page on another origin', report([flow({ status: 'failed', error: 'expectation (URL contains /a) not met: the page is on http://id.example, not http://localhost:3100' })])],
     ['a model judged the spec, which loads the page again', report([flow()], {}, { judgments: [{ specId: 'a', route: '/a', invariant: 'x', verdict: 'pass', reason: 'ok', evidence: {} }] })],
     ['the call of the model judge failed after the page was loaded again', report([flow()], {}, { judgeInputs: [judgeInput('call failed')] })],
+    // the judge's reload failed or landed elsewhere: no judgment and no judge input, only this warning
+    ['the page loaded again for the judge was sent elsewhere', report([flow()], {}, { warnings: ['/a@1440 (flows): judge skipped for a: after the flows the page was sent to /login (login)'] })],
   ])('is left out when %s', (_what, r) => {
     expect(journeysOfA(r)).toBeUndefined();
     expect(renderPackMarkdown(packOf(r))).not.toContain('-flows.png');
@@ -64,7 +66,11 @@ describe('the picture of the page a journey ended on, in the review pack', () =>
     expect(journeysOfA(report([flow()], {}, { judgeInputs: [judgeInput('no model')] }))).toEqual([{ viewport: 1440, screenshot: SHOT }]);
   });
 
-  it.each(['../outside-flows.png', 'screenshots/a b@1440-flows.png', 'screenshots/a\n## Rules.png'])('never names a picture of a name the tool does not write (%j)', (screenshot) => {
+  it('is named when the judge input was not saved, which is tried only after the picture', () => {
+    expect(journeysOfA(report([flow()], {}, { warnings: ['/a@1440 (flows): judge input not saved for a: after the flows the page was sent to /login (login)'] }))).toEqual([{ viewport: 1440, screenshot: SHOT }]);
+  });
+
+  it.each(['../outside-flows.png','screenshots/a b@1440-flows.png', 'screenshots/a\n## Rules.png'])('never names a picture of a name the tool does not write (%j)', (screenshot) => {
     expect(journeysOfA(report([flow()], { screenshot }))).toBeUndefined();
   });
 });

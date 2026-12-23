@@ -298,11 +298,12 @@ function packWidths(opts: PackOptions, all: number[]): number[] {
 /**
  * Whether the picture of a flow pass shows where its journeys ended. It does not when no journey ran (the page did not load,
  * or landed elsewhere), when one went to another origin (the picture may be of another site), or when a model judged the
- * spec: the judge loads the page again before the picture is taken.
+ * spec: the judge loads the page again before the picture is taken. When that load failed, only the warning says so.
  */
 function showsJourneyEnd(report: Report, pass: Page): boolean {
   const flows = report.flows.filter((f) => f.specId === pass.specId && f.viewport === pass.viewport);
   if (!flows.some((f) => f.attempts > 0) || flows.some((f) => saysOffOrigin(f.error ?? ''))) return false;
+  if (report.warnings.some((w) => w.includes(`judge skipped for ${pass.specId}: `))) return false;
   const ofSpec = (entry: { specId: string }): boolean => entry.specId === pass.specId;
   return !report.judgments.some(ofSpec) && !(report.judgeInputs ?? []).some((input) => ofSpec(input) && input.reason !== 'no model');
 }
