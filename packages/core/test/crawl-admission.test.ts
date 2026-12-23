@@ -503,6 +503,32 @@ describe('a crawl of addresses that are one page', () => {
     expect(outcome.warnings).toEqual(['1 link that differs only in its language parameter (hl, lang, locale or language) was not visited']);
   });
 
+  // a spec was written for its address, in that language: another language of the page does not stand in for it
+  const claiming = (frontmatter: string): Partial<RunPlan> => ({ specs: [mkSpecIn(root, 'p', `${frontmatter}\npurpose: p\nstatus: approved`)] });
+
+  it.each([
+    ['its plain address, found after a variant of it', 'route: /p', ['/p?hl=de', '/q'], '/p', ['/', '/p', '/p?hl=de', '/q']],
+    ['its plain address, reached by a later redirect', 'route: /p', ['/p?hl=de', '/q'], '/go', ['/', '/p', '/p?hl=de', '/q']],
+    ['a plain address that its pattern claims', 'route: /[page]\nurl: /q', ['/p?hl=de', '/q'], '/p', ['/', '/p', '/p?hl=de', '/q']],
+    ['its address with a language, found after the plain one', 'route: /p\nurl: /p?hl=fr', ['/p', '/p?hl=fr'], undefined, ['/', '/p', '/p?hl=fr']],
+    ['its address with a language, found after another language', 'route: /p\nurl: /p?hl=fr', ['/p?hl=de', '/p?hl=fr'], undefined, ['/', '/p?hl=de', '/p?hl=fr']],
+  ])('visits the address a spec claims: %s', async (_name, frontmatter, links, later, visited) => {
+    await server.close();
+    server = await startServer({ routes: { '/': html('Home'), '/p': html('P'), '/q': html('Q'), '/go': respond.redirect('/p') } });
+    answers['/'] = { links };
+    if (later !== undefined) answers['/q'] = { links: [later] };
+    const outcome = await crawl(claiming(frontmatter));
+    expect(loaded.sort()).toEqual(visited);
+    expect(outcome.warnings).toEqual([]);
+  });
+
+  it('still takes one language of a page a spec claims, when the address is not the one of the spec', async () => {
+    answers['/'] = { links: ['/p?hl=de', '/p?hl=fr'] };
+    const outcome = await crawl(claiming('route: /p'));
+    expect(loaded.sort()).toEqual(['/', '/p?hl=de']);
+    expect(outcome.warnings).toEqual(['1 link that differs only in its language parameter (hl, lang, locale or language) was not visited']);
+  });
+
   it('takes the next language variant when the first one is a broken link', async () => {
     await server.close();
     server = await startServer({ routes: { '/': html('Home'), '/p': (req, res) => (req.url === '/p?hl=aa' ? respond.status(404) : html('P'))(req, res) } });

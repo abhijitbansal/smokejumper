@@ -1,4 +1,4 @@
-import { hasListedQuery, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
+import { hasListedQuery, resolveSpecUrl, DEFAULT_LOGIN_PATHS, type Spec } from '@smokejumper/spec';
 import { admitPage, isFurtherPage, isLanguageVariant, isPlainOfTaken, newPageBudget, type PageBudget } from './crawl-budget';
 import { maskedRoute, refuseStoppedHop, warnOnce } from './crawl-refusals';
 import { judgeLinkTrail, newLinkTrail, noteAsked, noteNamed, noteSent, type LinkTrail } from './crawl-trail';
@@ -371,6 +371,16 @@ async function refusedThroughAnotherOrigin(c: Crawler, a: Admission, admitted: s
   return to !== undefined && refuseStoppedHop(c.s, new URL(to, admitted), a.url, a.isStart) === null;
 }
 
+/**
+ * Whether a spec was written for `address`: the `url` of one, or an address with no language parameter that one claims.
+ * Another language of the page is no stand-in for it, so it is never left out as one.
+ */
+function isSpecAddress(c: Crawler, address: string): boolean {
+  const { specs, baseURL } = c.s.plan;
+  if (languageOf(address) === undefined) return specForRoute(specs, routeOfUrl(new URL(address))) !== undefined;
+  return specs.some(({ frontmatter }) => frontmatter.url !== undefined && placeOf(resolveSpecUrl(baseURL, frontmatter.url)) === placeOf(address));
+}
+
 /** Whether a link is crawled: probed, followed to where it lands, checked against the safety and exclude lists, and not yet visited. Its page URL, or null. */
 async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedPage = false): Promise<string | null> {
   const { s, crawl } = c;
@@ -389,7 +399,7 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   const parsed = new URL(url);
   if (!isStart && (leftOutByQuery(s, parsed) || leftOutByRobots(s, parsed))) return null;
   // another language of a page that is crawled is not asked for
-  if (!isStart && isLanguageVariant(c.budget, url)) return null;
+  if (!isStart && !isSpecAddress(c, url) && isLanguageVariant(c.budget, url)) return null;
   // a link back to the start page is no linked page
   if (!isStart && url !== pageUrl(crawl.startURL)) noteAsked(c.trail, url);
   c.budget.asked.add(placeOf(url));
@@ -405,7 +415,8 @@ async function admit(c: Crawler, link: string, isStart: boolean, foundOnGuardedP
   }
   // a redirect can lead to another language of a page that is crawled, and the address without the language parameter can
   // be found after a variant of it was taken; a page kept as requested is a problem to report
-  if (!isStart && !landing.keepRequested && (isLanguageVariant(c.budget, landing.admitted) || isPlainOfTaken(c.budget, landing.admitted))) return null;
+  const dropsAsLanguage = !isStart && !landing.keepRequested && !isSpecAddress(c, landing.admitted);
+  if (dropsAsLanguage && (isLanguageVariant(c.budget, landing.admitted) || isPlainOfTaken(c.budget, landing.admitted))) return null;
   return admitPage(c.budget, cache, landing.admitted, landing.keepRequested);
 }
 
