@@ -22,7 +22,7 @@ import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, ru
 import { withShareCopies } from './share-copy';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
-import { knownFromEarlier, markGone, notReportedAgain } from './review-known';
+import { knownFromEarlier, markGone, MAX_KNOWN_ENTRIES, notReportedAgain } from './review-known';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema } from './spec-refresh-answer';
@@ -594,17 +594,19 @@ function exitForEmptyPack(pack: ReturnType<typeof buildReviewPack>, note: string
 /**
  * Removes what an earlier pack left of the visual pass, whatever it is: its answers (they answered other pictures) and the job
  * files this pack does not write (`written`). Removing a link removes the link. `writeRunFiles` has checked the folder, and a
- * name that is a folder stays.
+ * name that is a folder stays. One warning counts and names what was removed, the answers first: they were a reader's work.
  */
 async function clearVisualPass(runDir: string, written: ReadonlySet<string>, io: Io): Promise<void> {
-  const names = await readdir(join(runDir, 'review'));
-  for (const name of names.filter((n) => isVisualFile(n) && !written.has(n)).sort()) {
+  const names = (await readdir(join(runDir, 'review'))).filter((n) => isVisualFile(n) && !written.has(n)).sort();
+  const removed: string[] = [];
+  for (const name of [...names.filter(isVisualAnswerName), ...names.filter((n) => !isVisualAnswerName(n))]) {
     const path = join(runDir, 'review', name);
     const info = await lstat(path).catch(() => null);
     if (info === null || info.isDirectory()) continue;
     await unlink(path);
-    if (isVisualAnswerName(name)) io.err(`warning: removed ${plainLine(path)}: it answered an earlier visual pass\n`);
+    removed.push(plainLine(path));
   }
+  if (removed.length > 0) io.err(`warning: removed ${counted(removed.length, 'file')} of an earlier visual pass: ${removed.join(', ')}\n`);
 }
 
 /** Writes `review/pack.md`, `pack.json`, `findings.schema.json` and, with a visual pass, its jobs, and prints the path of `pack.md`. */
@@ -661,8 +663,11 @@ async function reviewPack(io: Io, options: ReviewOptions, report: Report, dir: s
   const note = invariantsNote(plan, dir);
   const empty = exitForEmptyPack(pack, note, plan, dir, io);
   if (empty !== null) return empty;
-  const known = await knownFromEarlier(report, pack.routes, place);
-  const routes = pack.routes.map((r) => (known.has(r.route) ? { ...r, known: known.get(r.route) } : r));
+  const { byRoute, leftOut } = await knownFromEarlier(report, pack.routes, place);
+  if (leftOut > 0) {
+    io.err(`warning: earlier reviews reported more than the ${MAX_KNOWN_ENTRIES} findings a pack holds: ${leftOut} ${leftOut === 1 ? 'is' : 'are'} left out of this pack and of the report it leads to\n`);
+  }
+  const routes = pack.routes.map((r) => (byRoute.has(r.route) ? { ...r, known: byRoute.get(r.route) } : r));
   return writePack({ ...pack, routes }, note, plan, io);
 }
 
@@ -709,7 +714,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('review')
     .description('write a review pack for a run: screenshots, page text and what the code checks found, for an agent to review like a manual tester')
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
-    .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
+    .option('--max-pages <n>', `review at most this many routes, and the start page on top (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'screen sizes to review, comma-separated: widths or names of the run\'s screens (default: the smallest and the largest of the run)')
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')

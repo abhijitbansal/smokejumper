@@ -90,6 +90,14 @@ describe('review --ingest keeps what the pack listed as known', () => {
     expect(await readFile(join(dir, 'summary.md'), 'utf8')).toContain('AI review (advisory): 1 route in the pack, 0 suggestions; 1 reported by an earlier review, not checked again; 1 no longer there, says the reviewer\n');
   });
 
+  it('carries every one into the new report, also the ones pack.md only counts', async () => {
+    const titles = Array.from({ length: 23 }, (_, i) => `Fault number ${i + 1}`);
+    const { cwd, dir } = await afterReview(titles);
+    expect(await attach(cwd, dir, {})).toMatchObject({ code: 0 });
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('Fault number 23');
+    expect((await stored(dir)).review?.known?.map((k) => k.title)).toEqual(titles);
+  });
+
   it('has no key when the pack listed nothing', async () => {
     const { cwd, dir } = await project(runOf(THIRD), THIRD);
     const r = await attach(cwd, dir, {});

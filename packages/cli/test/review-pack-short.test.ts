@@ -16,6 +16,19 @@ const packOf = (findings: Finding[]) => buildReviewPack(reportOf([pg('/pricing',
 
 const reported = (markdown: string): string[] => markdown.split('\n').filter((line) => line.startsWith('  - ['));
 
+describe('two messages that are alike only once shortened', () => {
+  const tail = 'section.plan-cards-of-the-pricing-page > span.price-of-the-plan';
+  const at = (column: string) => `Content reaches past it at body > div.the-${column}-hand-column-of-the-layout > ${tail}`;
+
+  it('are both said, and in full enough to tell them apart', () => {
+    const pack = packOf(['left', 'right'].map((column, i) => contrast(i, { message: at(column) })));
+    const [line] = reported(renderPackMarkdown(pack));
+    expect(line).toContain('2 findings');
+    expect(line).toContain('the-left-hand-column');
+    expect(line).toContain('the-right-hand-column');
+  });
+});
+
 describe('the "already reported" list of a pack (D441)', () => {
   it('has one line for a check and rule of a route, with the count and the first two messages', () => {
     const pack = packOf(contrastFindings(3));

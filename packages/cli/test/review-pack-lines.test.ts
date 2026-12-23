@@ -83,17 +83,22 @@ describe('the start page is always among the reviewed pages', () => {
   const names = ['/', '/a', '/b', '/c'];
   const findings = ['/a', '/b', '/c'].map((route) => finding(route, `broken ${route}`));
 
-  it('takes the place of the last route that --max-pages would keep', async () => {
+  it('comes on top of --max-pages, and no route gives up its place for it', async () => {
     const { json, md } = await packed(routes(names, findings), ['--max-pages', '2']);
+    expect(json.routes.map((r) => r.route)).toEqual(['/a', '/b', '/']);
+    expect(json.leftOutRoutes).toEqual(['/c']);
+    expect(md).toContain('## Routes to review (3 of 4 routes)');
+  });
+
+  it('leaves the route with the finding in a pack of one', async () => {
+    const { json } = await packed(routes(names, findings), ['--max-pages', '1']);
     expect(json.routes.map((r) => r.route)).toEqual(['/a', '/']);
-    expect(json.leftOutRoutes).toEqual(['/b', '/c']);
-    expect(md).toContain('## Routes to review (2 of 4 routes)');
   });
 
   it('is the page the crawl started on, when the run says which', async () => {
     const rep = routes(['/', '/a', '/b', '/docs'], findings.slice(0, 2));
     const { json } = await packed({ ...rep, run: { ...rep.run, mode: 'crawl', startRoute: '/docs' } }, ['--max-pages', '2']);
-    expect(json.routes.map((r) => r.route)).toEqual(['/a', '/docs']);
+    expect(json.routes.map((r) => r.route)).toEqual(['/a', '/b', '/docs']);
   });
 
   it('changes nothing when the start page is kept anyway', async () => {

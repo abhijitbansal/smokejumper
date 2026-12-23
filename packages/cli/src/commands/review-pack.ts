@@ -392,13 +392,14 @@ function sortRoutes(
 }
 
 /**
- * The first `maxPages` routes, with the start page among them when it can be reviewed: it takes the last place. The start
- * page is the one the crawl started on, else (a run of specs, a report that does not say) the route `/`.
+ * The first `maxPages` routes, and the start page when it can be reviewed and is not among them: it comes on top, so that no
+ * route is pushed out by it. The start page is the one the crawl started on, else (a run of specs, a report that does not
+ * say) the route `/`.
  */
 function withStartPage(reviewable: ReviewRoute[], maxPages: number, startRoute: string | undefined): ReviewRoute[] {
   const kept = reviewable.slice(0, maxPages);
   const start = reviewable.find((r) => r.route === startRoute) ?? reviewable.find((r) => r.route === '/');
-  return start === undefined || kept.includes(start) ? kept : [...kept.slice(0, maxPages - 1), start];
+  return start === undefined || kept.includes(start) ? kept : [...kept, start];
 }
 
 /**

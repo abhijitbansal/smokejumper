@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
+import { MAX_REVIEW_FINDINGS, validateReviewAnswer, type Report, type ReviewAnswer, type ReviewAnswerContext, type StoredReviewKnown } from '@smokejumper/core';
 import { unknownGone } from './review-known';
 import { dropRepeats, type Dropped } from './review-repeats';
 import { isVisualAnswerName } from './review-visual';
@@ -62,6 +62,16 @@ const alike = (f: Finding, title = f.title): string => JSON.stringify([f.route, 
 /** The longest title an answer may hold (`reviewAnswerSchema`). */
 const MAX_TITLE = 120;
 
+/** `text` cut to `max` UTF-16 units, which the schema counts, with no character cut in two. */
+function cutTo(text: string, max: number): string {
+  let out = '';
+  for (const character of text) {
+    if (out.length + character.length > max) break;
+    out += character;
+  }
+  return out;
+}
+
 /**
  * The findings of one answer file with no two alike: each later one gets a number behind its title. One file alone is read as
  * before there was a merge (0.4.0): nothing in it is refused, and the reader can still tell the two apart.
@@ -77,7 +87,7 @@ function numbered(findings: Finding[]): Finding[] {
     }
     for (let n = 2; ; n += 1) {
       const suffix = ` (${n})`;
-      const title = `${f.title.slice(0, MAX_TITLE - suffix.length)}${suffix}`;
+      const title = `${cutTo(f.title, MAX_TITLE - suffix.length)}${suffix}`;
       if (taken.has(alike(f, title))) continue;
       taken.add(alike(f, title));
       return { ...f, title };
@@ -85,12 +95,19 @@ function numbered(findings: Finding[]): Finding[] {
   });
 }
 
+/** `text` names this route, not one that only starts or ends like it (`/a` is not in `/about`, `/a/b` or `/x/a`). */
+function namesRoute(text: string, route: string): boolean {
+  const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // the host of a written address is no part of a route
+  return new RegExp(`(?<![\\w/-])${escaped}(?![\\w-]|/[\\w[:-]|\\.\\w)`).test(text.replace(/https?:\/\/[^/\s]+/g, ' '));
+}
+
 /**
  * A file that says a question found something on a page, with no finding that names the page: the reader saw it and did
  * not write it down. A finding names a page by its route, or in its detail when it is one fault on two pages.
  */
 function unwritten(file: string, answer: ReviewAnswer): string[] {
-  const named = (route: string): boolean => answer.findings.some((f) => f.route === route || (route.length > 1 && f.detail.includes(route)));
+  const named = (route: string): boolean => answer.findings.some((f) => f.route === route || (route.length > 1 && namesRoute(f.detail, route)));
   const questions = new Map<string, number[]>();
   for (const a of answer.answers ?? []) {
     if (a.found && !named(a.route)) questions.set(a.route, [...(questions.get(a.route) ?? []), a.question]);
@@ -99,6 +116,32 @@ function unwritten(file: string, answer: ReviewAnswer): string[] {
     const said = [...new Set(asked)];
     return `${file}: ${said.length === 1 ? `question ${said[0]} of ${route} says` : `questions ${said.join(', ')} of ${route} say`} something was found, and no finding names that page`;
   });
+}
+
+const counts = (files: readonly string[]): string => [...new Set(files)].map((file) => `${file} ${files.filter((f) => f === file).length}`).join(', ');
+
+/**
+ * What holds for the files together and for none of them alone: no more findings than a review holds, and each question of
+ * the visual pass answered once. `found` is each file with its findings left after the drop. The error names the files.
+ */
+function togetherProblems(found: ReadonlyArray<{ file: string; findings: number; answers: ReviewAnswer['answers'] }>): string[] {
+  const problems: string[] = [];
+  const total = found.reduce((sum, f) => sum + f.findings, 0);
+  if (total > MAX_REVIEW_FINDINGS) {
+    const each = found.map((f) => `${f.file} ${f.findings}`).join(', ');
+    problems.push(`findings: ${total} in the files together, and at most ${MAX_REVIEW_FINDINGS} can be attached (${each})`);
+  }
+  const answered = new Map<string, string[]>();
+  for (const { file, answers } of found) {
+    for (const a of answers ?? []) {
+      const slot = `question ${a.question} of ${a.route}${a.viewport === undefined ? '' : ` at ${a.viewport} px`}`;
+      answered.set(slot, [...(answered.get(slot) ?? []), file]);
+    }
+  }
+  for (const [slot, files] of answered) {
+    if (files.length > 1) problems.push(`answers: ${slot} is answered ${files.length} times (${counts(files)}); leave it in one file`);
+  }
+  return problems;
 }
 
 /** The lists of all files under one answer: the reviewer of the first file, and the first version any of them read. */
@@ -139,6 +182,9 @@ export function mergeAnswers(parts: readonly AnswerPart[], ctx: MergeContext): M
     const { answer, updates } = good[0] as (typeof good)[number];
     return { ok: true, answer: { ...answer, findings }, updates, dropped, warnings };
   }
+
+  const over = togetherProblems(good.map(({ file, answer }, i) => ({ file, findings: kept[i]?.length ?? 0, answers: answer.answers })));
+  if (over.length > 0) return { ok: false, errors: over };
 
   const lists = parts.flatMap((part) => (Array.isArray(part.specUpdates) ? part.specUpdates : []));
   // the joined answer holds the answered questions of one file and the findings of all: what only a visual answer must have

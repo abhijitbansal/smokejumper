@@ -268,7 +268,7 @@ const STRINGS: Record<string, string> = {
     'Nothing recorded whether a review ran. The run was made without the smokejumper skill, or before 0.3. To add one, ask your coding agent to review this run.',
   'review.who':
     'Who runs it: with the smokejumper skill, your coding agent runs it after every QA run, once you said yes at the start. Without the skill, run smokejumper review yourself and your coding agent answers the pack.',
-  'review.looks': 'What it looks at: the screenshots and text of up to 25 routes, problems first. Every route left out is named below.',
+  'review.looks': 'What it looks at: the screenshots and text of up to 25 routes and the start page, problems first. Every route left out is named below.',
   'review.difference': 'How it differs from the Anomalies tab: this tab looks at pages; that tab looks at numbers.',
   'review.ranEmpty': 'An AI reviewed the pages and found nothing to suggest.',
   'review.ranNothingNew': 'An AI reviewed the pages and found nothing new to suggest.',

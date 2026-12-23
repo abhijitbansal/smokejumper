@@ -166,7 +166,7 @@ function knownSection(review: Review): string {
   const items = (gone: boolean): string[] =>
     (review.known ?? [])
       .filter((k) => (k.gone ?? false) === gone)
-      .map((k) => `<code>${e(k.route)}</code> ${e(k.category)} · ${e(k.severity)} <span class="review-text">${e(k.title)}</span> <span class="muted">${e(COPY.review.knownRun(k.run))}</span>`);
+      .map((k) => `<b class="review-text">${e(k.title)}</b><br><span class="muted"><code>${e(k.route)}</code> · ${e(k.category)} · ${e(k.severity)} · ${e(COPY.review.knownRun(k.run))}</span>`);
   const unchecked = items(false);
   const gone = items(true);
   return foldedList('known', COPY.review.known(unchecked.length), unchecked) + foldedList('known-gone', COPY.review.gone(gone.length), gone);

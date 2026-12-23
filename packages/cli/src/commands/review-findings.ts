@@ -61,13 +61,17 @@ function ruleOf(finding: Finding): string {
 }
 
 function lineOf(rule: string, group: readonly Finding[]): CodeFindingLine {
-  const messages = [...new Set(group.map((f) => capMessage(shortened(f.message))))];
+  // told apart by the full messages: two can be alike only once their selectors are shortened, and are then shown as they are
+  const [first, second] = [...new Set(group.map((f) => f.message))] as [string, string?];
+  const alike = second !== undefined && capMessage(shortened(first)) === capMessage(shortened(second));
+  const shown = (message: string): string => capMessage(alike ? message : shortened(message));
   const worst = group.reduce((a, b) => ((RANK[b.severity] ?? RANK.info!) < (RANK[a.severity] ?? RANK.info!) ? b : a));
-  const line: CodeFindingLine = { severity: worst.severity, source: worst.source, message: messages[0] as string };
+  const line: CodeFindingLine = { severity: worst.severity, source: worst.source, message: shown(first) };
   if (group.length === 1) return line;
   if (rule !== '') line.rule = capMessage(rule);
   line.count = group.length;
-  if (messages[1] !== undefined) line.also = messages[1];
+  // cut at the longest length, two long messages can still read the same: it is then said once
+  if (second !== undefined && shown(second) !== line.message) line.also = shown(second);
   return line;
 }
 

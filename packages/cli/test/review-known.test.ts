@@ -99,6 +99,20 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(known).toEqual([['/pricing', undefined]]);
   });
 
+  // `/item?id=1` and `/item?id=2` are two pages: a fault of one, listed as known for the other, would be left out there
+  const item = (id: string, mode: 'crawl' | 'run', query: string): Report => {
+    const base = runOf(id, mode, ['/item']);
+    return { ...base, pages: base.pages.map((page) => ({ ...page, url: `http://localhost:3100/item${query}` })) };
+  };
+
+  it.each<[string, string, boolean]>([
+    ['lists nothing of the page with another query', '?id=2', false],
+    ['lists what was reported on the page with the same query (positive control)', '?id=1', true],
+  ])('%s', async (_what, earlierQuery, listed) => {
+    const { md } = await packedAfter(item(NOW, 'run', '?id=1'), [[item(EARLIER, 'crawl', earlierQuery), [{ route: '/item', title: 'Price is wrong' }]]]);
+    expect(md.includes('Price is wrong')).toBe(listed);
+  });
+
   const signedIn = (rep: Report): Report => ({ ...rep, run: { ...rep.run, signedIn: true } });
 
   // what a signed-in page said must not go to a model with the pack of a run that did not sign in
@@ -110,11 +124,35 @@ describe('the pack of a spec run lists what an earlier review of the same pages 
     expect(md.includes('Pricing is misspelled')).toBe(listed);
   });
 
-  it('lists at most 20 titles of a route and counts the rest', async () => {
+  it('prints at most 20 titles of a route and counts the rest, and keeps them all in pack.json', async () => {
     const said = Array.from({ length: 23 }, (_, i) => ({ route: '/pricing', title: `Problem number ${i + 1}` }));
-    const { md } = await packedAfter(specRun(), [[runOf(EARLIER, 'crawl', ['/pricing']), said]]);
+    const { md, known } = await packedAfter(specRun(), [[runOf(EARLIER, 'crawl', ['/pricing']), said]]);
     expect(md).toContain('`Problem number 20`\n  - and 3 more');
     expect(md).not.toContain('`Problem number 21`');
+    expect((known[0]?.[1] as { findings: Array<{ title: string }> }).findings.map((f) => f.title)).toEqual(said.map((s) => s.title));
+  });
+
+  it('holds at most 2000 in the whole pack, and says how many it leaves out', async () => {
+    const routes = ['/pricing', '/about'];
+    const p = await project(specRun(routes), NOW);
+    await reviewed(p.cwd, p.runsDir, runOf(EARLIER, 'crawl', routes), []);
+    const file = join(p.runsDir, EARLIER, 'report.json');
+    const earlier = JSON.parse(await readFile(file, 'utf8')) as Report;
+    const old = routes.flatMap((route) =>
+      Array.from({ length: 1200 }, (_, i) => ({ route, url: `http://localhost:3100${route}`, category: 'wording', severity: 'low', title: `Old problem ${i + 1}`, run: '20261101-080000-eeee' })),
+    );
+    await writeFile(file, JSON.stringify({ ...earlier, review: { ...earlier.review, known: old } }));
+
+    const r = await review(p.cwd, [p.dir]);
+
+    expect(r).toMatchObject({ code: 0 });
+    expect(r.stderr).toContain('warning: earlier reviews reported more than the 2000 findings a pack holds: 400 are left out of this pack and of the report it leads to\n');
+    const pack = JSON.parse(await readFile(join(p.dir, 'review', 'pack.json'), 'utf8')) as { routes: Array<{ known?: { findings: unknown[] } }> };
+    expect(pack.routes.map((route) => route.known?.findings.length)).toEqual([1200, 800]);
+    const md = await readFile(join(p.dir, 'review', 'pack.md'), 'utf8');
+    expect(md).toContain('  - and 1180 more');
+    // the second page: 20 printed of the 800 that fit, and the 400 that did not are counted too
+    expect(md.match(/ {2}- and 1180 more/g)).toHaveLength(2);
   });
 
   it('quotes a title as data', async () => {
