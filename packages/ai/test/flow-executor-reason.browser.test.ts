@@ -124,6 +124,12 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
         '/menu-both': respond.html(page(`<button onclick="fetch('/opened')">Open menu</button><button onclick="fetch('/edited')">Edit</button>`)),
         '/menu-one': respond.html(page(`<button onclick="fetch('/opened')">Open menu</button>`)),
         '/check-refuses': respond.html(page(`<label><input type="checkbox" onclick="fetch('/check-clicked'); event.preventDefault()">Terms</label>`)),
+        // lists of amounts, and a field where one of them was
+        '/pick-nine': respond.html(page('<label>Quantity<select><option>1</option><option>9</option></select></label>')),
+        '/pick-three': respond.html(page('<label>Quantity<select onchange="fetch(\'/picked\')"><option>1</option><option>3</option></select></label>')),
+        '/pick-field': respond.html(page('<label>Quantity<input></label>')),
+        // the choice is made, and the handler holds the page for longer than the action is given
+        '/pick-slow': respond.html(page('<label>Quantity<select onchange="fetch(\'/picked\'); const until = Date.now() + 4000; while (Date.now() < until) {}"><option>1</option><option>3</option></select></label>')),
         // one checkbox, whose label says the name of the step as a text of its own
         '/news-plain': respond.html(page(`<label><input type="checkbox" onchange="${says('Subscribed')}">Newsletter weekly</label>`)),
         '/news-bold': respond.html(page(`<label><input type="checkbox" onchange="${says('Subscribed')}"><b>Newsletter</b> weekly</label>`)),
@@ -563,6 +569,34 @@ describe('a click with a whole-name match, and why a step is skipped', () => {
     const { result } = await runLinks('/menu-one', 'Edit the account', undefined, { model: client(fakeModel([{ when: 'Edit the account', reply: MENU }])) });
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1, steps: [{ status: 'failed', resolvedBy: 'model', error: expect.stringContaining(NOTHING_ELSE) }] });
     expect(asks('/opened', before)).toBe(1);
+  });
+
+  const pick = (value: string) => ({ actions: [{ kind: 'select', target: { label: 'Quantity' }, value }] });
+  const picks = (...actions: unknown[]) => client(fakeModel([{ when: 'Pick the amount', reply: { actions } }]));
+
+  it('chooses an option once, and tries nothing else, when a later action of the list finds nothing', async () => {
+    const before = links.requests.length;
+    const gone = { kind: 'click', target: { role: 'button', name: 'Gone' } };
+    const { result } = await runLinks('/pick-three', 'Pick the amount', undefined, { model: picks(...pick('3').actions, gone) });
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', error: expect.stringContaining('the step had selected, so nothing else was tried') }] });
+    expect(asks('/picked', before)).toBe(1);
+  });
+
+  it('chooses an option once when the page holds the choice for longer than the action is given', async () => {
+    const before = links.requests.length;
+    const { result } = await runLinks('/pick-slow', 'Select 3 in Quantity');
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, steps: [{ status: 'failed', error: expect.stringContaining('the step had selected, so nothing else was tried') }] });
+    expect(asks('/picked', before)).toBe(1);
+  });
+
+  it.each([
+    ['its option is gone from the list', '/pick-three', pick('3').actions[0]],
+    ['its list is a field now', '/pick-field', { kind: 'fill', target: { label: 'Quantity' }, value: '3' }],
+  ])('heals a cached choice that sent nothing: %s', async (_what, url, healed) => {
+    const first = await runLinks('/pick-nine', 'Pick the amount', undefined, { model: picks(...pick('9').actions) });
+    expect(first.result.steps).toMatchObject([{ status: 'passed', resolvedBy: 'model' }]); // positive control: it is cached
+    const { result } = await runLinks(url, 'Pick the amount', undefined, { model: picks(healed), cacheDir: first.dir });
+    expect(result).toMatchObject({ status: 'healed', attempts: 1, steps: [{ status: 'healed', resolvedBy: 'model' }] });
   });
 
   it('checks a box once when the check of a rule fails after its click', async () => {

@@ -33,8 +33,8 @@ export interface FlowRunCtx extends ActionScope {
 export interface StepTrace {
   offOrigin: boolean;
   safetyStopped: boolean;
-  /** The step failed after it had clicked: the flow is not attempted again. */
-  clicked: boolean;
+  /** The step failed after it had sent what must not be sent twice: the flow is not attempted again. */
+  sent: boolean;
   /** What the step that is being resolved would write to the cache: held once the step has passed its settle check (F7). */
   pending: CacheEntry | undefined;
 }

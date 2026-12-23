@@ -16,6 +16,9 @@ export interface Timeouts {
   settleMs: number;
 }
 
+/** What a step sent, in the words of its error. A fill counts only when its list went on to another action and failed. */
+export type Sent = 'clicked' | 'selected' | 'gone to an address' | 'filled a field';
+
 /** What one action, one wait or one check needs of the flow it runs in. */
 export interface ActionScope {
   page: Page;
@@ -43,8 +46,8 @@ export interface ActionScope {
   stepText?: string;
   /** Puts a line about the current step in the flow's warnings. */
   warnStep?: (message: string) => void;
-  /** Set once a click, a check or a key press of the current step was sent: the step then takes no other way. */
-  clicked?: boolean;
+  /** Set once the current step sent what must not be sent twice: the step then takes no other way. */
+  sent?: Sent;
   /** The address the flow started at: the guard lets a signed-in pass load it, whatever it is called. */
   startUrl?: string;
   /**
@@ -249,6 +252,8 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         scope.noteSkipped?.(barred);
         throw new SafetyStopError(maskPath(barred));
       }
+      // from here the address is asked for, whatever comes of it
+      scope.sent = 'gone to an address';
       // a redirect hop is not routable, so where the goto ended is checked by runAction
       await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
       scope.acted?.('none');
@@ -261,7 +266,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       stopIfHalted();
       if (el === undefined) {
         // only a key press can name no element
-        scope.clicked = true;
+        scope.sent = 'clicked';
         await page.keyboard.press((action as Extract<Action, { kind: 'press' }>).key);
         scope.acted?.('can-open');
         return undefined;
@@ -273,7 +278,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
       // asked again right before the input is sent: from there on the step has pressed something, whatever comes of it
       const sending = (): void => {
         stopIfHalted();
-        if (PRESSES.has(action.kind)) scope.clicked = true;
+        if (PRESSES.has(action.kind)) scope.sent = 'clicked';
       };
       if (label !== null) {
         if (!(await clickByLabel(page, el, label, actionMs, sending))) scope.warnStep?.('the click on the label of the box did not change it');
@@ -284,7 +289,7 @@ async function perform(scope: ActionScope, action: Action, el: PwLocator | undef
         sending();
         await el.press(action.key, { timeout: actionMs });
       } else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
-      else await el.selectOption(action.value, { timeout: actionMs });
+      else await choose(scope, el, action.value, stopIfHalted);
       scope.acted?.(tabEffect(action, opensTab));
       return fp;
     }
@@ -298,6 +303,33 @@ async function triedFirst(input: (o: { timeout: number; trial?: boolean }) => Pr
   await input({ timeout });
 }
 
+/**
+ * Chooses an option. No trial says beforehand whether one would be sent (the option can be gone, the element no list),
+ * so the list is listened to: still there and with nothing heard, nothing was sent. In doubt it was.
+ */
+async function choose(scope: ActionScope, el: PwLocator, value: string, stopIfHalted: () => void): Promise<void> {
+  const { actionMs } = scope.timeouts;
+  const listened = await el.evaluateHandle(
+    (node) => {
+      const list = node instanceof HTMLSelectElement ? node : ((node.closest('label') as HTMLLabelElement | null)?.control ?? node);
+      const state = { list, heard: false };
+      list.addEventListener('input', () => void (state.heard = true), { capture: true, once: true });
+      return state;
+    },
+    undefined,
+    { timeout: actionMs },
+  );
+  // listening takes a turn of the page: a stop that came meanwhile is heard before an option is chosen
+  stopIfHalted();
+  try {
+    await el.selectOption(value, { timeout: actionMs });
+  } catch (e) {
+    if ((await within(REASON_MS, listened.evaluate((state) => state.list.isConnected && !state.heard))) !== true) scope.sent = 'selected';
+    throw e;
+  }
+  scope.sent = 'selected';
+}
+
 /** What an action on an element can do about tabs: no browser lets a fill or a select open one. */
 function tabEffect(action: Action, opensTab: boolean): TabEffect {
   if (action.kind === 'fill' || action.kind === 'select') return 'none';
@@ -306,15 +338,23 @@ function tabEffect(action: Action, opensTab: boolean): TabEffect {
 
 export async function runActions(scope: ActionScope, actions: Action[]): Promise<string | undefined> {
   let first: string | undefined;
-  for (const [index, a] of actions.entries()) {
-    // the next action of one step is for the tab the last one opened, and any action for one a click opened late
-    if (index > 0) await scope.followTab?.();
-    await scope.lateTab?.();
-    // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
-    const stop = scope.halted();
-    if (stop !== null) throw stop;
-    const fp = await runAction(scope, a);
-    first ??= fp;
+  let filled = false;
+  try {
+    for (const [index, a] of actions.entries()) {
+      // the next action of one step is for the tab the last one opened, and any action for one a click opened late
+      if (index > 0) await scope.followTab?.();
+      await scope.lateTab?.();
+      // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
+      const stop = scope.halted();
+      if (stop !== null) throw stop;
+      const fp = await runAction(scope, a);
+      first ??= fp;
+      filled ||= a.kind === 'fill';
+    }
+  } catch (e) {
+    // one fill made twice is harmless; a list that went on from it may have acted on what was typed
+    if (filled) scope.sent ??= 'filled a field';
+    throw e;
   }
   return first;
 }

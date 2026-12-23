@@ -113,7 +113,7 @@ async function runSteps(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[]): Pr
 
 /** Each step in turn, a settle after each one that ran; stops at the first step that fails or that a stop ends. */
 async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], steps: StepResult[]): Promise<StepsEnd> {
-  const trace: StepTrace = { offOrigin: false, safetyStopped: false, clicked: false, pending: undefined };
+  const trace: StepTrace = { offOrigin: false, safetyStopped: false, sent: false, pending: undefined };
   let skipped: Skip | null = null;
   for (const [index, text] of ctx.flow.steps.entries()) {
     if (skipped) {
@@ -126,7 +126,7 @@ async function runStepLoop(ctx: FlowRunCtx, a: FlowAttempt, held: CacheEntry[], 
     const step = await resolveStep(ctx, trace, index, text);
     steps.push(step);
     if (step.status === 'failed') {
-      return { failure: { status: 'failed', retryable: !trace.offOrigin && !trace.safetyStopped && !trace.clicked && a.stoppedPath() === null, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` } };
+      return { failure: { status: 'failed', retryable: !trace.offOrigin && !trace.safetyStopped && !trace.sent && a.stoppedPath() === null, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` } };
     }
     if (step.status === 'skipped-budget' || step.status === 'skipped-no-model') skipped = step.status;
     else {
