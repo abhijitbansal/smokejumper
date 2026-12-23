@@ -5,6 +5,7 @@
  * matched in the run's order: controls before texts, a whole name before a part of one, and several never settled.
  */
 import { parseExpectRule, parseStepRule, urlAssertionHolds, type RuleCandidate } from '@smokejumper/ai';
+import { redactText } from '@smokejumper/core';
 import type { Flow } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import type { PlanPackRoute } from './plan-answer';
@@ -131,6 +132,6 @@ export async function flowWarnings(planDir: string, route: PlanPackRoute, flows:
   return flows.flatMap((flow) =>
     [clickWarning(flow, nodes, route.textCut === true), expectWarning(flow, nodes, route.url, baseURL)]
       .filter((warning) => warning !== null)
-      .map((warning) => `warning: ${plainLine(route.route)}, flow ${plainLine(flow.id)}: ${plainLine(warning)}\n`),
+      .map((warning) => `warning: ${plainLine(redactText(route.route))}, flow ${plainLine(flow.id)}: ${plainLine(warning)}\n`),
   );
 }
