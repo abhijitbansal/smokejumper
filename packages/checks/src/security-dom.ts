@@ -45,14 +45,19 @@ export function isDomRead(value: unknown, maxChars: number): value is SecurityDo
 // The functions from here on run in the page (evalInPage sends them as source, D71): each refers to nothing but the page's
 // globals and the others, so it takes what it reads as a parameter.
 
-// A form control takes the place of a method of its form by its name ("getAttribute", "closest"), so the methods of an
-// element are called from the prototype.
+// A form control takes the place of a method of its form by its name ("getAttribute", "closest"), and an element with a
+// `name` that of a method of the document, so both are called from the prototype.
 function attributeOf(el: Element, name: string): string {
   return Element.prototype.getAttribute.call(el, name) ?? '';
 }
 
+/** A shadow root keeps its own methods whatever it holds. */
+function allOf(root: Document | ShadowRoot, selector: string): Element[] {
+  return Array.from(root instanceof Document ? (Document.prototype.querySelectorAll.call(root, selector) as NodeListOf<Element>) : root.querySelectorAll(selector));
+}
+
 function attributeValues(selector: string, attribute: string): string[] {
-  return Array.from(document.querySelectorAll(selector), (el) => attributeOf(el, attribute));
+  return allOf(document, selector).map((el) => attributeOf(el, attribute));
 }
 
 /** The document as HTML without the marked `code` and `pre` blocks, and the text of those blocks. */
@@ -96,8 +101,8 @@ function httpUrls(values: string[], maxUrls: number, maxUrlChars: number): strin
 function saysSearch(el: Element): boolean {
   if (Element.prototype.closest.call(el, 'search, [role="search" i]') !== null) return true;
   const [name = '', id = '', placeholder = '', label = '', ...rest] = ['name', 'id', 'placeholder', 'aria-label', 'type', 'role', 'action'].map((attribute) => attributeOf(el, attribute));
-  // "search" as a word of its own: "research" is none
-  if (/(?<![a-z])search(?![a-z])/i.test([name, id, placeholder, label, ...rest].join(' '))) return true;
+  // "search" wherever it stands (`searchbox`, `docsearch`), but not in "research"; a capital starts a word (`storeSearch`)
+  if (/(?<!re)search/i.test([name, id, placeholder, label, ...rest].join(' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2'))) return true;
   // `s` is the search of many sites and short for much else: it counts when nothing else names the field
   if (/^s$/i.test(name)) return /^s?$/i.test(id) && placeholder === '' && label === '';
   return /^(?:q|query)$/i.test(name);
@@ -141,13 +146,21 @@ function postsMore(form: Element): boolean {
 }
 
 /**
+ * A list to pick from and a text that can be edited in place are also a theme switcher and a code sample: they count in a
+ * form that posts (`postsMore`), or beside a field that counts, and never alone.
+ */
+function isTypedInto(field: Element): boolean {
+  return (field as HTMLSelectElement).type?.startsWith('select') !== true && !Element.prototype.hasAttribute.call(field, 'contenteditable');
+}
+
+/**
  * Whether the page takes something from its visitor that is worth protecting. Fields count with no form too, as a script
  * builds one, and so do those of an open shadow root.
  */
 export function hasSomethingToProtect(root: Document | ShadowRoot): boolean {
-  if (Array.from(root.querySelectorAll('form')).some(postsMore)) return true;
-  if (fieldsAmong(root.querySelectorAll(fieldSelector())).some(takesInput)) return true;
-  return Array.from(root.querySelectorAll('*')).some((el) => !!el.shadowRoot && hasSomethingToProtect(el.shadowRoot));
+  if (allOf(root, 'form').some(postsMore)) return true;
+  if (fieldsAmong(allOf(root, fieldSelector())).filter(isTypedInto).some(takesInput)) return true;
+  return allOf(root, '*').some((el) => !!el.shadowRoot && hasSomethingToProtect(el.shadowRoot));
 }
 
 /** What the page holds that the `security` check reads: its HTML,its policy and referrer meta tags, and the http URLs it loads and posts to. */
@@ -171,7 +184,7 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
     // a browser honours a CSP `meta` in the head only
     metaCsp: policies.some((policy) => policy !== ''),
     metaUpgrades: policies.some((policy) => policy.split(';').some((part) => part.trim().toLowerCase() === 'upgrade-insecure-requests')),
-    metaReferrer: document.querySelector('meta[name="referrer" i][content]:not([content=""])') !== null,
+    metaReferrer: allOf(document, 'meta[name="referrer" i][content]:not([content=""])').length > 0,
     subresources: urls([
       ...attributeValues('script[src], img[src], iframe[src], audio[src], video[src], source[src], embed[src], track[src], input[type="image" i][src]', 'src'),
       ...attributeValues('video[poster]', 'poster'),
@@ -185,4 +198,4 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrl
 }
 
 /** What `readSecurityDom` calls, in the page, by name. */
-export const SECURITY_DOM_HELPERS = [attributeOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isPrivate, isSearchForm, takesInput, postsMore, hasSomethingToProtect];
+export const SECURITY_DOM_HELPERS = [attributeOf, allOf, attributeValues, htmlLessIgnored, srcsetHttpUrls, httpUrls, saysSearch, fieldsAmong, fieldSelector, isPrivate, isSearchForm, takesInput, postsMore, isTypedInto, hasSomethingToProtect];

@@ -97,6 +97,10 @@ const routes: Record<string, RouteHandler> = {
   '/date-field': html('<input type="date" name="dob" aria-label="Born">'),
   '/list-to-pick-from': html('<select name="country" aria-label="Country"><option>One</option></select>'),
   '/edited-in-place': html('<div contenteditable aria-label="Note"></div>'),
+  '/list-that-posts': html('<form method="post" action="/settings"><select name="country" aria-label="Country"><option>One</option></select><button>Save</button></form>'),
+  '/search-box': html('<input id="searchInput" aria-label="Find"><input role="searchbox" aria-label="Look up">'),
+  // elements that take the place of methods of the document by their names
+  '/shadowed-document': html(`<img alt="" name="querySelectorAll"><img alt="" name="querySelector"><p>${AWS}</p>`),
   '/posts-to-research': html('<form method="post" action="/research-grants/apply"><button>Apply</button></form>'),
   '/surname-named-s': html('<input name="s" id="surname" aria-label="Surname">'),
   '/search-and-message': html('<form method="post" action="/search"><input name="term" aria-label="Term"><textarea name="message" aria-label="Message"></textarea></form>'),
@@ -304,8 +308,10 @@ describe('security: what a page shows of something to protect', () => {
   it.each<[string, string[] | undefined]>([
     ['/number-field', undefined],
     ['/date-field', undefined],
-    ['/list-to-pick-from', undefined],
-    ['/edited-in-place', undefined],
+    ['/list-to-pick-from', clear],
+    ['/edited-in-place', clear],
+    ['/list-that-posts', undefined],
+    ['/search-box', clear],
     ['/posts-to-research', undefined],
     ['/surname-named-s', undefined],
     ['/search-and-message', undefined],
@@ -315,6 +321,13 @@ describe('security: what a page shows of something to protect', () => {
     ['/not-editable', clear],
   ])('%s says %o to the run', async (path, facts) => {
     expect((await env.run({ path, checks: [security] })).runFacts).toEqual(facts);
+  });
+
+  it('reads a page whose elements are named as the methods of the document', async () => {
+    const r = await env.run({ path: '/shadowed-document', checks: [security] });
+    expect(r.warnings.filter((w) => w.startsWith('security:'))).toEqual([]);
+    expect(r.findings.map((f) => f.details?.['ruleId'])).toEqual(['secret-in-page']);
+    expect(r.runFacts).toEqual(clear);
   });
 
   // a control takes the place of a property of its form by its name, `getAttribute` among them
