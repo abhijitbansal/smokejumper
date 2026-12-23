@@ -3,6 +3,25 @@ import { redactDeep } from '../src/redact';
 import { ReportSchema } from '../src/report-schema';
 import { reviewAnswerJsonSchema, reviewAnswerSchema, validateReviewAnswer } from '../src/review-schema';
 
+describe('the gone list of an answer', () => {
+  const entry = { route: '/pricing', title: 'Pricing is misspelled' };
+  const takes = (gone: unknown): boolean => reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], gone }).success;
+
+  it('takes up to 500 entries of a route and a title', () => {
+    expect(takes(Array.from({ length: 500 }, () => entry))).toBe(true);
+    expect(takes(Array.from({ length: 501 }, () => entry))).toBe(false);
+  });
+
+  it.each<[string, unknown]>([
+    ['a title over 600 characters', { ...entry, title: 'x'.repeat(601) }],
+    ['a route over 500 characters', { ...entry, route: 'x'.repeat(501) }],
+    ['an empty title', { ...entry, title: '' }],
+    ['another key', { ...entry, run: '20261201-080000-aaaa' }],
+  ])('refuses %s', (_what, bad) => {
+    expect(takes([bad])).toBe(false);
+  });
+});
+
 const finding = {
   route: '/pricing',
   viewport: 375,
