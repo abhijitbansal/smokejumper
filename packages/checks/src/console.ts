@@ -142,8 +142,8 @@ async function writtenIn(message: ConsoleMessage): Promise<Writer | undefined> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const late = new Promise<undefined>((resolve) => void (timer = setTimeout(resolve, DOCUMENT_READ_MS, undefined)));
-    // a worker has no `window`: it is no embedded document, and its own address says whose it is
-    return await Promise.race([message.args()[0]?.evaluate(() => ({ url: location.href, top: typeof window === 'undefined' || window === window.top })), late]);
+    // a worker has no `window`, and is no top document: its address says whose it is, as that of an embedded one does
+    return await Promise.race([message.args()[0]?.evaluate(() => ({ url: location.href, top: typeof window !== 'undefined' && window === window.top })), late]);
   } catch {
     return undefined;
   } finally {
