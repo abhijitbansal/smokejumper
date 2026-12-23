@@ -243,7 +243,8 @@ export function spilledBlock(e: Element, least: number): { block: Element; past:
       const past = spillInto(r, block.getBoundingClientRect(), next.getBoundingClientRect(), least);
       if (past > 0) return { block, past };
     }
-    if (!isPlacedByFlow(block) || isPulledOut(block)) return null;
+    // nothing past a float: a wrapper does not grow round one, so sticking out of it is how floats work
+    if (!isPlacedByFlow(block) || isPulledOut(block) || s.cssFloat !== 'none') return null;
   }
   return null;
 }

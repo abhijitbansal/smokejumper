@@ -96,7 +96,7 @@ Advisory: a `layout` finding has severity `medium`, never gates, and is a thing 
 Not reported:
 
 - `covered`: a bar at the top edge that spans at least 90 percent of the width and is at most 20 percent of the height (the page's header); any box while a modal is open (a visible `aria-modal="true"` or modal `dialog`, or a see-through backdrop over the whole screen); a box that is the whole screen; an element less than half inside the screen; and an element that the reader can scroll out from under the box, such as a line in the middle of a long page under a cookie bar. So a bar at the bottom is reported where scrolling does not help: over a sticky or fixed control, and over content of a page too short to scroll it clear.
-- `spills`: a block that is absolutely positioned, fixed, shifted or transformed, or whose next sibling is; content that a box on the way clips or scrolls; and content pulled out with a negative margin.
+- `spills`: a block that is absolutely positioned, fixed, shifted or transformed, or whose next sibling is; content that a box on the way clips or scrolls; content pulled out with a negative margin; and a floated box that sticks out of its wrapper. A line of text counts no higher than its line height, so a large heading set tighter than its letters is quiet.
 
 `covered` looks at the screen as the page loads: what a bar at the bottom hides at the very end of a long page is not seen.
 

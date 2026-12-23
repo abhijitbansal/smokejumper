@@ -69,6 +69,10 @@ describe('layout check', () => {
       expect(await found('trigger-spills-beside')).toEqual([['spills', 'div.column:nth-of-type(1)']]);
     });
 
+    it('reports a floated column whose text reaches into the column beside it (control of the float exclusion)', async () => {
+      expect(await found('trigger-spills-floats')).toEqual([['spills', 'div.column:nth-of-type(1)']]);
+    });
+
     it.each([
       ['a box that clips what is too much', 'clean-spills-clipped'],
       ['content placed out of the flow', 'clean-spills-absolute'],
@@ -77,6 +81,9 @@ describe('layout check', () => {
       ['content that reaches no next block', 'clean-spills-no-neighbour'],
       ['content pulled out by a negative margin on purpose', 'clean-spills-negative-margin'],
       ['a large heading whose line height is tighter than its letters', 'clean-spills-tight-heading'],
+      ['a float that sticks out of its wrapper, as floats do', 'clean-spills-float'],
+      ['a next block that is absolutely positioned', 'clean-spills-next-absolute'],
+      ['a next block that is hidden', 'clean-spills-next-hidden'],
     ])('says nothing of %s', async (_name, page) => {
       expect(await found(page)).toEqual([]);
     });
